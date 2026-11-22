@@ -158,11 +158,10 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         icon: "arrow-up",
         added: RELEASE,
       },
-      // Not released yet; the label says so beside the 0.6.x version in the header.
       {
-        label: "Upgrade to 0.7.0 (next)",
+        label: "Upgrade to 0.7.0",
         href: "/docs/start/upgrade-to-0-7-0/",
-        icon: "upgrade-next",
+        icon: "arrow-up",
       },
     ],
   },

@@ -3,10 +3,6 @@ title: Upgrade to 0.7.0
 description: Replace removed APIs, accept the new document operations, keys and column type, and review the behavior that changes in 0.7.0.
 ---
 
-> [!NOTE]
-> 0.7.0 is the next release and is not published yet. This guide tracks the
-> changes already merged for it, so an upgrade can be planned ahead.
-
 Each section lists what changed in 0.7.0 and what replaces it. "Before" code
 is 0.6 code, and "after" code is 0.7.0 code.
 
