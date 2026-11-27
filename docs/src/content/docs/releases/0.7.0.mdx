@@ -295,6 +295,37 @@ XLSX export, default engine | Linux: 972 ms instead of 937 ms | Mac: 511 ms inst
   runs' noise. The method, the noise and every row are in
   [the comparison results](https://github.com/chh-ay/sheetwrite/blob/develop/bench/results/version-comparison/version-comparison.md).
 
+#### What the speed pass measured against 0.6.1
+
+Before the release, a speed pass took the workloads that were slower than in 0.6.1 back below it
+where it could, and measured each of these rows against 0.6.1 on Linux.
+
+```perf-lanes diagram title="Speed pass, 0.7.0 against 0.6.1" base="0.6.1"
+`ROUND` over 10,000 formulas | Range: 0.669–0.748 of the time
+`INDIRECT` over 100,000 formulas | Range: 0.462–0.475 of the time
+`OFFSET` over 100,000 formulas | Range: 0.516–0.522 of the time
+Conditional-format window, 100,000 rows | Range: 0.441–0.453 of the time
+Build a 100,000-row pivot | Linux: 0.680 of the time
+One filter over 1,000,000 rows | Linux: 5.8 ms instead of 6.6 ms
+Filter 100,000 rows by a list of 50,000 values | Linux: 30.3 ms instead of 85.1 ms
+Create a 1,000,000-row paged store | Linux: 0.877–0.914 of the time
+Scroll sideways | Linux: 0.42 of the time
+Scroll down | Linux: 0.19–0.25 of the time
+```
+
+- Every row of the pivot benchmark is faster than in 0.6.1, and two filters take 0.70 of 0.6.1's
+  time.
+- After an XLSX import, 1.07 MB stays in memory, against 1.10 MB in 0.6.1.
+- The engine's JavaScript glue is 4.4 KB smaller than in 0.6.1.
+
+Three gaps remain:
+
+- The engine download is 1.26× of 0.6.1's on the default engine. Loading the code a page needs
+  first and the rest after it is planned for 0.8.0.
+- Importing `@sheetwrite/core` in a fresh process takes about 248 ms instead of 180 ms in Node 26,
+  and about 100 ms instead of 75 ms in Bun.
+- Opening the cell editor takes 1.13× of 0.6.1's time, about 0.04 ms.
+
 ### Each change against the code before it
 
 The groups below give each change's own gain, measured against the code just before it, not
