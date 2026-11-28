@@ -928,9 +928,10 @@ async function run_benchmark(
     // A/A: a first full pass of this engine is the baseline the recorded pass must clear under
     // the ordinary gate, so a new baseline carries a passed gate without the previous release's
     // absolute numbers, which a changed harness or machine can no longer reproduce.
-    baseline = assemble_capture(smoke, capture_kind, output_path, undefined);
-    validateCurrentCaptureProvenance(baseline, capture_kind, output_path);
-    validateFormulaCapture(baseline);
+    const first_pass = assemble_capture(smoke, capture_kind, output_path, undefined);
+    validateCurrentCaptureProvenance(first_pass, capture_kind, output_path);
+    validateFormulaCapture(first_pass);
+    baseline = first_pass;
   }
   const result = assemble_capture(smoke, capture_kind, output_path, baseline);
   validateCurrentCaptureProvenance(result, capture_kind, output_path);
