@@ -31,9 +31,15 @@ type Release = PublishedRelease | UnreleasedRelease;
 const RELEASES: readonly Release[] = [
   {
     version: "0.7.0",
-    unreleased: true,
+    date: "2026-11-29",
     summary:
       "Dashboards, a data model with measures, in-place sort, linked workbooks and version history.",
+    highlights: [
+      "Dashboards with pivots, slicers, PivotCharts and KPI cards over a data model with measures",
+      "Sort that moves the cells, linked workbooks, saved queries and version history",
+      "Excel's editing: AutoFilter, cut and paste that moves cells, Paste Special and Data Validation",
+      "Formula assist, which suggests the rest of a formula from the workbook",
+    ],
   },
   {
     version: "0.6.1",
