@@ -20,3 +20,21 @@ const CODE_WORD_BREAK =
 export function codeWords(text: string): string[] {
   return text.split(CODE_WORD_BREAK);
 }
+
+/** A run of a caption: prose, or inline code. */
+export interface CaptionPart {
+  readonly text: string;
+  readonly isCode: boolean;
+}
+
+/**
+ * A caption string cut into prose and inline code. As in Markdown, text
+ * between two backticks is code. Captions are component props and figure
+ * data, so they never pass through the Markdown pipeline; their renderers
+ * call this instead. An unpaired backtick fails the build.
+ */
+export function captionParts(caption: string): CaptionPart[] {
+  const runs = caption.split("`");
+  if (runs.length % 2 === 0) throw new Error(`The caption "${caption}" has an unpaired backtick`);
+  return runs.flatMap((text, index) => (text === "" ? [] : [{ text, isCode: index % 2 === 1 }]));
+}

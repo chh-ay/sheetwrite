@@ -22,12 +22,14 @@ unsafe impl GlobalAlloc for CappedAllocator {
         if layout.size() > MAX_ALLOCATION_BYTES {
             null_mut()
         } else {
-            System.alloc(layout)
+            // SAFETY: the caller's contract for `alloc` is the one `System` needs.
+            unsafe { System.alloc(layout) }
         }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        System.dealloc(ptr, layout)
+        // SAFETY: `ptr` came from `System.alloc` with this `layout`.
+        unsafe { System.dealloc(ptr, layout) }
     }
 }
 

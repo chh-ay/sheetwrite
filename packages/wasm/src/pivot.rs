@@ -21,7 +21,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
-use std::mem::size_of;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};

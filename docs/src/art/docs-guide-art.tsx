@@ -54,7 +54,7 @@ export function ReactAdapterDiagram() {
         events: "onGridChange",
         creates: "creates",
         access: "ref · onReady",
-        note: "A reset makes a new Grid generation: attach coordinators again in onReady.",
+        note: "A reset makes a new `Grid` generation: attach coordinators again in `onReady`.",
       }}
       description="Your React component passes columns, defaultRows and height to <Sheetwrite>, which creates the Grid on the client after WASM loads. Committed changes come back through onGridChange, and the Grid through the forwarded ref and onReady, which receives { grid, generation, reason }. Replacing a reset-sensitive input creates a new Grid generation, so destroy the coordinators attached to the old Grid and attach new ones in onReady."
     />
@@ -112,7 +112,7 @@ export function VanillaLifecycleDiagram() {
         events: "the Grid",
         creates: "creates",
         access: 'grid.on("change")',
-        note: "Cleanup is yours: remove the listener, then call grid.destroy().",
+        note: "Cleanup is yours: remove the listener, then call `grid.destroy()`.",
       }}
       description={`Without an adapter your code owns the host element and the Grid's lifetime. It awaits initSheetwrite() on the client, calls createGrid(host, { workbook, data }) and keeps the returned Grid. grid.on("change", …) reports committed changes and returns a function that removes the listener; cleanup removes the listener and then calls grid.destroy().`}
     />
@@ -202,7 +202,7 @@ export function SvelteTutorialDiagram() {
 export function NodeTutorialDiagram() {
   return (
     <FlowFigure
-      note="No Grid, no formula engine and no DOM: formula source is kept, not recalculated."
+      note="No `Grid`, no formula engine and no DOM: formula source is kept, not recalculated."
       steps={[
         { title: "Input file", code: ["readFile(input)"], lines: ["Size checked first"] },
         { title: "Snapshot", code: ["fromXlsxWorkbook(bytes, …)"], tone: "accent" },

@@ -12,12 +12,14 @@ grid.store.applyTransaction({
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: OFFSET selects B1:B3 and C1 sums them">
+<div class="sw-grid-result">
 
 | 1 | 10 | **60** |
 | --- | --- | --- |
 | 2 | 20 | |
 | 3 | 30 | |
+
+<figcaption>Result: <code>OFFSET</code> selects B1:B3 and C1 sums them</figcaption>
 
 </div>
 
