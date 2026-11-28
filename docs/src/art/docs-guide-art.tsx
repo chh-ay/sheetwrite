@@ -221,7 +221,7 @@ export function ShellTutorialDiagram() {
   return (
     <FanFigure
       source={{
-        title: "createSpreadsheetShell(host, { grid, ribbon })",
+        title: "createSpreadsheetShell()",
         lines: ["Owns one Grid and its chrome;", "shell.destroy() removes them all"],
       }}
       text={{

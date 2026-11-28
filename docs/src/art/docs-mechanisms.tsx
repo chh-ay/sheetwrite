@@ -214,7 +214,7 @@ export function StreamingImportDiagram() {
           lines: ["Parsed from bounded", "inflated chunks"],
           tone: "accent",
         },
-        { title: "Snapshot cells", lines: ["Built as rows stream in"] },
+        { title: "Snapshot cells", lines: ["Built row by row"] },
       ]}
       text={{
         title: "How a large XLSX file imports",

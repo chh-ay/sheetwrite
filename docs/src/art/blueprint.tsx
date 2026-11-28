@@ -55,13 +55,22 @@ export interface BlueprintSheet {
 }
 
 /** A small sheet's cell, its column letters' row and its row numbers' gutter. */
-const CELL = { w: 46, h: 20, head: 16, gutter: 18 } as const;
+const CELL = { w: 46, h: 22, head: 18, gutter: 20 } as const;
 const LETTERS = "ABCDEFGHIJ";
 /** The room above and below a small sheet in its box. */
 const SHEET_SPACE = 8;
 
 /** The height a small sheet takes in its box, with the room above and below it. */
 const sheet_height = (sheet: BlueprintSheet) => CELL.head + sheet.rows * CELL.h + 2 * SHEET_SPACE;
+
+/** A cell value's size (art.css `.bp-sheet__cell`, mono), and its room to the cell's sides. */
+const CELL_TEXT = { size: 12, pad: 6 } as const;
+
+/** A small sheet's column width: CELL.w, or wider when a value needs it. */
+function cell_width(sheet: BlueprintSheet): number {
+  const longest = Math.max(0, ...sheet.cells.map(([, , text]) => [...text].length));
+  return Math.max(CELL.w, longest * MONO_EM * CELL_TEXT.size + 2 * CELL_TEXT.pad);
+}
 
 /** One connector, from a point on one box's side to a point on another's. */
 export interface BlueprintEdge {
@@ -119,6 +128,8 @@ export const SPACING = {
   label: 8,
   /** From the drawing's outermost box, connector or label to the edge of its frame. */
   frame: 32,
+  /** The same on a phone's drawing, which has no room to spare. */
+  phoneFrame: 16,
   /** Card pictures: the same rules, scaled to a card's top, which is often a small thumbnail. */
   card: { insetX: 12, insetY: 8, link: 32, tile: 12, frame: 28 },
 } as const;
@@ -161,9 +172,9 @@ interface Face {
  * (browsers centre that box on `y` with dominant-baseline: central).
  */
 const TEXT = {
-  eyebrow: { face: { size: 10.5, isUppercase: true, tracking: 0.08 }, step: 16, box: 13 },
+  eyebrow: { face: { size: 12, isUppercase: true, tracking: 0.06 }, step: 18, box: 15 },
   title: { face: { size: 13 }, step: 18, box: 16 },
-  code: { face: { size: 11, isMono: true }, step: 16, box: 14 },
+  code: { face: { size: 12, isMono: true }, step: 17, box: 16 },
   line: { face: { size: 12, spread: 1.04 }, step: 16, box: 15 },
 } as const satisfies Record<string, { face: Face; step: number; box: number }>;
 type TextKind = keyof typeof TEXT;
@@ -241,7 +252,7 @@ export function nodeHeight(node: TextFields, isCard = false): number {
 export function nodeTextWidth(node: TextFields): number {
   const widths = rows_of(node).map((row) =>
     row.kind === "sheet"
-      ? CELL.gutter + row.sheet.cols * CELL.w
+      ? CELL.gutter + row.sheet.cols * cell_width(row.sheet)
       : set_width(row.text, TEXT[row.kind].face),
   );
   return Math.max(0, ...widths);
@@ -284,7 +295,7 @@ function Sheet(
   props: Readonly<{ sheet: BlueprintSheet; centre: number; y: number; width: number }>,
 ) {
   // Narrow boxes with many columns shrink the cells so the sheet stays inside the box.
-  const cw = Math.min(CELL.w, (props.width - CELL.gutter) / props.sheet.cols);
+  const cw = Math.min(cell_width(props.sheet), (props.width - CELL.gutter) / props.sheet.cols);
   const x = props.centre - (CELL.gutter + props.sheet.cols * cw) / 2;
   const left = x + CELL.gutter;
   const top = props.y + CELL.head;
@@ -627,13 +638,20 @@ function frame_of(layout: BlueprintLayout, geometry: readonly EdgeGeometry[], pa
   return { x: round(x), y: round(y), w: round(w), h: round(h) };
 }
 
+/** A layout moved into its frame: its boxes, each connector's geometry, and the frame. */
+interface PlacedLayout {
+  readonly nodes: readonly BlueprintNode[];
+  readonly edges: readonly { edge: BlueprintEdge; geometry: EdgeGeometry }[];
+  readonly frame: Rect;
+}
+
 /**
  * A layout's boxes, moved so its frame starts at the origin, each
  * connector's geometry, and the frame. Nothing is drawn at negative
  * coordinates: Chromium reports SVG text above the origin as taller than its
  * own box, which reads as clipped content.
  */
-function place_layout(layout: BlueprintLayout, pad: number) {
+function place_layout(layout: BlueprintLayout, pad: number): PlacedLayout {
   const by_id = (nodes: readonly BlueprintNode[]) => new Map(nodes.map((node) => [node.id, node]));
   const first = frame_of(
     layout,
@@ -656,8 +674,8 @@ function place_layout(layout: BlueprintLayout, pad: number) {
   };
 }
 
-function Drawing(props: Readonly<{ layout: BlueprintLayout; text: BlueprintText; id: string }>) {
-  const { nodes, edges, frame } = place_layout(props.layout, SPACING.frame);
+function Drawing(props: Readonly<{ placed: PlacedLayout; text: BlueprintText; id: string }>) {
+  const { nodes, edges, frame } = props.placed;
   return (
     <svg
       aria-labelledby={`${props.id}-title ${props.id}-desc`}
@@ -678,22 +696,31 @@ function Drawing(props: Readonly<{ layout: BlueprintLayout; text: BlueprintText;
 }
 
 /**
- * The widest a drawing may be, its frame included, at full size: about the
- * reading column, and a phone's. A wide drawing wider than that would shrink
- * its gaps to fit, so the figure shows its narrow layout, stacked and taller,
- * at every width.
+ * The widest a drawing may be, its frame included, at full size. A wide
+ * drawing fits the reading column beside the docs sidebar and outline; a
+ * narrow one fits a figure on a 360 px phone, on docs pages (316 px) and
+ * showcases (314 px). Neither is ever drawn smaller than its own size: where
+ * the wide one doesn't fit, the figure shows the narrow one, and the narrow
+ * one must fit.
  */
-const WIDEST = { wide: 736, narrow: 360 } as const;
+const WIDEST = { wide: 704, narrow: 314 } as const;
 
 /** The width a layout fills: the widest drawing less its frame's padding. */
 export const ROOM = {
   wide: WIDEST.wide - 2 * SPACING.frame,
-  narrow: WIDEST.narrow - 2 * SPACING.frame,
+  narrow: WIDEST.narrow - 2 * SPACING.phoneFrame,
 } as const;
 
 /**
- * A blueprint figure: the wide layout, and the narrow one art.css shows on
- * small screens, each on its dotted canvas, and a note under the canvas.
+ * The figure widths from which art.css shows the wide drawing (its
+ * `data-wide` rules): the wide drawing's width rounded up to one of these.
+ */
+const WIDE_FROM = [384, 448, 512, 576, 640, 704] as const;
+
+/**
+ * A blueprint figure: the wide layout, and the narrow one art.css shows in
+ * a figure narrower than the wide drawing, each on its dotted canvas, and a
+ * note under the canvas.
  */
 export function BlueprintDiagram(
   props: Readonly<{
@@ -708,16 +735,27 @@ export function BlueprintDiagram(
   }>,
 ): JSX.Element {
   const id = createUniqueId();
+  const narrow = place_layout(props.narrow, SPACING.phoneFrame);
   // Half a unit of slack absorbs rounding in layouts that fill the room exactly.
-  const fits = place_layout(props.wide, SPACING.frame).frame.w <= WIDEST.wide + 0.5;
-  const wide = fits ? props.wide : props.narrow;
+  if (narrow.frame.w > WIDEST.narrow + 0.5) {
+    const widest = props.narrow.nodes.reduce((most, node) =>
+      nodeWidth(node) > nodeWidth(most) ? node : most,
+    );
+    throw new Error(
+      `The phone drawing of "${props.text.title}" is ${narrow.frame.w} wide; a phone has ${WIDEST.narrow}. Its widest box, "${widest.title || widest.code?.[0] || widest.id}", needs ${Math.ceil(nodeWidth(widest))}`,
+    );
+  }
+  const wide = place_layout(props.wide, SPACING.frame);
+  const wide_from = WIDE_FROM.find((width) => wide.frame.w <= width + 0.5);
   return (
-    <div class="sw-art-diagram">
-      <div class="sw-art-diagram__canvas sw-art-diagram__wide">
-        <Drawing id={`${id}-wide`} layout={wide} text={props.text} />
-      </div>
+    <div class="sw-art-diagram" data-wide={wide_from}>
+      <Show when={wide_from !== undefined}>
+        <div class="sw-art-diagram__canvas sw-art-diagram__wide">
+          <Drawing id={`${id}-wide`} placed={wide} text={props.text} />
+        </div>
+      </Show>
       <div class="sw-art-diagram__canvas sw-art-diagram__narrow">
-        <Drawing id={`${id}-narrow`} layout={props.narrow} text={props.text} />
+        <Drawing id={`${id}-narrow`} placed={narrow} text={props.text} />
       </div>
       <Show when={props.note}>
         {(note) => (

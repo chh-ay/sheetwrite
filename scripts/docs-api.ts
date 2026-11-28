@@ -153,7 +153,10 @@ function unique_documentation_candidate(
     (candidate) => candidate.packageName === package_name,
   );
   if (package_candidates.length === 1) return package_candidates[0];
-  return candidates.length === 1 ? candidates[0] : undefined;
+  if (candidates.length === 1) return candidates[0];
+  // A symbol another package exports from several entry points links to its page at the package root.
+  const roots = candidates.filter((candidate) => candidate.entry.subpath === ".");
+  return roots.length === 1 ? roots[0] : undefined;
 }
 
 /**

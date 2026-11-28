@@ -303,7 +303,7 @@ export function FontFieldsDiagram() {
         },
         {
           from: { title: "Wrap", code: ["wrap: true"] },
-          to: { title: "Long text wraps onto more lines in the cell" },
+          to: { title: "Long text wraps in the cell" },
         },
       ]}
       text={{

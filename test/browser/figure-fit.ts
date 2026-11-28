@@ -12,7 +12,9 @@
  *   pixels, and keeps its `inset` to the border (in drawing units: CSS
  *   pixels at full size) on every side;
  * - no two boxes overlap or sit closer than `gap` drawing units, and no
- *   connector's label covers a box.
+ *   connector's label covers a box;
+ * - a diagram's text is drawn at least READABLE CSS pixels high: a figure
+ *   narrower than a drawing shows its phone drawing, never a smaller one.
  *
  * Diagrams and the smaller card pictures each have their own limits, from
  * the kit's spacing scale (SPACING in blueprint.tsx). Section card
@@ -31,8 +33,12 @@ export interface FitDefect {
 }
 
 export async function findFigureFitDefects(): Promise<FitDefect[]> {
-  /** Limits for diagrams and card pictures: frame padding in CSS pixels, inset and gap in drawing units. */
-  const DIAGRAM = { framePadding: 16, inset: { x: 15.5, y: 15.5 }, gap: 23.5 };
+  /**
+   * Limits for diagrams and card pictures: frame padding in CSS pixels, inset
+   * and gap in drawing units. A phone drawing pads its frame by 16 units:
+   * the limit leaves half a pixel of slack under that.
+   */
+  const DIAGRAM = { framePadding: 15.5, inset: { x: 15.5, y: 15.5 }, gap: 23.5 };
   const CARD = { framePadding: 8, inset: { x: 11.5, y: 7.5 }, gap: 11.5 };
   /** How far the drawing may sit off centre, in CSS pixels. */
   const CENTRE_TOLERANCE = 1.5;
@@ -42,6 +48,8 @@ export async function findFigureFitDefects(): Promise<FitDefect[]> {
   const ILLUSTRATION = { padding: 16, gap: 16 };
   /** Rects smaller than this in an illustration are marks or cells, not boxes. */
   const MIN_BOX = { width: 24, height: 16 };
+  /** The smallest a diagram's text may be drawn, in CSS pixels; a connector's label may be a little smaller. */
+  const READABLE = { text: 12, label: 11 };
 
   interface Box {
     x: number;
@@ -112,6 +120,24 @@ export async function findFigureFitDefects(): Promise<FitDefect[]> {
     const report = (problem: string) => defects.push({ picture, problem });
     const limits = svg.classList.contains("sw-blueprint--card") ? CARD : DIAGRAM;
     const frame = screen_box(svg);
+
+    // Diagram text drawn at a readable size; card pictures are decorative thumbnails.
+    if (limits === DIAGRAM) {
+      const scale = svg.getScreenCTM()?.a ?? 1;
+      const smallest = [...svg.querySelectorAll<SVGTextElement>("text")]
+        .map((text) => ({
+          text,
+          drawn: Number.parseFloat(getComputedStyle(text).fontSize) * scale,
+          least: text.classList.contains("bp-edge__label") ? READABLE.label : READABLE.text,
+        }))
+        .filter(({ drawn, least }) => drawn < least - 0.05)
+        .sort((a, b) => a.drawn - b.drawn)[0];
+      if (smallest !== undefined) {
+        report(
+          `"${smallest.text.textContent}" is drawn ${round(smallest.drawn)} px high; at least ${smallest.least}`,
+        );
+      }
+    }
     const nodes = [...svg.querySelectorAll<SVGGElement>(".bp-node")];
     const boxes = nodes.map((node) => ({
       node,

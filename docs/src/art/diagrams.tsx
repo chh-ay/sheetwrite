@@ -170,6 +170,9 @@ export function CommandModelDiagram(): JSX.Element {
   );
 }
 
+/** The seam's column on proof pages (proofs.css, 18rem on wide screens), less the phone frame. */
+const SEAM_WIDTH = 288 - 2 * SPACING.phoneFrame;
+
 function seam_layout(
   interfaces: readonly (readonly [name: string, methods: readonly string[]])[],
 ): BlueprintLayout {
@@ -180,7 +183,7 @@ function seam_layout(
       title: name,
       code: methods,
     };
-    const placed = node({ id: `seam-${index}`, x: 0, y, w: 264, tone: "accent", ...text });
+    const placed = node({ id: `seam-${index}`, x: 0, y, w: SEAM_WIDTH, tone: "accent", ...text });
     y += placed.rect.h + SPACING.tile;
     return placed;
   });

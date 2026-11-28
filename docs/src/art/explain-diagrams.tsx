@@ -200,7 +200,7 @@ export function StorageDiagram() {
       sources={[
         { eyebrow: "IndexedDB", title: "Snapshot", lines: ["Compacted state"] },
         { title: "Operation tail", lines: ["Capped by records and bytes"] },
-        { title: "Pending queue", lines: ["Durable, unacknowledged commits"] },
+        { title: "Pending queue", lines: ["Unacknowledged commits,", "kept durably"] },
       ]}
       steps={[
         {
