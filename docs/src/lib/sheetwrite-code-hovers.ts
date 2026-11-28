@@ -33,8 +33,11 @@ import { SheetwriteTypeEngine, type SheetwriteTypeHover } from "./sheetwrite-typ
 import { lineStartOffsets } from "./source-offsets.js";
 
 const SUPPORTED_LANGUAGES = new Set(["ts", "tsx", "vue", "svelte"]);
-/** Generated API fences: whole declarations (`ts`) and single members (`ts-member`). */
-const GENERATED_LANGUAGES = new Set(["ts", "ts-member"]);
+/**
+ * Generated API fences: whole declarations (`ts`), single members
+ * (`ts-member`) and single union variants (`ts-type`).
+ */
+const GENERATED_LANGUAGES = new Set(["ts", "ts-member", "ts-type"]);
 const LOW_QUALITY_HOVER = /\bany\b|\/\*unresolved\*\//;
 const LEADING_KIND = /^\(([\w-]+)\)\s+/gm;
 const IMPORT_SUFFIX = /\nimport .*$/s;

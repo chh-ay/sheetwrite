@@ -18,10 +18,7 @@ test("the model pivot regroups by related fields and reports broken keys", async
   await page.getByRole("button", { name: "Repeat a product ID" }).click();
   await expect(products.getByText("A lookup key repeats")).toBeVisible();
   await expect(revenue).not.toHaveText(total);
-  await page
-    .getByRole("complementary", { name: "Controls" })
-    .getByRole("button", { name: "Undo" })
-    .click();
+  await page.getByRole("group", { name: "Try it" }).getByRole("button", { name: "Undo" }).click();
   await expect(products.getByText("Keys match")).toBeVisible();
   await expect(revenue).toHaveText(total);
 

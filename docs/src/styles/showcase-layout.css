@@ -614,15 +614,19 @@ a.sw-showcase__call-name:hover {
   bottom: auto;
 }
 
-/* A step that takes typed input: a field and its submit button. */
+/* A step that takes typed input: a field and its submit button. They wrap
+   rather than run past a narrow bar. */
 .sw-showcase__try-form {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sw-space-2);
   align-items: center;
+  min-width: 0;
 }
 
 .sw-showcase__try-form input {
-  width: 12rem;
+  flex: 1 1 10rem;
+  max-width: 14rem;
   min-width: 0;
   min-height: var(--sw-control-height);
   padding: 0 var(--sw-space-3);

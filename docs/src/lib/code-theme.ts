@@ -196,6 +196,12 @@ const CLASS_MEMBER_RULES = [
   "punctuation-semicolon",
 ];
 
+/**
+ * TypeScript read as the inside of a class or interface, for API pages that
+ * show one member per fence (```ts-member). Plain TypeScript reads a lone
+ * `readonly store: Store;` as a labelled statement and leaves it uncoloured;
+ * this grammar gives modifiers, properties, methods and types their roles.
+ */
 const TS_MEMBER_GRAMMAR: ShikiLanguage = {
   name: "ts-member",
   scopeName: "source.ts.member",
@@ -204,10 +210,22 @@ const TS_MEMBER_GRAMMAR: ShikiLanguage = {
 };
 
 /**
+ * TypeScript read as a type, for API pages that show one variant of a union
+ * per fence (```ts-type). Plain TypeScript reads a lone `number` or
+ * `{ error: string }` as an expression and leaves its names uncoloured.
+ */
+const TS_TYPE_GRAMMAR: ShikiLanguage = {
+  name: "ts-type",
+  scopeName: "source.ts.type",
+  embeddedLangs: ["typescript"],
+  patterns: [{ include: "source.ts#type" }],
+};
+
+/**
  * The packages between the docs and Shiki's bundled grammars, outermost
- * first. `ts-member` embeds TypeScript, and Shiki registers an embedded
- * language only together with its grammar, so the docs load the exact
- * grammar Expressive Code's own Shiki ships.
+ * first. `ts-member` and `ts-type` embed TypeScript, and Shiki registers an
+ * embedded language only together with its grammar, so the docs load the
+ * exact grammar Expressive Code's own Shiki ships.
  */
 const SHIKI_DEPENDENCY_CHAIN = [
   "rehype-expressive-code",
@@ -224,18 +242,12 @@ function bundled_type_script_grammar_url(): string {
   return pathToFileURL(createRequire(resolved).resolve("@shikijs/langs/typescript")).href;
 }
 
-/**
- * TypeScript read as the inside of a class or interface, for API pages that
- * show one member per fence (```ts-member). Plain TypeScript reads a lone
- * `readonly store: Store;` as a labelled statement and leaves it uncoloured;
- * this grammar gives modifiers, properties, methods and types their roles.
- * Loaded with the TypeScript grammar it builds on.
- */
-export function tsMemberLanguage(): ShikiLanguageInput {
+/** `ts-member` and `ts-type`, loaded with the TypeScript grammar they build on. */
+export function typeScriptFragmentLanguages(): ShikiLanguageInput {
   const typescript_url = bundled_type_script_grammar_url();
   return async () => {
     // The grammar is not a docs dependency; its path is resolved through Shiki at run time.
     const typescript: { default: ShikiLanguage[] } = await import(typescript_url);
-    return [...typescript.default, TS_MEMBER_GRAMMAR];
+    return [...typescript.default, TS_MEMBER_GRAMMAR, TS_TYPE_GRAMMAR];
   };
 }

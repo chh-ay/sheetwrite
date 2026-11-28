@@ -19,7 +19,7 @@ grid.actions.stepFontSize(1);
 grid.actions.setVerticalAlign("bottom");
 ```
 
-<div class="sw-grid-result" data-caption="Result: A1 is bold, 16 px Georgia, wrapped and top-aligned. A2:B4 use Calibri at 11 pt and align to the bottom. Fonts fall back to the theme font when unavailable.">
+<div class="sw-grid-result" data-caption="Result: A1 is bold, 16 px Georgia, wrapped and top-aligned. A2:B4 use Calibri at 11 pt and align to the bottom.">
 
 | <strong>Quarterly sales for the north and east regions</strong> | 0 |
 | --- | ---: |

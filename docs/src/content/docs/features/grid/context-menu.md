@@ -23,7 +23,7 @@ grid.setConfig(config);
   <div><span>Download CSV</span></div>
 </div>
 
-<figcaption>Result: right-clicking Ada opens these three menu rows, with a separator after Copy value. The cell value is unchanged. Static preview; the copy shortcut is shown for Windows/Linux.</figcaption>
+<figcaption>Result: right-clicking Ada opens these three menu rows, with a separator after Copy value. This static preview shows the Windows and Linux copy shortcut.</figcaption>
 
 </div>
 

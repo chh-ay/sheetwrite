@@ -9,7 +9,6 @@ use super::{placed_cell, placed_range, range_view, EvalPass};
 
 use super::preview_limits;
 use std::cell::Cell;
-use std::mem::size_of;
 
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.

@@ -14,6 +14,7 @@
 // stay readable over the dots and the lines.
 import { createUniqueId, For, type JSX, Show } from "solid-js";
 
+import { CaptionText } from "../components/CaptionText.js";
 import {
   anchor,
   arrowHead,
@@ -699,7 +700,10 @@ export function BlueprintDiagram(
     text: BlueprintText;
     wide: BlueprintLayout;
     narrow: BlueprintLayout;
-    /** One sentence under the drawing, in page text, so it wraps at any width. */
+    /**
+     * One or two short sentences under the drawing, in page text, so they
+     * wrap at any width. Text between backticks is inline code.
+     */
     note?: string;
   }>,
 ): JSX.Element {
@@ -715,7 +719,13 @@ export function BlueprintDiagram(
       <div class="sw-art-diagram__canvas sw-art-diagram__narrow">
         <Drawing id={`${id}-narrow`} layout={props.narrow} text={props.text} />
       </div>
-      <Show when={props.note}>{(note) => <p class="sw-art-note">{note()}</p>}</Show>
+      <Show when={props.note}>
+        {(note) => (
+          <p class="sw-art-note">
+            <CaptionText text={note()} />
+          </p>
+        )}
+      </Show>
     </div>
   );
 }

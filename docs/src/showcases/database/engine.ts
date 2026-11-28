@@ -13,6 +13,7 @@ import {
   DATABASE_TOTAL_CELL,
   makeDatabaseSeedSnapshot,
 } from "@docs/showcases/database-seed.js";
+import { openAtTopLeft } from "@docs/showcases/lib/grid-view.js";
 import {
   makeUsageSheet,
   USAGE_RANGE,
@@ -103,7 +104,7 @@ function resolve_database_grid_theme(host: HTMLElement): Partial<Theme> {
 }
 
 function mount_database_grid(host: HTMLElement, snapshot: unknown): Grid {
-  return createGridFromSnapshot(host, snapshot, {
+  const grid = createGridFromSnapshot(host, snapshot, {
     presentation: "data-grid",
     config: {
       contextMenu: [
@@ -116,6 +117,8 @@ function mount_database_grid(host: HTMLElement, snapshot: unknown): Grid {
     },
     theme: resolve_database_grid_theme(host),
   });
+  openAtTopLeft(grid);
+  return grid;
 }
 
 /** Attaches the storage-gauge and sync-event listeners one session needs. */

@@ -126,6 +126,53 @@ export function trackerReferenceIssues(documents: readonly MarkdownDocument[]): 
   return failures;
 }
 
+/**
+ * Fence languages the site highlights: Shiki's grammars for most, and the
+ * site's own `formula`, `ts-member` and `ts-type` grammars (code-theme.ts). A
+ * `perf-lanes` fence becomes a figure, not code. A fence with any other
+ * language, `text` included, or with none renders as plain monochrome text.
+ */
+const HIGHLIGHTED_FENCE_LANGUAGES = new Set([
+  "css",
+  "formula",
+  "html",
+  "js",
+  "perf-lanes",
+  "sh",
+  "sql",
+  "svelte",
+  "ts",
+  "ts-member",
+  "ts-type",
+  "tsx",
+  "vue",
+]);
+
+/** Every code block on the site is highlighted, so each fence names a language the site highlights. */
+export function unhighlightedFenceIssues(documents: readonly MarkdownDocument[]): string[] {
+  const failures: string[] = [];
+  for (const document of documents) {
+    let fences: Fence[];
+    try {
+      fences = parseFences(document.content);
+    } catch (error) {
+      // validate_documents reports the unclosed fence for this document.
+      if (error instanceof Error) continue;
+      throw error;
+    }
+
+    const source = posix(relative(repositoryRoot, document.path));
+    for (const fence of fences) {
+      if (HIGHLIGHTED_FENCE_LANGUAGES.has(fence.language)) continue;
+      const language = fence.language === "" ? "no language" : `language ${fence.language}`;
+      failures.push(
+        `${source}:${fence.line} code fence with ${language} renders unhighlighted; use one of ${[...HIGHLIGHTED_FENCE_LANGUAGES].join(", ")}`,
+      );
+    }
+  }
+  return failures;
+}
+
 export async function markdownDocuments(root: string): Promise<MarkdownDocument[]> {
   const documents: MarkdownDocument[] = [];
   const visit = async (directory: string): Promise<void> => {

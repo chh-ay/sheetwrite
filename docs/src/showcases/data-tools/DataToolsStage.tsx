@@ -3,7 +3,12 @@ import { createEffect, createSignal, For } from "solid-js";
 import { Icon } from "../../components/Icon.js";
 import { Select } from "../../components/Select.js";
 import { ActionError, useAction } from "../../lib/use-action.js";
-import { ShowcaseControlGroup, ShowcaseReadout, ShowcaseStage } from "../layout/ShowcaseLayout.js";
+import {
+  ShowcaseAction,
+  ShowcaseActions,
+  ShowcaseControlGroup,
+  ShowcaseStage,
+} from "../layout/ShowcaseLayout.js";
 import { createLiveScenario } from "../lib/live-scenario.js";
 import type {
   DataAction,
@@ -40,111 +45,16 @@ function probe_text(result: ProbeResult | null): string {
 
 type Snapshot = () => DataSnapshot | null;
 
-/** The Region and Customer filters, and the count of rows they leave. */
-function FilterControls(props: {
-  readonly snapshot: Snapshot;
-  readonly disabled: boolean;
-  readonly region: string;
-  readonly customer: string;
-  readonly onFilter: (region: string, customer: string) => void;
-  readonly onClear: () => void;
-}) {
-  return (
-    <ShowcaseControlGroup
-      description="Column filters narrow the view; the stored orders stay as they are."
-      title="Find the work"
-    >
-      <Select
-        id="data-region"
-        label="Region"
-        onChange={(value) => props.onFilter(value, props.customer)}
-        options={[
-          { label: "All regions", value: ALL_REGIONS },
-          ...(props.snapshot()?.regions ?? []).map((value) => ({ label: value, value })),
-        ]}
-        value={props.region}
-      />
-      <label class="sw-data-field">
-        <span>Customer</span>
-        <input
-          disabled={props.disabled}
-          onInput={(event) => props.onFilter(props.region, event.currentTarget.value)}
-          placeholder="Name contains, e.g. Northstar"
-          value={props.customer}
-        />
-      </label>
-      <ShowcaseReadout
-        items={[
-          {
-            label: "Rows visible",
-            value: (
-              <span data-testid="data-visible">
-                {props.snapshot()?.visible.toLocaleString() ?? "…"} /{" "}
-                {props.snapshot()?.total.toLocaleString() ?? "…"} rows visible
-              </span>
-            ),
-          },
-          {
-            label: "Filters",
-            value: props.snapshot()?.filters.length
-              ? (props.snapshot()?.filters ?? []).join(" · ")
-              : "None",
-          },
-        ]}
-      />
-      <Button disabled={props.disabled} onClick={() => props.onClear()} variant="quiet">
-        <Icon name="close" />
-        Clear view
-      </Button>
-    </ShowcaseControlGroup>
-  );
-}
-
-/** Row groups and hidden rows and columns, which compose with the filters. */
-function OrganizeControls(props: {
-  readonly snapshot: Snapshot;
-  readonly disabled: boolean;
-  readonly run: (action: DataAction) => void;
-}) {
-  return (
-    <ShowcaseControlGroup
-      description="The first dispatch batch is rows 1–24. Groups and hidden rows stay when filters clear."
-      title="Organize"
-    >
-      <div class="sw-data-actions">
-        <Button disabled={props.disabled} onClick={() => props.run("group")}>
-          <Icon name="layers" />
-          {props.snapshot()?.collapsed ? "Expand batch" : "Collapse batch"}
-        </Button>
-        <Button disabled={props.disabled} onClick={() => props.run("rows")}>
-          <Icon name={props.snapshot()?.hiddenRows ? "eye" : "eye-off"} />
-          {props.snapshot()?.hiddenRows ? "Unhide rows" : "Hide rows 25–27"}
-        </Button>
-        <Button disabled={props.disabled} onClick={() => props.run("columns")}>
-          <Icon name={props.snapshot()?.hiddenColumns ? "eye" : "eye-off"} />
-          {props.snapshot()?.hiddenColumns ? "Unhide columns" : "Hide freight & owner"}
-        </Button>
-      </div>
-      <p class="sw-data-note">
-        Hidden: {props.snapshot()?.hiddenRows ?? 0} rows, {props.snapshot()?.hiddenColumns ?? 0}{" "}
-        columns
-      </p>
-    </ShowcaseControlGroup>
-  );
-}
-
 /** Try each guarded column, as a user editing the stored order would. */
 function RuleControls(props: {
   readonly rules: readonly DataRuleProbe[];
   readonly snapshot: Snapshot;
   readonly disabled: boolean;
-  readonly run: (action: DataAction) => void;
   readonly probe: (key: ProbeKey) => void;
 }) {
-  const manager = () => props.snapshot()?.manager ?? false;
   return (
     <ShowcaseControlGroup
-      description="Each rule guards the stored order, so it holds while the view is filtered."
+      description="Each rule guards the stored order, so it holds while the view is filtered. The lock is a UI policy for your users: enforce the same rule on your server."
       title="Rules on the data"
     >
       <ul class="sw-data-rules">
@@ -172,28 +82,31 @@ function RuleControls(props: {
           }}
         </For>
       </ul>
-      <div aria-labelledby="data-role-label" class="sw-data-role" role="group">
-        <span id="data-role-label">Acting as</span>
-        <Button
-          aria-pressed={!manager()}
-          data-size="sm"
-          disabled={props.disabled}
-          onClick={() => props.run("operator")}
-        >
-          Operator
+    </ShowcaseControlGroup>
+  );
+}
+
+/** Hidden rows and columns, which compose with the filters and the batch group. */
+function HideControls(props: {
+  readonly snapshot: Snapshot;
+  readonly disabled: boolean;
+  readonly run: (action: DataAction) => void;
+}) {
+  return (
+    <ShowcaseControlGroup
+      description="Hidden rows and columns stay hidden when the filters clear."
+      title="Hide"
+    >
+      <div class="sw-data-actions">
+        <Button disabled={props.disabled} onClick={() => props.run("rows")}>
+          <Icon name={props.snapshot()?.hiddenRows ? "eye" : "eye-off"} />
+          {props.snapshot()?.hiddenRows ? "Unhide rows" : "Hide rows 25–27"}
         </Button>
-        <Button
-          aria-pressed={manager()}
-          data-size="sm"
-          disabled={props.disabled}
-          onClick={() => props.run("manager")}
-        >
-          Manager
+        <Button disabled={props.disabled} onClick={() => props.run("columns")}>
+          <Icon name={props.snapshot()?.hiddenColumns ? "eye" : "eye-off"} />
+          {props.snapshot()?.hiddenColumns ? "Unhide columns" : "Hide freight & owner"}
         </Button>
       </div>
-      <p class="sw-data-note">
-        The lock is a UI policy for your users. Enforce the same rule on your server.
-      </p>
     </ShowcaseControlGroup>
   );
 }
@@ -234,33 +147,99 @@ export function DataToolsStage(props: DataToolsStageProps) {
     run("clear");
   };
   const disabled = () => !live.snapshot()?.ready;
+  const manager = () => live.snapshot()?.manager ?? false;
+  const hidden = () => {
+    const snapshot = live.snapshot();
+    return snapshot ? `Hidden: ${snapshot.hiddenRows} rows, ${snapshot.hiddenColumns} columns` : "";
+  };
 
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions
+          extra={
+            <Button disabled={disabled()} onClick={clear} variant="quiet">
+              <Icon name="close" />
+              Clear view
+            </Button>
+          }
+        >
+          <ShowcaseAction
+            label="Filter the queue"
+            result={
+              <span data-testid="data-visible">
+                {live.snapshot()?.visible.toLocaleString() ?? "…"} /{" "}
+                {live.snapshot()?.total.toLocaleString() ?? "…"} rows visible
+              </span>
+            }
+          >
+            <div class="sw-showcase__try-form">
+              <Select
+                id="data-region"
+                label="Region"
+                onChange={(value) => filter(value, customer())}
+                options={[
+                  { label: "All regions", value: ALL_REGIONS },
+                  ...(live.snapshot()?.regions ?? []).map((value) => ({ label: value, value })),
+                ]}
+                value={region()}
+              />
+              <input
+                aria-label="Customer"
+                disabled={disabled()}
+                onInput={(event) => filter(region(), event.currentTarget.value)}
+                placeholder="Customer: Northstar"
+                value={customer()}
+              />
+            </div>
+          </ShowcaseAction>
+          <ShowcaseAction
+            disabled={disabled()}
+            icon="layers"
+            label={live.snapshot()?.collapsed ? "Expand rows 1–24" : "Collapse rows 1–24"}
+            onClick={() => run("group")}
+            result={hidden()}
+          />
+          <ShowcaseAction
+            hint="Managers may edit locked order IDs; operators may not."
+            label="Act as"
+          >
+            <div aria-label="Acting as" class="sw-data-role" role="group">
+              <Button
+                aria-pressed={!manager()}
+                data-size="sm"
+                disabled={disabled()}
+                onClick={() => run("operator")}
+              >
+                Operator
+              </Button>
+              <Button
+                aria-pressed={manager()}
+                data-size="sm"
+                disabled={disabled()}
+                onClick={() => run("manager")}
+              >
+                Manager
+              </Button>
+            </div>
+          </ShowcaseAction>
+        </ShowcaseActions>
+      }
       controls={
         <>
-          <FilterControls
-            customer={customer()}
-            disabled={disabled()}
-            onClear={clear}
-            onFilter={filter}
-            region={region()}
-            snapshot={live.snapshot}
-          />
-          <OrganizeControls disabled={disabled()} run={run} snapshot={live.snapshot} />
           <RuleControls
             disabled={disabled()}
             probe={probe}
             rules={props.rules}
-            run={run}
             snapshot={live.snapshot}
           />
-          <ActionError error={action.error} />
+          <HideControls disabled={disabled()} run={run} snapshot={live.snapshot} />
         </>
       }
       demo={
         <>
           <div class="sw-showcase__grid" data-testid="data-grid" ref={live.host} />
+          <ActionError error={action.error} />
           <p hidden={!(live.snapshot()?.error ?? live.error())} role="alert">
             {live.snapshot()?.error ?? live.error()}
           </p>

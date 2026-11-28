@@ -4,8 +4,8 @@ name: Deploy Production Docs
 # only builds and tests them (ci.yml). release.yml calls this workflow with the
 # release commit after npm publication. A maintainer can also start it by hand
 # to redeploy a release tag, or a later develop commit that has no pending
-# changesets: for example after the release size-history pull request or a
-# docs-only fix.
+# changeset that releases a package: for example after the release
+# size-history pull request or a docs-only fix.
 on:
   workflow_call:
     inputs:
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Release tag (for example @sheetwrite/core@0.6.1) or develop commit with no pending changesets.
+        description: Release tag (for example @sheetwrite/core@0.6.1) or develop commit with no pending changeset that releases a package.
         type: string
         required: true
 
@@ -43,11 +43,16 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       # A branch other than develop can hold unreviewed docs. The release
       # workflow tags a version only after npm publishes it, so a missing tag
       # means the version PR merged but npm does not have this version yet. A
-      # pending changeset means the commit holds package changes newer than
-      # that version. Either way the docs would describe unreleased behavior.
+      # pending changeset that releases a package means the commit holds
+      # package changes newer than that version. Either way the docs would
+      # describe unreleased behavior. An empty changeset releases nothing.
       - name: Require a released commit on develop
         id: commit
         run: |
@@ -57,20 +62,12 @@ jobs:
             printf '::error::@sheetwrite/core@%s has no release tag; npm has not published it\n' "$version"
             exit 1
           fi
-          pending=$(find .changeset -maxdepth 1 -name '*.md' ! -name README.md)
-          if [ -n "$pending" ]; then
-            printf '::error::Unreleased changesets at this commit:\n%s\n' "$pending"
-            exit 1
-          fi
+          bun scripts/pending-changesets.ts
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
       # The components rust-toolchain.toml names, installed before the parallel
       # cargo builds; otherwise each build races to download them.
       - name: Install pinned Rust toolchain

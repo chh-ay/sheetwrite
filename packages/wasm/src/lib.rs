@@ -112,8 +112,12 @@ pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxErro
 pub use formula_xlsx::{convert_xlsx_formulas, xlsx_array_formulas};
 #[cfg(feature = "formula-engine")]
 pub use query::DistinctColumn;
+#[cfg(feature = "analysis")]
+pub use store::pivots::{PivotFields, PivotOutput};
 #[cfg(feature = "formula-engine")]
-pub use store::{CellOut, CellStore};
+pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
+#[cfg(feature = "formula-engine")]
+pub use store::{CellOut, CellSnapshot, CellStore};
 #[cfg(feature = "formula-engine")]
 pub use window::WindowView;
 

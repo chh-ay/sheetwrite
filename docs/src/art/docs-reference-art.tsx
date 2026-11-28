@@ -115,7 +115,7 @@ export function RebaseDiagram() {
           tone: "muted",
         },
       }}
-      note="Validate untrusted snapshot JSON first: SnapshotValidationError names the failing path."
+      note="Validate untrusted snapshot JSON first: `SnapshotValidationError` names the failing path."
       steps={[
         { title: "Pending local ops", lines: ["Not yet acknowledged by the server"] },
         {

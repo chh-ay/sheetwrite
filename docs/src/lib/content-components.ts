@@ -1,6 +1,7 @@
 import { ICON_ID_PREFIX } from "../icons/icon-href.js";
 import type { IconName } from "../icons/icon-names.js";
 import { element, type HastNode } from "./build-hast.js";
+import { captionParts, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.js";
 import {
   LATEST_RELEASE,
   RELEASES,
@@ -129,6 +130,23 @@ export const DIAGRAMS_PATH = "/figures/diagrams/";
 export const ILLUSTRATIONS_PATH = "/figures/illustrations/";
 
 const text = (value: string): ContentNode => ({ type: "text", value });
+
+/**
+ * A caption's nodes: its runs between backticks become inline code. Shot
+ * captions are placed after the pipeline marks short inline code, so short
+ * code gets its class here.
+ */
+function caption_nodes(caption: string): ContentNode[] {
+  return captionParts(caption).map((part) =>
+    part.isCode
+      ? element(
+          "code",
+          [text(part.text)],
+          part.text.length <= SHORT_CODE_LENGTH ? { className: [SHORT_CODE_CLASS] } : {},
+        )
+      : text(part.text),
+  );
+}
 
 function attribute(node: ContentNode, name: string): string | undefined {
   const found = node.attributes?.find((item) => item.name === name);
@@ -367,11 +385,15 @@ function frame(node: ContentNode): ContentNode {
     caption === undefined
       ? []
       : tablet_caption === undefined || phone_caption === undefined
-        ? [text(caption)]
+        ? caption_nodes(caption)
         : [
-            element("span", [text(caption)], { className: ["sw-frame__caption--wide"] }),
-            element("span", [text(tablet_caption)], { className: ["sw-frame__caption--tablet"] }),
-            element("span", [text(phone_caption)], { className: ["sw-frame__caption--narrow"] }),
+            element("span", caption_nodes(caption), { className: ["sw-frame__caption--wide"] }),
+            element("span", caption_nodes(tablet_caption), {
+              className: ["sw-frame__caption--tablet"],
+            }),
+            element("span", caption_nodes(phone_caption), {
+              className: ["sw-frame__caption--narrow"],
+            }),
           ];
   return element(
     "figure",
@@ -489,13 +511,13 @@ export function framedShot(shot: FramedShot): HastNode {
         );
   const caption =
     narrow === undefined
-      ? [text(shot.caption)]
+      ? caption_nodes(shot.caption)
       : [
-          element("span", [text(shot.caption)], { className: ["sw-frame__caption--wide"] }),
-          element("span", [text(narrow.tablet.caption)], {
+          element("span", caption_nodes(shot.caption), { className: ["sw-frame__caption--wide"] }),
+          element("span", caption_nodes(narrow.tablet.caption), {
             className: ["sw-frame__caption--tablet"],
           }),
-          element("span", [text(narrow.phone.caption)], {
+          element("span", caption_nodes(narrow.phone.caption), {
             className: ["sw-frame__caption--narrow"],
           }),
         ];
@@ -566,7 +588,7 @@ function diagram(node: ContentNode): ContentNode {
     "figure",
     [
       element("div", [svg], { className: ["sw-frame__media"] }),
-      ...(caption === undefined ? [] : [element("figcaption", [text(caption)], {})]),
+      ...(caption === undefined ? [] : [element("figcaption", caption_nodes(caption), {})]),
     ],
     { className: ["sw-frame", "sw-frame--diagram"] },
   );
@@ -598,7 +620,7 @@ function annotated(node: ContentNode): ContentNode {
         className: ["sw-frame__media", "sw-annotated__media"],
       }),
       list,
-      ...(caption === undefined ? [] : [element("figcaption", [text(caption)], {})]),
+      ...(caption === undefined ? [] : [element("figcaption", caption_nodes(caption), {})]),
     ],
     { className: ["sw-frame", "sw-annotated"] },
   );

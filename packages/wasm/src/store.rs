@@ -46,8 +46,8 @@ pub(crate) mod pivot_output;
 #[cfg(all(test, feature = "analysis"))]
 mod pivot_tests;
 #[cfg(feature = "analysis")]
-mod pivots;
-mod range_transfer;
+pub(crate) mod pivots;
+pub(crate) mod range_transfer;
 mod recalculation;
 #[cfg(all(test, feature = "analysis"))]
 mod related_measure_tests;
@@ -184,6 +184,16 @@ pub struct CellStore {
         reason = "boxed so the field stays one pointer: most workbooks have no model"
     )]
     pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
+}
+
+/// A summary: the store holds whole workbooks.
+impl std::fmt::Debug for CellStore {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CellStore")
+            .field("sheet_names", &self.sheet_names)
+            .finish_non_exhaustive()
+    }
 }
 
 #[wasm_bindgen]
@@ -1794,6 +1804,7 @@ type ResolvedFormula = (Ast, ParseFeatures);
 
 /// Result of a single-cell read.
 #[wasm_bindgen]
+#[derive(Debug)]
 pub struct CellOut {
     kind: u8,
     num: f64,
@@ -1859,28 +1870,43 @@ pub struct CellSnapshot {
     strings: Vec<String>,
 }
 
+/// A summary: the lists hold one entry per requested cell.
+impl std::fmt::Debug for CellSnapshot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CellSnapshot")
+            .field("cells", &self.kinds.len())
+            .field("strings", &self.strings.len())
+            .finish_non_exhaustive()
+    }
+}
+
 #[wasm_bindgen]
 impl CellSnapshot {
     /// The kind of each cell's value (`KIND_*`), as [`CellOut::kind`] reports it.
     #[wasm_bindgen(getter, js_name = kinds)]
+    #[must_use]
     pub fn kinds(&self) -> Vec<u8> {
         self.kinds.clone()
     }
 
     /// Each cell's number, as [`CellOut::num`] reports it.
     #[wasm_bindgen(getter, js_name = numbers)]
+    #[must_use]
     pub fn numbers(&self) -> Vec<f64> {
         self.numbers.clone()
     }
 
     /// Each cell's style id, as [`CellOut::style`] reports it.
     #[wasm_bindgen(getter, js_name = styles)]
+    #[must_use]
     pub fn styles(&self) -> Vec<u32> {
         self.styles.clone()
     }
 
     /// Entry in [`Self::strings`] per cell, or `-1` for a cell without text.
     #[wasm_bindgen(getter, js_name = textIndex)]
+    #[must_use]
     pub fn text_index(&self) -> Vec<i32> {
         self.text_index.clone()
     }
@@ -1888,6 +1914,7 @@ impl CellSnapshot {
     /// The text of each cell that has one, in cell order; [`Self::text_index`]
     /// gives a cell's entry.
     #[wasm_bindgen(getter, js_name = strings)]
+    #[must_use]
     pub fn strings(&self) -> Vec<String> {
         self.strings.clone()
     }
