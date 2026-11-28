@@ -192,8 +192,9 @@ commit on `develop` and deploys them to Vercel. It runs in two ways:
   after the release size-history pull request merges, or for a docs-only fix.
   The run fails for a commit that is not on `develop`, whose
   `@sheetwrite/core` version has no release tag yet (the version pull request
-  merged but npm has not published it), or that has a pending changeset. In
-  each case the docs would describe changes npm does not have yet.
+  merged but npm has not published it), or that has a pending changeset that
+  releases a package. In each case the docs would describe changes npm does
+  not have yet. An empty changeset releases nothing, so it does not block.
 
 Add these secrets to the GitHub `Production` environment or the repository:
 

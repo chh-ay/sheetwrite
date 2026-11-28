@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -181,6 +181,8 @@ describe("CI and release workflow contracts", () => {
         await mkdir(join(repository, ".changeset"));
         await mkdir(join(repository, "packages", "core"), { recursive: true });
         await writeFile(join(repository, ".changeset", "README.md"), "Changesets\n");
+        // The guard runs the repository's own changeset script.
+        await symlink(join(root, "scripts"), join(repository, "scripts"));
         await set_version("1.0.0");
         const released = commit("released 1.0.0");
         git("tag", "@sheetwrite/core@1.0.0");
@@ -210,6 +212,13 @@ describe("CI and release workflow contracts", () => {
         expect(run_guard(versioned)).toBe(0);
         expect(run_guard(docs_fix)).toBe(0);
         expect(run_guard(unreviewed)).not.toBe(0);
+
+        // An empty changeset releases no package, so it does not block.
+        git("checkout", "--quiet", "--detach", docs_fix);
+        await writeFile(join(repository, ".changeset", "quiet.md"), "---\n---\n\nA build fix.\n");
+        const empty_changeset = commit("build fix with an empty changeset");
+        git("update-ref", "refs/remotes/origin/develop", empty_changeset);
+        expect(run_guard(empty_changeset)).toBe(0);
       } finally {
         await rm(repository, { recursive: true, force: true });
         await rm(output, { force: true });
