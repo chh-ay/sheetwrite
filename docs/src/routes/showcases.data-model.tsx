@@ -2,7 +2,6 @@ import { pageMeta } from "@docs/lib/seo.js";
 import {
   ORDER_ROWS,
   PENDING_SNAPSHOT,
-  PIVOT_ROWS_USED,
   RELATIONSHIPS,
   ROW_FIELDS,
   type RowFieldId,
@@ -94,7 +93,6 @@ function DataModelShowcase() {
                 label: ROW_FIELDS[id].label,
               })),
               unknownProduct: UNKNOWN_PRODUCT,
-              rowsUsed: PIVOT_ROWS_USED,
             }}
           />
         }

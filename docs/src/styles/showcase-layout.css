@@ -505,7 +505,7 @@ a.sw-showcase__call-name:hover {
   background: var(--sw-surface-1);
 }
 
-.sw-showcase__try:not(:has(> .sw-showcase__try-extra)) {
+.sw-showcase__try:not(:has(> .sw-showcase__try-extra:not(:empty))) {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
@@ -590,6 +590,11 @@ a.sw-showcase__call-name:hover {
   align-items: center;
 }
 
+/* An extra slot whose control is not shown right now takes no column. */
+.sw-showcase__try-extra:empty {
+  display: none;
+}
+
 /* A select in a step: the step's label names it, so its own label is for
    screen readers only. */
 .sw-showcase__try .sw-select__label {
@@ -609,15 +614,19 @@ a.sw-showcase__call-name:hover {
   bottom: auto;
 }
 
-/* A step that takes typed input: a field and its submit button. */
+/* A step that takes typed input: a field and its submit button. They wrap
+   rather than run past a narrow bar. */
 .sw-showcase__try-form {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sw-space-2);
   align-items: center;
+  min-width: 0;
 }
 
 .sw-showcase__try-form input {
-  width: 12rem;
+  flex: 1 1 10rem;
+  max-width: 14rem;
   min-width: 0;
   min-height: var(--sw-control-height);
   padding: 0 var(--sw-space-3);
@@ -637,9 +646,29 @@ a.sw-showcase__call-name:hover {
   outline-offset: var(--sw-space-0-5);
 }
 
-/* Touch screens of any width: every try-bar control is a 44 px target. */
+/* Every showcase control outside the grid's own chrome is at least a 32 px
+   target for a mouse or trackpad, and 44 px on a touch screen of any width
+   (tablets and touch laptops in the desktop layout too). */
+.sw-showcase__stage
+  :is(
+    .sw-button,
+    .sw-demo-radio-item,
+    .sw-select__trigger,
+    select,
+    input:not([type="checkbox"], [type="radio"], [type="hidden"])
+  ):not([class*="sheetwrite"] *) {
+  min-height: 2rem;
+}
+
 @media (pointer: coarse) {
-  .sw-showcase__try :is(.sw-button, .sw-select__trigger, select, input) {
+  .sw-showcase__stage
+    :is(
+      .sw-button,
+      .sw-demo-radio-item,
+      .sw-select__trigger,
+      select,
+      input:not([type="checkbox"], [type="radio"], [type="hidden"])
+    ):not([class*="sheetwrite"] *) {
     min-height: 2.75rem;
   }
 }
@@ -679,9 +708,11 @@ a.sw-showcase__call-name:hover {
     flex-wrap: nowrap;
   }
 
+  /* At most three quarters of the screen, so the next step always shows at
+     the right edge as the cue that the row scrolls. */
   .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-step {
     flex: none;
-    max-width: 80vw;
+    max-width: 75vw;
     scroll-snap-align: start;
   }
 
