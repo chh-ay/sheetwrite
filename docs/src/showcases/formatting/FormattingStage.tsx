@@ -1,12 +1,11 @@
 import { errorText } from "@docs/lib/errors.js";
-import type { StyleCommand } from "@docs/showcases/scenarios/formatting.js";
-import { createSignal, For, onCleanup, onMount } from "solid-js";
+import { EMPHASIS, TARGET_FONT } from "@docs/showcases/scenarios/formatting.js";
+import { createSignal, onCleanup, onMount } from "solid-js";
 
-import { Icon } from "../../components/Icon.js";
-import { ActionError, pendingProps, useAction } from "../../lib/use-action.js";
-import { ShowcaseControlGroup, ShowcaseStage } from "../layout/ShowcaseLayout.js";
+import { Select } from "../../components/Select.js";
+import { ActionError, useAction } from "../../lib/use-action.js";
+import { ShowcaseAction, ShowcaseActions, ShowcaseStage } from "../layout/ShowcaseLayout.js";
 import { whenNearViewport } from "../lib/near-viewport.js";
-import { Button } from "../ui/Button.js";
 import type { FormattingBudget } from "./boot.js";
 import { roundTripReport, setRoundTripReport } from "./store.js";
 
@@ -17,17 +16,18 @@ export const FONT_FAMILIES = ["Arial", "Georgia", "Courier New", UNAVAILABLE_FON
 /** Props of {@link FormattingStage}, from the scenario's checked data. */
 export interface FormattingStageProps {
   readonly formats: readonly { readonly label: string; readonly code: string }[];
-  readonly styleCommands: readonly StyleCommand[];
 }
 
-/** The formatting showcase's island: the budget, its style controls and the XLSX proof. */
+/** The formatting showcase's island: the budget, its style steps and the XLSX proof. */
 export function FormattingStage(props: FormattingStageProps) {
   let host!: HTMLDivElement;
   let formula_host!: HTMLDivElement;
   const [budget, set_budget] = createSignal<FormattingBudget | null>(null);
   const [status, set_status] = createSignal("Loading the budget…");
   const [boot_error, set_boot_error] = createSignal<string | null>(null);
+  const [emphasised, set_emphasised] = createSignal(false);
   const [format, set_format] = createSignal("$#,##0.00");
+  const [font, set_font] = createSignal<string>(TARGET_FONT);
   const action = useAction();
 
   onMount(() => {
@@ -65,168 +65,99 @@ export function FormattingStage(props: FormattingStageProps) {
     );
   };
   const disabled = () => budget() === null || action.pending;
+  const format_label = () =>
+    props.formats.find((option) => option.code === format())?.label ?? format();
   const report = roundTripReport;
 
   return (
     <ShowcaseStage
-      controls={
-        <>
-          <ShowcaseControlGroup
-            description={
-              <>
-                Controls style the revenue pair <strong>B3:C3</strong>; other cells stay a reference
-                palette.
-              </>
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            disabled={disabled()}
+            icon="sparkle"
+            label="Bold, fill and outline B3:C3"
+            onClick={() =>
+              run((current) => {
+                current.styleTarget(EMPHASIS);
+                set_emphasised(true);
+                set_status("Emphasis applied · B3:C3");
+              })
             }
-            title="Emphasis and decoration"
-          >
-            <div class="sw-formatting-buttons">
-              <For each={props.styleCommands}>
-                {(command) => (
-                  <Button
-                    data-size="sm"
-                    disabled={disabled()}
-                    onClick={() =>
-                      run((current) => {
-                        current.applyStyleCommand(command);
-                        set_status(`${command} applied · B3:C3`);
-                      })
-                    }
-                  >
-                    {command}
-                  </Button>
-                )}
-              </For>
-            </div>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="General opts out of the column's currency format. Column G shows every format at once."
-            title="Number format"
-          >
-            <div class="sw-formatting-buttons">
-              <For each={props.formats}>
-                {(option) => (
-                  <Button
-                    aria-pressed={format() === option.code}
-                    data-size="sm"
-                    disabled={disabled()}
-                    onClick={() =>
-                      run((current) => {
-                        current.applyNumberFormat(option.code);
-                        set_format(option.code);
-                        set_status(`${option.label} applied · B3:C3`);
-                      })
-                    }
-                  >
-                    {option.label}
-                  </Button>
-                )}
-              </For>
-            </div>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup title="Font family">
-            <div class="sw-formatting-buttons">
-              <For each={FONT_FAMILIES}>
-                {(family) => (
-                  <Button
-                    data-size="sm"
-                    disabled={disabled()}
-                    onClick={() =>
-                      run((current) => {
-                        current.styleTarget({ fontFamily: family });
-                        set_status(`${family} applied · B3:C3`);
-                      })
-                    }
-                  >
-                    {family === UNAVAILABLE_FONT ? "Theme fallback" : family}
-                  </Button>
-                )}
-              </For>
-            </div>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup title="Placement and size">
-            <div class="sw-formatting-buttons">
-              <For each={["left", "center", "right"] as const}>
-                {(align) => (
-                  <Button
-                    data-size="sm"
-                    disabled={disabled()}
-                    onClick={() => run((current) => current.styleTarget({ align }))}
-                  >
-                    Align {align}
-                  </Button>
-                )}
-              </For>
-              <For each={["top", "middle", "bottom"] as const}>
-                {(vertical_align) => (
-                  <Button
-                    data-size="sm"
-                    disabled={disabled()}
-                    onClick={() =>
-                      run((current) => current.styleTarget({ verticalAlign: vertical_align }))
-                    }
-                  >
-                    {vertical_align}
-                  </Button>
-                )}
-              </For>
-              <Button
-                data-size="sm"
-                disabled={disabled()}
-                onClick={() => run((current) => current.styleTarget({ fontSize: 18 }))}
-              >
-                18 px
-              </Button>
-              <Button
-                data-size="sm"
-                disabled={disabled()}
-                onClick={() => run((current) => current.styleTarget({ wrap: true }))}
-              >
-                Wrap
-              </Button>
-            </div>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="Export the current edits, decode them with @sheetwrite/xlsx and compare styles, column defaults and conditional rules."
-            title="Prove it in XLSX"
-          >
-            <Button
-              disabled={disabled()}
-              {...pendingProps(action.pending)}
-              onClick={() =>
-                run(async (current) => {
-                  setRoundTripReport(await current.roundTrip());
+            result={emphasised() ? "Bold, green fill, mixed borders" : ""}
+            testId="formatting-emphasis"
+          />
+          <ShowcaseAction label="Pick a number format" result={`B3 as ${format_label()}`}>
+            <Select
+              id="formatting-format"
+              label="Number format"
+              onChange={(code) =>
+                run((current) => {
+                  current.styleTarget({ numberFormat: code });
+                  set_format(code);
+                  set_status(`${format_label()} applied · B3:C3`);
                 })
               }
-              variant="primary"
-            >
-              <Icon name="refresh" />
-              Export, then re-import XLSX
-            </Button>
-            <output
-              aria-live="polite"
-              class="sw-formatting-report"
-              data-testid="formatting-roundtrip"
-            >
-              {report()
-                ? `${report()?.differences.length === 0 ? "Verified" : "Mismatch"} · ${report()?.checkedCells} cells compared · ${report()?.byteLength.toLocaleString("en-US")} XLSX bytes · ${report()?.differences.length} differences · ${report()?.warnings.length} warnings`
-                : "Not run yet. The proof uses your current workbook, including live edits."}
-            </output>
-            <ActionError error={boot_error() ?? action.error} />
-          </ShowcaseControlGroup>
-        </>
+              options={props.formats.map((option) => ({ label: option.label, value: option.code }))}
+              value={format()}
+            />
+          </ShowcaseAction>
+          <ShowcaseAction
+            label="Pick a font"
+            result={
+              font() === UNAVAILABLE_FONT
+                ? "Not installed: the theme font stands in"
+                : `B3:C3 in ${font()}`
+            }
+          >
+            <Select
+              id="formatting-font"
+              label="Font"
+              onChange={(family) =>
+                run((current) => {
+                  current.styleTarget({ fontFamily: family });
+                  set_font(family);
+                  set_status(`${family} applied · B3:C3`);
+                })
+              }
+              options={FONT_FAMILIES.map((family) => ({
+                label: family === UNAVAILABLE_FONT ? "A font no one has" : family,
+                value: family,
+              }))}
+              value={font()}
+            />
+          </ShowcaseAction>
+          <ShowcaseAction
+            disabled={disabled()}
+            icon="refresh"
+            label="Export, then re-import XLSX"
+            onClick={() =>
+              run(async (current) => {
+                setRoundTripReport(await current.roundTrip());
+              })
+            }
+            result={
+              <span data-testid="formatting-roundtrip">
+                {report()
+                  ? `${report()?.differences.length === 0 ? "Verified" : "Mismatch"} · ${report()?.checkedCells} cells · ${report()?.byteLength.toLocaleString("en-US")} bytes · ${report()?.differences.length} differences`
+                  : "Compares every cell's style after the round trip"}
+              </span>
+            }
+            testId="formatting-roundtrip-run"
+          />
+        </ShowcaseActions>
       }
       demo={
         <>
           <div
-            class="sw-formatting-formula"
+            class="sw-showcase__formula-row"
             ref={(element) => {
               formula_host = element;
             }}
           />
           <div
             aria-label="Operating budget"
-            class="sw-formatting-grid"
+            class="sw-showcase__grid"
             ref={(element) => {
               host = element;
             }}
@@ -236,6 +167,7 @@ export function FormattingStage(props: FormattingStageProps) {
             Negative variance is highlighted by a live conditional rule. Edit the actuals to change
             it.
           </p>
+          <ActionError error={boot_error() ?? action.error} />
         </>
       }
       demoActions={

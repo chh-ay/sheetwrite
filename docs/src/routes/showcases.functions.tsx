@@ -1,5 +1,5 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { FAMILIES, FAMILY_ROWS_USED, FUNCTION_NAMES } from "@docs/showcases/scenarios/functions.js";
+import { FAMILIES, FUNCTION_NAMES } from "@docs/showcases/scenarios/functions.js";
 import FunctionsSnippet from "@docs/showcases/snippets/functions.mdx";
 import FunctionsSnippetSource from "@docs/showcases/snippets/functions.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
@@ -89,7 +89,6 @@ function FunctionsShowcase() {
             props={{
               families: FAMILIES.map(family_choice),
               firstFamily: family_choice(FAMILIES[0]),
-              rowsUsed: FAMILY_ROWS_USED,
             }}
           />
         }

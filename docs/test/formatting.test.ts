@@ -4,10 +4,10 @@ import { createGridFromSnapshot, initSheetwrite, type Grid } from "@sheetwrite/c
 
 import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
 import {
-  applyNumberFormat,
-  applyStyleCommand,
   createFormattingSnapshot,
+  EMPHASIS,
   FORMATTING_SHEET,
+  FORMATTING_TARGET,
   roundTripFormatting,
 } from "../src/showcases/scenarios/formatting.js";
 
@@ -33,8 +33,8 @@ it("round-trips live edits rather than the seed, including General overriding th
   host = document.createElement("div");
   document.body.append(host);
   grid = createGridFromSnapshot(host, createFormattingSnapshot(), { config: { toolbar: false } });
-  applyStyleCommand(grid, "Italic");
-  applyNumberFormat(grid, "General");
+  grid.styleRange(FORMATTING_TARGET, EMPHASIS);
+  grid.styleRange(FORMATTING_TARGET, { numberFormat: "General" });
   const report = await roundTripFormatting(grid);
 
   expect(report.differences).toEqual([]);
@@ -51,7 +51,7 @@ it("round-trips live edits rather than the seed, including General overriding th
       })),
     )
     .find((entry) => entry.row === 2 && entry.col === 1);
-  expect(edited?.style).toMatchObject({ italic: true, numberFormat: "General" });
+  expect(edited?.style).toMatchObject({ bold: true, fontFamily: "Arial", numberFormat: "General" });
   expect(edited?.value).toEqual({ kind: "literal", value: 84250 });
   expect(sheet?.columns[1]?.numberFormat).toBe("$#,##0.00");
   expect(
