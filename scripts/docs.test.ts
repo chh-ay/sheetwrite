@@ -13,7 +13,12 @@ import {
   renderSymbolPage,
   undocumentedApi,
 } from "./docs-api.js";
-import { parseFences, trackerReferenceIssues, unresolvedSiteLinks } from "./docs-content-checks.js";
+import {
+  parseFences,
+  trackerReferenceIssues,
+  unhighlightedFenceIssues,
+  unresolvedSiteLinks,
+} from "./docs-content-checks.js";
 import {
   landingBenchPayload,
   landingDownloads,
@@ -445,6 +450,35 @@ describe("documentation content", () => {
       "docs/src/content/docs/a.md:3 cites the tracker (github.com/chh-ay/sheetwrite/issues); describe the change instead",
       "docs/src/content/docs/a.md:3 cites the tracker ((#624)); describe the change instead",
       "docs/src/content/docs/a.md:4 cites the tracker (#228); describe the change instead",
+    ]);
+  });
+
+  it("rejects code fences that the site renders without highlighting", () => {
+    const content = [
+      "```ts compile",
+      "const ok = 1;",
+      "```",
+      "",
+      "```",
+      "no language",
+      "```",
+      "",
+      '```text partial="0.6 code"',
+      'import "@sheetwrite/xlsx/register";',
+      "```",
+      "",
+      "```rust",
+      "fn main() {}",
+      "```",
+    ].join("\n");
+    const path = resolve(import.meta.dir, "../docs/src/content/docs/a.md");
+
+    expect(
+      unhighlightedFenceIssues([{ path, content }]).map((issue) => issue.split(";")[0]),
+    ).toEqual([
+      "docs/src/content/docs/a.md:5 code fence with no language renders unhighlighted",
+      "docs/src/content/docs/a.md:9 code fence with language text renders unhighlighted",
+      "docs/src/content/docs/a.md:13 code fence with language rust renders unhighlighted",
     ]);
   });
 });
