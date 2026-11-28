@@ -8,7 +8,7 @@
     "harnessCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
     "purpose": "capture",
     "timestamp": "2026-10-29T03:31:18.451Z",
-    "machine": "hypr-zephyrus",
+    "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
     "node": "v26.12.1",

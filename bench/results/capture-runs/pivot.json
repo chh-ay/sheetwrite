@@ -2,14 +2,13 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "pivot",
   "metadata": {
-    "commit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
+    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "dirty": false,
-    "engineCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
-    "harnessCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
-    "harnessPatchSha256": "350a7073f76f6dca899e1b31aacb6550dc852360914cc4afabadcd6adff6d8b7",
+    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "purpose": "capture",
-    "timestamp": "2026-10-28T17:42:25.916Z",
-    "machine": "hypr-zephyrus",
+    "timestamp": "2026-11-28T12:48:15.042Z",
+    "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
     "node": "v26.12.1",
@@ -17,12 +16,15 @@
     "bunNodeCompat": "v26.3.0",
     "kernel": "7.3.0-4-cachyos",
     "cpuSlot": 4,
+    "effectiveCpuAffinity": "4",
+    "affinityProof": "Cpus_allowed_list:\t4",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "run-p73281-i56166.scope",
+    "scope": "bench-run-2038985-1795870094937056608.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 201,
+    "sliceHighBefore": 44415055,
     "command": [
       "bun",
       "run",
@@ -30,15 +32,15 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-10-28T17:42:28.555Z",
+  "endedAt": "2026-11-28T12:48:18.961Z",
   "exitCode": 0,
-  "sliceHighAfter": 201,
-  "memoryPeakBytes": 113143808,
+  "sliceHighAfter": 44415055,
+  "memoryPeakBytes": 106205184,
   "artifacts": [
     {
       "file": "pivot-results.json",
-      "sha256": "5edab4c6d7df1c22c53823bf3acaa7c849eb8381f825ddd037c5c578bfad1ea5",
-      "modifiedAtMs": 1793209348546
+      "sha256": "85515dfd1bbbd858550b38bc906ff4df4816b028a88ac34fbcc1c7ccbd3bd18f",
+      "modifiedAtMs": 1795870098945
     }
   ]
 }
