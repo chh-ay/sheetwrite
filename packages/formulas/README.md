@@ -27,6 +27,13 @@ The full engine adds these function families:
 
 The [engine choice page](https://www.sheetwrite.dev/docs/start/choose-an-engine/) describes the limits, and the [formula function contract](https://www.sheetwrite.dev/docs/reference/formula-functions/) lists every function with its build. The [analysis formulas guide](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) shows each family with examples, and the [formula analysis showcase](https://www.sheetwrite.dev/showcases/formulas/) runs thirteen panels of them live.
 
+## New in 0.7.0
+
+- **Data model, measures and dashboards.** Pivots over related tables, measures with `CALCULATE` and `ALL`, PivotCharts and KPI cards compute in the full engine. With the default engine, a dashboard item says that it needs the full engine. See [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
+- **Named `LAMBDA` functions.** A defined name can hold a `LAMBDA`, and cells call it by name, recursion included. The default engine stores these names but returns `#NAME?` for a call.
+- **New functions.** Excel's engineering, complex number and Bessel functions, `CONVERT`, the remaining financial functions, the Excel 2007 statistics, the byte-width text functions and `GETPIVOTDATA`. The full engine also has every 0.7.0 function of `@sheetwrite/wasm`. See [Excel function coverage](https://www.sheetwrite.dev/docs/reference/excel-function-coverage/).
+- **Removed bindings.** The same engine bindings as in `@sheetwrite/wasm` are removed. See [Direct engine calls](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/#direct-engine-calls).
+
 ## New in 0.6.0
 
 The full engine has every 0.6.0 engine feature of `@sheetwrite/wasm`:
@@ -86,7 +93,7 @@ Parameters use lexical scope. `LET` can bind a function. Omitted arguments are d
 
 Calls have a depth limit of 64 and a work limit of 2,000,000 units per outer helper evaluation. The existing matrix shape, byte, and spill limits also apply. A limit violation returns `#NUM!`.
 
-Named ranges remain available. Workbook-defined named formulas are not available, so recursive examples must pass the function as an explicit parameter.
+Named ranges and defined-name formulas are available. A named `LAMBDA` can call itself; recursion stops after 64 nested calls with `#NUM!`.
 
 The implementation uses full-engine-only parser postfix calls, lexical name resolution, `LET` capture, and transient matrix parameter values. These shared Rust changes are behind `analysis`. The family registry validator accepts scoped module visibility so the parser and evaluator can use the family hooks.
 

@@ -1,8 +1,55 @@
 # @sheetwrite/queries
 
-An optional Rust columnar query engine for host-provided data. Importing this
-package does not load its WASM artifact. Call `loadQueryEngine()` to load it.
-The package has no dependency on a grid or a formula engine.
+An optional Rust columnar query engine for host-provided data, and the add-on
+that refreshes a workbook's saved queries with it. Importing this package does
+not load its WASM artifact (85 KB gzip). `loadQueryEngine()`,
+`loadPowerQueryCodec()` and a grid with the queries add-on load it.
+
+## Install
+
+```sh
+npm install @sheetwrite/core @sheetwrite/queries
+```
+
+`@sheetwrite/core` is a dependency of this package. The headless engine needs
+no grid and no formula engine.
+
+## Refresh saved queries
+
+A workbook saves queries in `workbook.queries`. The queries add-on binds them to
+your `fetchSource` callback and adds Data › Get Data, Refresh All and Queries &
+Connections to the ribbon and toolbar:
+
+```ts
+import { initSheetwrite } from "@sheetwrite/core";
+import { queriesAddon, querySessionOf } from "@sheetwrite/queries";
+
+await initSheetwrite({
+  addons: [
+    queriesAddon({
+      // The host applies its own credentials and network policy here.
+      fetchSource: async (request, { signal }) => {
+        const response = await fetch(`/sources/${request.sourceId}`, { signal });
+        return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
+      },
+    }),
+  ],
+});
+
+// Later, for a grid created after initSheetwrite:
+const session = await querySessionOf(grid);
+await session.refreshAll();
+```
+
+Each refresh writes its output table in one undoable, synced transaction.
+Synced peers receive the written values and never fetch. One grid can have its
+own callback with `createGrid(host, { addons: { queries: { fetchSource } } })`.
+
+To keep saved queries in an XLSX file as Power Query M, pass
+`powerQuery: await loadPowerQueryCodec()` to `toXlsxWorkbook` and
+`fromXlsxWorkbook`. The codec reads M as text; it never evaluates M or fetches
+a source. See [Saved queries and refresh](https://www.sheetwrite.dev/docs/features/data/data-operations/#saved-queries-and-refresh)
+and [Power Query in XLSX](https://www.sheetwrite.dev/docs/features/data/data-operations/#power-query-in-xlsx).
 
 ## Execute a query
 

@@ -34,9 +34,15 @@ charts.dispose();
 - The cache removes the old views before it calls the listeners, so `get` in a listener returns the new data.
 - `dispose()` stops the cache. After `dispose`, `get` and `subscribe` throw.
 
-A `ChartView` contains plain data. Each series has its values, categories, and number formats, and it shows if the source was truncated or refers to a deleted range (`#REF!`). Core reads at most `MAX_CHART_POINTS` points for each series.
+A `ChartView` contains plain data. Each series has its values, categories, and number formats, and it shows if the source was truncated or refers to a deleted range (`#REF!`). Core reads at most `MAX_CHART_POINTS` (10,000) points for each series.
+
+`view.chart` is the store's own definition, typed `ReadonlyChartDefinition`, and development builds freeze it. To change a chart, edit a copy from `grid.getCharts(sheet)` and commit it with `grid.setChart`.
 
 When you replace the workbook, you get a new store. Make a new cache for the new store.
+
+## Charts over pivots
+
+A chart with `pivot` plots that pivot's result, as an Excel PivotChart does. The categories are the leaf row items, and each value field, measures included, is one series. Subtotals and grand totals are never points. Charts over pivots need the full engine, `@sheetwrite/formulas`; with the default engine, the chart has no series. On a dashboard sheet, a chart item charts a pivot the same way. See [Charts over pivots](https://www.sheetwrite.dev/docs/features/analysis/charts/#charts-over-pivots) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
 
 ## Install the add-on
 
