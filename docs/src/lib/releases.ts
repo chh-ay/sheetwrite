@@ -31,7 +31,7 @@ type Release = PublishedRelease | UnreleasedRelease;
 const RELEASES: readonly Release[] = [
   {
     version: "0.7.0",
-    date: "RELEASE_DATE",
+    date: "2026-11-29",
     summary:
       "Dashboards, a data model with measures, in-place sort, linked workbooks and version history.",
     highlights: [
