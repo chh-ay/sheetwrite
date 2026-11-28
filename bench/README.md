@@ -461,6 +461,32 @@ it passes. Its timing limits are `max(baseline × 1.25, baseline + 0.1 ms)` for
 median and p95 rows at or above 1 ms, and `max(baseline × 1.25, baseline +
 0.3 ms)` for sub-millisecond medians. Bytes may not grow.
 
+#### Re-baselining after a release
+
+Re-baseline the tracked file to a released engine with a paired A/A gate, not
+with the single-capture tolerance above: after a harness, toolchain or machine
+change the old baseline no longer reproduces even for its own engine, and on
+the release machine two captures of one engine already differ by more than
+1.25× on some row in most runs. From `bench/` in a develop checkout, with the
+released tag built in a second checkout, on one benchmark slot:
+
+```sh
+bun src/formula-gate.ts --base <release-checkout> --candidate <release-checkout> \
+  --output results/formula-rebaseline-gate.json
+SHEETWRITE_BENCH_ENGINE_ROOT=<release-checkout> \
+  bun run src/formula-bench.ts --rebaseline results/formula-rebaseline-gate.json
+```
+
+Run the second command through the release-capture runner above, inside
+`src/capture-scope.ts --engine-root <release-checkout> --code-ref <tag>`. The
+first command runs the engine against itself with the paired gate below (seven
+AB/BA pairs, the calibrated per-row ratio limits, no byte growth). The second
+refuses to run unless that report recomputes to a pass with both sides being
+the engine it loads. It then records one full capture whose gate record names
+the report and its SHA-256; reading the baseline checks that hash. Commit the
+report and the baseline alone, with the reason and the drift against the old
+baseline. A rebaseline changes no limit.
+
 ### Formula gate for changes on a shared machine
 
 Before an engine change merges, compare its built engine with a base build.

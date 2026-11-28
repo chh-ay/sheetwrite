@@ -413,6 +413,26 @@ function report(verdict: FormulaGateVerdict): string {
   return lines.join("\n");
 }
 
+/**
+ * The gate of a rebaseline: a paired run of one engine against itself (A/A) that passes the
+ * calibrated ratio limits with no byte growth. The verdict is recomputed from the pairs, not read
+ * from the report, and both sides of every pair must be the engine being captured.
+ */
+export function validatePairedAaReport(
+  gate_report: { pairs: readonly FormulaGatePair[] },
+  engineDigest: string,
+): void {
+  for (const pair of gate_report.pairs) {
+    if (pair.base.engineDigest !== engineDigest || pair.candidate.engineDigest !== engineDigest) {
+      throw new Error("Rebaseline gate report is not an A/A run of the captured engine");
+    }
+  }
+  const verdict = compareFormulaPairs(gate_report.pairs, FORMULA_RATIO_LIMITS);
+  if (!verdict.passed) {
+    throw new Error(`Rebaseline A/A gate failed:\n${report(verdict)}`);
+  }
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const base_path = optionValue(args, "--base");
