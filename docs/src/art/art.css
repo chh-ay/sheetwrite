@@ -33,25 +33,83 @@
   text-rendering: geometricPrecision;
 }
 
-/* A diagram ships a wide and a narrow drawing; small screens get the narrow one. */
-.sw-art-diagram__narrow {
+/* A diagram ships a wide and a narrow drawing, and neither is ever drawn
+   smaller than its own size. The figure shows the wide one when it is at
+   least as wide as that drawing (`data-wide`, which BlueprintDiagram rounds
+   up to one of these steps), else the narrow one, which fits a phone. */
+.sw-art-diagram {
+  container: sw-art-diagram / inline-size;
+}
+.sw-art-diagram[data-wide] > .sw-art-diagram__narrow {
   display: none;
 }
-
-@media (max-width: 40rem) {
-  .sw-art-diagram__wide {
+@container sw-art-diagram (width < 704px) {
+  .sw-art-diagram[data-wide="704"] > .sw-art-diagram__wide {
     display: none;
   }
-  .sw-art-diagram__narrow {
+  .sw-art-diagram[data-wide="704"] > .sw-art-diagram__narrow {
     display: block;
+  }
+}
+@container sw-art-diagram (width < 640px) {
+  .sw-art-diagram[data-wide="640"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="640"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 576px) {
+  .sw-art-diagram[data-wide="576"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="576"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 512px) {
+  .sw-art-diagram[data-wide="512"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="512"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 448px) {
+  .sw-art-diagram[data-wide="448"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="448"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+@container sw-art-diagram (width < 384px) {
+  .sw-art-diagram[data-wide="384"] > .sw-art-diagram__wide {
+    display: none;
+  }
+  .sw-art-diagram[data-wide="384"] > .sw-art-diagram__narrow {
+    display: block;
+  }
+}
+
+/* On phones the canvas spans its frame's padding (each frame sets
+   --sw-art-bleed to it), so a 360 px phone holds the narrow drawing at full
+   size; the note under it keeps the padding. */
+@media (max-width: 40rem) {
+  .sw-art-diagram {
+    margin-inline: calc(-1 * var(--sw-art-bleed, 0px));
+  }
+  .sw-art-diagram > .sw-art-note {
+    padding-inline: var(--sw-art-bleed, 0px);
   }
 }
 
 /* ---- Docs placements (art/docs-pictures.ts) ------------------------------- */
 /* A diagram in the reading column, after the heading of the section it explains. */
 .sw-art-figure {
+  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-5));
   margin: var(--sw-space-6) 0;
-  padding: clamp(var(--sw-space-3), 2vw, var(--sw-space-5));
+  padding: var(--sw-art-bleed);
   border: var(--sw-border-width) solid var(--sw-border);
   border-radius: var(--sw-radius-lg);
   background: var(--sw-surface-1);
@@ -114,8 +172,8 @@
   margin-inline: auto;
 }
 /* Every box text, its caption lines included, sets in full text ink: muted
-   ink on the accent box's tint is faint in dark, and a phone draws the
-   narrow drawing below its own size. Size and weight rank the lines. */
+   ink on the accent box's tint is faint in dark. Size and weight rank the
+   lines. */
 .sw-blueprint text {
   font: 400 12px var(--sw-font-body);
   fill: var(--sw-fg);
@@ -137,8 +195,8 @@
   stroke-dasharray: 3 3;
 }
 .sw-blueprint .bp-node__eyebrow {
-  font: 600 10.5px var(--sw-font-body);
-  letter-spacing: 0.08em;
+  font: 600 12px var(--sw-font-body);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   fill: var(--sw-accent-strong);
 }
@@ -147,7 +205,7 @@
   fill: var(--sw-fg-strong);
 }
 .sw-blueprint .bp-node__code {
-  font: 500 11px var(--sw-font-mono);
+  font: 500 12px var(--sw-font-mono);
   fill: var(--sw-fg);
 }
 .sw-blueprint .bp-edge {
@@ -212,11 +270,11 @@
   stroke-width: 1;
 }
 .sw-blueprint .bp-sheet__head {
-  font: 500 10.5px var(--sw-font-body);
+  font: 500 12px var(--sw-font-body);
   fill: var(--sw-fg-muted);
 }
 .sw-blueprint .bp-sheet__cell {
-  font: 500 11px var(--sw-font-mono);
+  font: 500 12px var(--sw-font-mono);
 }
 .sw-blueprint .bp-sheet__range[data-tone="accent"] {
   fill: var(--sw-accent-soft);

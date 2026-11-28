@@ -45,7 +45,9 @@ const ROW_SPACE = SPACING.row;
 /** Where connectors fan into one box, the gap also holds the bends. */
 const FAN_GAP = SPACING.link + SPACING.tile;
 /** Narrow outcomes are indented by this much, so the main path runs past them on the left. */
-const INDENT = 36;
+const INDENT = 24;
+/** On phones, stacked merge sources drop into the next box this far apart, so their arrowheads don't overlap. */
+const MERGE_DROP = 10;
 
 function box(
   id: string,
@@ -123,8 +125,8 @@ function flow_wide(
 
 /**
  * How wide a stacked layout is: a phone's room, or wider when a box's text
- * needs it, indented boxes with their indent; a wider drawing scales down to
- * fit a phone instead of letting text cross its box.
+ * needs it, indented boxes with their indent. The kit fails the build when
+ * that is wider than a phone: shorten the box's text instead.
  */
 function stack_width(full: readonly FigureStep[], indented: readonly FigureStep[] = []): number {
   return Math.max(
@@ -556,6 +558,34 @@ function sequence_layout(
   return { nodes, edges };
 }
 
+/**
+ * On phones a sequence is a list, top to bottom: one box per message, named
+ * with its two lanes, and one per note, named with its lane. Lanes side by
+ * side don't fit a phone with their labels at full size.
+ */
+function sequence_narrow(
+  lanes: readonly SequenceLane[],
+  steps: readonly SequenceStep[],
+): BlueprintLayout {
+  const name = (lane: string) => lanes.find((each) => each.id === lane)?.name ?? lane;
+  const items: FigureStep[] = steps.map((step) =>
+    "note" in step
+      ? { title: `${name(step.lane)}: ${step.note}`, ...(step.tone ? { tone: step.tone } : {}) }
+      : {
+          title: `${name(step.from)} → ${name(step.to)}: ${step.message}${step.lost ? " lost" : ""}`,
+          ...(step.lost ? { tone: "danger" as const } : {}),
+        },
+  );
+  const width = stack_width(items);
+  let y = 0;
+  const nodes = items.map((item, index) => {
+    const placed = box(`step-${index}`, item, 0, y, width);
+    y += placed.rect.h + SPACING.tile;
+    return placed;
+  });
+  return { nodes, edges: [] };
+}
+
 /** A sequence: lanes side by side, messages between them top to bottom, and notes on a lane. */
 export function SequenceFigure(
   props: Readonly<{
@@ -567,7 +597,7 @@ export function SequenceFigure(
 ): JSX.Element {
   return (
     <BlueprintDiagram
-      narrow={sequence_layout(props.lanes, props.steps, NARROW, 124)}
+      narrow={sequence_narrow(props.lanes, props.steps)}
       note={props.note}
       text={props.text}
       wide={sequence_layout(props.lanes, props.steps, WIDE, 168)}
@@ -618,16 +648,21 @@ function exchange_wide(
   return { nodes, edges };
 }
 
+/** On phones, an exchange's forward and back connectors run this far apart. */
+const PAIR_GAP = 2 * SPACING.label;
+
 function exchange_narrow(
   steps: readonly FigureStep[],
   links: readonly FigureLink[],
 ): BlueprintLayout {
-  // Each label sits beside its connector, at 0.4 and 0.6 of the box's width, inside the box's span.
+  // The forward and back connectors run down the middle, PAIR_GAP apart, each
+  // label beside its connector on the outer side, inside the box's span.
   const widest_label = Math.max(
     0,
     ...links.flatMap((link) => [link.forward, link.back ?? ""]).map(labelWidth),
   );
-  const width = Math.max(stack_width(steps), (SPACING.label + widest_label) / 0.4);
+  const width = Math.max(stack_width(steps), 2 * (widest_label + SPACING.label + PAIR_GAP / 2));
+  const half_gap = PAIR_GAP / 2 / width;
   const nodes: BlueprintNode[] = [];
   let y = 0;
   steps.forEach((step, index) => {
@@ -640,7 +675,7 @@ function exchange_narrow(
       from: `s${index}`,
       fromSide: "bottom" as const,
       to: `s${index + 1}`,
-      t: link.back ? 0.4 : 0.5,
+      t: link.back ? 0.5 - half_gap : 0.5,
       kind: "main" as const,
       label: link.forward,
     },
@@ -650,7 +685,7 @@ function exchange_narrow(
             from: `s${index + 1}`,
             fromSide: "top" as const,
             to: `s${index}`,
-            t: 0.6,
+            t: 0.5 + half_gap,
             kind: "back" as const,
             label: link.back,
           },
@@ -738,8 +773,9 @@ function merge_narrow(
   // Two sources sit side by side when both fit; otherwise they stack, each on its own row.
   const need = Math.max(...sources.map(nodeWidth));
   const across = sources.length === 2 && 2 * need + SPACING.tile <= NARROW ? 2 : 1;
-  // Stacked sources are indented, so their connectors can drop down on the left.
-  const inset = across === 1 ? INDENT : 0;
+  // Stacked sources are indented, so their connectors can drop down on the
+  // left; the gutter holds one connector per source, MERGE_DROP apart.
+  const inset = across === 1 ? (sources.length + 1) * MERGE_DROP : 0;
   const width = Math.max(stack_width(steps), inset + across * need + (across - 1) * SPACING.tile);
   const w = (width - inset - (across - 1) * SPACING.tile) / across;
   const h = Math.max(...sources.map((source) => nodeHeight(source)));
@@ -778,7 +814,7 @@ function merge_narrow(
           fromSide: "left",
           to: first.id,
           toSide: "top",
-          toT: (8 + index * ((INDENT - 16) / Math.max(1, nodes.length - 1))) / first.rect.w,
+          toT: ((index + 1) * MERGE_DROP) / first.rect.w,
           kind: "main",
         }));
   return {

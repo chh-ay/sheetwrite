@@ -43,7 +43,7 @@ export function XlsxExportsDiagram() {
   return (
     <FanFigure
       source={{
-        title: "One document, two ways to save it as .xlsx",
+        title: "Two ways to save as .xlsx",
         lines: ["Both need @sheetwrite/xlsx"],
       }}
       text={{

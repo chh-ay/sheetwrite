@@ -220,7 +220,8 @@
 .sw-showcase__figure {
   min-width: 0;
   margin: 0;
-  padding: clamp(var(--sw-space-3), 2vw, var(--sw-space-6));
+  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-6));
+  padding: var(--sw-art-bleed);
   border: var(--sw-border-width) solid var(--sw-border);
   border-radius: var(--sw-radius-lg);
   background: var(--sw-surface-1);

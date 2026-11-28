@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { captionBackticks, renderErrors } from "./docs-render-errors.js";
+import { apiPageBackticks, captionBackticks, renderErrors } from "./docs-render-errors.js";
 
 /**
  * A page's hydration script as the docs build writes it when a diagram box
@@ -39,5 +39,23 @@ describe("captions in prerendered pages", () => {
       '<figure><figcaption>Call <code class="sw-code-token">setViewSort</code></figcaption></figure>' +
       '<p class="sw-art-note">A template literal opens with <code>`</code>.</p>';
     expect(captionBackticks(page)).toEqual([]);
+  });
+});
+
+describe("API reference pages", () => {
+  it("finds doc text that shows backticks instead of code", () => {
+    const page =
+      '<main><h2 id="throws">Throws</h2><div class="api-cards"><div class="api-card api-field">' +
+      '<p class="api-card__doc">``</p></div></div></main>';
+    expect(apiPageBackticks(page)).toEqual(["``"]);
+  });
+
+  it("passes backticks inside code samples, inline code and hidden popover templates", () => {
+    const page =
+      "<main><pre><code>const text = `${value}`;</code></pre>" +
+      "<p>Wrap it in <code>`</code>.</p>" +
+      '<template class="sw-code-popover-store"><span>`T`</span></template></main>' +
+      "<script>const a = `b`;</script>";
+    expect(apiPageBackticks(page)).toEqual([]);
   });
 });

@@ -278,9 +278,9 @@ function xlsx_narrow(): BlueprintLayout {
     { id: "bytes", eyebrow: "Import", title: "XLSX bytes", lines: ["File or fetch"] },
     { id: "unzip", title: "Unzip", lines: ["Sizes, ratio", "capped"] },
     { id: "parse", title: "Parse XML", lines: ["No DTDs or", "entities"] },
-    { id: "workbook", title: "Workbook", lines: ["Sheets, cells,", "names"], tone: "accent" },
-    { id: "grid", title: "Grid", lines: ["Recalculated,", "painted"] },
-    { id: "source", eyebrow: "Export", title: "Workbook", lines: ["From the grid"] },
+    { id: "workbook", title: "Workbook", lines: ["Sheets, cells", "and names"], tone: "accent" },
+    { id: "grid", title: "Grid", lines: ["Calculated", "and painted"] },
+    { id: "source", eyebrow: "Export", title: "Workbook", lines: ["Of the grid"] },
     { id: "write", title: "Write", lines: ["XLSX, CSV", "or TSV"] },
   ] as const;
   const error_text = { title: "Typed error", lines: ["Nothing", "imported"] } as const;

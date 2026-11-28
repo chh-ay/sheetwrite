@@ -125,7 +125,8 @@ function js_doc_comment_texts(node: Node): string[] {
     if (comment !== undefined && comment.length > 0) comments.push(comment);
     // Inherited framework props keep their summaries, not upstream documentation tags.
     if (host.getSourceFile().fileName.includes("node_modules")) continue;
-    for (const tag of block.tags ?? []) {
+    const tags = block.tags ?? [];
+    for (const [index, tag] of tags.entries()) {
       const comment = getTextOfJSDocComment(tag.comment) ?? "";
       // `@param {Type} name - text` keeps the name and text: the reference shows the declared type.
       if (isJSDocParameterTag(tag)) {
@@ -136,12 +137,26 @@ function js_doc_comment_texts(node: Node): string[] {
         if (comment.trim() !== "") comments.push(`@returns ${comment.trim()}`);
         continue;
       }
-      // `@throws {TypeError} when …` keeps its type as code: it may not be a linkable export.
+      // `@throws {TypeError} when …` keeps its type as code: it may not be a
+      // linkable export. `@throws {@link SomeError} when …` keeps its link:
+      // the parser ends that tag's type at `@` and reads `@link …` as a tag of
+      // its own, so the text comes from the source, up to the next real tag.
+      if (tag.tagName.text === "link") continue;
       if (isJSDocThrowsTag(tag)) {
+        const next = tags.slice(index + 1).find((later) => later.tagName.text !== "link");
+        const source = host
+          .getSourceFile()
+          .text.slice(tag.pos, next?.pos ?? block.end)
+          .replace(/^@throws\s*/, "")
+          .replace(/\*\/$/, "")
+          .replace(/\s*\n\s*\*?\s*/g, " ")
+          .trim();
         const type = tag.typeExpression?.getText().replace(/^\{\s*|\s*\}$/g, "");
-        const text = [type === undefined ? undefined : `\`${type}\``, comment.trim()]
-          .filter(Boolean)
-          .join(" ");
+        const text = source.startsWith("{@link")
+          ? source
+          : [type === undefined ? undefined : `\`${type}\``, comment.trim()]
+              .filter(Boolean)
+              .join(" ");
         if (text !== "") comments.push(`@throws ${text}`);
         continue;
       }

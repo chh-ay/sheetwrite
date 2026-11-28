@@ -211,8 +211,9 @@ export function CustomFunctionsDiagram() {
   return (
     <FanFigure
       source={{
-        title: "functionsAddon([...]) or a grid's addons.functions",
-        lines: ["Each: { metadata, implementation }", "on the full engine"],
+        eyebrow: "Full engine",
+        title: "Register functions",
+        code: ["functionsAddon([...])", "addons: { functions }"],
       }}
       text={{
         title: "Where a registered custom function shows up",

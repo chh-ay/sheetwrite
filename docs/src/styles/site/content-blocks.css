@@ -39,10 +39,12 @@
   padding: var(--sw-space-3);
   background: var(--sw-surface-1);
 }
+/* Never drawn below its own size (its viewBox is 760 wide): a narrower frame
+   scrolls it sideways, so its labels keep their full size on phones. */
 .sw-collab-flow svg {
   display: block;
   width: 100%;
-  min-width: 40rem;
+  min-width: 760px;
   height: auto;
   font-family: var(--sw-font-body);
 }
