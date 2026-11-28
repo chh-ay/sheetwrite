@@ -786,6 +786,7 @@ the sort on the table's header buttons.
 | A function that takes one value, such as `ABS`, `ROUND`, `LEN`, `UPPER`, `DATE`, or the full engine's `FACT` and `TEXTBEFORE`, runs once for each element when it gets an array or a range, and spills the results, as in Excel 365. `=ABS(A1:A3)` spills three results where it gave the first cell's, and shows `#SPILL!` where the cells below hold values. `=SUM(LEN(A1:A3))` adds every length instead of the first. |
 | `IF`, `IFERROR`, `IFNA`, `IFS`, `SWITCH` and `CHOOSE` take an array or a range: `=IF(A1:A3>1,"big","small")` spills one result per cell, where it gave `#VALUE!` or only the first result. |
 | `=IF(FALSE,1)` gives `FALSE` instead of `0`, as in Excel. An empty branch, as in `=IF(TRUE,)`, `=IF(FALSE,1,)` or `=IFERROR(1/0,)`, gives `0` instead of an empty result. |
+| A formula whose result is an empty cell, such as `=C1` with `C1` empty, an `INDEX` or lookup that finds an empty cell, or a gap in a spilled range, holds `0`, as in Excel. It shows `0`, counts in `COUNT`, is not `ISBLANK` or `COUNTBLANK`, and filters, sort, Find and Ctrl+Arrow treat it as `0`; XLSX export writes the `0`. In 0.6 it showed empty. `=""` still shows nothing, and a function given the empty cell itself, such as `SUM(C1)` or `ISBLANK(C1)`, still sees a blank. |
 
 ### Grid markup and loading
 
