@@ -21,7 +21,7 @@ grid.applyTransaction({
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: A1 is bold with a light #eef1f5 fill and a 2 px solid #111111 bottom border. The grid headers use #e8eef7 and #1f3a5f; Item is bold, and Qty cells are right-aligned.">
+<div class="sw-grid-result">
 
 | <strong>Total</strong> | |
 | --- | ---: |
@@ -29,6 +29,8 @@ grid.applyTransaction({
 | | |
 | | |
 | | |
+
+<figcaption>Result: A1 is bold, with a light <code>#eef1f5</code> fill and a 2 px solid <code>#111111</code> bottom border. The grid headers use <code>#e8eef7</code> and <code>#1f3a5f</code>; Item is bold, and Qty cells are right-aligned.</figcaption>
 
 </div>
 

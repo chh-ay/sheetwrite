@@ -412,8 +412,14 @@ function mark_short_inline_code() {
       for (const child of node.children ?? []) {
         if (child.tagName === "pre") continue;
         if (child.tagName === "code" && text_of(child).length <= SHORT_CODE_LENGTH) {
+          // Figure captions arrive with the class already: they mark their own code.
           const class_name = [child.properties?.className ?? []].flat().map(String);
-          child.properties = { ...child.properties, className: [...class_name, SHORT_CODE_CLASS] };
+          if (!class_name.includes(SHORT_CODE_CLASS)) {
+            child.properties = {
+              ...child.properties,
+              className: [...class_name, SHORT_CODE_CLASS],
+            };
+          }
         }
         visit(child);
       }

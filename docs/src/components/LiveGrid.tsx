@@ -1,5 +1,7 @@
 import { createEffect, createSignal, mergeProps, on, onCleanup, Show } from "solid-js";
 
+import { CaptionText } from "./CaptionText.js";
+
 interface LiveGridProps {
   /** A key of `LIVE_WORKBOOKS` (figures/live-workbooks.ts). */
   readonly name: string;
@@ -7,6 +9,7 @@ interface LiveGridProps {
   readonly height?: number;
   /** The grid region's accessible name. */
   readonly label: string;
+  /** Text between backticks is inline code. */
   readonly caption?: string;
 }
 
@@ -78,8 +81,12 @@ export function LiveGrid(rawProps: LiveGridProps) {
           <p class="sw-live-grid__status">The live grid could not load. Reload to try again.</p>
         </Show>
       </div>
-      <Show when={props.caption !== undefined}>
-        <figcaption>{props.caption}</figcaption>
+      <Show when={props.caption}>
+        {(caption) => (
+          <figcaption>
+            <CaptionText text={caption()} />
+          </figcaption>
+        )}
       </Show>
     </figure>
   );
