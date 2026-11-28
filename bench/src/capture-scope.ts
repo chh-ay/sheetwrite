@@ -18,16 +18,20 @@ interface CaptureArtifact {
   readonly modifiedAtMs: number;
 }
 
-/** Bind one suite's receipt to the exact files it produced. */
+/**
+ * Bind one suite's receipt to the exact files it produced. `relocated` maps an
+ * artifact name to the path, relative to `directory`, it was moved to after the capture.
+ */
 export async function readCaptureArtifacts(
   suite: string,
   directory: string,
+  relocated: Readonly<Record<string, string>> = {},
 ): Promise<readonly CaptureArtifact[]> {
   const names = RELEASE_SUITE_ARTIFACTS.get(suite);
   if (names === undefined) throw new Error(`Unknown release suite: ${suite}`);
   const artifacts: CaptureArtifact[] = [];
   for (const name of names) {
-    const file = Bun.file(resolve(directory, name));
+    const file = Bun.file(resolve(directory, relocated[name] ?? name));
     if (!(await file.exists())) throw new Error(`${suite} did not write ${name}`);
     artifacts.push({
       file: name,

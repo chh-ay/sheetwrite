@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,6 +29,15 @@ it("binds a scope receipt to the exact artifact bytes of a declared release suit
     writeFileSync(join(directory, filename), "abd");
     const after = await readCaptureArtifacts("chart-tracking", directory);
     expect(after[0]?.sha256).not.toBe(before[0]?.sha256);
+    mkdirSync(join(directory, "moved"));
+    writeFileSync(join(directory, "moved", filename), "abc");
+    const moved = await readCaptureArtifacts("chart-tracking", directory, {
+      [filename]: `moved/${filename}`,
+    });
+    expect(moved[0]).toMatchObject({
+      file: filename,
+      sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

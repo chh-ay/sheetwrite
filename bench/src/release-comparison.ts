@@ -389,6 +389,25 @@ function stamp_of(value: unknown): RecordValue | null {
 }
 
 /**
+ * Reads the candidate's `relocatedArtifacts` metadata: artifacts moved after the
+ * capture, by name, to a path relative to the results directory. A capture that
+ * wrote over a committed gate baseline is kept this way, with its receipt unchanged.
+ */
+function relocated_artifacts(value: unknown): Readonly<Record<string, string>> {
+  if (value === undefined) return {};
+  const relocated = record(value);
+  if (
+    relocated === undefined ||
+    Object.entries(relocated).some(
+      ([name, path]) => !RELEASE_ARTIFACTS.includes(name) || typeof path !== "string",
+    )
+  ) {
+    throw new Error("relocatedArtifacts must map release artifact names to paths");
+  }
+  return relocated as Readonly<Record<string, string>>;
+}
+
+/**
  * Reads the scope receipts of a result set. A candidate needs one receipt for
  * every release suite. A baseline has a receipt for each suite its release
  * measured; a suite without one is new in the candidate.
@@ -397,6 +416,7 @@ async function read_capture_records(
   directory: string,
   engine_commit: string,
   baseline: boolean,
+  relocated: Readonly<Record<string, string>> = {},
 ): Promise<readonly RecordValue[]> {
   // Sorted: directory order differs between filesystems, and the comparison embeds these records.
   const paths = readdirSync(resolve(directory, "capture-runs"))
@@ -425,7 +445,7 @@ async function read_capture_records(
         `Invalid, duplicate, or throttled capture: ${directory}/capture-runs/${path}`,
       );
     }
-    const actual = await readCaptureArtifacts(label, directory);
+    const actual = await readCaptureArtifacts(label, directory, relocated);
     const proofs = Array.isArray(capture.artifacts) ? capture.artifacts.map(record) : [];
     const start = Date.parse(String(metadata.timestamp));
     const end = Date.parse(String(capture.endedAt));
@@ -541,7 +561,7 @@ function assert_matching_conditions(
 
 async function compare_suite(
   artifact: string,
-  results_dir: string,
+  candidate_path: string,
   baseline_dir: string,
   base_commit: string,
   candidate_commit: string,
@@ -551,7 +571,7 @@ async function compare_suite(
 ) {
   const base_file = Bun.file(resolve(baseline_dir, artifact));
   const base: unknown = (await base_file.exists()) ? await base_file.json() : null;
-  const candidate_file = Bun.file(resolve(results_dir, artifact));
+  const candidate_file = Bun.file(candidate_path);
   const candidate: unknown = (await candidate_file.exists()) ? await candidate_file.json() : null;
   // The baseline release measured a suite exactly when its result set has that suite's receipt.
   const new_only = covering_capture(baseline_captures, artifact) === undefined;
@@ -692,8 +712,14 @@ async function main(): Promise<void> {
   ) {
     throw new Error("Capture methodology metadata does not identify the measured commits");
   }
+  const relocated = relocated_artifacts(capture_metadata?.relocatedArtifacts);
   const baseline_captures = await read_capture_records(baseline_dir, base_commit, true);
-  const candidate_captures = await read_capture_records(results_dir, candidate_commit, false);
+  const candidate_captures = await read_capture_records(
+    results_dir,
+    candidate_commit,
+    false,
+    relocated,
+  );
   const effective_cpu_affinity_by_suite = assert_matching_conditions(
     baseline_captures,
     candidate_captures,
@@ -705,7 +731,7 @@ async function main(): Promise<void> {
     suites.push(
       await compare_suite(
         artifact,
-        results_dir,
+        resolve(results_dir, relocated[artifact] ?? artifact),
         baseline_dir,
         base_commit,
         candidate_commit,
