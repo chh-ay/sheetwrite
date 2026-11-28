@@ -1294,7 +1294,16 @@ export async function renderSymbolPage(
     );
     for (const variant of structured_variants) {
       const formatted = await formatTypeExpression(variant);
-      body.push('<div class="api-variant">', "", "```ts generated", formatted, "```", "", "</div>");
+      // A union variant is a type, which the type grammar colours on its own.
+      body.push(
+        '<div class="api-variant">',
+        "",
+        "```ts-type generated",
+        formatted,
+        "```",
+        "",
+        "</div>",
+      );
     }
     body.push("</div>", "");
   }

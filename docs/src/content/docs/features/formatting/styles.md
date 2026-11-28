@@ -138,11 +138,11 @@ grid.setTheme({ searchMatch: "#fff47580", searchActiveMatch: "#fbbc04" });
 
 ### Resolution order
 
-Sheetwrite computes the effective theme once at construction, and again on `setTheme`:
+Sheetwrite computes the effective theme once at construction, and again on `setTheme`. Each source overrides the one before it:
 
-```text partial="illustrative output or schema" title="Illustrative excerpt"
-DEFAULT_THEME  <  --sheetwrite-* CSS custom properties (resolveThemeFromCss)  <  opts.theme / setTheme
-```
+1. `DEFAULT_THEME`
+2. The `--sheetwrite-*` CSS custom properties, read by `resolveThemeFromCss`
+3. `opts.theme` and `setTheme`
 
 `resolveThemeFromCss(host)` reads CSS custom properties from the host's computed style into a partial theme. `opts.theme` wins last.
 

@@ -15,7 +15,7 @@ import type { Plugin } from "vite";
 
 import { inlineIcon } from "../icons/inline-icon.ts";
 import { codeHangingIndent } from "./code-indent.ts";
-import { FORMULA_LANGUAGE, siteCodeThemes, tsMemberLanguage } from "./code-theme.ts";
+import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
 import { dedupeCodePopovers } from "./dedupe-code-popovers.ts";
 import { scopeCopyButtonStates } from "./expressive-code-styles.ts";
@@ -466,7 +466,7 @@ const expressive_code_options: RehypeExpressiveCodeOptions = {
   themes: siteCodeThemes(),
   // The token colours are measured against AA in tokens.css; keep them exact.
   minSyntaxHighlightingColorContrast: 0,
-  shiki: { langs: [FORMULA_LANGUAGE, tsMemberLanguage()] },
+  shiki: { langs: [FORMULA_LANGUAGE, typeScriptFragmentLanguages()] },
   styleOverrides: {
     codeFontFamily: "var(--sw-font-mono)",
     codeFontSize: "var(--sw-text-code)",
