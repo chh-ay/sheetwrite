@@ -29,6 +29,9 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `--update` in the same change.
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
   `deny` in the three tables. `correctness` and `perf` are denied already.
+- **Builds have no warnings.** The baseline counts only Clippy lints, so no
+  rustc warning is allowed; CI builds the packages and runs the Rust tests with
+  `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull request.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency

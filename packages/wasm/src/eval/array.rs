@@ -9,7 +9,6 @@ use std::collections::hash_map::DefaultHasher;
 
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
-use std::mem::size_of;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, RangeFlags, Shape, SheetRef};
