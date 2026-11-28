@@ -60,14 +60,11 @@
   background: var(--sw-surface-1);
 }
 
-/* The database demo is its one Grid, at the stage height. */
+/* The database demo is its one Grid, at the shared stage height
+   (.sw-showcase__grid on the grid host). */
 .sw-dbx {
   display: grid;
   min-width: 0;
-}
-
-.sw-dbx__grid {
-  height: clamp(24rem, calc(100dvh - 18rem), 36rem);
 }
 
 /* ---------- window bar status ---------- */
