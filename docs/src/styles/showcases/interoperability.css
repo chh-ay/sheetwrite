@@ -482,7 +482,7 @@
   @media (max-width: 720px) {
     .sw-si-workbench {
       grid-template:
-        "stage" 22rem
+        "stage" 28rem
         "model" auto /
         minmax(0, 1fr);
     }

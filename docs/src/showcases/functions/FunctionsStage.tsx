@@ -3,15 +3,16 @@ import type {
   FunctionsScenario,
   FunctionsSnapshot,
 } from "@docs/showcases/scenarios/functions.js";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, on } from "solid-js";
 
 import { Select } from "../../components/Select.js";
 import { ActionError } from "../../lib/use-action.js";
-import { ShowcaseControlGroup, ShowcaseReadout, ShowcaseStage } from "../layout/ShowcaseLayout.js";
+import { ShowcaseAction, ShowcaseActions, ShowcaseStage } from "../layout/ShowcaseLayout.js";
 import { createLiveScenario, createScenarioAction } from "../lib/live-scenario.js";
-import { ControlActions, ControlButton, DemoGrid } from "../ui/feature-controls.js";
+import { Button } from "../ui/Button.js";
+import { DemoGrid } from "../ui/feature-controls.js";
 
-/** One family as the panel shows it. */
+/** One family as the try bar shows it. */
 export interface FunctionFamilyChoice {
   readonly id: FamilyId;
   readonly label: string;
@@ -24,75 +25,51 @@ export interface FunctionsStageProps {
   readonly families: readonly FunctionFamilyChoice[];
   /** The family shown before the scenario reports one. */
   readonly firstFamily: FunctionFamilyChoice;
-  readonly rowsUsed: number;
 }
 
-type Family = FunctionFamilyChoice;
-type ScenarioAction = ReturnType<typeof createScenarioAction<FunctionsScenario>>;
+const ERROR_VALUE = /^#[A-Z/0!?]+[!?]?$|^#N\/A$/;
 
 /** A typed number stays a number; anything else is text, as a cell entry would be. */
 const parsed_input = (text: string) =>
   text.trim() !== "" && Number.isFinite(Number(text)) ? Number(text) : text;
 
-/** The first input of the shown family, set as typing into B2 would. */
-function InputForm(props: { readonly family: Family; readonly action: ScenarioAction }) {
-  const first = () => props.family.firstInput;
-  const [draft, set_draft] = createSignal("");
-  return (
-    <form
-      class="sw-feature-input"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void props.action.run("The input", (current) =>
-          current.setFirstInput(parsed_input(draft())),
-        );
-      }}
-    >
-      <label>
-        <span>
-          {first().label} <code>B2</code>
-        </span>
-        <input
-          disabled={props.action.disabled()}
-          onInput={(event) => set_draft(event.currentTarget.value)}
-          placeholder={String(first().value)}
-          value={draft()}
-        />
-      </label>
-      <ControlActions>
-        <ControlButton
-          disabled={props.action.disabled() || draft().trim() === ""}
-          icon="check"
-          type="submit"
-        >
-          Set {first().label.toLowerCase()}
-        </ControlButton>
-      </ControlActions>
-      <ActionError error={props.action.error()} />
-    </form>
-  );
-}
-
 /** The functions showcase's island: one sheet per family, its input and live results. */
 export function FunctionsStage(props: FunctionsStageProps) {
-  const family_of = (id: FamilyId | undefined): Family =>
-    props.families.find((family) => family.id === id) ?? props.firstFamily;
   const live = createLiveScenario<FunctionsScenario, FunctionsSnapshot>(() =>
     import("./boot.js").then(
       ({ createFunctionsScenario: create_functions_scenario }) => create_functions_scenario,
     ),
   );
   const action = createScenarioAction(live.scenario);
-  const family = () => family_of(live.snapshot()?.family);
-  // Before the engine is ready, each row holds its place with "…".
-  const results = () =>
-    live.snapshot()?.results ?? family().formulaNames.map((name) => ({ name, value: "…" }));
+  const family = () =>
+    props.families.find((entry) => entry.id === live.snapshot()?.family) ?? props.firstFamily;
+  const results = () => live.snapshot()?.results ?? [];
+  const first_result = () => results()[0];
+  const [draft, set_draft] = createSignal("");
+  // A draft typed for one family's input does not carry over to the next.
+  createEffect(
+    on(
+      () => family().id,
+      () => set_draft(""),
+    ),
+  );
+
+  /** Whether the family's formulas calculated, naming each one that shows an error. */
+  const family_result = () => {
+    if (results().length === 0) return family().summary;
+    const errors = results().filter((result) => ERROR_VALUE.test(result.value));
+    if (errors.length === 0) return `${results().length} functions, all calculated`;
+    return errors.map((result) => `${result.name} shows ${result.value}`).join(" · ");
+  };
 
   return (
     <ShowcaseStage
-      controls={
-        <>
-          <ShowcaseControlGroup description={family().summary} title="Function family">
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            label="Pick a family"
+            result={<span data-testid="functions-family-result">{family_result()}</span>}
+          >
             <Select
               id="functions-family"
               label="Family"
@@ -102,37 +79,45 @@ export function FunctionsStage(props: FunctionsStageProps) {
               options={props.families.map((entry) => ({ label: entry.label, value: entry.id }))}
               value={family().id}
             />
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="Every formula on the sheet that reads the input recalculates."
-            title="Change an input"
+          </ShowcaseAction>
+          <ShowcaseAction
+            label={`Change ${family().firstInput.label.toLowerCase()} in B2`}
+            result={
+              <>
+                {first_result()?.name ?? family().formulaNames[0]} reads it:{" "}
+                <span data-testid={`function-result-${first_result()?.name ?? ""}`}>
+                  {first_result()?.value ?? "…"}
+                </span>
+              </>
+            }
           >
-            <Show keyed when={family()}>
-              {(shown) => <InputForm action={action} family={shown} />}
-            </Show>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="Read from the engine after each change."
-            title="Live results"
-          >
-            <ShowcaseReadout
-              items={results().map((result) => ({
-                label: result.name,
-                value: <span data-testid={`function-result-${result.name}`}>{result.value}</span>,
-              }))}
-            />
-          </ShowcaseControlGroup>
-        </>
+            <form
+              class="sw-showcase__try-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void action.run("The input", (current) =>
+                  current.setFirstInput(parsed_input(draft())),
+                );
+              }}
+            >
+              <input
+                aria-label={`${family().firstInput.label} in B2`}
+                disabled={action.disabled()}
+                onInput={(event) => set_draft(event.currentTarget.value)}
+                placeholder={String(family().firstInput.value)}
+                value={draft()}
+              />
+              <Button disabled={action.disabled() || draft().trim() === ""} type="submit">
+                Set B2
+              </Button>
+            </form>
+          </ShowcaseAction>
+        </ShowcaseActions>
       }
       demo={
         <>
-          <DemoGrid
-            host={live.host}
-            label="Function workbook"
-            rows={props.rowsUsed}
-            testId="functions-grid"
-          />
-          <ActionError error={live.error()} />
+          <DemoGrid host={live.host} label="Function workbook" testId="functions-grid" />
+          <ActionError error={action.error() ?? live.error()} />
         </>
       }
       demoLabel="Live function workbook"

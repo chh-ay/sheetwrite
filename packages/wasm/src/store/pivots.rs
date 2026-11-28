@@ -12,7 +12,6 @@
 //! changed output cells and recomputes the formulas that read them.
 
 use std::collections::BTreeMap;
-use std::mem::size_of;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
@@ -679,6 +678,7 @@ fn meets_upstream_source(footprints: &[Footprint], index: usize, range: SpillRan
 
 /// The names and types of a pivot's source fields, for the field list.
 #[wasm_bindgen]
+#[derive(Debug)]
 pub struct PivotFields {
     names: Vec<String>,
     types: Vec<u8>,
@@ -880,6 +880,17 @@ pub struct PivotOutput {
     layout: [u32; 4],
 }
 
+/// A summary: the lists hold one entry per output cell.
+impl std::fmt::Debug for PivotOutput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PivotOutput")
+            .field("cells", &self.kinds.len())
+            .field("layout", &self.layout)
+            .finish_non_exhaustive()
+    }
+}
+
 impl PivotOutput {
     fn push(&mut self, value: &Value) {
         let (kind, number) = match value {
@@ -921,6 +932,7 @@ impl PivotOutput {
 
     /// `[rows, cols, headerRows, labelCols]` of the output; zeros without a layout.
     #[wasm_bindgen(js_name = layout)]
+    #[must_use]
     pub fn layout(&self) -> Vec<u32> {
         self.layout.to_vec()
     }

@@ -4,6 +4,8 @@ import { createSignal, For, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -12,7 +14,7 @@ import {
 import { whenNearViewport } from "../lib/near-viewport.js";
 import { Button } from "../ui/Button.js";
 import { createScaleFlight, type ScaleFlight } from "./flight.js";
-import { FlightControls, FlightReadout, ScaleMinimap } from "./FlightPanel.js";
+import { FlightActions, FlightReadout, ScaleMinimap } from "./FlightPanel.js";
 import {
   activeStorage,
   DEFAULT_CEILING_MIB,
@@ -181,7 +183,7 @@ function WindowNavigator() {
   );
 }
 
-/** The renderer switch and the tight clean-cache ceiling. */
+/** The renderer switch and what the clean-tile cache holds. */
 function DrawingControls() {
   return (
     <>
@@ -223,20 +225,6 @@ function DrawingControls() {
           )}
         </Show>
       </details>
-      <p class="sw-showcase__control-description" id="scale-stress-description">
-        A tight {STRESS_CEILING_MIB} MiB ceiling restarts the grid, so unedited tiles are dropped
-        sooner. Your edits stay.
-      </p>
-      <Button
-        aria-describedby="scale-stress-description"
-        aria-pressed={evictionStress()}
-        data-testid="scale-eviction-stress"
-        disabled={gridState() === "loading"}
-        onClick={() => setEvictionStress((active) => !active)}
-      >
-        <Icon name="gauge" />
-        {evictionStress() ? "Tight ceiling active" : "Use the tight ceiling"}
-      </Button>
       <ShowcaseReadout
         items={[
           {
@@ -254,6 +242,33 @@ function DrawingControls() {
         ]}
       />
     </>
+  );
+}
+
+/** The "Try it" bar: three flights, then the tight memory ceiling. */
+function WorkbenchActions(props: Readonly<{ flight: ScaleFlight }>) {
+  return (
+    <ShowcaseActions
+      extra={
+        <Show when={props.flight.flying()}>
+          <Button onClick={() => props.flight.stop()} variant="quiet">
+            <Icon name="pause" />
+            Stop flight
+          </Button>
+        </Show>
+      }
+    >
+      <FlightActions flight={props.flight} ready={ready()} />
+      <ShowcaseAction
+        disabled={gridState() === "loading"}
+        icon="gauge"
+        label={evictionStress() ? "Tight memory ceiling on" : "Use a tight memory ceiling"}
+        onClick={() => setEvictionStress((active) => !active)}
+        pressed={evictionStress()}
+        result={`${STRESS_CEILING_MIB} MiB: unedited tiles drop sooner, your edits stay`}
+        testId="scale-eviction-stress"
+      />
+    </ShowcaseActions>
   );
 }
 
@@ -342,18 +357,12 @@ function JumpControls() {
   );
 }
 
-/** The band under the stage: flights, what a flight measures, and exact jumps. */
+/** The band under the stage: what a flight measures, and exact jumps. */
 function WorkbenchControls(props: Readonly<{ flight: ScaleFlight }>) {
   return (
     <>
       <ShowcaseControlGroup
-        description="Each flight scrolls the real Grid with public API calls. Nothing is pre-rendered."
-        title="Fly the Grid"
-      >
-        <FlightControls flight={props.flight} ready={ready()} />
-      </ShowcaseControlGroup>
-      <ShowcaseControlGroup
-        description="Read from the Grid while it moves."
+        description="Read from the Grid while it moves. Each flight scrolls it with public API calls."
         title="Flight readings"
       >
         <FlightReadout
@@ -385,6 +394,7 @@ export function PerformanceStage(props: PerformanceStageProps) {
 
   return (
     <ShowcaseStage
+      actions={<WorkbenchActions flight={flight} />}
       controls={<WorkbenchControls flight={flight} />}
       demo={
         <div class="sw-sp-demo" data-state={gridState()} id="million-rows">

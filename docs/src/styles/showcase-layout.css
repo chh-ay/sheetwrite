@@ -55,11 +55,11 @@
   text-wrap: pretty;
 }
 
-/* One even row: three facts never wrap as two and one. */
+/* Facts that help follow the demo: as many in a row as fit at a readable
+   width; more wrap to a new row rather than squeeze or run off the page. */
 .sw-showcase__facts {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: var(--sw-space-2);
   margin: 0;
 }
@@ -87,17 +87,22 @@
   overflow-wrap: break-word;
 }
 
-/* Package paths wrap at their <wbr> after each "/", not inside a name. */
-.sw-showcase__fact dd code {
-  font-family: var(--sw-font-mono);
+/* A code token, such as the package path, as a line under the task. */
+.sw-showcase__code-fact {
+  margin: 0;
+  color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
-  font-weight: var(--sw-weight-medium);
+}
+
+.sw-showcase__code-fact code {
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
 }
 
 /* Phones: the facts are one list of label and value rows. */
 @media (max-width: 39.99rem) {
   .sw-showcase__facts {
-    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
     border: var(--sw-border-width) solid var(--sw-border);
     border-radius: var(--sw-radius-md);
@@ -132,7 +137,9 @@
 
 .sw-showcase__demo {
   min-width: 0;
-  overflow: hidden;
+  /* Clip, not hide: hidden would make the demo a scroll container, and the
+     try bar could not stick under the site header on phones. */
+  overflow: clip;
   border: var(--sw-border-width) solid var(--sw-border);
   border-radius: var(--sw-radius-lg);
   background: var(--sw-surface-1);
@@ -465,11 +472,253 @@ a.sw-showcase__call-name:hover {
   }
 }
 
-/* The grid host inside a demo: tall enough to work in, never taller than the
-   viewport below the header. */
+/* The grid host inside a demo: the hero of the page. It takes the viewport
+   under the site header, less the window bar and the try bar, so the whole
+   demo fits on screen at once; never so short that it shows a strip of rows. */
 .sw-showcase__grid {
-  height: clamp(22rem, 72vh, 40rem);
+  height: clamp(24rem, calc(100svh - var(--sw-header-height) - 9rem), 60rem);
   min-width: 0;
+}
+
+/* A name box and formula bar over a plain grid (no shell), in the site's colours. */
+.sw-showcase__formula-row {
+  --sheetwrite-widget-bg: var(--sw-surface-2);
+  --sheetwrite-widget-fg: var(--sw-fg);
+  --sheetwrite-widget-border: var(--sw-border);
+
+  display: flex;
+  min-height: var(--sw-control-height);
+  border-bottom: var(--sw-border-width) solid var(--sw-border);
+}
+
+/* ---- Try it bar ----------------------------------------------------------- */
+/* Numbered actions above the grid, each with its live one-line result: the
+   title, the steps (wrapping onto more lines as needed), then the extra
+   control, which keeps the right edge rather than take a row of its own. */
+.sw-showcase__try {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sw-space-2) var(--sw-space-4);
+  align-items: center;
+  padding: var(--sw-space-2) var(--sw-space-4);
+  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  background: var(--sw-surface-1);
+}
+
+.sw-showcase__try:not(:has(> .sw-showcase__try-extra:not(:empty))) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.sw-showcase__try-title {
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-showcase__try-steps {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2) var(--sw-space-5);
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: showcase-try;
+}
+
+/* The number, then the body: the body wraps, the number keeps its first line. */
+.sw-showcase__try-step {
+  display: flex;
+  gap: var(--sw-space-2);
+  align-items: baseline;
+  min-width: 0;
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+  counter-increment: showcase-try;
+}
+
+.sw-showcase__try-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-1-5) var(--sw-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.sw-showcase__try-step::before {
+  display: grid;
+  flex: none;
+  width: var(--sw-icon-lg);
+  height: var(--sw-icon-lg);
+  place-items: center;
+  border-radius: var(--sw-radius-sm);
+  color: var(--sw-accent-strong);
+  background: var(--sw-accent-soft);
+  font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);
+  content: counter(showcase-try);
+}
+
+.sw-showcase__try-label {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-showcase__try-hint {
+  color: var(--sw-fg-muted);
+}
+
+.sw-showcase__try-result {
+  padding: var(--sw-space-0-5) var(--sw-space-1-5);
+  border-radius: var(--sw-radius-xs);
+  color: var(--sw-fg-strong);
+  background: var(--sw-surface-2);
+  font: var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-showcase__try-result:empty {
+  display: none;
+}
+
+.sw-showcase__try-extra {
+  display: flex;
+  flex: none;
+  gap: var(--sw-space-2);
+  align-items: center;
+}
+
+/* An extra slot whose control is not shown right now takes no column. */
+.sw-showcase__try-extra:empty {
+  display: none;
+}
+
+/* A select in a step: the step's label names it, so its own label is for
+   screen readers only. */
+.sw-showcase__try .sw-select__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A select's list opens down over the grid, never up: above the bar it
+   would pass the demo's clipped top edge. The grid under it is taller than
+   the list, and the page scrolls to show a list below the viewport. */
+.sw-showcase__try .sw-select__list[data-placement="above"] {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
+/* A step that takes typed input: a field and its submit button. They wrap
+   rather than run past a narrow bar. */
+.sw-showcase__try-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.sw-showcase__try-form input {
+  flex: 1 1 10rem;
+  max-width: 14rem;
+  min-width: 0;
+  min-height: var(--sw-control-height);
+  padding: 0 var(--sw-space-3);
+  border: var(--sw-border-width) solid var(--sw-field-edge);
+  border-radius: var(--sw-radius-md);
+  background: var(--sw-surface-0);
+  color: var(--sw-fg-strong);
+  font: var(--sw-text-small) / 1 var(--sw-font-mono);
+}
+
+.sw-showcase__try-form input:hover:not(:disabled) {
+  border-color: var(--sw-accent);
+}
+
+.sw-showcase__try-form input:focus-visible {
+  outline: var(--sw-focus-ring-width) solid var(--sw-accent);
+  outline-offset: var(--sw-space-0-5);
+}
+
+/* Every showcase control outside the grid's own chrome is at least a 32 px
+   target for a mouse or trackpad, and 44 px on a touch screen of any width
+   (tablets and touch laptops in the desktop layout too). */
+.sw-showcase__stage
+  :is(
+    .sw-button,
+    .sw-demo-radio-item,
+    .sw-select__trigger,
+    select,
+    input:not([type="checkbox"], [type="radio"], [type="hidden"])
+  ):not([class*="sheetwrite"] *) {
+  min-height: 2rem;
+}
+
+@media (pointer: coarse) {
+  .sw-showcase__stage
+    :is(
+      .sw-button,
+      .sw-demo-radio-item,
+      .sw-select__trigger,
+      select,
+      input:not([type="checkbox"], [type="radio"], [type="hidden"])
+    ):not([class*="sheetwrite"] *) {
+    min-height: 2.75rem;
+  }
+}
+
+/* Phones: a bar is one row that scrolls sideways, the extra control last,
+   and it stays under the site header while the grid scrolls by, so each
+   action and its effect stay in view together. A bar with a select wraps
+   instead, since a scrolling row would clip the select's list; it does not
+   stick, since a wrapped bar would cover much of the screen. */
+@media (max-width: 39.99rem) {
+  .sw-showcase__try {
+    display: flex;
+    flex-wrap: wrap;
+    padding-inline: var(--sw-space-3);
+  }
+
+  .sw-showcase__try-title {
+    display: none;
+  }
+
+  .sw-showcase__try:has(.sw-select) .sw-showcase__try-steps {
+    flex-basis: 100%;
+  }
+
+  .sw-showcase__try:not(:has(.sw-select)) {
+    position: sticky;
+    top: var(--sw-header-height);
+    z-index: 3;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+  }
+
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  /* At most three quarters of the screen, so the next step always shows at
+     the right edge as the cue that the row scrolls. */
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-step {
+    flex: none;
+    max-width: 75vw;
+    scroll-snap-align: start;
+  }
+
+  .sw-showcase__try-hint {
+    flex-basis: 100%;
+  }
 }
 
 .sw-showcase__readout {

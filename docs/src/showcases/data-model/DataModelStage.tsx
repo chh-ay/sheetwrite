@@ -6,8 +6,11 @@ import type {
 import type { RelationshipStatus } from "@sheetwrite/core";
 import { For } from "solid-js";
 
+import { Icon } from "../../components/Icon.js";
 import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -15,7 +18,8 @@ import {
   type ShowcaseStatusTone,
 } from "../layout/ShowcaseLayout.js";
 import { createLiveScenario, createScenarioAction } from "../lib/live-scenario.js";
-import { ControlActions, ControlButton, DemoGrid } from "../ui/feature-controls.js";
+import { Button } from "../ui/Button.js";
+import { DemoGrid } from "../ui/feature-controls.js";
 import { RadioGroup } from "../ui/RadioGroup.js";
 
 export interface DataModelStageProps {
@@ -23,7 +27,6 @@ export interface DataModelStageProps {
   readonly pending: DataModelSnapshot;
   readonly rowFields: readonly { readonly value: RowFieldId; readonly label: string }[];
   readonly unknownProduct: string;
-  readonly rowsUsed: number;
 }
 
 /** What a relationship's key check means for the reader, and how loudly to say it. */
@@ -54,13 +57,66 @@ export function DataModelStage(props: DataModelStageProps) {
   );
   const action = createScenarioAction(live.scenario);
   const snapshot = () => live.snapshot() ?? props.pending;
+  // Both key steps break the Orders → Products relationship; its check is their result.
+  const products_check = () => {
+    const [products] = snapshot().relationships;
+    return products === undefined ? "" : `Products: ${key_status(products.status).text}`;
+  };
+  const [grand_total] = props.pending.reads;
 
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions
+          extra={
+            <Button
+              disabled={action.disabled()}
+              onClick={() => void action.run("Undo", (current) => current.undo())}
+            >
+              <Icon name="undo" />
+              Undo
+            </Button>
+          }
+        >
+          <ShowcaseAction
+            label="Group the pivot by"
+            result={
+              grand_total === undefined
+                ? ""
+                : `${grand_total.label} ${snapshot().reads[0]?.value ?? ""}`
+            }
+          >
+            <RadioGroup
+              disabled={action.disabled()}
+              label="Pivot rows"
+              onChange={(value) =>
+                void action.run("The pivot change", (current) => current.setRowField(value))
+              }
+              options={props.rowFields}
+              value={snapshot().rowField}
+            />
+          </ShowcaseAction>
+          <ShowcaseAction
+            disabled={action.disabled()}
+            icon="key"
+            label="Repeat a product ID"
+            onClick={() =>
+              void action.run("The key change", (current) => current.duplicateProductKey())
+            }
+            result={products_check()}
+          />
+          <ShowcaseAction
+            disabled={action.disabled()}
+            icon="warning"
+            label={`Order product ${props.unknownProduct}`}
+            onClick={() => void action.run("The order change", (current) => current.orphanOrder())}
+          />
+        </ShowcaseActions>
+      }
       controls={
         <>
           <ShowcaseControlGroup
-            description="Orders point at Products and Regions by key. The engine checks the keys after every change."
+            description="Orders point at Products and Regions by key. The engine checks the keys after every change; Data › Relationships in the ribbon lists them."
             title="Relationships"
           >
             <ul class="sw-feature-statuses">
@@ -75,62 +131,9 @@ export function DataModelStage(props: DataModelStageProps) {
                 )}
               </For>
             </ul>
-            <ControlActions>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="key"
-                onClick={() =>
-                  void action.run("The key change", (current) => current.duplicateProductKey())
-                }
-              >
-                Repeat a product ID
-              </ControlButton>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="warning"
-                onClick={() =>
-                  void action.run("The order change", (current) => current.orphanOrder())
-                }
-              >
-                Order product {props.unknownProduct}
-              </ControlButton>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="link"
-                onClick={() =>
-                  void action.run("Relationships", (current) => current.openRelationships())
-                }
-              >
-                Relationships…
-              </ControlButton>
-            </ControlActions>
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="Group the orders by a column of a related table."
-            title="Pivot over related tables"
-          >
-            <RadioGroup
-              label="Pivot rows"
-              onChange={(value) =>
-                void action.run("The pivot change", (current) => current.setRowField(value))
-              }
-              options={props.rowFields}
-              value={snapshot().rowField}
-            />
-            <ControlActions>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="pivot"
-                onClick={() =>
-                  void action.run("The field list", (current) => current.openFieldList())
-                }
-              >
-                PivotTable Fields…
-              </ControlButton>
-            </ControlActions>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="GETPIVOTDATA reads the grand totals by data field name."
+            description="GETPIVOTDATA in column H reads the grand totals by data field name."
             title="Formulas that read the pivot"
           >
             <ShowcaseReadout
@@ -139,28 +142,13 @@ export function DataModelStage(props: DataModelStageProps) {
                 value: <span data-testid={`model-read-${read.label}`}>{read.value}</span>,
               }))}
             />
-            <ControlActions>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="undo"
-                onClick={() => void action.run("Undo", (current) => current.undo())}
-              >
-                Undo
-              </ControlButton>
-            </ControlActions>
-            <ActionError error={action.error()} />
           </ShowcaseControlGroup>
         </>
       }
       demo={
         <>
-          <DemoGrid
-            host={live.host}
-            label="Data model workbook"
-            rows={props.rowsUsed}
-            testId="model-grid"
-          />
-          <ActionError error={live.error()} />
+          <DemoGrid host={live.host} label="Data model workbook" testId="model-grid" />
+          <ActionError error={live.error() ?? action.error()} />
         </>
       }
       demoLabel="Live data model workbook"

@@ -11,38 +11,18 @@ is 0.6 code, and "after" code is 0.7.0 code.
 Install 0.7.0 for every `@sheetwrite/*` package that you use. Packages from
 different versions are not supported together.
 
-The main API changes, before and after: `setSort` and `sortByMulti` both
-become `setViewSort`, and `sortBy` now sorts the cells in place. The sections
-below show each change in full.
+The main API changes, one per row. The sections below show each change in
+full: [Sort](#sort), [Revisions move to version history](#revisions-move-to-version-history)
+and [Add-on registration](#add-on-registration).
 
-Before:
-
-```js partial="0.6 code"
-grid.setSort(keys);
-grid.sortByMulti(keys);
-grid.sortBy(col); // sorted the view
-new RevisionCoordinator(options);
-import "@sheetwrite/xlsx/register";
-await initSheetwrite(source, engine);
-```
-
-After:
-
-```js partial="0.7.0 code; the sections below show each call in full"
-grid.setViewSort(keys);
-grid.sortBy(col); // sorts the cells
-await HistoryArchive.open({
-  documentId,
-  storage,
-});
-await initSheetwrite({
-  addons: [xlsxAddon()],
-});
-await initSheetwrite({
-  source,
-  engine,
-});
-```
+| 0.6 | 0.7.0 |
+| --- | --- |
+| `grid.setSort(keys)` | `grid.setViewSort(keys)` |
+| `grid.sortByMulti(keys)` | `grid.setViewSort(keys)` |
+| `grid.sortBy(col)` sorted the view | `grid.sortBy(col)` sorts the cells |
+| `new RevisionCoordinator(options)` | `await HistoryArchive.open({ documentId, storage })` |
+| `import "@sheetwrite/xlsx/register"` | `await initSheetwrite({ addons: [xlsxAddon()] })` |
+| `await initSheetwrite(source, engine)` | `await initSheetwrite({ source, engine })` |
 
 ## Sort
 
@@ -62,7 +42,10 @@ and [Display views](/docs/features/data/data-operations/#display-views).
 Before:
 
 ```js partial="0.6 code"
+// Now sorts the cells, not the view.
 grid.sortBy(2, false);
+
+// Removed: use setViewSort.
 grid.setSort([{ col: 2, ascending: false }, { col: 0, ascending: true }]);
 store.sortByMulti("s1", [{ col: 2, ascending: false }]);
 ```
@@ -240,7 +223,7 @@ exports a factory named `<name>Addon`.
 
 Before:
 
-```text partial="0.6 code; these imports and arguments no longer exist"
+```js partial="0.6 code; these imports and arguments no longer exist"
 import "@sheetwrite/charts/register";
 import "@sheetwrite/xlsx/register";
 import * as formulas from "@sheetwrite/formulas";
@@ -305,12 +288,14 @@ not a failure: it rejects with the signal's reason. See
 Before:
 
 ```js partial="0.6 code"
+// Bad options threw a RangeError.
 try {
   bridge = createRowBridge(options);
 } catch (error) {
   if (error instanceof RangeError) showInvalidOptions(error.message);
 }
 
+// An abort had the code "aborted".
 try {
   snapshot = await fromXlsxWorkbookFile(file, { signal });
 } catch (error) {
@@ -324,6 +309,7 @@ After:
 ```ts compile title="Check the code, and tell aborts apart by the signal"
 import { fromXlsxWorkbookFile, isSheetwriteError } from "@sheetwrite/core";
 
+// Bad options: "invalid-argument".
 export function describeFailure(error: unknown): string {
   if (!isSheetwriteError(error)) throw error;
 
@@ -337,6 +323,7 @@ export function describeFailure(error: unknown): string {
   }
 }
 
+// An abort: check the signal.
 export async function importFile(file: Blob, signal: AbortSignal) {
   try {
     return await fromXlsxWorkbookFile(file, { signal });
@@ -456,8 +443,11 @@ Most apps never call the engine directly. If you call `CellStore` from
 Before:
 
 ```js partial="0.6 code"
+// Now UTF-8 bytes and offsets.
 cells.setSparseBlock(sheet, row, col, rows, cols, offsets, kinds, numbers,
   texts, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets);
+
+// Now takeNames() and takeTypes().
 const names = fields.names();
 const types = fields.types();
 ```
@@ -465,6 +455,7 @@ const types = fields.types();
 After:
 
 ```js partial="requires an engine CellStore, its block arrays and a PivotFields list"
+// The UTF-8 bytes of the string entries.
 // String entries have kind 2.
 const encoder = new TextEncoder();
 const parts = texts.filter((_, i) => kinds[i] === 2).map((text) => encoder.encode(text));

@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import type { Grid } from "../../packages/core/src/types.js";
 import { expect, fitsViewport, test } from "./fixtures.js";
 
@@ -9,18 +11,22 @@ declare global {
 
 const REVENUE = { sheet: "budget", row: 2, col: 1 };
 
+/** Picks `option` in the try bar's select labelled `label`. */
+async function pick(page: Page, label: string, option: string) {
+  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
 test("formatting controls change the live budget and XLSX preserves the edited styles", async ({
   page,
 }) => {
   await page.goto("/showcases/formatting/");
   await expect(page.getByTestId("formatting-status")).toContainText("Ready");
-  await expect(page.locator(".sw-formatting-grid canvas")).toBeAttached();
+  await expect(page.locator(".sw-showcase__demo canvas").first()).toBeAttached();
 
-  await page.getByRole("button", { name: "Bold", exact: true }).click();
-  await page.getByRole("button", { name: "Georgia", exact: true }).click();
-  await page.getByRole("button", { name: "bottom", exact: true }).click();
-  await page.getByRole("button", { name: "Outline", exact: true }).click();
-  await page.getByRole("button", { name: "Percentage", exact: true }).click();
+  await page.getByRole("button", { name: "Bold, fill and outline B3:C3", exact: true }).click();
+  await pick(page, "Font", "Georgia");
+  await pick(page, "Number format", "Percentage");
   const styled = await page.evaluate((address) => {
     const grid = window.__sheetwriteFormattingGrid;
     if (!grid) throw new Error("Formatting grid missing");
@@ -30,12 +36,11 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   expect(styled.style).toMatchObject({
     bold: true,
     fontFamily: "Georgia",
-    verticalAlign: "bottom",
     numberFormat: "0.00%",
     border: { top: { width: 2 }, left: { style: "dashed" }, right: { style: "dotted" } },
   });
 
-  await page.getByRole("button", { name: "General", exact: true }).click();
+  await pick(page, "Number format", "General");
   expect(
     await page.evaluate(
       (address) => window.__sheetwriteFormattingGrid?.store.getCell(address).style?.numberFormat,

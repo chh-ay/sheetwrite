@@ -14,6 +14,7 @@ import {
 } from "@sheetwrite/core";
 import { createGridController, createSimpleGridInput } from "@sheetwrite/core/adapter";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import {
   ACCOUNT_COLUMNS,
   INITIAL_ACCOUNTS,
@@ -68,8 +69,11 @@ export async function startAccountsGrid(
   let server_responses = 0;
   let applying_server_result = false;
 
+  // Scaled to the host, so the accounts fill the grid without empty letter columns.
+  const columns = ACCOUNT_COLUMNS.map((column) => ({ ...column }));
+  fitColumnsToHost(columns, host.clientWidth, INITIAL_ACCOUNTS.length + LEAD_IMPORT_ROWS);
   const input = createSimpleGridInput({
-    columns: ACCOUNT_COLUMNS,
+    columns,
     defaultRows: INITIAL_ACCOUNTS,
     sheetName: "Accounts",
   });
@@ -86,7 +90,7 @@ export async function startAccountsGrid(
     },
   ];
   const bridge = createRowBridge({
-    columns: ACCOUNT_COLUMNS,
+    columns,
     defaultRows: INITIAL_ACCOUNTS,
     getRowId: (row) => row.id,
     createRowId: () => `account-${String(next_id++).padStart(3, "0")}`,
@@ -120,6 +124,7 @@ export async function startAccountsGrid(
     bridge,
   );
   const grid = controller.grid;
+  openAtTopLeft(grid);
   // The grid paints with resolved colors, so it re-reads the site tokens when
   // the page theme changes.
   const stop_theme = observeSiteTheme(() =>
@@ -193,6 +198,14 @@ export async function startAccountsGrid(
         batches++;
       }
       grid.scrollToCell({ sheet: "sheet1", row: start_row, col: 0 });
+      // The grid scrolls to the leads it just added: highlight them so the jump reads.
+      flashCells(grid, [
+        {
+          sheet: "sheet1",
+          start: { row: start_row, col: 0 },
+          end: { row: start_row + LEAD_IMPORT_ROWS - 1, col: ACCOUNT_COLUMNS.length - 1 },
+        },
+      ]);
       return { insertMs: insert_ms, loadMs: performance.now() - load_started, batches };
     },
     dispose() {

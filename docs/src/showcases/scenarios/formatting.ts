@@ -24,16 +24,8 @@ export const FORMATTING_TARGET: Range = {
   start: { row: 2, col: 1 },
   end: { row: 2, col: 2 },
 };
-
-export const STYLE_COMMANDS = [
-  "Bold",
-  "Italic",
-  "Underline",
-  "Strike",
-  "Highlight",
-  "Outline",
-] as const;
-export type StyleCommand = (typeof STYLE_COMMANDS)[number];
+/** The revenue pair's font when the page opens, so the font step starts from a named family. */
+export const TARGET_FONT = "Arial";
 
 const INK = "#17362B";
 const FILL = "#DDF2E7";
@@ -46,6 +38,8 @@ const OUTLINE: CellStyle = {
     right: { color: LINE, width: 1, style: "dotted" },
   },
 };
+/** What the try bar's first step gives the revenue pair: weight, a fill and the outline. */
+export const EMPHASIS: CellStyle = { bold: true, backgroundColor: FILL, color: INK, ...OUTLINE };
 
 function cell(row_offset: number, col_offset: number, value: string | number, style?: CellStyle) {
   return {
@@ -157,8 +151,8 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
                       ? { strikethrough: true }
                       : { fontFamily: index % 2 ? "Arial" : "Georgia" },
                   ),
-                  cell(row, 1, plan),
-                  cell(row, 2, actual),
+                  cell(row, 1, plan, index === 0 ? { fontFamily: TARGET_FONT } : undefined),
+                  cell(row, 2, actual, index === 0 ? { fontFamily: TARGET_FONT } : undefined),
                   {
                     rowOffset: row,
                     colOffset: 3,
@@ -210,35 +204,6 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
       },
     ],
   };
-}
-
-export function applyNumberFormat(grid: Grid, code: string): void {
-  grid.styleRange(FORMATTING_TARGET, { numberFormat: code });
-}
-
-export function applyStyleCommand(grid: Grid, command: StyleCommand): void {
-  grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
-
-  switch (command) {
-    case "Bold":
-      grid.actions.toggleBold();
-      break;
-    case "Italic":
-      grid.actions.toggleItalic();
-      break;
-    case "Underline":
-      grid.actions.toggleUnderline();
-      break;
-    case "Strike":
-      grid.actions.toggleStrikethrough();
-      break;
-    case "Highlight":
-      grid.styleRange(FORMATTING_TARGET, { backgroundColor: FILL, color: INK });
-      break;
-    case "Outline":
-      grid.styleRange(FORMATTING_TARGET, OUTLINE);
-      break;
-  }
 }
 
 function subset_matches(expected: unknown, actual: unknown): boolean {

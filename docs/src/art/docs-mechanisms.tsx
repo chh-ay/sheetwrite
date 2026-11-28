@@ -70,7 +70,7 @@ export function LoadingDiagram() {
 export function ErrorFlowDiagram() {
   return (
     <FlowFigure
-      note="An unknown function shows #NAME? and keeps its source."
+      note="An unknown function shows `#NAME?` and keeps its source."
       steps={[
         { title: "A1", code: ["=1/0", "→ #DIV/0!"], tone: "danger" },
         { title: "B1 reads A1", code: ["=A1*2", "→ #DIV/0!"], tone: "danger" },
@@ -112,7 +112,7 @@ export function VolatileDiagram() {
 export function VirtualScrollDiagram() {
   return (
     <FlowFigure
-      note="OffsetIndex maps a row to its offset and back in O(log n)."
+      note="`OffsetIndex` maps a row to its offset and back in O(log n)."
       steps={[
         { title: "Every row", lines: ["Taller than the browser's height cap"] },
         { title: "Scroll sizer, capped", lines: ["Measured by a probe, again on zoom"] },
@@ -145,7 +145,7 @@ export function GenerationsDiagram() {
   ] as const;
   return (
     <FlowFigure
-      note="Reattach subscriptions in onReady; never keep a Grid from an earlier generation."
+      note="Reattach subscriptions in `onReady`; never keep a `Grid` from an earlier generation."
       steps={generations.map(([title, code, line], index) => ({
         title,
         code: [code],
@@ -165,7 +165,7 @@ export function GenerationsDiagram() {
 export function CsvInjectionDiagram() {
   return (
     <PairsFigure
-      note="A text value that starts with =, +, -, @, a tab or a carriage return gets a leading quote. CSV is UTF-8 with a byte-order mark and CRLF line endings."
+      note="A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading quote."
       pairs={[
         {
           from: { eyebrow: "Cell, text", title: "=1+1" },
@@ -271,7 +271,7 @@ export function WorkerRenderingDiagram() {
           tone: "danger",
         },
       }}
-      note="The canvas moves with transferControlToOffscreen."
+      note="The canvas moves with `transferControlToOffscreen`."
       steps={[
         {
           title: "Construct the Worker",
@@ -309,7 +309,7 @@ export function AriaMirrorDiagram() {
   ] as const;
   return (
     <PairsFigure
-      note="In the mirror, aria-rowindex is the data row plus two."
+      note="In the mirror, `aria-rowindex` is the data row plus two."
       pairs={rows.map(([row, index], position) => ({
         from: { ...(position === 0 ? { eyebrow: "Visible window" } : {}), title: row },
         to: {
@@ -491,7 +491,7 @@ export function ImportContractsDiagram() {
 export function ViewPipelineDiagram() {
   return (
     <FlowFigure
-      note="No cell moves. A view sort is saved with the sheet and exports as sortState."
+      note="No cell moves. A view sort is saved with the sheet and exports as `sortState`."
       steps={[
         { title: "Every row", lines: ["In data order"] },
         {

@@ -1,4 +1,5 @@
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
+import { fitColumnsToHost, openAtTopLeft } from "@docs/showcases/lib/grid-view.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
   createGrid,
@@ -254,6 +255,8 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
   const ready = initSheetwrite()
     .then(() => {
       if (disposed) return;
+      const columns = DATA_COLUMNS.map((column) => ({ ...column }));
+      fitColumnsToHost(columns, host.clientWidth, DATA_ROWS);
       grid = createGrid(host, {
         workbook: {
           activeSheet: DATA_SHEET,
@@ -262,7 +265,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
               id: DATA_SHEET,
               name: "Dispatch operations",
               rowCount: DATA_ROWS,
-              columns: [...DATA_COLUMNS],
+              columns,
             },
           ],
         },
@@ -272,6 +275,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         theme: siteGridTheme(host),
         config: { toolbar: false, tabs: false },
       });
+      openAtTopLeft(grid);
       const range = (col: number) => ({
         sheet: DATA_SHEET,
         start: { row: 0, col },

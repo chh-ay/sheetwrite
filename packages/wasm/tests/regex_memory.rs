@@ -24,7 +24,8 @@ thread_local! {
 #[allow(unsafe_code, reason = "the test replaces the global allocator")]
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let pointer = System.alloc(layout);
+        // SAFETY: the caller's contract for `alloc` is the one `System` needs.
+        let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             LIVE_BYTES.with(|bytes| bytes.set(bytes.get().wrapping_add(layout.size())));
         }
@@ -33,7 +34,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         LIVE_BYTES.with(|bytes| bytes.set(bytes.get().wrapping_sub(layout.size())));
-        System.dealloc(pointer, layout)
+        // SAFETY: `pointer` came from `System.alloc` with this `layout`.
+        unsafe { System.dealloc(pointer, layout) }
     }
 }
 

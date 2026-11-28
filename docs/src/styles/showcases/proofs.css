@@ -60,14 +60,11 @@
   background: var(--sw-surface-1);
 }
 
-/* The database demo is its one Grid, at the stage height. */
+/* The database demo is its one Grid, at the shared stage height
+   (.sw-showcase__grid on the grid host). */
 .sw-dbx {
   display: grid;
   min-width: 0;
-}
-
-.sw-dbx__grid {
-  height: clamp(24rem, calc(100dvh - 18rem), 36rem);
 }
 
 /* ---------- window bar status ---------- */
@@ -211,22 +208,7 @@
   color: var(--sw-danger);
 }
 
-.sw-clb__chaos-report {
-  margin: 0;
-  color: var(--sw-fg);
-  font-size: var(--sw-text-small);
-  line-height: 1.5;
-}
-
-.sw-clb__chaos-report:empty {
-  display: none;
-}
-
 /* ---------- side-panel controls ---------- */
-
-.sw-clb__chaos {
-  display: grid;
-}
 
 .sw-dbx__controls {
   display: grid;
@@ -242,24 +224,6 @@
 .sw-dbx__controls .sw-proofs-switch {
   grid-column: 1 / -1;
   justify-self: start;
-}
-
-.sw-clb__steps {
-  display: grid;
-  gap: var(--sw-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sw-clb__steps .sw-button {
-  width: 100%;
-  justify-content: flex-start;
-}
-
-/* The next step of the offline drill is the one to press. */
-.sw-clb__steps li[data-current="true"] .sw-button {
-  border-color: var(--sw-accent);
 }
 
 /* An on/off switch: the real checkbox covers the control, so it keeps native
@@ -416,8 +380,9 @@
   margin-left: auto;
 }
 
+/* Each client shows about fourteen forecast rows at desktop heights. */
 .sw-clb__grid {
-  height: clamp(18rem, calc(100dvh - 30rem), 24rem);
+  height: clamp(20rem, calc(100dvh - 22rem), 34rem);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-md);
 }

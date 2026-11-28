@@ -4,6 +4,8 @@ import { For, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "../../components/Icon.js";
 import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -145,35 +147,56 @@ export function DatabaseStage(props: DatabaseStageProps) {
   });
 
   const pending_count = () => syncState()?.pendingCount ?? 0;
+  const crash_result = () => {
+    const report = crashReport();
+    if (!report) return "";
+    return `${report.restored} of ${report.expected} edits restored`;
+  };
+  const undo_result = () => {
+    const report = undoReport();
+    if (!report) return "";
+    return `${report.undoSteps} history step${report.undoSteps === 1 ? "" : "s"}, ${report.versions} commit${report.versions === 1 ? "" : "s"}`;
+  };
 
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            disabled={!ready()}
+            icon="plus"
+            label="Add one seat"
+            onClick={() => runAction((current) => current.commitSampleEdit())}
+            result={
+              <>
+                Q1 revenue <span data-testid="dbx-total">${total()}</span>
+              </>
+            }
+          />
+          <ShowcaseAction
+            disabled={!ready()}
+            icon="refresh"
+            label="Reload with unsaved edits"
+            onClick={() => runAction((current) => current.reloadWithUnsavedEdits())}
+            result={crash_result()}
+            testId="dbx-crash"
+          />
+          <ShowcaseAction
+            disabled={!ready() || undoRunning()}
+            icon="undo"
+            label={undoRunning() ? "Restoring usage…" : "Clear 100,000 cells, then undo"}
+            onClick={() => runAction((current) => current.clearAndUndoUsage())}
+            result={undo_result()}
+            testId="dbx-large-undo"
+          />
+          <ShowcaseAction
+            hint="Change an amount in the grid: the journal below logs the durable write."
+            label="Edit by hand"
+          />
+        </ShowcaseActions>
+      }
       controls={
         <>
-          <ShowcaseControlGroup
-            description="Reload the real page with unsaved edits, or clear 100,000 usage cells and undo them as one step."
-            title="Reload and undo"
-          >
-            <Button
-              data-testid="dbx-crash"
-              disabled={!ready()}
-              onClick={() => runAction((current) => current.reloadWithUnsavedEdits())}
-              variant="primary"
-            >
-              <Icon name="refresh" />
-              Reload with unsaved edits
-            </Button>
-            <Button
-              data-testid="dbx-large-undo"
-              disabled={!ready() || undoRunning()}
-              onClick={() => runAction((current) => current.clearAndUndoUsage())}
-            >
-              <Icon name="undo" />
-              {undoRunning() ? "Restoring usage…" : "Clear 100,000 cells, then undo"}
-            </Button>
-            <Show when={crashReport()}>{(report) => <CrashReportView report={report()} />}</Show>
-            <Show when={undoReport()}>{(report) => <UndoReportView report={report()} />}</Show>
-          </ShowcaseControlGroup>
           <ShowcaseControlGroup title="Durable state">
             <ShowcaseReadout
               items={[
@@ -192,7 +215,6 @@ export function DatabaseStage(props: DatabaseStageProps) {
                     </span>
                   ),
                 },
-                { label: "Q1 revenue", value: <span data-testid="dbx-total">${total()}</span> },
                 {
                   label: "Allocated",
                   value: (
@@ -214,17 +236,10 @@ export function DatabaseStage(props: DatabaseStageProps) {
             />
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="Add one subscriber seat. Pause autosave, save the queue, or reopen this session."
+            description="Pause autosave to queue edits, then save the queue or reopen this session."
             title="Save by hand"
           >
             <fieldset aria-label="Durability actions" class="sw-dbx__controls">
-              <Button
-                disabled={!ready()}
-                onClick={() => runAction((current) => current.commitSampleEdit())}
-              >
-                <Icon name="plus" />
-                Add one seat
-              </Button>
               <label class="sw-proofs-switch" data-state={autosave() ? "on" : "paused"}>
                 <input
                   aria-label="Autosave"
@@ -276,6 +291,8 @@ export function DatabaseStage(props: DatabaseStageProps) {
                 {(entry) => <li data-kind={entry.kind}>{entry.text}</li>}
               </For>
             </ol>
+            <Show when={crashReport()}>{(report) => <CrashReportView report={report()} />}</Show>
+            <Show when={undoReport()}>{(report) => <UndoReportView report={report()} />}</Show>
           </ShowcaseControlGroup>
         </>
       }
@@ -300,7 +317,7 @@ export function DatabaseStage(props: DatabaseStageProps) {
           </Show>
           <div
             aria-label="Quarterly subscription revenue workbook"
-            class="sw-dbx__grid"
+            class="sw-showcase__grid sw-dbx__grid"
             data-testid="dbx-grid"
             ref={(element) => {
               host = element;

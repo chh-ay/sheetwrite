@@ -8,13 +8,15 @@ import { createEffect, For, Show } from "solid-js";
 
 import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
   ShowcaseStatus,
 } from "../layout/ShowcaseLayout.js";
 import { createLiveScenario, createScenarioAction } from "../lib/live-scenario.js";
-import { ControlActions, ControlButton, DemoGrid } from "../ui/feature-controls.js";
+import { DemoGrid } from "../ui/feature-controls.js";
 import { milliseconds, setFirstCalculationMs } from "./timing.js";
 
 const RUN_LABEL: Readonly<Record<RunKind, string>> = {
@@ -111,74 +113,68 @@ export function RecalculationStage(props: RecalculationStageProps) {
 
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            disabled={busy()}
+            icon="bolt"
+            label="Change the price"
+            onClick={() => void action.run("The price change", (current) => current.changePrices())}
+            result={
+              <Show
+                fallback={`Times ${props.rows.toLocaleString("en")} revenue formulas`}
+                when={latest(runs(), "fan-out")}
+              >
+                {(run) => (
+                  <>
+                    Recalculated in{" "}
+                    <span data-testid="recalc-fan-out">{milliseconds(run().recalcMs)}</span>
+                  </>
+                )}
+              </Show>
+            }
+          />
+          <ShowcaseAction
+            disabled={busy()}
+            icon="search"
+            label="Move the lookups"
+            onClick={() => void action.run("The lookup move", (current) => current.moveLookups())}
+            result={
+              <Show
+                fallback={`Times ${props.lookups.toLocaleString("en")} XLOOKUPs`}
+                when={latest(runs(), "lookups")}
+              >
+                {(run) => (
+                  <>
+                    Recalculated in{" "}
+                    <span data-testid="recalc-lookups">{milliseconds(run().recalcMs)}</span>
+                  </>
+                )}
+              </Show>
+            }
+          />
+          <ShowcaseAction
+            disabled={busy()}
+            icon="play"
+            label={`Run ${props.seriesLength} price changes`}
+            onClick={() => void action.run("The series", (current) => current.runSeries())}
+            result={
+              fan_out().length > 1
+                ? `Median of ${fan_out().length}: ${milliseconds(median(fan_out()))}`
+                : "Shows the median time"
+            }
+          />
+        </ShowcaseActions>
+      }
       controls={
         <>
           <ShowcaseControlGroup
-            description={`Every revenue formula reads the price-change cell ${props.priceChangeCell.replaceAll("$", "")}.`}
-            title={`Edit under ${props.rows.toLocaleString("en")} formulas`}
+            description={`Every revenue formula reads the price-change cell ${props.priceChangeCell.replaceAll("$", "")}; each XLOOKUP searches ${props.rows.toLocaleString("en")} SKUs.`}
+            title="Totals"
           >
-            <ControlActions>
-              <ControlButton
-                disabled={busy()}
-                icon="bolt"
-                onClick={() =>
-                  void action.run("The price change", (current) => current.changePrices())
-                }
-                variant="primary"
-              >
-                Change the price
-              </ControlButton>
-              <ControlButton
-                disabled={busy()}
-                icon="play"
-                onClick={() => void action.run("The series", (current) => current.runSeries())}
-              >
-                Run {props.seriesLength} changes
-              </ControlButton>
-            </ControlActions>
             <ShowcaseReadout
               items={[
-                {
-                  label: "Last recalculation",
-                  value: (
-                    <span data-testid="recalc-fan-out">
-                      {milliseconds(latest(runs(), "fan-out")?.recalcMs)}
-                    </span>
-                  ),
-                },
-                {
-                  label: "Median of recent",
-                  value: fan_out().length > 0 ? milliseconds(median(fan_out())) : "…",
-                },
                 { label: "Total revenue", value: money(live.snapshot()?.revenue) },
-              ]}
-            />
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description={`Each XLOOKUP searches ${props.rows.toLocaleString("en")} SKUs; they share one index per recalculation.`}
-            title={`${props.lookups.toLocaleString("en")} lookups`}
-          >
-            <ControlActions>
-              <ControlButton
-                disabled={busy()}
-                icon="search"
-                onClick={() =>
-                  void action.run("The lookup move", (current) => current.moveLookups())
-                }
-              >
-                Move the lookups
-              </ControlButton>
-            </ControlActions>
-            <ShowcaseReadout
-              items={[
-                {
-                  label: "Last recalculation",
-                  value: (
-                    <span data-testid="recalc-lookups">
-                      {milliseconds(latest(runs(), "lookups")?.recalcMs)}
-                    </span>
-                  ),
-                },
                 { label: "Looked-up prices", value: money(live.snapshot()?.lookupTotal) },
               ]}
             />
@@ -201,8 +197,10 @@ export function RecalculationStage(props: RecalculationStageProps) {
                 />
               )}
             </Show>
-            <RunBars formulaCount={props.formulaCount} runs={runs()} snapshot={live.snapshot()} />
             <ActionError error={action.error()} />
+          </ShowcaseControlGroup>
+          <ShowcaseControlGroup title="Recent edits">
+            <RunBars formulaCount={props.formulaCount} runs={runs()} snapshot={live.snapshot()} />
           </ShowcaseControlGroup>
         </>
       }

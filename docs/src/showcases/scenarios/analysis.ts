@@ -1,6 +1,7 @@
 import { installCharts } from "@docs/lib/addons.js";
 import { initFullEngine, whenStylesReady } from "@docs/lib/full-engine.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
+import { fitColumnsToHost } from "@docs/showcases/lib/grid-view.js";
 import {
   buildStoryOrders,
   DIP_REGION,
@@ -212,7 +213,26 @@ export interface AnalysisScenario {
   grid(): Grid | null;
   /** The cell the "edit an order" step points at. */
   dipOrder(): CellAddress | null;
+  /** The pivot's revenue for the dip region in its price-change month, which the edit moves. */
+  dipTotal(): number | null;
   dispose(): void;
+}
+
+/** The pivot's value at a month row and region column, found by its labels. */
+function pivot_value(grid: Grid, month: string, region: string): number | null {
+  const result = grid.getPivotResult(SUMMARY_SHEET, PIVOT_ID);
+  if (result?.status !== "ok") return null;
+  const at = (row: number, col: number) => result.cells[row * result.cols + col];
+  // Column labels and the value caption share the header rows: search them all.
+  let col = -1;
+  for (let c = result.labelCols; c < result.cols; c++) {
+    for (let r = 0; r < result.headerRows; r++) if (at(r, c) === region) col = c;
+  }
+  let row = -1;
+  for (let r = result.headerRows; r < result.rows; r++) {
+    if (at(r, result.labelCols - 1) === month) row = r;
+  }
+  return row < 0 || col < 0 ? null : Number(at(row, col));
 }
 
 /** Throws with the transaction's first issue, so a broken setup is visible on the page. */
@@ -243,10 +263,17 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     if (disposed) return;
 
     const orders = buildStoryOrders();
+    const workbook = analysisWorkbook(orders);
+    // The Orders columns fill the grid; the Summary keeps its widths, so the
+    // chart stays beside the pivot.
+    const orders_sheet = workbook.sheets[0];
+    if (orders_sheet) {
+      fitColumnsToHost(orders_sheet.columns, host.clientWidth, orders_sheet.rowCount ?? 0);
+    }
     shell = createSpreadsheetShell(host, {
       ribbon: true,
       grid: {
-        workbook: analysisWorkbook(orders),
+        workbook,
         data: ordersData(orders),
         theme: siteGridTheme(),
         config: {},
@@ -280,6 +307,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     ready,
     grid: () => shell?.grid ?? null,
     dipOrder: () => dip_order,
+    dipTotal: () => (shell ? pivot_value(shell.grid, PRICE_CHANGE_MONTH, DIP_REGION) : null),
     dispose() {
       disposed = true;
       stop_theme();

@@ -7,6 +7,7 @@ import {
   type Workbook,
 } from "@sheetwrite/core";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
@@ -124,11 +125,21 @@ function* model_blocks(): Generator<BlockOperation> {
   yield lookup_block();
 }
 
+/** The control values mix a rate, a SKU number and two money totals, so each cell has its format. */
+const RATE = { numberFormat: "0%" };
+const MONEY = { numberFormat: "$#,##0" };
+
 function control_operations(): DocumentOp[] {
-  const cell = (row: number, col: number, value: CellValue): DocumentOp => ({
+  const cell = (
+    row: number,
+    col: number,
+    value: CellValue,
+    style?: { numberFormat: string },
+  ): DocumentOp => ({
     op: "set",
     addr: { sheet: MODEL_SHEET, row, col },
     value,
+    ...(style ? { style } : {}),
   });
   const revenue_col = letter("revenue");
   const lookup_col = letter("lookup");
@@ -136,32 +147,34 @@ function control_operations(): DocumentOp[] {
     ...Object.values(CONTROLS).map((control) =>
       cell(control.row, LABEL_COL, { kind: "literal", value: control.label }),
     ),
-    cell(CONTROLS.priceChange.row, VALUE_COL, { kind: "literal", value: 0 }),
-    cell(CONTROLS.revenue.row, VALUE_COL, {
-      kind: "formula",
-      src: `=SUM(${revenue_col}1:${revenue_col}${ROWS})`,
-    }),
+    cell(CONTROLS.priceChange.row, VALUE_COL, { kind: "literal", value: 0 }, RATE),
+    cell(
+      CONTROLS.revenue.row,
+      VALUE_COL,
+      { kind: "formula", src: `=SUM(${revenue_col}1:${revenue_col}${ROWS})` },
+      MONEY,
+    ),
     cell(CONTROLS.lookupStart.row, VALUE_COL, { kind: "literal", value: 1 }),
-    cell(CONTROLS.lookupTotal.row, VALUE_COL, {
-      kind: "formula",
-      src: `=SUM(${lookup_col}1:${lookup_col}${LOOKUPS})`,
-    }),
+    cell(
+      CONTROLS.lookupTotal.row,
+      VALUE_COL,
+      { kind: "formula", src: `=SUM(${lookup_col}1:${lookup_col}${LOOKUPS})` },
+      MONEY,
+    ),
   ];
 }
 
-function model_workbook(): Workbook {
+function model_workbook(host_width: number): Workbook {
+  const columns = COLUMNS.map((column) => ({ ...column }));
+  fitColumnsToHost(columns, host_width, ROWS);
   return {
     activeSheet: MODEL_SHEET,
-    sheets: [
-      {
-        id: MODEL_SHEET,
-        name: "Model",
-        rowCount: ROWS,
-        columns: COLUMNS.map((column) => ({ ...column })),
-      },
-    ],
+    sheets: [{ id: MODEL_SHEET, name: "Model", rowCount: ROWS, columns }],
   };
 }
+
+/** Rows of the Revenue and Looked up columns an edit visibly changes. */
+const FLASH_ROWS = 40;
 
 export type RunKind = "fan-out" | "lookups";
 
@@ -237,13 +250,15 @@ export function createRecalculationScenario(host: HTMLElement): RecalculationSce
     const started = performance.now();
     const shell = await mountShowcaseShell(
       host,
-      { workbook: model_workbook(), presentation: "data-grid" },
+      { workbook: model_workbook(host.clientWidth), presentation: "data-grid" },
       controller.signal,
     );
     if (!shell) return;
     grid = shell.grid;
     dispose = () => shell.dispose();
     requireApplied(grid.applyRemoteOperations(control_operations()), "The control cells");
+    // The price-change cell: the formula bar shows the input every revenue reads.
+    openAtTopLeft(grid, { sheet: MODEL_SHEET, row: CONTROLS.priceChange.row, col: VALUE_COL });
     // Each block is set, then calculated by reading the totals that depend on it.
     for (const block of model_blocks()) {
       await next_task();
@@ -293,6 +308,16 @@ export function createRecalculationScenario(host: HTMLElement): RecalculationSce
     };
     runs = [run, ...runs].slice(0, RUN_HISTORY);
     listeners.notify();
+    // After the measured frame, so the highlight's paint is not in the timing.
+    const changed_col = column_index(kind === "fan-out" ? "revenue" : "lookup");
+    flashCells(current, [
+      { sheet: MODEL_SHEET, start: { row, col: VALUE_COL }, end: { row, col: VALUE_COL } },
+      {
+        sheet: MODEL_SHEET,
+        start: { row: 0, col: changed_col },
+        end: { row: FLASH_ROWS - 1, col: changed_col },
+      },
+    ]);
   };
 
   const exclusive = async (work: () => Promise<void>) => {

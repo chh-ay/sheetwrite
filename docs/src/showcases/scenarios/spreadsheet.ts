@@ -10,6 +10,7 @@ import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/
 import type { QuerySession } from "@sheetwrite/queries";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
+import { fitColumnsToHost } from "../lib/grid-view.js";
 import { siteGridTheme } from "../site-grid-theme.js";
 
 // A two-sheet sales workbook for the ribbon showcase: a ledger of orders and a
@@ -236,11 +237,27 @@ async function load_targets(session: QuerySession): Promise<void> {
     throw new Error(`The targets query did not load: ${refreshed.status}`);
 }
 
+/** The two totals the try bar reads: the AutoSum under Revenue, and the Summary sheet's. */
+export interface SpreadsheetTotals {
+  /** The cell under the last order, empty until the reader runs AutoSum. */
+  readonly autoSum: string;
+  readonly summary: string;
+}
+
 export interface SpreadsheetScenario {
   readonly ready: Promise<void>;
   grid(): Grid | null;
+  /** Select the Revenue column's orders, ready for AutoSum. */
+  selectRevenue(): void;
+  totals(): SpreadsheetTotals;
   dispose(): void;
 }
+
+/** Revenue's column, and the row under the last order where AutoSum writes. */
+const REVENUE_COL = 6;
+const AUTOSUM_ROW = SALES_ROWS + 1;
+/** The Summary sheet's revenue total: the row after the regions, Revenue column. */
+const SUMMARY_TOTAL = { sheet: SUMMARY_SHEET, row: REGIONS.length + 1, col: 2 } as const;
 
 /**
  * Mount the full shell (ribbon, name box, formula bar, grid, sheet tabs,
@@ -259,10 +276,14 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
       await import("@sheetwrite/queries");
     await initSheetwrite({ addons: [queries_addon()] });
     if (disposed) return;
+    const workbook = salesWorkbook();
+    for (const sheet of workbook.sheets) {
+      fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount ?? SALES_ROWS);
+    }
     shell = createSpreadsheetShell(host, {
       ribbon: { mode: "auto" },
       grid: {
-        workbook: salesWorkbook(),
+        workbook,
         theme: siteGridTheme(),
         config: { keyboardSettings: true },
         addons: {
@@ -292,6 +313,25 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
   return {
     ready,
     grid: () => shell?.grid ?? null,
+    selectRevenue() {
+      shell?.grid.setActiveSheet(SALES_SHEET);
+      shell?.grid.setSelection({
+        kind: "range",
+        range: {
+          sheet: SALES_SHEET,
+          start: { row: 1, col: REVENUE_COL },
+          end: { row: SALES_ROWS, col: REVENUE_COL },
+        },
+      });
+    },
+    totals() {
+      const grid = shell?.grid;
+      if (!grid) return { autoSum: "", summary: "" };
+      return {
+        autoSum: grid.getCellText({ sheet: SALES_SHEET, row: AUTOSUM_ROW, col: REVENUE_COL }),
+        summary: grid.getCellText(SUMMARY_TOTAL),
+      };
+    },
     dispose() {
       disposed = true;
       stop_theme();

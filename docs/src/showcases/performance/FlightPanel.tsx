@@ -7,46 +7,36 @@ import {
 } from "@docs/showcases/scenarios/scale.js";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
-import { Icon } from "../../components/Icon.js";
-import { ShowcaseReadout } from "../layout/ShowcaseLayout.js";
-import { Button } from "../ui/Button.js";
+import { ShowcaseAction, ShowcaseReadout } from "../layout/ShowcaseLayout.js";
 import { FLIGHTS, type FlightKind, type ScaleFlight } from "./flight.js";
 import { formatSize } from "./workbench.js";
 
 const FLIGHT_KINDS = Object.keys(FLIGHTS) as FlightKind[];
 
-/** The three flights as side-panel buttons, and Stop while one runs. */
-export function FlightControls(props: Readonly<{ flight: ScaleFlight; ready: boolean }>) {
+/** The three flights as numbered "Try it" steps, each with its live or last reading. */
+export function FlightActions(props: Readonly<{ flight: ScaleFlight; ready: boolean }>) {
   return (
-    <div
-      class="sw-sp-flights"
-      data-flying={props.flight.flying() ? "true" : "false"}
-      data-testid="scale-flight"
-    >
-      <For each={FLIGHT_KINDS}>
-        {(kind) => (
-          <Button
-            aria-pressed={props.flight.live()?.kind === kind}
-            class="sw-sp-flight-route"
-            data-testid={`scale-flight-${kind}`}
-            disabled={!props.ready}
-            onClick={() => props.flight.fly(kind)}
-          >
-            <Icon name="play" />
-            <span>
-              <strong>{FLIGHTS[kind].label}</strong>
-              <small>{FLIGHTS[kind].summary}</small>
-            </span>
-          </Button>
-        )}
-      </For>
-      <Show when={props.flight.flying()}>
-        <Button class="sw-sp-flight-stop" onClick={() => props.flight.stop()} variant="quiet">
-          <Icon name="pause" />
-          Stop flight
-        </Button>
-      </Show>
-    </div>
+    <For each={FLIGHT_KINDS}>
+      {(kind) => (
+        <ShowcaseAction
+          disabled={!props.ready}
+          icon="play"
+          label={FLIGHTS[kind].label}
+          onClick={() => props.flight.fly(kind)}
+          pressed={props.flight.live()?.kind === kind}
+          result={(() => {
+            const live = props.flight.live();
+            if (live?.kind === kind) return `${live.address} · ${live.fps.toFixed(0)} fps`;
+            const report = props.flight.report();
+            if (report?.kind !== kind) return FLIGHTS[kind].summary;
+            return report.instant
+              ? `Jumped to ${report.finalAddress} (reduced motion)`
+              : `${report.fps.toFixed(0)} fps · peak ${formatSize(report.peakResidentBytes)} in memory`;
+          })()}
+          testId={`scale-flight-${kind}`}
+        />
+      )}
+    </For>
   );
 }
 

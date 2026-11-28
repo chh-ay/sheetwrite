@@ -1,5 +1,5 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { FORMAT_OPTIONS, STYLE_COMMANDS } from "@docs/showcases/scenarios/formatting.js";
+import { FORMAT_OPTIONS } from "@docs/showcases/scenarios/formatting.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
@@ -92,8 +92,8 @@ function FormattingShowcase() {
         eyebrow="Formatting"
         facts={[
           { label: "Number formats", value: FORMAT_OPTIONS.length.toLocaleString("en") },
-          { label: "Style commands", value: STYLE_COMMANDS.length.toLocaleString("en") },
           { label: "Fonts", value: FONT_FAMILIES.length.toLocaleString("en") },
+          { label: "XLSX codec", value: "@sheetwrite/xlsx", code: true },
         ]}
         guide={{ href: "/docs/features/formatting/styles/", label: "Read the styling guide" }}
         id="formatting"
@@ -103,7 +103,6 @@ function FormattingShowcase() {
             name="showcase-formatting"
             props={{
               formats: FORMAT_OPTIONS.map((option) => ({ label: option.label, code: option.code })),
-              styleCommands: [...STYLE_COMMANDS],
             }}
           />
         }

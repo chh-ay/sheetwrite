@@ -2,8 +2,10 @@ import { formatBytes } from "@docs/lib/format.js";
 import { For, onCleanup, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
-import { ActionError, pendingProps } from "../../lib/use-action.js";
+import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -193,7 +195,93 @@ function FormulaModel() {
   );
 }
 
-/** The side panel: the round trip and its result, your own file, and the streamed import. */
+/** The "Try it" bar: the round trip, your own file, a download and the streamed import. */
+function ExchangeActions() {
+  const report = roundTrip;
+  return (
+    <ShowcaseActions
+      extra={
+        <Button
+          data-testid="interop-reset"
+          disabled={actionPending()}
+          onClick={() => engine()?.resetWorkbench()}
+          variant="quiet"
+        >
+          <Icon name="restore" />
+          Reset workbench
+        </Button>
+      }
+    >
+      <ShowcaseAction
+        disabled={!gridReady() || actionPending()}
+        icon="refresh"
+        label={actionPending() ? "Comparing workbook…" : "Export, re-import and compare"}
+        onClick={() => run((current) => current.handleRoundTrip())}
+        result={(() => {
+          const current = report();
+          return current
+            ? `${current.cellsMatched}/${current.cellsCompared} cells · ${current.formulasPreserved}/${current.formulasBefore} formulas`
+            : "Every cell compared after the trip";
+        })()}
+        testId="interop-roundtrip"
+      />
+      <ShowcaseAction
+        label="Open your own file"
+        result={
+          <Show fallback="Or drop an .xlsx or .csv on the workbook" when={fileReport()}>
+            {(file) =>
+              `${file().name}: ${file().cells.toLocaleString("en")} cells · ${file().ms.toFixed(0)} ms`
+            }
+          </Show>
+        }
+      >
+        <label class="sw-button sw-si-file" data-variant="default">
+          <Icon name="upload" />
+          {actionPending() ? "Importing file…" : "Choose .xlsx or .csv"}
+          <input
+            accept=".xlsx,.csv"
+            aria-busy={actionPending() || undefined}
+            data-testid="interop-file-input"
+            disabled={actionPending()}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0] ?? null;
+              event.currentTarget.value = "";
+              run((current) => current.handleFile(file));
+            }}
+            type="file"
+          />
+        </label>
+      </ShowcaseAction>
+      <ShowcaseAction
+        disabled={actionPending()}
+        icon="download"
+        label={actionPending() ? "Exporting XLSX…" : "Download as .xlsx"}
+        onClick={() => run((current) => current.handleDownload())}
+        result="Opens in Excel, Google Sheets and LibreOffice"
+        testId="interop-download"
+      />
+      <ShowcaseAction
+        disabled={actionPending()}
+        icon="bolt"
+        label={actionPending() ? "Importing rows…" : "Import 200,000 generated rows"}
+        onClick={() => run((current) => current.handleBulkImport())}
+        result={
+          <Show fallback="Streamed through the CSV importer" when={bulkReport()}>
+            {(bulk) => (
+              <span data-testid="interop-bulk-report">
+                {bulk().rows.toLocaleString("en")} rows × {bulk().columns} columns ·{" "}
+                {bulk().ms.toFixed(0)} ms CSV parse
+              </span>
+            )}
+          </Show>
+        }
+        testId="interop-bulk-import"
+      />
+    </ShowcaseActions>
+  );
+}
+
+/** The band under the stage: the full round-trip report and the last file's details. */
 function ExchangeControls() {
   const report = roundTrip;
   return (
@@ -202,16 +290,6 @@ function ExchangeControls() {
         description="Export the workbook to XLSX, import the bytes again and compare every cell."
         title="Round trip"
       >
-        <Button
-          data-testid="interop-roundtrip"
-          {...pendingProps(actionPending())}
-          disabled={!gridReady() || actionPending()}
-          onClick={() => run((current) => current.handleRoundTrip())}
-          variant="primary"
-        >
-          <Icon name="refresh" />
-          {actionPending() ? "Comparing workbook…" : "Export, re-import & compare"}
-        </Button>
         <div
           aria-live="polite"
           data-state={(() => {
@@ -288,80 +366,18 @@ function ExchangeControls() {
           {status()}
         </p>
       </ShowcaseControlGroup>
-      <ShowcaseControlGroup
-        description="Drop an .xlsx or .csv on the workbook, or pick one. Download the current workbook as .xlsx."
-        title="Your own file"
-      >
-        <div class="sw-si-actions">
-          <label class="sw-button sw-si-file" data-variant="default">
-            <Icon name="upload" />
-            {actionPending() ? "Importing file…" : "Open .xlsx or .csv"}
-            <input
-              accept=".xlsx,.csv"
-              aria-busy={actionPending() || undefined}
-              data-testid="interop-file-input"
-              disabled={actionPending()}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0] ?? null;
-                event.currentTarget.value = "";
-                run((current) => current.handleFile(file));
-              }}
-              type="file"
-            />
-          </label>
-          <Button
-            data-testid="interop-download"
-            {...pendingProps(actionPending())}
-            onClick={() => run((current) => current.handleDownload())}
-          >
-            <Icon name="download" />
-            {actionPending() ? "Exporting XLSX…" : "Download .xlsx"}
-          </Button>
-          <Button
-            data-testid="interop-reset"
-            disabled={actionPending()}
-            onClick={() => engine()?.resetWorkbench()}
-            variant="quiet"
-          >
-            <Icon name="restore" />
-            Reset workbench
-          </Button>
-        </div>
-        <Show when={fileReport()}>
-          {(file) => (
+      <Show when={fileReport()}>
+        {(file) => (
+          <ShowcaseControlGroup title="Your file">
             <p class="sw-si-report-line" data-testid="interop-file-report" role="status">
               <strong>{file().name}</strong>: {file().sheets}{" "}
               {file().sheets === 1 ? "sheet" : "sheets"} · {file().cells.toLocaleString("en")}{" "}
               stored cells · {file().formulas} formula sources · {file().warnings} import warnings ·{" "}
               {file().bytes.toLocaleString("en")} bytes · {file().ms.toFixed(0)} ms.
             </p>
-          )}
-        </Show>
-      </ShowcaseControlGroup>
-      <ShowcaseControlGroup
-        description="Generate 200,000 sales records and put them through the CSV importer into typed columns. The time is the CSV parse."
-        title="Streamed import"
-      >
-        <Button
-          aria-busy={actionPending() || undefined}
-          data-testid="interop-bulk-import"
-          disabled={actionPending()}
-          onClick={() => run((current) => current.handleBulkImport())}
-        >
-          <Icon name="bolt" />
-          {actionPending() ? "Importing rows…" : "Generate & import 200,000 rows"}
-        </Button>
-        <Show when={bulkReport()}>
-          {(bulk) => (
-            <p class="sw-si-report-line" data-testid="interop-bulk-report" role="status">
-              <strong>
-                {bulk().rows.toLocaleString("en")} rows × {bulk().columns} columns
-              </strong>{" "}
-              · {bulk().ms.toFixed(0)} ms CSV parse · {bulk().bytes.toLocaleString("en")} bytes
-            </p>
-          )}
-        </Show>
-      </ShowcaseControlGroup>
+          </ShowcaseControlGroup>
+        )}
+      </Show>
     </>
   );
 }
@@ -397,6 +413,7 @@ export function InteropStage() {
 
   return (
     <ShowcaseStage
+      actions={<ExchangeActions />}
       controls={<ExchangeControls />}
       demo={
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a file drop target; the file picker is the keyboard path.

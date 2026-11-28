@@ -113,6 +113,9 @@
 .sw-art-diagram__canvas > .sw-blueprint {
   margin-inline: auto;
 }
+/* Every box text, its caption lines included, sets in full text ink: muted
+   ink on the accent box's tint is faint in dark, and a phone draws the
+   narrow drawing below its own size. Size and weight rank the lines. */
 .sw-blueprint text {
   font: 400 12px var(--sw-font-body);
   fill: var(--sw-fg);
@@ -142,9 +145,6 @@
 .sw-blueprint .bp-node__title {
   font: 600 13px var(--sw-font-body);
   fill: var(--sw-fg-strong);
-}
-.sw-blueprint .bp-node__line {
-  fill: var(--sw-fg-muted);
 }
 .sw-blueprint .bp-node__code {
   font: 500 11px var(--sw-font-mono);
