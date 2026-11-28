@@ -188,7 +188,7 @@ export function DataToolsStage(props: DataToolsStageProps) {
                 aria-label="Customer"
                 disabled={disabled()}
                 onInput={(event) => filter(region(), event.currentTarget.value)}
-                placeholder="Customer, e.g. Northstar"
+                placeholder="Customer: Northstar"
                 value={customer()}
               />
             </div>

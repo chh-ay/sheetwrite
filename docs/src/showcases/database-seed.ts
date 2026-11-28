@@ -52,12 +52,12 @@ export function makeDatabaseSeedSnapshot(): WorkbookSnapshot {
         // Widths total 1,080: the grid spans the stage, and every column stays
         // in view down to a 1,280 px viewport; narrower, the grid scrolls.
         columns: [
-          { key: "account", header: "Month / account", width: 260, type: "text" },
-          { key: "seats", header: "Seats", width: 130, type: "number" },
-          { key: "rate", header: "Monthly rate", width: 160, type: "number" },
-          { key: "revenue", header: "Revenue", width: 175, type: "number" },
-          { key: "cost", header: "Service cost", width: 175, type: "number" },
-          { key: "margin", header: "Gross margin", width: 180, type: "number" },
+          { key: "account", header: "Month / account", width: 220, type: "text" },
+          { key: "seats", header: "Seats", width: 140, type: "number" },
+          { key: "rate", header: "Monthly rate", width: 170, type: "number" },
+          { key: "revenue", header: "Revenue", width: 180, type: "number" },
+          { key: "cost", header: "Service cost", width: 180, type: "number" },
+          { key: "margin", header: "Gross margin", width: 190, type: "number" },
         ],
         cells: [
           {
