@@ -114,6 +114,18 @@ const CHANGESET_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 const CHANGESET_RELEASE = /^\s*["']?([^"':\s]+)["']?\s*:\s*(?:major|minor|patch|none)\s*$/;
 
 /**
+ * The packages a changeset releases: the names in its frontmatter. An empty
+ * changeset (`---\n---`) releases none.
+ */
+export function changesetPackages(changeset: string): string[] {
+  const frontmatter = CHANGESET_FRONTMATTER.exec(changeset)?.[1] ?? "";
+  return frontmatter.split(/\r?\n/).flatMap((line) => {
+    const name = CHANGESET_RELEASE.exec(line)?.[1];
+    return name === undefined ? [] : [name];
+  });
+}
+
+/**
  * The packages a changeset names that are not published. Changesets never
  * versions a private package, so such a changeset stays in `.changeset/`
  * after every release.
@@ -122,22 +134,23 @@ export function unpublishedChangesetPackages(
   changeset: string,
   publishable: readonly string[] = PUBLISHABLE_PACKAGE_ORDER,
 ): string[] {
-  const frontmatter = CHANGESET_FRONTMATTER.exec(changeset)?.[1] ?? "";
-  return frontmatter.split(/\r?\n/).flatMap((line) => {
-    const name = CHANGESET_RELEASE.exec(line)?.[1];
-    return name === undefined || publishable.includes(name) ? [] : [name];
-  });
+  return changesetPackages(changeset).filter((name) => !publishable.includes(name));
+}
+
+/** The changeset files in `.changeset/`, without its README. */
+export function changesetFiles(root = REPOSITORY_ROOT): string[] {
+  return readdirSync(resolve(root, ".changeset")).filter(
+    (file) => file.endsWith(".md") && file !== "README.md",
+  );
 }
 
 function assert_changesets_name_published_packages(root = REPOSITORY_ROOT): void {
   const directory = resolve(root, ".changeset");
-  const problems = readdirSync(directory)
-    .filter((file) => file.endsWith(".md") && file !== "README.md")
-    .flatMap((file) =>
-      unpublishedChangesetPackages(readFileSync(resolve(directory, file), "utf8")).map(
-        (name) => `${file} names ${name}`,
-      ),
-    );
+  const problems = changesetFiles(root).flatMap((file) =>
+    unpublishedChangesetPackages(readFileSync(resolve(directory, file), "utf8")).map(
+      (name) => `${file} names ${name}`,
+    ),
+  );
   if (problems.length === 0) return;
   throw new Error(
     `A changeset may name only published packages, because a changeset for a private package is never used up: ${problems.join("; ")}`,
