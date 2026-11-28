@@ -14,11 +14,13 @@ await grid.exportXlsx("sales.xlsx");
 
 For columns named Customer and Total with one row `Ada, 120`, the table file opens as:
 
-<div class="sw-grid-result" data-caption="sales.xlsx: synthesized headers, then data">
+<div class="sw-grid-result">
 
 | Customer | Total |
 | --- | --- |
 | Ada | 120 |
+
+<figcaption><code>sales.xlsx</code>: synthesized headers, then data</figcaption>
 
 </div>
 

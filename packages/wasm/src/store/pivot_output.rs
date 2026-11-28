@@ -253,8 +253,6 @@ impl CellStore {
 /// it arrives, and again when a write cuts it or clears its blocker.
 #[cfg(not(feature = "analysis"))]
 mod saved {
-    use std::mem::size_of;
-
     use wasm_bindgen::prelude::*;
 
     use super::super::utf16_slices;

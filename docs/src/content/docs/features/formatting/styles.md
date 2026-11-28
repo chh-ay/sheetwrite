@@ -21,7 +21,7 @@ grid.applyTransaction({
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: A1 is bold with a light #eef1f5 fill and a 2 px solid #111111 bottom border. The grid headers use #e8eef7 and #1f3a5f; Item is bold, and Qty cells are right-aligned.">
+<div class="sw-grid-result">
 
 | <strong>Total</strong> | |
 | --- | ---: |
@@ -29,6 +29,8 @@ grid.applyTransaction({
 | | |
 | | |
 | | |
+
+<figcaption>Result: A1 is bold, with a light <code>#eef1f5</code> fill and a 2 px solid <code>#111111</code> bottom border. The grid headers use <code>#e8eef7</code> and <code>#1f3a5f</code>; Item is bold, and Qty cells are right-aligned.</figcaption>
 
 </div>
 
@@ -136,11 +138,11 @@ grid.setTheme({ searchMatch: "#fff47580", searchActiveMatch: "#fbbc04" });
 
 ### Resolution order
 
-Sheetwrite computes the effective theme once at construction, and again on `setTheme`:
+Sheetwrite computes the effective theme once at construction, and again on `setTheme`. Each source overrides the one before it:
 
-```text partial="illustrative output or schema" title="Illustrative excerpt"
-DEFAULT_THEME  <  --sheetwrite-* CSS custom properties (resolveThemeFromCss)  <  opts.theme / setTheme
-```
+1. `DEFAULT_THEME`
+2. The `--sheetwrite-*` CSS custom properties, read by `resolveThemeFromCss`
+3. `opts.theme` and `setTheme`
 
 `resolveThemeFromCss(host)` reads CSS custom properties from the host's computed style into a partial theme. `opts.theme` wins last.
 

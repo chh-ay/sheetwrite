@@ -47,6 +47,7 @@ import {
   readReadmes,
   siteLinkIssues,
   trackerReferenceIssues,
+  unhighlightedFenceIssues,
   unresolvedCssTokens,
   validateMarkdown,
 } from "./docs-content-checks.js";
@@ -549,6 +550,7 @@ async function check_docs(
   );
   failures.push(...(await siteLinkIssues(documents)));
   failures.push(...trackerReferenceIssues(documents));
+  failures.push(...unhighlightedFenceIssues(documents));
   const public_root = join(repositoryRoot, "docs/public");
   const generated_public_files = new Set(
     expected

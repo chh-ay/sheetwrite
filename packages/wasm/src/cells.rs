@@ -1531,7 +1531,6 @@ impl CellStorage {
 mod calculated_slot_tests {
     use super::*;
     use crate::transfer::{Reader, Writer};
-    use crate::types::{KIND_BOOL, KIND_NUMBER, KIND_STRING};
 
     // Presence must distinguish a calculated zero/blank from an absent slot,
     // and every source projection must hide calculated text from persistence.
