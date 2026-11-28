@@ -36,6 +36,12 @@ the exposed `Grid` for mutation IDs, acknowledgements, retry, and remote orderin
 
 WASM initializes on client mount. Supply a `#fallback` slot while loading, observe `@initialization-error`, and use `wasm-source` only for explicit asset control.
 
+## New in 0.7.0
+
+- Install add-ons once with `initSheetwrite({ addons: [...] })` from `@sheetwrite/core` before the component mounts. The `addons` prop gives one grid its own add-on settings, such as `:addons="{ queries: { fetchSource } }"`. See [Add-on registration](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/#add-on-registration).
+- Enable the Keyboard shortcuts panel with `:config="{ keyboardSettings: true }"`, and store the user's keys from `@key-bindings-change`. The compact ribbon is `:config="{ ribbon: { mode: 'compact' } }"`.
+- Sort moves the cells; `grid.setViewSort` is the display-only sort. Columns without a `type` use the new `general` type. See the [0.7.0 release notes](https://www.sheetwrite.dev/docs/releases/0.7.0/) and the [upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/).
+
 ## New in 0.6.0
 
 - Enable the opt-in ribbon with `:config="{ ribbon: true }"`. It loads only when requested. See [Toolbar and ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/).
@@ -59,9 +65,9 @@ The exposed `grid` handle is published before
 `@ready="({ grid, generation, reason }) => …"` and clears during
 replacement/unmount. Reset-bound inputs are `workbook`, `data`, `datasource`,
 `datasourceStorage`, `presentation`, `editors`, `protectionResolver`,
-`mutationPolicy`, `transactionResourceLimits`, `renderer`, `workerUrl`, and
-`renderers`; `theme`, `readOnly`, `config`, `overscan`, and `minColumns` update
-live.
+`mutationPolicy`, `transactionResourceLimits`, `hyperlinkActivation`, `addons`,
+`renderer`, `workerUrl`, and `renderers`; `theme`, `readOnly`, `config`,
+`overscan`, and `minColumns` update live.
 
 Readiness observes the latest committed live options. A throwing ready callback
 retires the new Grid; consumer errors are not initialization failures.
@@ -69,7 +75,7 @@ Omitted `renderer` and `"canvas"` are equivalent. Changing an explicit
 `wasmSource` after readiness preserves the Grid and retains the loader's
 first-source warning.
 
-Events are `grid-change`, `viewport-change`, `selection-change`, `edit-begin`, `edit-commit`, `search`, `command-state-change`, `active-sheet-change`, `mutation-rejected`, `renderer-fallback`, `datasource-error`, `export-error`, `ready`, and `initialization-error`. Native DOM change/scroll listeners remain available on the host.
+Events are `grid-change`, `row-delta`, `viewport-change`, `selection-change`, `edit-begin`, `edit-commit`, `search`, `command-state-change`, `active-sheet-change`, `mutation-rejected`, `renderer-fallback`, `datasource-error`, `export-error`, `key-bindings-change`, `ready`, and `initialization-error`. Native DOM change/scroll listeners remain available on the host.
 
 For vanilla/preload control, use `initSheetwrite()` and `createGrid()` from `@sheetwrite/core`. See [installation](https://www.sheetwrite.dev/docs/start/installation/), [Vue tutorial](https://www.sheetwrite.dev/docs/tutorials/excel-in-vue/), and [collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
 

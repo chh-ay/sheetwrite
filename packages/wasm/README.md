@@ -12,6 +12,12 @@ The package boundary selects a browser loader with no Node imports or a Node loa
 
 `@sheetwrite/wasm/wasm` remains the explicit raw-asset escape hatch for unsupported or custom bundlers; ordinary consumers should use zero-argument initialization.
 
+## New in 0.7.0
+
+- **Functions.** Both engines add 30 math functions, `LOOKUP`, `TRIMRANGE`, the `A` statistics such as `AVERAGEA`, and the information functions. Formulas can refer to other workbooks, such as `[Budget.xlsx]Annual!C10`, and to defined-name formulas. See [Excel function coverage](https://www.sheetwrite.dev/docs/reference/excel-function-coverage/).
+- **Version comparison kernel.** `@sheetwrite/wasm/history` exports `loadHistoryKernel(source?)` and `DiffKernel`, which compare two versions for core's version history. The kernel is a separate 17 KB gzip module that loads only when a comparison opens.
+- **Removed bindings.** `CellStore.setColumnNumbers`, `setColumnStrings` and `setColumnStringsPacked` are removed; use `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock`. `formulaToXlsx` and `formulaFromXlsx` are removed; `convertXlsxFormulas` takes a batch and returns only the changed formulas. `setSheetName` now returns whether it named the sheet. See [Direct engine calls](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/#direct-engine-calls).
+
 ## New in 0.6.0
 
 Both engines, `@sheetwrite/wasm` and `@sheetwrite/formulas`, have these features:
