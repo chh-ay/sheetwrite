@@ -1241,15 +1241,29 @@ interface ShowcaseShot {
   readonly width: number;
 }
 
-/** A capability showcase's demo: its grid or app, as the page lays it out. */
-const DEMO = ".sw-showcase__demo";
+/**
+ * A capability showcase's grid, under its try bar: from the ribbon, or the
+ * column headers where it has none, down to the sheet tabs.
+ */
+const GRID = ".sw-showcase__demo .sw-showcase__grid";
+/** The formula bar a showcase draws over its grid, so the frame starts there. */
+const FORMULA_ROW = ".sw-showcase__demo .sw-showcase__formula-row";
 /** A framework workbench's stage: its app around the grid. */
 const WORKBENCH = ".sw-showcase-stage__viewport";
 
+/** A button by its whole name, or by a pattern. */
+function button(page: Page, name: string | RegExp) {
+  return page.getByRole("button", { name, exact: typeof name === "string" }).first();
+}
+
 /** Ready once the named button is enabled. */
-function enabled_button(name: string) {
-  return (page: Page) =>
-    page.getByRole("button", { name, exact: true }).and(page.locator(":enabled")).first().waitFor();
+function enabled_button(name: string | RegExp) {
+  return (page: Page) => button(page, name).and(page.locator(":enabled")).waitFor();
+}
+
+/** Ready once the test id's control is enabled. */
+function enabled_control(test_id: string) {
+  return (page: Page) => page.getByTestId(test_id).and(page.locator(":enabled")).waitFor();
 }
 
 /** Ready once the test id's element shows `text`. */
@@ -1264,8 +1278,8 @@ function attached(selector: string) {
 }
 
 /** Click a button by its name, then wait for the frame that shows the result. */
-async function press(page: Page, name: string) {
-  await page.getByRole("button", { name, exact: true }).first().click();
+async function press(page: Page, name: string | RegExp) {
+  await button(page, name).click();
   await settle(page);
 }
 
@@ -1276,23 +1290,18 @@ async function press(page: Page, name: string) {
  * routes/showcases.index.tsx) says what each frame shows; change both together.
  */
 const SHOWCASE_SHOTS: Readonly<Record<CapabilityOwnerId, ShowcaseShot>> = {
-  // The ribbon, the formula bar, the Sales sheet's columns A to G and the sheet tabs.
-  spreadsheet: { ready: enabled_button("Narrow"), frame: DEMO, width: 750 },
+  // The ribbon, the formula bar, the Sales sheet's columns A to D and the sheet tabs.
+  spreadsheet: { ready: enabled_button("Narrow"), frame: GRID, width: 792 },
   // The pivot of revenue by month and region and the chart beside it, under the ribbon.
-  analysis: {
-    ready: enabled_button("Go to the order"),
-    frame: DEMO,
-    offset: { x: 0, y: 55 },
-    width: 1010,
-  },
+  analysis: { ready: enabled_button("Go to the order"), frame: GRID, width: 990 },
   // The pivot by a related column with its measure, under the ribbon.
   "data-model": {
     ready: (page) =>
       page.getByTestId("model-relationship-orders-products").getByText("Keys match").waitFor(),
-    frame: DEMO,
-    width: 720,
+    frame: GRID,
+    width: 800,
   },
-  // The KPI cards, the region slicer and the PivotChart.
+  // The KPI cards, the region slicer and the PivotChart, under the formula bar.
   dashboards: {
     ready: (page) =>
       page
@@ -1301,94 +1310,92 @@ const SHOWCASE_SHOTS: Readonly<Record<CapabilityOwnerId, ShowcaseShot>> = {
         .filter({ hasText: /^\$/ })
         .first()
         .waitFor(),
-    frame: DEMO,
-    offset: { x: 0, y: 158 },
-    width: 960,
+    frame: GRID,
+    offset: { x: 0, y: 149 },
+    width: 975,
   },
-  // The tables the saved queries wrote, and Refresh All with its check that they match.
-  queries: {
-    ready: (page) => page.getByText("Tables match the sources").first().waitFor(),
-    frame: DEMO,
-    width: 870,
-  },
-  // The orders sorted in place, largest revenue first.
+  // The tables the saved queries wrote, and Queries & Connections beside them.
+  queries: { ready: enabled_control("queries-open"), frame: GRID, width: 1267 },
+  // The orders sorted in place by region, then by revenue, with A1 selected
+  // again so the sorted rows read without the range's tint.
   sort: {
-    ready: enabled_button("Revenue, largest first"),
-    steps: (page) => press(page, "Revenue, largest first"),
-    frame: DEMO,
-    width: 800,
+    ready: enabled_button(/^Sort the cells/),
+    steps: async (page) => {
+      await press(page, /^Sort the cells/);
+      const name_box = page.getByRole("textbox", { name: "Cell reference" });
+      await name_box.fill("A1");
+      await name_box.press("Enter");
+      await settle(page);
+    },
+    frame: GRID,
+    width: 1190,
   },
   // The Engineering functions, their results and the formulas that read them back.
-  functions: { ready: shows_text("function-result-DEC2HEX", "7EA"), frame: DEMO, width: 810 },
-  // The product sheet that 100,000 formulas read, and its control cells.
-  recalculation: { ready: enabled_button("Change the price"), frame: DEMO, width: 860 },
-  // The budget a teammate edits, by line and quarter.
+  functions: { ready: shows_text("function-result-DEC2HEX", "7EA"), frame: GRID, width: 880 },
+  // The SKUs whose 100,000 formulas read the price change, by price, units and revenue.
+  recalculation: { ready: enabled_button("Change the price"), frame: GRID, width: 860 },
+  // The budget a teammate edits, by line, owner and quarter.
   "version-history": {
     ready: (page) =>
       page
         .getByRole("complementary", { name: "Controls" })
         .getByText("Budget approved", { exact: true })
         .waitFor(),
-    frame: DEMO,
-    width: 860,
+    frame: GRID,
+    width: 770,
   },
   // The grid jumped deep into its million rows.
   performance: {
     ready: attached('[data-testid="scale-grid"] canvas'),
     steps: (page) => press(page, "Jump to cell"),
-    frame: DEMO,
+    frame: ".sw-sp-grid",
     width: 960,
   },
-  // The answers the live formulas spill over the order ledger.
-  formulas: {
-    ready: (page) =>
-      page
-        .locator('[data-testid^="formulas-recipe-"]')
-        .and(page.locator(":enabled"))
-        .first()
-        .waitFor(),
-    frame: DEMO,
-    width: 960,
-  },
-  // An = typed for Finance's total, and the rest of the formula suggested after it.
+  // The answers the live formulas spill over the order ledger, under the formula bar.
+  formulas: { ready: enabled_control("formulas-promotion"), frame: FORMULA_ROW, width: 940 },
+  // An = typed for the empty total in C14, and the rest of the formula suggested after it.
   "formula-assist": {
-    ready: enabled_button("Finance's total"),
+    ready: enabled_button("Click the empty total C14"),
     steps: async (page) => {
-      await page.getByRole("button", { name: "Finance's total" }).click();
+      await button(page, "Click the empty total C14").click();
       await page.keyboard.type("=");
       await page.locator(".sheetwrite-formula-ghost").first().waitFor();
       await settle(page);
     },
-    frame: DEMO,
-    width: 800,
+    frame: GRID,
+    width: 960,
   },
-  // The two clients' grids side by side, and the protocol's controls under them.
+  // The two clients' grids side by side.
   collaboration: {
     ready: attached('[data-testid="clb-status"][data-status="ready"]'),
-    frame: DEMO,
-    width: 1312,
+    frame: ".sw-clb__workbench",
+    width: 1180,
   },
   // The ledger loaded from IndexedDB.
   database: {
     ready: attached('[data-testid="dbx-status"][data-status="ready"]'),
-    frame: DEMO,
-    width: 995,
+    frame: GRID,
+    width: 1210,
   },
-  // The grid over the host's rows, and the host's account store under it.
-  "host-rows": { ready: enabled_button("Insert row"), frame: DEMO, width: 1100 },
+  // The grid over the host's account rows, from account to owner.
+  "host-rows": { ready: enabled_button("Insert row"), frame: GRID, width: 1040 },
   // The imported workbook in its grid.
   interoperability: {
     ready: shows_text("interop-status", "Loaded:"),
-    frame: DEMO,
-    width: 1100,
+    frame: ".sw-si-stage",
+    width: 970,
   },
   // The styled budget: fills, borders, fonts and its column of number formats.
-  formatting: { ready: shows_text("formatting-status", "Ready"), frame: DEMO, width: 1190 },
-  // The dispatch queue's columns, from order ID to owner.
+  formatting: {
+    ready: shows_text("formatting-status", "Ready"),
+    frame: FORMULA_ROW,
+    width: 1100,
+  },
+  // The dispatch queue's columns, from order ID to freight.
   "data-tools": {
     ready: shows_text("data-visible", "4,800 / 4,800 rows visible"),
-    frame: DEMO,
-    width: 980,
+    frame: GRID,
+    width: 1135,
   },
   // Each framework workbench: its app around the grid.
   vanilla: {
@@ -1455,13 +1462,20 @@ async function capture_showcase(
       await page.mouse.move(0, 0);
       await page.addStyleTag({ content: SHOWCASE_STILL_CSS });
       const frame = page.locator(shot.frame).first();
-      await frame.evaluate((element) => element.scrollIntoView({ block: "start" }));
-      await settle(page);
+      // Bring the frame's top to the window's top, and again once the page has
+      // settled: a page still laying out moves it between the scroll and the frame.
+      for (let pass = 0; pass < 2; pass += 1) {
+        await frame.evaluate((element) =>
+          window.scrollBy({ top: element.getBoundingClientRect().top, behavior: "instant" }),
+        );
+        await settle(page);
+      }
       const box = await frame.boundingBox();
       if (box === null) throw new Error(`${name}'s frame ${shot.frame} is not shown`);
+      // Whole CSS pixels: the layout's subpixel offsets would blur the frame's edges.
       const clip = {
-        x: box.x + (shot.offset?.x ?? 0),
-        y: box.y + (shot.offset?.y ?? 0),
+        x: Math.round(box.x + (shot.offset?.x ?? 0)),
+        y: Math.round(box.y + (shot.offset?.y ?? 0)),
         width: shot.width,
         height: clip_height,
       };

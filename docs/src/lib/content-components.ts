@@ -117,8 +117,8 @@ export const SHOT_SIZES = {
   highlight: { width: 400, height: 200 },
   /** A showcase hub card's capture of its live example, 8:5 like the card's picture: shown at up to its own width. */
   showcase: { width: 640, height: 400 },
-  /** The featured hub card's capture, squarer for its pane beside the card's copy. */
-  showcaseFeatured: { width: 720, height: 660 },
+  /** The featured hub card's capture, square for its pane beside the card's copy. */
+  showcaseFeatured: { width: 720, height: 720 },
 } as const;
 
 export type ShotSize = keyof typeof SHOT_SIZES;

@@ -319,10 +319,10 @@
   grid-template-rows: auto;
 }
 
-/* Its capture is squarer than the others (12:11), so the app shows from the
+/* Its capture is square, unlike the others, so the app shows from the
    ribbon down to the sheet tabs. */
 .sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-preview {
-  aspect-ratio: 12 / 11;
+  aspect-ratio: 1;
 }
 
 /* Desktop, every card shown: the app card takes two thirds beside Analysis,

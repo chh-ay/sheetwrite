@@ -124,39 +124,39 @@ function owner_group(owner: HubOwner): HubGroup {
  */
 const SHOT_ALT: Readonly<Record<CapabilityOwnerId, string>> = {
   spreadsheet:
-    "The spreadsheet app: the Home ribbon, the formula bar showing =E2*F2, the Sales sheet's orders and the sheet tabs.",
+    "The spreadsheet app: the Home ribbon, the formula bar showing =E2*F2, the Sales sheet's orders by date, region, rep and product, and the sheet tabs.",
   analysis:
     "The analysis example: under the ribbon, a pivot of revenue by month and region, and a line chart of it.",
   "data-model":
     "The data model example: under the ribbon, a pivot of revenue, orders and average order by product category.",
   dashboards:
-    "The dashboards example: Revenue and Orders KPI cards, region and channel slicers, a column chart of revenue by region and a pivot by channel.",
+    "The dashboards example: Revenue and Orders KPI cards, a region slicer, a column chart of revenue by region and a pivot of revenue by channel.",
   queries:
-    "The saved queries example: revenue and orders by region from a CSV feed, and Refresh All with its check that the tables match their sources.",
-  sort: "The sort example: an orders sheet sorted in place, largest revenue first.",
+    "The saved queries example: the Report sheet's revenue and orders by region and their totals, beside Queries & Connections listing the saved queries.",
+  sort: "The sort example: an orders sheet sorted in place by region, then by revenue.",
   functions:
     "The functions example: engineering functions such as DEC2HEX and BESSELJ, their results and their formulas.",
   recalculation:
-    "The recalculation example: SKUs with price, units and revenue formulas, and the cells that control them.",
+    "The recalculation example: SKUs with their price, units, revenue formulas and looked-up prices, under the ribbon.",
   "version-history":
-    "The version history example: a shared budget by line, owner and quarter, with its totals.",
+    "The version history example: a shared budget's lines and owners with their Q1 and Q2 amounts, under the ribbon.",
   performance:
     "The performance example: a grid of a million rows of financial operations, scrolled past row 741,000.",
   formulas:
-    "The formula analysis example: GROUPBY, PIVOTBY and other live formula results on a sales sheet.",
+    "The formula analysis example: a GROUPBY formula in the formula bar over its revenue by region, with PIVOTBY, top products and largest orders beside it.",
   "formula-assist":
-    "The formula assist example: = typed for Finance's total, and SUM(B6:G6) suggested after it in the formula bar.",
+    "The formula assist example: = typed in the empty total C14, and SUM(C2:C13) suggested after it in the formula bar, over monthly revenue and cost.",
   collaboration:
     "The collaboration example: two clients, Ana and Bram, each editing the same forecast in their own grid.",
   database: "The database example: a subscription revenue ledger loaded from IndexedDB.",
   "host-rows":
-    "The host-owned rows example: the accounts grid above the host's own account store and delta log.",
+    "The host-owned rows example: the host's accounts in the grid, with their ARR, region and owner.",
   interoperability:
     "The interoperability example: an equipment sales workbook opened from XLSX, with its sheet tabs.",
   formatting:
-    "The formatting example: a budget with a large title, fills, borders, mixed fonts, a highlighted negative variance and a column of number formats.",
+    "The formatting example: a budget with a large title, fills, borders, mixed fonts, highlighted negative variances and a column naming number formats.",
   "data-tools":
-    "The data tools example: dispatch orders with their region, customer, status, units, freight and owner.",
+    "The data tools example: dispatch orders with their region, customer, status, units and freight.",
   vanilla:
     "The vanilla workbench: renderer, datasource and workbook ownership above a revenue pipeline grid.",
   react: "The React workbench: market and segment filters above a pipeline analytics grid.",
