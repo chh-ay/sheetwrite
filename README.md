@@ -97,14 +97,41 @@ await initSheetwrite({ engine: formulas });
 
 Both engines have the same API. Select one before you create a Grid or a store. See [Choose an engine](https://www.sheetwrite.dev/docs/start/choose-an-engine/), [Analysis formulas](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
 
-## Optional XLSX backend
+## Add optional add-ons
 
-Core and every framework adapter install without a concrete XLSX codec. Add the
-optional backend only when the application chooses XLSX support:
+Charts, XLSX, saved queries and formula assist are optional packages. Core does
+not depend on them. Install the packages the app uses:
 
 ```sh
-npm install @sheetwrite/xlsx
+npm install @sheetwrite/charts @sheetwrite/xlsx @sheetwrite/queries @sheetwrite/formula-assist
 ```
+
+Then install their add-ons, and the engine if you chose one, in one
+`initSheetwrite` call before you create a Grid:
+
+```ts
+import { chartsAddon } from "@sheetwrite/charts";
+import { initSheetwrite } from "@sheetwrite/core";
+import { formulaAssistAddon } from "@sheetwrite/formula-assist";
+import * as formulas from "@sheetwrite/formulas";
+import { queriesAddon } from "@sheetwrite/queries";
+import { xlsxAddon } from "@sheetwrite/xlsx";
+
+await initSheetwrite({
+  engine: formulas,
+  addons: [chartsAddon(), xlsxAddon(), queriesAddon({ fetchSource }), formulaAssistAddon()],
+});
+```
+
+`fetchSource` is your callback that returns the data for a saved query. It
+applies your own credentials and network policy. See
+[Charts](https://www.sheetwrite.dev/docs/features/analysis/charts/),
+[Saved queries and refresh](https://www.sheetwrite.dev/docs/features/data/data-operations/#saved-queries-and-refresh)
+and [Formula assist](https://www.sheetwrite.dev/docs/features/formulas/formula-assist/).
+
+### XLSX
+
+The XLSX functions are core exports. They work once the XLSX add-on is installed:
 
 ```ts
 import {
@@ -126,9 +153,9 @@ first-row-header, first-sheet interchange; `toXlsxWorkbook` /
 workbook tables and structured references, safe HTTPS/mailto or internal
 hyperlinks, and the declared bounded conditional-format subset. Unsupported
 OOXML table/format extensions emit structured warnings instead of silently
-flattening into supported behavior. Calling any XLSX function without
-registration throws an error naming the exact package and registration import.
-CSV and TSV remain core-only. See [XLSX export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/)
+flattening into supported behavior. Calling any XLSX function without the
+add-on throws an error naming the missing package. CSV and TSV need no add-on.
+See [XLSX export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/)
 and the [detailed compatibility results](https://www.sheetwrite.dev/docs/reference/compatibility-results/)
 for the exact supported features, limits, and test evidence.
 
@@ -157,7 +184,7 @@ grid.applyRemoteOperations(remoteOperations); // observable, not dirty or undoab
 
 See [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/)
 for the host adapter, pending queue, conflict reload, conservative rebase,
-presence, comments, and revisions.
+presence, comments, and version history.
 
 ## Packages
 
@@ -166,20 +193,28 @@ presence, comments, and revisions.
 | `@sheetwrite/core` | Imperative grid, ribbon, store, formulas, views, export, theming |
 | `@sheetwrite/wasm` | Default Rust/WASM engine; installs with the core |
 | `@sheetwrite/formulas` | Optional full formula engine with analysis functions |
-| `@sheetwrite/xlsx` | Optional concrete XLSX table/workbook backends and explicit registration |
-| `@sheetwrite/charts` | Optional live chart views that a chart renderer reads |
+| `@sheetwrite/xlsx` | Optional XLSX table and workbook backends, installed as an add-on |
+| `@sheetwrite/charts` | Optional live chart views and SVG chart drawing |
+| `@sheetwrite/queries` | Optional query engine that refreshes a workbook's saved queries into tables |
+| `@sheetwrite/formula-assist` | Optional formula bar add-on that suggests the rest of a formula, learned from the workbook |
 | `@sheetwrite/react` | React `Sheetwrite` and `SheetwriteGrid` |
 | `@sheetwrite/vue` | Vue `Sheetwrite` and `SheetwriteGrid` |
 | `@sheetwrite/svelte` | Svelte `Sheetwrite` and `SheetwriteGrid` |
 
-## New in 0.6.0
+## New in 0.7.0
 
-- **Ribbon.** An opt-in Excel-style ribbon with Home, Insert, Data and View tabs, in `@sheetwrite/core`. See [Toolbar and ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/).
-- **Status bar.** The shell shows the Average, Count and Sum of the selection. `Grid.summarizeSelection()` gives the totals to your own status bar. See [Status bar](https://www.sheetwrite.dev/docs/features/grid/status-bar/).
-- **Formulas.** Both engines add `RAND`, `RANDBETWEEN`, `FORMULATEXT`, `ISFORMULA`, `HYPERLINK`, `CELL`, `OFFSET`, `INDIRECT` and `AREAS`. Volatile formulas recalculate after each cell-changing transaction. Formulas accept intersection, union and 3-D references. Opt-in iterative calculation supports circular references; multi-cell spills inside a cycle still return `#CYCLE!`. See [Volatile functions](https://www.sheetwrite.dev/docs/features/formulas/volatile-functions/), [OFFSET and INDIRECT](https://www.sheetwrite.dev/docs/features/formulas/offset-and-indirect/), [Operators](https://www.sheetwrite.dev/docs/features/formulas/operators/) and [Iterative calculation](https://www.sheetwrite.dev/docs/features/formulas/iterative-calculation/).
-- **XLSX.** Workbook import and export keep unmodeled parts within resource limits. Cell edits drop kept charts and pivot tables with a warning; structural edits drop affected images. CSV, TSV and XLSX export can stream, and workbook import can read a `Blob`. LibreOffice round-trip fixes cover alignment, dimensions and link text. See [Kept parts and round trips](https://www.sheetwrite.dev/docs/import-export/kept-parts-and-round-trips/), [Large files and streaming](https://www.sheetwrite.dev/docs/import-export/large-files-and-streaming/) and [LibreOffice compatibility](https://www.sheetwrite.dev/docs/import-export/libreoffice-compatibility/).
-- **Undo and sync.** Undo of a large range is faster and uses less memory. A local commit costs the same at any offline queue depth. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/) and [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
-- **Charts.** A charts package is planned. See [issue #192](https://github.com/chh-ay/sheetwrite/issues/192).
+- **Dashboards.** Pivots, slicers, PivotCharts and KPI cards on one dashboard sheet. Slicers filter every pivot they reach through relationships. See [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
+- **Data model and measures.** Relate tables one-to-many, pivot over related tables, and write measures with `CALCULATE` and `ALL`. See [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/).
+- **Sort in place.** Sort commands move the cells in Excel's sort order, as one undoable change. The display-only sort is now the view sort. See [Sort cells in place](https://www.sheetwrite.dev/docs/features/data/data-operations/#sort-cells-in-place).
+- **Linked workbooks.** Formulas such as `[Budget.xlsx]Annual!C10` read the values a link saved. See [References, ranges, and named ranges](https://www.sheetwrite.dev/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges).
+- **Saved queries.** The optional `@sheetwrite/queries` engine refreshes tables from CSV, JSON or host data. XLSX keeps queries as Power Query M. See [Saved queries and refresh](https://www.sheetwrite.dev/docs/features/data/data-operations/#saved-queries-and-refresh).
+- **Version history.** Save named versions, compare two versions cell by cell, and restore a workbook, sheet or range. See [Opt-in version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives).
+- **Excel editing.** AutoFilter, cut and paste that moves cells, Paste Special, Data Validation, the Format Cells dialog, Excel's keys and AutoComplete. See [AutoFilter](https://www.sheetwrite.dev/docs/features/data/autofilter/), [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/) and [Keyboard shortcuts](https://www.sheetwrite.dev/docs/features/grid/keyboard-shortcuts/).
+- **Formula assist.** The optional `@sheetwrite/formula-assist` add-on shows the likely rest of a formula in the formula bar, and Tab takes it. On real workbooks it saves 62.2% of keystrokes. See [Formula assist](https://www.sheetwrite.dev/docs/features/formulas/formula-assist/).
+- **One add-on call.** Every add-on installs through `initSheetwrite({ engine, addons })`. The `/register` imports are removed. See [Add-ons install through `initSheetwrite`](https://www.sheetwrite.dev/docs/releases/0.7.0/#add-ons-install-through-initsheetwrite).
+- **Faster.** Against 0.6.1, recalculation is 2.8× faster on Linux and 3.1× faster on a Mac, and XLSX import takes 0.64–0.65 of the time. The engine download is 28% (default) and 32% (full) larger. See [Performance](https://www.sheetwrite.dev/docs/releases/0.7.0/#performance).
+
+Read the [full 0.7.0 release notes](https://www.sheetwrite.dev/docs/releases/0.7.0/) and the [upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) before you upgrade. Older versions are on the [releases page](https://www.sheetwrite.dev/docs/releases/), for example [0.6.1](https://www.sheetwrite.dev/docs/releases/0.6.1/) and [0.6.0](https://www.sheetwrite.dev/docs/releases/0.6.0/).
 
 ## Compatibility
 
