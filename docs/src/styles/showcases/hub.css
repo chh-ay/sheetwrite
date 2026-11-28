@@ -1,5 +1,5 @@
-/* Route-owned gallery. Each card's illustration is inline SVG
-   (art/hub-art.tsx); nothing on the page mounts a Grid. */
+/* Route-owned gallery. Each card leads with a screenshot of its live example
+   (figures/capture.ts); nothing on the page mounts a Grid. */
 
 .sw-hub-frame {
   position: relative;
@@ -193,16 +193,6 @@
   grid-column: span 3;
 }
 
-.sw-hub-launch.sw-hub-launch--framework {
-  grid-template-rows: 8.5rem 1fr;
-}
-
-/* A framework card's illustration fills its 8.5rem row. */
-.sw-hub-launch--framework > .sw-hub-preview {
-  height: 100%;
-  aspect-ratio: auto;
-}
-
 .sw-hub-launch {
   --sw-hub-accent: var(--sw-accent);
   --sw-hub-accent-ink: color-mix(in srgb, var(--sw-hub-accent) 72%, var(--sw-fg-strong));
@@ -213,7 +203,7 @@
   grid-template-rows: auto 1fr;
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-xl);
-  /* The illustration paints its own background; clip it to the rounded corners. */
+  /* Clip the screenshot to the rounded corners. */
   overflow: clip;
   background: var(--sw-surface-1);
   color: var(--sw-fg);
@@ -295,7 +285,8 @@
   transform: translateX(var(--sw-space-0-5));
 }
 
-/* Every card leads with its illustration. */
+/* Every card leads with its screenshot, framed alike: the capture fills the
+   picture from its top-left corner, where each capture puts what it shows. */
 .sw-hub-preview {
   display: block;
   aspect-ratio: 8 / 5;
@@ -303,36 +294,56 @@
   background: var(--sw-surface-0);
 }
 
-/* The app showcase leads the hub at full width: its illustration beside the copy. */
+.sw-hub-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+
+/* Each card has a capture in both themes; only the page theme's one renders,
+   and a lazy image that does not render never loads. */
+:root[data-theme="dark"] .sw-hub-shot--light,
+:root:not([data-theme="dark"]) .sw-hub-shot--dark {
+  display: none;
+}
+
+/* The app showcase leads the hub at full width: its screenshot beside the copy. */
 .sw-hub-scenes > li[data-owner="spreadsheet"] {
   grid-column: 1 / -1;
 }
 
 .sw-hub-scenes > li[data-owner="spreadsheet"] > .sw-hub-launch {
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  /* At least the other illustrations' height; taller when the copy wraps. */
-  grid-template-rows: minmax(12rem, auto);
+  grid-template-rows: auto;
+}
+
+/* Its capture is squarer than the others (12:11), so the app shows from the
+   ribbon down to the sheet tabs. */
+.sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-preview {
+  aspect-ratio: 12 / 11;
 }
 
 /* Desktop, every card shown: the app card takes two thirds beside Analysis,
-   so the nine cards after them fill three rows of thirds with no orphan. */
+   so the nine cards after them fill three rows of thirds with no orphan. Its
+   screenshot fills its pane, however tall the row beside it is. */
 @media (min-width: 80rem) {
   .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] {
     grid-column: span 8;
   }
+
+  .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] .sw-hub-preview {
+    height: 100%;
+    aspect-ratio: auto;
+  }
 }
 
-/* Beside the illustration, the app card's copy and link sit together in the
+/* Beside the screenshot, the app card's copy and link sit together in the
    middle of the pane rather than spreading to its edges. */
 .sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-launch__body {
   grid-template-rows: auto;
   align-content: center;
-}
-
-/* The illustration fills its pane, however tall the row beside it is. */
-.sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-preview {
-  height: 100%;
-  aspect-ratio: auto;
 }
 
 @media (hover: hover) {
@@ -365,11 +376,6 @@
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
   }
-
-  .sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-preview {
-    height: auto;
-    aspect-ratio: 8 / 5;
-  }
 }
 
 @media (max-width: 39.999rem) {
@@ -388,7 +394,7 @@
     gap: var(--sw-space-3);
   }
 
-  /* Phones: a compact card with the illustration beside the title and
+  /* Phones: a compact card with the screenshot beside the title and
      summary, so the hub scrolls about a third as far. The whole card stays
      the link, well over the 44px target. */
   .sw-hub-scenes {

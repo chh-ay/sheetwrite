@@ -5,22 +5,35 @@
  * Writes docs/public/figures/shots/<name>-<theme>-<scale>x.avif, the files the
  * `<Screenshot name>` component shows.
  *
- *   bun run figures              every shot (from docs/)
- *   bun run figures dashboard    the named shots
+ * It also captures each showcase hub card's screenshot, `showcase-<id>`, from
+ * the card's live example on the built site (`SHOWCASE_SHOTS`).
+ *
+ *   bun run figures                      every shot (from docs/)
+ *   bun run figures dashboard            the named shots
+ *   bun run figures showcases            every showcase card's shot
+ *   bun run figures showcase-analysis    one showcase card's shot
  *
  * Needs the built packages (`bun run build`), Playwright's Chromium and
- * `avifenc` (libavif) on the PATH.
+ * `avifenc` (libavif) on the PATH; the showcase shots also need the built
+ * site (`bun run build` here).
  */
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { createInterface } from "node:readline";
 
 import { type Browser, chromium, type Page } from "@playwright/test";
 import type { Selection as GridSelection } from "@sheetwrite/core";
 import { createServer } from "vite";
 
 import { SHOT_SIZES, type ShotSize, shotUrl } from "../lib/content-components.ts";
+import {
+  CAPABILITY_OWNERS,
+  type CapabilityOwner,
+  type CapabilityOwnerId,
+} from "../showcases/capabilities.ts";
 
 const ROOT = join(import.meta.dir, "../../..");
 const STAGE = import.meta.dir;
@@ -1078,17 +1091,52 @@ async function capture_card(
   }
   const background = await background_behind(page, crop.parts[0] ?? ".sheetwrite-shell-grid");
   const image = await page.screenshot({ clip: box, animations: "disabled" });
-  const frame = await browser.newPage({ viewport: card, deviceScaleFactor: scale });
+  await write_framed(browser, {
+    image,
+    width: box.width * fit,
+    height: box.height * fit,
+    frame: card,
+    background,
+    scale,
+    png,
+  });
+}
+
+/** A capture drawn into a frame of its own: `image` at `width`×`height` CSS pixels, centred. */
+interface FramedImage {
+  readonly image: Buffer;
+  readonly width: number;
+  readonly height: number;
+  readonly frame: { readonly width: number; readonly height: number };
+  readonly background: string;
+  readonly scale: number;
+  readonly png: string;
+}
+
+/**
+ * Writes `image` scaled into its frame at the frame's own scale: Chromium
+ * resamples the larger capture, so the written file has the frame's size.
+ */
+async function write_framed(browser: Browser, framed: FramedImage) {
+  const { frame: size, background } = framed;
+  const frame = await browser.newPage({ viewport: size, deviceScaleFactor: framed.scale });
   try {
     await frame.setContent(
-      `<body style="margin:0;display:grid;place-items:center;width:${card.width}px;height:${card.height}px;background:${background}">` +
-        `<img alt="" style="width:${box.width * fit}px;height:${box.height * fit}px" src="data:image/png;base64,${image.toString("base64")}"></body>`,
+      `<body style="margin:0;display:grid;place-items:center;width:${size.width}px;height:${size.height}px;background:${background}">` +
+        `<img alt="" style="width:${framed.width}px;height:${framed.height}px" src="data:image/png;base64,${framed.image.toString("base64")}"></body>`,
     );
     await frame.locator("img").evaluate((element) => (element as HTMLImageElement).decode());
-    await frame.screenshot({ path: png });
+    await frame.screenshot({ path: framed.png });
   } finally {
     await frame.close();
   }
+}
+
+/** Encodes a capture as the AVIF file its `shotUrl` names, and lists it with its size. */
+function write_avif(png: string, name: string, theme: (typeof THEMES)[number], scale: 1 | 2) {
+  const avif = join(OUTPUT, basename(shotUrl(name, theme, scale)));
+  execFileSync("avifenc", [...AVIF_ARGS, png, avif], { stdio: "ignore" });
+  console.log(`${avif.slice(ROOT.length + 1)}  ${statSync(avif).size} B`);
 }
 
 function is_card_crop(crop: Shot["crop"]): crop is CardCrop {
@@ -1156,9 +1204,7 @@ async function capture(shot: Shot, origin: string, scratch: string) {
         } else {
           await page.locator("#stage").screenshot({ path: png, animations: "disabled" });
         }
-        const avif = join(OUTPUT, basename(shotUrl(shot.name, theme, scale)));
-        execFileSync("avifenc", [...AVIF_ARGS, png, avif], { stdio: "ignore" });
-        console.log(`${avif.slice(ROOT.length + 1)}  ${statSync(avif).size} B`);
+        write_avif(png, shot.name, theme, scale);
         await page.close();
       }
   } finally {
@@ -1166,28 +1212,351 @@ async function capture(shot: Shot, origin: string, scratch: string) {
   }
 }
 
-const wanted = new Set(process.argv.slice(2));
-const unknown = [...wanted].filter((name) => !SHOTS.some((shot) => shot.name === name));
+/** The window every showcase is captured in: a desktop browser at 2× scale. */
+const SHOWCASE_VIEWPORT = { width: 1440, height: 1000 } as const;
+const SHOWCASE_SCALE = 2;
+/** The site's own server for its build, as the deployment serves it. */
+const SERVE_DOCS = join(ROOT, "scripts/serve-docs.ts");
+const SITE_BUILD = join(ROOT, "docs/dist/client/index.html");
+/**
+ * The site's top bar would cover the top of a frame scrolled to the window's
+ * top, and a focus ring is not part of what the card shows.
+ */
+const SHOWCASE_STILL_CSS = `.sw-header { visibility: hidden !important; }
+.sw-showcase :focus-visible { outline: none !important; }`;
+
+/**
+ * A showcase hub card's screenshot: its live example, at the view that shows
+ * it best, framed from an element's top-left corner. The frame is `width`
+ * CSS pixels across and as tall as the card's shape allows.
+ */
+interface ShowcaseShot {
+  /** Resolves when the example has drawn its data: the signal its browser test waits for. */
+  readonly ready: (page: Page) => Promise<void>;
+  /** Drives the ready example to the view its card shows. */
+  readonly steps?: (page: Page) => Promise<void>;
+  /** The element the frame starts at, and the frame's offset from its top-left corner. */
+  readonly frame: string;
+  readonly offset?: ShotPoint;
+  readonly width: number;
+}
+
+/** A capability showcase's demo: its grid or app, as the page lays it out. */
+const DEMO = ".sw-showcase__demo";
+/** A framework workbench's stage: its app around the grid. */
+const WORKBENCH = ".sw-showcase-stage__viewport";
+
+/** Ready once the named button is enabled. */
+function enabled_button(name: string) {
+  return (page: Page) =>
+    page.getByRole("button", { name, exact: true }).and(page.locator(":enabled")).first().waitFor();
+}
+
+/** Ready once the test id's element shows `text`. */
+function shows_text(test_id: string, text: string | RegExp) {
+  return (page: Page) =>
+    page.getByTestId(test_id).filter({ hasText: text }).first().waitFor({ state: "attached" });
+}
+
+/** Ready once `selector` matches an element. */
+function attached(selector: string) {
+  return (page: Page) => page.locator(selector).first().waitFor({ state: "attached" });
+}
+
+/** Click a button by its name, then wait for the frame that shows the result. */
+async function press(page: Page, name: string) {
+  await page.getByRole("button", { name, exact: true }).first().click();
+  await settle(page);
+}
+
+/**
+ * Every showcase card's screenshot, by its showcase: the spreadsheet app from
+ * the ribbon to the sheet tabs, the others on the part of the example that
+ * shows their feature. The hub's alt text (`SHOT_ALT` in
+ * routes/showcases.index.tsx) says what each frame shows; change both together.
+ */
+const SHOWCASE_SHOTS: Readonly<Record<CapabilityOwnerId, ShowcaseShot>> = {
+  // The ribbon, the formula bar, the Sales sheet's columns A to G and the sheet tabs.
+  spreadsheet: { ready: enabled_button("Narrow"), frame: DEMO, width: 750 },
+  // The pivot of revenue by month and region and the chart beside it, under the ribbon.
+  analysis: {
+    ready: enabled_button("Go to the order"),
+    frame: DEMO,
+    offset: { x: 0, y: 55 },
+    width: 1010,
+  },
+  // The pivot by a related column with its measure, under the ribbon.
+  "data-model": {
+    ready: (page) =>
+      page.getByTestId("model-relationship-orders-products").getByText("Keys match").waitFor(),
+    frame: DEMO,
+    width: 720,
+  },
+  // The KPI cards, the region slicer and the PivotChart.
+  dashboards: {
+    ready: (page) =>
+      page
+        .getByTestId("dashboard-grid")
+        .locator(".sheetwrite-dashboard-kpi")
+        .filter({ hasText: /^\$/ })
+        .first()
+        .waitFor(),
+    frame: DEMO,
+    offset: { x: 0, y: 158 },
+    width: 960,
+  },
+  // The tables the saved queries wrote, and Refresh All with its check that they match.
+  queries: {
+    ready: (page) => page.getByText("Tables match the sources").first().waitFor(),
+    frame: DEMO,
+    width: 870,
+  },
+  // The orders sorted in place, largest revenue first.
+  sort: {
+    ready: enabled_button("Revenue, largest first"),
+    steps: (page) => press(page, "Revenue, largest first"),
+    frame: DEMO,
+    width: 800,
+  },
+  // The Engineering functions, their results and the formulas that read them back.
+  functions: { ready: shows_text("function-result-DEC2HEX", "7EA"), frame: DEMO, width: 810 },
+  // The product sheet that 100,000 formulas read, and its control cells.
+  recalculation: { ready: enabled_button("Change the price"), frame: DEMO, width: 860 },
+  // The budget a teammate edits, by line and quarter.
+  "version-history": {
+    ready: (page) =>
+      page
+        .getByRole("complementary", { name: "Controls" })
+        .getByText("Budget approved", { exact: true })
+        .waitFor(),
+    frame: DEMO,
+    width: 860,
+  },
+  // The grid jumped deep into its million rows.
+  performance: {
+    ready: attached('[data-testid="scale-grid"] canvas'),
+    steps: (page) => press(page, "Jump to cell"),
+    frame: DEMO,
+    width: 960,
+  },
+  // The answers the live formulas spill over the order ledger.
+  formulas: {
+    ready: (page) =>
+      page
+        .locator('[data-testid^="formulas-recipe-"]')
+        .and(page.locator(":enabled"))
+        .first()
+        .waitFor(),
+    frame: DEMO,
+    width: 960,
+  },
+  // An = typed for Finance's total, and the rest of the formula suggested after it.
+  "formula-assist": {
+    ready: enabled_button("Finance's total"),
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Finance's total" }).click();
+      await page.keyboard.type("=");
+      await page.locator(".sheetwrite-formula-ghost").first().waitFor();
+      await settle(page);
+    },
+    frame: DEMO,
+    width: 800,
+  },
+  // The two clients' grids side by side, and the protocol's controls under them.
+  collaboration: {
+    ready: attached('[data-testid="clb-status"][data-status="ready"]'),
+    frame: DEMO,
+    width: 1312,
+  },
+  // The ledger loaded from IndexedDB.
+  database: {
+    ready: attached('[data-testid="dbx-status"][data-status="ready"]'),
+    frame: DEMO,
+    width: 995,
+  },
+  // The grid over the host's rows, and the host's account store under it.
+  "host-rows": { ready: enabled_button("Insert row"), frame: DEMO, width: 1100 },
+  // The imported workbook in its grid.
+  interoperability: {
+    ready: shows_text("interop-status", "Loaded:"),
+    frame: DEMO,
+    width: 1100,
+  },
+  // The styled budget: fills, borders, fonts and its column of number formats.
+  formatting: { ready: shows_text("formatting-status", "Ready"), frame: DEMO, width: 1190 },
+  // The dispatch queue's columns, from order ID to owner.
+  "data-tools": {
+    ready: shows_text("data-visible", "4,800 / 4,800 rows visible"),
+    frame: DEMO,
+    width: 980,
+  },
+  // Each framework workbench: its app around the grid.
+  vanilla: {
+    ready: attached('[data-testid="lifecycle"][data-phase="live"]'),
+    frame: WORKBENCH,
+    width: 1000,
+  },
+  react: { ready: shows_text("generation", /^1$/), frame: WORKBENCH, width: 1000 },
+  // Generation 1, with the reason the grid became ready after it.
+  vue: { ready: shows_text("generation", /^1 · /), frame: WORKBENCH, width: 1000 },
+  svelte: {
+    ready: shows_text("sync-status", "All changes synced · server v0"),
+    frame: WORKBENCH,
+    width: 1000,
+  },
+};
+
+/**
+ * Captures a showcase hub card's screenshot: its live example on the built
+ * site, in both themes, framed as `SHOWCASE_SHOTS` says. Each theme is
+ * captured once at the fixed 2× scale, then scaled into the 1× and 2× files.
+ */
+async function capture_showcase(
+  browser: Browser,
+  owner: CapabilityOwner,
+  origin: string,
+  scratch: string,
+) {
+  const shot = SHOWCASE_SHOTS[owner.id];
+  const name = showcase_shot_name(owner.id);
+  const size = SHOT_SIZES[owner.id === "spreadsheet" ? "showcaseFeatured" : "showcase"];
+  if (shot.width < size.width) {
+    throw new Error(`${name} frames ${shot.width} px, less than its ${size.width} px capture`);
+  }
+  const clip_height = Math.round((shot.width * size.height) / size.width);
+
+  for (const theme of THEMES) {
+    const context = await browser.newContext({
+      viewport: SHOWCASE_VIEWPORT,
+      deviceScaleFactor: SHOWCASE_SCALE,
+      colorScheme: theme,
+      reducedMotion: "reduce",
+      locale: "en-US",
+      timezoneId: "UTC",
+    });
+    try {
+      // The theme as the site's theme toggle stores it.
+      await context.addInitScript(
+        (value) => localStorage.setItem("sheetwrite-theme", value),
+        theme,
+      );
+      const page = await context.newPage();
+      page.setDefaultTimeout(READY_TIMEOUT_MS);
+      await page.clock.setFixedTime(CAPTURE_TIME);
+      const { promise: failed, reject } = Promise.withResolvers<never>();
+      page.once("pageerror", reject);
+      await page.goto(`${origin}${owner.href}`);
+      await Promise.race([shot.ready(page), failed]);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      await shot.steps?.(page);
+
+      await page.mouse.move(0, 0);
+      await page.addStyleTag({ content: SHOWCASE_STILL_CSS });
+      const frame = page.locator(shot.frame).first();
+      await frame.evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await settle(page);
+      const box = await frame.boundingBox();
+      if (box === null) throw new Error(`${name}'s frame ${shot.frame} is not shown`);
+      const clip = {
+        x: box.x + (shot.offset?.x ?? 0),
+        y: box.y + (shot.offset?.y ?? 0),
+        width: shot.width,
+        height: clip_height,
+      };
+      if (
+        clip.x < 0 ||
+        clip.y < 0 ||
+        clip.x + clip.width > SHOWCASE_VIEWPORT.width ||
+        clip.y + clip.height > SHOWCASE_VIEWPORT.height
+      ) {
+        throw new Error(`${name}'s frame ${JSON.stringify(clip)} runs past the window`);
+      }
+      const image = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+      const background = await background_behind(page, shot.frame);
+
+      for (const scale of SCALES) {
+        const png = join(scratch, `${name}-${theme}-${scale}x.png`);
+        await write_framed(browser, { image, ...size, frame: size, background, scale, png });
+        write_avif(png, name, theme, scale);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+function showcase_shot_name(id: CapabilityOwnerId): string {
+  return `showcase-${id}`;
+}
+
+/** Serves the site's build on a free port, as `scripts/serve-docs.ts` does for the browser tests. */
+async function serve_site(): Promise<{ origin: string; server: ChildProcess }> {
+  if (!existsSync(SITE_BUILD)) {
+    throw new Error("The showcase screenshots need the built site: bun run --cwd docs build");
+  }
+  const server = spawn("bun", [SERVE_DOCS], {
+    env: { ...process.env, PORT: "0" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const [line] = (await once(createInterface({ input: server.stdout }), "line")) as [string];
+  const origin = /available at (http\S+?)\/?$/.exec(line)?.[1];
+  if (origin === undefined) {
+    server.kill();
+    throw new Error(`The site server said: ${line}`);
+  }
+  return { origin, server };
+}
+
+// `showcases` names every showcase card's screenshot; no names, every screenshot.
+const names = process.argv.slice(2);
+const every_showcase = names.includes("showcases");
+const wanted = new Set(names.filter((name) => name !== "showcases"));
+const unknown = [...wanted].filter(
+  (name) =>
+    !SHOTS.some((shot) => shot.name === name) &&
+    !CAPABILITY_OWNERS.some((owner) => showcase_shot_name(owner.id) === name),
+);
 if (unknown.length > 0) throw new Error(`Unknown shots: ${unknown.join(", ")}`);
+const stage_shots = SHOTS.filter((shot) => names.length === 0 || wanted.has(shot.name));
+const showcases = CAPABILITY_OWNERS.filter(
+  (owner) => names.length === 0 || every_showcase || wanted.has(showcase_shot_name(owner.id)),
+);
 
 mkdirSync(OUTPUT, { recursive: true });
 const scratch = mkdtempSync(join(tmpdir(), "sheetwrite-shots-"));
-const server = await createServer({
-  configFile: false,
-  root: STAGE,
-  // Its own dependency cache, so a running docs dev server keeps its own.
-  cacheDir: join(scratch, "vite"),
-  logLevel: "warn",
-  server: { port: 0, host: "127.0.0.1", fs: { allow: [ROOT] } },
-});
-await server.listen();
-const address = server.httpServer?.address();
-if (address === null || typeof address !== "object") throw new Error("The stage did not start");
 try {
-  for (const shot of SHOTS)
-    if (wanted.size === 0 || wanted.has(shot.name))
-      await capture(shot, `http://127.0.0.1:${address.port}`, scratch);
+  if (stage_shots.length > 0) {
+    const server = await createServer({
+      configFile: false,
+      root: STAGE,
+      // Its own dependency cache, so a running docs dev server keeps its own.
+      cacheDir: join(scratch, "vite"),
+      logLevel: "warn",
+      server: { port: 0, host: "127.0.0.1", fs: { allow: [ROOT] } },
+    });
+    await server.listen();
+    try {
+      const address = server.httpServer?.address();
+      if (address === null || typeof address !== "object")
+        throw new Error("The stage did not start");
+      for (const shot of stage_shots)
+        await capture(shot, `http://127.0.0.1:${address.port}`, scratch);
+    } finally {
+      await server.close();
+    }
+  }
+  if (showcases.length > 0) {
+    const { origin, server } = await serve_site();
+    const browser = await chromium.launch();
+    try {
+      for (const owner of showcases) await capture_showcase(browser, owner, origin, scratch);
+    } finally {
+      await browser.close();
+      server.kill();
+    }
+  }
 } finally {
-  await server.close();
   rmSync(scratch, { recursive: true, force: true });
 }

@@ -19,14 +19,13 @@ export interface CardBox {
   readonly tone?: BlueprintNode["tone"];
 }
 
-/** A card's art box shape: the docs section cards and headers, the hub cards and the proof cards. */
+/** A card's art box shape: the docs section cards and headers, and the proof cards. */
 export interface CardCanvas {
   readonly width: number;
   readonly height: number;
 }
 
 export const DOCS_CARD: CardCanvas = { width: 280, height: 140 };
-export const HUB_CARD: CardCanvas = { width: 320, height: 200 };
 export const WIDE_CARD: CardCanvas = { width: 320, height: 160 };
 
 /** Arrows that fan into one box land at least this far apart, clear of the geometry check's 8. */

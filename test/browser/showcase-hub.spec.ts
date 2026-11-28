@@ -19,6 +19,19 @@ test("hub links every showcase, filters accessibly, and never clips a card", asy
   expect(await shown_owners()).toEqual(owners);
   await expect(page.locator('main [role="grid"], main canvas')).toHaveCount(0);
 
+  // Each card shows one screenshot of its live example, in the page's theme,
+  // and the capture script wrote it.
+  const shots = launchers.locator(".sw-hub-shot").filter({ visible: true });
+  await expect(shots).toHaveCount(owners.length);
+  for (const shot of await shots.all()) {
+    await shot.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => shot.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+        message: (await shot.getAttribute("src")) ?? "",
+      })
+      .toBeGreaterThan(0);
+  }
+
   // No card clips its content at any common width (the theme changes colours, not layout).
   for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
