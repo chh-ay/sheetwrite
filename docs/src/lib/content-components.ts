@@ -115,6 +115,10 @@ export const SHOT_SIZES = {
   sectionPhone: { width: 320, height: 320 },
   /** A card's crop of one panel or control, 2:1 like the card's frame: shown near its own width. */
   highlight: { width: 400, height: 200 },
+  /** A showcase hub card's capture of its live example, 8:5 like the card's picture: shown at up to its own width. */
+  showcase: { width: 640, height: 400 },
+  /** The featured hub card's capture, square for its pane beside the card's copy. */
+  showcaseFeatured: { width: 720, height: 720 },
 } as const;
 
 export type ShotSize = keyof typeof SHOT_SIZES;

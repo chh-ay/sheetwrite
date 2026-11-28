@@ -1,16 +1,15 @@
+import { SHOT_SIZES, type ShotSize, shotUrl } from "@docs/lib/content-components.js";
 import { pageMeta } from "@docs/lib/seo.js";
 import { CAPABILITY_OWNERS, type CapabilityOwnerId } from "@docs/showcases/hub-inventory.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { HUB_ART } from "../art/hub-art.js";
 import { Icon } from "../components/Icon.js";
 import { SiteTopbar } from "../components/SiteTopbar.js";
 import { Island } from "../islands/Island.js";
 import { ALL_GROUPS, HubFilter } from "../showcases/hub/HubFilter.js";
 
-import artStylesheet from "../art/art.css?url";
 import hubStylesheet from "../styles/showcases/hub.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 
@@ -23,7 +22,6 @@ export const Route = createFileRoute("/showcases/")({
     links: [
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: hubStylesheet },
-      { rel: "stylesheet", href: artStylesheet },
     ],
   }),
   component: ShowcaseHub,
@@ -120,10 +118,103 @@ function owner_group(owner: HubOwner): HubGroup {
   return "data";
 }
 
-/** A card's illustration, drawn for its showcase or framework (art/hub-art.tsx). */
-function CardArt(props: Readonly<{ id: string }>) {
-  const Art = HUB_ART[props.id];
-  return <span class="sw-hub-preview">{Art === undefined ? null : <Art />}</span>;
+/**
+ * What each card's screenshot shows. The capture script (figures/capture.ts,
+ * `SHOWCASE_SHOTS`) takes it from the live example; change both together.
+ */
+const SHOT_ALT: Readonly<Record<CapabilityOwnerId, string>> = {
+  spreadsheet:
+    "The spreadsheet app: the Home ribbon, the formula bar showing =E2*F2, the Sales sheet's orders by date, region, rep and product, and the sheet tabs.",
+  analysis:
+    "The analysis example: under the ribbon, a pivot of revenue by month and region, and a line chart of it.",
+  "data-model":
+    "The data model example: under the ribbon, a pivot of revenue, orders and average order by product category.",
+  dashboards:
+    "The dashboards example: Revenue and Orders KPI cards, a region slicer, a column chart of revenue by region and a pivot of revenue by channel.",
+  queries:
+    "The saved queries example: the Report sheet's revenue and orders by region and their totals, beside Queries & Connections listing the saved queries.",
+  sort: "The sort example: an orders sheet sorted in place by region, then by revenue.",
+  functions:
+    "The functions example: engineering functions such as DEC2HEX and BESSELJ, their results and their formulas.",
+  recalculation:
+    "The recalculation example: SKUs with their price, units, revenue formulas and looked-up prices, under the ribbon.",
+  "version-history":
+    "The version history example: a shared budget's lines and owners with their Q1 and Q2 amounts, under the ribbon.",
+  performance:
+    "The performance example: a grid of a million rows of financial operations, scrolled past row 741,000.",
+  formulas:
+    "The formula analysis example: a GROUPBY formula in the formula bar over its revenue by region, with PIVOTBY, top products and largest orders beside it.",
+  "formula-assist":
+    "The formula assist example: = typed in the empty total C14, and SUM(C2:C13) suggested after it in the formula bar, over monthly revenue and cost.",
+  collaboration:
+    "The collaboration example: two clients, Ana and Bram, each editing the same forecast in their own grid.",
+  database: "The database example: a subscription revenue ledger loaded from IndexedDB.",
+  "host-rows":
+    "The host-owned rows example: the host's accounts in the grid, with their ARR, region and owner.",
+  interoperability:
+    "The interoperability example: an equipment sales workbook opened from XLSX, with its sheet tabs.",
+  formatting:
+    "The formatting example: a budget with a large title, fills, borders, mixed fonts, highlighted negative variances and a column naming number formats.",
+  "data-tools":
+    "The data tools example: dispatch orders with their region, customer, status, units and freight.",
+  vanilla:
+    "The vanilla workbench: renderer, datasource and workbook ownership above a revenue pipeline grid.",
+  react: "The React workbench: market and segment filters above a pipeline analytics grid.",
+  vue: "The Vue workbench: a purchase order review grid with its reviewer role and challenge.",
+  svelte:
+    "The Svelte workbench: a dispatch grid of field tickets, with its connection switch and sync status.",
+};
+
+/** The featured card's screenshot is squarer: it fills the pane beside the copy. */
+const FEATURED = "spreadsheet";
+
+/**
+ * The width each card's picture is drawn at, for the browser's pick of 1× or
+ * 2×. On phones the picture is a 7.5rem column as tall as the card, and
+ * filling that height draws it about 15rem wide. Then the card in pairs, then
+ * in thirds (capabilities) or fourths (frameworks); the featured card's pane
+ * is wider.
+ */
+const CARD_SHOT_SIZES = "(max-width: 39.999rem) 15rem, (max-width: 79.999rem) 50vw, 33vw";
+const FRAMEWORK_SHOT_SIZES = "(max-width: 39.999rem) 15rem, (max-width: 79.999rem) 50vw, 25vw";
+const FEATURED_SHOT_SIZES =
+  "(max-width: 39.999rem) 15rem, (max-width: 51.999rem) 100vw, (max-width: 79.999rem) 60vw, 40vw";
+
+/**
+ * A card's screenshot of its live example, in the light and the dark theme;
+ * hub.css shows the one that matches the page. Both are lazy, so the hidden
+ * theme's file never loads, and the browser takes the 1× or 2× file the
+ * card's width needs.
+ */
+function CardShot(props: Readonly<{ owner: HubOwner }>) {
+  const size: ShotSize = props.owner.id === FEATURED ? "showcaseFeatured" : "showcase";
+  const { width, height } = SHOT_SIZES[size];
+  const sizes =
+    props.owner.id === FEATURED
+      ? FEATURED_SHOT_SIZES
+      : props.owner.kind === "framework"
+        ? FRAMEWORK_SHOT_SIZES
+        : CARD_SHOT_SIZES;
+  const name = `showcase-${props.owner.id}`;
+  return (
+    <span class="sw-hub-preview">
+      <For each={["light", "dark"] as const}>
+        {(theme) => (
+          <img
+            alt={SHOT_ALT[props.owner.id]}
+            class={`sw-hub-shot sw-hub-shot--${theme}`}
+            decoding="async"
+            height={height}
+            loading="lazy"
+            sizes={sizes}
+            src={shotUrl(name, theme, 1)}
+            srcset={`${shotUrl(name, theme, 1)} ${width}w, ${shotUrl(name, theme, 2)} ${width * 2}w`}
+            width={width}
+          />
+        )}
+      </For>
+    </span>
+  );
 }
 
 function HubCard(props: Readonly<{ owner: HubOwner }>) {
@@ -134,12 +225,8 @@ function HubCard(props: Readonly<{ owner: HubOwner }>) {
       data-kind={props.owner.kind}
       data-owner={props.owner.id}
     >
-      <a
-        class={`sw-hub-launch${is_framework() ? " sw-hub-launch--framework" : ""}`}
-        data-owner={props.owner.id}
-        href={props.owner.href}
-      >
-        <CardArt id={props.owner.id} />
+      <a class="sw-hub-launch" data-owner={props.owner.id} href={props.owner.href}>
+        <CardShot owner={props.owner} />
         <span class="sw-hub-launch__body">
           <span class="sw-hub-launch__meta">
             {HUB_GROUPS.find((item) => item.id === owner_group(props.owner))?.label}
