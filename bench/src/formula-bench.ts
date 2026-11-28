@@ -26,7 +26,6 @@ import {
   OUTPUT_CAPTURE_BLOCKER,
   outputsEqual,
   PRELIMINARY_BLOCKER,
-  REBASELINE_FIRST_PASS_BLOCKER,
   sha256,
   SMOKE_SAMPLES,
   TIMING_METHOD,
@@ -393,9 +392,8 @@ export function validateFormulaRegression(
 export function validateFormulaCapture(
   candidate: FormulaBenchmarkResult,
   baseline?: FormulaBenchmarkResult,
-  requirePassedBaseline = true,
 ): void {
-  checkFormulaCapture(FORMULA_MATRIX, candidate, baseline, requirePassedBaseline);
+  checkFormulaCapture(FORMULA_MATRIX, candidate, baseline);
 }
 
 export function validateRecordedFormulaCapture(capture: FormulaBenchmarkResult): void {
@@ -725,6 +723,11 @@ const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=linear-chain;size=8": 1_000,
 };
 
+/** SHA-256 of the engine glue and WASM binary this process loaded. */
+function engine_digest(): string {
+  return sha256(Buffer.concat([readFileSync(ENGINE_GLUE_PATH), readFileSync(WASM_PATH)]));
+}
+
 /**
  * Capture one gate side in this process. Every workload is one aggregated
  * sample of at least `SAMPLE_AGGREGATE_MS`, so 1-3 ms rows average dozens of
@@ -732,7 +735,7 @@ const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
  */
 function capture_gate_side(): FormulaGateCapture {
   const capture: FormulaGateCapture = {
-    engineDigest: sha256(Buffer.concat([readFileSync(ENGINE_GLUE_PATH), readFileSync(WASM_PATH)])),
+    engineDigest: engine_digest(),
     timings: {},
     bytes: {},
     skipped: {},
@@ -846,33 +849,75 @@ function markdown(result: CompleteFormulaBenchmarkResult): string {
   return lines.join("\n");
 }
 
-function assemble_capture(
+/**
+ * Checks that the report at `path` is a passed paired A/A gate of the engine this process loaded,
+ * and returns its bytes' SHA-256 for the baseline's gate record.
+ */
+async function read_paired_aa_gate(path: string): Promise<string> {
+  if (!/^results\/[\w.-]+\.json$/u.test(path)) {
+    throw new Error("--rebaseline takes a gate report under results/, relative to bench/");
+  }
+  const bytes = readFileSync(path);
+  // Imported here: formula-gate.ts imports this module, so a static import would be circular.
+  const { validatePairedAaReport } = await import("./formula-gate.js");
+  validatePairedAaReport(JSON.parse(bytes.toString("utf8")), engine_digest());
+  return sha256(bytes);
+}
+
+async function run_benchmark(
   smoke: boolean,
   capture_kind: FormulaCaptureKind,
-  output_path: string | undefined,
-  baseline: FormulaBenchmarkResult | undefined,
-): CompleteFormulaBenchmarkResult {
+  output_path?: string,
+  gate_report_path?: string,
+): Promise<void> {
+  if (capture_kind === "output" && output_path === undefined) {
+    throw new Error("an output capture requires a path");
+  }
+  if (capture_kind === "rebaseline" && (smoke || output_path !== undefined)) {
+    throw new Error("--rebaseline writes the tracked full baseline; drop --smoke and --output");
+  }
   const mode: BenchmarkMode = smoke ? "smoke" : "full";
+  let baseline: FormulaBenchmarkResult | undefined;
+  if (capture_kind === "gated") {
+    baseline = readBaseline(FORMULA_MATRIX);
+  }
+
+  await initSheetwrite({ engine: engine });
+
+  // Raw CellStore workloads use the published singleton, not core's instance.
+  await engine.load();
+
+  const paired_gate_sha256 =
+    gate_report_path === undefined ? undefined : await read_paired_aa_gate(gate_report_path);
   const capture = protocolCaptureMeta();
+  const source = currentFormulaSourceProvenance(capture.commit);
   const workloads = run_workloads(smoke);
   const memory = smoke ? [probe_memory(1_000)] : FORMULA_SIZES.map(probe_memory);
   const baseline_identity = baseline ? formulaRegressionBaselineIdentity(baseline) : undefined;
-  const regression: PassedRegressionGate | BlockedRegressionGate = baseline_identity
-    ? {
-        status: "passed",
-        baselineCommit: baseline_identity.commit,
-        baselineSourceDigest: baseline_identity.sourceDigest,
-      }
-    : {
-        status: "blocked",
-        blocker: {
-          output: OUTPUT_CAPTURE_BLOCKER,
-          rebaseline: REBASELINE_FIRST_PASS_BLOCKER,
-          gated: PRELIMINARY_BLOCKER,
-          preliminary: PRELIMINARY_BLOCKER,
-        }[capture_kind],
-      };
-  return {
+  let regression: PassedRegressionGate | BlockedRegressionGate;
+  if (paired_gate_sha256 !== undefined) {
+    // A new baseline is gated by the A/A report, so it names itself as the compared capture.
+    regression = {
+      status: "passed",
+      baselineCommit: capture.commit,
+      baselineSourceDigest: source.digest,
+      pairedGateReport: gate_report_path,
+      pairedGateSha256: paired_gate_sha256,
+    };
+  } else if (baseline_identity) {
+    regression = {
+      status: "passed",
+      baselineCommit: baseline_identity.commit,
+      baselineSourceDigest: baseline_identity.sourceDigest,
+    };
+  } else {
+    regression = {
+      status: "blocked",
+      blocker: capture_kind === "output" ? OUTPUT_CAPTURE_BLOCKER : PRELIMINARY_BLOCKER,
+    };
+  }
+  const command_path = output_path ?? gate_report_path;
+  const result: CompleteFormulaBenchmarkResult = {
     protocolVersion: PERFORMANCE_GATE_PROTOCOL_VERSION,
     mode,
     matrixId: MATRIX_IDS.formula[mode],
@@ -883,8 +928,8 @@ function assemble_capture(
       arch: process.arch,
       ...capture,
     },
-    runner: currentRunnerProvenance(mode, capture_kind, output_path),
-    source: currentFormulaSourceProvenance(capture.commit),
+    runner: currentRunnerProvenance(mode, capture_kind, command_path),
+    source,
     methodology: {
       warmupSamples: 1,
       measuredSamples: smoke ? SMOKE_SAMPLES : DEFAULT_SAMPLES,
@@ -896,46 +941,13 @@ function assemble_capture(
     blockedWorkloads: [],
     memory,
     gates: {
-      passed: Boolean(baseline),
+      passed: regression.status === "passed",
       tolerance: FORMULA_GATE_TOLERANCE,
       regression,
     },
   };
-}
-
-async function run_benchmark(
-  smoke: boolean,
-  capture_kind: FormulaCaptureKind,
-  output_path?: string,
-): Promise<void> {
-  if (capture_kind === "output" && output_path === undefined) {
-    throw new Error("an output capture requires a path");
-  }
-  if (capture_kind === "rebaseline" && (smoke || output_path !== undefined)) {
-    throw new Error("--rebaseline writes the tracked full baseline; drop --smoke and --output");
-  }
-  let baseline: FormulaBenchmarkResult | undefined;
-  if (capture_kind === "gated") {
-    baseline = readBaseline(FORMULA_MATRIX);
-  }
-
-  await initSheetwrite({ engine: engine });
-
-  // Raw CellStore workloads use the published singleton, not core's instance.
-  await engine.load();
-
-  if (capture_kind === "rebaseline") {
-    // A/A: a first full pass of this engine is the baseline the recorded pass must clear under
-    // the ordinary gate, so a new baseline carries a passed gate without the previous release's
-    // absolute numbers, which a changed harness or machine can no longer reproduce.
-    const first_pass = assemble_capture(smoke, capture_kind, output_path, undefined);
-    validateCurrentCaptureProvenance(first_pass, capture_kind, output_path);
-    validateFormulaCapture(first_pass);
-    baseline = first_pass;
-  }
-  const result = assemble_capture(smoke, capture_kind, output_path, baseline);
-  validateCurrentCaptureProvenance(result, capture_kind, output_path);
-  validateFormulaCapture(result, baseline, capture_kind !== "rebaseline");
+  validateCurrentCaptureProvenance(result, capture_kind, command_path);
+  validateFormulaCapture(result, baseline);
   const serialized = `${JSON.stringify(result, null, 2)}\n`;
   if (output_path === "-") {
     // Standard output carries the capture alone, so a caller can parse or save it as JSON.
@@ -943,7 +955,7 @@ async function run_benchmark(
     process.stderr.write(`${markdown(result)}\n`);
     return;
   }
-  if (output_path !== undefined) {
+  if (capture_kind === "output" && output_path !== undefined) {
     await Bun.write(output_path, serialized);
   } else if (!smoke) {
     await Bun.write(new URL("../results/formula-results.json", import.meta.url), serialized);
@@ -1013,13 +1025,15 @@ if (import.meta.main) {
     } else {
       const args = process.argv.slice(2).filter((argument) => argument !== "--");
       const output_path = optionValue(args, "--output");
+      const gate_report_path = optionValue(args, "--rebaseline");
       // A capture written outside the tracked results file is recorded as an output capture; it
-      // skips the baseline comparison too, so the gate stays blocked.
+      // skips the baseline comparison too, so the gate stays blocked. A rebaseline is gated by a
+      // paired A/A report of its own engine instead of the tracked baseline it replaces.
       let capture_kind: FormulaCaptureKind = "gated";
       if (output_path !== undefined) capture_kind = "output";
+      else if (gate_report_path !== undefined) capture_kind = "rebaseline";
       else if (args.includes("--preliminary")) capture_kind = "preliminary";
-      else if (args.includes("--rebaseline")) capture_kind = "rebaseline";
-      await run_benchmark(args.includes("--smoke"), capture_kind, output_path);
+      await run_benchmark(args.includes("--smoke"), capture_kind, output_path, gate_report_path);
     }
   }
 }
