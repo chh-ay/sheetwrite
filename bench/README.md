@@ -208,12 +208,13 @@ mask, not a one-core or two-core restriction: background WASM compilation can
 otherwise contend with the timed main thread. Hold both benchmark slots and
 the quiet lock exclusively so no build or second benchmark runs concurrently.
 On the 20-logical-CPU release machine, the effective mask is `0-19`; slot 4
-is only the reserved entry slot:
+is only the reserved entry slot. `<bench-runner>` is the machine's benchmark
+runner and `<lock-dir>` the folder that holds its slot and quiet locks:
 
 ```sh
-BENCH_MEMORY_MAX=8G "$HOME/learn/bench-run" --slot 4 \
-  flock -x "$HOME/learn/bench-slots/8.lock" \
-  flock -x "$HOME/learn/quiet.lock" taskset -c 0-19 \
+BENCH_MEMORY_MAX=8G <bench-runner> --slot 4 \
+  flock -x <lock-dir>/bench-slots/8.lock \
+  flock -x <lock-dir>/quiet.lock taskset -c 0-19 \
   bun src/capture-scope.ts --label formula-engines \
   --output results/capture-runs/formula-engines.json \
   -- bun run src/full-engine-bench.ts

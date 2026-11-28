@@ -3,9 +3,14 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-/** A home directory names one developer's machine; committed files must stay portable. */
+/**
+ * A home directory names one developer's machine; committed files must stay
+ * portable. `$HOME`, `${HOME}` and `~` count when the path goes on into a
+ * personal folder; a tool's hidden folder, such as `~/.cargo`, is the same on
+ * every machine.
+ */
 const HOME_PATH =
-  /\/home\/[^/\s"'`]+\/|\/Users\/[^/\s"'`]+\/|[A-Za-z]:\\{1,2}Users\\{1,2}|~\/learn\//u;
+  /\/home\/[^/\s"'`]+\/|\/Users\/[^/\s"'`]+\/|[A-Za-z]:\\{1,2}Users\\{1,2}|(?:\$HOME|\$\{HOME\}|(?<![\w.~-])~)\/[^./\s"'`]/u;
 /** The benchmark machines' host names. Split so this file does not name them. */
 const HOST_NAME = new RegExp(
   `${["zeph", "yrus"].join("")}|${["chh", "ayy"].join("")}(?:-2)?\\.local`,
@@ -21,58 +26,6 @@ const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 const REGULAR_FILE_MODE = /^100(?:644|755) /u;
 const SYMLINK_MODE = /^120000 /u;
 
-/**
- * Benchmark captures committed before captures recorded a machine label
- * (`bench/src/machine-label.ts`). Each records a capture machine's host name;
- * home-directory paths are still checked in them, and any other file that
- * names a host fails.
- */
-const HOST_NAME_CAPTURES: ReadonlySet<string> = new Set([
-  "bench/results/capture-attempts/comparison-before-portability.json.gz",
-  "bench/results/capture-attempts/formula-054-single-cpu-receipt.json.gz",
-  "bench/results/capture-attempts/formula-affinity-npm-11.20.0-054-receipt.json",
-  "bench/results/capture-attempts/formula-affinity-npm-11.20.0-060-receipt.json",
-  "bench/results/capture-attempts/formula-attempt-1.json",
-  "bench/results/capture-attempts/formula-attempt-2.json",
-  "bench/results/capture-attempts/formula-before-portability-baseline-receipt.json.gz",
-  "bench/results/capture-attempts/formula-cpu-4-6/baseline/capture-runs/formula-engines.json.gz",
-  "bench/results/capture-attempts/formula-cpu-4-6/baseline/capture-runs/formula.json",
-  "bench/results/capture-attempts/formula-cpu-4-6/baseline/capture-runs/formula-matched.json.gz",
-  "bench/results/capture-attempts/formula-cpu-4-6/candidate/capture-runs/formula-engines.json",
-  "bench/results/capture-attempts/formula-cpu-4-6/candidate/capture-runs/formula.json",
-  "bench/results/capture-attempts/formula-cpu-4-6/candidate/capture-runs/formula-matched.json",
-  "bench/results/capture-attempts/formula-cpu-4-6/release-comparison.json.gz",
-  "bench/results/capture-attempts/regression-baseline-cancelled-retry-running-receipt.json",
-  "bench/results/capture-attempts/regression-baseline-untracked-handoff-receipt.json",
-  "bench/results/capture-attempts/xirr-control-scope.json",
-  "bench/results/capture-runs/chart-tracking.json",
-  "bench/results/capture-runs/core-paths.json",
-  "bench/results/capture-runs/data.json",
-  "bench/results/capture-runs/formula-engines.json",
-  "bench/results/capture-runs/formula.json",
-  "bench/results/capture-runs/formula-matched.json",
-  "bench/results/capture-runs/interaction.json",
-  "bench/results/capture-runs/paged.json",
-  "bench/results/capture-runs/pivot.json",
-  "bench/results/capture-runs/regression-baseline.json",
-  "bench/results/capture-runs/render-scale.json",
-  "bench/results/capture-runs/xlsx.json",
-  "bench/results/chart-tracking-results.json",
-  "bench/results/machines/mac/chart-tracking-results.json",
-  "bench/results/machines/mac/pivot-results.json",
-  "bench/results/pivot-results.json",
-  "bench/results/release-comparison.json",
-  "bench/results/releases/0.5.4/capture-runs/core-paths.json",
-  "bench/results/releases/0.5.4/capture-runs/data.json",
-  "bench/results/releases/0.5.4/capture-runs/formula-engines.json",
-  "bench/results/releases/0.5.4/capture-runs/formula.json",
-  "bench/results/releases/0.5.4/capture-runs/formula-matched.json",
-  "bench/results/releases/0.5.4/capture-runs/interaction.json",
-  "bench/results/releases/0.5.4/capture-runs/paged.json",
-  "bench/results/releases/0.5.4/capture-runs/regression-baseline.json",
-  "bench/results/releases/0.5.4/capture-runs/render-scale.json",
-  "bench/results/releases/0.5.4/capture-runs/xlsx.json",
-]);
 
 export type LocalPathKind = "home-directory path" | "host name" | "symlink outside the repository";
 
@@ -138,9 +91,7 @@ export function findRepositoryLeaks(root: string): LocalPathHit[] {
         : [];
     }
     if (!REGULAR_FILE_MODE.test(entry)) return [];
-    return findLocalPaths(path, readFileSync(`${root}/${path}`)).filter(
-      (hit) => !(hit.kind === "host name" && HOST_NAME_CAPTURES.has(hit.path)),
-    );
+    return findLocalPaths(path, readFileSync(`${root}/${path}`));
   });
 }
 

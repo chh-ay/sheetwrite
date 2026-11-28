@@ -34,6 +34,30 @@ it("reports Linux, macOS, Windows and tilde home-directory paths with their line
   ]);
 });
 
+it("reports $HOME, ${HOME} and ~ paths into a personal folder, not into a tool's hidden folder", () => {
+  // Built at runtime so this tracked file does not trip the guard it tests.
+  const home = (spelling: string, ...rest: string[]) => [spelling, ...rest].join("/");
+  const contents = encode(
+    [
+      `BENCH_MEMORY_MAX=8G "${home("$HOME", "learn", "bench-run")}" --slot 4`,
+      `flock -x "${home("${HOME}", "work", "quiet.lock")}"`,
+      `cd ${home("~", "Projects", "sheetwrite")}`,
+      `path: ${home("~", ".cargo", "registry")}`,
+      `npm install --prefix "${home("$HOME", ".bun-npm")}"`,
+      '"typescript": "~5.9.3"',
+      "BENCH_MEMORY_MAX=8G <bench-runner> --slot 4",
+    ].join("\n"),
+  );
+
+  expect(
+    findLocalPaths("bench/README.md", contents).map(({ line, kind }) => ({ line, kind })),
+  ).toEqual([
+    { line: 1, kind: "home-directory path" },
+    { line: 2, kind: "home-directory path" },
+    { line: 3, kind: "home-directory path" },
+  ]);
+});
+
 it("reports the benchmark machines' host names in any letter case", () => {
   const contents = encode(
     [
