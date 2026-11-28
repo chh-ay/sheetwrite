@@ -195,12 +195,12 @@ function release(
   state: RepositoryState,
   attested = sha,
   published = all_packages,
-  readChangelog = changelog_for,
+  read_changelog = changelog_for,
 ) {
   return ensureVersionRelease(all_packages, published, sha, {
     runner: state.runner,
     provenance: async () => attested,
-    readChangelog,
+    readChangelog: read_changelog,
   });
 }
 
