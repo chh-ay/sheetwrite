@@ -575,37 +575,80 @@ a.sw-showcase__call-name:hover {
   margin-inline-start: auto;
 }
 
+/* A select in a step: the step's label names it, so its own label is for
+   screen readers only. */
+.sw-showcase__try .sw-select__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A step that takes typed input: a field and its submit button. */
+.sw-showcase__try-form {
+  display: flex;
+  gap: var(--sw-space-2);
+  align-items: center;
+}
+
+.sw-showcase__try-form input {
+  width: 12rem;
+  min-width: 0;
+  min-height: var(--sw-control-height);
+  padding: 0 var(--sw-space-3);
+  border: var(--sw-border-width) solid var(--sw-field-edge);
+  border-radius: var(--sw-radius-md);
+  background: var(--sw-surface-0);
+  color: var(--sw-fg-strong);
+  font: var(--sw-text-small) / 1 var(--sw-font-mono);
+}
+
+.sw-showcase__try-form input:hover:not(:disabled) {
+  border-color: var(--sw-accent);
+}
+
+.sw-showcase__try-form input:focus-visible {
+  outline: var(--sw-focus-ring-width) solid var(--sw-accent);
+  outline-offset: var(--sw-space-0-5);
+}
+
 /* Touch screens of any width: every try-bar control is a 44 px target. */
 @media (pointer: coarse) {
-  .sw-showcase__try :is(.sw-button, select, input) {
+  .sw-showcase__try :is(.sw-button, .sw-select__trigger, select, input) {
     min-height: 2.75rem;
   }
 }
 
-/* Phones: the bar is one row that scrolls sideways, and it stays under the
-   site header while the grid scrolls by, so each action and its effect stay
-   in view together. */
+/* Phones: the bar stays under the site header while the grid scrolls by, so
+   each action and its effect stay in view together. It is one row that
+   scrolls sideways; a bar with a select wraps instead, since a scrolling row
+   would clip the select's list. */
 @media (max-width: 39.99rem) {
   .sw-showcase__try {
     position: sticky;
     top: var(--sw-header-height);
     z-index: 3;
-    flex-wrap: nowrap;
     padding-inline: var(--sw-space-3);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
   }
 
   .sw-showcase__try-title {
     display: none;
   }
 
-  .sw-showcase__try-steps {
+  .sw-showcase__try:not(:has(.sw-select)) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+  }
+
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
     flex-wrap: nowrap;
   }
 
-  .sw-showcase__try-step {
+  .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-step {
     flex: none;
     max-width: 80vw;
     scroll-snap-align: start;
