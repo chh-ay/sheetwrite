@@ -460,6 +460,19 @@ it passes. Its timing limits are `max(baseline × 1.25, baseline + 0.1 ms)` for
 median and p95 rows at or above 1 ms, and `max(baseline × 1.25, baseline +
 0.3 ms)` for sub-millisecond medians. Bytes may not grow.
 
+After a release, re-baseline the tracked file to the released engine with
+`bun run src/formula-bench.ts --rebaseline` from `bench/`, under the same
+runner command as a release capture. The plain gated run cannot do this once
+the old baseline stops being reproducible: a changed harness, toolchain or
+machine can move rows past the 1.25× limit even for the old engine. A
+rebaseline run measures the full suite twice in one process and records the
+second pass, gated against the first under the same tolerance (an A/A check),
+so the committed file still carries a passed gate. The runner command records
+`--rebaseline`, and the gate names the run's own commit and source digest.
+Point `SHEETWRITE_BENCH_ENGINE_ROOT` at a checkout of the released tag to
+measure its engine with the current harness. Commit it alone, with the reason
+and drift evidence against the old baseline; never change a limit with it.
+
 ### Formula gate for changes on a shared machine
 
 Before an engine change merges, compare its built engine with a base build.

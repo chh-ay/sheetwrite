@@ -85,8 +85,13 @@ export const PRELIMINARY_BLOCKER =
   "preliminary capture has no schema-v2 baseline with attributed per-workload allocation samples";
 export const OUTPUT_CAPTURE_BLOCKER =
   "capture written outside the tracked results file has no baseline comparison";
-/** A gated capture reads the tracked baseline; the other kinds record a blocked gate instead. */
-export type FormulaCaptureKind = "gated" | "preliminary" | "output";
+export const REBASELINE_FIRST_PASS_BLOCKER =
+  "first pass of a rebaseline run; the recorded second pass is gated against it";
+/**
+ * A gated capture reads the tracked baseline; a rebaseline capture is gated against a first full
+ * pass of the same engine in the same run (A/A). The other kinds record a blocked gate instead.
+ */
+export type FormulaCaptureKind = "gated" | "rebaseline" | "preliminary" | "output";
 export const FORMULA_GATE_TOLERANCE =
   "exact matrix/output/provenance; raw summaries derived; timing median/p95 <= max(baseline*1.25, baseline+0.1ms); no attributed allocation or aggregate WASM regression";
 export const TIMING_METHOD =
@@ -283,18 +288,28 @@ function runner_command(
     "src/formula-bench.ts",
     ...(mode === "smoke" ? ["--smoke"] : []),
     ...(capture === "preliminary" ? ["--preliminary"] : []),
+    ...(capture === "rebaseline" ? ["--rebaseline"] : []),
     ...(capture === "output" && output_path !== undefined ? ["--output", output_path] : []),
   ];
 }
 
-/** An output capture records the path it was written to, so validation checks its shape. */
+/**
+ * An output capture records the path it was written to, so validation checks its shape. A passed
+ * gate may come from either gated command: against the tracked baseline, or A/A on rebaseline.
+ */
 function runner_command_matches(
   mode: BenchmarkMode,
   capture: FormulaCaptureKind,
   command: readonly string[],
 ): boolean {
+  const recorded = JSON.stringify(command);
+  if (capture === "gated") {
+    return (["gated", "rebaseline"] as const).some(
+      (kind) => recorded === JSON.stringify(runner_command(mode, kind)),
+    );
+  }
   if (capture !== "output") {
-    return JSON.stringify(command) === JSON.stringify(runner_command(mode, capture));
+    return recorded === JSON.stringify(runner_command(mode, capture));
   }
   const output_path = command.at(-1) ?? "";
   return (
@@ -348,6 +363,7 @@ function formula_capture_kind(regression: Record<string, unknown>): FormulaCaptu
     throw new Error("formula regression gate has no declared status");
   }
   if (regression.blocker === PRELIMINARY_BLOCKER) return "preliminary";
+  if (regression.blocker === REBASELINE_FIRST_PASS_BLOCKER) return "rebaseline";
   if (regression.blocker === OUTPUT_CAPTURE_BLOCKER) return "output";
   throw new Error("formula blocked result does not declare a known blocker");
 }
@@ -880,17 +896,22 @@ function regression_baseline_workload_keys(
   throw new Error("formula regression baseline does not match the current or legacy full matrix");
 }
 
+/**
+ * A rebaseline run gates its recorded pass against its own first pass, which carries no passed
+ * gate of its own; every other baseline must.
+ */
 function validate_formula_baseline_binding(
   matrix: FormulaArtifactMatrix,
   candidate: FormulaBenchmarkResult,
   baseline: FormulaBenchmarkResult,
+  require_passed_baseline: boolean,
 ): asserts candidate is CompleteFormulaBenchmarkResult {
   if (baseline.schemaVersion === FORMULA_BENCHMARK_SCHEMA_VERSION) {
     validate_formula_evidence(
       matrix,
       baseline,
       "full",
-      true,
+      require_passed_baseline,
       regression_baseline_workload_keys(matrix, baseline),
     );
   } else {
@@ -956,8 +977,9 @@ export function validateFormulaRegression(
   matrix: FormulaArtifactMatrix,
   candidate: FormulaBenchmarkResult,
   baseline: FormulaBenchmarkResult,
+  requirePassedBaseline = true,
 ): void {
-  validate_formula_baseline_binding(matrix, candidate, baseline);
+  validate_formula_baseline_binding(matrix, candidate, baseline, requirePassedBaseline);
   const baseline_workloads = new Map(
     baseline.workloads.map((workload) => [formulaWorkloadKey(workload), workload]),
   );
@@ -1023,6 +1045,7 @@ export function validateFormulaCapture(
   matrix: FormulaArtifactMatrix,
   candidate: FormulaBenchmarkResult,
   baseline?: FormulaBenchmarkResult,
+  requirePassedBaseline = true,
 ): void {
   if (baseline === undefined) {
     // A release baseline's engine may predate expanded rows; see runWorkloads in formula-bench.ts.
@@ -1036,9 +1059,9 @@ export function validateFormulaCapture(
       older_engine ? regression_baseline_workload_keys(matrix, candidate) : undefined,
     );
   } else if (candidate.mode === "smoke") {
-    validate_formula_baseline_binding(matrix, candidate, baseline);
+    validate_formula_baseline_binding(matrix, candidate, baseline, requirePassedBaseline);
   } else {
-    validateFormulaRegression(matrix, candidate, baseline);
+    validateFormulaRegression(matrix, candidate, baseline, requirePassedBaseline);
   }
 }
 

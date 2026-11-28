@@ -26,6 +26,7 @@ import {
   OUTPUT_CAPTURE_BLOCKER,
   outputsEqual,
   PRELIMINARY_BLOCKER,
+  REBASELINE_FIRST_PASS_BLOCKER,
   sha256,
   SMOKE_SAMPLES,
   TIMING_METHOD,
@@ -392,8 +393,9 @@ export function validateFormulaRegression(
 export function validateFormulaCapture(
   candidate: FormulaBenchmarkResult,
   baseline?: FormulaBenchmarkResult,
+  requirePassedBaseline = true,
 ): void {
-  checkFormulaCapture(FORMULA_MATRIX, candidate, baseline);
+  checkFormulaCapture(FORMULA_MATRIX, candidate, baseline, requirePassedBaseline);
 }
 
 export function validateRecordedFormulaCapture(capture: FormulaBenchmarkResult): void {
@@ -844,25 +846,13 @@ function markdown(result: CompleteFormulaBenchmarkResult): string {
   return lines.join("\n");
 }
 
-async function run_benchmark(
+function assemble_capture(
   smoke: boolean,
   capture_kind: FormulaCaptureKind,
-  output_path?: string,
-): Promise<void> {
-  if (capture_kind === "output" && output_path === undefined) {
-    throw new Error("an output capture requires a path");
-  }
+  output_path: string | undefined,
+  baseline: FormulaBenchmarkResult | undefined,
+): CompleteFormulaBenchmarkResult {
   const mode: BenchmarkMode = smoke ? "smoke" : "full";
-  let baseline: FormulaBenchmarkResult | undefined;
-  if (capture_kind === "gated") {
-    baseline = readBaseline(FORMULA_MATRIX);
-  }
-
-  await initSheetwrite({ engine: engine });
-
-  // Raw CellStore workloads use the published singleton, not core's instance.
-  await engine.load();
-
   const capture = protocolCaptureMeta();
   const workloads = run_workloads(smoke);
   const memory = smoke ? [probe_memory(1_000)] : FORMULA_SIZES.map(probe_memory);
@@ -875,9 +865,14 @@ async function run_benchmark(
       }
     : {
         status: "blocked",
-        blocker: capture_kind === "output" ? OUTPUT_CAPTURE_BLOCKER : PRELIMINARY_BLOCKER,
+        blocker: {
+          output: OUTPUT_CAPTURE_BLOCKER,
+          rebaseline: REBASELINE_FIRST_PASS_BLOCKER,
+          gated: PRELIMINARY_BLOCKER,
+          preliminary: PRELIMINARY_BLOCKER,
+        }[capture_kind],
       };
-  const result: CompleteFormulaBenchmarkResult = {
+  return {
     protocolVersion: PERFORMANCE_GATE_PROTOCOL_VERSION,
     mode,
     matrixId: MATRIX_IDS.formula[mode],
@@ -906,8 +901,40 @@ async function run_benchmark(
       regression,
     },
   };
+}
+
+async function run_benchmark(
+  smoke: boolean,
+  capture_kind: FormulaCaptureKind,
+  output_path?: string,
+): Promise<void> {
+  if (capture_kind === "output" && output_path === undefined) {
+    throw new Error("an output capture requires a path");
+  }
+  if (capture_kind === "rebaseline" && (smoke || output_path !== undefined)) {
+    throw new Error("--rebaseline writes the tracked full baseline; drop --smoke and --output");
+  }
+  let baseline: FormulaBenchmarkResult | undefined;
+  if (capture_kind === "gated") {
+    baseline = readBaseline(FORMULA_MATRIX);
+  }
+
+  await initSheetwrite({ engine: engine });
+
+  // Raw CellStore workloads use the published singleton, not core's instance.
+  await engine.load();
+
+  if (capture_kind === "rebaseline") {
+    // A/A: a first full pass of this engine is the baseline the recorded pass must clear under
+    // the ordinary gate, so a new baseline carries a passed gate without the previous release's
+    // absolute numbers, which a changed harness or machine can no longer reproduce.
+    baseline = assemble_capture(smoke, capture_kind, output_path, undefined);
+    validateCurrentCaptureProvenance(baseline, capture_kind, output_path);
+    validateFormulaCapture(baseline);
+  }
+  const result = assemble_capture(smoke, capture_kind, output_path, baseline);
   validateCurrentCaptureProvenance(result, capture_kind, output_path);
-  validateFormulaCapture(result, baseline);
+  validateFormulaCapture(result, baseline, capture_kind !== "rebaseline");
   const serialized = `${JSON.stringify(result, null, 2)}\n`;
   if (output_path === "-") {
     // Standard output carries the capture alone, so a caller can parse or save it as JSON.
@@ -990,6 +1017,7 @@ if (import.meta.main) {
       let capture_kind: FormulaCaptureKind = "gated";
       if (output_path !== undefined) capture_kind = "output";
       else if (args.includes("--preliminary")) capture_kind = "preliminary";
+      else if (args.includes("--rebaseline")) capture_kind = "rebaseline";
       await run_benchmark(args.includes("--smoke"), capture_kind, output_path);
     }
   }
