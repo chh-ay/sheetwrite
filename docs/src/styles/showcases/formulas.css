@@ -6,6 +6,19 @@
   max-width: 26rem;
 }
 
+/* Beside the formula there is room for the button: keep them on one line, at
+   a width that shows most of a formula. */
+@media (min-width: 40rem) {
+  .sw-showcase__try-form:has(.sw-fx-draft) {
+    flex-wrap: nowrap;
+  }
+
+  .sw-showcase__try-form .sw-fx-draft {
+    flex: none;
+    width: 24rem;
+  }
+}
+
 .sw-fx-families {
   display: flex;
   flex-wrap: wrap;
