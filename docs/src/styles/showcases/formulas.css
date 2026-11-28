@@ -1,19 +1,9 @@
 /* The formulas showcase: the playground's formula field and the family chips. */
+
+/* A formula is longer than the shared field's typical entry. */
 .sw-showcase__try-form .sw-fx-draft {
-  width: min(26rem, 100%);
-}
-
-/* Phones: the playground form takes its own row, and the field gives way to the button. */
-@media (max-width: 39.99rem) {
-  .sw-showcase__try-form:has(.sw-fx-draft) {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-
-  .sw-showcase__try-form .sw-fx-draft {
-    flex: 1 1 auto;
-    width: auto;
-  }
+  flex-basis: 20rem;
+  max-width: 26rem;
 }
 
 .sw-fx-families {
