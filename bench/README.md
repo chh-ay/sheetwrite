@@ -981,6 +981,13 @@ bun src/release-comparison.ts --baseline-results-dir results/releases/<version> 
   --output results/release-comparison.json
 ```
 
+A capture can write over a committed file, as the formula suite in output mode
+writes over the formula gate baseline. Move such an artifact after the capture,
+restore the committed file, and name the move in the metadata's
+`relocatedArtifacts` (artifact name to a path relative to the results
+directory). The comparison reads the moved file and checks it against the
+unchanged scope receipt.
+
 The comparison reads the baseline release from the context label of its engine
 captures, which must all name the same release. `--base-ref` labels the
 baseline in the output and defaults to `release/version-<version>`.

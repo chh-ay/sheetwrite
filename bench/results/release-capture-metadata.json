@@ -17,5 +17,12 @@
     "startedAt": "2026-11-22T09:44:59.355Z",
     "endedAt": "2026-11-28T13:36:05.771Z"
   },
-  "publicationNotes": []
+  "relocatedArtifacts": {
+    "formula-results.json": "releases/0.7.0/formula-results.json"
+  },
+  "publicationNotes": [
+    "Machine fields carry neutral labels (linux-i9-12900h, mac-m5-pro); no measurement changed.",
+    "The formula suite ran in output mode and wrote results/formula-results.json, which is the formula gate baseline. The capture moved to releases/0.7.0/formula-results.json and the gate baseline was restored. Its scope receipt is unchanged.",
+    "The 0.6.1 harness commits and the reproduction steps are in releases/0.6.1/README.md."
+  ]
 }

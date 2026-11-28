@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "protocol": "sheetwrite-release-comparison-v1",
-  "generatedAt": "2026-11-28T13:36:06.886Z",
+  "generatedAt": "2026-11-28T16:41:28.110Z",
   "captureMetadata": {
     "schemaVersion": 1,
     "protocol": "sheetwrite-0.7.0-capture-metadata-v1",
@@ -21,13 +21,20 @@
       "startedAt": "2026-11-22T09:44:59.355Z",
       "endedAt": "2026-11-28T13:36:05.771Z"
     },
-    "publicationNotes": []
+    "relocatedArtifacts": {
+      "formula-results.json": "releases/0.7.0/formula-results.json"
+    },
+    "publicationNotes": [
+      "Machine fields carry neutral labels (linux-i9-12900h, mac-m5-pro); no measurement changed.",
+      "The formula suite ran in output mode and wrote results/formula-results.json, which is the formula gate baseline. The capture moved to releases/0.7.0/formula-results.json and the gate baseline was restored. Its scope receipt is unchanged.",
+      "The 0.6.1 harness commits and the reproduction steps are in releases/0.6.1/README.md."
+    ]
   },
   "meta": {
     "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "dirty": false,
-    "timestamp": "2026-11-28T13:36:06.886Z",
-    "generatorCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "timestamp": "2026-11-28T16:41:28.110Z",
+    "generatorCommit": "e31571acd23296c1817bebae3ba61f9771f8e296",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
