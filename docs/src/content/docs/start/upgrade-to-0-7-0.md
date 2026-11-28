@@ -855,9 +855,9 @@ export function openUntrusted(host: HTMLElement, untrusted: unknown) {
 ## How 0.7.0 compares with 0.5.4 and 0.6.1
 
 The same workloads ran against the published 0.5.4 and 0.6.1 packages and
-against 0.7.0 on two machines. The 0.7.0 numbers come from develop before the
-release and are measured again on the release commit. Recalculation is about
-twice as fast as in 0.6.1 and uses less memory; the engine download grows. The
+against the 0.7.0 release commit on two machines. Recalculation takes about a
+third of 0.6.1's time, XLSX import about two thirds, and 100,000 loaded formulas
+hold less memory; the engine download grows by 28–32%. The
 workloads, raw samples and noise are in
 [the comparison results](https://github.com/chh-ay/sheetwrite/blob/develop/bench/results/version-comparison/version-comparison.md).
 
