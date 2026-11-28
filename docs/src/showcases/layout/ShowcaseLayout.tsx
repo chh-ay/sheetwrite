@@ -1,11 +1,12 @@
 import { For, type JSX, Show } from "solid-js";
 
-import { Icon } from "../../components/Icon.js";
+import { Icon, type IconName } from "../../components/Icon.js";
+import { Button } from "../ui/Button.js";
 
 /*
  * The one layout every showcase uses: a short task statement, the live demo as
- * the main element with a side panel of controls, then the code that produced
- * it. On tablets and phones the panel follows the demo.
+ * the main element with its "Try it" bar above the grid, an optional band of
+ * secondary controls under it, then the code that produced it.
  *
  * The page itself (`ShowcasePage.tsx`) renders on the server only. The stage
  * (the demo and its panel) is the page's island: `ShowcaseStage` and the panel
@@ -19,6 +20,11 @@ export interface ShowcaseStageProps {
   readonly demoTitle?: string;
   /** Small controls that belong to the demo window itself (a width toggle, a status). */
   readonly demoActions?: JSX.Element;
+  /**
+   * The "Try it" bar ({@link ShowcaseActions}): between the window bar and the
+   * grid, so each action and the cells it changes are in view together.
+   */
+  readonly actions?: JSX.Element;
   /** The live demo: the page's main element, given the full stage width. */
   readonly demo: JSX.Element;
   /** The side panel: one or more {@link ShowcaseControlGroup}s. */
@@ -43,6 +49,7 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
             {props.demoActions}
           </header>
         </Show>
+        {props.actions}
         {props.demo}
       </section>
       <Show when={has_controls}>
@@ -129,6 +136,77 @@ export function ShowcaseReadout(props: { readonly items: readonly ShowcaseReadou
         )}
       </For>
     </dl>
+  );
+}
+
+/**
+ * The "Try it" bar above the grid: two to four numbered {@link ShowcaseAction}s,
+ * then `extra`, an unnumbered control such as Undo. On phones it stays in view
+ * under the site header while the demo scrolls past.
+ */
+export function ShowcaseActions(props: {
+  readonly children: JSX.Element;
+  readonly extra?: JSX.Element;
+}) {
+  return (
+    <div aria-labelledby="sw-showcase-try-title" class="sw-showcase__try" role="group">
+      <span class="sw-showcase__try-title" id="sw-showcase-try-title">
+        Try it
+      </span>
+      <ol class="sw-showcase__try-steps">{props.children}</ol>
+      <Show when={"extra" in props}>
+        <div class="sw-showcase__try-extra">{props.extra}</div>
+      </Show>
+    </div>
+  );
+}
+
+export interface ShowcaseActionProps {
+  /** What the reader does, in plain words: "Add 250 new orders". */
+  readonly label: string;
+  /** Makes the label a button that performs the step. */
+  readonly onClick?: () => void;
+  readonly icon?: IconName;
+  readonly disabled?: boolean;
+  /** The step is a toggle, and this is its state. */
+  readonly pressed?: boolean;
+  readonly testId?: string;
+  /** How to do a step that has no button: "Right-click a row, then Insert". */
+  readonly hint?: JSX.Element;
+  /** The live one-line result, such as "Large orders: 729 → 812". */
+  readonly result?: JSX.Element;
+  /** A control that does the step in place of a button, such as a select. */
+  readonly children?: JSX.Element;
+}
+
+/** One numbered step of a {@link ShowcaseActions} bar, with its live result. */
+export function ShowcaseAction(props: ShowcaseActionProps) {
+  const has_button = "onClick" in props;
+  return (
+    <li class="sw-showcase__try-step">
+      <Show
+        fallback={<span class="sw-showcase__try-label">{props.label}</span>}
+        when={has_button}
+      >
+        <Button
+          aria-pressed={props.pressed}
+          class="sw-showcase__try-button"
+          data-testid={props.testId}
+          disabled={props.disabled}
+          onClick={() => props.onClick?.()}
+        >
+          <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
+          {props.label}
+        </Button>
+      </Show>
+      {props.children}
+      <Show when={"hint" in props}>
+        <span class="sw-showcase__try-hint">{props.hint}</span>
+      </Show>
+      <Show when={"result" in props}>
+        <output class="sw-showcase__try-result">{props.result}</output>
+      </Show>
+    </li>
   );
 }
 
