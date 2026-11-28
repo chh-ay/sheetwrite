@@ -3,8 +3,10 @@ import type { ShowcaseActor } from "@docs/showcases/collaboration-protocol.js";
 import { For, type JSX, onCleanup, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
-import { ActionError, pendingProps } from "../../lib/use-action.js";
+import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -47,36 +49,17 @@ export type Actors = readonly [ShowcaseActor, ShowcaseActor];
 const actor_of = (actors: Actors, key: ClientKey): ShowcaseActor =>
   key === "a" ? actors[0] : actors[1];
 
-type ChallengePhase = "initial" | "offline" | "queued" | "reconnecting" | "resolved";
-
-function challenge_phase(): ChallengePhase {
+/** Where Bram's offline drill stands, as the result beside its Reconnect step. */
+function reconnect_result(): string {
   const bram = views.b;
   const pending = bram.syncState?.pendingCount ?? 0;
-  if (!bram.online) return pending === 0 ? "offline" : "queued";
-  if (pending > 0) return "reconnecting";
-  return serverVersion() > 0 ? "resolved" : "initial";
-}
-
-function challenge_copy(phase: ChallengePhase): readonly [string, string] {
-  const pending = views.b.syncState?.pendingCount ?? 0;
-  switch (phase) {
-    case "initial":
-      return ["Start with a disconnect", "Take Bram offline. His Grid remains editable."];
-    case "offline":
-      return [
-        "Bram is offline",
-        "Queue a real Grid edit while the server stays at its current head.",
-      ];
-    case "queued":
-      return [
-        `${pending} edit${pending === 1 ? "" : "s"} waiting`,
-        "Reconnect to sequence the durable queue and broadcast the result to Ana.",
-      ];
-    case "reconnecting":
-      return ["Queue is draining", "The server is sequencing Bram’s pending work in order."];
-    case "resolved":
-      return ["Clients converged", "Both Grids now reflect the sequenced server history."];
+  if (!bram.online) {
+    return pending === 0
+      ? "Sends his queue to the server"
+      : `Sequences the ${pending} waiting ${pending === 1 ? "edit" : "edits"}`;
   }
+  if (pending > 0) return "Queue is draining";
+  return serverVersion() > 0 ? "Clients converged" : "Sends his queue to the server";
 }
 
 function BatchReportView(props: Readonly<{ report: BatchReport }>) {
@@ -145,39 +128,93 @@ function ConvergenceReadout(props: Readonly<{ actors: Actors }>) {
   );
 }
 
-/** The side panel: stress drills, the offline reconnect, convergence and the server log. */
+/** The chaos test's state in one line. */
+function chaos_summary(): string {
+  const current = chaos();
+  if (current === null) return "";
+  if (current.phase === "converged") {
+    return `Converged: ${current.edits} edits, ${current.disconnects} disconnects, ${current.reorders} reordered broadcasts. All ${current.cells} cells match on both clients.`;
+  }
+  if (current.phase === "diverged") {
+    return `Not converged: ${current.mismatches} of ${current.cells} cells differ.`;
+  }
+  if (current.phase === "timed-out") {
+    return `Not settled: work was still queued or recovering after ${CHAOS_DRAIN_MS / 1000} seconds.`;
+  }
+  return `${current.edits} edits · ${current.disconnects} disconnects · ${current.reorders} reordered · ${(current.ms / 1000).toFixed(1)} s`;
+}
+
+/** The "Try it" bar: the offline reconnect in three steps, then the chaos test. */
+function ProtocolActions() {
+  const storm_busy = () => chaos()?.phase === "storm" || chaos()?.phase === "settling";
+  const ready = () => status() === "ready";
+  const pending = () => views.b.syncState?.pendingCount ?? 0;
+
+  return (
+    <ShowcaseActions>
+      <ShowcaseAction
+        disabled={!ready() || !views.b.online}
+        icon="cloud-off"
+        label="Take Bram offline"
+        onClick={() => engine()?.toggleOnline("b", false)}
+        result={views.b.online ? "His grid stays editable offline" : "Bram is offline"}
+      />
+      <ShowcaseAction
+        disabled={!ready() || views.b.online || actionPending()}
+        icon="plus"
+        label={actionPending() ? "Queuing edit…" : "Queue an edit as Bram"}
+        onClick={() => engine()?.sampleEdit("b")}
+        result={`${pending()} ${pending() === 1 ? "edit" : "edits"} waiting in his queue`}
+      />
+      <ShowcaseAction
+        disabled={!ready() || views.b.online}
+        icon="cloud"
+        label="Reconnect Bram"
+        onClick={() => engine()?.toggleOnline("b", true)}
+        result={reconnect_result()}
+      />
+      <ShowcaseAction
+        disabled={chaosPending() || !ready() || storm_busy() || restoreRunning()}
+        icon="bolt"
+        label={
+          chaos()?.phase === "storm"
+            ? "Chaos running…"
+            : chaos()?.phase === "settling"
+              ? "Reconnecting…"
+              : "Run a chaos test"
+        }
+        onClick={() => {
+          const current = engine();
+          if (current) {
+            void chaosAction.run(current.runChaos, () => "The chaos test failed. Try again.");
+          }
+        }}
+        result={
+          <span
+            aria-live="polite"
+            data-phase={chaos()?.phase ?? "idle"}
+            data-testid="clb-chaos-report"
+          >
+            {chaos_summary() || "Six seconds of edits, drops and reordered broadcasts"}
+          </span>
+        }
+        testId="clb-chaos"
+      />
+    </ShowcaseActions>
+  );
+}
+
+/** The band under the stage: the atomic batch, convergence and the server log. */
 function ProtocolControls(props: Readonly<{ actors: Actors }>) {
   const storm_busy = () => chaos()?.phase === "storm" || chaos()?.phase === "settling";
   const ready = () => status() === "ready";
-  const phase = challenge_phase;
 
   return (
     <>
       <ShowcaseControlGroup
-        description="Six seconds of concurrent edits, dropped connections and reordered broadcasts, or one atomic batch of 100,000 cells."
-        title="Stress the protocol"
+        description="Ana clears 100,000 usage cells and undoes it: one atomic batch of versions."
+        title="Big restore"
       >
-        <div class="sw-clb__chaos" data-phase={chaos()?.phase ?? "idle"}>
-          <Button
-            data-testid="clb-chaos"
-            {...pendingProps(chaosPending())}
-            disabled={chaosPending() || !ready() || storm_busy() || restoreRunning()}
-            onClick={() => {
-              const current = engine();
-              if (current) {
-                void chaosAction.run(current.runChaos, () => "The chaos test failed. Try again.");
-              }
-            }}
-            variant="primary"
-          >
-            <Icon name="bolt" />
-            {chaos()?.phase === "storm"
-              ? "Chaos running…"
-              : chaos()?.phase === "settling"
-                ? "Reconnecting…"
-                : "Run a chaos test"}
-          </Button>
-        </div>
         <Button
           data-testid="clb-restore"
           disabled={!ready() || restoreRunning() || storm_busy()}
@@ -186,60 +223,7 @@ function ProtocolControls(props: Readonly<{ actors: Actors }>) {
           <Icon name="undo" />
           {restoreRunning() ? "Restoring usage…" : "Clear 100,000 cells, then undo"}
         </Button>
-        <output aria-live="polite" class="sw-clb__chaos-report" data-testid="clb-chaos-report">
-          {(() => {
-            const current = chaos();
-            if (current === null) return "";
-            if (current.phase === "converged") {
-              return `Converged: ${current.edits} edits, ${current.disconnects} disconnects, ${current.reorders} reordered broadcasts. All ${current.cells} cells match on both clients.`;
-            }
-            if (current.phase === "diverged") {
-              return `Not converged: ${current.mismatches} of ${current.cells} cells differ.`;
-            }
-            if (current.phase === "timed-out") {
-              return `Not settled: work was still queued or recovering after ${CHAOS_DRAIN_MS / 1000} seconds.`;
-            }
-            return `${current.edits} edits · ${current.disconnects} disconnects · ${current.reorders} reordered · ${(current.ms / 1000).toFixed(1)} s`;
-          })()}
-        </output>
         <Show when={batchReport()}>{(report) => <BatchReportView report={report()} />}</Show>
-      </ShowcaseControlGroup>
-      <ShowcaseControlGroup description={challenge_copy(phase())[1]} title="Reconnect offline">
-        <ol
-          aria-label="Offline reconnect sequence"
-          class="sw-clb__steps"
-          data-phase={phase()}
-          data-testid="clb-sequence"
-        >
-          <li data-current={phase() === "initial" ? "true" : undefined}>
-            <Button
-              disabled={!ready() || !views.b.online}
-              onClick={() => engine()?.toggleOnline("b", false)}
-            >
-              <Icon name="cloud-off" />
-              Take Bram offline
-            </Button>
-          </li>
-          <li data-current={phase() === "offline" ? "true" : undefined}>
-            <Button
-              aria-busy={actionPending() || undefined}
-              disabled={!ready() || views.b.online || actionPending()}
-              onClick={() => engine()?.sampleEdit("b")}
-            >
-              <Icon name="plus" />
-              {actionPending() ? "Queuing edit…" : "Queue one Grid edit"}
-            </Button>
-          </li>
-          <li data-current={phase() === "queued" ? "true" : undefined}>
-            <Button
-              disabled={!ready() || views.b.online}
-              onClick={() => engine()?.toggleOnline("b", true)}
-            >
-              <Icon name="cloud" />
-              Reconnect
-            </Button>
-          </li>
-        </ol>
       </ShowcaseControlGroup>
       <ShowcaseControlGroup title="Convergence">
         <ConvergenceReadout actors={props.actors} />
@@ -392,6 +376,7 @@ export function CollaborationStage(props: CollaborationStageProps) {
 
   return (
     <ShowcaseStage
+      actions={<ProtocolActions />}
       controls={<ProtocolControls actors={props.actors} />}
       demo={
         <section aria-label="Collaboration protocol showcase" class="sw-clb" data-state={status()}>

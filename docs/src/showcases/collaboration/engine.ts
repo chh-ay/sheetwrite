@@ -43,6 +43,7 @@ import {
 } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 
+import { fitColumnsToHost, openAtTopLeft } from "../lib/grid-view.js";
 import {
   action,
   type ChaosReport,
@@ -436,7 +437,17 @@ export function createCollaborationEngine(
     const host = hosts[key];
     const actor = key === "a" ? COLLABORATION_ACTORS[0] : COLLABORATION_ACTORS[1];
     host.replaceChildren();
-    const grid = createGridFromSnapshot(host, snapshot, {
+    // Each client fits the shared columns to its own grid: widths are view state
+    // here, so the fitted copy never reaches the server.
+    const fitted: WorkbookSnapshot = {
+      ...snapshot,
+      sheets: snapshot.sheets.map((sheet) => {
+        const columns = sheet.columns.map((column) => ({ ...column }));
+        fitColumnsToHost(columns, host.clientWidth, sheet.rowCount);
+        return { ...sheet, columns };
+      }),
+    };
+    const grid = createGridFromSnapshot(host, fitted, {
       presentation: "data-grid",
       theme: siteGridTheme(),
       config: {
@@ -449,6 +460,7 @@ export function createCollaborationEngine(
       },
       transactionResourceLimits: { maxEncodedBytes: DEMO_TRANSACTION_BYTES },
     });
+    openAtTopLeft(grid);
     const sync = new SyncCoordinator(grid, link, {
       documentId: DOCUMENT_ID[target],
       serverVersion: snapshot.version ?? 0,
