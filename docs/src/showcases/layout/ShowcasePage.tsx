@@ -18,7 +18,7 @@ export interface ShowcaseFact {
    * by hand. A value the demo measures is an island that renders it.
    */
   readonly value: JSX.Element;
-  /** The value is a code token, such as a package path: set in the code face, it wraps only after a "/". */
+  /** The value is a code token, such as a package path: it shows as a line under the task, not a card. */
   readonly code?: boolean;
 }
 
@@ -64,6 +64,11 @@ export interface ShowcasePageProps {
 }
 
 export function ShowcasePage(props: ShowcasePageProps) {
+  // Measured facts help the reader follow the demo, so they get cards; a code
+  // token such as the package path is a reference, so it rides in the intro.
+  const facts = props.facts ?? [];
+  const card_facts = facts.filter((fact) => fact.code !== true);
+  const code_facts = facts.filter((fact) => fact.code === true);
   return (
     <div class="sw-showcase">
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
@@ -73,9 +78,16 @@ export function ShowcasePage(props: ShowcasePageProps) {
             <p class="sw-eyebrow">{props.eyebrow}</p>
             <h1 class="sw-showcase__title">{props.title}</h1>
             <p class="sw-showcase__task">{props.task}</p>
+            <For each={code_facts}>
+              {(fact) => (
+                <p class="sw-showcase__code-fact">
+                  {fact.label} <code>{fact.value}</code>
+                </p>
+              )}
+            </For>
           </div>
-          <Show when={(props.facts ?? []).length > 0}>
-            <ShowcaseFacts facts={props.facts ?? []} />
+          <Show when={card_facts.length > 0}>
+            <ShowcaseFacts facts={card_facts} />
           </Show>
         </header>
         {props.stage}
@@ -96,37 +108,11 @@ function ShowcaseFacts(props: { readonly facts: readonly ShowcaseFact[] }) {
         {(fact) => (
           <div class="sw-showcase__fact">
             <dt>{fact.label}</dt>
-            <dd>
-              {fact.code === true && typeof fact.value === "string" ? (
-                <CodeFactValue value={fact.value} />
-              ) : (
-                fact.value
-              )}
-            </dd>
+            <dd>{fact.value}</dd>
           </div>
         )}
       </For>
     </dl>
-  );
-}
-
-/** A package path that may wrap after each "/", never inside a name. */
-function CodeFactValue(props: { readonly value: string }) {
-  return (
-    <code>
-      <For each={props.value.split("/")}>
-        {(part, index) => (
-          <>
-            {index() > 0 && (
-              <>
-                /<wbr />
-              </>
-            )}
-            {part}
-          </>
-        )}
-      </For>
-    </code>
   );
 }
 

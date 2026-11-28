@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures.js";
 
 test("a slicer filters the dashboard and each change is one undo step", async ({ page }) => {
   await page.goto("/showcases/dashboards/");
-  const controls = page.getByRole("complementary", { name: "Controls" });
+  const controls = page.getByRole("group", { name: "Try it" });
   const item = (id: string) => page.getByTestId(`dashboard-item-${id}`);
   // The Revenue KPI card's value, as the dashboard draws it.
   const revenue_card = page
