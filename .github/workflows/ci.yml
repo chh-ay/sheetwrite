@@ -72,6 +72,9 @@ jobs:
           test "$(node --version)" = "v$NODE_VERSION"
           test "$(npm --version)" = "$NPM_VERSION"
           test "$(rustc --version | cut -d' ' -f2)" = "$RUST_VERSION"
+      # The release job runs these scripts without generated docs data.
+      - name: Release scripts load without generated docs data
+        run: bun -e 'await import("./scripts/release-github.ts")'
       - name: Changeset status
         run: bun run changeset:ci
       - name: Install checksum-pinned wasm-pack

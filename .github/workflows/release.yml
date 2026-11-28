@@ -117,7 +117,9 @@ jobs:
           # measurement of the same CI run whose tarballs were published. The
           # docs build renders the Performance pages and landing data from
           # these two files, so the pull request commits only them.
-          gh run download "$CI_RUN_ID" --name size-evidence --dir scripts
+          # gh refuses to overwrite the committed report, so download beside it.
+          gh run download "$CI_RUN_ID" --name size-evidence --dir "$RUNNER_TEMP/size-evidence"
+          mv "$RUNNER_TEMP/size-evidence/size-report.json" scripts/size-report.json
       - name: Open package size history pull request
         if: steps.publish.outputs.verified != '[]'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1

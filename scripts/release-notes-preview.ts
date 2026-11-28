@@ -80,6 +80,7 @@ async function main(): Promise<void> {
 
   const notes = renderReleaseNotes(
     resolved,
+    version,
     await releaseNotesLinks(resolved, version, runCommand),
   );
   if (output_path === undefined) {
