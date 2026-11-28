@@ -505,7 +505,7 @@ a.sw-showcase__call-name:hover {
   background: var(--sw-surface-1);
 }
 
-.sw-showcase__try:not(:has(> .sw-showcase__try-extra)) {
+.sw-showcase__try:not(:has(> .sw-showcase__try-extra:not(:empty))) {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
@@ -588,6 +588,11 @@ a.sw-showcase__call-name:hover {
   flex: none;
   gap: var(--sw-space-2);
   align-items: center;
+}
+
+/* An extra slot whose control is not shown right now takes no column. */
+.sw-showcase__try-extra:empty {
+  display: none;
 }
 
 /* A select in a step: the step's label names it, so its own label is for
@@ -679,9 +684,11 @@ a.sw-showcase__call-name:hover {
     flex-wrap: nowrap;
   }
 
+  /* At most three quarters of the screen, so the next step always shows at
+     the right edge as the cue that the row scrolls. */
   .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-step {
     flex: none;
-    max-width: 80vw;
+    max-width: 75vw;
     scroll-snap-align: start;
   }
 
