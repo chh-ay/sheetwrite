@@ -26,7 +26,6 @@ const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 const REGULAR_FILE_MODE = /^100(?:644|755) /u;
 const SYMLINK_MODE = /^120000 /u;
 
-
 export type LocalPathKind = "home-directory path" | "host name" | "symlink outside the repository";
 
 export interface LocalPathHit {
