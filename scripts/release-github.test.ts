@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -9,6 +10,7 @@ import {
   type PackageReleaseIdentity,
   provenanceCommitFromAttestations,
 } from "./release-github.js";
+import { changelogUrl, GITHUB_RELEASE_BODY_LIMIT } from "./release-notes.js";
 import { PUBLISHABLE_PACKAGE_ORDER } from "./workspace-tooling.js";
 
 const sha = "a".repeat(40);
@@ -137,7 +139,15 @@ class RepositoryState {
   readonly releases = new Map<string, GithubRelease>();
 
   readonly runner: CommandRunner = async (command) => {
-    this.commands.push([...command]);
+    // The notes file is removed once gh returns, so record the body gh read.
+    const notes_file_index = command.indexOf("--notes-file") + 1;
+    this.commands.push(
+      command.map((argument, index) =>
+        notes_file_index > 0 && index === notes_file_index
+          ? readFileSync(argument, "utf8")
+          : argument,
+      ),
+    );
     const [tool, action, ...rest] = command;
     if (tool === "git" && action === "rev-parse") {
       const tag = /^refs\/tags\/(.+)\^\{commit\}$/.exec(rest[1] ?? "")?.[1] ?? "";
@@ -181,11 +191,16 @@ const all_packages: readonly PackageReleaseIdentity[] = PUBLISHABLE_PACKAGE_ORDE
   version,
 }));
 
-function release(state: RepositoryState, attested = sha, published = all_packages) {
+function release(
+  state: RepositoryState,
+  attested = sha,
+  published = all_packages,
+  readChangelog = changelog_for,
+) {
   return ensureVersionRelease(all_packages, published, sha, {
     runner: state.runner,
     provenance: async () => attested,
-    readChangelog: changelog_for,
+    readChangelog,
   });
 }
 
@@ -226,7 +241,7 @@ describe("version GitHub release", () => {
         sha,
         "--title",
         "Sheetwrite 0.5.4",
-        "--notes",
+        "--notes-file",
         expected_notes,
         "--latest",
       ],
@@ -263,11 +278,34 @@ describe("version GitHub release", () => {
         "v0.5.4",
         "--title",
         "Sheetwrite 0.5.4",
-        "--notes",
+        "--notes-file",
         notes,
         "--latest",
       ],
     ]);
+  });
+
+  it("links each package CHANGELOG when the notes pass GitHub's body limit", async () => {
+    const state = new RepositoryState();
+    const long_entry = entry(180, "alice", "A long change.".padEnd(GITHUB_RELEASE_BODY_LIMIT, "."));
+    const read_changelog = async (name: string) =>
+      name === "@sheetwrite/core"
+        ? changelog(name, { "Minor Changes": [long_entry] })
+        : changelog_for(name);
+
+    await release(state, sha, all_packages, read_changelog);
+
+    const [command] = state.releaseCommands("create");
+    const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
+    expect(notes.length).toBeLessThanOrEqual(GITHUB_RELEASE_BODY_LIMIT);
+    expect(notes).toStartWith("## Package changelogs\n\n");
+    expect(notes).not.toContain("A long change.");
+    for (const name of PUBLISHABLE_PACKAGE_ORDER) {
+      expect(notes).toContain(`- [\`${name}\`](${changelogUrl(name, version)})`);
+    }
+    expect(notes).toEndWith(
+      "**Changes since 0.5.3:** https://github.com/chh-ay/sheetwrite/compare/@sheetwrite/core@0.5.3...v0.5.4\n",
+    );
   });
 
   it.each([

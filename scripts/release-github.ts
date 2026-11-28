@@ -1,4 +1,5 @@
-import { readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import {
@@ -284,6 +285,21 @@ async function latest_flag(runner: CommandRunner, version: string): Promise<stri
   return is_highest ? "--latest" : "--latest=false";
 }
 
+/**
+ * Writes the notes to a temporary file for `gh --notes-file`. A release body
+ * passed as one argument can pass Linux's 128 KiB limit for a single argument.
+ */
+async function with_notes_file(notes: string, use: (path: string) => Promise<void>): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), "sheetwrite-release-notes-"));
+  try {
+    const path = join(directory, "notes.md");
+    await writeFile(path, notes);
+    await use(path);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function ensure_version_github_release(
   runner: CommandRunner,
   version: string,
@@ -304,20 +320,22 @@ async function ensure_version_github_release(
     "tagName,isDraft,isPrerelease",
   ]);
   if (release_result.exitCode !== 0) {
-    await require_success(runner, [
-      "gh",
-      "release",
-      "create",
-      tag,
-      "--verify-tag",
-      "--target",
-      commit,
-      "--title",
-      title,
-      "--notes",
-      notes,
-      latest,
-    ]);
+    await with_notes_file(notes, async (notes_file) => {
+      await require_success(runner, [
+        "gh",
+        "release",
+        "create",
+        tag,
+        "--verify-tag",
+        "--target",
+        commit,
+        "--title",
+        title,
+        "--notes-file",
+        notes_file,
+        latest,
+      ]);
+    });
     return;
   }
 
@@ -331,17 +349,19 @@ async function ensure_version_github_release(
   }
 
   // A rerun refreshes the notes, for example after a CHANGELOG correction.
-  await require_success(runner, [
-    "gh",
-    "release",
-    "edit",
-    tag,
-    "--title",
-    title,
-    "--notes",
-    notes,
-    latest,
-  ]);
+  await with_notes_file(notes, async (notes_file) => {
+    await require_success(runner, [
+      "gh",
+      "release",
+      "edit",
+      tag,
+      "--title",
+      title,
+      "--notes-file",
+      notes_file,
+      latest,
+    ]);
+  });
 }
 
 /**
@@ -401,7 +421,7 @@ export async function ensureVersionRelease(
 
   const changelogs = await readReleaseChangelogs(released_from_commit, version, read_changelog);
   const links = await releaseNotesLinks(changelogs, version, runner);
-  const notes = renderReleaseNotes(changelogs, links);
+  const notes = renderReleaseNotes(changelogs, version, links);
   await ensure_version_github_release(runner, version, expectedCommit, notes);
   return versionReleaseTag(version);
 }

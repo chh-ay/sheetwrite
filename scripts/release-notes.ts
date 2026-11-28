@@ -1,5 +1,5 @@
 import { RELEASES, releaseHref } from "../docs/src/lib/releases.js";
-import { LLMS_SITE_BASE } from "./docs-llms.js";
+import { SITE_URL } from "../docs/src/lib/seo.js";
 import { PUBLISHABLE_PACKAGE_ORDER, publishableIndex } from "./workspace-tooling.js";
 
 /**
@@ -271,11 +271,31 @@ function notes_sections(packages: readonly PackageChangelog[]): NotesSection[] {
   return [...sections.values()].filter((section) => section.groups.size > 0);
 }
 
-/** Markdown body for the `v<version>` GitHub release. */
+/** GitHub rejects a release body longer than this many characters. */
+export const GITHUB_RELEASE_BODY_LIMIT = 125_000;
+
+/** Each package's CHANGELOG at its release tag. */
+export function changelogUrl(name: string, version: string): string {
+  return `${REPOSITORY_URL}/blob/${name}@${version}/packages/${name.replace(/^@sheetwrite\//, "")}/CHANGELOG.md`;
+}
+
+/**
+ * Markdown body for the `v<version>` GitHub release. When the grouped entries
+ * pass GitHub's body limit, the body links each package's CHANGELOG instead.
+ */
 export function renderReleaseNotes(
   packages: readonly PackageChangelog[],
+  version: string,
   links: ReleaseNotesLinks,
 ): string {
+  const footer: string[] = [];
+  if (links.docs !== undefined) footer.push(`**Release notes:** ${links.docs}`);
+  if (links.previous !== undefined) {
+    footer.push(`**Changes since ${links.previous.version}:** ${links.previous.compareUrl}`);
+  }
+  const with_footer = (blocks: readonly string[]): string =>
+    `${[...blocks, ...(footer.length > 0 ? ["---", ...footer] : [])].join("\n\n")}\n`;
+
   const blocks: string[] = [];
   for (const section of notes_sections(packages)) {
     blocks.push(`## ${section.title}`);
@@ -286,21 +306,23 @@ export function renderReleaseNotes(
       blocks.push(`### ${heading}`, rendered.join("\n"));
     }
   }
+  const notes = with_footer(blocks);
+  if (notes.length <= GITHUB_RELEASE_BODY_LIMIT) return notes;
 
-  const footer: string[] = [];
-  if (links.docs !== undefined) footer.push(`**Release notes:** ${links.docs}`);
-  if (links.previous !== undefined) {
-    footer.push(`**Changes since ${links.previous.version}:** ${links.previous.compareUrl}`);
-  }
-  if (footer.length > 0) blocks.push("---", ...footer);
-
-  return `${blocks.join("\n\n")}\n`;
+  const changelogs = [...packages]
+    .sort(byReleaseNotesOrder)
+    .map(({ name }) => `${ENTRY_START}[\`${name}\`](${changelogUrl(name, version)})`);
+  return with_footer([
+    "## Package changelogs",
+    "This release has more changes than a GitHub release can hold. Each package's CHANGELOG lists them.",
+    changelogs.join("\n"),
+  ]);
 }
 
 /** The docs post URL, only when the docs site has a post for this version. */
 export function docsReleaseUrl(version: string): string | undefined {
   if (!RELEASES.some((release) => release.version === version)) return undefined;
-  return `${LLMS_SITE_BASE}${releaseHref(version)}`;
+  return `${SITE_URL}${releaseHref(version)}`;
 }
 
 export function compareUrl(baseTag: string, headTag: string): string {
