@@ -859,8 +859,8 @@ async function read_paired_aa_gate(path: string): Promise<string> {
   }
   const bytes = readFileSync(path);
   // Imported here: formula-gate.ts imports this module, so a static import would be circular.
-  const { validatePairedAaReport } = await import("./formula-gate.js");
-  validatePairedAaReport(JSON.parse(bytes.toString("utf8")), engine_digest());
+  const { validatePairedAaReport: validate_paired_aa_report } = await import("./formula-gate.js");
+  validate_paired_aa_report(JSON.parse(bytes.toString("utf8")), engine_digest());
   return sha256(bytes);
 }
 
