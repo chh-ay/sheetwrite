@@ -22,6 +22,13 @@ const MIN_COLUMN_SCALE = 0.85;
  */
 const MAX_COLUMN_SCALE = 1.8;
 
+/**
+ * Room left at the right edge for the grid's vertical scrollbar, so the last
+ * column's right-aligned numbers are not under it: the widest classic
+ * scrollbar (Windows, 17 px) plus a pixel.
+ */
+const SCROLLBAR_RESERVE = 18;
+
 /** How long changed cells stay tinted: long enough to find, short enough not to linger. */
 const FLASH_MS = 1500;
 
@@ -42,7 +49,7 @@ export function fitColumnsToHost(
   const natural = columns.map((column) => column.width);
   const total = natural.reduce((sum, width) => sum + width, 0);
   const target = Math.min(
-    Math.floor(hostWidth) - rowGutterWidth(rowCount),
+    Math.floor(hostWidth) - rowGutterWidth(rowCount) - SCROLLBAR_RESERVE,
     Math.floor(total * MAX_COLUMN_SCALE),
   );
   if (target <= 0) return;
