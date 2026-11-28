@@ -269,13 +269,19 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 
 ## Performance
 
+{/* capture: replace this paragraph with the summary of the release capture */}
 Against 0.6.1, recalculation takes about half the time on both machines, and 100,000 loaded
-formulas hold 30–39% less memory. The engine download grows, and XLSX export is slower on the
-Mac. Large `INDEX`/`MATCH` lookups are up to 125 times faster than before the change that
-sped them up.
+formulas hold 30–39% less memory. The engine download grows. Large `INDEX`/`MATCH` lookups are
+up to 125 times faster than before the change that sped them up.
 
 ### 0.7.0 against 0.6.1
 
+Every figure in this section compares 0.7.0 with 0.6.1 on the same machine: Linux is an
+i9-12900H, Mac an M5 Pro.
+
+#### Release comparison
+
+{/* capture: the lanes and bullets below come from the release capture; drop "preliminary" */}
 The same workloads ran against the published 0.6.1 packages and 0.7.0 on both machines. These
 figures are preliminary: they come from develop and are measured again on the release commit.
 
@@ -291,24 +297,30 @@ XLSX export, default engine | Linux: 972 ms instead of 937 ms | Mac: 511 ms inst
   Linux, and 52.3 MiB instead of 85.5 MiB on the Mac.
 - Engine download, Brotli: 363 KiB instead of 304 KiB (default) and 531 KiB instead of 423 KiB
   (full).
-- On Linux, the import differences and the default-engine export difference are within the
-  runs' noise. The method, the noise and every row are in
+- The method, the noise and every row are in
   [the comparison results](https://github.com/chh-ay/sheetwrite/blob/develop/bench/results/version-comparison/version-comparison.md).
 
-#### What the speed pass measured against 0.6.1
+#### Measured by each change
 
 Before the release, a speed pass took the workloads that were slower than in 0.6.1 back below it
-where it could, and measured each of these rows against 0.6.1 on Linux.
+where it could. Each change measured its own rows against 0.6.1 on Linux.
 
 ```perf-lanes diagram title="Speed pass, 0.7.0 against 0.6.1" base="0.6.1"
+`RANK` over 4,000 formulas | Linux: 0.005 of the time
+`INDIRECT` over 100,000 formulas | Range: 0.305–0.309 of the time
+Load 100,000 formulas with sheet-qualified references | Range: 0.373–0.395 of the time
 `ROUND` over 10,000 formulas | Range: 0.669–0.748 of the time
-`INDIRECT` over 100,000 formulas | Range: 0.462–0.475 of the time
 `OFFSET` over 100,000 formulas | Range: 0.516–0.522 of the time
 Conditional-format window, 100,000 rows | Range: 0.441–0.453 of the time
 Build a 100,000-row pivot | Linux: 0.680 of the time
+Paste 1,000 rows × 10 columns | Linux: 8.98 ms instead of 18.59 ms
+CSV import, 200,000 rows × 10 columns | Linux: 333.9 ms instead of 440.3 ms
+Select a range, with a command-state handler | Linux: 3.20 ms instead of 10.86 ms
+Multi-key sort of 10,000 rows | Linux: 1.673 ms instead of 5.518 ms
 One filter over 1,000,000 rows | Linux: 5.8 ms instead of 6.6 ms
 Filter 100,000 rows by a list of 50,000 values | Linux: 30.3 ms instead of 85.1 ms
 Create a 1,000,000-row paged store | Linux: 0.877–0.914 of the time
+Read a window of cells | Linux: 0.869–0.891 of the time
 Scroll sideways | Linux: 0.42 of the time
 Scroll down | Linux: 0.19–0.25 of the time
 ```
@@ -318,13 +330,16 @@ Scroll down | Linux: 0.19–0.25 of the time
 - After an XLSX import, 1.07 MB stays in memory, against 1.10 MB in 0.6.1.
 - The engine's JavaScript glue is 4.4 KB smaller than in 0.6.1.
 
-Three gaps remain:
+#### Still slower than 0.6.1
 
+{/* capture: list the rows the release capture finds slower than 0.6.1, each with its ratio and machine */}
 - The engine download is 1.26× of 0.6.1's on the default engine. Loading the code a page needs
   first and the rest after it is planned for 0.8.0.
 - Importing `@sheetwrite/core` in a fresh process takes about 248 ms instead of 180 ms in Node 26,
   and about 100 ms instead of 75 ms in Bun.
 - Opening the cell editor takes 1.13× of 0.6.1's time, about 0.04 ms.
+- At 1,000 rows, a multi-key sort takes 1.110× of 0.6.1's time while the engine's sort is still
+  being compiled, and one filter 1.085×.
 
 ### Each change against the code before it
 
