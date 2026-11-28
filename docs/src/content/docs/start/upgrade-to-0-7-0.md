@@ -42,10 +42,10 @@ and [Display views](/docs/features/data/data-operations/#display-views).
 Before:
 
 ```js partial="0.6 code"
-// Sorted the displayed rows. In 0.7.0 it sorts the cells.
+// Now sorts the cells, not the view.
 grid.sortBy(2, false);
 
-// Removed. Both are setViewSort in 0.7.0.
+// Removed: use setViewSort.
 grid.setSort([{ col: 2, ascending: false }, { col: 0, ascending: true }]);
 store.sortByMulti("s1", [{ col: 2, ascending: false }]);
 ```
@@ -295,7 +295,7 @@ try {
   if (error instanceof RangeError) showInvalidOptions(error.message);
 }
 
-// An abort rejected with the code "aborted".
+// An abort had the code "aborted".
 try {
   snapshot = await fromXlsxWorkbookFile(file, { signal });
 } catch (error) {
@@ -309,7 +309,7 @@ After:
 ```ts compile title="Check the code, and tell aborts apart by the signal"
 import { fromXlsxWorkbookFile, isSheetwriteError } from "@sheetwrite/core";
 
-// Bad options are a SheetwriteError with the code "invalid-argument".
+// Bad options: "invalid-argument".
 export function describeFailure(error: unknown): string {
   if (!isSheetwriteError(error)) throw error;
 
@@ -323,7 +323,7 @@ export function describeFailure(error: unknown): string {
   }
 }
 
-// An abort rejects with the signal's reason, so check the signal.
+// An abort: check the signal.
 export async function importFile(file: Blob, signal: AbortSignal) {
   try {
     return await fromXlsxWorkbookFile(file, { signal });
@@ -443,11 +443,11 @@ Most apps never call the engine directly. If you call `CellStore` from
 Before:
 
 ```js partial="0.6 code"
-// setSparseBlock took one string per entry.
+// Now UTF-8 bytes and offsets.
 cells.setSparseBlock(sheet, row, col, rows, cols, offsets, kinds, numbers,
   texts, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets);
 
-// names() and types() returned the buffers.
+// Now takeNames() and takeTypes().
 const names = fields.names();
 const types = fields.types();
 ```
@@ -455,7 +455,7 @@ const types = fields.types();
 After:
 
 ```js partial="requires an engine CellStore, its block arrays and a PivotFields list"
-// setSparseBlock takes the UTF-8 bytes of the string entries and their offsets.
+// The UTF-8 bytes of the string entries.
 // String entries have kind 2.
 const encoder = new TextEncoder();
 const parts = texts.filter((_, i) => kinds[i] === 2).map((text) => encoder.encode(text));
@@ -466,7 +466,7 @@ parts.forEach((part, i) => textBuf.set(part, textOffsets[i]));
 cells.setSparseBlock(sheet, row, col, rows, cols, offsets, kinds, numbers,
   textBuf, textOffsets, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets);
 
-// takeNames() and takeTypes() hand each buffer over once.
+// Take each buffer once.
 const names = fields.takeNames();
 const types = fields.takeTypes();
 fields.free();
