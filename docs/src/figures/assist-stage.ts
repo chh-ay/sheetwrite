@@ -1,5 +1,5 @@
 // The stage the formula assist demo is recorded on (record-formula-assist.ts):
-// the spreadsheet shell with the add-on installed, on the showcase's budget.
+// the spreadsheet shell with the add-on installed, on the budget in assist-budget.ts.
 // Query parameters: `theme` (light or dark). Marks the document
 // `data-figure-ready` once the first frame is drawn; the recording then warms
 // the add-on's predictor up with one formula edit before it starts.
@@ -11,8 +11,8 @@ import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 import * as formulas from "@sheetwrite/formulas";
 
-import { budgetOperations, budgetWorkbook } from "../showcases/scenarios/formula-assist.js";
 import { siteGridTheme } from "../showcases/site-grid-theme.js";
+import { budgetOperations, budgetWorkbook } from "./assist-budget.js";
 
 declare global {
   interface Window {

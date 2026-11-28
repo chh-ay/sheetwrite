@@ -1,8 +1,8 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import {
-  DEPARTMENTS,
   FORMULA_COUNT,
   OPEN_CELLS,
+  openCellName,
 } from "@docs/showcases/scenarios/formula-assist.js";
 import FormulaAssistSnippet from "@docs/showcases/snippets/formula-assist.mdx";
 import FormulaAssistSnippetSource from "@docs/showcases/snippets/formula-assist.mdx?source";
@@ -16,6 +16,7 @@ import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 
 import demoStylesheet from "../styles/showcases/demo-video.css?url";
+import ghostStylesheet from "../styles/showcases/formula-assist.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
@@ -24,13 +25,14 @@ export const Route = createFileRoute("/showcases/formula-assist")({
   head: () => ({
     meta: pageMeta(
       "Formula assist — Sheetwrite showcases",
-      "The formula bar predicts the rest of the formula from its neighbours and shows it as ghost text; Tab takes it. Try it on a budget and watch the recorded demo.",
+      "The formula bar predicts the rest of the formula from the sheet's own formulas and shows it as ghost text; Tab takes it. Try it on a sales sheet, or press Watch it.",
     ),
     links: [
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
       { rel: "stylesheet", href: demoStylesheet },
+      { rel: "stylesheet", href: ghostStylesheet },
     ],
   }),
   component: FormulaAssistShowcase,
@@ -69,7 +71,7 @@ function FormulaAssistShowcase() {
         }}
         explain={
           <>
-            <ShowcaseSection id="formula-assist-demo" title="Watch it">
+            <ShowcaseSection id="formula-assist-demo" title="A recorded session">
               <Island
                 component={DemoVideo}
                 hydrate="visible"
@@ -104,8 +106,11 @@ function FormulaAssistShowcase() {
         }
         eyebrow="Formulas"
         facts={[
-          { label: "Departments", value: String(DEPARTMENTS.length) },
-          { label: "Formulas", value: String(FORMULA_COUNT) },
+          {
+            label: "Formulas to learn from",
+            value: String(FORMULA_COUNT - Object.keys(OPEN_CELLS).length),
+          },
+          { label: "Empty cells to fill", value: String(Object.keys(OPEN_CELLS).length) },
           { label: "Add-on", value: "@sheetwrite/formula-assist", code: true },
         ]}
         guide={{
@@ -117,13 +122,19 @@ function FormulaAssistShowcase() {
           <Island
             component={FormulaAssistStage}
             name="showcase-formula-assist"
-            props={{ openCells: Object.keys(OPEN_CELLS).length }}
+            props={{
+              cells: {
+                total: openCellName("total"),
+                margin: openCellName("margin"),
+                running: openCellName("running"),
+              },
+            }}
           />
         }
         task={
           <>
-            Pick an empty total and type <code>=</code> in the formula bar. The rest of the formula
-            appears as ghost text; Tab takes it.
+            Click the empty total and type <code>=</code> in the formula bar. The rest of the
+            formula appears as ghost text, learned from the sheet's own formulas; Tab takes it.
           </>
         }
         title="Type less, check more"
