@@ -5,6 +5,7 @@ import {
   formatCount,
   formatMs,
   formatRatio,
+  formatRatioNumber,
   html,
   provenanceList,
   readableId,
@@ -696,7 +697,7 @@ export function renderReleaseComparisonSection(
           metric.medianRatio !== null &&
           !is_control_or_repeat(metric.key),
       )
-      .map((metric) => (metric.medianRatio ?? Number.NaN).toFixed(2));
+      .map((metric) => formatRatioNumber(metric.medianRatio ?? Number.NaN));
     if (ratios.length === 0) return [];
     const sorted = [...new Set(ratios)].sort((left, right) => Number(left) - Number(right));
     const low = sorted[0];

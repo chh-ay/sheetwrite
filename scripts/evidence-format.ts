@@ -30,9 +30,16 @@ function formatBytes(value: number): string {
   return `${value} B`;
 }
 
-/** Paired ratios sit near 1, so they keep two decimals. */
+/**
+ * Paired ratios sit near 1, so they keep two decimals. A ratio below 0.01 keeps
+ * two significant digits instead, so a nonzero ratio never reads as 0.00.
+ */
+function formatRatioNumber(value: number): string {
+  return value > 0 && value < 0.01 ? value.toPrecision(2) : value.toFixed(2);
+}
+
 function formatRatio(value: number): string {
-  return `${value.toFixed(2)}×`;
+  return `${formatRatioNumber(value)}×`;
 }
 
 function fixed(value: number, digits: number): string {
@@ -177,6 +184,7 @@ export {
   formatCount,
   formatMs,
   formatRatio,
+  formatRatioNumber,
   html,
   provenanceList,
   reductionText,
