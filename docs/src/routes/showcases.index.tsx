@@ -169,14 +169,16 @@ const SHOT_ALT: Readonly<Record<CapabilityOwnerId, string>> = {
 const FEATURED = "spreadsheet";
 
 /**
- * The width each card's picture shows at, for the browser's pick of 1× or 2×:
- * the phone layout's thumbnail column, then the card in pairs, then in thirds
- * (capabilities) or fourths (frameworks); the featured card's pane is wider.
+ * The width each card's picture is drawn at, for the browser's pick of 1× or
+ * 2×. On phones the picture is a 7.5rem column as tall as the card, and
+ * filling that height draws it about 15rem wide. Then the card in pairs, then
+ * in thirds (capabilities) or fourths (frameworks); the featured card's pane
+ * is wider.
  */
-const CARD_SHOT_SIZES = "(max-width: 39.999rem) 7.5rem, (max-width: 79.999rem) 50vw, 33vw";
-const FRAMEWORK_SHOT_SIZES = "(max-width: 39.999rem) 7.5rem, (max-width: 79.999rem) 50vw, 25vw";
+const CARD_SHOT_SIZES = "(max-width: 39.999rem) 15rem, (max-width: 79.999rem) 50vw, 33vw";
+const FRAMEWORK_SHOT_SIZES = "(max-width: 39.999rem) 15rem, (max-width: 79.999rem) 50vw, 25vw";
 const FEATURED_SHOT_SIZES =
-  "(max-width: 39.999rem) 7.5rem, (max-width: 51.999rem) 100vw, (max-width: 79.999rem) 60vw, 40vw";
+  "(max-width: 39.999rem) 15rem, (max-width: 51.999rem) 100vw, (max-width: 79.999rem) 60vw, 40vw";
 
 /**
  * A card's screenshot of its live example, in the light and the dark theme;
