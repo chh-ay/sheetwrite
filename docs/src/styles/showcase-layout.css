@@ -601,6 +601,14 @@ a.sw-showcase__call-name:hover {
   white-space: nowrap;
 }
 
+/* A select's list opens down over the grid, never up: above the bar it
+   would pass the demo's clipped top edge. The grid under it is taller than
+   the list, and the page scrolls to show a list below the viewport. */
+.sw-showcase__try .sw-select__list[data-placement="above"] {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
 /* A step that takes typed input: a field and its submit button. */
 .sw-showcase__try-form {
   display: flex;
