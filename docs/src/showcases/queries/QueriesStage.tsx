@@ -1,51 +1,38 @@
 import type {
+  FormulaChange,
   QueriesScenario,
   QueriesSnapshot,
-  StatusFilter,
 } from "@docs/showcases/scenarios/queries.js";
-import { Match, Switch } from "solid-js";
 
 import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
-  ShowcaseStatus,
 } from "../layout/ShowcaseLayout.js";
 import { createLiveScenario, createScenarioAction } from "../lib/live-scenario.js";
-import { ControlActions, ControlButton, DemoGrid } from "../ui/feature-controls.js";
-import { RadioGroup } from "../ui/RadioGroup.js";
-
-const STATUS_CHOICES: readonly { value: StatusFilter; label: string }[] = [
-  { value: "shipped", label: "Shipped only" },
-  { value: "all", label: "All statuses" },
-];
-
-function RefreshStatus(props: { readonly snapshot: QueriesSnapshot | null }) {
-  return (
-    <Switch fallback={<ShowcaseStatus tone="neutral">Not refreshed yet</ShowcaseStatus>}>
-      <Match when={!props.snapshot || props.snapshot.refreshing}>
-        <ShowcaseStatus tone="neutral">Refreshing…</ShowcaseStatus>
-      </Match>
-      <Match when={props.snapshot?.definitionChanged}>
-        <ShowcaseStatus tone="warn">Query changed: Refresh All to apply it</ShowcaseStatus>
-      </Match>
-      <Match when={props.snapshot?.feedChanged}>
-        <ShowcaseStatus tone="warn">
-          New orders in the feed: Refresh All to load them
-        </ShowcaseStatus>
-      </Match>
-      <Match when={props.snapshot?.lastRefresh?.status === "applied"}>
-        <ShowcaseStatus tone="ok">Tables match the sources</ShowcaseStatus>
-      </Match>
-    </Switch>
-  );
-}
+import { ControlButton, DemoGrid } from "../ui/feature-controls.js";
 
 export interface QueriesStageProps {
   /** Orders each "new orders" press adds to the feed. */
   readonly batchRows: number;
-  readonly rowsUsed: number;
+  /** The query the first step opens. */
+  readonly queryName: string;
+}
+
+/** "Orders counted: 1,200 → 2,000", once the step ran. */
+function change_text(change: FormulaChange | null | undefined, fallback: string): string {
+  return change ? `${change.label}: ${change.before} → ${change.after}` : fallback;
+}
+
+function statuses_text(snapshot: QueriesSnapshot | null): string {
+  if (snapshot === null) return "…";
+  if (snapshot.shippedOnly) return "Filter step keeps Shipped only";
+  return snapshot.definitionChanged
+    ? "All statuses saved; Refresh all applies it"
+    : "All statuses, in the tables";
 }
 
 /** The queries showcase's island: the report workbook, its saved queries and refresh. */
@@ -57,108 +44,96 @@ export function QueriesStage(props: QueriesStageProps) {
   );
   const action = createScenarioAction(live.scenario);
   const busy = () => action.disabled() || (live.snapshot()?.refreshing ?? true);
-  const last = () => live.snapshot()?.lastRefresh;
 
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions
+          extra={
+            <ControlButton
+              disabled={busy()}
+              icon="undo"
+              onClick={() => void action.run("Undo", (current) => current.undo())}
+            >
+              Undo
+            </ControlButton>
+          }
+        >
+          <ShowcaseAction
+            disabled={busy()}
+            label={`Open the ${props.queryName} query`}
+            onClick={() => void action.run("Open", (current) => current.openRegionTotals())}
+            result={
+              live.snapshot()?.editing
+                ? `Editing ${live.snapshot()?.editing}: source and steps in the panel`
+                : "Opens it in Queries & Connections, or press Edit there"
+            }
+            testId="queries-open"
+          />
+          <ShowcaseAction
+            disabled={busy() || live.snapshot()?.shippedOnly === false}
+            hint="Remove the Filter rows step, then Save"
+            label="Change a step: show all statuses"
+            onClick={() =>
+              void action.run("The step change", (current) => current.showAllStatuses())
+            }
+            result={statuses_text(live.snapshot())}
+            testId="queries-all-statuses"
+          />
+          <ShowcaseAction
+            disabled={busy()}
+            label="Refresh all"
+            onClick={() => void action.run("Refresh All", (current) => current.refreshAll())}
+            result={
+              <span data-testid="queries-refresh-change">
+                {change_text(live.snapshot()?.refreshChange, "Changed cells light up on the sheet")}
+              </span>
+            }
+            testId="queries-refresh"
+          />
+          <ShowcaseAction
+            disabled={busy()}
+            label={`Add ${props.batchRows.toLocaleString("en")} new orders, then refresh`}
+            onClick={() =>
+              void action.run("New orders", (current) => current.addOrdersAndRefresh())
+            }
+            result={
+              <span data-testid="queries-orders-change">
+                {change_text(
+                  live.snapshot()?.ordersChange,
+                  `${live.snapshot()?.feedRows.toLocaleString("en") ?? "…"} orders in the feed`,
+                )}
+              </span>
+            }
+            testId="queries-new-orders"
+          />
+        </ShowcaseActions>
+      }
       controls={
-        <>
-          <ShowcaseControlGroup
-            description="Refresh All loads both sources through the host callback and writes both tables in one undo step."
-            title="Refresh"
-          >
-            <RefreshStatus snapshot={live.snapshot()} />
-            <ControlActions>
-              <ControlButton
-                disabled={busy()}
-                icon="refresh"
-                onClick={() => void action.run("Refresh All", (current) => current.refreshAll())}
-                variant="primary"
-              >
-                Refresh All
-              </ControlButton>
-              <ControlButton
-                disabled={busy()}
-                icon="plus"
-                onClick={() => void action.run("New orders", (current) => current.addOrders())}
-              >
-                {props.batchRows.toLocaleString("en")} new orders arrive
-              </ControlButton>
-            </ControlActions>
-            <ShowcaseReadout
-              items={[
-                {
-                  label: "Orders in the feed",
-                  value: live.snapshot()?.feedRows.toLocaleString("en") ?? "…",
-                },
-                {
-                  label: "Source loads",
-                  value: <span data-testid="queries-fetches">{live.snapshot()?.fetches ?? 0}</span>,
-                },
-                {
-                  label: "Last refresh",
-                  value: last()
-                    ? `${last()?.status}, ${Math.round(last()?.milliseconds ?? 0)} ms`
-                    : "None yet",
-                },
-              ]}
-            />
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="The Region totals query filters, merges the region list, then groups."
-            title="Change a step"
-          >
-            <RadioGroup
-              label="Orders the Region totals query keeps"
-              onChange={(value) =>
-                void action.run("The query change", (current) => current.setStatuses(value))
-              }
-              options={STATUS_CHOICES}
-              value={live.snapshot()?.statuses ?? "shipped"}
-            />
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="They read the output tables by name, like any workbook table."
-            title="Formulas on the Report sheet"
-          >
-            <ShowcaseReadout
-              items={(live.snapshot()?.formulas ?? []).map((formula) => ({
+        <ShowcaseControlGroup
+          description="The Report formulas read the output tables by name. Undo restores the written values without another source load."
+          title="Formulas on the Report sheet"
+        >
+          <ShowcaseReadout
+            items={[
+              ...(live.snapshot()?.formulas ?? []).map((formula) => ({
                 label: formula.label,
                 value: (
                   <span data-testid={`queries-formula-${formula.label}`}>{formula.value}</span>
                 ),
-              }))}
-            />
-            <ControlActions>
-              <ControlButton
-                disabled={busy()}
-                icon="layers"
-                onClick={() =>
-                  void action.run("Queries & Connections", (current) => current.openQueriesPanel())
-                }
-              >
-                Queries & Connections…
-              </ControlButton>
-              <ControlButton
-                disabled={busy()}
-                icon="undo"
-                onClick={() => void action.run("Undo", (current) => current.undo())}
-              >
-                Undo
-              </ControlButton>
-            </ControlActions>
-            <ActionError error={action.error()} />
-          </ShowcaseControlGroup>
-        </>
+              })),
+              {
+                label: "Source loads",
+                value: <span data-testid="queries-fetches">{live.snapshot()?.fetches ?? 0}</span>,
+              },
+            ]}
+          />
+          <ActionError error={action.error()} />
+        </ShowcaseControlGroup>
       }
       demo={
         <>
-          <DemoGrid
-            host={live.host}
-            label="Report workbook"
-            rows={props.rowsUsed}
-            testId="queries-grid"
-          />
+          <DemoGrid host={live.host} label="Report workbook" testId="queries-grid" />
           <ActionError error={live.error()} />
         </>
       }

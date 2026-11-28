@@ -646,10 +646,10 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "queries",
     interaction:
-      "Refresh two saved queries into tables, add orders to the host feed, change a filter step and refresh again; formulas over the output tables follow, and undo fetches nothing.",
+      "Open a saved query in Queries & Connections, remove its filter step, refresh all, then add orders to the host feed and refresh again; the output tables and the formulas over them follow, and undo fetches nothing.",
     scope: "browser",
     accessibility:
-      "Labeled buttons and radio group, a polite refresh status, and the formula results as text.",
+      "Labeled step buttons with their results as text, the Queries & Connections panel's own labeled fields, and the formula results as text.",
     testPath: "test/browser/showcase-queries.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/queries.ts"],
     boundary:

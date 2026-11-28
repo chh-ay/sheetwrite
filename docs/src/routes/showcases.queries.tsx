@@ -3,7 +3,8 @@ import {
   FEED_BATCH_ROWS,
   FEED_START_ROWS,
   LARGE_ORDER_AMOUNT,
-  REPORT_ROWS_USED,
+  REGION_TOTALS_NAME,
+  SAVED_QUERY_COUNT,
 } from "@docs/showcases/scenarios/queries.js";
 import QueriesSnippet from "@docs/showcases/snippets/queries.mdx";
 import QueriesSnippetSource from "@docs/showcases/snippets/queries.mdx?source";
@@ -75,7 +76,7 @@ function QueriesShowcase() {
         eyebrow="Data"
         facts={[
           { label: "Orders in the feed", value: FEED_START_ROWS.toLocaleString("en") },
-          { label: "Saved queries", value: "Region totals, Large orders" },
+          { label: "Saved queries", value: String(SAVED_QUERY_COUNT) },
           { label: "Package", value: "@sheetwrite/queries", code: true },
         ]}
         guide={{
@@ -87,16 +88,13 @@ function QueriesShowcase() {
           <Island
             component={QueriesStage}
             name="showcase-queries"
-            props={{
-              batchRows: FEED_BATCH_ROWS,
-              rowsUsed: REPORT_ROWS_USED,
-            }}
+            props={{ batchRows: FEED_BATCH_ROWS, queryName: REGION_TOTALS_NAME }}
           />
         }
         task={
           <>
-            Refresh two saved queries that shape an order feed into workbook tables. Let new orders
-            arrive, change a step, and refresh again.
+            Open a saved query in Queries &amp; Connections, change one of its steps, and refresh:
+            the output tables on the sheet follow. New orders reach them only through a refresh.
           </>
         }
         title="Saved queries that refresh into tables"
