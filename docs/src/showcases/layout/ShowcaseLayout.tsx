@@ -184,28 +184,32 @@ export function ShowcaseAction(props: ShowcaseActionProps) {
   const has_button = "onClick" in props;
   return (
     <li class="sw-showcase__try-step">
-      <Show
-        fallback={<span class="sw-showcase__try-label">{props.label}</span>}
-        when={has_button}
-      >
-        <Button
-          aria-pressed={props.pressed}
-          class="sw-showcase__try-button"
-          data-testid={props.testId}
-          disabled={props.disabled}
-          onClick={() => props.onClick?.()}
+      {/* The number is the item's ::before; the body wraps beside it, so the
+          number stays on the first line however the body wraps. */}
+      <div class="sw-showcase__try-body">
+        <Show
+          fallback={<span class="sw-showcase__try-label">{props.label}</span>}
+          when={has_button}
         >
-          <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
-          {props.label}
-        </Button>
-      </Show>
-      {props.children}
-      <Show when={"hint" in props}>
-        <span class="sw-showcase__try-hint">{props.hint}</span>
-      </Show>
-      <Show when={"result" in props}>
-        <output class="sw-showcase__try-result">{props.result}</output>
-      </Show>
+          <Button
+            aria-pressed={props.pressed}
+            class="sw-showcase__try-button"
+            data-testid={props.testId}
+            disabled={props.disabled}
+            onClick={() => props.onClick?.()}
+          >
+            <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
+            {props.label}
+          </Button>
+        </Show>
+        {props.children}
+        <Show when={"hint" in props}>
+          <span class="sw-showcase__try-hint">{props.hint}</span>
+        </Show>
+        <Show when={"result" in props}>
+          <output class="sw-showcase__try-result">{props.result}</output>
+        </Show>
+      </div>
     </li>
   );
 }
