@@ -21,13 +21,15 @@ grid.setConditionalFormats([
 ]);
 ```
 
-<div class="sw-grid-result" data-caption="Result: 92 has a green #dcfce7 fill; 48 is bold red (#b91c1c); 75 has no rule style; the blank B4 has a yellow #fef3c7 fill. Ben (late) is italic.">
+<div class="sw-grid-result">
 
 | Ana | 92 |
 | --- | ---: |
 | <em>Ben (late)</em> | <strong>48</strong> |
 | Chen | 75 |
 | Dee | |
+
+<figcaption>Result: 92 has a green <code>#dcfce7</code> fill, 48 is bold red (<code>#b91c1c</code>) and 75 has no rule style. The blank B4 has a yellow <code>#fef3c7</code> fill, and Ben (late) is italic.</figcaption>
 
 </div>
 

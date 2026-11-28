@@ -502,7 +502,7 @@ export function FirstGridFigure(): JSX.Element {
 export function EngineBuildsFigure(): JSX.Element {
   return (
     <FanFigure
-      note="In the default build, full-only functions return #NAME?."
+      note="In the default build, full-only functions return `#NAME?`."
       source={{
         title: "One engine source, two builds",
         lines: ["Same API, storage and limits"],
@@ -533,7 +533,7 @@ export function EngineBuildsFigure(): JSX.Element {
 export function LoadOrderFigure(): JSX.Element {
   return (
     <FlowFigure
-      note="@sheetwrite/formulas is optional: it adds the full engine. Framework adapters call initSheetwrite() on mount. Worker rendering and XLSX stay explicit: the worker entry is @sheetwrite/core/worker, and XLSX is the xlsxAddon() passed to initSheetwrite."
+      note="`initSheetwrite()` loads the engine once, before the first grid. Framework adapters call it on mount."
       steps={[
         {
           title: "Install",
@@ -563,7 +563,7 @@ export function LoadOrderFigure(): JSX.Element {
 export function RecalculationFigure(): JSX.Element {
   return (
     <FlowFigure
-      note="The transaction returns after the calculation: getCell(…).resolved, the change event and the next paint show the new results."
+      note="The transaction returns after the calculation, so `getCell(…).resolved`, the change event and the next paint show the new results."
       steps={[
         { title: "Transaction", code: ["set A2"] },
         { title: "Store", lines: ["Keeps the value,", "marks A2 dirty"] },
@@ -695,7 +695,7 @@ export function RelationshipFigure(): JSX.Element {
   return (
     <BlueprintDiagram
       narrow={relationship_narrow()}
-      note="No match or a blank key reads blank; a duplicate key on the one side shows #VALUE! at the pivot."
+      note="A key with no match, or a blank key, reads blank. A duplicate key on the one side shows `#VALUE!` at the pivot."
       text={RELATIONSHIP_TEXT}
       wide={relationship_wide()}
     />
@@ -732,7 +732,7 @@ export function DashboardSlicerFigure(): JSX.Element {
 export function VersionArchiveFigure(): JSX.Element {
   return (
     <FlowFigure
-      note="A marker is made after five active minutes with committed edits, and saveVersion names one; readVersion and diffVersions read versions back."
+      note="An automatic marker is made after five active minutes with committed edits. `saveVersion` names the current version; `readVersion` and `diffVersions` read versions back."
       steps={[
         {
           title: "Committed",

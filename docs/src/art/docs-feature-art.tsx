@@ -10,7 +10,7 @@ import { FanFigure, FlowFigure, PairsFigure, TileFigure } from "./blueprint-layo
 export function ContextMenuDiagram() {
   return (
     <FlowFigure
-      note="With contextMenu: false, no menu opens: bind contextmenu on the host and call grid.getCellAtPoint."
+      note="With `contextMenu: false`, no menu opens. Bind `contextmenu` on the host and call `grid.getCellAtPoint`."
       steps={[
         { title: "Right-click", lines: ["The browser's own", "menu is prevented"] },
         { title: "Hit-test", lines: ["The cell under the", "pointer is selected"] },
@@ -34,7 +34,7 @@ export function ContextMenuDiagram() {
 export function PasteFormatsDiagram() {
   return (
     <FlowFigure
-      note="Copy and cut always write TSV, and also HTML and the Sheetwrite payload where the browser has ClipboardItem."
+      note="Copy and cut always write TSV. Where the browser has `ClipboardItem`, they also write HTML and the Sheetwrite payload."
       steps={[
         {
           eyebrow: "First",
@@ -62,7 +62,7 @@ export function PasteFormatsDiagram() {
 export function CellRendererHooksDiagram() {
   return (
     <FlowFigure
-      note="A renderer with only dom is created again when the value, style, theme or size changes."
+      note="A renderer with only `dom` is created again when the value, style, theme or size changes."
       steps={[
         { title: "dom", lines: ["The cell enters the", "rendered window"], tone: "accent" },
         { title: "update", lines: ["Value, style, theme,", "zoom, size or scroll"] },
@@ -510,7 +510,7 @@ export function DataSectionDiagram() {
 export function GroupBySpillDiagram() {
   return (
     <FlowFigure
-      note="With the default engine these functions return #NAME?; they need the full engine."
+      note="With the default engine these functions return `#NAME?`; they need the full engine."
       steps={[
         { title: "Orders A1:G12", lines: ["Region in column A,", "Revenue in column E"] },
         {
@@ -669,7 +669,7 @@ export function EditorLifecycleDiagram() {
 export function ThemeLayersDiagram() {
   return (
     <FlowFigure
-      note="setTheme and replaceTheme repaint the grid and emit theme-change."
+      note="`setTheme` and `replaceTheme` repaint the grid and emit `theme-change`."
       steps={[
         { title: "DEFAULT_THEME", lines: ["The built-in values,", "such as rowHeight 28"] },
         {
@@ -794,7 +794,7 @@ export function PasteSpecialDiagram() {
   ] as const;
   return (
     <FlowFigure
-      note="Transpose pastes rows as columns, and Paste Link writes formulas such as =$A$1 instead of the contents."
+      note="Transpose pastes rows as columns. Paste Link writes formulas such as `=$A$1` instead of the contents."
       steps={[
         {
           title: "Copy A1:A3",

@@ -28,9 +28,11 @@ const bridge = createRowBridge<InvoiceRow, string>({
 | --- | ---: |
 | Lin | 75 |
 
-<figcaption>Result: one grid row per <code>InvoiceRow</code> in <code>entities</code>, with its <code>getRowId</code> ID beside the row number. Column A is <code>customer</code> and B is <code>total</code>. Editing Lin's total projects a cell delta with <code>rowId</code> <code>"invoice-2"</code> and <code>columnKey</code> <code>"total"</code>, which <code>applyProjection</code> writes back to the map. An inserted row gets <code>invoice-3</code> from <code>createRowId</code>.</figcaption>
+<figcaption>Result: one grid row per <code>InvoiceRow</code> in <code>entities</code>, with its <code>getRowId</code> ID beside the row number. Column A is <code>customer</code> and B is <code>total</code>.</figcaption>
 
 </div>
+
+Editing Lin's total projects a cell delta with `rowId` `"invoice-2"` and `columnKey` `"total"`. `applyProjection` writes it back to the map. An inserted row gets `invoice-3` from `createRowId`.
 
 [Try it live → Host-owned rows showcase](/showcases/host-rows/). Sort and filter host-owned accounts and watch each delta name the same record ID.
 

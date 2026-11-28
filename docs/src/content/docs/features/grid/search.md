@@ -36,9 +36,11 @@ console.log(`${result.matches.length} match(es)`); // "2 match(es)"
 | Job 5 | OK | Export | Complete |
 | Job 6 | Failed | Export | <mark>error</mark> |
 
-<figcaption>Result: B2 is the active match and D7 is also highlighted; values are unchanged. The static controls show the equivalent Ctrl+F view after entering “error”; calling <code>grid.search</code> alone does not open the widget.</figcaption>
+<figcaption>Result: B2 is the active match, and D7 is also highlighted. The static controls show the Find view after a search for “error”.</figcaption>
 
 </div>
+
+The search leaves the values unchanged. Calling `grid.search` alone does not open the Find widget.
 
 <details>
 <summary>Usage example (requires an initialized grid)</summary>

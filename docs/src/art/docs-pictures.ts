@@ -174,17 +174,17 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
         size: "panel",
         alt: "The Orders data with its rows shown by Revenue, largest first. The top Revenue cell, $158,720, is selected, and the name box calls it E177: its place in the data.",
         caption:
-          "setViewSort shows the rows by Revenue, largest first; the cells keep their order.",
+          "`setViewSort` shows the rows by Revenue, largest first; the cells keep their order.",
         narrow: {
           tablet: {
             name: "grid-methods-tablet",
             alt: "Columns Month to Revenue with the rows shown by Revenue, largest first, and the top Revenue cell, E177, selected.",
-            caption: "setViewSort shows the rows by Revenue, largest first.",
+            caption: "`setViewSort` shows the rows by Revenue, largest first.",
           },
           phone: {
             name: "grid-methods-phone",
             alt: "Product, Units and Revenue with the rows shown by Revenue, largest first: $158,720, $135,040, $128,740.",
-            caption: "setViewSort shows the rows by Revenue, largest first.",
+            caption: "`setViewSort` shows the rows by Revenue, largest first.",
           },
         },
       },
@@ -303,17 +303,17 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
         name: "formula-bar",
         size: "panel",
         alt: "A revenue cell selected on the Report sheet, and the formula bar showing its formula, =SUMIFS(Orders[Revenue],Orders[Region],A3).",
-        caption: "A SUMIFS formula adds the Revenue of the Orders rows whose Region matches A3.",
+        caption: "A `SUMIFS` formula adds the Revenue of the Orders rows whose Region matches A3.",
         narrow: {
           tablet: {
             name: "formula-bar-tablet",
             alt: "C3 selected on the Report sheet, and the formula bar showing =SUMIFS(Orders[Revenue],Orders[Region],A3).",
-            caption: "A SUMIFS formula in the formula bar.",
+            caption: "A `SUMIFS` formula in the formula bar.",
           },
           phone: {
             name: "formula-bar-phone",
             alt: "The formula =SUMIFS(Orders[Revenue],Orders[Region],A3) in the formula bar, over the selected revenue cell, $4,047,955.",
-            caption: "A SUMIFS formula in the formula bar.",
+            caption: "A `SUMIFS` formula in the formula bar.",
           },
         },
       },
@@ -552,7 +552,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
         name: "groupby",
         size: "panel",
         alt: "A GROUPBY formula in A1 of the Formulas sheet spilling a list of regions and their revenue, with a total row.",
-        caption: "=GROUPBY(Orders[Region],Orders[Revenue],SUM) spills one row per region.",
+        caption: "`=GROUPBY(Orders[Region],Orders[Revenue],SUM)` spills one row per region.",
       },
     },
   ],

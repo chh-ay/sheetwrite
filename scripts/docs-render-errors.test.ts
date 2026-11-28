@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { renderErrors } from "./docs-render-errors.js";
+import { captionBackticks, renderErrors } from "./docs-render-errors.js";
 
 /**
  * A page's hydration script as the docs build writes it when a diagram box
@@ -19,5 +19,25 @@ describe("render errors in prerendered pages", () => {
   it("passes a page whose hydration data holds no error, and an error in a code sample", () => {
     const page = String.raw`<main><pre><code>throw new Error("not a render error")</code></pre></main><script>_$HY.r["0000000010000"]=$R[0]={a:1}</script>`;
     expect(renderErrors(page)).toEqual([]);
+  });
+});
+
+describe("captions in prerendered pages", () => {
+  it("finds a figure caption and a diagram note that show backticks as text", () => {
+    const page =
+      "<figure><figcaption>Result: call `setViewSort` to sort the view</figcaption></figure>" +
+      '<div class="sw-art-diagram"><p data-hk="0-1" class="sw-art-note">' +
+      "With `contextMenu: false`, no menu opens.</p></div>";
+    expect(captionBackticks(page)).toEqual([
+      "Result: call `setViewSort` to sort the view",
+      "With `contextMenu: false`, no menu opens.",
+    ]);
+  });
+
+  it("passes captions whose code renders as code, a backtick inside it included", () => {
+    const page =
+      '<figure><figcaption>Call <code class="sw-code-token">setViewSort</code></figcaption></figure>' +
+      '<p class="sw-art-note">A template literal opens with <code>`</code>.</p>';
+    expect(captionBackticks(page)).toEqual([]);
   });
 });

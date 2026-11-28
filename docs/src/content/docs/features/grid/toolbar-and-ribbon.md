@@ -40,7 +40,7 @@ console.log(grid.getCommandState("undo").disabled); // true: no history yet
       </section>
     </div>
   </div>
-  <figcaption>Result: Home is open above the Budget sheet. Three command groups are excerpted here; Undo and Redo are disabled because there is no edit history. This is a static preview.</figcaption>
+  <figcaption>Result: a static preview of three Home command groups above the Budget sheet. Undo and Redo are disabled because there is no edit history.</figcaption>
 </figure>
 
 The ribbon appears above the grid with the Home, Insert, Data and View tabs.
