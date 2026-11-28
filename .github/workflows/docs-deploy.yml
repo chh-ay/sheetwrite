@@ -71,8 +71,10 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # The components rust-toolchain.toml names, installed before the parallel
+      # cargo builds; otherwise each build races to download them.
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUST_VERSION" --profile minimal --target "$WASM_TARGET"
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component rustfmt --component llvm-tools-preview --target "$WASM_TARGET"
       - name: Install dependencies and wasm-pack
         run: |
           bun install --frozen-lockfile
