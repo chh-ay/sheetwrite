@@ -61,9 +61,7 @@ function region_revenue(apac_unit_factor = 1): Map<string, number> {
 }
 
 async function boot_formulas(page: Page): Promise<void> {
-  await expect(page.getByTestId(`formulas-recipe-${FORMULA_PANELS[0]!.id}`)).toBeEnabled({
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId("formulas-promotion")).toBeEnabled({ timeout: 30_000 });
 }
 
 test("the full engine computes the dashboard and every panel follows one edit", async ({

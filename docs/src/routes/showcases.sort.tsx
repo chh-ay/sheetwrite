@@ -1,5 +1,5 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { FORMULA_COUNT, ORDER_COUNT, SORTS, type SortId } from "@docs/showcases/scenarios/sort.js";
+import { FORMULA_COUNT, ORDER_COUNT, SORTS } from "@docs/showcases/scenarios/sort.js";
 import SortSnippet from "@docs/showcases/snippets/sort.mdx";
 import SortSnippetSource from "@docs/showcases/snippets/sort.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
@@ -31,8 +31,6 @@ export const Route = createFileRoute("/showcases/sort")({
   }),
   component: SortShowcase,
 });
-
-const SORT_IDS = Object.keys(SORTS) as SortId[];
 
 function SortShowcase() {
   return (
@@ -78,7 +76,8 @@ function SortShowcase() {
             component={SortStage}
             name="showcase-sort"
             props={{
-              sorts: SORT_IDS.map((id) => ({ id, label: SORTS[id].label })),
+              viewSort: { id: "revenue", label: SORTS.revenue.label },
+              cellSort: { id: "region", label: SORTS.region.label },
               orderCount: ORDER_COUNT,
             }}
           />

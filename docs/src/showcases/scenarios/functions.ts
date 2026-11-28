@@ -1,4 +1,5 @@
 import {
+  type CellAddress,
   colToA1,
   type CellScalar,
   type DocumentOp,
@@ -7,6 +8,7 @@ import {
   type Workbook,
 } from "@sheetwrite/core";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
@@ -183,11 +185,9 @@ export const FUNCTION_NAMES: readonly string[] = FAMILIES.flatMap((family) =>
   family.formulas.map((formula) => formula.name),
 ).filter((name) => /^[A-Z][A-Z0-9.]+$/.test(name));
 
-/** Rows the fullest family sheet fills: the header, then its inputs or formulas. */
-export const FAMILY_ROWS_USED =
-  1 + Math.max(...FAMILIES.map((family) => Math.max(family.inputs.length, family.formulas.length)));
-
 const INPUT_COL = 1;
+/** The family's first input, B2: the cell a reader edits. */
+const first_input = (sheet: string): CellAddress => ({ sheet, row: 1, col: INPUT_COL });
 const NAME_COL = 3;
 const RESULT_COL = 4;
 const FORMULA_TEXT_COL = 5;
@@ -265,9 +265,10 @@ function lookup_pivot(): PivotDefinition {
   };
 }
 
-function functions_workbook(): Workbook {
+/** One sheet per family, its columns fitted to `host_width`. */
+function functions_workbook(host_width: number): Workbook {
   const widths = [128, 152, 24, 136, 152, 296, 24, 96, 96, 24, 112, 112];
-  return {
+  const workbook: Workbook = {
     activeSheet: FAMILIES[0].id,
     sheets: FAMILIES.map((family) => ({
       id: family.id,
@@ -281,6 +282,8 @@ function functions_workbook(): Workbook {
       })),
     })),
   };
+  for (const sheet of workbook.sheets) fitColumnsToHost(sheet.columns, host_width, sheet.rowCount);
+  return workbook;
 }
 
 export interface FunctionResult {
@@ -318,7 +321,7 @@ export function createFunctionsScenario(host: HTMLElement): FunctionsScenario {
     const shell = await mountShowcaseShell(
       host,
       // Letter headers without filler columns: the grid ends with each family's columns.
-      { workbook: functions_workbook(), presentation: "data-grid" },
+      { workbook: functions_workbook(host.clientWidth), presentation: "data-grid" },
       controller.signal,
     );
     if (!shell) return;
@@ -331,6 +334,8 @@ export function createFunctionsScenario(host: HTMLElement): FunctionsScenario {
     const stop_changes = grid.on("change", () => listeners.notify());
     // Following the active sheet, so a sheet tab picks the family too.
     const stop_sheets = grid.on("active-sheet", () => listeners.notify());
+    // The first input is selected, so the name box and formula bar show what a reader edits.
+    openAtTopLeft(grid, first_input(grid.getActiveSheet()));
     dispose = () => {
       stop_changes();
       stop_sheets();
@@ -365,17 +370,27 @@ export function createFunctionsScenario(host: HTMLElement): FunctionsScenario {
       };
     },
     showFamily(id) {
-      require_grid().setActiveSheet(id);
+      const current = require_grid();
+      current.setActiveSheet(id);
+      openAtTopLeft(current, first_input(id));
       listeners.notify();
     },
     setFirstInput(value) {
       const current = require_grid();
+      const sheet = current.getActiveSheet();
       requireApplied(
-        current.applyTransaction({
-          patches: [literal(current.getActiveSheet(), 1, INPUT_COL, value)],
-        }),
+        current.applyTransaction({ patches: [literal(sheet, 1, INPUT_COL, value)] }),
         "The input",
       );
+      const family = FAMILIES.find((candidate) => candidate.id === sheet) ?? FAMILIES[0];
+      flashCells(current, [
+        { sheet, start: { row: 1, col: INPUT_COL }, end: { row: 1, col: INPUT_COL } },
+        {
+          sheet,
+          start: { row: 1, col: RESULT_COL },
+          end: { row: family.formulas.length, col: RESULT_COL },
+        },
+      ]);
     },
     dispose() {
       controller.abort();
