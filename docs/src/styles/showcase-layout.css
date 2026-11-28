@@ -492,15 +492,21 @@ a.sw-showcase__call-name:hover {
 }
 
 /* ---- Try it bar ----------------------------------------------------------- */
-/* Numbered actions above the grid, each with its live one-line result. */
+/* Numbered actions above the grid, each with its live one-line result: the
+   title, the steps (wrapping onto more lines as needed), then the extra
+   control, which keeps the right edge rather than take a row of its own. */
 .sw-showcase__try {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--sw-space-2) var(--sw-space-4);
   align-items: center;
   padding: var(--sw-space-2) var(--sw-space-4);
   border-bottom: var(--sw-border-width) solid var(--sw-border);
   background: var(--sw-surface-1);
+}
+
+.sw-showcase__try:not(:has(> .sw-showcase__try-extra)) {
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .sw-showcase__try-title {
@@ -571,8 +577,9 @@ a.sw-showcase__call-name:hover {
 
 .sw-showcase__try-extra {
   display: flex;
+  flex: none;
   gap: var(--sw-space-2);
-  margin-inline-start: auto;
+  align-items: center;
 }
 
 /* A select in a step: the step's label names it, so its own label is for
@@ -623,18 +630,24 @@ a.sw-showcase__call-name:hover {
 
 /* Phones: the bar stays under the site header while the grid scrolls by, so
    each action and its effect stay in view together. It is one row that
-   scrolls sideways; a bar with a select wraps instead, since a scrolling row
-   would clip the select's list. */
+   scrolls sideways, the extra control last; a bar with a select wraps
+   instead, since a scrolling row would clip the select's list. */
 @media (max-width: 39.99rem) {
   .sw-showcase__try {
     position: sticky;
     top: var(--sw-header-height);
     z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
     padding-inline: var(--sw-space-3);
   }
 
   .sw-showcase__try-title {
     display: none;
+  }
+
+  .sw-showcase__try:has(.sw-select) .sw-showcase__try-steps {
+    flex-basis: 100%;
   }
 
   .sw-showcase__try:not(:has(.sw-select)) {
@@ -645,6 +658,7 @@ a.sw-showcase__call-name:hover {
   }
 
   .sw-showcase__try:not(:has(.sw-select)) .sw-showcase__try-steps {
+    flex: none;
     flex-wrap: nowrap;
   }
 
