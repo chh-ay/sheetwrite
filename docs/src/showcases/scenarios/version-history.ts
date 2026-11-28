@@ -22,6 +22,7 @@ import {
   type HistoryVersion,
 } from "@sheetwrite/core/history";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
@@ -77,8 +78,16 @@ const formula = (row: number, col: number, src: string): DocumentOp => ({
   value: { kind: "formula", src },
 });
 
-function budget_workbook(): Workbook {
-  const widths = [120, 96, 96, 96, 96, 96, 112];
+function budget_workbook(host_width: number): Workbook {
+  const widths = [140, 96, 104, 104, 104, 104, 120];
+  const columns = widths.map((width, index) => ({
+    key: `c${index}`,
+    header: colToA1(index),
+    width,
+    type: index < FIRST_QUARTER_COL ? ("text" as const) : ("number" as const),
+    ...(index < FIRST_QUARTER_COL ? {} : { numberFormat: "$#,##0" }),
+  }));
+  fitColumnsToHost(columns, host_width, BUDGET_ROWS_USED);
   return {
     activeSheet: BUDGET_SHEET,
     sheets: [
@@ -87,13 +96,7 @@ function budget_workbook(): Workbook {
         name: "Budget",
         rowCount: TOTAL_ROW + 1,
         frozenRows: 1,
-        columns: widths.map((width, index) => ({
-          key: `c${index}`,
-          header: colToA1(index),
-          width,
-          type: index < FIRST_QUARTER_COL ? ("text" as const) : ("number" as const),
-          ...(index < FIRST_QUARTER_COL ? {} : { numberFormat: "$#,##0" }),
-        })),
+        columns,
       },
     ],
   };
@@ -178,7 +181,6 @@ export interface HistoryScenario extends LiveScenario<HistorySnapshot> {
   compareWithBaseline(): Promise<void>;
   restoreSecondHalf(): Promise<void>;
   restoreSheet(): Promise<void>;
-  openVersionHistory(): void;
 }
 
 const text = (value: CellScalar | undefined): string =>
@@ -242,7 +244,7 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
     const shell = await mountShowcaseShell(
       host,
       {
-        workbook: budget_workbook(),
+        workbook: budget_workbook(host.clientWidth),
         // Letter headers without filler columns: the grid ends with the budget's columns.
         presentation: "data-grid",
         addons: {
@@ -259,6 +261,8 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
     );
     if (!shell) return;
     requireApplied(shell.grid.applyRemoteOperations(budget_operations()), "The budget");
+    // The first line's Q1 amount: the name box and formula bar read a real cell.
+    openAtTopLeft(shell.grid, { sheet: BUDGET_SHEET, row: 1, col: FIRST_QUARTER_COL });
     const snapshot: WorkbookSnapshot = {
       ...shell.grid.exportSnapshot(),
       documentId: DOCUMENT,
@@ -321,6 +325,8 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
       "The edit",
     );
     await client.sync.flush();
+    // Your grid shows every edit, Sam's too once the authority broadcasts it.
+    if (grid) flashCells(grid, [{ sheet: BUDGET_SHEET, start: addr, end: addr }]);
   };
 
   return {
@@ -373,6 +379,7 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
         "The restore",
       );
       await ready.sync.flush();
+      flashCells(ready.grid, [SECOND_HALF]);
       changes = null;
       await refresh_versions();
     },
@@ -389,11 +396,15 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
         "The restore",
       );
       await ready.sync.flush();
+      flashCells(ready.grid, [
+        {
+          sheet: BUDGET_SHEET,
+          start: { row: 1, col: FIRST_QUARTER_COL },
+          end: { row: TOTAL_ROW, col: TOTAL_COL },
+        },
+      ]);
       changes = null;
       await refresh_versions();
-    },
-    openVersionHistory() {
-      require_ready().grid.actions.versionHistory();
     },
     dispose() {
       controller.abort();

@@ -139,8 +139,8 @@
   border: 0;
 }
 
+/* Narrow for the window bar; the stage's shared rule sets the target height. */
 .sw-sp-zoom .sw-button {
-  min-height: calc(var(--sw-control-height) - var(--sw-space-2));
   padding-inline: var(--sw-space-2);
 }
 
@@ -150,29 +150,6 @@
   font: var(--sw-weight-semibold) var(--sw-text-caption) var(--sw-font-mono);
   font-variant-numeric: tabular-nums;
   text-align: center;
-}
-
-/* Side panel: each flight is a button with its route under its name. */
-.sw-sp-flights {
-  display: grid;
-  gap: var(--sw-space-2);
-}
-
-.sw-sp-flight-route {
-  justify-content: flex-start;
-  padding-block: var(--sw-space-2);
-  text-align: left;
-  white-space: normal;
-}
-
-.sw-sp-flight-route > span {
-  display: grid;
-  gap: var(--sw-space-0-5);
-}
-
-.sw-sp-flight-route small {
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-regular) var(--sw-text-caption) / 1.4 var(--sw-font-body);
 }
 
 .sw-sp-flight-progress {

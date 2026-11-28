@@ -37,8 +37,8 @@ test("host-owned rows keep stable identity across view and reconciliation change
   await expect(first).toContainText("Alder Quay Logistics");
   await expect(first).toContainText("$120,000");
 
-  await page.getByRole("button", { name: "Sort view by amount" }).click();
-  await page.getByRole("button", { name: "Filter North" }).click();
+  await page.getByRole("button", { name: "Sort the view by ARR" }).click();
+  await page.getByRole("button", { name: "Show North only" }).click();
   await expect(first).toContainText("$120,000");
   await expect(second).toContainText("$75,000");
   await expect(accounts.locator("tbody tr")).toHaveCount(48);
@@ -59,7 +59,7 @@ test("host-owned rows keep stable identity across view and reconciliation change
   await expect(page.getByTestId("host-delta-log")).toContainText("transformed");
   await expect(second).toContainText("$80,000");
 
-  await page.getByRole("button", { name: "Remote update" }).click();
+  await page.getByRole("button", { name: "Send a remote update" }).click();
   await expect(page.getByTestId("host-delta-log")).toContainText("remote");
   await expect(first).toContainText("$135,000");
   await expect(second).toContainText("$80,000");

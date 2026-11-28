@@ -94,14 +94,25 @@ export function makeCollaborationSnapshot(): WorkbookSnapshot {
         name: "Q3 sales forecast",
         order: 0,
         rowCount: COLLABORATION_WORKBOOK_ROWS,
-        // Widths total 467: the exact column space of one client Grid at the
-        // 1568-wide stage (panel 543, gutter 48, cell padding 12 per column).
+        // Natural proportions: each client scales them to its grid's width.
         columns: [
           { key: "account", header: "Account", width: 155, type: "text" },
-          { key: "analyst", header: "Analyst", width: 60, type: "text" },
-          { key: "forecast", header: "Forecast", width: 90, type: "number" },
-          { key: "probability", header: "Win %", width: 55, type: "number" },
-          { key: "weighted", header: "Weighted", width: 107, type: "number" },
+          { key: "analyst", header: "Analyst", width: 64, type: "text" },
+          {
+            key: "forecast",
+            header: "Forecast",
+            width: 90,
+            type: "number",
+            numberFormat: "$#,##0",
+          },
+          { key: "probability", header: "Win %", width: 56, type: "number" },
+          {
+            key: "weighted",
+            header: "Weighted",
+            width: 96,
+            type: "number",
+            numberFormat: "$#,##0",
+          },
         ],
         cells: [
           {

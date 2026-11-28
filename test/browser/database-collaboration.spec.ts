@@ -252,7 +252,7 @@ test.describe("collaboration proof", () => {
     test.setTimeout(CHAOS_TIMEOUT + READY_TIMEOUT);
     await open_collaboration(page);
     await page.getByTestId("clb-chaos").click();
-    await expect(page.locator(".sw-clb__chaos")).toHaveAttribute("data-phase", "converged", {
+    await expect(page.getByTestId("clb-chaos-report")).toHaveAttribute("data-phase", "converged", {
       timeout: CHAOS_TIMEOUT,
     });
     await expect(page.getByTestId("clb-chaos-report")).toContainText(
