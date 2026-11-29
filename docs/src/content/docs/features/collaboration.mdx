@@ -37,17 +37,28 @@ Result with a server that applies both commits: the grid shows both edits at onc
 <details>
 <summary>Full setup</summary>
 
-```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
+```ts prelude="collaboration" partial="requires the persistenceAdapter shown below, a remoteOperationSource from your transport, and a #grid host and #save button in the page" title="Load, mount and sync a grid"
 import {
   createGridFromSnapshot,
+  initSheetwrite,
   SyncCoordinator,
   type PersistenceAdapter,
   type RemoteOperationSource,
 } from "@sheetwrite/core";
+import "@sheetwrite/core/styles.css";
 
+declare const persistenceAdapter: PersistenceAdapter; // see the HTTP adapter below
+declare const remoteOperationSource: RemoteOperationSource; // your server's push channel
+
+const host = document.querySelector<HTMLElement>("#grid");
+const saveButton = document.querySelector<HTMLButtonElement>("#save");
+if (host === null || saveButton === null) throw new Error("Missing #grid or #save");
+host.style.height = "320px";
+
+await initSheetwrite();
 const documentId = "workbook-42";
 const snapshot = await persistenceAdapter.load(documentId);
-const grid = createGridFromSnapshot(document.querySelector("#grid")!, snapshot);
+const grid = createGridFromSnapshot(host, snapshot);
 const sync = new SyncCoordinator(grid, persistenceAdapter, {
   documentId,
   serverVersion: snapshot.version ?? 0,
@@ -186,7 +197,7 @@ even that does not fit one version, the Grid splits the restore into an atomic
 batch of up to 16 versions and 64 MiB. Undo stays one history step and one
 `change` event.
 
-Before you accept 0.5.0 clients, make sure that your server:
+Before you accept clients that send `restoreBlock` (Sheetwrite 0.5.0 and later), make sure that your server:
 
 1. accepts `restoreBlock` wherever it switches over the `DocumentOp` union, and
    decodes it as untrusted input. `@sheetwrite/core` does not export a server
@@ -212,7 +223,7 @@ Before you accept 0.5.0 clients, make sure that your server:
 The [document operations reference](/docs/reference/document-operations/#atomic-multi-version-batches)
 has the exact field rules, limits, and error codes. When an undo is above the
 transaction limits even after this, the Grid changes nothing and reports it;
-see [Interaction](/docs/features/grid/editing-and-clipboard/#undo-and-redo).
+see [Editing and clipboard](/docs/features/grid/editing-and-clipboard/#undo-and-redo).
 
 ## Durable pending commits
 
@@ -455,7 +466,7 @@ Sheetwrite uses deterministic server ordering plus conservative rebase. It is no
 - conflicting sheet lifecycle operations; and
 - metadata families that need domain-specific transforms.
 
-This also applies to defined-name formulas in 0.7.0. A concurrent structural
+This also applies to defined-name formulas. A concurrent structural
 edit and a `setNamedRange` operation that holds a formula report a conflict.
 The client must reload the document and keep the pending edit for host recovery.
 The client does not rewrite that formula across the remote structural edit.

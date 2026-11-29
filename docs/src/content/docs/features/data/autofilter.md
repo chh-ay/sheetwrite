@@ -9,7 +9,7 @@ For example, Item and Qty are in A1:B5, with the Qty values 3, 7, 1 and 12. Turn
 
 ## Turn it on and off
 
-Select a cell in your data and choose **Data › Filter**, or press **Ctrl+Shift+L** (**Cmd+Shift+L** on a Mac). The filter covers the table the cell is in, the selected range, or the current region around the cell. Its first row becomes the header. The same command turns the AutoFilter off and shows every row again.
+Select a cell in your data and choose **Data › Filter**, or press Ctrl/Cmd + Shift + L. The filter covers the table the cell is in, the selected range, or the current region around the cell. Its first row becomes the header. The same command turns the AutoFilter off and shows every row again.
 
 From code, `grid.setAutoFilter(range)` turns it on for a range, and `grid.setAutoFilter(null)` turns it off. `grid.actions.toggleAutoFilter()` does what the command does.
 

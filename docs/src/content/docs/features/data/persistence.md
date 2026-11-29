@@ -68,7 +68,7 @@ Use `WorkbookSnapshot` plus `validateWorkbookSnapshot()` at persistence boundari
 | `sync.sendNext()` / `sync.retry(id)` | Host-controlled sends. Retries keep the original ID. |
 | `sync.subscribe(source)` | Accepts a transport-neutral callback source and validates strict version order. |
 
-Loading a snapshot, pasting or writing a block of cells, and loading pages from a datasource with the default dense storage write plain values (numbers, text, `TRUE`/`FALSE` and blanks) one column at a time. A page of 100,000 × 10 such cells writes in about a third of the time it took before 0.7.0. Snapshot loads and pastes gain less, because most of their time goes to encoding text in JavaScript. Writes that include formulas or cell references, sheets that show spilled formula results, and datasources with `datasourceStorage.mode: "paged"` still write one cell at a time. On a paged datasource, a page that arrives later never overwrites cells you edited, and an edit that would go over `dirtyCellLimit` is rejected without writing any of its cells.
+Loading a snapshot, pasting or writing a block of cells, and loading pages from a datasource with the default dense storage write plain values (numbers, text, `TRUE`/`FALSE` and blanks) one column at a time. A page of 100,000 × 10 such cells writes in about a third of the time a cell-by-cell write takes. Snapshot loads and pastes gain less, because most of their time goes to encoding text in JavaScript. Writes that include formulas or cell references, sheets that show spilled formula results, and datasources with `datasourceStorage.mode: "paged"` write one cell at a time. On a paged datasource, a page that arrives later never overwrites cells you edited, and an edit that would go over `dirtyCellLimit` is rejected without writing any of its cells.
 
 Use `MemoryPersistenceAdapter` as an executable, server-sequenced reference, not as durable storage. Adapter methods accept `AbortSignal`. Transport failures use `PersistenceError`, while version conflicts are typed commit responses that keep local work.
 
@@ -276,12 +276,19 @@ paint does not change: the panel loads as a separate chunk on the first command.
 ```ts compile title="Opt in to the version history commands"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import { historyAddon, type HistoryArchive } from "@sheetwrite/core/history";
+import "@sheetwrite/core/styles.css";
 
 await initSheetwrite({ addons: [historyAddon()] });
 
 function mount(host: HTMLElement, archive: HistoryArchive, authorId: string) {
   return createGrid(host, {
-    workbook: { activeSheet: "s1", sheets: [{ id: "s1", name: "Sheet1", rowCount: 10, columns: [] }] },
+    workbook: {
+      activeSheet: "s1",
+      sheets: [{
+        id: "s1", name: "Sheet1", rowCount: 10,
+        columns: [{ key: "item", header: "Item", type: "text", width: 120 }],
+      }],
+    },
     config: { ribbon: true },
     addons: { history: { archive, authorId } },
   });
@@ -298,7 +305,7 @@ display names instead of IDs.
 
 ## Large undo
 
-Undo of a large clear can be larger than one transaction allows. Sheetwrite 0.5.0 sends such a restore as one compressed `restoreBlock` operation. Your server must accept that operation before it accepts 0.5.0 clients. When even the compressed restore needs more than one server version, the Grid uses an atomic batch, which needs `commitBatch`. Without `commitBatch`, only that undo is rejected; everything else works. See [Large undo and atomic batches](/docs/features/collaboration/#large-undo-and-atomic-batches).
+Undo of a large clear can be larger than one transaction allows. Sheetwrite sends such a restore as one compressed `restoreBlock` operation, so your server must accept that operation. When even the compressed restore needs more than one server version, the Grid uses an atomic batch, which needs `commitBatch`. Without `commitBatch`, only that undo is rejected; everything else works. See [Large undo and atomic batches](/docs/features/collaboration/#large-undo-and-atomic-batches).
 
 ## Edge cases and limits
 

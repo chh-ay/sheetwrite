@@ -78,7 +78,9 @@ requestAnimationFrame(() => {
 ## The host
 
 The host holds the grid's chrome as well as its cells: the toolbar or ribbon,
-the sheet tabs, the find bar and the side panels. A `grid` may own only rows,
+the sheet tabs, the Find & Replace bar and the side panels. ARIA lets an element
+with role `grid` contain only rows (its
+[required owned elements](https://www.w3.org/TR/wai-aria-1.2/#mustContain)),
 so the host is a labelled `group` that keeps the keyboard focus, and the mirror
 inside it is the `grid`. `createGrid` annotates the host element:
 
@@ -117,6 +119,9 @@ with a unique id (`sheetwrite-grid-<n>`) and `role="grid"`. It carries the grid'
 | `aria-rowcount` | total rows **+ 1** (the column-letter header counts as a row) |
 | `aria-colcount` | number of visible columns |
 | `aria-readonly` | `"true"` when the grid is `readOnly` (omitted otherwise) |
+| `aria-busy` | `"true"` while the rows shown wait on the datasource's `getRows` (omitted otherwise) |
+
+A cell whose row has not loaded yet reads "Loading".
 
 It contains:
 
@@ -196,5 +201,5 @@ The consequences to be aware of:
   window is present.
 - A screen reader's own virtual cursor can only walk the cells in the rendered
   window. Use the grid's keyboard navigation (arrows, Page Up/Down, Home/End — see
-  [Interaction](/docs/features/grid/selection-and-keyboard/#keyboard-navigation)) to move focus; that scrolls
+  [Selection and keyboard](/docs/features/grid/selection-and-keyboard/#keyboard-navigation)) to move focus; that scrolls
   new rows into view and into the mirror, and updates `aria-activedescendant`.

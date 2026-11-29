@@ -22,11 +22,7 @@ charts do not load chart code.
 
 ## Draw a line chart
 
-```ts prelude="core" partial="requires a grid with month names in A2:A4 and revenue in B2:B4" title="A line chart of three months"
-import { chartsAddon } from "@sheetwrite/charts";
-import { initSheetwrite } from "@sheetwrite/core";
-
-await initSheetwrite({ addons: [chartsAddon()] });
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with month names in A2:A4 and revenue in B2:B4" title="A line chart of three months"
 grid.setChart({
   id: "revenue",
   kind: "line",
@@ -178,13 +174,13 @@ through every row.
 
 ## Insert and edit in the grid
 
-Grids with the ribbon have **Insert › Chart**. Its face makes a column chart
+Grids with the ribbon have **Insert › Charts › Chart**. Its face makes a column chart
 from the selection, and its menu makes any of the seven kinds. A text first row
 gives the series names, and a text first column gives the categories. The chart
 panel opens beside the grid, where you change the kind, the ranges and the
 titles. Each change is one undo step.
 
-Right-click a chart, or press Shift+F10 on a selected chart, for **Edit chart**
+Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
 and **Delete chart**.
 
 Click a chart to select it. Drag it to move it, or drag a handle to resize it.
@@ -193,7 +189,7 @@ On a read-only grid you can select a chart, but not change it.
 | Key | Action on the selected chart |
 | --- | --- |
 | Arrow keys | Move by one pixel |
-| Shift+arrow keys | Move by one cell |
+| Shift + arrow keys | Move by one cell |
 | Enter | Open the chart panel |
 | Delete or Backspace | Remove the chart |
 | Escape | Return to the grid |
@@ -230,9 +226,11 @@ of its output, and opens the chart panel. On a dashboard, see
 
 ## Charts in XLSX files
 
-With `@sheetwrite/xlsx`, `fromXlsxWorkbook` reads Excel charts into
+`fromXlsxWorkbook` reads Excel charts into
 `Sheet.charts`, and `toXlsxWorkbook` writes `Sheet.charts` as Excel chart
-parts. Excel and LibreOffice open these files with the charts shown.
+parts. Both come from `@sheetwrite/core` and need the XLSX add-on: install
+`@sheetwrite/xlsx` and call `initSheetwrite({ addons: [xlsxAddon()] })`. Excel
+and LibreOffice open these files with the charts shown.
 
 | Sheetwrite | Excel chart |
 | --- | --- |
@@ -279,7 +277,7 @@ Sheetwrite exports has Excel's default style.
 
 ## Styles
 
-Charts need `@sheetwrite/core/styles/charts.css`, which also sets the series colors. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+Charts need `@sheetwrite/core/styles/charts.css`. The series colors, `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, are in `tokens.css`, which `grid.css` imports. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Colors
 

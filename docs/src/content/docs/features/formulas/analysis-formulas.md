@@ -6,7 +6,7 @@ description: "Summarize, forecast, and clean data with the full formula engine. 
 Use `MAP` with a `LAMBDA` to calculate one result for each input value.
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Map values with LAMBDA"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=MAP({1;2;3},LAMBDA(x,x*2))" } },
@@ -51,7 +51,7 @@ const grid = createGrid(host, {
   data: { rowCount: 3, columns: { result: [null, null, null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=MAP({1;2;3},LAMBDA(x,x*2))" } },
@@ -67,8 +67,8 @@ regression, distributions, finance, dates, text and regex, reshaping, database
 functions, and matrices. This guide shows one task for each family. The
 [formula function contract](/docs/reference/formula-functions/) lists every
 function, its signature, and its build. The
-[formulas guide](/docs/features/formulas/authoring-and-references/) explains syntax, references, errors,
-and spills. To see these functions recalculate live over 20,000 orders, open the
+[formulas guide](/docs/features/formulas/authoring-and-references/) explains syntax, references and errors,
+and [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/) explains spills. To see these functions recalculate live over 20,000 orders, open the
 [formula analysis showcase](/showcases/formulas/).
 
 ## Select the engine

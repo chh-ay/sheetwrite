@@ -3,7 +3,7 @@ title: Keep app rows in your store
 description: Keep application row objects in your store while Sheetwrite projects edits through stable row IDs.
 ---
 
-Use the row bridge when your app owns the row objects and Sheetwrite owns editing, history, sorting, and filtering. The bridge is optional. Without `getRowId`, `defaultRows` keeps its existing one-time, uncontrolled behavior.
+Use the row bridge when your app owns the row objects and Sheetwrite owns editing, history, sorting, and filtering. The bridge is optional. Without `getRowId`, `defaultRows` only seeds the grid once: later changes to your array do not reach the grid, as with an [uncontrolled component](https://react.dev/learn/sharing-state-between-components#controlled-and-uncontrolled-components) in React.
 
 ```ts prelude="core" partial="requires the entities map, nextId, and adapter mount from Full setup" title="Bridge the host entity store"
 import { createRowBridge } from "@sheetwrite/core";

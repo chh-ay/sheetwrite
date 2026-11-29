@@ -196,14 +196,14 @@ import "@sheetwrite/core/styles.css";
 
 | Part | What it styles | Needed when |
 | --- | --- | --- |
-| `grid.css` | The grid host, the cell editor, data validation lists, notes, action messages, dialogs such as the merge warning, and the theme variables. It imports `tokens.css` and `primitives.css` (below) | Always |
+| `grid.css` | The grid host, the cell editor, data validation lists, notes, action messages, every dialog (Format Cells, Data Validation, Paste Special, Insert and Delete, the merge warning and the alerts), and the theme variables. It imports `tokens.css`, which holds the theme variables and the chart series colors, and `primitives.css` (below) | Always |
 | `formula-help.css` | The function list, argument guide and colored references while a formula is edited | Always, unless users never type formulas |
 | `find.css` | The find and replace bar | `find` is not `false` |
 | `ribbon.css` | The ribbon, the toolbar, and their menus and forms | `toolbar` or `ribbon` is set, or you call `createToolbar` or `createRibbon` |
-| `panels.css` | Side panels and dialogs: chart, pivot field list, names, sort, queries, links, version history, Explain Formula | A command or `grid.openPanel` opens a panel |
+| `panels.css` | Side panels: chart, pivot field list, names, sort, queries, links, version history, Explain Formula, and the Keyboard shortcuts dialog | A command or `grid.openPanel` opens a panel |
 | `context-menu.css` | The right-click menu | `contextMenu` is not `false` |
 | `tabs.css` | The sheet tab bar | `tabs` is not `false`, or the shell shows sheet tabs |
-| `charts.css` | Chart series colors and charts over the cells | The grid shows charts from `@sheetwrite/charts`, also on a dashboard |
+| `charts.css` | Charts over the cells | The grid shows charts from `@sheetwrite/charts`, also on a dashboard |
 | `icons.css` | Command icons | The ribbon, the toolbar, the context menu, the sheet tab menu, the chart panel or an AutoFilter's header buttons show built-in icons |
 | `dashboard.css` | The dashboard view | The workbook has a dashboard |
 
@@ -218,7 +218,7 @@ import "@sheetwrite/core/styles/tabs.css";
 import "@sheetwrite/core/styles/icons.css";
 ```
 
-A grid with `find`, `contextMenu` and `tabs` set to `false` whose users do not type formulas needs only `grid.css`, about 5 KB.
+A grid with `find`, `contextMenu` and `tabs` set to `false` whose users do not type formulas needs only `grid.css`. With the `tokens.css` and `primitives.css` it imports, that is about 42 KB minified, or 7 KB gzipped.
 
 In a development build (one where your bundler sets `process.env.NODE_ENV` to `"development"`), a widget whose part is missing logs one console warning that names the part to import.
 
@@ -244,7 +244,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 
 `headerHeight` and `rowHeaderWidth` have no CSS variable. Set them with the `theme` option. An explicit `--sheetwrite-*` value on the `.sheetwrite` element itself wins over both dark selectors (the same element wins over an ancestor).
 
-`--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colours. Use it for host skeletons shown before the grid mounts.
+`--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colors. Use it for host skeletons shown before the grid mounts.
 
 ### Widget and context-menu styling
 
@@ -306,7 +306,7 @@ darkBtn.addEventListener("click", () => {
 
 ### Theming and CSS tokens
 
-Every size and colour in the stylesheet comes from a few inputs in `@sheetwrite/core/styles/tokens.css`. The rest is derived from them with `calc()`, `max()` and `color-mix()`, so a change to one input reaches every control, menu, panel and dialog. Set an input in your own CSS on any ancestor of the grid, on the grid host, or on one widget:
+Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/core/styles/tokens.css`. The rest is derived from them with `calc()`, `max()` and `color-mix()`, so a change to one input reaches every control, menu, panel and dialog. Set an input in your own CSS on any ancestor of the grid, on the grid host, or on one widget:
 
 | Input | Default | Controls |
 | --- | --- | --- |
@@ -319,15 +319,15 @@ Every size and colour in the stylesheet comes from a few inputs in `@sheetwrite/
 | `--sheetwrite-target-coarse` | `44px` | Smallest control on a touch screen |
 | `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
 | `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
-| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus colour. It is the `accent` field of `Theme`: set it on the grid host, as `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid host, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
 | `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
 | `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
 
-Hover, pressed, selected, muted text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colours, so cells and chrome stay in step when you change the theme.
+Hover, pressed, selected, muted text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colors, so cells and chrome stay in step when you change the theme.
 
 This makes every control roomier and squarer, and gives the chrome a blue accent on a warm surface:
 
-```css partial="host-scoped visual override" title="Change the density and the base colours"
+```css partial="host-scoped visual override" title="Change the density and the base colors"
 .my-app .sheetwrite {
   --sheetwrite-py: 0.65em;
   --sheetwrite-px: 1em;
@@ -378,7 +378,7 @@ The font, alignment and wrap fields are on [Fonts and alignment](/docs/features/
 Apply a style to a cell with a transaction. A `set` replaces the value and the style, so pass the current value back when you only change the style:
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Style one cell"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     {
       op: "set",
@@ -430,6 +430,6 @@ const style: CellStyle = {
 - [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/)
 - [Number formats](/docs/features/formatting/number-formats/)
 - [Conditional formats](/docs/features/formatting/conditional-formats/)
-- [Configuration](/docs/features/grid/options-and-presentation/) for `theme`, `renderers`, and the toolbar color controls.
+- [Grid options and presentation](/docs/features/grid/options-and-presentation/) for `theme` and `renderers`, and [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/) for the toolbar color controls.
 - [Concepts](/docs/concepts/runtime-ownership/#headers-letters-vs-field-names) for the styled row-0 field-header pattern.
 - [`Theme`](/docs/api/core/theme/) and [`CellStyle`](/docs/api/core/cell-style/) API reference.

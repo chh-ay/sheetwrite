@@ -29,7 +29,7 @@ Start with the host and initialization in [Your first grid](/docs/start/first-gr
 <summary>Datasource adapter setup — requires your server endpoint</summary>
 
 ```ts prelude="core" partial="requires a server endpoint and workbook" title="Paged datasource with formulas and styles"
-import type { RowData } from "@sheetwrite/core";
+import type { DataSource, RowData } from "@sheetwrite/core";
 
 interface ApiRow {
   label: string;
