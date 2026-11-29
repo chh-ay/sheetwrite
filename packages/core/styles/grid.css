@@ -367,10 +367,14 @@
   --sheetwrite-dialog-width: var(--sheetwrite-width-lg);
 }
 
-/* Tall, so a long list fills it and scrolls inside, not the page. */
+/* Wide, and as tall as its content up to the cap; past it the body scrolls. */
 .sheetwrite-dialog[data-size="large"] {
   --sheetwrite-dialog-width: calc(var(--sheetwrite-width-lg) * 4 / 3);
-  height: min(var(--sheetwrite-dialog-width), calc(100% - var(--sheetwrite-dialog-margin)));
+  --sheetwrite-dialog-height: min(
+    var(--sheetwrite-dialog-width),
+    calc(100% - var(--sheetwrite-dialog-margin))
+  );
+  max-height: var(--sheetwrite-dialog-height);
 }
 
 /* On a phone (a window under 600 CSS px; media queries cannot read tokens)
@@ -504,12 +508,39 @@
   border: none;
 }
 
+/* A read-only sample of the value (Format Cells): a raised surface, not a
+   field. */
 .sheetwrite-dialog-preview {
   min-height: 1lh;
   padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   border-radius: var(--sheetwrite-radius);
   background: var(--sheetwrite-color-raised);
+  font-size: var(--sheetwrite-text-md);
+}
+
+/* An inline list of options (Format Cells' Category and Type): a
+   .sheetwrite-menu of .sheetwrite-row options showing --sheetwrite-rows rows,
+   without a popover's shadow. */
+.sheetwrite-dialog-listbox {
+  max-height: calc(
+    var(--sheetwrite-rows, 6) * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset)
+  );
+  box-shadow: none;
+}
+
+/* Two columns side by side, the first narrower; one column on a phone (a
+   window under 600 CSS px). */
+.sheetwrite-dialog-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--sheetwrite-space-4);
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-dialog-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Lines a message lists, such as the cells a merge would clear. */
@@ -533,12 +564,18 @@
   gap: var(--sheetwrite-space-3);
 }
 
-/* A titled frame of choice rows, which fill two columns top to bottom. */
-.sheetwrite-paste-special-group {
+/* Titled frames of choice rows on one two-column grid, filled top to bottom,
+   so Operation's choices and the checks below line up under Paste's. */
+.sheetwrite-paste-special-group,
+.sheetwrite-paste-special-checks {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-flow: column;
-  grid-template-rows: repeat(6, auto);
   gap: 0 var(--sheetwrite-space-4);
+}
+
+.sheetwrite-paste-special-group {
+  grid-template-rows: repeat(6, auto);
   margin: 0;
   padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3) var(--sheetwrite-space-2);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
@@ -555,8 +592,7 @@
 }
 
 .sheetwrite-paste-special-checks {
-  display: flex;
-  gap: var(--sheetwrite-space-6);
+  padding-inline: calc(var(--sheetwrite-space-3) + var(--sheetwrite-hairline));
 }
 
 /* The data-validation error alert (src/validation-alert.ts): the style's
