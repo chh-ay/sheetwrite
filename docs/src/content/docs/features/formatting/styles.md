@@ -257,6 +257,7 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-widget-fg` | Widget text color | theme `fg` |
 | `--sheetwrite-widget-border` | Borders and separators for toolbar, find and menu chrome | theme `gridLine` |
 | `--sheetwrite-widget-accent` | Accents: primary buttons, checked boxes, pressed toggles, focus rings, the active ribbon tab | theme `accent` |
+| `--sheetwrite-widget-on-accent` | Text and marks on the accent: primary buttons, checked boxes | theme `bg` or `fg`, whichever contrasts more with `accent` |
 | `--sheetwrite-widget-selection` | Selected rows and values | theme `selection` |
 | `--sheetwrite-toolbar-bg` | Toolbar background | theme `headerBg` |
 | `--sheetwrite-toolbar-fg` | Toolbar text | theme `headerFg` |
