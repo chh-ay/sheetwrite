@@ -124,7 +124,7 @@
   align-items: flex-end;
   gap: var(--sheetwrite-space-1);
   height: var(--sheetwrite-ribbon-tab-row);
-  padding: 0 var(--sheetwrite-space-3);
+  padding: 0 var(--sheetwrite-space-2);
   background: var(--sheetwrite-color-surface);
   color: var(--sheetwrite-color-ink);
 }
@@ -148,7 +148,7 @@
 
 /* A tab is a button whose bottom edge meets the panel. */
 .sheetwrite-ribbon-tab {
-  --sheetwrite-px: 0.75em;
+  --sheetwrite-px: 0.625em;
   flex: none;
   border-end-start-radius: 0;
   border-end-end-radius: 0;
