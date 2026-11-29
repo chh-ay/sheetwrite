@@ -343,12 +343,21 @@
   justify-content: flex-start;
 }
 
-/* A ribbon dropdown's chevron is a small caret, as in Excel: three quarters
-   of the cap height, in muted ink, on the label's line and padded like text
-   (no edge pull). Field chevrons keep the primitive's size. */
-.sheetwrite-ribbon :is(.sheetwrite-button, .sheetwrite-icon-button) > .sheetwrite-chevron,
-.sheetwrite-command-toolbar :is(.sheetwrite-button, .sheetwrite-icon-button) > .sheetwrite-chevron,
-.sheetwrite-ribbon-popup :is(.sheetwrite-button, .sheetwrite-icon-button) > .sheetwrite-chevron {
+/* A ribbon dropdown's chevron beside a label or icon is a small caret, as in
+   Excel: three quarters of the cap height, in muted ink, on the label's line
+   and padded like text (no edge pull). An icon-only chevron button (More
+   tabs, Collapse) keeps the primitive's square box; a split arrow has its own
+   width. Field chevrons keep the primitive's size. */
+.sheetwrite-ribbon
+  :is(.sheetwrite-button, .sheetwrite-icon-button)
+  > .sheetwrite-chevron:not(:only-child),
+.sheetwrite-command-toolbar
+  :is(.sheetwrite-button, .sheetwrite-icon-button)
+  > .sheetwrite-chevron:not(:only-child),
+.sheetwrite-ribbon-popup
+  :is(.sheetwrite-button, .sheetwrite-icon-button)
+  > .sheetwrite-chevron:not(:only-child),
+.sheetwrite-ribbon-split-arrow > .sheetwrite-chevron {
   --sheetwrite-edge: 0;
   --sheetwrite-chevron-cell: calc(0.75 * 1cap * 24 / 9);
   width: 1cap;
