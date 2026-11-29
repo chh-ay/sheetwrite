@@ -1,16 +1,11 @@
-/* @sheetwrite/core/styles/tabs.css: the sheet tab bar. Its tabs, buttons,
-   menus and fields are the shared primitives (primitives.css); this part sets
-   the bar's inputs and keeps only the bar's own layout. */
+/* @sheetwrite/core/styles/tabs.css: the sheet tab bar, on the primitives. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite-tabstrip {
   --sheetwrite-tabs-ready: 1;
 }
 
-/* The grid and the shell carry the tab bar's height before it mounts, for
-   the loading skeleton (gridSkeletonStyle in skeleton.ts): a dense control at
-   the bar's type size, with a quarter of that size as py (the bar's input
-   below), plus the padding and the top rule. */
+/* The bar's height before it mounts, for the loading skeleton. */
 .sheetwrite,
 .sheetwrite-shell {
   --sheetwrite-chrome-tabbar: calc(
@@ -24,12 +19,8 @@
   );
 }
 
-/* ── Sheet tab bar ────────────────────────────────────────────────────────── */
-/* grid.ts builds the bar and seeds the --sheetwrite-tab-* colours from the
-   active Theme; the shell's bottom row holds the same tabs and its status.
-   Both are dense token scopes: the inputs here re-derive every control in
-   them, and the bar's height is the control height plus its padding, which
-   grid.ts reads back. Override any rule or input from host CSS to restyle. */
+/* The grid's tab bar and the shell's bottom row: dense token scopes. grid.ts
+   seeds the --sheetwrite-tab-* colours and reads the height back. */
 .sheetwrite-tabbar,
 .sheetwrite-shell-bottom-row {
   --sheetwrite-py: 0.25em;
@@ -178,10 +169,8 @@
   background-color: var(--sheetwrite-color-surface);
 }
 
-/* The ⋯, + and scroll glyphs sit on the tab labels' optical centre: the
-   middle of the x-height, half an ex above the baseline, not the middle of
-   the box. Each slot is a line of the bar's text, centred in its button as a
-   tab's label is, and the glyph sits in that line by the baseline. */
+/* The ⋯, + and scroll glyphs centre on the labels' x-height, half an ex above
+   the baseline: each slot is a centred text line, as a label is. */
 .sheetwrite-tab-options-button > .sheetwrite-icon-slot,
 .sheetwrite-tab-add > .sheetwrite-icon-slot,
 .sheetwrite-tab-scroll > .sheetwrite-icon-slot {
@@ -190,9 +179,7 @@
   line-height: var(--sheetwrite-line-height);
 }
 
-/* The negative margins keep the glyph from growing the line box; its bottom
-   margin edge then sits 0.5ex + 1lh − size/2 above the baseline, which puts
-   its centre at 0.5ex. */
+/* Negative margins keep the line box; the centre lands at 0.5ex. */
 .sheetwrite-tab-options-button > .sheetwrite-icon-slot > svg,
 .sheetwrite-tab-add > .sheetwrite-icon-slot > svg,
 .sheetwrite-tab-scroll > .sheetwrite-icon-slot > svg {

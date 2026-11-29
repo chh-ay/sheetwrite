@@ -17,10 +17,8 @@
   --sheetwrite-ribbon-ready: 1;
 }
 
-/* The chrome's dense padding: a quarter of its text. The grid and the shell
-   also carry the chrome's heights before it mounts, for the loading skeleton
-   (gridSkeletonStyle in skeleton.ts): the sums below, from that padding and
-   the dense or touch target, with the line in the token line height. */
+/* The chrome's dense py, a quarter of its text, and its heights before it
+   mounts, for the loading skeleton. */
 .sheetwrite,
 .sheetwrite-shell,
 .sheetwrite-ribbon,
@@ -51,13 +49,8 @@
   );
 }
 
-/* The ribbon (config.ribbon / createRibbon) and the toolbar (config.toolbar /
-   createToolbar) are dense token scopes (data-size="sm"). Their padding
-   inputs re-derive every control inside, and each height below is a sum of
-   that control height, so the chrome follows its text, density and pointer.
-   Before the chrome's chunk loads, the grid and the shell hold its place with
-   an empty .sheetwrite-chrome-placeholder (ribbon-metrics.ts), which takes
-   the same heights from the min-height rules here. */
+/* The ribbon and the toolbar: dense token scopes. Heights are sums of the
+   control height; .sheetwrite-chrome-placeholder takes them before mount. */
 .sheetwrite-ribbon,
 .sheetwrite-command-toolbar,
 .sheetwrite-chrome-placeholder {
