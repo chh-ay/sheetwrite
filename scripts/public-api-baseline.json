@@ -773,7 +773,7 @@
     "@sheetwrite/svelte#.#RowBridgeProjection": "b4567abf6e42",
     "@sheetwrite/svelte#.#Sheetwrite": "6da77959020d",
     "@sheetwrite/svelte#.#SheetwriteGrid": "95d64d1e4fba",
-    "@sheetwrite/svelte#.#SheetwriteGridProps": "e6b4459b74fe",
+    "@sheetwrite/svelte#.#SheetwriteGridProps": "32316e2eb706",
     "@sheetwrite/svelte#.#SheetwriteProps": "86714281f081",
     "@sheetwrite/svelte#.#SimpleColumn": "6f3e6d9dceee",
     "@sheetwrite/vue#.#CellEditor": "f953556bc243",
