@@ -30,6 +30,11 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.7.1",
+    date: "2026-11-29",
+    summary: "Redesigned side panels, Version History in plain words, and resizable panels.",
+  },
+  {
     version: "0.7.0",
     date: "2026-11-28",
     summary:

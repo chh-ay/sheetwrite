@@ -1,5 +1,11 @@
 # @sheetwrite/formula-assist
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies: @sheetwrite/core@0.7.1
+
 ## 0.7.0
 
 ### Patch Changes
