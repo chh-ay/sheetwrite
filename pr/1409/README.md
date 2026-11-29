@@ -68,3 +68,11 @@ Every changed page and the landing page at 1440 and 390 px, light and dark, full
 - [tutorials-spreadsheet-app-with-ribbon-1440-light.jpg](tutorials-spreadsheet-app-with-ribbon-1440-light.jpg)
 - [tutorials-spreadsheet-app-with-ribbon-390-dark.jpg](tutorials-spreadsheet-app-with-ribbon-390-dark.jpg)
 - [tutorials-spreadsheet-app-with-ribbon-390-light.jpg](tutorials-spreadsheet-app-with-ribbon-390-light.jpg)
+
+## Follow-up: landing "New in" box and toolbar page
+
+![New in 0.7.2, light](landing-new-box-1440-light.jpg)
+![New in 0.7.2, dark](landing-new-box-1440-dark.jpg)
+
+- [features-grid-toolbar-and-ribbon-1440-light.jpg](features-grid-toolbar-and-ribbon-1440-light.jpg)
+- [features-grid-toolbar-and-ribbon-1440-dark.jpg](features-grid-toolbar-and-ribbon-1440-dark.jpg)
