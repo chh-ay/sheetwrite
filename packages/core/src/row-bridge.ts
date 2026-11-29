@@ -1198,7 +1198,8 @@ export class RowBridge<
 }
 
 /**
- * Create a typed bridge while preserving row and identity inference.
+ * Create a typed bridge between your row objects and the grid. The bridge
+ * keeps the inferred row and identity types.
  *
  * @example
  * ```ts

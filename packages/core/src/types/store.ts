@@ -160,7 +160,7 @@ export interface Store {
   /** The workbook model: its sheets, columns and metadata, without cell values. */
   getWorkbook(): Workbook;
   /**
-   * Single-cell read for interactions, API reads, and tests.
+   * Read one cell. For interactions, API reads, and tests.
    * NOT for the render hot path — renderers use `getVisibleWindow`.
    */
   getCell(addr: CellAddress): ResolvedCell;

@@ -534,7 +534,8 @@ function invalid_simple_column(message: string): SheetwriteError {
 }
 
 /**
- * Converts simple columns and row objects into canonical workbook and columnar input.
+ * Builds grid input from simple columns and row objects. The result is the
+ * canonical workbook and columnar input.
  *
  * @param options - The simple columns, rows and sheet name.
  * @throws SheetwriteError with code `invalid-argument` when a column has no key or

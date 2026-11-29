@@ -26,8 +26,8 @@ export interface FormulaArgumentMetadata {
   /** Whether the argument can be given any number of times, like `SUM`'s values. */
   readonly repeating?: boolean;
   /**
-   * The values the argument takes, which formula help lists when the cursor
-   * reaches it, as Excel does for `VLOOKUP`'s `range_lookup`.
+   * The values the argument takes. Formula help lists them when the cursor
+   * reaches the argument, as Excel does for `VLOOKUP`'s `range_lookup`.
    */
   readonly choices?: readonly FormulaArgumentChoice[];
 }

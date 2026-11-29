@@ -134,12 +134,12 @@ export type ColumnFilter =
   | { kind: "dynamic"; type: DynamicDateFilter };
 
 /**
- * One of Excel's Date Filters that has no value: dates relative to today, as
- * the computer's clock gives it when the filter applies (`today`,
- * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates
- * in a quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as
- * All Dates in the Period. Weeks start on Sunday. The names are those of
- * Excel's XLSX `dynamicFilter`.
+ * An Excel Date Filter that needs no value. It picks dates relative to today,
+ * as the computer's clock gives it when the filter applies (`today`,
+ * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates in a
+ * quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as All Dates in
+ * the Period. Weeks start on Sunday. The names are those of Excel's XLSX
+ * `dynamicFilter`.
  */
 export type DynamicDateFilter =
   | "tomorrow"
@@ -314,11 +314,11 @@ export type ValidationPolicy = "reject" | "warn" | "allow";
 export type ValidationErrorStyle = "stop" | "warning" | "information";
 
 /**
- * One bound of a validation comparison: a number, or a formula with its
- * leading `=`, such as `"=B1"` or `"=TODAY()"`, as Excel's Minimum and
- * Maximum boxes take. A formula's relative references are relative to the
- * top-left cell of the rule's range; each checked cell reads them shifted to
- * itself, as Excel does.
+ * One bound of a validation comparison. It is a number, or a formula with its
+ * leading `=`, such as `"=B1"` or `"=TODAY()"`, as Excel's Minimum and Maximum
+ * boxes take. A formula's relative references are relative to the top-left cell
+ * of the rule's range; each checked cell reads them shifted to itself, as Excel
+ * does.
  */
 export type DataValidationOperand = number | string;
 
@@ -407,7 +407,7 @@ export interface DataValidationRule {
    */
   inCellDropdown?: boolean;
   /**
-   * The error alert's message, shown when a value fails; without it, the grid
+   * The error alert's message, shown when a value fails. Without it, the grid
    * shows Excel's default text and `MutationIssue.message` is built from the
    * condition. At most 255 characters.
    */
@@ -692,8 +692,9 @@ export interface SheetSnapshot {
 }
 
 /**
- * One retained OOXML part, kept as its original compressed ZIP payload so a
- * save copies it without inflating or recompressing. Runtime copies are frozen.
+ * One OOXML part kept from the imported file. It is kept as its original
+ * compressed ZIP payload so a save copies it without inflating or
+ * recompressing. Runtime copies are frozen.
  */
 export interface XlsxSourcePart {
   /** Path of the part inside the `.xlsx` file, such as `xl/media/image1.png`. */
@@ -735,9 +736,10 @@ export interface XlsxSourceGraph {
   /** Pivot cache id written into `<pivotCaches>`. */
   readonly cacheId?: string;
   /**
-   * 64-bit hex digest of `workbook.queries` at import, for graphs that hold
-   * saved query definitions (the DataMashup and its connections). Any query
-   * change makes the graph stale, so it is dropped.
+   * A digest of the workbook's queries at import. It is the 64-bit hex digest
+   * of `workbook.queries`, for graphs that hold saved query definitions (the
+   * DataMashup and its connections). Any query change makes the graph stale, so
+   * it is dropped.
    */
   readonly queries?: string;
   /**

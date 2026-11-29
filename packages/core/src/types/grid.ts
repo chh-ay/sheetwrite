@@ -84,11 +84,11 @@ export interface GridPanel {
 export type CellEditorNavigation = "down" | "right" | "left" | "none";
 
 /**
- * Excel's cell mode, which its status bar names: `ready` while no cell is
+ * Excel's cell mode, which its status bar names. It is `ready` while no cell is
  * edited, `enter` when typing opened the cell editor (arrow keys commit),
  * `edit` after F2 or a double-click (arrow keys move the caret), and `point`
- * while an arrow key or the pointer has just picked a reference for a
- * formula. A host-supplied editor is `edit`; a list rule's list is `ready`.
+ * while an arrow key or the pointer has just picked a reference for a formula.
+ * A host-supplied editor is `edit`; a list rule's list is `ready`.
  */
 export type CellMode = "ready" | "enter" | "edit" | "point";
 
@@ -139,8 +139,8 @@ export interface CellEditorInstance {
   /** Called when the cell moves on screen, for example on scroll or resize. */
   reposition(rect: CellEditorRect): void;
   /**
-   * Called on Enter, Tab or focus loss: return the text to write, or `undefined`
-   * to cancel; a promise keeps the editor open until it settles.
+   * Called on Enter, Tab or focus loss to get the text to write. Return
+   * `undefined` to cancel; a promise keeps the editor open until it settles.
    */
   commit(navigation: CellEditorNavigation): string | undefined | Promise<string | undefined>;
   /** Called on Escape or when the grid ends the edit without writing. */
@@ -284,8 +284,8 @@ export interface GridActions {
   /** Clear the selection's contents and formatting, as one undoable step. */
   clearAll(): void;
   /**
-   * Put `=SUM(...)` in the focus cell over the contiguous numbers directly
-   * above it, or to its left when there are none above.
+   * Put a `=SUM(...)` total in the focus cell. It sums the contiguous numbers
+   * directly above it, or to its left when there are none above.
    */
   autoSum(): void;
   /**
@@ -332,18 +332,18 @@ export interface GridActions {
   /** Delete the focus cell's column. */
   deleteColumn(): void;
   /**
-   * Ctrl++, as in Excel: with whole rows selected, insert as many rows above
-   * them; with whole columns, as many columns to their left. For any other
-   * range it inserts the entire rows (`entire: "row"`) or columns
-   * (`entire: "column"`) of the range, or shifts the cells from the range on
-   * right (`shift: "right"`) or down (`shift: "down"`), with the references
-   * to them following, as Excel's Shift cells does. An insert that would
-   * push cells that are not blank off the sheet does nothing and says so.
-   * Without either, it inserts rows for a range at least as wide as it is
-   * tall and columns for a taller one. The change applies before the call
-   * returns. With `ask: true` and neither, as the Ctrl++ key passes, Excel's
-   * Insert dialog asks first, starting on Shift cells down for a wide range
-   * and Shift cells right for a tall one.
+   * Insert cells, rows or columns, as Ctrl++ does in Excel. With whole rows
+   * selected, it inserts as many rows above them; with whole columns, as many
+   * columns to their left. For any other range it inserts the entire rows
+   * (`entire: "row"`) or columns (`entire: "column"`) of the range, or shifts
+   * the cells from the range on right (`shift: "right"`) or down (`shift:
+   * "down"`), with the references to them following, as Excel's Shift cells
+   * does. An insert that would push cells that are not blank off the sheet does
+   * nothing and says so. Without either, it inserts rows for a range at least
+   * as wide as it is tall and columns for a taller one. The change applies
+   * before the call returns. With `ask: true` and neither, as the Ctrl++ key
+   * passes, Excel's Insert dialog asks first, starting on Shift cells down for
+   * a wide range and Shift cells right for a tall one.
    */
   insertCells(options?: {
     entire?: "row" | "column";
@@ -351,13 +351,14 @@ export interface GridActions {
     ask?: boolean;
   }): void;
   /**
-   * Ctrl+-, as in Excel: delete the selected whole rows or columns, or, for
-   * any other range, its entire rows or columns, or the range's cells with
-   * the cells right of it (`shift: "right"`) or below it (`shift: "down"`)
-   * moving left or up over them; references to deleted cells become
-   * `#REF!`. The choice without options is as {@link GridActions.insertCells}
-   * makes it. The change applies before the call returns; with `ask: true`
-   * and neither, as the Ctrl+- key passes, Excel's Delete dialog asks first.
+   * Delete cells, rows or columns, as Ctrl+- does in Excel. It deletes the
+   * selected whole rows or columns, or, for any other range, its entire rows or
+   * columns, or the range's cells with the cells right of it (`shift: "right"`)
+   * or below it (`shift: "down"`) moving left or up over them; references to
+   * deleted cells become `#REF!`. The choice without options is as
+   * {@link GridActions.insertCells} makes it. The change applies before the
+   * call returns; with `ask: true` and neither, as the Ctrl+- key passes,
+   * Excel's Delete dialog asks first.
    */
   deleteCells(options?: {
     entire?: "row" | "column";
@@ -375,12 +376,12 @@ export interface GridActions {
    */
   formatCells(format?: { style?: Partial<CellStyle>; border?: BorderPreset }): void;
   /**
-   * Data › Data Validation: open Excel's Data Validation dialog for the
-   * selection, with Settings, Input Message and Error Alert tabs showing the
+   * Open the Data Validation dialog for the selection (Data › Data Validation).
+   * As in Excel, its Settings, Input Message and Error Alert tabs show the
    * active cell's rule. OK gives the selected cells the rule, or removes it
    * after Clear All, as one undoable step. When the selection holds several
-   * kinds of rule, or cells with and without one, Excel's question comes
-   * first. The dialog's code loads the first time it opens. Does nothing on a
+   * kinds of rule, or cells with and without one, Excel's question comes first.
+   * The dialog's code loads the first time it opens. Does nothing on a
    * read-only grid.
    */
   dataValidation(): void;
@@ -399,9 +400,10 @@ export interface GridActions {
   /** Remove the filter on the given column, or on the focus cell's column. */
   clearFilter(col?: number): void;
   /**
-   * Data › Filter (Ctrl+Shift+L): turn the AutoFilter on for the table, the
-   * selected range or the current region around the focus cell, whose first
-   * row becomes the header; or off when the sheet has one.
+   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. It
+   * turns off when the sheet has one; else it turns on for the table, the
+   * selected range or the current region around the focus cell, whose first row
+   * becomes the header.
    */
   toggleAutoFilter(): void;
   /** Data › Clear: remove every column filter of the sheet; the filter buttons stay. */
@@ -409,8 +411,9 @@ export interface GridActions {
   /** Data › Reapply: filter again, after edits changed which rows match. */
   reapplyFilter(): void;
   /**
-   * Filter the focus cell's column to the focus cell's value, as Excel's
-   * "Filter by Selected Cell's Value"; turns the AutoFilter on first if needed.
+   * Filter the focus cell's column to the focus cell's value. This is Excel's
+   * "Filter by Selected Cell's Value"; it turns the AutoFilter on first if
+   * needed.
    */
   filterBySelection(): void;
   /** Copy the focused rectangle to the system clipboard. Never rejects. */
@@ -426,10 +429,11 @@ export interface GridActions {
   /** Paste keeping only resolved values — no formulas, no styles (Ctrl+Shift+V). Never rejects. */
   pasteValues(): Promise<ClipboardOutcome>;
   /**
-   * Excel's Paste Special: paste parts of the copied cells, combine their
-   * numbers with the target's, skip blanks, transpose or link. With
-   * `{ ask: true }` the Paste Special dialog chooses first (Ctrl+Alt+V). Not
-   * available while a cut waits, as in Excel. Never rejects.
+   * Open Excel's Paste Special for the copied cells. It can paste parts of the
+   * copied cells, combine their numbers with the target's, skip blanks,
+   * transpose or link. With `{ ask: true }` the Paste Special dialog chooses
+   * first (Ctrl+Alt+V). Not available while a cut waits, as in Excel. Never
+   * rejects.
    */
   pasteSpecial(options?: PasteSpecialOptions): Promise<ClipboardOutcome>;
   /**
@@ -463,10 +467,10 @@ export interface GridActions {
    */
   deleteNote(): void;
   /**
-   * Open Excel's Pick From Drop-down List on the focus cell, as Alt+Down
-   * does: the text entries of the column above and below it, sorted, in a
-   * list under the cell. Does nothing when there are none, or on a read-only
-   * grid.
+   * Open a list of the column's entries under the focus cell, as Alt+Down does.
+   * This is Excel's Pick From Drop-down List: the text entries of the column
+   * above and below the cell, sorted. Does nothing when there are none, or on a
+   * read-only grid.
    */
   pickFromList(): void;
   /**
@@ -812,9 +816,9 @@ export interface ContextMenuItem {
   /** Rows of a submenu. The row opens it on click, hover or the Right Arrow key and runs nothing itself. */
   items?: readonly ContextMenuItem[];
   /**
-   * Show `items` inside this row as a row of icon buttons, labelled by
-   * their tooltips, as Excel's "Paste Options:" row, instead of a submenu.
-   * The Left and Right Arrow keys move between the buttons.
+   * Show `items` as a row of icon buttons instead of a submenu. The buttons sit
+   * inside this row, labelled by their tooltips, as Excel's "Paste Options:"
+   * row. The Left and Right Arrow keys move between the buttons.
    */
   inline?: boolean;
 }
@@ -891,9 +895,10 @@ export interface GridConfig {
   /** Built-in Ctrl+F find widget: enabled (true, default) or disabled (false). */
   find?: boolean;
   /**
-   * Excel's AutoComplete for cell values (default true): typing a text entry
-   * completes it from the entries above and below in the column. `false`
-   * turns it off, as Excel's "Enable AutoComplete for cell values" does.
+   * Complete typed text from the column's entries (default true). This is
+   * Excel's AutoComplete for cell values: typing a text entry completes it from
+   * the entries above and below in the column. `false` turns it off, as Excel's
+   * "Enable AutoComplete for cell values" does.
    */
   autoComplete?: boolean;
   /** How a paste treats the cells it lands on. */
@@ -1033,14 +1038,14 @@ export interface SearchOptions {
   /** Match only when the whole cell text equals the query (default false: substring). */
   wholeCell?: boolean;
   /**
-   * What a cell is searched by, as in Excel's "Look in": a formula cell's
-   * formula text (`"formulas"`, the default) or its result (`"values"`), or
-   * the cell's note (`"notes"`). Replace rewrites formula text only when
+   * What a cell is searched by, as Excel's "Look in" sets. It is a formula
+   * cell's formula text (`"formulas"`, the default) or its result (`"values"`),
+   * or the cell's note (`"notes"`). Replace rewrites formula text only when
    * looking in formulas, and note text when looking in notes.
    */
   lookIn?: "formulas" | "values" | "notes";
   /**
-   * Where to search, as in Excel's "Within": the sheet (`"sheet"`, the
+   * Where to search, as Excel's "Within" sets. It is the sheet (`"sheet"`, the
    * default) or every visible sheet in tab order (`"workbook"`). A workbook
    * search ignores `sheet` and the selection.
    */
@@ -1178,9 +1183,10 @@ export interface GridEvents {
   /** Emitted after `setTheme` or `replaceTheme` changes the base theme. Holds a copy. */
   "theme-change": { theme: Theme };
   /**
-   * Emitted once when the worker renderer could not start or stopped and the
-   * grid fell back to the main-thread canvas renderer. `error.context.failure`
-   * is `spawn`, `crash`, `protocol`, `timeout` or `fatal`.
+   * Emitted once when the grid falls back to the main-thread canvas renderer.
+   * That happens when the worker renderer could not start or stopped.
+   * `error.context.failure` is `spawn`, `crash`, `protocol`, `timeout` or
+   * `fatal`.
    */
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
   /** A `DataSource.getRows` call failed; `request` is the request it was given. */
@@ -1243,9 +1249,9 @@ export interface Grid {
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**
-   * Effective style of the focus cell: its own style over its column's
-   * `cellStyle`, with the column's `numberFormat` when neither sets one.
-   * Empty when nothing is selected.
+   * The style the focus cell shows. It is the cell's own style over its
+   * column's `cellStyle`, with the column's `numberFormat` when neither sets
+   * one. Empty when nothing is selected.
    */
   getFocusCellStyle(): CellStyle;
   /**
@@ -1296,8 +1302,8 @@ export interface Grid {
    */
   goToCell(addr: CellAddress): boolean;
   /**
-   * The active cell in sheet rows: the selection's active cell, or the cell
-   * {@link goToCell} made active on a hidden row; null without one.
+   * The active cell, in sheet rows. It is the selection's active cell, or the
+   * cell {@link goToCell} made active on a hidden row; null without one.
    */
   getActiveSheetCell(): CellAddress | null;
   /**
@@ -1324,11 +1330,11 @@ export interface Grid {
   /** Imperative patch: merge `theme` into the accumulated base theme. */
   setTheme(theme: Partial<Theme>): void;
   /**
-   * Option-level replacement: re-run construction-time resolution
-   * (`DEFAULT_THEME < CSS custom properties < theme`) with the new partial.
-   * `undefined` restores the CSS-variable/default resolution. Adapters call
-   * this for their declarative `theme` prop; imperative patching stays on
-   * {@link setTheme}.
+   * Replace the theme option with a new partial theme. It re-runs the
+   * construction-time resolution (`DEFAULT_THEME < CSS custom properties <
+   * theme`) with the new partial. `undefined` restores the CSS-variable/default
+   * resolution. Adapters call this for their declarative `theme` prop;
+   * imperative patching stays on {@link setTheme}.
    */
   replaceTheme(theme: Partial<Theme> | undefined): void;
   /** The effective (post-zoom) theme the renderer is currently painting with. */
@@ -1345,8 +1351,8 @@ export interface Grid {
    */
   setConfig(config: GridConfig | undefined): void;
   /**
-   * Apply arbitrary patches as one undoable Grid commit. No-op when read-only.
-   * Use `Store.applyTransaction` only for low-level writes that intentionally
+   * Apply patches as one change the user can undo. No-op when read-only. Use
+   * `Store.applyTransaction` only for low-level writes that intentionally
    * bypass Grid history and policy.
    *
    * @example
@@ -1363,11 +1369,12 @@ export interface Grid {
    * @see Transaction
    */
   applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
-  /** Deterministically export the complete authoritative workbook document. */
+  /** Export the whole workbook document. The export is complete, authoritative, deterministic. */
   exportSnapshot(): WorkbookSnapshot;
   /**
-   * Apply host-supplied operations without undo history or outgoing dirty state.
-   * The resulting change event has `source: "remote"`.
+   * Apply changes from the host, such as a collaborator's edits. They do not
+   * join the undo history or mark outgoing dirty state. The resulting change
+   * event has `source: "remote"`.
    */
   applyRemoteOperations(
     operations: readonly DocumentOp[],
@@ -1393,10 +1400,10 @@ export interface Grid {
    */
   aggregate(col: number, op: AggregateOp): number;
   /**
-   * Excel's quick sort by column `col`: sort the cells of the table body
-   * that holds the focus cell, or else of the selected range, or else of the
-   * current region around the focus cell. A first row of text over other
-   * values stays as a header.
+   * Sort by column `col`, as Excel's quick sort does. It sorts the cells of the
+   * table body that holds the focus cell, or else of the selected range, or
+   * else of the current region around the focus cell. A first row of text over
+   * other values stays as a header.
    *
    * @example
    * ```ts
@@ -1429,9 +1436,9 @@ export interface Grid {
    */
   setColumnFilter(col: number, filter: ColumnFilter | null): void;
   /**
-   * Sort the displayed rows of the active sheet by `keys` (first key primary;
-   * stable) without moving any cell; an empty list clears the view sort. The
-   * keys are saved with the sheet and export to XLSX as `sortState`.
+   * Sort the rows shown on the active sheet without moving any cell. Rows sort
+   * by `keys` (first key primary; stable); an empty list clears the view sort.
+   * The keys are saved with the sheet and export to XLSX as `sortState`.
    *
    * @example
    * ```ts
@@ -1445,10 +1452,10 @@ export interface Grid {
    */
   setViewSort(keys: readonly SortKey[]): ApplyTransactionResult;
   /**
-   * Sort the cells of `range` in place, as Excel's Sort does: one undoable
-   * change that collaborators receive as one transaction. With `hasHeader`
-   * the first row stays. Merged cells of different sizes reject the sort and
-   * emit `mutation-rejected`.
+   * Sort the cells of `range` in place, as Excel's Sort does. It is one
+   * undoable change that collaborators receive as one transaction. With
+   * `hasHeader` the first row stays. Merged cells of different sizes reject the
+   * sort and emit `mutation-rejected`.
    *
    * @example
    * ```ts
@@ -1495,9 +1502,10 @@ export interface Grid {
   /** The active sheet's AutoFilter, or `null` when it has none. */
   getAutoFilter(): AutoFilter | null;
   /**
-   * Filter again with the current column filters, as Excel's Reapply: rows
+   * Filter again with the current column filters, as Excel's Reapply does. Rows
    * whose values changed since the filter was set show or hide. Edits do not
-   * re-filter on their own, as in Excel. One undo step; a no-op without filters.
+   * re-filter on their own, as in Excel. One undo step; a no-op without
+   * filters.
    */
   reapplyFilter(): ApplyTransactionResult;
   /**
@@ -1512,8 +1520,9 @@ export interface Grid {
   /** Currently hidden data rows on the active sheet. */
   hiddenRows(): readonly number[];
   /**
-   * Whether the last change is a paste on the active sheet that wrote into
-   * hidden rows, which `actions.pasteVisibleRows()` can paste on the shown rows only.
+   * Whether the last paste can be redone on the shown rows only. True when the
+   * last change is a paste on the active sheet that wrote into hidden rows,
+   * which `actions.pasteVisibleRows()` can paste on the shown rows only.
    */
   canPasteVisibleRows(): boolean;
   /**
@@ -1607,10 +1616,11 @@ export interface Grid {
     options?: { signal?: AbortSignal },
   ): Promise<void>;
   /**
-   * Find cells matching `query`, which takes Excel's wildcards (`*`, `?`,
-   * `~`); highlights matches, selects the first, emits `search`, returns the result.
+   * Find cells matching `query`, with Excel's wildcards (`*`, `?`, `~`). It
+   * highlights matches, selects the first, emits `search`, returns the result.
    * On the active sheet a selection of more than one cell limits the search to
-   * it, as in Excel; the selection stays and the active cell moves to the match.
+   * it, as in Excel; the selection stays and the active cell moves to the
+   * match.
    */
   search(query: string, opts?: SearchOptions): SearchResult;
   /** Move the active match to the next match and scroll it into view. */
@@ -1618,8 +1628,9 @@ export interface Grid {
   /** Move the active match to the previous match and scroll it into view. */
   findPrev(): SearchResult;
   /**
-   * Make match `index` of the current search the active match, select it and
-   * scroll to it, showing its sheet, as clicking a Find All result does.
+   * Go to match `index` of the current search. It becomes the active match,
+   * selected and scrolled to, with its sheet shown, as clicking a Find All
+   * result does.
    */
   selectMatch(index: number): SearchResult;
   /** Clear the current search and its highlights. */
@@ -1642,11 +1653,11 @@ export interface Grid {
    */
   replaceAll(replacement: string): ReplaceResult;
   /**
-   * The first `limit` (default 1,000) changes `replaceAll(replacement)` would
-   * make, in search order, without writing: each cell or note with its text
-   * before and after, and how many changes it makes in all. It comes from the
-   * same plan as `replaceAll`, so it lists exactly what that writes. Empty
-   * when read-only.
+   * List the changes `replaceAll(replacement)` would make, without writing. It
+   * gives the first `limit` (default 1,000), in search order: each cell or note
+   * with its text before and after, and how many changes it makes in all. It
+   * comes from the same plan as `replaceAll`, so it lists exactly what that
+   * writes. Empty when read-only.
    */
   previewReplaceAll(replacement: string, limit?: number): ReplacePreview;
   /** Insert `count` (default 1) empty rows at row `at` of the active sheet, as one undo step. */
@@ -1660,7 +1671,7 @@ export interface Grid {
    * one undo step. The last column is never removed.
    */
   removeColumns(at: number, count?: number): void;
-  /** Add a sheet with a stable ID and return its actionable transaction outcome. */
+  /** Add a sheet with a stable ID. Returns the transaction's outcome, which the host can act on. */
   addSheet(input: AddSheetInput): SheetLifecycleResult;
   /** Remove a sheet while preserving at least one visible worksheet. */
   removeSheet(id: SheetId): SheetLifecycleResult;
@@ -1669,12 +1680,12 @@ export interface Grid {
   /** Move a sheet to position `toIndex` in the sheet order. */
   moveSheet(id: SheetId, toIndex: number): SheetLifecycleResult;
   /**
-   * Copy a sheet, as Excel's Move or Copy with "Create a copy" does: its
-   * cells, formats, rules, tables, charts and pivots, and its sheet-scoped
-   * names. The copy is named like `Sales (2)` unless `name` is given, and goes
-   * to tab position `index` (default: right after the sheet). In the copy,
-   * references to the sheet itself refer to the copy, and its tables get new
-   * names. `sheet` in the result is the copy's ID.
+   * Copy a sheet, as Excel's Move or Copy with "Create a copy" does. The copy
+   * gets its cells, formats, rules, tables, charts and pivots, and its
+   * sheet-scoped names. The copy is named like `Sales (2)` unless `name` is
+   * given, and goes to tab position `index` (default: right after the sheet).
+   * In the copy, references to the sheet itself refer to the copy, and its
+   * tables get new names. `sheet` in the result is the copy's ID.
    */
   copySheet(id: SheetId, options?: { index?: number; name?: string }): SheetLifecycleResult;
   /**
@@ -1756,8 +1767,9 @@ export interface Grid {
   /** The note on `addr`, or null. */
   getNote(addr: CellAddress): string | null;
   /**
-   * Live-update the render window overscan (row/column positions painted past
-   * each edge); `undefined` restores the default of 6.
+   * Change how far past each edge the grid paints. The overscan counts
+   * row/column positions and applies at once; `undefined` restores the default
+   * of 6.
    */
   setOverscan(overscan?: number): void;
   /**
@@ -1782,11 +1794,11 @@ export interface Grid {
   /** Open the cell editor at a view cell, optionally seeding text / selecting all. */
   beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
   /**
-   * Ctrl+Arrow-style jump target: the data-run edge from (row, col) on the
+   * Where Ctrl+Arrow would jump from (row, col). It is the data-run edge on the
    * moved axis (row for vertical moves, col for horizontal), or null when the
    * store is not columnar. Under an active sort/filter view, `row` is a view
-   * position and vertical moves return view positions. For hosts building
-   * their own keymaps (`config.keyboard`).
+   * position and vertical moves return view positions. For hosts building their
+   * own keymaps (`config.keyboard`).
    */
   dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
   /** Set one row's persistent display height through document history. */
@@ -1807,8 +1819,8 @@ export interface Grid {
   /** The content zoom factor, from 0.5 to 2. */
   getZoom(): number;
   /**
-   * Which renderer is actually active: `"worker"` when the OffscreenCanvas
-   * worker constructed successfully, `"canvas"` otherwise (including after a
+   * Which renderer is active. It is `"worker"` when the OffscreenCanvas worker
+   * constructed successfully, `"canvas"` otherwise (including after a
    * `renderer-fallback`).
    */
   rendererKind(): "canvas" | "worker";
@@ -1817,14 +1829,14 @@ export interface Grid {
   /** Repaint the grid now, for example after a custom renderer's inputs changed. */
   refresh(): void;
   /**
-   * Drop the memory this grid can build again: decoded cell strings, rendered
-   * number text, compiled number formats, text measurement and unused overlay
-   * nodes, in the grid and in its worker renderer, and what the open side
-   * panel can build again, such as the version that version history keeps
-   * rebuilt. Document data, undo history and the visible output do not
-   * change. The next frame and the next use build again what they need. Call
-   * it on a memory signal or when the page goes to the background; it does
-   * nothing after `destroy()`.
+   * Free the memory this grid can build again. That is decoded cell strings,
+   * rendered number text, compiled number formats, text measurement and unused
+   * overlay nodes, in the grid and in its worker renderer, and what the open
+   * side panel can build again, such as the version that version history keeps
+   * rebuilt. Document data, undo history and the visible output do not change.
+   * The next frame and the next use build again what they need. Call it on a
+   * memory signal or when the page goes to the background; it does nothing
+   * after `destroy()`.
    *
    * Number format caches are shared by all grids on the page, so a trim also
    * drops them for the other grids. WebAssembly memory does not shrink; call

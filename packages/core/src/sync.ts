@@ -272,9 +272,10 @@ function create_default_mutation_id(): string {
 }
 
 /**
- * Deterministic, transport-neutral optimistic sync. Local rendering is never
- * blocked: changes queue immediately, while hosts explicitly call `sendNext`
- * or `retry` to perform network work.
+ * Keeps a document in sync with a server while edits show at once. The sync is
+ * deterministic, optimistic and works over any transport. Local rendering is
+ * never blocked: changes queue immediately, while hosts explicitly call
+ * `sendNext` or `retry` to perform network work.
  *
  * @example
  * ```ts
@@ -412,7 +413,10 @@ export class SyncCoordinator {
     return () => this.listeners.delete(listener);
   }
 
-  /** Resolves after durable work is restored and every startup commit is visible locally. */
+  /**
+   * Resolves when the coordinator is ready to use. By then, saved pending work
+   * is restored and every startup commit is visible locally.
+   */
   async ready(): Promise<void> {
     await this.ready_promise;
     await Promise.all(this.persistence.values());
@@ -422,8 +426,9 @@ export class SyncCoordinator {
   }
 
   /**
-   * Update connectivity. Reconnection drains durable work in order; going
-   * offline aborts in-flight requests so retries retain their mutation IDs.
+   * Tell the coordinator whether the network is up. Reconnection drains durable
+   * work in order; going offline aborts in-flight requests so retries retain
+   * their mutation IDs.
    */
   setOnline(online: boolean): void {
     if (this.destroyed) return;

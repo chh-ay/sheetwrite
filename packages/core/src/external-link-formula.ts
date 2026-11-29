@@ -184,10 +184,11 @@ function book_name(qualifier: string, text: string): ExternalSheetName | undefin
 }
 
 /**
- * The formula with each sheet of another workbook replaced by `replace`,
- * which returns the new text before `!`, or undefined when the formula cannot
- * be written that way. Text in quotes and structured references stay as they
- * are. A folder before `[` in a quoted name is left out.
+ * Rewrite the names of other workbooks' sheets in a formula. Each such sheet is
+ * replaced by `replace`, which returns the new text before `!`, or undefined
+ * when the formula cannot be written that way. Text in quotes and structured
+ * references stay as they are. A folder before `[` in a quoted name is left
+ * out.
  *
  * @param formula - Formula text, with or without the leading `=`.
  * @param replace - Called for each name of another workbook; returns its new text.

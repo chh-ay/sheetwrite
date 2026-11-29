@@ -26,8 +26,8 @@ export interface FormulaSheetReads {
   /** The value a cell shows: a formula's result, or the value typed in it. */
   value(sheet: SheetId, row: number, col: number): CellScalar;
   /**
-   * Where Ctrl+Arrow lands from a cell: the row (for `dRow`) or column (for
-   * `dCol`) at the edge of the block of filled cells. One of `dRow` and
+   * Where Ctrl+Arrow lands from a cell. It is the row (for `dRow`) or column
+   * (for `dCol`) at the edge of the block of filled cells. One of `dRow` and
    * `dCol` is -1 or 1, the other 0.
    */
   edge(sheet: SheetId, row: number, col: number, dRow: number, dCol: number): number;

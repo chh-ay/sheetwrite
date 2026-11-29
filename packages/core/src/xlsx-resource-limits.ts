@@ -2,8 +2,9 @@ import { SheetwriteError } from "./errors.js";
 import type { XlsxResourceLimits } from "./types/xlsx.js";
 
 /**
- * Codec defaults combine SpreadsheetML worksheet dimensions with independent
- * ZIP/XML and aggregate-work ceilings for untrusted in-memory conversion.
+ * Default size limits for XLSX import and export. These codec defaults combine
+ * SpreadsheetML worksheet dimensions with independent ZIP/XML and
+ * aggregate-work ceilings for untrusted in-memory conversion.
  */
 export const DEFAULT_XLSX_RESOURCE_LIMITS: Readonly<XlsxResourceLimits> = Object.freeze({
   // Bound caller input and the single returned byte array.

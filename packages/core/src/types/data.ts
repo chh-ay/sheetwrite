@@ -74,8 +74,9 @@ export interface DataSourceCapabilities {
   /** Paging contract version; must be `2`. */
   protocol: 2;
   /**
-   * `"windowed"` when `getRows` can return only the requested column runs;
-   * `"full-width"` when every request must cover all columns.
+   * Whether `getRows` can return only some columns. `"windowed"` when `getRows`
+   * can return only the requested column runs; `"full-width"` when every
+   * request must cover all columns.
    */
   columns: "windowed" | "full-width";
 }

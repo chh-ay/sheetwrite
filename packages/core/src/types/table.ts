@@ -67,8 +67,9 @@ export interface WorkbookTableStyle {
 }
 
 /**
- * OOXML table features outside the persisted rule subset are retained as explicit
- * loss metadata rather than silently flattened into an ordinary range.
+ * Excel table features that Sheetwrite keeps as a record of what was lost.
+ * OOXML table features outside the persisted rule subset are retained as
+ * explicit loss metadata rather than silently flattened into an ordinary range.
  */
 export type WorkbookTableUnsupportedFeature =
   | "auto-filter"

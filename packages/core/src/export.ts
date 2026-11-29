@@ -82,11 +82,12 @@ function csv_rows(
 }
 
 /**
- * Export the current visible CSV view (UTF-8 BOM, CRLF): visible columns and
- * view-ordered rows surviving sort, filter, hidden-row, and group state. String
- * values beginning with `= + - @ \t \r` are prefixed with `'`. The synchronous
- * API returns one in-memory string, but fetches at most
- * `maxWriterWindowRows` view rows from the store per read.
+ * Export the rows and columns the view shows as CSV. The text has a UTF-8 BOM
+ * and CRLF line ends, and holds the visible columns and the view-ordered rows
+ * left after sort, filter, hidden-row, and group state. String values beginning
+ * with `= + - @ \t \r` are prefixed with `'`. The synchronous API returns one
+ * in-memory string, but fetches at most `maxWriterWindowRows` view rows from
+ * the store per read.
  *
  * @throws {@link IncompleteDataError} before serialization when a paged sheet is incomplete.
  * @throws {@link DelimitedTextResourceError} when a configured resource ceiling is exceeded.
@@ -204,11 +205,12 @@ export function toTsvStream(
 }
 
 /**
- * Parse the fixed comma dialect: quoted delimiters/newlines, doubled quotes,
- * bare CR, LF, or CRLF records, Unicode, trailing empty fields, and one optional
- * leading UTF-8 BOM. The synchronous API consumes an existing in-memory string
- * and returns an in-memory grid; it does not stream. Scanning enforces
- * resource ceilings before materializing the next oversized field or record.
+ * Parse CSV text with commas into rows of fields. The fixed comma dialect
+ * handles quoted delimiters/newlines, doubled quotes, bare CR, LF, or CRLF
+ * records, Unicode, trailing empty fields, and one optional leading UTF-8 BOM.
+ * The synchronous API consumes an existing in-memory string and returns an
+ * in-memory grid; it does not stream. Scanning enforces resource ceilings
+ * before materializing the next oversized field or record.
  *
  * @param text - The CSV file's text.
  * @param options - Resource limits that replace the defaults, and a signal

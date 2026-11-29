@@ -69,8 +69,9 @@ export class PersistenceError extends SheetwriteError {
 }
 
 /**
- * Mount a grid over a validated, non-dirty snapshot. The grid owns and disposes
- * the hydrated store just like one created through `createGrid`.
+ * Mount a grid over a saved snapshot. The snapshot must be validated and have
+ * no unsaved changes. The grid owns and disposes the hydrated store just like
+ * one created through `createGrid`.
  *
  * @param host - Element the grid renders into. The grid fills it and follows its
  *   size, so give it a height.
@@ -167,12 +168,13 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
   }
 
   /**
-   * Record every later commit of `documentId` in `journal`, as part of the
-   * commit: if the journal rejects, the commit is not applied, published or
-   * acknowledged, and the client keeps it pending. While a journal is
-   * attached, a commit without `authorId` is rejected. The journal must
-   * already describe the current version, for example a `HistoryArchive`
-   * initialized with the loaded snapshot.
+   * Record every later commit of a document in a history journal. Each commit
+   * of `documentId` goes into `journal` as part of the commit: if the journal
+   * rejects, the commit is not applied, published or acknowledged, and the
+   * client keeps it pending. While a journal is attached, a commit without
+   * `authorId` is rejected. The journal must already describe the current
+   * version, for example a `HistoryArchive` initialized with the loaded
+   * snapshot.
    */
   recordHistory(documentId: string, journal: CommitJournal): void {
     const document = this.documents.get(documentId);
@@ -187,9 +189,10 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
   }
 
   /**
-   * Validate every member version against the default sync limits, apply the
-   * members in order to the document's store, and publish all of them only
-   * when every member applied. A failure rebuilds the committed store state.
+   * Apply several versions together, all or none. Every member version is
+   * validated against the default sync limits and applied in order to the
+   * document's store; all of them are published only when every member
+   * applied. A failure rebuilds the committed store state.
    */
   async commitBatch(request: PersistenceBatchCommitRequest): Promise<PersistenceCommitResponse> {
     return this.commit_versions(request, split_batch_versions(request));

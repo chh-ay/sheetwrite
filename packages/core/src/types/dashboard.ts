@@ -52,9 +52,10 @@ export interface DashboardSlicerItem {
   /** Caption; absent shows the column name. */
   title?: string;
   /**
-   * Values that no row has under the other slicers, as Excel's slicer
-   * settings: `"dim"` (Visually indicate items with no data, the default),
-   * `"hide"` (Hide items with no data) or `"show"` (neither).
+   * How the slicer shows values that no row has under the other slicers. The
+   * options follow Excel's slicer settings: `"dim"` (Visually indicate items
+   * with no data, the default), `"hide"` (Hide items with no data) or `"show"`
+   * (neither).
    */
   itemsWithNoData?: "dim" | "hide" | "show";
 }
@@ -104,8 +105,8 @@ export interface Dashboard {
 }
 
 /**
- * The static content of one dashboard item, as core computes it for an XLSX
- * export: Excel has no dashboard sheet, so the export writes these values.
+ * The static content of one dashboard item for an XLSX export. Core computes
+ * it; Excel has no dashboard sheet, so the export writes these values.
  */
 export interface DashboardItemExport {
   /** `DashboardItem.id` of the item this content fills. */

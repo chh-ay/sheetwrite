@@ -811,7 +811,10 @@ export class HistoryArchive {
     return { ...content, id: encoded.id };
   }
 
-  /** Name the archived head. The host flushes pending edits first, so the name covers them. */
+  /**
+   * Save the current version under a name. The host flushes pending edits
+   * first, so the name covers them.
+   */
   async saveVersion(
     name: string,
     authorId: string,
@@ -1009,9 +1012,9 @@ export class HistoryArchive {
   }
 
   /**
-   * One page of the difference between two retained versions: the cells that
-   * changed, with before and after and who wrote them; sheets added, removed
-   * or changed outside their cells; and workbook fields that changed.
+   * One page of the changes between two retained versions. It lists the cells
+   * that changed, with before and after and who wrote them; sheets added,
+   * removed or changed outside their cells; and workbook fields that changed.
    *
    * Both versions are rebuilt in private engine instances, or taken from the
    * last `readVersion` or restore, and compared in bounded windows by the
@@ -1323,9 +1326,10 @@ export class HistoryArchive {
   }
 
   /**
-   * Remove automatic versions made at or before `beforeTime` (default: the age
-   * ceiling) and, oldest first, while the archive is above `targetBytes`.
-   * Named versions and every record they need stay.
+   * Remove old automatic versions to free space. It removes those made at or
+   * before `beforeTime` (default: the age ceiling) and, oldest first, more
+   * while the archive is above `targetBytes`. Named versions and every record
+   * they need stay.
    */
   async prune(options: PruneOptions = {}): Promise<void> {
     return this.serialized(async () => {

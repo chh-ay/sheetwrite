@@ -164,9 +164,9 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
 }
 
 /**
- * Vue constructor type for Sheetwrite components: Sheetwrite-owned props,
- * emitted events exposed as `on*` listener props, and the exposed instance
- * surface reachable through a template ref.
+ * The Vue constructor type of a Sheetwrite component. It covers the
+ * Sheetwrite-owned props, emitted events exposed as `on*` listener props, and
+ * the exposed instance surface reachable through a template ref.
  */
 export type SheetwriteComponentConstructor<Props, Emits, Expose = object> = new () => Expose &
   ComponentPublicInstance & {
