@@ -19,6 +19,8 @@ const MIN_WIDTH = 280;
 const MAX_WIDTH = 720;
 /** The width of cells a panel always leaves beside it, in CSS pixels. */
 const MIN_CELLS_WIDTH = 160;
+/** A grid narrower than this, a phone's, shows a panel over its whole width. */
+const COVER_BELOW = 600;
 /** One arrow-key step of the resize handle; Shift+arrow moves four. */
 const KEY_STEP = 16;
 const SHIFT_STEPS = 4;
@@ -31,9 +33,11 @@ let panel_serial = 0;
  * session. The range follows the grid: the panel leaves at least 160 px of
  * cells, but never narrows below 280 px. A narrower grid shrinks the panel
  * only while it is narrow; the chosen width comes back when the grid widens.
+ * Below 600 px the panel covers the whole grid instead, and cannot be resized.
  */
 export class PanelWidth {
   private chosen = DEFAULT_WIDTH;
+  private watcher: (() => void) | undefined;
 
   /**
    * @param host_width - The grid's width now; 0 while it is not laid out,
@@ -53,24 +57,50 @@ export class PanelWidth {
     return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, host_width - MIN_CELLS_WIDTH));
   }
 
-  /** The width the panel takes in the grid's width now. */
+  /** The width the panel takes beside the cells in the grid's width now. */
   get value(): number {
     return Math.min(Math.max(this.chosen, MIN_WIDTH), this.max);
+  }
+
+  /** Whether the panel covers the whole grid, which is too narrow to share. */
+  get covers(): boolean {
+    const host_width = this.host_width();
+    return host_width !== 0 && host_width < COVER_BELOW;
   }
 
   /** Choose `width`, clamped to the range, and put the panel at it. */
   set(width: number): void {
     this.chosen = Math.min(Math.max(Math.round(width), MIN_WIDTH), this.max);
     this.apply();
+    this.watcher?.();
+  }
+
+  /** The grid changed its width: the open panel's handle shows the new range. */
+  resized(): void {
+    this.watcher?.();
+  }
+
+  /** Call `watcher` after each change of width or range, until the returned stop. */
+  watch(watcher: () => void): () => void {
+    this.watcher = watcher;
+    return () => {
+      if (this.watcher === watcher) this.watcher = undefined;
+    };
   }
 }
 
 /**
  * The window-splitter handle on the panel's inner edge. Dragging it resizes
  * the panel; with focus, Left and Right arrows widen and narrow it, Shift
- * takes bigger steps, and Home and End go to the narrowest and widest.
+ * takes bigger steps, and Home and End go to the narrowest and widest. It is
+ * hidden while the panel covers the grid. Returns the handle and a stop for
+ * its updates.
  */
-function resize_handle(width: PanelWidth, panel_id: string, title: string): HTMLElement {
+function resize_handle(
+  width: PanelWidth,
+  panel_id: string,
+  title: string,
+): [HTMLElement, () => void] {
   const handle = document.createElement("div");
   handle.className = "sheetwrite-panel-resize";
   handle.tabIndex = 0;
@@ -81,24 +111,20 @@ function resize_handle(width: PanelWidth, panel_id: string, title: string): HTML
   handle.setAttribute("aria-valuemin", String(width.min));
 
   const show = (): void => {
+    handle.hidden = width.covers;
     handle.setAttribute("aria-valuemax", String(width.max));
     handle.setAttribute("aria-valuenow", String(width.value));
   };
-  const resize = (to: number): void => {
-    width.set(to);
-    show();
-  };
   show();
-  // The grid can narrow while the panel is open, which lowers the maximum.
-  handle.addEventListener("focus", show);
+  const stop = width.watch(show);
 
   handle.addEventListener("keydown", (event) => {
     const step = event.shiftKey ? KEY_STEP * SHIFT_STEPS : KEY_STEP;
     // The handle is on the panel's left edge: moving it left widens the panel.
-    if (event.key === "ArrowLeft") resize(width.value + step);
-    else if (event.key === "ArrowRight") resize(width.value - step);
-    else if (event.key === "Home") resize(width.min);
-    else if (event.key === "End") resize(width.max);
+    if (event.key === "ArrowLeft") width.set(width.value + step);
+    else if (event.key === "ArrowRight") width.set(width.value - step);
+    else if (event.key === "Home") width.set(width.min);
+    else if (event.key === "End") width.set(width.max);
     else return;
     event.preventDefault();
   });
@@ -110,7 +136,7 @@ function resize_handle(width: PanelWidth, panel_id: string, title: string): HTML
     const start_width = width.value;
     handle.setPointerCapture(event.pointerId);
     handle.dataset.dragging = "";
-    const on_move = (move: PointerEvent): void => resize(start_width + start_x - move.clientX);
+    const on_move = (move: PointerEvent): void => width.set(start_width + start_x - move.clientX);
     const on_end = (): void => {
       delete handle.dataset.dragging;
       handle.removeEventListener("pointermove", on_move);
@@ -122,7 +148,7 @@ function resize_handle(width: PanelWidth, panel_id: string, title: string): HTML
     handle.addEventListener("pointercancel", on_end);
   });
 
-  return handle;
+  return [handle, stop];
 }
 
 /**
@@ -164,7 +190,8 @@ export function mountSidePanel(
 
   const body = document.createElement("div");
   body.className = "sheetwrite-panel-body";
-  panel.append(resize_handle(width, panel_id, content.title), header, body);
+  const [handle, stop_handle] = resize_handle(width, panel_id, content.title);
+  panel.append(handle, header, body);
 
   // The panel sits inside the grid host, whose handler treats plain keys as
   // cell navigation and typing. Keep them here; Ctrl/Cmd shortcuts (undo)
@@ -188,6 +215,7 @@ export function mountSidePanel(
     if (disposed) return;
     disposed = true;
     cleanup();
+    stop_handle();
     panel.removeEventListener("keydown", on_keydown);
     panel.remove();
   };
