@@ -74,6 +74,64 @@ package alone does not select it.
 - Repeated initialization with the selected engine is safe. Concurrent calls share initialization; a failed initialization can be retried.
 - Renderer choice is separate. Both builds work with canvas painting or [worker rendering](/docs/features/worker-rendering/).
 
+## Call the engine directly
+
+Most apps use the engine through core. A tool without a grid can call the engine package itself.
+Its `CellStore` methods and formula functions move one buffer across the WASM boundary instead of
+one string per cell or formula, so they take packed text and offsets. From 0.7.2, both packages
+export functions that take plain values and build those buffers for you:
+
+| Function | Calls | Takes and returns |
+| --- | --- | --- |
+| `setSparseCells(store, sheet, cells)` | `CellStore.setSparseBlock` | Some cells of a rectangle, with one string per cell |
+| `setBlockCells(store, sheet, cells)` | `CellStore.setBlockPacked` | Every cell of a rectangle, row by row |
+| `setColumnBlockCells(store, sheet, cells)` | `CellStore.setColumnBlockPacked` | Every cell of a rectangle, column by column |
+| `formulasToXlsx(engine, formulas)` | `convertXlsxFormulas` | Formulas in editor spelling; returns them in XLSX spelling |
+| `formulasFromXlsx(engine, formulas)` | `convertXlsxFormulas` | Formulas in XLSX spelling; returns them in editor spelling |
+| `arrayFormulaIndices(engine, formulas)` | `xlsxArrayFormulas` | Formulas; returns the indices of those whose result is an array |
+| `packTexts(texts)` | None | Strings; returns the UTF-8 buffer and byte offsets the block methods take |
+
+```ts compile title="Write cells and spell their formulas for XLSX, without a grid"
+import { createEngine, formulasToXlsx, setSparseCells } from "@sheetwrite/wasm";
+
+const KIND_NUMBER = 1;
+const KIND_TEXT = 2;
+
+const engine = await createEngine();
+const store = new engine.CellStore();
+const sheet = store.addSheet(2, 10);
+
+// A1 is "東京", B1 is 42 and A2 is =B1+1.
+setSparseCells(store, sheet, {
+  row: 0,
+  col: 0,
+  rows: 2,
+  cols: 2,
+  offsets: Uint32Array.of(0, 1, 2),
+  kinds: Uint8Array.of(KIND_TEXT, KIND_NUMBER, 0),
+  numbers: Float64Array.of(0, 42, 0),
+  texts: ["東京", undefined, undefined],
+  formulaOffsets: Uint32Array.of(2),
+  formulaSources: ["=B1+1"],
+});
+store.recompute(sheet);
+
+// ["=B1+1", "=_xlfn.CONCAT(A1, B1)"]: the unchanged formula is the string passed in.
+export const saved = formulasToXlsx(engine, ["=B1+1", "=CONCAT(A1, B1)"]);
+store.free();
+engine.retire();
+```
+
+Each function takes the store or engine it calls: an engine from `createEngine`, as here, or the
+package itself after `load()`. With named imports, a bundle keeps only the functions it uses. A
+block function returns the status of its method: 0 when it wrote the cells; otherwise nothing
+changed.
+
+The raw methods stay as the low-level transport, for code that already holds text in their form.
+The block methods take the text cells as one UTF-8 buffer and the byte offset of each, and
+`convertXlsxFormulas` takes the formulas joined, their cumulative UTF-16 ends and a buffer that
+receives the index of each changed formula. 0.7.0 and 0.7.1 have only the raw methods.
+
 ## See also
 
 <CardGroup cols={3}>
