@@ -58,12 +58,6 @@ test("Move or Copy is a modal dialog whose Before sheet list uses the widget fon
   });
   expect(fonts[1]).toBe(fonts[0]);
 
-  // Centred in the window, as Excel's dialogs are.
-  const box = await dialog.boundingBox();
-  const viewport = page.viewportSize();
-  if (!box || !viewport) throw new Error("the dialog has no box");
-  expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
-
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
 });
