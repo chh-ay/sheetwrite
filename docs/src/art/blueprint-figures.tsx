@@ -480,10 +480,10 @@ export function FirstGridFigure(): JSX.Element {
     <FlowFigure
       steps={[
         { title: "1 · Install", code: ["npm install @sheetwrite/core"] },
-        { title: "2 · Create", code: ["createGrid(host, { workbook })"] },
+        { title: "2 · Create", code: ["createGrid(host, options)"] },
         {
           title: "3 · Formula",
-          code: ["=SUM(B2:B4)"],
+          code: ["=SUM(B1:B3)"],
           lines: ["A total that updates"],
           tone: "accent",
         },

@@ -302,11 +302,9 @@ function Ribbon() {
           </span>
         </Group>
         <Group fold="medium" label="Cells">
-          <span class="ha-stack">
-            <Small icon="insert" label="Insert" />
-            <Small icon="delete" label="Delete" />
-            <Small icon="format" label="Format" />
-          </span>
+          <Command icon="insert" label="Insert" menu />
+          <Command icon="delete" label="Delete" menu />
+          <Command icon="format" label="Format" menu />
         </Group>
         <Group fold="medium" label="Editing">
           <span class="ha-stack">
