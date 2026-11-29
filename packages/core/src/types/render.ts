@@ -18,6 +18,12 @@ export interface Theme {
   headerBg: string;
   /** CSS color used for column letters and row numbers. */
   headerFg: string;
+  /**
+   * CSS color for accents in the built-in chrome: primary buttons, checked
+   * boxes, pressed toggles, focus rings and the active ribbon tab. Header
+   * text keeps `headerFg`.
+   */
+  accent: string;
   /** CSS color painted over the selected region. */
   selection: string;
   /** CSS color used for the active selection outline. */

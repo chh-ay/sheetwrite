@@ -15,7 +15,8 @@
       table { border-collapse: collapse; }
       th, td { padding: 6px 10px; text-align: start; vertical-align: middle; }
       th { font-weight: 600; font-size: 12px; opacity: 0.7; }
-      .stack { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      /* A cell stays a table cell, so every state lands in its own column. */
+      td.stack > * { margin: 4px 8px 4px 0; vertical-align: middle; }
       .surface-demo { width: 220px; }
     </style>
   </head>
@@ -28,7 +29,7 @@
         <label>radius policy <input name="policy" type="range" min="0" max="1" step="0.025" value="0.375" /></label>
         <label>surface <input name="surface" type="color" value="#ffffff" /></label>
         <label>ink <input name="ink" type="color" value="#111111" /></label>
-        <label>accent <input name="accent" type="color" value="#6b4a1f" /></label>
+        <label>accent <input name="accent" type="color" value="#00744f" /></label>
         <label>theme
           <select name="theme"><option value="light">light</option><option value="dark">dark</option></select>
         </label>
@@ -112,13 +113,17 @@
             </td>
             <td class="stack">
               <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" disabled /> Disabled</label>
+              <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" checked disabled /> Checked</label>
+              <span class="sheetwrite-check" role="checkbox" aria-checked="mixed" aria-disabled="true" aria-label="Mixed, disabled"></span>
+              <input class="sheetwrite-radio" type="radio" name="radio-off" checked disabled aria-label="Radio, disabled" />
+              <input class="sheetwrite-switch" type="checkbox" role="switch" checked disabled aria-label="Switch, disabled" />
             </td>
             <td><input class="sheetwrite-check" type="checkbox" aria-invalid="true" aria-label="Invalid" /></td>
           </tr>
           <tr data-primitive="segmented">
             <th>Segmented, tabs</th>
             <td>
-              <span class="sheetwrite-segmented" role="tablist">
+              <span class="sheetwrite-segmented" role="tablist" id="segmented-content">
                 <button class="sheetwrite-segment" role="tab" aria-selected="true" type="button">Number</button>
                 <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Alignment</button>
                 <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Font</button>
@@ -126,6 +131,18 @@
             </td>
             <td></td>
             <td><span class="sheetwrite-segmented"><button class="sheetwrite-segment" disabled type="button">Disabled</button></span></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="segmented-full">
+            <th>Segmented, full width</th>
+            <td colspan="2">
+              <div class="sheetwrite-segmented" data-width="full" role="tablist" id="segmented-full" style="width: 420px">
+                <button class="sheetwrite-segment" role="tab" aria-selected="true" type="button">Settings</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Input Message</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Error Alert</button>
+              </div>
+            </td>
+            <td></td>
             <td></td>
           </tr>
           <tr data-primitive="chip">
