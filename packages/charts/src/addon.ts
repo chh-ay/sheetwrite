@@ -42,10 +42,23 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
       let height = size.height;
       let mounted: MountedChart | undefined;
       let is_unmounted = false;
+      // A static chart shape (`.sheetwrite-chart-skeleton` in charts.css) holds
+      // the frame until the drawing code arrives, so it is never an empty box.
+      const skeleton = document.createElement("div");
+      skeleton.className = "sheetwrite-chart-skeleton";
+      skeleton.setAttribute("aria-hidden", "true");
+      host.appendChild(skeleton);
 
-      load().then((ready) => {
-        if (ready && !is_unmounted) mounted = ready.mount(host, chart, { width, height });
-      }, report_load_failure);
+      load().then(
+        (ready) => {
+          skeleton.remove();
+          if (ready && !is_unmounted) mounted = ready.mount(host, chart, { width, height });
+        },
+        (error: unknown) => {
+          skeleton.remove();
+          report_load_failure(error);
+        },
+      );
 
       return {
         resize(next_width, next_height) {
@@ -55,6 +68,7 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
         },
         dispose() {
           is_unmounted = true;
+          skeleton.remove();
           mounted?.dispose();
         },
       };

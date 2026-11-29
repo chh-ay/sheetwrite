@@ -18,6 +18,82 @@
   outline: none;
 }
 
+/* Loading covers (src/skeleton.ts, src/cover.ts): over the host until the
+   grid's first frame, then faded out. Positioned, so nothing shifts. */
+.sheetwrite-fallback,
+.sheetwrite-skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: var(--sheetwrite-z-cover);
+  transition: opacity var(--sheetwrite-duration-base) var(--sheetwrite-ease);
+}
+
+.sheetwrite-fallback {
+  background: var(--sheetwrite-bg);
+}
+
+.sheetwrite-cover-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Toolbar and tab bands, header bar, row strip, then row and column lines,
+   from gridSkeletonStyle(); each band hides the lines under it. */
+.sheetwrite-skeleton {
+  background:
+    linear-gradient(var(--sheetwrite-color-raised) 0 0) top / 100% var(--sheetwrite-skeleton-top)
+      no-repeat,
+    linear-gradient(var(--sheetwrite-color-raised) 0 0) bottom / 100%
+      var(--sheetwrite-skeleton-bottom) no-repeat,
+    linear-gradient(var(--sheetwrite-header-bg) 0 0) 0 var(--sheetwrite-skeleton-top) / 100%
+      var(--sheetwrite-skeleton-header) no-repeat,
+    linear-gradient(var(--sheetwrite-header-bg) 0 0) 0 var(--sheetwrite-skeleton-top) /
+      var(--sheetwrite-skeleton-gutter) 100% no-repeat,
+    repeating-linear-gradient(
+        transparent 0 calc(var(--sheetwrite-skeleton-row) - var(--sheetwrite-hairline)),
+        var(--sheetwrite-grid-line) 0 var(--sheetwrite-skeleton-row)
+      )
+      0 calc(var(--sheetwrite-skeleton-top) + var(--sheetwrite-skeleton-header)),
+    var(--sheetwrite-skeleton-columns) var(--sheetwrite-skeleton-gutter)
+      var(--sheetwrite-skeleton-top) / 100% 100% no-repeat,
+    var(--sheetwrite-bg);
+}
+
+/* Opt-in shimmer: --sheetwrite-skeleton-shimmer: sheetwrite-shimmer. Reduced
+   motion makes the duration 0s, which stops it. */
+.sheetwrite-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      to right,
+      transparent,
+      color-mix(in srgb, var(--sheetwrite-bg) 60%, transparent),
+      transparent
+    )
+    -70% 0 / 40% 100% no-repeat;
+  animation: var(--sheetwrite-skeleton-shimmer, none) calc(var(--sheetwrite-duration-base) * 8)
+    linear infinite;
+}
+
+@keyframes sheetwrite-shimmer {
+  to {
+    background-position-x: 170%;
+  }
+}
+
+/* Shown only when the work outlasts a moment (src/action-feedback.ts). */
+.sheetwrite-busy-status {
+  animation: sheetwrite-reveal var(--sheetwrite-duration-fast)
+    calc(var(--sheetwrite-duration-base) * 1.5) both;
+}
+
+@keyframes sheetwrite-reveal {
+  from {
+    opacity: 0;
+  }
+}
+
 .sheetwrite-action-status {
   position: absolute;
   right: var(--sheetwrite-space-4);

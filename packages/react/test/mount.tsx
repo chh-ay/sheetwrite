@@ -25,7 +25,11 @@ export const mountReact: MountAdapter = async (props) => {
         <SheetwriteGrid
           {...grid_props}
           ref={grid_ref}
-          fallback={<span data-lifecycle-fallback>{fallback_label}</span>}
+          fallback={
+            fallback_label === undefined ? undefined : (
+              <span data-lifecycle-fallback>{fallback_label}</span>
+            )
+          }
           onReady={(event) => {
             published_at_ready.push(grid_ref.current);
             grid_props.onReady?.(event);

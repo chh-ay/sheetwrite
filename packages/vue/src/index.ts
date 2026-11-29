@@ -26,6 +26,7 @@ import {
   type GridReadyEvent,
   type GridSizeProps,
   gridSizeStyle,
+  gridSkeletonStyle,
   type RowBridge,
   type RowBridgeHandler,
   type RowBridgeId,
@@ -104,6 +105,12 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   height?: number | string;
   /** Fills the parent's available width and height. */
   fill?: true;
+  /**
+   * `false` shows nothing instead of the built-in skeleton while the grid
+   * loads. A `#fallback` slot replaces the skeleton; either covers the host
+   * until the grid's first frame is painted, then fades out.
+   */
+  skeleton?: boolean;
 }
 
 /** Simple Vue adapter props for columns and default row objects. */
@@ -226,6 +233,7 @@ const grid_props = {
   },
   height: { type: [Number, String], default: undefined },
   fill: { type: Boolean, default: undefined },
+  skeleton: { type: Boolean, default: true },
 };
 
 const grid_emits = {
@@ -256,8 +264,9 @@ const SheetwriteGridComponent = defineComponent({
   setup(props, { attrs, emit, expose, slots }) {
     const host = ref<HTMLDivElement | null>(null);
     const exposed_grid = shallowRef<Grid | null>(null);
-    // On a page whose WASM is already initialized there is nothing to wait for and
-    // initialization cannot fail, so the fallback never shows.
+    const initialization_state = ref<"loading" | "ready" | "error">("loading");
+    // On a page whose WASM is already initialized there is nothing to wait for:
+    // the grid paints in the same task, so the cover never shows.
     const is_ready_at_setup = isSheetwriteReady();
 
     const instance = getCurrentInstance();
@@ -327,9 +336,8 @@ const SheetwriteGridComponent = defineComponent({
         exposed_grid.value = grid;
         if (grid) return nextTick();
       },
-      setInitializationState() {
-        // No state to keep: the render function shows the fallback slot while
-        // no Grid is exposed, unless the page was ready when this component was set up.
+      setInitializationState(state) {
+        initialization_state.value = state;
       },
       reportConsumerFailure(thrown) {
         reportError(thrown);
@@ -356,6 +364,23 @@ const SheetwriteGridComponent = defineComponent({
 
     expose({ grid: exposed_grid });
 
+    /**
+     * The `#fallback` slot, or the built-in skeleton sized from the grid's
+     * options; a failed initialization shows only the slot.
+     */
+    function render_cover() {
+      const cover =
+        slots.fallback?.() ??
+        (!props.skeleton || initialization_state.value === "error"
+          ? undefined
+          : h("div", {
+              class: "sheetwrite-skeleton",
+              "aria-hidden": "true",
+              style: gridSkeletonStyle(props),
+            }));
+      return cover === undefined ? undefined : h("div", { class: "sheetwrite-fallback" }, cover);
+    }
+
     return () => {
       const style = [
         attrs.style,
@@ -364,7 +389,7 @@ const SheetwriteGridComponent = defineComponent({
       return h(
         "div",
         { ...attrs, ref: host, class: ["sheetwrite", attrs.class], style },
-        exposed_grid.value || is_ready_at_setup ? undefined : slots.fallback?.(),
+        initialization_state.value === "ready" || is_ready_at_setup ? undefined : render_cover(),
       );
     };
   },
