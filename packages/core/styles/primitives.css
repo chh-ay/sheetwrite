@@ -489,31 +489,31 @@
   background-color: var(--sheetwrite-color-accent);
 }
 
-/* The mark is the on-accent colour painted through the glyph's mask, over
-   the accent fill. */
-.sheetwrite-check:checked,
-.sheetwrite-check[aria-checked="true"] {
-  background-image: linear-gradient(var(--sheetwrite-color-on-accent) 0 0);
-  background-size: 100% 100%;
-  -webkit-mask:
-    var(--sheetwrite-check-mark) center / 100% no-repeat,
-    linear-gradient(currentColor 0 0);
-  -webkit-mask-composite: source-out;
-  mask:
-    var(--sheetwrite-check-mark) center / 100% no-repeat exclude,
-    linear-gradient(currentColor 0 0);
-  background-image: none;
+/* The mark is a pseudo-element in the on-accent colour, shaped by the glyph
+   as a mask, so the box's own focus ring stays unmasked. */
+.sheetwrite-check {
+  display: inline-grid;
+  place-content: center;
 }
 
-.sheetwrite-check:indeterminate,
-.sheetwrite-check[aria-checked="mixed"] {
-  -webkit-mask:
-    var(--sheetwrite-check-mixed) center / 100% no-repeat,
-    linear-gradient(currentColor 0 0);
-  -webkit-mask-composite: source-out;
-  mask:
-    var(--sheetwrite-check-mixed) center / 100% no-repeat exclude,
-    linear-gradient(currentColor 0 0);
+.sheetwrite-check::before {
+  content: "";
+  width: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline));
+  height: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-check:checked::before,
+.sheetwrite-check[aria-checked="true"]::before {
+  background-color: var(--sheetwrite-color-on-accent);
+  -webkit-mask: var(--sheetwrite-check-mark) center / 100% no-repeat;
+  mask: var(--sheetwrite-check-mark) center / 100% no-repeat;
+}
+
+.sheetwrite-check:indeterminate::before,
+.sheetwrite-check[aria-checked="mixed"]::before {
+  background-color: var(--sheetwrite-color-on-accent);
+  -webkit-mask: var(--sheetwrite-check-mixed) center / 100% no-repeat;
+  mask: var(--sheetwrite-check-mixed) center / 100% no-repeat;
 }
 
 /* A radio's dot is concentric: the surface ring inside the accent border. */
