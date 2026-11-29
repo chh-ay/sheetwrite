@@ -94,10 +94,9 @@
     --sheetwrite-ink,
     var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111))
   );
-  --sheetwrite-color-accent: var(
-    --sheetwrite-accent,
-    var(--sheetwrite-widget-accent, var(--sheetwrite-header-fg, #6b4a1f))
-  );
+  /* Theme.accent: the grid seeds the widget accent from it; without a grid
+     (or before it seeds), the CSS input. */
+  --sheetwrite-color-accent: var(--sheetwrite-widget-accent, var(--sheetwrite-accent, #00744f));
   --sheetwrite-color-line: var(
     --sheetwrite-line,
     var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee))
@@ -142,6 +141,17 @@
     color-mix(in srgb, var(--sheetwrite-color-ink) 62%, var(--sheetwrite-color-surface))
   );
   --sheetwrite-color-on-accent: var(--sheetwrite-color-surface);
+  --sheetwrite-color-pressed: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 16%,
+    var(--sheetwrite-color-surface)
+  );
+  /* Disabled checks: about 2:1 against the surface, so the box stays visible. */
+  --sheetwrite-color-disabled: color-mix(
+    in srgb,
+    var(--sheetwrite-color-ink) 40%,
+    var(--sheetwrite-color-surface)
+  );
   --sheetwrite-color-accent-hover: color-mix(
     in srgb,
     var(--sheetwrite-color-accent) 86%,
@@ -218,6 +228,7 @@
   --sheetwrite-grid-line: #eeeeee;
   --sheetwrite-header-bg: #f4ede1;
   --sheetwrite-header-fg: #6b4a1f;
+  --sheetwrite-accent: #00744f;
   --sheetwrite-selection: #2563eb33;
   --sheetwrite-selection-border: #2563eb;
   --sheetwrite-search-match: #fff47580;
@@ -241,6 +252,7 @@
   --sheetwrite-grid-line: #26262a;
   --sheetwrite-header-bg: #1a160f;
   --sheetwrite-header-fg: #e8c98a;
+  --sheetwrite-accent: #3edc9b;
   --sheetwrite-chart-1: #60a5fa;
   --sheetwrite-chart-2: #fb923c;
   --sheetwrite-chart-3: #4ade80;
