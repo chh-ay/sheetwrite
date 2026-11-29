@@ -419,7 +419,7 @@ it("dims the slicer values that no row has under the other slicers, or hides the
         '[data-item-id="region"] .sheetwrite-dashboard-slicer-value',
       ),
     ].map(
-      (button) => `${button.textContent}${button.dataset.noData === undefined ? "" : " (no data)"}`,
+      (button) => `${button.textContent}${button.dataset.empty === undefined ? "" : " (no data)"}`,
     );
 
   // Only West has the amount 2.

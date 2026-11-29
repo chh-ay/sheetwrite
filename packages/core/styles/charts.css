@@ -9,9 +9,9 @@
 /* Floating objects (charts) over the cells. */
 .sheetwrite-object {
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-grid-line);
-  background: var(--sheetwrite-bg);
-  color: var(--sheetwrite-fg);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
   cursor: move;
   outline: none;
   touch-action: none;
@@ -19,11 +19,6 @@
 
 .sheetwrite-object-layer[data-readonly="true"] .sheetwrite-object {
   cursor: default;
-}
-
-.sheetwrite-object-selected {
-  outline: 2px solid var(--sheetwrite-selection-border);
-  outline-offset: 1px;
 }
 
 .sheetwrite-object-host {
@@ -37,7 +32,7 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: 8px;
+  padding: var(--sheetwrite-space-2);
   box-sizing: border-box;
   overflow: hidden;
   font: var(--sheetwrite-font);
@@ -45,17 +40,19 @@
   text-align: center;
 }
 
+/* Resize handles, each centred on its edge or corner point. */
 .sheetwrite-object-handle {
   position: absolute;
   display: none;
-  width: 8px;
-  height: 8px;
+  width: var(--sheetwrite-handle);
+  height: var(--sheetwrite-handle);
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-selection-border);
-  background: var(--sheetwrite-bg);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
+  background: var(--sheetwrite-color-surface);
+  translate: -50% -50%;
 }
 
-.sheetwrite-object-selected .sheetwrite-object-handle {
+.sheetwrite-object[data-selected] .sheetwrite-object-handle {
   display: block;
 }
 
@@ -64,31 +61,31 @@
 }
 
 .sheetwrite-object-handle[data-handle^="n"] {
-  top: -4px;
+  top: 0;
 }
 
 .sheetwrite-object-handle[data-handle^="s"] {
-  bottom: -4px;
+  top: 100%;
 }
 
 .sheetwrite-object-handle[data-handle="n"],
 .sheetwrite-object-handle[data-handle="s"] {
-  left: calc(50% - 4px);
+  left: 50%;
   cursor: ns-resize;
 }
 
 .sheetwrite-object-handle[data-handle="e"],
 .sheetwrite-object-handle[data-handle="w"] {
-  top: calc(50% - 4px);
+  top: 50%;
   cursor: ew-resize;
 }
 
 .sheetwrite-object-handle[data-handle$="w"] {
-  left: -4px;
+  left: 0;
 }
 
 .sheetwrite-object-handle[data-handle$="e"] {
-  right: -4px;
+  left: 100%;
 }
 
 .sheetwrite-object-handle[data-handle="nw"],
