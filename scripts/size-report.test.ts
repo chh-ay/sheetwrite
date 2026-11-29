@@ -9,7 +9,11 @@ import {
 } from "./first-paint-evidence.js";
 import { validateBundlerEvidence, validateComparableAttribution } from "./size-bundler-evidence.js";
 import { classifyPackedPath, summarizePack } from "./size-install.js";
-import { BUNDLER_SOURCE_MAP_MODE, SIZE_PROTOCOL_VERSION } from "./size-report.js";
+import {
+  BUNDLER_SOURCE_MAP_MODE,
+  capturePublishedRelease,
+  SIZE_PROTOCOL_VERSION,
+} from "./size-report.js";
 
 type Bundler = "next" | "vite" | "webpack";
 
@@ -303,5 +307,61 @@ describe("first-paint counterfactual evidence", () => {
       admitted: false,
       reasons: [expect.stringMatching(reason)],
     });
+  });
+});
+
+describe("published release capture", () => {
+  const metadata = (url: string) => {
+    const version = "1.2.3";
+    return Response.json({
+      version,
+      dist: { fileCount: 3, tarball: `${url}.tgz`, unpackedSize: 30 },
+    });
+  };
+
+  it("waits for a newly published tarball", async () => {
+    let missing_tarballs = 2;
+    const waits: number[] = [];
+    const release = await capturePublishedRelease("1.2.3", {
+      fetch: async (url) => {
+        if (!url.endsWith(".tgz")) return metadata(url);
+        if (missing_tarballs > 0) {
+          missing_tarballs -= 1;
+          return new Response("", { status: 404 });
+        }
+        return new Response(new Uint8Array(5));
+      },
+      sleep: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      log: () => {},
+    });
+    expect(waits).toEqual([10_000, 20_000]);
+    expect(release.metrics["package.@sheetwrite/formulas.tarballBytes"]?.actual).toBe(5);
+  });
+
+  it("fails when the version stays missing", async () => {
+    const waits: number[] = [];
+    const capture = capturePublishedRelease("1.2.3", {
+      fetch: async () => new Response("", { status: 404 }),
+      sleep: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      log: () => {},
+    });
+    await expect(capture).rejects.toThrow("Published package not found");
+    expect(waits.reduce((total, wait) => total + wait, 0)).toBeLessThanOrEqual(600_000);
+    expect(waits.length).toBeGreaterThan(5);
+  });
+
+  it("fails at once on other statuses", async () => {
+    const capture = capturePublishedRelease("1.2.3", {
+      fetch: async () => new Response("", { status: 500 }),
+      sleep: async () => {
+        throw new Error("should not wait");
+      },
+      log: () => {},
+    });
+    await expect(capture).rejects.toThrow("Published package not found");
   });
 });

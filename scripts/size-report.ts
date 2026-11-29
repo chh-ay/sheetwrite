@@ -615,14 +615,54 @@ function assert_release_version(version: string): void {
   }
 }
 
-export async function capturePublishedRelease(version: string): Promise<SizeReleaseSnapshot> {
+export interface RegistryAccess {
+  fetch: (url: string) => Promise<Response>;
+  sleep: (milliseconds: number) => Promise<unknown>;
+  log: (message: string) => void;
+}
+
+const PUBLISHED_WAIT_LIMIT_MS = 600_000;
+
+// npm lists a new version, and serves its tarball, a few minutes after publishing.
+// Wait out a 404 or network error with backoff; fail on any other status.
+async function fetch_published(
+  url: string,
+  label: string,
+  access: RegistryAccess,
+): Promise<Response | undefined> {
+  let waited = 0;
+  let delay = 10_000;
+  for (;;) {
+    let response: Response | undefined;
+    let reason: string;
+    try {
+      response = await access.fetch(url);
+      if (response.status !== 404) return response;
+      reason = "404";
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    if (waited + delay > PUBLISHED_WAIT_LIMIT_MS) return response;
+    access.log(`${label}: ${reason}; retrying in ${delay / 1000} s`);
+    await access.sleep(delay);
+    waited += delay;
+    delay = Math.min(delay * 2, 60_000);
+  }
+}
+
+export async function capturePublishedRelease(
+  version: string,
+  access: RegistryAccess = { fetch: (url) => fetch(url), sleep: Bun.sleep, log: console.log },
+): Promise<SizeReleaseSnapshot> {
   assert_release_version(version);
   const metrics: SizeReleaseSnapshot["metrics"] = {};
   for (const package_name of PUBLISHABLE_PACKAGE_ORDER) {
-    const metadata_response = await fetch(
+    const metadata_response = await fetch_published(
       `https://registry.npmjs.org/${encodeURIComponent(package_name)}/${encodeURIComponent(version)}`,
+      `${package_name}@${version} metadata`,
+      access,
     );
-    if (!metadata_response.ok) {
+    if (!metadata_response?.ok) {
       throw new Error(`Published package not found: ${package_name}@${version}`);
     }
     const metadata = (await metadata_response.json()) as {
@@ -637,8 +677,12 @@ export async function capturePublishedRelease(version: string): Promise<SizeRele
     ) {
       throw new Error(`Incomplete registry size metadata: ${package_name}@${version}`);
     }
-    const tarball_response = await fetch(metadata.dist.tarball);
-    if (!tarball_response.ok) throw new Error(`Cannot download ${package_name}@${version}`);
+    const tarball_response = await fetch_published(
+      metadata.dist.tarball,
+      `${package_name}@${version} tarball`,
+      access,
+    );
+    if (!tarball_response?.ok) throw new Error(`Cannot download ${package_name}@${version}`);
     const prefix = `package.${package_name}`;
     metrics[`${prefix}.tarballBytes`] = {
       actual: (await tarball_response.arrayBuffer()).byteLength,
