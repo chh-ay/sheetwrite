@@ -160,7 +160,7 @@ As in Excel ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/o
 
 The ribbon's Number Format box then names the format as Excel does: a preset's name such as Short Date, or else the Format Cells category that makes the code, so the keys above show General, Number, Time, Date, Currency, Percentage and Scientific. Only a code no category makes shows Custom.
 
-Ctrl/Cmd + 1, **Format cells…** in the context menu, or `grid.actions.formatCells()` opens the **Format Cells** dialog over the selection. It shows the active cell's format on five tabs:
+Ctrl/Cmd + 1, **Format Cells…** in the context menu, or `grid.actions.formatCells()` opens the **Format Cells** dialog over the selection. It shows the active cell's format on five tabs:
 
 - **Number**: a **Category** list beside a **Sample** of the active cell's value and the settings of the chosen category. The categories are General, Number (decimal places, 1000 separator, negative numbers), Currency (decimal places, negative numbers), Accounting, Date and Time (a list of types), Percentage, Fraction (up to one, two or three digits, or as halves, quarters, eighths, sixteenths, tenths or hundredths), Scientific (decimal places), Text, Special (Zip Code, Zip Code + 4, Phone Number, Social Security Number) and Custom (any format code).
 - **Alignment**: horizontal and vertical alignment, and wrap text.

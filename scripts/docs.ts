@@ -14,12 +14,14 @@ import {
 } from "../docs/src/showcases/capability-validation.js";
 import {
   collectCompatibilityIssues,
+  collectCompatibilityWarningIssues,
   collectMissingCompatibilityFiles,
 } from "../docs/src/showcases/compatibility-validation.js";
 import {
   COMPATIBILITY_FIXTURES,
   COMPATIBILITY_INVENTORY,
 } from "../docs/src/showcases/compatibility.js";
+import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
 import {
   consumerIndex,
   documentationLinkRoutes,
@@ -38,7 +40,9 @@ import {
 import {
   collectCompatibilityDigestIssues,
   compatibilityResults,
+  emittedXlsxWarningCodes,
   publicCompatibilitySource,
+  publishedCompatibilityFixtures,
   renderCompatibilityResults,
 } from "./docs-compatibility.js";
 import {
@@ -257,13 +261,19 @@ export function adapterContractIssues(manifest: PublicApiManifest): string[] {
 
 export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promise<ExpectedFile[]> {
   const compatibility_issues = [
-    ...collectCompatibilityIssues(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES),
+    ...collectCompatibilityIssues(
+      COMPATIBILITY_INVENTORY,
+      COMPATIBILITY_FIXTURES,
+      STORE_MEMORY_PROTOCOL_VERSION,
+    ),
     ...collectMissingCompatibilityFiles(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES, (path) =>
       existsSync(join(repositoryRoot, path)),
     ),
+    ...collectCompatibilityWarningIssues(COMPATIBILITY_INVENTORY, await emittedXlsxWarningCodes()),
     ...(await collectCompatibilityDigestIssues()),
   ];
   if (compatibility_issues.length > 0) throw new Error(compatibility_issues.join("\n"));
+  const compatibility_fixtures = await publishedCompatibilityFixtures();
   const [formula_inventory, formula_reference_entries, published_compatibility_results] =
     await Promise.all([
       loadFormulaContractInventory(repositoryRoot),
@@ -384,7 +394,7 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
     },
     {
       path: join(contentRoot, "reference/compatibility-results.md"),
-      content: renderCompatibilityResults(),
+      content: renderCompatibilityResults(compatibility_fixtures),
     },
     ...formula_pages.map((page) => ({
       path: join(contentRoot, page.route),
@@ -414,7 +424,7 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
           ...record,
           source: publicCompatibilitySource(source),
         })),
-        fixtures: COMPATIBILITY_FIXTURES.map(({ path: _path, ...fixture }) => fixture),
+        fixtures: compatibility_fixtures.map(({ path: _path, ...fixture }) => fixture),
       }),
     },
     {

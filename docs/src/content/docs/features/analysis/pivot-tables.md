@@ -115,7 +115,7 @@ sheet or a cell. Then the PivotTable Fields panel opens in the side panel.
 - A value field has an aggregation, and a row or column field has a sort order.
 - **Number Format…** in a value field's actions menu sets the format of its value cells: a category (Number, Currency, Percentage, Scientific) or a custom format code. A new value field shows General, as in Excel.
 - Each change is one undo step. Select a cell in a pivot's output, or
-  right-click it and choose **PivotTable Fields**, to open its PivotTable Fields panel again.
+  right-click it and choose **Show Field List**, to open its PivotTable Fields panel again.
   Hosts can do the same with `grid.actions.showPivotFields()`.
 - A pivot over a table also lists the columns of related tables. See
   [Pivots across related tables](/docs/features/analysis/data-model/#pivots-across-related-tables).
