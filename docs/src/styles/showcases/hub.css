@@ -1,5 +1,5 @@
-/* Route-owned gallery. Each card leads with a screenshot of its live example
-   (figures/capture.ts); nothing on the page mounts a Grid. */
+/* Route-owned gallery. Each card leads with a drawn scene of its live example
+   (hub-scenes.css); nothing on the page mounts a Grid. */
 
 .sw-hub-frame {
   position: relative;
@@ -203,7 +203,7 @@
   grid-template-rows: auto 1fr;
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-xl);
-  /* Clip the screenshot to the rounded corners. */
+  /* Clip the scene to the rounded corners. */
   overflow: clip;
   background: var(--sw-surface-1);
   color: var(--sw-fg);
@@ -285,31 +285,7 @@
   transform: translateX(var(--sw-space-0-5));
 }
 
-/* Every card leads with its screenshot, framed alike: the capture fills the
-   picture from its top-left corner, where each capture puts what it shows. */
-.sw-hub-preview {
-  display: block;
-  aspect-ratio: 8 / 5;
-  overflow: hidden;
-  background: var(--sw-surface-0);
-}
-
-.sw-hub-shot {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: left top;
-}
-
-/* Each card has a capture in both themes; only the page theme's one renders,
-   and a lazy image that does not render never loads. */
-:root[data-theme="dark"] .sw-hub-shot--light,
-:root:not([data-theme="dark"]) .sw-hub-shot--dark {
-  display: none;
-}
-
-/* The app showcase leads the hub at full width: its screenshot beside the copy. */
+/* The app showcase leads the hub at full width: its scene beside the copy. */
 .sw-hub-scenes > li[data-owner="spreadsheet"] {
   grid-column: 1 / -1;
 }
@@ -319,31 +295,47 @@
   grid-template-rows: auto;
 }
 
-/* Its capture is square, unlike the others, so the app shows from the
-   ribbon down to the sheet tabs. */
-.sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-preview {
-  aspect-ratio: 1;
-}
-
-/* Desktop, every card shown: the app card takes two thirds beside Analysis,
-   so the nine cards after them fill three rows of thirds with no orphan. Its
-   screenshot fills its pane, however tall the row beside it is. */
+/* Desktop, every card shown: the app card takes two thirds and two rows,
+   with Analysis and Data model stacked beside it, so the fifteen cards after
+   them fill five rows of thirds with no orphan. In a pane that tall its
+   scene sits above the copy and shows the sheet's empty rows under the
+   total (hub-scenes.css hides them elsewhere). */
 @media (min-width: 80rem) {
   .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] {
     grid-column: span 8;
+    grid-row: span 2;
   }
 
-  .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] .sw-hub-preview {
-    height: 100%;
-    aspect-ratio: auto;
+  .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] > .sw-hub-launch {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+
+  .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] .sw-hub-launch__body {
+    border-top: 1px solid color-mix(in srgb, var(--sw-hub-accent) 40%, var(--sw-border));
+    border-left: 0;
+  }
+
+  .sw-hub-scenes[data-group="all"]
+    > li[data-owner="spreadsheet"]
+    .sw-hub-sheet__row[data-tone="spare"] {
+    display: grid;
   }
 }
 
-/* Beside the screenshot, the app card's copy and link sit together in the
+/* Beside the scene, the app card's copy and link sit together in the
    middle of the pane rather than spreading to its edges. */
 .sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-launch__body {
   grid-template-rows: auto;
   align-content: center;
+}
+
+/* Beside the scene, the accent rule runs down between the scene and the copy. */
+@media (min-width: 52rem) {
+  .sw-hub-scenes > li[data-owner="spreadsheet"] .sw-hub-launch__body {
+    border-top: 0;
+    border-left: 1px solid color-mix(in srgb, var(--sw-hub-accent) 40%, var(--sw-border));
+  }
 }
 
 @media (hover: hover) {
@@ -358,6 +350,17 @@
   .sw-hub-scenes > li,
   .sw-hub-scenes > li[data-kind="framework"] {
     grid-column: span 6;
+  }
+}
+
+/* In pairs, a last shown card with no partner takes the whole row. The app
+   card has a row of its own, so it does not count towards the pairs. */
+@media (min-width: 40rem) and (max-width: 79.999rem) {
+  .sw-hub-scenes
+    > li:nth-child(odd of :not([hidden], [data-owner="spreadsheet"])):nth-last-child(
+      1 of :not([hidden])
+    ) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -394,30 +397,20 @@
     gap: var(--sw-space-3);
   }
 
-  /* Phones: a compact card with the screenshot beside the title and
-     summary, so the hub scrolls about a third as far. The whole card stays
-     the link, well over the 44px target. */
+  /* Phones: each scene above a compact title and summary. The whole card
+     stays the link, well over the 44px target. */
   .sw-hub-scenes {
     gap: var(--sw-space-3);
   }
 
   .sw-hub-scenes > li > .sw-hub-launch,
   .sw-hub-scenes > li[data-owner="spreadsheet"] > .sw-hub-launch {
-    grid-template-columns: 7.5rem minmax(0, 1fr);
-    grid-template-rows: auto;
     border-radius: var(--sw-radius-lg);
-  }
-
-  .sw-hub-scenes > li .sw-hub-launch > .sw-hub-preview {
-    height: 100%;
-    aspect-ratio: auto;
-    border-right: 1px solid color-mix(in srgb, var(--sw-hub-accent) 40%, var(--sw-border));
   }
 
   .sw-hub-scenes > li .sw-hub-launch__body {
     gap: var(--sw-space-1);
     padding: var(--sw-space-3) var(--sw-space-4);
-    border-top: 0;
   }
 
   .sw-hub-launch__body > strong {
