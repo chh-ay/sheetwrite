@@ -69,12 +69,13 @@ export function editorTextareaHeight(
 /**
  * Keep explicit lines visible, with scrolling after eight lines, and room for
  * a classic horizontal scrollbar under the last line. No soft wrapping. Reads
- * the field's computed style and its box: the formula bar sizes this way.
+ * the field's computed style and its box: the formula bar sizes this way. The
+ * field's CSS min-height keeps it at least one control high.
  */
-export function sizeEditorTextarea(field: HTMLTextAreaElement, minimumHeight: number): void {
+export function sizeEditorTextarea(field: HTMLTextAreaElement): void {
   const metrics = readEditorFieldMetrics(field);
   if (metrics === null) return;
-  const height = editorTextareaHeight(editorLineCount(field.value), minimumHeight, metrics);
+  const height = editorTextareaHeight(editorLineCount(field.value), 0, metrics);
   field.style.height = `${height}px`;
   // Classic scrollbars consume a line's space; overlay scrollbars do not.
   const scrollbar_height = field.offsetHeight - field.clientHeight - metrics.borders;

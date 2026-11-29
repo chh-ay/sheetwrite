@@ -259,15 +259,17 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-widget-accent` | Accents: primary buttons, checked boxes, pressed toggles, focus rings, the active ribbon tab | theme `accent` |
 | `--sheetwrite-widget-on-accent` | Text and marks on the accent: primary buttons, checked boxes | theme `bg` or `fg`, whichever contrasts more with `accent` |
 | `--sheetwrite-widget-selection` | Selected rows and values | theme `selection` |
-| `--sheetwrite-toolbar-bg` | Toolbar background | theme `headerBg` |
-| `--sheetwrite-toolbar-fg` | Toolbar text | theme `headerFg` |
+| `--sheetwrite-toolbar-bg` | Toolbar and ribbon tab row background: their `--sheetwrite-surface` input | theme `headerBg` |
+| `--sheetwrite-toolbar-fg` | Toolbar and ribbon tab row text: their `--sheetwrite-ink` input | theme `headerFg` |
 | `--sheetwrite-menu-hover` | Context-menu item hover background | theme `gridLine` |
-| `--sheetwrite-tab-font` | Sheet tabs, their menu, and the shell's status text | theme `font`, one step up the type scale (13 px gives 14 px) |
+| `--sheetwrite-tab-bg`, `--sheetwrite-tab-fg`, `--sheetwrite-tab-border`, `--sheetwrite-tab-active-fg` | The sheet tab bar's surface, ink, line and accent inputs. Its text is the widget font one step up the type scale (`--sheetwrite-text-lg`) | theme `bg`, `headerFg`, `gridLine` and `selectionBorder` |
+| `--sheetwrite-tab-font` (deprecated, removed in 0.8.0) | Overrides the sheet tab bar's font | unset: the widget font one step up |
+| `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` (deprecated, removed in 0.8.0) | Override a hovered and the active sheet tab's background | unset: derived from the tab bar's inputs |
 | `--sheetwrite-widget-muted` | Secondary text | `--sheetwrite-widget-fg` mixed 62% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-muted-bg` | Dashboard background under its cards | `--sheetwrite-widget-fg` mixed 4% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-error` | Error text and outlines | red mixed 80% with `--sheetwrite-widget-fg` |
 | `--sheetwrite-menu-shadow` | Menu and popup shadow | a soft dark shadow |
-| `--sheetwrite-menu-disabled-opacity` | Disabled context-menu rows; disabled and mixed ribbon buttons | `0.5` on menu rows, `0.45` on ribbon buttons |
+| `--sheetwrite-menu-disabled-opacity` | Disabled context-menu rows | `0.5` |
 
 The bundled menu uses these public classes:
 

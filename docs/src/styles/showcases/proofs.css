@@ -44,12 +44,9 @@
   --sheetwrite-menu-hover: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-2));
   --sheetwrite-find-shadow: var(--sw-shadow-lg);
   --sheetwrite-menu-shadow: var(--sw-shadow-lg);
-  --sheetwrite-tab-font: 600 12px / 1 var(--sw-font-body);
   --sheetwrite-tab-bg: var(--sw-surface-0);
   --sheetwrite-tab-fg: var(--sw-fg-muted);
   --sheetwrite-tab-border: var(--sw-border);
-  --sheetwrite-tab-hover-bg: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-2));
-  --sheetwrite-tab-active-bg: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-0));
   --sheetwrite-tab-active-fg: var(--sw-accent-strong);
 
   overflow: hidden;

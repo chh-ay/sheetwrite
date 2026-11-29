@@ -4,9 +4,8 @@
 // the canvas; its only motion is an opt-in CSS shimmer. It is drawn from the
 // numbers the grid paints with, so the first frame lands on its lines.
 
-import { TAB_BAR_HEIGHT } from "./grid-constants.js";
 import { adaptiveRowHeaderWidth, DEFAULT_COL_WIDTH, DEFAULT_THEME } from "./grid.js";
-import { ribbonHeight, TOOLBAR_HEIGHT } from "./ribbon/ribbon-metrics.js";
+import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
 import { resolveActiveSheet } from "./store/ranges.js";
 import type { GridOptions } from "./types/grid.js";
 
@@ -72,18 +71,23 @@ export function gridSkeletonStyle(
     : undefined;
 
   // The grid shows its toolbar for any `config` that does not turn it off.
+  // The chrome's heights come from the stylesheet, which derives them from
+  // the text size and density (ribbon.css and tabs.css).
   const ribbon = config?.ribbon;
+  const ribbon_layout = typeof ribbon === "object" ? ribbon : {};
   const top =
     !config || config.toolbar === false
-      ? 0
+      ? "0px"
       : ribbon && !Array.isArray(config.toolbar)
-        ? ribbonHeight(typeof ribbon === "object" ? ribbon : {}, width)
-        : TOOLBAR_HEIGHT;
-  const bottom = config?.tabs === false ? 0 : TAB_BAR_HEIGHT;
+        ? ribbonIsCompact(width, ribbon_layout.mode, ribbon_layout.compactWidth)
+          ? "var(--sheetwrite-chrome-ribbon-compact)"
+          : "var(--sheetwrite-chrome-ribbon)"
+        : "var(--sheetwrite-chrome-row)";
+  const bottom = config?.tabs === false ? "0px" : "var(--sheetwrite-chrome-tabbar)";
 
   return {
-    "--sheetwrite-skeleton-top": `${top}px`,
-    "--sheetwrite-skeleton-bottom": `${bottom}px`,
+    "--sheetwrite-skeleton-top": top,
+    "--sheetwrite-skeleton-bottom": bottom,
     "--sheetwrite-skeleton-header": `${theme.headerHeight}px`,
     "--sheetwrite-skeleton-gutter": `${adaptiveRowHeaderWidth(theme, sheet?.rowCount ?? 0)}px`,
     "--sheetwrite-skeleton-row": `${theme.rowHeight}px`,

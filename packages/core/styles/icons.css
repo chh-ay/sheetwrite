@@ -13,19 +13,18 @@
 .sheetwrite-icon {
   display: block;
   flex: none;
-  width: var(--sheetwrite-icon-size, 16px);
-  height: var(--sheetwrite-icon-size, 16px);
+  width: var(--sheetwrite-icon-size, 1lh);
+  height: var(--sheetwrite-icon-size, 1lh);
   background-color: currentColor;
   -webkit-mask: var(--sheetwrite-icon-sheet, url("./icons.svg")) no-repeat;
   mask: var(--sheetwrite-icon-sheet, url("./icons.svg")) no-repeat;
-  -webkit-mask-size: calc(var(--sheetwrite-icon-size, 16px) * 24)
-    calc(var(--sheetwrite-icon-size, 16px) * 24);
-  mask-size: calc(var(--sheetwrite-icon-size, 16px) * 24)
-    calc(var(--sheetwrite-icon-size, 16px) * 24);
-  -webkit-mask-position: calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-x, 0))
-    calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-y, 0));
-  mask-position: calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-x, 0))
-    calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-y, 0));
+  -webkit-mask-size: calc(var(--sheetwrite-icon-size, 1lh) * 24)
+    calc(var(--sheetwrite-icon-size, 1lh) * 24);
+  mask-size: calc(var(--sheetwrite-icon-size, 1lh) * 24) calc(var(--sheetwrite-icon-size, 1lh) * 24);
+  -webkit-mask-position: calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-x, 0))
+    calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-y, 0));
+  mask-position: calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-x, 0))
+    calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-y, 0));
 }
 /* High Contrast replaces background colours; keep the glyph in the text colour. */
 @media (forced-colors: active) {

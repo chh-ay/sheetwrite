@@ -39,18 +39,23 @@ const TAB_COLORS: ReadonlyArray<readonly [name: string, color: string]> = [
   ["Purple", "#7030A0"],
 ];
 
+/** A button whose text is its label edge child. */
 function create_button(class_name: string, text: string): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = class_name;
-  button.textContent = text;
+  const label = document.createElement("span");
+  label.className = "sheetwrite-label";
+  label.textContent = text;
+  button.append(label);
   return button;
 }
 
 /** Excel's Tab Color palette: the standard colors, then No Color. Arrow keys, Home and End move. */
 function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
   const palette = document.createElement("div");
-  palette.className = "sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-colors";
+  palette.className =
+    "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-colors";
   palette.setAttribute("role", "menu");
   palette.setAttribute("aria-label", "Tab color");
   // As in the sheet menu, a press must not move focus out and close it first.
@@ -63,16 +68,20 @@ function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HT
   const current = sheet.tabColor?.toUpperCase() ?? null;
   const swatches: HTMLButtonElement[] = [];
   for (const [name, color] of choices) {
-    const swatch = create_button(
-      color === null ? "sheetwrite-tab-swatch sheetwrite-tab-swatch-none" : "sheetwrite-tab-swatch",
-      color === null ? name : "",
-    );
+    const swatch =
+      color === null
+        ? create_button("sheetwrite-button sheetwrite-tab-swatch-none", name)
+        : document.createElement("button");
+    if (color !== null) {
+      swatch.type = "button";
+      swatch.className = "sheetwrite-swatch";
+      swatch.style.setProperty("--sheetwrite-swatch", color);
+    }
     swatch.tabIndex = -1;
     swatch.title = name;
     swatch.setAttribute("role", "menuitemradio");
     swatch.setAttribute("aria-label", name);
     swatch.setAttribute("aria-checked", String(current === color));
-    if (color !== null) swatch.style.backgroundColor = color;
     swatch.addEventListener("click", () =>
       tabs.performLifecycle(sheet.id, () => grid.setSheetTabColor(sheet.id, color), true),
     );
@@ -114,7 +123,8 @@ function create_option(text: string, value: number): HTMLOptionElement {
 function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
   const sheets = grid.store.getWorkbook().sheets;
   const dialog = document.createElement("div");
-  dialog.className = "sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog";
+  dialog.className =
+    "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog";
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-label", `Move or copy ${sheet.name} sheet`);
   // WebKit does not focus a pressed button or checkbox, so a press would move
@@ -126,10 +136,12 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
   });
 
   const list_label = document.createElement("span");
-  list_label.className = "sheetwrite-tab-dialog-label";
+  list_label.className = "sheetwrite-heading";
   list_label.textContent = "Before sheet:";
   list_label.setAttribute("aria-hidden", "true");
   const list = document.createElement("select");
+  // A list box, not a dropdown: a flat surface whose options are rows.
+  list.className = "sheetwrite-surface sheetwrite-tab-dialog-list";
   list.size = 6;
   list.setAttribute("aria-label", "Before sheet");
   sheets.forEach((candidate, index) => {
@@ -141,11 +153,12 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
   list.selectedIndex = 0;
 
   const copy_label = document.createElement("label");
-  copy_label.className = "sheetwrite-tab-dialog-check";
+  copy_label.className = "sheetwrite-choice";
   const copy = document.createElement("input");
   copy.type = "checkbox";
+  copy.className = "sheetwrite-check";
   copy.setAttribute("aria-label", "Create a copy");
-  copy_label.append(copy, " Create a copy");
+  copy_label.append(copy, "Create a copy");
 
   const ok = (): void => {
     const before = Number(list.value);
@@ -160,9 +173,10 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
     if (to === from) tabs.closeMenu(true);
     else tabs.performLifecycle(sheet.id, () => grid.moveSheet(sheet.id, to), true);
   };
-  const ok_button = create_button("sheetwrite-tab-dialog-button", "OK");
+  const ok_button = create_button("sheetwrite-button", "OK");
+  ok_button.dataset.variant = "primary";
   ok_button.addEventListener("click", ok);
-  const cancel = create_button("sheetwrite-tab-dialog-button", "Cancel");
+  const cancel = create_button("sheetwrite-button", "Cancel");
   cancel.addEventListener("click", () => tabs.closeMenu(true));
   const buttons = document.createElement("div");
   buttons.className = "sheetwrite-tab-dialog-buttons";

@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 import { expectSame } from "../../../test/expect-same.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { renderControl } from "../src/ribbon/ribbon-controls.js";
-import { ribbonHeight } from "../src/ribbon/ribbon-metrics.js";
+import { chromePlaceholder } from "../src/ribbon/ribbon-metrics.js";
 import { RibbonPopup } from "../src/ribbon/ribbon-popup.js";
 import { createToolbar } from "../src/shell.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -35,7 +35,9 @@ afterEach(() => {
  */
 async function ribbon_mounted(host: HTMLElement): Promise<void> {
   await import(RIBBON_MODULE);
-  if (!host.querySelector(".sheetwrite-ribbon")) throw new Error("the ribbon did not mount");
+  if (!host.querySelector('.sheetwrite-ribbon[role="region"]')) {
+    throw new Error("the ribbon did not mount");
+  }
 }
 
 async function setup(
@@ -448,13 +450,13 @@ it("ties a one-letter word to its neighbour, so a large label breaks only betwee
   const { control, openTab: open_tab } = await setup();
   open_tab("Data");
   const ascending = control("Sort A to Z");
-  const label = ascending.querySelector(".sheetwrite-ribbon-label");
+  const label = ascending.querySelector(".sheetwrite-label");
   // "Sort" / "A to Z" on two lines; the name and tooltip keep plain spaces.
   expect(label?.textContent).toBe("Sort A\u00a0to\u00a0Z");
   expect(ascending.title).toBe("Sort A to Z");
-  const descending = control("Sort Z to A").querySelector(".sheetwrite-ribbon-label");
+  const descending = control("Sort Z to A").querySelector(".sheetwrite-label");
   expect(descending?.textContent).toBe("Sort Z\u00a0to\u00a0A");
-  expect(control("Custom Sort").querySelector(".sheetwrite-ribbon-label")?.textContent).toBe(
+  expect(control("Custom Sort").querySelector(".sheetwrite-label")?.textContent).toBe(
     "Custom Sort",
   );
 });
@@ -464,7 +466,7 @@ it("names a folded group on at most two lines, never stranding a one-letter word
   open_tab("Data");
   const folded = (group: string) =>
     host.querySelector(
-      `.sheetwrite-ribbon-group[aria-label="${group}"] > .sheetwrite-ribbon-group-button .sheetwrite-ribbon-label`,
+      `.sheetwrite-ribbon-group[aria-label="${group}"] > .sheetwrite-ribbon-group-button .sheetwrite-label`,
     )?.textContent;
   expect(folded("Get & Transform Data")).toBe("Get & Transform\nData");
   expect(folded("Queries & Connections")).toBe("Queries\n& Connections");
@@ -562,17 +564,19 @@ it("opens on Home when the File tab shows, as Excel does", async () => {
 
 it("gives the grid the panel's height back when minimized", async () => {
   const { host, key } = await setup();
-  const viewport = host.querySelector<HTMLElement>(".sheetwrite-viewport");
+  const ribbon = host.querySelector<HTMLElement>('.sheetwrite-ribbon[role="region"]');
   const home = host.querySelector<HTMLElement>('[role="tab"]');
-  if (viewport === null || home === null) throw new Error("grid not mounted");
-  expect(viewport.style.top).toBe("122px");
+  if (ribbon === null || home === null) throw new Error("grid not mounted");
+  expect(ribbon.dataset.minimized).toBeUndefined();
 
+  // ribbon.css drops a minimized ribbon to its tab row; the grid reads that height.
   home.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  expect(viewport.style.top).toBe("30px");
+  expect(ribbon.dataset.minimized).toBe("true");
   expect(host.querySelector(".sheetwrite-ribbon-panel:not([hidden])")).toBeNull();
 
   home.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  expect(viewport.style.top).toBe("122px");
+  expect(ribbon.dataset.minimized).toBe("false");
+  expect(host.querySelector(".sheetwrite-ribbon-panel:not([hidden])")).not.toBeNull();
 
   home.focus();
   key(home, "Escape");
@@ -621,7 +625,7 @@ it("moves the tabs that do not fit into a More tabs menu instead of cutting one 
   expect(more.hidden).toBe(true);
 });
 
-it("reserves a compact ribbon's own height before its chunk mounts, so the grid never moves", async () => {
+it("holds a compact ribbon's place before its chunk mounts, so the grid never moves", async () => {
   const workbook: Workbook = {
     activeSheet: "s1",
     sheets: [
@@ -639,22 +643,28 @@ it("reserves a compact ribbon's own height before its chunk mounts, so the grid 
   const config: GridConfig = { ribbon: { mode: "compact" } };
   const grid = new GridImpl(host, { workbook, config }, new SheetwriteStore(workbook));
   grids.push(grid);
-  const viewport = host.querySelector<HTMLElement>(".sheetwrite-viewport");
-  if (viewport === null) throw new Error("grid not mounted");
 
-  // Tab row (30 px) plus the compact panel (36 px), in the first frame and after mount.
-  expect(viewport.style.top).toBe("66px");
+  // In the first frame an empty stand-in takes the compact ribbon's height
+  // from ribbon.css; the ribbon replaces it once mounted.
+  const placeholder = host.querySelector<HTMLElement>(".sheetwrite-chrome-placeholder");
+  expect(placeholder?.dataset.chrome).toBe("ribbon");
+  expect(placeholder?.dataset.mode).toBe("compact");
+  expect(placeholder?.getAttribute("aria-hidden")).toBe("true");
   await ribbon_mounted(host);
+  expect(placeholder?.isConnected).toBe(false);
+  expect(host.querySelector(".sheetwrite-chrome-placeholder")).toBeNull();
   expect(host.querySelector(".sheetwrite-ribbon")?.getAttribute("data-mode")).toBe("compact");
-  expect(viewport.style.top).toBe("66px");
 });
 
-it("sizes the reserved ribbon by its layout and the host width", () => {
-  expect(ribbonHeight({}, 300)).toBe(122);
-  expect(ribbonHeight({ mode: "compact" }, 1_600)).toBe(66);
-  expect(ribbonHeight({ mode: "auto" }, 767)).toBe(66);
-  expect(ribbonHeight({ mode: "auto" }, 768)).toBe(122);
-  expect(ribbonHeight({ mode: "auto", compactWidth: 1_000 }, 900)).toBe(66);
+it("holds the ribbon's place in the layout its mode and the host width pick", () => {
+  const mode = (config: Parameters<typeof chromePlaceholder>[0], width: number) =>
+    chromePlaceholder(config, width).dataset.mode;
+  expect(mode({}, 300)).toBe("full");
+  expect(mode({ mode: "compact" }, 1_600)).toBe("compact");
+  expect(mode({ mode: "auto" }, 767)).toBe("compact");
+  expect(mode({ mode: "auto" }, 768)).toBe("full");
+  expect(mode({ mode: "auto", compactWidth: 1_000 }, 900)).toBe("compact");
+  expect(chromePlaceholder(null, 300).dataset.chrome).toBe("toolbar");
 });
 
 it("replaces a glyph in every ribbon control that shows it, by glyph name", async () => {
@@ -683,10 +693,10 @@ it("replaces a glyph in every ribbon control that shows it, by glyph name", asyn
   const menu_item = [
     ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
   ].find((item) => item.textContent?.includes("Hide Rows"));
-  expect(menu_item?.querySelector(".sheetwrite-ribbon-icon")?.textContent).toBe("HR");
+  expect(menu_item?.querySelector(".sheetwrite-icon-slot")?.textContent).toBe("HR");
   open_tab("Data");
   const hide_rows = control("Hide Rows");
-  expect(hide_rows.querySelector(".sheetwrite-ribbon-icon")?.textContent).toBe("HR");
+  expect(hide_rows.querySelector(".sheetwrite-icon-slot")?.textContent).toBe("HR");
   expect(hide_rows.querySelector(".sheetwrite-icon")).toBeNull();
 });
 

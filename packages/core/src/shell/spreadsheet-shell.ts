@@ -7,7 +7,7 @@
 import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
-import { assertRibbonConfig, ribbonHeight, TOOLBAR_HEIGHT } from "../ribbon/ribbon-metrics.js";
+import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
 import { insertSheet } from "../sheet-commands.js";
 import { changesSheetTabs, SheetTabs } from "../sheet-tabs.js";
@@ -36,32 +36,34 @@ interface ShellChromeOptions {
 
 /**
  * Mount chrome from its own chunk, so a shell downloads the command model only
- * when it shows chrome, and never at module load. The row keeps the chrome's
- * height meanwhile, so the grid does not move when it arrives. A chunk that
- * arrives after destroy is dropped. If the chunk fails, `fallback` (when
- * given) takes its place and the error is still reported.
+ * when it shows chrome, and never at module load. `placeholder`, an empty
+ * element with the chrome's classes, holds the chrome's place and height
+ * meanwhile, so the grid does not move when it arrives. A chunk that arrives
+ * after destroy is dropped. If the chunk fails, `fallback` (when given) takes
+ * its place and the error is still reported.
  */
 function mount_when_loaded(
   host: HTMLElement,
-  reserved_height: number,
+  placeholder: HTMLElement,
   load: () => Promise<() => ShellPiece>,
   fallback?: () => ShellPiece,
 ): ShellPiece {
   const lifetime = new Scope();
-  host.style.minHeight = `${reserved_height}px`;
+  host.appendChild(placeholder);
+  lifetime.add(() => placeholder.remove());
 
   void load().then(
     (mount) => {
       if (lifetime.closed) return;
 
-      host.style.minHeight = "";
+      placeholder.remove();
       const piece = mount();
       lifetime.add(() => piece.destroy());
     },
     (error: unknown) => {
       if (lifetime.closed) return;
 
-      host.style.minHeight = "";
+      placeholder.remove();
       if (fallback !== undefined) {
         const piece = fallback();
         lifetime.add(() => piece.destroy());
@@ -77,7 +79,7 @@ function mount_when_loaded(
 }
 
 function mount_toolbar(host: HTMLElement, grid: Grid, chrome: ShellChromeOptions): ShellPiece {
-  return mount_when_loaded(host, TOOLBAR_HEIGHT, async () => {
+  return mount_when_loaded(host, chromePlaceholder(null, host.clientWidth), async () => {
     const { createToolbar: create_toolbar } = await import("./toolbar-factory.js");
     return () =>
       create_toolbar(host, grid, {
@@ -102,8 +104,8 @@ function mount_ribbon(
   return mount_when_loaded(
     host,
     // The ribbon spans its row, so the row's width at mount picks the layout
-    // whose height the row reserves.
-    ribbonHeight(layout, host.clientWidth),
+    // whose height the placeholder takes.
+    chromePlaceholder(layout, host.clientWidth),
     async () => {
       const { createRibbon: create_ribbon } = await import("./ribbon-factory.js");
       return () =>
@@ -192,7 +194,10 @@ export function createSpreadsheetShell(
   grid_host.setAttribute("aria-label", "Spreadsheet grid");
 
   const bottom_row = document.createElement("div");
-  bottom_row.className = "sheetwrite-shell-row sheetwrite-shell-bottom-row";
+  // A dense token scope, as the grid's own tab bar is: the sheet tabs and the
+  // status derive from the inputs tabs.css sets on it.
+  bottom_row.className = "sheetwrite-scope sheetwrite-shell-row sheetwrite-shell-bottom-row";
+  bottom_row.dataset.size = "sm";
 
   root.append(toolbar_row, formula_row, grid_host, bottom_row);
   host.appendChild(root);
