@@ -171,12 +171,6 @@
     var(--sheetwrite-color-danger) 86%,
     var(--sheetwrite-color-ink)
   );
-  /* Cell placeholders mix the grid's own colours, as the canvas does. */
-  --sheetwrite-color-skeleton: color-mix(
-    in srgb,
-    var(--sheetwrite-fg, #111111) 12%,
-    var(--sheetwrite-bg, #ffffff)
-  );
   --sheetwrite-focus-color: var(--sheetwrite-color-accent);
   --sheetwrite-disabled-opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
 
@@ -235,6 +229,9 @@
   --sheetwrite-search-active: #fbbc04;
   --sheetwrite-highlight: #e8f0fe99;
   --sheetwrite-row-height: 28;
+  /* Loading placeholders: the canvas paints its loading bar in this mix of
+     the text colour, and host skeletons can use it before the grid mounts. */
+  --sheetwrite-skeleton: color-mix(in srgb, var(--sheetwrite-fg) 12%, var(--sheetwrite-bg));
   --sheetwrite-chart-1: #1f6fd1;
   --sheetwrite-chart-2: #c2410c;
   --sheetwrite-chart-3: #15803d;

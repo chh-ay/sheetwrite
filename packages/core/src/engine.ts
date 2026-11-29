@@ -1,4 +1,5 @@
-import * as defaultEngine from "@sheetwrite/wasm";
+import type * as defaultEngine from "@sheetwrite/wasm";
+import { CellStore, createEngine, isLoaded, load } from "@sheetwrite/wasm";
 
 import { SheetwriteError } from "./errors.js";
 
@@ -16,7 +17,14 @@ export interface SheetwriteEngine {
   functionNames?: () => string[];
 }
 
-let selected_engine: SheetwriteEngine = defaultEngine;
+/**
+ * The default engine, built from named imports: a module namespace used as a
+ * value would keep every export of the package, its plain-value functions
+ * included, in the first load.
+ */
+const DEFAULT_ENGINE: SheetwriteEngine = { CellStore, load, isLoaded, createEngine };
+
+let selected_engine: SheetwriteEngine = DEFAULT_ENGINE;
 let pending_engine: SheetwriteEngine | undefined;
 let engine_instance: defaultEngine.EngineInstance | undefined;
 let initialization: Promise<void> | undefined;
@@ -73,7 +81,7 @@ export function getEngine(): defaultEngine.EngineInstance {
  * instance releases its memory when `use` returns.
  */
 export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) => T): Promise<T> {
-  const engine = engine_instance ?? (await defaultEngine.createEngine());
+  const engine = engine_instance ?? (await createEngine());
   const temporary = engine !== engine_instance;
   try {
     return use(engine);
@@ -153,9 +161,11 @@ export async function loadEngine(
 ): Promise<void> {
   const requested = engine ?? pending_engine ?? selected_engine;
   const selected = engine_instance !== undefined || stopped_module !== undefined;
+  // An engine is its package. `DEFAULT_ENGINE` is not the package's namespace
+  // object, so a host that passes `@sheetwrite/wasm` itself matches by `createEngine`.
   if (
-    (pending_engine && pending_engine !== requested) ||
-    (selected && selected_engine !== requested)
+    (pending_engine && pending_engine.createEngine !== requested.createEngine) ||
+    (selected && selected_engine.createEngine !== requested.createEngine)
   ) {
     throw new SheetwriteError(
       "initialization-failed",

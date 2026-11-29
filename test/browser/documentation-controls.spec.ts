@@ -69,10 +69,24 @@ test("framework tabs keep one tab stop, follow the keys, and synchronize and per
   await expect_highlighted("tsx");
   expect(await stored_framework()).toBe("React");
 
+  // A guide can hold several framework tab groups; every one follows the choice.
   await page.goto("/docs/frameworks/lifecycle/");
-  await expect(tab("React")).toHaveAttribute("aria-selected", "true");
-  await expect(framework_panel).toContainText("SheetwriteGrid");
-  await tab("Vue").click();
+  const groups = await page.getByRole("tablist", { name: "Framework" }).all();
+  expect(groups.length).toBeGreaterThan(1);
+  const expect_every_group = async (name: string) => {
+    for (const group of groups) {
+      await expect(group.getByRole("tab", { name, exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    }
+  };
+  await expect_every_group("React");
+  await expect(framework_panel.first()).toContainText("SheetwriteGrid");
+  const [first_group] = groups;
+  if (!first_group) throw new Error("The lifecycle guide has no framework tabs");
+  await first_group.getByRole("tab", { name: "Vue", exact: true }).click();
+  await expect_every_group("Vue");
   expect(await stored_framework()).toBe("Vue");
   await page.goto(INSTALLATION_URL);
   await expect(tab("Vue")).toHaveAttribute("aria-selected", "true");
