@@ -42,11 +42,11 @@ afterEach(() => {
 
 const cell = (row: number, col: number) => store.getCell({ sheet: "s1", row, col });
 
-/** Ctrl+1 on the grid over B1:B2, then the open dialog. */
-async function open_format_cells(): Promise<HTMLDialogElement> {
+/** Ctrl+1 on the grid over `r0..r1` × `c0..c1` (B1:B2 by default), then the open dialog. */
+async function open_format_cells(r0 = 0, c0 = 1, r1 = 1, c1 = 1): Promise<HTMLDialogElement> {
   grid.setSelection({
     kind: "range",
-    range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 1, col: 1 } },
+    range: { sheet: "s1", start: { row: r0, col: c0 }, end: { row: r1, col: c1 } },
   });
   const event = new KeyboardEvent("keydown", {
     key: "1",
@@ -58,6 +58,25 @@ async function open_format_cells(): Promise<HTMLDialogElement> {
   host.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
   return elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+}
+
+/** Show the tab named `name` and return its panel. */
+function show_tab(dialog: HTMLElement, name: string): HTMLElement {
+  const tab = [...dialog.querySelectorAll<HTMLElement>("[role=tab]")].find(
+    (candidate) => candidate.textContent === name,
+  );
+  if (!tab) throw new Error(`no ${name} tab`);
+  tab.click();
+  return document.getElementById(tab.getAttribute("aria-controls") ?? "")!;
+}
+
+/** Press the button named `name` (its label or its text) inside `scope`. */
+function press(scope: HTMLElement, name: string): void {
+  const button = [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+    (candidate) => (candidate.getAttribute("aria-label") ?? candidate.textContent) === name,
+  );
+  if (!button) throw new Error(`no ${name} button`);
+  button.click();
 }
 
 function control<T extends HTMLElement>(dialog: HTMLElement, label: string, type: new () => T): T {
@@ -134,13 +153,12 @@ describe("Format Cells", () => {
     set_value(control(dialog, "Decimal places", HTMLInputElement), "1");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe("50.0%");
     set_value(control(dialog, "Horizontal", HTMLSelectElement), "center");
-    const bold = control(dialog, "Bold", HTMLInputElement);
-    bold.checked = true;
-    const outline = [...dialog.querySelectorAll<HTMLInputElement>("input[type=radio]")].find(
-      (radio) => radio.value === "outside",
+    show_tab(dialog, "Font");
+    choose(dialog, "Font style", "bold");
+    press(show_tab(dialog, "Border"), "Outline");
+    const fill = show_tab(dialog, "Fill").querySelector<HTMLInputElement>(
+      "input[aria-label='More colors']",
     )!;
-    outline.checked = true;
-    const fill = dialog.querySelector<HTMLInputElement>("input[aria-label='Background color']")!;
     fill.value = "#ffcc00";
     fill.dispatchEvent(new Event("input", { bubbles: true }));
     await answerDialog(host, "OK");
@@ -228,9 +246,8 @@ describe("Format Cells", () => {
     grid.on("change", () => changes++);
 
     const dialog = await open_format_cells();
-    const bold = control(dialog, "Bold", HTMLInputElement);
-    bold.checked = true;
-    bold.dispatchEvent(new Event("change", { bubbles: true }));
+    show_tab(dialog, "Font");
+    choose(dialog, "Font style", "bold");
     grid.refresh();
     expect(painted.at(-1)?.bold).toBe(true);
     expect(cell(0, 1).style.bold).toBeUndefined();
@@ -239,6 +256,83 @@ describe("Format Cells", () => {
     grid.refresh();
     expect(painted.at(-1)?.bold).toBeUndefined();
     expect(changes).toBe(0);
+  });
+
+  it("maps Excel's Font style list to bold and italic", async () => {
+    /** B1's bold and italic, each on or off. */
+    const face = () => [cell(0, 1).style.bold === true, cell(0, 1).style.italic === true];
+    let dialog = await open_format_cells();
+    show_tab(dialog, "Font");
+    expect(chosen(dialog, "Font style")).toBe("regular");
+    choose(dialog, "Font style", "bold");
+    await answerDialog(host, "OK");
+    expect(face()).toEqual([true, false]);
+
+    for (const [from, to, after] of [
+      ["bold", "italic", [false, true]],
+      ["italic", "boldItalic", [true, true]],
+      ["boldItalic", "regular", [false, false]],
+    ] as const) {
+      dialog = await open_format_cells();
+      show_tab(dialog, "Font");
+      expect(chosen(dialog, "Font style")).toBe(from);
+      choose(dialog, "Font style", to);
+      await answerDialog(host, "OK");
+      expect(face(), to).toEqual([...after]);
+    }
+  });
+
+  it("draws Excel's border lines: Outline and Inside in the chosen style, and a line's button takes it off", async () => {
+    let dialog = await open_format_cells(0, 1, 1, 2);
+    let border = show_tab(dialog, "Border");
+    choose(dialog, "Style", "dashed");
+    press(border, "Outline");
+    press(border, "Inside");
+    await answerDialog(host, "OK");
+    const dashed = { width: 1, style: "dashed" };
+    // B1:C2: the outline on the outer edges, the inside lines between the cells.
+    expect(cell(0, 1).style.border).toMatchObject({
+      top: dashed,
+      left: dashed,
+      right: dashed,
+      bottom: dashed,
+    });
+    expect(cell(1, 2).style.border).toMatchObject({ bottom: dashed, right: dashed });
+
+    dialog = await open_format_cells(0, 1, 1, 2);
+    border = show_tab(dialog, "Border");
+    choose(dialog, "Style", "dashed");
+    const top = [...border.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Top border",
+    )!;
+    expect(top.getAttribute("aria-pressed")).toBe("true");
+    top.click();
+    expect(top.getAttribute("aria-pressed")).toBe("false");
+    await answerDialog(host, "OK");
+    // Only the top line came off; the cell's other lines stay.
+    expect(cell(0, 1).style.border?.top).toBeUndefined();
+    expect(cell(0, 1).style.border).toMatchObject({ left: dashed, bottom: dashed });
+
+    dialog = await open_format_cells(0, 1, 1, 2);
+    press(show_tab(dialog, "Border"), "None");
+    await answerDialog(host, "OK");
+    expect(cell(0, 1).style.border).toBeUndefined();
+    expect(cell(1, 2).style.border).toBeUndefined();
+  });
+
+  it("fills from Excel's palette, and No Color takes the fill off", async () => {
+    let dialog = await open_format_cells();
+    press(show_tab(dialog, "Fill"), "Blue, Accent 1");
+    await answerDialog(host, "OK");
+    expect(cell(1, 1).style.backgroundColor).toBe("#4472c4");
+
+    dialog = await open_format_cells();
+    const fill = show_tab(dialog, "Fill");
+    const chosen_swatch = fill.querySelector("[role=radio][aria-checked=true]");
+    expect(chosen_swatch?.getAttribute("aria-label")).toBe("Blue, Accent 1");
+    press(fill, "No Color");
+    await answerDialog(host, "OK");
+    expect(cell(1, 1).style.backgroundColor).toBeUndefined();
   });
 });
 
