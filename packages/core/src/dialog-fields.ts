@@ -138,6 +138,8 @@ export interface DialogTabs {
 export function dialogTabs(id: string, label: string): DialogTabs {
   const list = document.createElement("div");
   list.className = "sheetwrite-dialog-tabs sheetwrite-segmented";
+  // A dialog's tabs span its content: equal columns, edges on the fields' edges.
+  list.dataset.width = "full";
   list.setAttribute("role", "tablist");
   list.setAttribute("aria-label", label);
   const tabs: HTMLButtonElement[] = [];
