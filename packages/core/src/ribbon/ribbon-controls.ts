@@ -358,9 +358,12 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
   arrow.appendChild(chevron());
   arrow.addEventListener("mousedown", keep_focus);
 
-  // The box shows what the focus cell has, written only on change.
+  // The box shows what the focus cell has, written only on change. A value
+  // longer than the box ends in an ellipsis, so the tooltip names it whole.
   const show = (value: string): void => {
-    if (input.value !== value) input.value = value;
+    if (input.value === value) return;
+    input.value = value;
+    input.title = value === "" ? spec.label : `${spec.label}: ${value}`;
   };
   const revert = (): void => show(spec.read(context.focus()));
   const commit = (value: string): void => {

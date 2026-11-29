@@ -344,6 +344,25 @@
   border-color: var(--sheetwrite-color-edge);
 }
 
+/* Stacked buttons in a group share their icons' left edge: content starts at
+   the inline start, never centred in the column. */
+.sheetwrite-ribbon-button {
+  justify-content: flex-start;
+}
+
+/* A ribbon dropdown's chevron is a small caret, as in Excel: three quarters
+   of the cap height, in muted ink, on the label's line and padded like text
+   (no edge pull). Field chevrons keep the primitive's size. */
+.sheetwrite-ribbon :is(.sheetwrite-button, .sheetwrite-icon-button) > .sheetwrite-chevron,
+.sheetwrite-command-toolbar :is(.sheetwrite-button, .sheetwrite-icon-button) > .sheetwrite-chevron,
+.sheetwrite-ribbon-popup :is(.sheetwrite-button, .sheetwrite-icon-button) > .sheetwrite-chevron {
+  --sheetwrite-edge: 0;
+  --sheetwrite-chevron-cell: calc(0.75 * 1cap * 24 / 9);
+  width: 1cap;
+  height: 1lh;
+  color: var(--sheetwrite-color-muted);
+}
+
 /* Dense rows and the toolbar show icons only: the label stays the button's
    text for screen readers, and the icon, now the last thing shown, takes the
    inline-end edge too, so the button is a concentric square. */
@@ -427,21 +446,6 @@
   )
   > * {
   --sheetwrite-edge: 0;
-}
-
-/* The chevron under a large label stays one line high. */
-.sheetwrite-ribbon-button[data-large]:not(
-    :is(
-        .sheetwrite-ribbon-group[data-size="medium"],
-        .sheetwrite-ribbon-group-popup,
-        .sheetwrite-command-toolbar,
-        .sheetwrite-command-toolbar-overflow,
-        .sheetwrite-ribbon[data-mode="compact"]
-      )
-      *
-  )
-  > .sheetwrite-chevron {
-  --sheetwrite-icon-size: 1lh;
 }
 
 .sheetwrite-ribbon-button[data-large]:not(
@@ -538,9 +542,14 @@
 }
 
 /* The font, size and number format boxes fit their longest common value
-   (the input's size, in characters). */
+   (the input's size, in characters); a longer one ends in an ellipsis, and
+   ribbon-controls.ts puts the whole value in the tooltip. */
 .sheetwrite-ribbon-combo {
   flex: none;
+}
+
+.sheetwrite-ribbon-combo > .sheetwrite-field-input {
+  text-overflow: ellipsis;
 }
 
 /* One stepper, [−] [percent] [+], in the zoom group's three rows. The

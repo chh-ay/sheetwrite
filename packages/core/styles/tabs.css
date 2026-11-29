@@ -49,6 +49,13 @@
   line-height: var(--sheetwrite-line-height);
 }
 
+/* Deprecated host overrides, honoured until 0.8.0 (#1380):
+   --sheetwrite-tab-font, --sheetwrite-tab-hover-bg, --sheetwrite-tab-active-bg. */
+.sheetwrite-tabbar > *,
+.sheetwrite-shell-bottom-row > * {
+  font: var(--sheetwrite-tab-font, inherit);
+}
+
 .sheetwrite-tabbar {
   position: relative;
   z-index: var(--sheetwrite-z-status);
@@ -97,9 +104,13 @@
     color var(--sheetwrite-duration-fast) var(--sheetwrite-ease);
 }
 
+.sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
+  background-color: var(--sheetwrite-tab-hover-bg, var(--sheetwrite-color-hover));
+}
+
 /* Qualified so a hover keeps the selected look. */
 .sheetwrite-tab.sheetwrite-tab-active {
-  background-color: var(--sheetwrite-color-selected);
+  background-color: var(--sheetwrite-tab-active-bg, var(--sheetwrite-color-selected));
   color: var(--sheetwrite-color-accent);
   font-weight: 680;
 }

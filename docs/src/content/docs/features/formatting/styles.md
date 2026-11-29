@@ -263,6 +263,8 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-toolbar-fg` | Toolbar and ribbon tab row text: their `--sheetwrite-ink` input | theme `headerFg` |
 | `--sheetwrite-menu-hover` | Context-menu item hover background | theme `gridLine` |
 | `--sheetwrite-tab-bg`, `--sheetwrite-tab-fg`, `--sheetwrite-tab-border`, `--sheetwrite-tab-active-fg` | The sheet tab bar's surface, ink, line and accent inputs. Its text is the widget font one step up the type scale (`--sheetwrite-text-lg`) | theme `bg`, `headerFg`, `gridLine` and `selectionBorder` |
+| `--sheetwrite-tab-font` (deprecated, removed in 0.8.0) | Overrides the sheet tab bar's font | unset: the widget font one step up |
+| `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` (deprecated, removed in 0.8.0) | Override a hovered and the active sheet tab's background | unset: derived from the tab bar's inputs |
 | `--sheetwrite-widget-muted` | Secondary text | `--sheetwrite-widget-fg` mixed 62% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-muted-bg` | Dashboard background under its cards | `--sheetwrite-widget-fg` mixed 4% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-error` | Error text and outlines | red mixed 80% with `--sheetwrite-widget-fg` |
