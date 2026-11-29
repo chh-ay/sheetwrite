@@ -64,8 +64,9 @@ export interface SyncCoordinatorLimits extends SyncPendingQueueLimits {
 }
 
 /**
- * Security and durability defaults bound hostile remote versions, recovery
- * buffers, acknowledgement memory, and the offline pending queue independently.
+ * Default safety limits for sync. These security and durability defaults bound
+ * hostile remote versions, recovery buffers, acknowledgement memory, and the
+ * offline pending queue independently.
  */
 export const DEFAULT_SYNC_COORDINATOR_LIMITS: Readonly<SyncCoordinatorLimits> = Object.freeze({
   // IDs cross persistence and transport boundaries.

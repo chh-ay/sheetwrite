@@ -123,10 +123,11 @@ function ShowcaseFacts(props: { readonly facts: readonly ShowcaseFact[] }) {
  */
 const FOLDED_LINES = 34;
 
-/** The fenced code of a snippet file, without the fences. */
-function fenced_code(source: string): string {
-  const fence = source.match(/^(`{3,}|~{3,}).*\n([\s\S]*?)^\1\s*$/m);
-  return fence?.[2] ?? source;
+/** The fenced code of a snippet file, without the fences, and the hover prelude its fence names. */
+function fenced_code(source: string): { readonly code: string; readonly prelude?: string } {
+  const fence = source.match(/^(`{3,}|~{3,})(.*)\n([\s\S]*?)^\1\s*$/m);
+  const prelude = /\bprelude="([^"]+)"/.exec(fence?.[2] ?? "")?.[1];
+  return { code: fence?.[3] ?? source, prelude };
 }
 
 /**
@@ -138,11 +139,13 @@ export function ShowcaseCodeBlock(props: {
   readonly guide: ShowcaseGuide | undefined;
 }) {
   const Snippet = props.code.Snippet;
-  const code = fenced_code(props.code.source);
+  const { code, prelude } = fenced_code(props.code.source);
   const lines = code.trimEnd().split("\n").length;
   // The client build compiles route modules too; the guard keeps the API
   // manifest out of it.
-  const calls = import.meta.env.SSR ? showcaseCalls(code, props.code.notes) : [];
+  const calls = import.meta.env.SSR
+    ? showcaseCalls(code, { prelude, notes: props.code.notes })
+    : [];
   const has_figure = "figure" in props.code;
   return (
     <div class="sw-showcase__code-row" data-figure={has_figure ? "" : undefined}>

@@ -30,8 +30,9 @@ export interface DelimitedTextOptions {
 }
 
 /**
- * Synchronous operations return one in-memory string, so byte/cell ceilings
- * bound allocation while sheet-compatible dimensions remain independently valid.
+ * Default size limits for CSV and delimited text. Synchronous operations return
+ * one in-memory string, so byte/cell ceilings bound allocation while
+ * sheet-compatible dimensions remain independently valid.
  */
 export const DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS: Readonly<DelimitedTextResourceLimits> =
   Object.freeze({

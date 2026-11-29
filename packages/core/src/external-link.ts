@@ -15,8 +15,9 @@ const MAX_NAME_LENGTH = 2_048;
 /** Most saved cells over all links, which bounds the engine memory they use. */
 const MAX_EXTERNAL_CELLS = 1_000_000;
 /**
- * Most cells in the rectangle from A1 to the last saved cell of one linked
- * sheet: the engine holds that rectangle densely, so this matches its limit.
+ * Most cells one linked sheet can span. The count covers the rectangle from A1
+ * to the sheet's last saved cell: the engine holds that rectangle densely, so
+ * this matches its limit.
  */
 export const MAX_EXTERNAL_SHEET_AREA = 5_000_000;
 /** Excel's sheet limits; link cells use the same coordinates. */

@@ -26,9 +26,9 @@ export const HistoryDiffFlag = Object.freeze({
 });
 
 /**
- * Author index of a change that no write in the retained log reaches: the
- * difference is older than the log, so its author is not known. Also the
- * `beforeRow` and `beforeCol` of a cell on a row or column added later.
+ * Author index for a change whose author is not known. No write in the
+ * retained log reaches the change: the difference is older than the log. Also
+ * the `beforeRow` and `beforeCol` of a cell on a row or column added later.
  */
 export const HISTORY_DIFF_NONE = 0xffff_ffff;
 
@@ -136,9 +136,9 @@ export interface HistoryDiffPage {
   /** Before and after of each changed cell, in `cells` order. */
   details: readonly HistoryDiffDetail[];
   /**
-   * `false` when part of the log between the versions is no longer retained:
-   * rows and columns are then compared by position before the retained part,
-   * and changes there have no known author.
+   * Whether the whole log between the versions is still retained. When
+   * `false`, rows and columns are compared by position before the retained
+   * part, and changes there have no known author.
    */
   logComplete: boolean;
   /** Present when more changes follow; pass it to the next request. */

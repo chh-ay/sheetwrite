@@ -62,9 +62,9 @@ export interface FormulaCall {
 }
 
 /**
- * What a completion item is: a function, a defined name, a table, a table
- * column or section after `[`, or a value that the argument at the cursor
- * takes, such as `FALSE` for `VLOOKUP`'s last argument.
+ * The kind of a completion item. It is a function, a defined name, a table, a
+ * table column or section after `[`, or a value that the argument at the
+ * cursor takes, such as `FALSE` for `VLOOKUP`'s last argument.
  */
 export type FormulaCompletionKind = "function" | "name" | "table" | "column" | "choice";
 
@@ -395,9 +395,9 @@ function choice_completion(
 }
 
 /**
- * Reads a formula as formula help needs it: its tokens, the references to
- * colour, the function call and argument at `cursor`, the items that
- * complete the text at `cursor`, and syntax and call errors.
+ * Analyzes a formula for formula help. It gives the tokens, the references to
+ * colour, the function call and argument at `cursor`, the items that complete
+ * the text at `cursor`, and syntax and call errors.
  *
  * `text` is the whole editor text, starting with `=`; any other text is not a
  * formula and gives an empty result. `cursor` and every `from` and `to` are

@@ -124,12 +124,12 @@ function describe_records(grid: Grid): string {
 }
 
 /**
- * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit
- * or Point) and follows the grid's selection and its values. After a change
- * to the AutoFilter's filters it shows "12 of 48 records found", as Excel's
+ * Creates a status line for the grid's selection and cell mode. It is an
+ * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
+ * Point) and follows the grid's selection and its values. After a change to
+ * the AutoFilter's filters it shows "12 of 48 records found", as Excel's
  * status bar does, until the next other change or sheet switch. Text only; a
- * polite live region, so screen readers announce changes without
- * interrupting.
+ * polite live region, so screen readers announce changes without interrupting.
  *
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the

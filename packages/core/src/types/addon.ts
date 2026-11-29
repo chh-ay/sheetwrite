@@ -58,10 +58,10 @@ export interface SheetwriteAddonGridContext<Settings> {
    */
   historyCommand(command: (action: "open" | "save") => void): void;
   /**
-   * Gives the grid's formula bar a suggester: while a formula is typed in the
-   * bar, its suggestion shows as dimmed text after the caret and Tab takes
-   * it. The grid removes it when it is destroyed; the returned function
-   * removes it earlier.
+   * Gives the grid's formula bar a suggester. While a formula is typed in the
+   * bar, its suggestion shows as dimmed text after the caret and Tab takes it.
+   * The grid removes it when it is destroyed; the returned function removes it
+   * earlier.
    */
   formulaSuggestions(suggester: FormulaSuggester): () => void;
 }

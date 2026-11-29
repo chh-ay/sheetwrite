@@ -37,8 +37,9 @@ export interface NameBoxOptions {
 const A1_CELL_OR_RANGE = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/;
 
 /**
- * A1 jump box, like Excel's name box: shows the focused cell's reference, and
- * on Enter selects the typed cell (`B7`) or range (`B2:D9`); `$` markers are
+ * Creates a name box that shows the focused cell and jumps to a typed cell. It
+ * works like Excel's name box: it shows the focused cell's reference, and on
+ * Enter selects the typed cell (`B7`) or range (`B2:D9`); `$` markers are
  * accepted. References use the sheet's row numbers, as the row headers do,
  * also while a filter, hidden rows or a view sort change which rows show; a
  * typed range selects the rows of it that show, and a typed cell on a hidden
@@ -207,10 +208,9 @@ export interface FormulaBarPiece extends ShellPiece {
 }
 
 /**
- * Detached formula bar: mirrors the focused cell's editable text (exact
- * formula source, else literal text) and commits on Enter through the grid's
- * undoable transaction path, targeting the data address captured with the
- * draft — correct even under an active sort/filter view.
+ * Creates a formula bar that edits the focused cell. It shows the cell's
+ * formula, or its text, and commits on Enter as one undoable change. It writes
+ * to the cell the edit started in, even under a sort or filter view.
  *
  * During a cell edit the bar and the cell editor share one draft, as in
  * Excel: typing in the editor shows in the bar keystroke by keystroke, and

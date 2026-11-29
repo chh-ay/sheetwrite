@@ -163,10 +163,10 @@ export interface XlsxWorkbookExportContext {
   /** Static content of each dashboard sheet, which only core can compute. */
   readonly dashboards?: readonly DashboardExport[];
   /**
-   * Current output of each worksheet pivot, by sheet: each item's `id` is a
-   * pivot ID and its cells start at the pivot's anchor. The export writes
-   * them for pivots it keeps in Sheetwrite metadata, as Excel files carry a
-   * pivot's output as cell values.
+   * Current output of each worksheet pivot, by sheet. Each item's `id` is a
+   * pivot ID and its cells start at the pivot's anchor. The export writes them
+   * for pivots it keeps in Sheetwrite metadata, as Excel files carry a pivot's
+   * output as cell values.
    */
   readonly pivotOutputs?: readonly DashboardExport[];
   /** The resolved view of each worksheet chart over a pivot, by sheet and chart ID. */

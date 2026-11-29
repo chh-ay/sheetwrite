@@ -290,7 +290,8 @@ function sheet_spills(
 }
 
 /**
- * Formula-preserving, multi-sheet workbook export through the optional XLSX backend.
+ * Export the workbook as an XLSX file. All sheets are written and formulas are
+ * kept, through the optional XLSX backend.
  *
  * @example
  * ```ts
@@ -395,7 +396,8 @@ export async function fromXlsxWorkbookFile(
 }
 
 /**
- * Formula-preserving, multi-sheet workbook import through the optional XLSX backend.
+ * Import a workbook from an XLSX file. All sheets are read and formulas are
+ * kept, through the optional XLSX backend.
  *
  * @example
  * ```ts

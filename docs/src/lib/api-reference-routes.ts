@@ -128,9 +128,12 @@ export function apiSymbolPreviews(manifest: ApiManifestShape): ReadonlyMap<strin
 }
 
 /**
- * Member name -> owning documentation. Framework template hovers (`@ready`,
- * `onGridChange={…}`) resolve to synthetic bindings without JSDoc; the member
- * docs from the API manifest restore the depth and a deep link.
+ * Member name -> owning documentation, and `Owner.member` -> the member's own
+ * documentation. Framework template hovers (`@ready`, `onGridChange={…}`)
+ * resolve to synthetic bindings without JSDoc; the member docs from the API
+ * manifest restore the depth and a deep link. A bare name goes to the first
+ * owner that documents it, so a caller that knows the owner, such as the
+ * showcase code aside resolving `sync.on`, asks for `SyncCoordinator.on`.
  */
 export function apiMemberReferences(
   manifest: ApiManifestShape,
@@ -144,12 +147,15 @@ export function apiMemberReferences(
       for (const item of entry.exports ?? []) {
         for (const member of item.memberDocs ?? []) {
           const { docs, tags } = splitDocumentation(member.documentation);
-          if (docs === undefined || members.has(member.name)) continue;
-          members.set(member.name, {
+          if (docs === undefined) continue;
+          const reference = {
             docs,
             tags,
             route: `/docs/api/${slug}/${pages.get(item.name)}/#${apiAnchor(item.name)}-${apiAnchor(member.name)}`,
-          });
+          };
+          for (const key of [member.name, `${item.name}.${member.name}`]) {
+            if (!members.has(key)) members.set(key, reference);
+          }
         }
       }
     }

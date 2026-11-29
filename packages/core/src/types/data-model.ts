@@ -41,10 +41,10 @@ export interface Measure {
 }
 
 /**
- * Status of a saved measure, checked from the saved model: `missingTable`
+ * Status of a saved measure, checked from the saved model. It is `missingTable`
  * when its home table is gone, `syntax` when the formula does not parse,
- * `unavailable` for an unknown ID. A reference that does not resolve shows
- * its error in the pivot cells that calculate the measure.
+ * `unavailable` for an unknown ID. A reference that does not resolve shows its
+ * error in the pivot cells that calculate the measure.
  */
 export interface MeasureStatus {
   /** `ok` when the measure can be calculated; otherwise why it cannot. */

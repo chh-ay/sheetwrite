@@ -420,10 +420,11 @@ export interface SnapshotResourceLimits {
    */
   maxDenseCells: number;
   /**
-   * Aggregate logical cells of local sheets: sheets of a dense-storage
-   * workbook past `maxDenseCells`, which the engine keeps in pages it never
-   * evicts; defaults to 20,000,000, the engine's ceiling. A larger value is
-   * capped at the ceiling; 0 refuses every sheet past `maxDenseCells`.
+   * Most cells in total across local sheets. Local sheets are the sheets of a
+   * dense-storage workbook past `maxDenseCells`, which the engine keeps in
+   * pages it never evicts; defaults to 20,000,000, the engine's ceiling. A
+   * larger value is capped at the ceiling; 0 refuses every sheet past
+   * `maxDenseCells`.
    */
   maxLocalPagedCells: number;
 }
@@ -462,8 +463,8 @@ export interface SnapshotValidationOptions {
   /** Allocation model used for capacity checks; defaults to `dense`. */
   storage?: SnapshotStorageMode;
   /**
-   * Non-negative safe-integer overrides merged over
-   * `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; `maxDenseCells` and
+   * Overrides for the snapshot size limits. They are non-negative safe integers
+   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; `maxDenseCells` and
    * `maxLocalPagedCells` are capped at the engine's ceilings.
    */
   resourceLimits?: Partial<SnapshotResourceLimits>;

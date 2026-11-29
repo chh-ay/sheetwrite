@@ -56,7 +56,7 @@ export interface GridControllerHandlers<Id extends RowBridgeId = RowBridgeId> {
 }
 
 /**
- * The lifecycle handle returned by {@link createGridController}: the live grid,
+ * The handle returned by {@link createGridController}. It holds the live grid,
  * a theme passthrough, and a single teardown that detaches every subscription
  * and destroys the grid.
  */
@@ -65,7 +65,7 @@ export interface GridController {
   readonly grid: Grid;
 
   /**
-   * Apply the host's declarative theme prop: option-level replacement via
+   * Apply the host's theme prop. It replaces the theme options through
    * {@link Grid.replaceTheme}; `undefined` restores CSS/default resolution.
    */
   setTheme(theme: Partial<Theme> | undefined): void;
@@ -90,9 +90,9 @@ export interface GridController {
 }
 
 /**
- * Create a grid and wire its lifecycle once, so the React/Vue/Svelte adapters
- * (and any plain host) share a single, drift-free implementation instead of
- * each re-deriving the same create → subscribe → teardown behavior.
+ * Create a grid and wire up its events and teardown. The React/Vue/Svelte
+ * adapters (and any plain host) share this single, drift-free implementation
+ * instead of each re-deriving the same create → subscribe → teardown behavior.
  *
  * `initSheetwrite()` MUST already have been awaited; {@link createGrid} throws
  * otherwise.

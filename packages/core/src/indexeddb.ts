@@ -89,7 +89,8 @@ interface DatabaseOpenAttempt {
   database?: IDBDatabase;
 }
 /**
- * Browser-only durable pending queue. Import it from `@sheetwrite/core/browser`;
+ * Stores pending commits in the browser so they survive a reload. This durable
+ * pending queue is browser-only. Import it from `@sheetwrite/core/browser`;
  * the package's root entrypoint never evaluates IndexedDB globals.
  */
 export class IndexedDbPendingCommitStorage implements PendingCommitStorage {

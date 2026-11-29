@@ -64,24 +64,25 @@ export interface ChartDefinition {
   /** The data series, in drawing order; empty when `pivot` is set. */
   series: ChartSeries[];
   /**
-   * The ID of a pivot on the same sheet whose result the chart shows, as an
-   * Excel PivotChart does: the leaf row items are the categories, the outer
-   * row items are the outer category levels, and each value field (for each
-   * column item) is a series. Subtotals and grand totals are never points.
+   * The ID of a pivot on the same sheet whose result the chart shows. It works
+   * as an Excel PivotChart does: the leaf row items are the categories, the
+   * outer row items are the outer category levels, and each value field (for
+   * each column item) is a series. Subtotals and grand totals are never points.
    * `series` is empty then.
    */
   pivot?: string;
   /**
-   * The value fields of the pivot that the chart plots, by position in the
-   * pivot's `values`, as the Field List picks a PivotChart's values in
+   * The pivot value fields that the chart plots. They are given by position in
+   * the pivot's `values`, as the Field List picks a PivotChart's values in
    * Excel. Absent plots every value field. Only valid with `pivot`.
    */
   pivotValues?: number[];
 }
 
 /**
- * One outer level of multi-level category labels, as Excel reads a category
- * range of several columns (or rows) or the outer row fields of a PivotChart.
+ * One outer level of multi-level category labels. Excel reads these from a
+ * category range of several columns (or rows) or the outer row fields of a
+ * PivotChart.
  */
 export interface ChartCategoryLevel {
   /**

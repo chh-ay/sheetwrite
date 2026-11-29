@@ -146,10 +146,10 @@ export function functionsAddon(
 }
 
 /**
- * Metadata of every function that formulas in `store` can call: the built-in
- * functions of the active engine, then the host functions of `store` in
- * registration order. Formula help reads this one list. The built-in table
- * loads on the first call, so the result is a promise.
+ * Metadata of every function that formulas in `store` can call. The list has
+ * the built-in functions of the active engine, then the host functions of
+ * `store` in registration order. Formula help reads this one list. The
+ * built-in table loads on the first call, so the result is a promise.
  *
  * @returns The metadata, built-in functions first.
  */

@@ -28,8 +28,8 @@ export interface ExternalLinkUpdate {
    */
   readonly status: "updated" | "unavailable" | "failed";
   /**
-   * Why a `failed` update failed: `datasource-request-failed` when the
-   * resolver failed (the cause is its error), `commit-rejected` when the
+   * Why a `failed` update failed. `datasource-request-failed` means the
+   * resolver failed (the cause is its error); `commit-rejected` means the
    * document rejected the values.
    */
   readonly error?: SheetwriteError;
@@ -125,10 +125,11 @@ function formulas_naming(
 }
 
 /**
- * Ask `resolve` for the current values of the links named in `books` (all
- * links when omitted), then save the new values in one undoable change that
- * recalculates the formulas that read them, as Excel's "Update Values" does.
- * Links whose resolver gives `null` or fails keep their saved values.
+ * Fetch fresh values for linked workbooks and save them in one undoable change.
+ * It asks `resolve` for the current values of the links named in `books` (all
+ * links when omitted), then saves them and recalculates the formulas that read
+ * them, as Excel's "Update Values" does. Links whose resolver gives `null` or
+ * fails keep their saved values.
  *
  * @param grid - The grid whose workbook holds the links.
  * @param resolve - Gives the current values of one linked workbook, or `null`
@@ -200,8 +201,8 @@ export async function updateExternalLinks(
 }
 
 /**
- * Point the link of `book` at another workbook, as Excel's "Change Source"
- * does: formulas that name `book` name `next.book`, and the link keeps its
+ * Point the link of `book` at another workbook. This is Excel's "Change
+ * Source": formulas that name `book` name `next.book`, and the link keeps its
  * saved values until the next update. One undoable change. Returns whether
  * the document applied it.
  *
@@ -239,10 +240,10 @@ export function changeExternalLinkSource(
 }
 
 /**
- * Replace every formula that reads one of `books` with its current value and
- * remove those links, as Excel's "Break Link" does. An error value becomes its
- * text, such as `#N/A`. One undoable change. Returns whether the document
- * applied it.
+ * Replace formulas that read the given workbooks with their values, and remove
+ * those links. Every formula that reads one of `books` gets its current value,
+ * as Excel's "Break Link" does. An error value becomes its text, such as
+ * `#N/A`. One undoable change. Returns whether the document applied it.
  *
  * @param grid - The grid whose workbook holds the links.
  * @param books - Names of the linked workbooks to break; case is ignored.

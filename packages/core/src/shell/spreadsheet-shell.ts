@@ -158,9 +158,10 @@ function shell_grid_config(config: GridConfig | undefined): GridConfig {
 }
 
 /**
- * Mount a complete spreadsheet shell into `host`: toolbar row, formula row
- * (name box + formula bar), the grid, and a bottom row with sheet tabs and a
- * selection status. The host must have a real size; the shell fills it.
+ * Mount a complete spreadsheet shell into `host`. It has a toolbar row, a
+ * formula row (name box + formula bar), the grid, and a bottom row with sheet
+ * tabs and a selection status. The host must have a real size; the shell
+ * fills it.
  *
  * @param host - Element the shell is appended to and fills; give it a size.
  * @param options - Options for the grid the shell creates, the toolbar or
