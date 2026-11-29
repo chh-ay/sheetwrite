@@ -1,5 +1,8 @@
 /* @sheetwrite/core/styles/panels.css: the side panels and dialogs (chart,
-   pivot field list, names, sort, queries, links, history, explain formula). */
+   pivot field list, names, sort, queries, links, history, explain formula,
+   keyboard shortcuts). Controls, cards, menus and surfaces are the shared
+   primitives (primitives.css); this part lays them out. Every length and
+   colour is a token (tokens.css). */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite-panel,
@@ -8,71 +11,26 @@
 }
 
 /* Side panel, docked to the grid's right edge inside .sheetwrite-panel-host.
-   Every panel is built from the same parts: sections with a title, fields
-   with the label above the control, button rows, and lists of cards. The
-   tokens set one spacing scale and one control height, 32 px (44 px on touch
-   screens), so the parts line up in every panel. Colours come from the widget
-   tokens, so both themes and host overrides apply. */
+   It is a .sheetwrite-surface, square because it is docked. Every panel is
+   built from the same parts: sections with a title, fields with the label
+   above the control, button rows, and lists of cards. */
 .sheetwrite-panel {
-  --sheetwrite-panel-space-1: 4px;
-  --sheetwrite-panel-space-2: 8px;
-  --sheetwrite-panel-space-3: 12px;
-  --sheetwrite-panel-space-4: 16px;
-  --sheetwrite-panel-target: 32px;
-  --sheetwrite-panel-radius: 6px;
-  --sheetwrite-panel-fg: var(--sheetwrite-widget-fg, #111111);
-  --sheetwrite-panel-bg: var(--sheetwrite-widget-bg, #ffffff);
-  --sheetwrite-panel-accent: var(--sheetwrite-widget-accent, #2563eb);
-  /* Lines between sections and around cards: the grid's own line colour. */
-  --sheetwrite-panel-line: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #e5e5e5));
-  /* Control borders: 3:1 against the panel in both themes (WCAG 1.4.11). */
-  --sheetwrite-panel-edge: color-mix(
-    in srgb,
-    var(--sheetwrite-panel-fg) 50%,
-    var(--sheetwrite-panel-bg)
-  );
-  /* Secondary text: 4.5:1 against the panel in both themes. */
-  --sheetwrite-panel-muted: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-panel-fg) 62%, var(--sheetwrite-panel-bg))
-  );
-  --sheetwrite-panel-raised: color-mix(
-    in srgb,
-    var(--sheetwrite-panel-fg) 4%,
-    var(--sheetwrite-panel-bg)
-  );
-  --sheetwrite-panel-hover: color-mix(
-    in srgb,
-    var(--sheetwrite-panel-fg) 10%,
-    var(--sheetwrite-panel-bg)
-  );
-  --sheetwrite-panel-error: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-panel-fg))
-  );
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   min-width: 0;
-  border-left: 1px solid var(--sheetwrite-panel-line);
-  background: var(--sheetwrite-panel-bg);
-  color: var(--sheetwrite-panel-fg);
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  line-height: 1.4;
-  box-sizing: border-box;
-}
-
-@media (pointer: coarse) {
-  .sheetwrite-panel {
-    --sheetwrite-panel-target: 44px;
-  }
+  border-width: 0;
+  border-inline-start-width: var(--sheetwrite-hairline);
+  border-radius: 0;
+  font: var(--sheetwrite-widget-font, inherit);
+  line-height: var(--sheetwrite-line-height);
 }
 
 .sheetwrite-panel :focus-visible {
-  outline: 2px solid var(--sheetwrite-panel-accent);
-  outline-offset: 1px;
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
 }
 
 /* Above the parts' own `display`, which would otherwise show them. */
@@ -85,10 +43,10 @@
    scroll bar; a line in the accent colour shows it on hover, drag and focus. */
 .sheetwrite-panel-resize {
   position: absolute;
-  z-index: 1;
+  z-index: var(--sheetwrite-z-overlay);
   inset-block: 0;
-  left: -1px;
-  width: 8px;
+  inset-inline-start: calc(-1 * var(--sheetwrite-hairline));
+  width: var(--sheetwrite-handle);
   cursor: col-resize;
   touch-action: none;
 }
@@ -97,78 +55,45 @@
   content: "";
   position: absolute;
   inset-block: 0;
-  left: 0;
-  width: 3px;
+  inset-inline-start: 0;
+  width: var(--sheetwrite-tone-width);
 }
 
 .sheetwrite-panel-resize:hover::after,
 .sheetwrite-panel-resize[data-dragging]::after,
 .sheetwrite-panel-resize:focus-visible::after {
-  background: var(--sheetwrite-panel-accent);
+  background: var(--sheetwrite-color-accent);
 }
 
 .sheetwrite-panel-resize:focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
 }
 
-@media (pointer: coarse) {
-  .sheetwrite-panel-resize {
-    width: 16px;
-  }
-}
-
+/* The close button sits space-2 from the header's top and end: concentric. */
 .sheetwrite-panel-header {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--sheetwrite-panel-space-2);
-  min-height: 48px;
-  padding: var(--sheetwrite-panel-space-1) var(--sheetwrite-panel-space-2)
-    var(--sheetwrite-panel-space-1) var(--sheetwrite-panel-space-4);
-  border-bottom: 1px solid var(--sheetwrite-panel-line);
-  background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-header-bg, #f4ede1));
-  color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-header-fg, #6b4a1f));
-  box-sizing: border-box;
+  gap: var(--sheetwrite-gap);
+  padding: var(--sheetwrite-space-2);
+  padding-inline-start: var(--sheetwrite-space-4);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-color-raised));
+  color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-color-ink));
 }
 
 .sheetwrite-panel-title {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 1.15em;
+  font-size: var(--sheetwrite-text-lg);
   font-weight: 600;
-  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .sheetwrite-panel-close {
-  display: grid;
   flex: none;
-  place-items: center;
-  width: var(--sheetwrite-panel-target);
-  height: var(--sheetwrite-panel-target);
-  padding: 0;
-  border: none;
-  border-radius: var(--sheetwrite-panel-radius);
-  background: transparent;
   color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* A drawn ×, so the close button needs no glyph from the icon sheet. */
-.sheetwrite-panel-close::before {
-  content: "\00d7";
-  font-size: 20px;
-  line-height: 1;
-}
-
-.sheetwrite-panel-close:hover,
-.sheetwrite-panel-menu-item:hover,
-.sheetwrite-panel-kind:hover,
-button.sheetwrite-panel-control:hover:not(:disabled, [data-variant="primary"]),
-button.sheetwrite-panel-card:hover {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-panel-hover));
 }
 
 /* The scroll area. Its parts keep their height, so it scrolls instead of
@@ -178,13 +103,13 @@ button.sheetwrite-panel-card:hover {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sheetwrite-panel-space-4);
+  gap: var(--sheetwrite-space-4);
   min-height: 0;
-  padding: var(--sheetwrite-panel-space-4);
+  padding: var(--sheetwrite-space-4);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  scroll-padding-block: var(--sheetwrite-panel-space-4);
+  scroll-padding-block: var(--sheetwrite-space-4);
 }
 
 .sheetwrite-panel-body > * {
@@ -195,21 +120,20 @@ button.sheetwrite-panel-card:hover {
 .sheetwrite-panel-section,
 .sheetwrite-panel-form {
   display: grid;
-  gap: var(--sheetwrite-panel-space-3);
+  gap: var(--sheetwrite-space-3);
   min-width: 0;
   margin: 0;
 }
 
 .sheetwrite-panel-section + .sheetwrite-panel-section {
-  padding-top: var(--sheetwrite-panel-space-4);
-  border-top: 1px solid var(--sheetwrite-panel-line);
+  padding-top: var(--sheetwrite-space-4);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
 }
 
 .sheetwrite-panel-heading {
   margin: 0;
-  font-size: 1em;
+  font-size: var(--sheetwrite-text-md);
   font-weight: 600;
-  line-height: 1.3;
 }
 
 /* Formulas › Explain Formula (panels/explain-panel.ts). */
@@ -219,10 +143,10 @@ button.sheetwrite-panel-card:hover {
 
 .sheetwrite-explain-formula {
   display: block;
-  padding: 6px 8px;
-  border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: var(--sheetwrite-panel-radius);
-  background: var(--sheetwrite-panel-raised);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-raised);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -230,9 +154,9 @@ button.sheetwrite-panel-card:hover {
 
 .sheetwrite-explain-list {
   display: grid;
-  gap: var(--sheetwrite-panel-space-1);
+  gap: var(--sheetwrite-space-1);
   margin: 0;
-  padding-left: var(--sheetwrite-panel-space-4);
+  padding-inline-start: var(--sheetwrite-space-4);
 }
 
 .sheetwrite-explain-reference {
@@ -242,41 +166,41 @@ button.sheetwrite-panel-card:hover {
 /* A field: its label above its control, and an error under it. */
 .sheetwrite-panel-field {
   display: grid;
-  gap: var(--sheetwrite-panel-space-1);
+  gap: var(--sheetwrite-space-1);
   min-width: 0;
 }
 
 .sheetwrite-panel-label {
-  color: var(--sheetwrite-panel-muted);
-  font-size: 0.92em;
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
   font-weight: 500;
 }
 
-/* Inputs, selects and buttons share one height; a button grows when its
-   label wraps. */
+/* Inputs, selects and buttons share the control height; a button grows when
+   its label wraps. */
 .sheetwrite-panel-control {
+  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  height: var(--sheetwrite-panel-target);
-  padding: 0 var(--sheetwrite-panel-space-2);
-  border: 1px solid var(--sheetwrite-panel-edge);
-  border-radius: var(--sheetwrite-panel-radius);
-  background: var(--sheetwrite-panel-bg);
+  height: var(--sheetwrite-control-height);
+  padding: 0 var(--sheetwrite-space-2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-surface);
   color: inherit;
   font: inherit;
-  box-sizing: border-box;
 }
 
 textarea.sheetwrite-panel-control,
 select.sheetwrite-panel-control[size],
 select.sheetwrite-panel-control[multiple] {
   height: auto;
-  min-height: var(--sheetwrite-panel-target);
+  min-height: var(--sheetwrite-control-height);
 }
 
 textarea.sheetwrite-panel-control {
-  min-height: 64px;
-  padding-block: 6px;
+  min-height: calc(3 * 1lh + 2 * var(--sheetwrite-space-2));
+  padding-block: var(--sheetwrite-space-2);
   resize: vertical;
 }
 
@@ -284,36 +208,41 @@ button.sheetwrite-panel-control {
   justify-self: start;
   align-self: flex-start;
   height: auto;
-  min-height: var(--sheetwrite-panel-target);
-  padding: 6px var(--sheetwrite-panel-space-3);
-  background: var(--sheetwrite-panel-raised);
-  line-height: 1.3;
+  min-height: var(--sheetwrite-control-height);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  background: var(--sheetwrite-color-raised);
   cursor: pointer;
 }
 
+button.sheetwrite-panel-control:hover:not(:disabled, [data-variant="primary"]),
+button.sheetwrite-panel-card:hover,
+.sheetwrite-panel-kind:hover {
+  background: var(--sheetwrite-color-hover);
+}
+
 .sheetwrite-panel-control:disabled {
-  opacity: 0.6;
+  opacity: var(--sheetwrite-disabled-opacity);
   cursor: default;
 }
 
 .sheetwrite-panel-control[data-variant="primary"] {
-  border-color: var(--sheetwrite-panel-accent);
-  background: var(--sheetwrite-panel-accent);
-  color: var(--sheetwrite-panel-bg);
+  border-color: var(--sheetwrite-color-accent);
+  background: var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-on-accent);
   font-weight: 600;
 }
 
 .sheetwrite-panel-control[data-variant="primary"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 85%, var(--sheetwrite-panel-fg));
+  background: var(--sheetwrite-color-accent-hover);
 }
 
 .sheetwrite-panel-control[aria-invalid="true"] {
-  border-color: var(--sheetwrite-panel-error);
+  border-color: var(--sheetwrite-color-danger);
 }
 
 .sheetwrite-panel-error {
-  color: var(--sheetwrite-panel-error);
-  font-size: 0.92em;
+  color: var(--sheetwrite-color-danger-ink);
+  font-size: var(--sheetwrite-text-sm);
 }
 
 /* A row of buttons, and a row of fields side by side; both wrap. */
@@ -322,7 +251,7 @@ button.sheetwrite-panel-control {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sheetwrite-panel-space-2);
+  gap: var(--sheetwrite-space-2);
   min-width: 0;
 }
 
@@ -331,7 +260,7 @@ button.sheetwrite-panel-control {
 }
 
 .sheetwrite-panel-row > .sheetwrite-panel-field {
-  flex: 1 1 120px;
+  flex: 1 1 calc(var(--sheetwrite-width-sm) / 2);
 }
 
 .sheetwrite-panel-note,
@@ -340,11 +269,11 @@ button.sheetwrite-panel-control {
 }
 
 .sheetwrite-panel-note {
-  color: var(--sheetwrite-panel-muted);
+  color: var(--sheetwrite-color-muted);
 }
 
 .sheetwrite-panel-note[role="alert"] {
-  color: var(--sheetwrite-panel-error);
+  color: var(--sheetwrite-color-danger-ink);
 }
 
 /* An empty note or status line, a live region waiting for its text, takes no
@@ -357,7 +286,7 @@ button.sheetwrite-panel-control {
 /* A list of cards: versions, changes, queries, relationships. */
 .sheetwrite-panel-list {
   display: grid;
-  gap: var(--sheetwrite-panel-space-2);
+  gap: var(--sheetwrite-space-2);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -365,18 +294,18 @@ button.sheetwrite-panel-control {
 }
 
 .sheetwrite-panel-card {
+  box-sizing: border-box;
   display: grid;
-  gap: var(--sheetwrite-panel-space-1);
+  gap: var(--sheetwrite-space-1);
   min-width: 0;
   margin: 0;
-  padding: 10px var(--sheetwrite-panel-space-3);
-  border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: var(--sheetwrite-panel-radius);
-  background: var(--sheetwrite-panel-raised);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
+  background: var(--sheetwrite-color-raised);
   color: inherit;
   font: inherit;
-  text-align: left;
-  box-sizing: border-box;
+  text-align: start;
 }
 
 .sheetwrite-panel-card p {
@@ -384,32 +313,32 @@ button.sheetwrite-panel-control {
 }
 
 .sheetwrite-panel-card > :is(.sheetwrite-panel-actions, .sheetwrite-panel-form, details) {
-  margin-top: var(--sheetwrite-panel-space-1);
+  margin-top: var(--sheetwrite-space-1);
 }
 
 button.sheetwrite-panel-card {
   width: 100%;
-  min-height: var(--sheetwrite-panel-target);
+  min-height: var(--sheetwrite-control-height);
   cursor: pointer;
 }
 
 .sheetwrite-panel-card[aria-pressed="true"] {
-  border-color: var(--sheetwrite-panel-accent);
-  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 10%, var(--sheetwrite-panel-bg));
-  box-shadow: inset 0 0 0 1px var(--sheetwrite-panel-accent);
+  border-color: var(--sheetwrite-color-accent);
+  background: var(--sheetwrite-color-selected);
+  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
-/* A change card marks its kind with its left edge; its text names it too. */
+/* A change card marks its kind with its start edge; its text names it too. */
 .sheetwrite-panel-card[data-change] {
-  border-left: 3px solid var(--sheetwrite-panel-accent);
+  border-inline-start: var(--sheetwrite-tone-width) solid var(--sheetwrite-color-accent);
 }
 
 .sheetwrite-panel-card[data-change="added"] {
-  border-left-color: color-mix(in srgb, #1a7f37 75%, var(--sheetwrite-panel-fg));
+  border-inline-start-color: var(--sheetwrite-color-success);
 }
 
 .sheetwrite-panel-card[data-change="removed"] {
-  border-left-color: var(--sheetwrite-panel-error);
+  border-inline-start-color: var(--sheetwrite-color-danger);
 }
 
 .sheetwrite-panel-card-title {
@@ -418,27 +347,27 @@ button.sheetwrite-panel-card {
 
 .sheetwrite-panel-meta {
   display: block;
-  color: var(--sheetwrite-panel-muted);
-  font-size: 0.92em;
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
 }
 
 .sheetwrite-panel summary {
-  padding-block: calc((var(--sheetwrite-panel-target) - 1.4em) / 2);
+  padding-block: calc((var(--sheetwrite-control-height) - 1lh) / 2);
   cursor: pointer;
 }
 
 .sheetwrite-panel details > :not(summary) {
-  margin: var(--sheetwrite-panel-space-1) 0 0;
+  margin: var(--sheetwrite-space-1) 0 0;
 }
 
 /* An inline question before a step that needs a second click. */
 .sheetwrite-panel-confirm {
   display: grid;
-  gap: var(--sheetwrite-panel-space-3);
-  padding: var(--sheetwrite-panel-space-3);
-  border: 1px solid var(--sheetwrite-panel-accent);
-  border-radius: var(--sheetwrite-panel-radius);
-  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 8%, var(--sheetwrite-panel-bg));
+  gap: var(--sheetwrite-space-3);
+  padding: var(--sheetwrite-space-3);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-accent);
+  border-radius: var(--sheetwrite-radius-surface);
+  background: var(--sheetwrite-color-selected);
 }
 
 .sheetwrite-panel-confirm p {
@@ -448,72 +377,74 @@ button.sheetwrite-panel-card {
 /* A read-only grid inside the panel, such as a version's preview. */
 .sheetwrite-panel-preview {
   position: relative;
-  height: 260px;
+  height: calc(16 * 1lh);
   min-width: 0;
-  border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: var(--sheetwrite-panel-radius);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
   overflow: hidden;
 }
 
+/* Chart types: a grid of icon-over-label tiles. */
 .sheetwrite-panel-kinds {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-  gap: var(--sheetwrite-panel-space-1);
+  grid-template-columns: repeat(auto-fill, minmax(calc(2 * var(--sheetwrite-control-height)), 1fr));
+  gap: var(--sheetwrite-space-1);
 }
 
 .sheetwrite-panel-kind {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  min-height: 44px;
-  padding: var(--sheetwrite-panel-space-1) 2px;
-  border: 1px solid transparent;
-  border-radius: var(--sheetwrite-panel-radius);
+  gap: var(--sheetwrite-space-1);
+  min-height: calc(var(--sheetwrite-control-height) + 1lh);
+  padding: var(--sheetwrite-space-1);
+  border: var(--sheetwrite-hairline) solid transparent;
+  border-radius: var(--sheetwrite-radius);
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 0.92em;
+  font-size: var(--sheetwrite-text-sm);
   cursor: pointer;
 }
 
 .sheetwrite-panel-kind[aria-checked="true"] {
-  border-color: var(--sheetwrite-panel-accent);
-  background: var(--sheetwrite-widget-selection, #2563eb22);
+  border-color: var(--sheetwrite-color-accent);
+  background: var(--sheetwrite-color-selected);
 }
 
 /* `:where(svg):not(.sheetwrite-icon)` matches a host's <svg> icon with the
    specificity of a class, and files the rule under svg: see ribbon.css. */
 .sheetwrite-panel-icon > .sheetwrite-icon,
 .sheetwrite-panel-icon > :where(svg):not(.sheetwrite-icon) {
-  --sheetwrite-icon-size: 24px;
-  width: 24px;
-  height: 24px;
+  --sheetwrite-icon-size: calc(1.5 * 1lh);
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
 }
 
 .sheetwrite-panel-series {
   display: grid;
-  gap: var(--sheetwrite-panel-space-2);
+  gap: var(--sheetwrite-space-2);
   margin: 0;
-  padding: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-3)
-    var(--sheetwrite-panel-space-3);
-  border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: var(--sheetwrite-panel-radius);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3) var(--sheetwrite-space-3);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
 }
 
+/* The pivot field list and its areas: rows inset in a surface. */
 .sheetwrite-panel-fields,
 .sheetwrite-panel-area {
   display: grid;
-  gap: 2px;
+  gap: var(--sheetwrite-hairline);
   margin: 0;
-  padding: var(--sheetwrite-panel-space-1);
-  border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: var(--sheetwrite-panel-radius);
+  padding: var(--sheetwrite-inset);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
   list-style: none;
 }
 
 .sheetwrite-panel-area {
-  min-height: 40px;
+  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
 }
 
 .sheetwrite-panel-field-item,
@@ -521,10 +452,10 @@ button.sheetwrite-panel-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-height: var(--sheetwrite-panel-target);
-  padding: 0 var(--sheetwrite-panel-space-1);
-  border-radius: var(--sheetwrite-panel-radius);
+  gap: var(--sheetwrite-space-2);
+  min-height: var(--sheetwrite-control-height);
+  padding: 0 var(--sheetwrite-space-2);
+  border-radius: var(--sheetwrite-radius);
   cursor: grab;
 }
 
@@ -539,17 +470,17 @@ button.sheetwrite-panel-card {
 }
 
 .sheetwrite-panel-badge {
-  padding: 0 var(--sheetwrite-panel-space-1);
-  border-radius: 4px;
-  background: var(--sheetwrite-panel-hover);
-  color: var(--sheetwrite-panel-muted);
-  font-size: 0.92em;
+  padding: 0 var(--sheetwrite-space-1);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-hover);
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
 }
 
 .sheetwrite-panel-area-empty {
-  padding: 6px var(--sheetwrite-panel-space-1);
-  color: var(--sheetwrite-panel-muted);
-  font-size: 0.92em;
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
 }
 
 .sheetwrite-panel-area-item > .sheetwrite-panel-control,
@@ -560,8 +491,8 @@ button.sheetwrite-panel-card {
 .sheetwrite-panel-check {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-panel-space-2);
-  min-height: var(--sheetwrite-panel-target);
+  gap: var(--sheetwrite-gap);
+  min-height: var(--sheetwrite-control-height);
 }
 
 .sheetwrite-panel-menu-anchor {
@@ -569,11 +500,11 @@ button.sheetwrite-panel-card {
 }
 
 .sheetwrite-panel-menu-button {
-  width: var(--sheetwrite-panel-target);
-  height: var(--sheetwrite-panel-target);
+  width: var(--sheetwrite-control-height);
+  height: var(--sheetwrite-control-height);
   padding: 0;
   border: none;
-  border-radius: var(--sheetwrite-panel-radius);
+  border-radius: var(--sheetwrite-radius);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -586,44 +517,48 @@ button.sheetwrite-panel-card {
 
 .sheetwrite-panel-menu {
   position: absolute;
-  z-index: 1;
+  z-index: var(--sheetwrite-z-overlay);
   top: 100%;
-  right: 0;
+  inset-inline-end: 0;
   display: grid;
-  min-width: 160px;
-  padding: var(--sheetwrite-panel-space-1);
-  border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: var(--sheetwrite-panel-radius);
-  background: var(--sheetwrite-panel-bg);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
+  padding: var(--sheetwrite-inset);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
+  background: var(--sheetwrite-color-surface);
+  box-shadow: var(--sheetwrite-shadow-md);
 }
 
 .sheetwrite-panel-menu-item {
-  min-height: var(--sheetwrite-panel-target);
-  padding: 0 var(--sheetwrite-panel-space-2);
+  min-height: var(--sheetwrite-control-height);
+  padding: 0 var(--sheetwrite-space-3);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--sheetwrite-radius);
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
+.sheetwrite-panel-menu-item:hover {
+  background: var(--sheetwrite-color-hover);
+}
+
 .sheetwrite-panel-menu-item[aria-disabled="true"] {
-  color: var(--sheetwrite-panel-muted);
+  color: var(--sheetwrite-color-muted);
   cursor: default;
 }
 
 .sheetwrite-panel-menu-item:focus-visible {
-  background: var(--sheetwrite-widget-selection, #2563eb22);
+  background: var(--sheetwrite-color-selected);
 }
 
 /* A value field's Number Format form in the pivot field list. */
 .sheetwrite-panel-format {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sheetwrite-panel-space-1);
+  gap: var(--sheetwrite-space-1);
   width: 100%;
 }
 
@@ -632,29 +567,25 @@ button.sheetwrite-panel-card {
   min-width: 0;
 }
 
-/* The Keyboard shortcuts panel (src/keyboard-settings.ts): a dialog over the
-   grid with a searchable table of commands, their keys and Excel's default.
-   Its controls take the side panels' 32 px height (44 px on touch screens). */
-.sheetwrite-keyboard-settings {
-  --sheetwrite-keys-target: 32px;
-  width: min(680px, calc(100% - 32px));
-  max-width: none;
+/* The Keyboard shortcuts panel (src/keyboard-settings.ts): a large dialog
+   with a searchable table of commands, their keys and Excel's default. It
+   keeps the large dialog's full height, so filtering the list does not
+   resize it; the table fills it and scrolls under its sticky header. On a
+   phone the dialog fills the screen and each row stacks. */
+.sheetwrite-keyboard-settings[data-size="large"] {
+  height: var(--sheetwrite-dialog-height);
 }
 
-@media (pointer: coarse) {
-  .sheetwrite-keyboard-settings {
-    --sheetwrite-keys-target: 44px;
-  }
-}
-
-.sheetwrite-keyboard-settings :is(.sheetwrite-dialog-control, .sheetwrite-dialog-button) {
-  height: var(--sheetwrite-keys-target);
+.sheetwrite-keyboard-settings .sheetwrite-dialog-body {
+  display: flex;
+  flex-direction: column;
 }
 
 .sheetwrite-keys {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sheetwrite-space-3);
   min-height: 0;
 }
 
@@ -662,160 +593,185 @@ button.sheetwrite-panel-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-4);
 }
 
 .sheetwrite-keys-search {
-  flex: 1 1 220px;
+  flex: 1 1 var(--sheetwrite-width-sm);
 }
 
 .sheetwrite-keys-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--sheetwrite-keys-target);
   white-space: nowrap;
 }
 
 .sheetwrite-keys-hint,
 .sheetwrite-keys-count,
 .sheetwrite-keys-default,
-.sheetwrite-keys-reset,
 .sheetwrite-keys-none,
-.sheetwrite-keys-group th,
+.sheetwrite-keys-add,
+.sheetwrite-keys-table thead th,
 .sheetwrite-keys-empty td {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
+  color: var(--sheetwrite-color-muted);
 }
 
 .sheetwrite-keys-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--sheetwrite-text-sm);
 }
 
+/* The table's surface: it takes the dialog's free height and scrolls. */
 .sheetwrite-keys-scroll {
-  max-height: min(420px, 55vh);
+  flex: 1 1 auto;
+  min-height: calc(5 * var(--sheetwrite-control-height));
   overflow: auto;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 6px;
 }
 
+/* Separate borders: a sticky header cell keeps its border while it sticks. */
 .sheetwrite-keys-table {
   width: 100%;
-  border-collapse: collapse;
+  border-spacing: 0;
 }
 
 .sheetwrite-keys-table th,
 .sheetwrite-keys-table td {
-  padding: 6px 8px;
-  text-align: left;
-  vertical-align: top;
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: middle;
 }
 
 .sheetwrite-keys-table thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
-  border-bottom: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  background: var(--sheetwrite-widget-bg, #ffffff);
+  z-index: var(--sheetwrite-z-overlay);
+  padding-block: var(--sheetwrite-space-2);
+  border-top: none;
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
+  font-size: var(--sheetwrite-text-sm);
   font-weight: 600;
 }
 
-.sheetwrite-keys-table tbody th {
-  font-weight: 400;
+.sheetwrite-keys-table thead th:first-child {
+  width: 28%;
 }
 
-.sheetwrite-keys-table .sheetwrite-keys-group th {
-  padding-top: 12px;
-  font-size: 11px;
+.sheetwrite-keys-table thead th:nth-child(3) {
+  width: 26%;
+}
+
+/* A changed row's Excel default, then its Reset. */
+.sheetwrite-keys-default > .sheetwrite-button {
+  margin-inline-start: var(--sheetwrite-space-2);
+}
+
+.sheetwrite-keys-table thead + tbody > tr:first-child > * {
+  border-top: none;
+}
+
+.sheetwrite-keys-group th {
+  padding-top: var(--sheetwrite-space-4);
+  background: var(--sheetwrite-color-raised);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
+/* Each binding is one key chip (.sheetwrite-kbd), drawn as a pill: its keys
+   (a .sheetwrite-label) and its remove icon (a .sheetwrite-icon-slot) take
+   the edge rules in primitives.css. The keys button reaches over the whole
+   chip and the control height, so the compact chip is a full target, and
+   the chip carries its focus ring. */
 .sheetwrite-keys-chip {
-  display: inline-flex;
-  margin: 0 4px 4px 0;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
-  overflow: hidden;
+  --sheetwrite-radius-policy: 1;
+  position: relative;
+  margin: var(--sheetwrite-space-1) var(--sheetwrite-space-2) var(--sheetwrite-space-1) 0;
 }
 
-.sheetwrite-keys-chip kbd,
-.sheetwrite-keys-change,
-.sheetwrite-keys-remove,
-.sheetwrite-keys-add,
-.sheetwrite-keys-reset-button {
-  min-width: var(--sheetwrite-keys-target);
-  min-height: var(--sheetwrite-keys-target);
-  padding: 2px 8px;
+.sheetwrite-keys-change {
+  padding: 0;
   border: 0;
-  background: transparent;
+  background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-.sheetwrite-keys-chip kbd {
-  display: inline-flex;
-  align-items: center;
-  cursor: default;
+.sheetwrite-keys-change::after {
+  content: "";
+  position: absolute;
+  inset-inline: calc(-1 * var(--sheetwrite-hairline));
+  inset-block: calc(var(--sheetwrite-pill) - var(--sheetwrite-control-height) / 2);
+  border-radius: var(--sheetwrite-pill);
 }
 
+.sheetwrite-keys-change:focus-visible {
+  outline: none;
+}
+
+.sheetwrite-keys-change:focus-visible::after {
+  inset-block: calc(-1 * var(--sheetwrite-hairline));
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
+}
+
+/* The remove icon sits above the keys button; its target grows to the
+   control height. With a pointer that hovers, it folds away, with its gap,
+   until the row has the pointer or the focus; folded, it leaves the keys'
+   label edge at the chip's end. Touch screens always show it. */
 .sheetwrite-keys-remove {
-  border-left: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
+  position: relative;
+  z-index: var(--sheetwrite-z-overlay);
+  color: var(--sheetwrite-color-muted);
+  cursor: pointer;
 }
 
-.sheetwrite-keys-add,
-.sheetwrite-keys-reset-button {
-  border: 1px dashed var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
+.sheetwrite-keys-remove::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-control-height)) / 2);
 }
 
-.sheetwrite-keys-reset-button {
-  border-style: solid;
+/* With a pointer that hovers, a row's Add keys and remove buttons show while
+   the row has the pointer or the focus, so an unchanged list stays quiet;
+   Tab still reaches them, and touch screens always show them. */
+@media (hover: hover) {
+  .sheetwrite-keys-table tr:not(:hover, :focus-within) .sheetwrite-keys-remove {
+    width: 0;
+    margin-inline: calc(-1 * var(--sheetwrite-space-1)) var(--sheetwrite-edge-label);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .sheetwrite-keys-table tr:not(:hover, :focus-within) .sheetwrite-keys-add {
+    opacity: 0;
+  }
 }
 
-.sheetwrite-keys-change:hover,
-.sheetwrite-keys-remove:hover,
-.sheetwrite-keys-add:hover,
-.sheetwrite-keys-reset-button:hover {
-  background: var(--sheetwrite-menu-hover, #eeeeee);
+.sheetwrite-keys-chip:has(.sheetwrite-keys-change:hover),
+.sheetwrite-keys-remove:hover {
+  background-color: var(--sheetwrite-color-hover);
+  color: var(--sheetwrite-color-ink);
 }
 
-.sheetwrite-keys-change[data-recording] {
-  background: var(--sheetwrite-widget-selection, rgba(37, 99, 235, 0.12));
-  box-shadow: inset 0 0 0 2px var(--sheetwrite-widget-accent, #2563eb);
+.sheetwrite-keys-chip:has([data-recording]),
+.sheetwrite-keys-add[data-recording] {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-selected);
+  color: var(--sheetwrite-color-ink);
 }
 
 .sheetwrite-keys-warning {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  margin: var(--sheetwrite-space-1) 0 0;
+  color: var(--sheetwrite-color-danger-ink);
+  font-size: var(--sheetwrite-text-sm);
 }
 
+/* The conflict question: an accent card above the table. */
 .sheetwrite-keys-conflict {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--sheetwrite-widget-accent, #2563eb);
-  border-radius: 6px;
-}
-
-.sheetwrite-keys-conflict[hidden],
-.sheetwrite-keys-undo[hidden] {
-  display: none;
+  gap: var(--sheetwrite-space-2);
 }
 
 .sheetwrite-keys-conflict-text,
@@ -827,21 +783,69 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-conflict-buttons,
 .sheetwrite-keys-toast {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--sheetwrite-space-2);
 }
 
-.sheetwrite-keys-toast {
-  min-height: var(--sheetwrite-keys-target);
-}
-
-.sheetwrite-keys-hidden-label {
+.sheetwrite-keys-hidden-label,
+.sheetwrite-keys-message:empty {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* A phone (a window under 600 CSS px; media queries cannot read tokens): the
+   dialog fills the screen, as every large dialog does there, and each
+   command stacks its name over its keys and, when changed, Excel's default
+   and Reset. The column headers stay for screen readers. */
+@media (max-width: 37.5em) {
+  .sheetwrite-keyboard-settings[data-size="large"] {
+    height: 100%;
+  }
+
+  .sheetwrite-keys-table thead {
+    position: absolute;
+    width: var(--sheetwrite-hairline);
+    height: var(--sheetwrite-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sheetwrite-keys-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--sheetwrite-hairline) var(--sheetwrite-space-2);
+    padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+    border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  }
+
+  .sheetwrite-keys-table tr > * {
+    padding: 0;
+    border: none;
+  }
+
+  .sheetwrite-keys-table .sheetwrite-keys-group:not([hidden]) {
+    display: block;
+    background: var(--sheetwrite-color-raised);
+  }
+
+  .sheetwrite-keys-current,
+  .sheetwrite-keys-default {
+    grid-column: 1 / -1;
+  }
+
+  .sheetwrite-keys-default {
+    font-size: var(--sheetwrite-text-sm);
+  }
+
+  .sheetwrite-keys-default:empty {
+    display: none;
+  }
 }
 
 /* Bars where a loading panel's fields will be (open_lazy_panel). */

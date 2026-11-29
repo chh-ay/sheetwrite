@@ -71,6 +71,18 @@ function button(class_name: string, text: string, label?: string): HTMLButtonEle
   return node;
 }
 
+/** A row or cell of the commands table, with its role spelled out (see the table). */
+function table_part<K extends "tr" | "th" | "td">(
+  tag: K,
+  class_name: string,
+  role: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = element(tag, class_name, text);
+  node.setAttribute("role", role);
+  return node;
+}
+
 function keys_list(action: KeyboardAction, bindings: KeyBindings): string {
   return keysOf(action, bindings).map(keysLabel).join(", ") || "no keys";
 }
@@ -114,6 +126,8 @@ class KeyboardSettingsPanel {
   private readonly message: HTMLParagraphElement;
   private readonly undo_button: HTMLButtonElement;
   private readonly file: HTMLInputElement;
+  /** The third column's name, shown once a row differs from Excel's default. */
+  private readonly default_label = element("span", "sheetwrite-keys-hidden-label", "Excel default");
 
   constructor(host: KeyboardSettingsHost) {
     this.host = host;
@@ -128,7 +142,7 @@ class KeyboardSettingsPanel {
     this.body = element("div", "sheetwrite-keys");
 
     const toolbar = element("div", "sheetwrite-keys-toolbar");
-    this.search = element("input", "sheetwrite-dialog-control sheetwrite-keys-search");
+    this.search = element("input", "sheetwrite-input sheetwrite-keys-search");
     this.search.type = "search";
     this.search.placeholder = "Search, or press keys";
     this.search.autocomplete = "off";
@@ -142,8 +156,8 @@ class KeyboardSettingsPanel {
       this.render();
     });
 
-    const changed_label = element("label", "sheetwrite-keys-filter");
-    const changed_only = element("input", "");
+    const changed_label = element("label", "sheetwrite-choice sheetwrite-keys-filter");
+    const changed_only = element("input", "sheetwrite-check");
     changed_only.type = "checkbox";
     changed_only.setAttribute("aria-label", "Show changed only");
     changed_only.addEventListener("change", () => {
@@ -163,7 +177,8 @@ class KeyboardSettingsPanel {
     );
     hint.id = `${id}-hint`;
 
-    this.prompt = element("div", "sheetwrite-keys-conflict");
+    this.prompt = element("div", "sheetwrite-card sheetwrite-keys-conflict");
+    this.prompt.dataset.tone = "accent";
     this.prompt.setAttribute("role", "group");
     this.prompt.setAttribute("aria-labelledby", `${id}-conflict`);
     this.prompt.hidden = true;
@@ -172,31 +187,38 @@ class KeyboardSettingsPanel {
     this.prompt_buttons = element("div", "sheetwrite-keys-conflict-buttons");
     this.prompt.append(this.prompt_text, this.prompt_buttons);
 
-    const scroll = element("div", "sheetwrite-keys-scroll");
+    const scroll = element("div", "sheetwrite-surface sheetwrite-keys-scroll");
+    // Explicit table roles: on a phone the rows stack as grids, and a table
+    // laid out that way loses its native semantics in some browsers.
     const table = element("table", "sheetwrite-keys-table");
     table.id = `${id}-table`;
+    table.setAttribute("role", "table");
     table.setAttribute("aria-label", "Commands and their keys");
     const head = element("thead", "");
+    head.setAttribute("role", "rowgroup");
     const head_row = element("tr", "");
-    for (const [text, hidden] of [
-      ["Command", false],
-      ["Keys", false],
-      ["Excel default", false],
-      ["Reset", true],
-    ] as const) {
-      const cell = element("th", hidden ? "sheetwrite-keys-hidden-label" : "", text);
+    head_row.setAttribute("role", "row");
+    for (const text of ["Command", "Keys"]) {
+      const cell = table_part("th", "", "columnheader", text);
       cell.scope = "col";
       head_row.append(cell);
     }
+    // The third column shows Excel's default and Reset on changed rows only;
+    // while no row is changed its name is for screen readers alone.
+    const default_header = table_part("th", "", "columnheader");
+    default_header.scope = "col";
+    default_header.append(this.default_label);
+    head_row.append(default_header);
     head.append(head_row);
     this.rows = element("tbody", "");
+    this.rows.setAttribute("role", "rowgroup");
     table.append(head, this.rows);
     scroll.append(table);
 
     const toast = element("div", "sheetwrite-keys-toast");
     this.message = element("p", "sheetwrite-keys-message");
     this.message.setAttribute("role", "status");
-    this.undo_button = button("sheetwrite-dialog-button sheetwrite-keys-undo", "Undo");
+    this.undo_button = button("sheetwrite-button sheetwrite-keys-undo", "Undo");
     this.undo_button.hidden = true;
     this.undo_button.addEventListener("click", () => {
       if (this.undo_to !== null) this.commit(this.undo_to, "Undid the last change.", null, false);
@@ -218,12 +240,13 @@ class KeyboardSettingsPanel {
       { ...host.dialogs, returnFocus: () => this.return_focus() },
       {
         title: "Keyboard shortcuts",
+        size: "large",
         body: this.body,
         buttons: [
-          { label: "Import…", value: "import" },
-          { label: "Export", value: "export" },
-          { label: "Reset all", value: "reset" },
-          { label: "Close", value: "close" },
+          { label: "Import…", value: "import", start: true },
+          { label: "Export", value: "export", start: true },
+          { label: "Reset all", value: "reset", start: true },
+          { label: "Done", value: "close", default: true },
         ],
         cancel: "close",
         initialFocus: this.search,
@@ -257,10 +280,10 @@ class KeyboardSettingsPanel {
     let changed = 0;
     const rows: HTMLTableRowElement[] = [];
     for (const group of COMMAND_GROUPS) {
-      const header = element("tr", "sheetwrite-keys-group");
-      const title = element("th", "", group.label);
+      const header = table_part("tr", "sheetwrite-keys-group", "row");
+      const title = table_part("th", "", "rowheader", group.label);
       title.scope = "rowgroup";
-      title.colSpan = 4;
+      title.colSpan = 3;
       header.append(title);
       rows.push(header);
       let group_shown = 0;
@@ -281,17 +304,18 @@ class KeyboardSettingsPanel {
       shown += group_shown;
     }
     if (shown === 0) {
-      const empty = element("tr", "sheetwrite-keys-empty");
-      const cell = element(
+      const empty = table_part("tr", "sheetwrite-keys-empty", "row");
+      const cell = table_part(
         "td",
         "",
+        "cell",
         this.pressed !== null
           ? `No command uses ${keysLabel(this.pressed)}.`
           : this.changed_only && this.query.trim() === ""
             ? "No command has changed keys."
             : `No command matches “${this.query.trim()}”.`,
       );
-      cell.colSpan = 4;
+      cell.colSpan = 3;
       empty.append(cell);
       rows.push(empty);
     }
@@ -299,38 +323,53 @@ class KeyboardSettingsPanel {
     const total =
       shown === COMMAND_COUNT ? `${shown} commands` : `${shown} of ${COMMAND_COUNT} commands`;
     this.count.textContent = `${total}, ${changed} changed`;
+    this.default_label.className = changed === 0 ? "sheetwrite-keys-hidden-label" : "";
   }
 
   private render_row(action: KeyboardAction, label: string, changed: boolean): HTMLTableRowElement {
-    const row = element("tr", "");
+    const row = table_part("tr", "", "row");
     row.dataset.action = action;
-    const name = element("th", "", label);
+    const name = table_part("th", "", "rowheader", label);
     name.scope = "row";
 
-    const keys_cell = element("td", "sheetwrite-keys-current");
+    // Each binding is one chip: its keys, which record new ones when pressed,
+    // and a remove button that shows on hover and when it has the focus.
+    const keys_cell = table_part("td", "sheetwrite-keys-current", "cell");
     const keys = keysOf(action, this.bindings);
     const editable = !this.fixed && !this.locked.has(action);
     keys.forEach((key, index) => {
       const text = keysLabel(key);
-      const chip = element("span", "sheetwrite-keys-chip");
+      const chip = element("span", "sheetwrite-kbd sheetwrite-keys-chip");
       if (editable) {
-        const change = button("sheetwrite-keys-change", text, `Change ${text} for ${label}`);
+        const change = button(
+          "sheetwrite-label sheetwrite-keys-change",
+          text,
+          `Change ${text} for ${label}`,
+        );
         change.dataset.focus = `${action}:${index}`;
         change.addEventListener("click", () => this.start_recording(action, index, change));
-        const remove = button("sheetwrite-keys-remove", "×", `Remove ${text} from ${label}`);
+        const remove = button(
+          "sheetwrite-icon-slot sheetwrite-keys-remove",
+          "×",
+          `Remove ${text} from ${label}`,
+        );
         remove.dataset.focus = `${action}:${index}:remove`;
         remove.addEventListener("click", () => this.remove_key(action, index));
         chip.append(change, remove);
       } else {
-        chip.append(element("kbd", "", text));
+        chip.append(element("kbd", "sheetwrite-label", text));
       }
       keys_cell.append(chip);
     });
     if (keys.length === 0) keys_cell.append(element("span", "sheetwrite-keys-none", "None"));
     if (editable) {
-      const add = button("sheetwrite-keys-add", "+", `Add keys for ${label}`);
+      const add = button(
+        "sheetwrite-button sheetwrite-keys-add",
+        "Add keys",
+        `Add keys for ${label}`,
+      );
+      add.dataset.variant = "ghost";
       add.dataset.focus = `${action}:add`;
-      add.title = `Add keys for ${label}`;
       add.addEventListener("click", () => this.start_recording(action, null, add));
       keys_cell.append(add);
     }
@@ -338,24 +377,26 @@ class KeyboardSettingsPanel {
     if (unreachable !== null)
       keys_cell.append(element("p", "sheetwrite-keys-warning", unreachable));
 
-    const defaults = element(
-      "td",
-      "sheetwrite-keys-default",
-      defaultKeys(action).map(keysLabel).join(", ") || "None",
-    );
-    defaults.dataset.default = "";
-
-    const reset = element("td", "sheetwrite-keys-reset");
+    // Excel's default and Reset show only where the keys differ from it, so
+    // an unchanged list does not repeat every binding twice.
+    const defaults = table_part("td", "sheetwrite-keys-default", "cell");
     if (!editable) {
-      reset.textContent = "Set by your app";
+      defaults.textContent = "Set by your app";
     } else if (changed) {
-      const reset_button = button("sheetwrite-keys-reset-button", "Reset", `Reset ${label}`);
+      const text = element(
+        "span",
+        "",
+        `Excel: ${defaultKeys(action).map(keysLabel).join(", ") || "None"}`,
+      );
+      text.dataset.default = "";
+      const reset_button = button("sheetwrite-button", "Reset", `Reset ${label}`);
+      reset_button.dataset.variant = "ghost";
       reset_button.dataset.focus = `${action}:reset`;
       reset_button.addEventListener("click", () => this.reset_action(action));
-      reset.append(reset_button);
+      defaults.append(text, reset_button);
     }
 
-    row.append(name, keys_cell, defaults, reset);
+    row.append(name, keys_cell, defaults);
     return row;
   }
 
@@ -479,6 +520,11 @@ class KeyboardSettingsPanel {
 
   /** Keys pressed in the search box find their command; text-editing keys still edit. */
   private search_key(event: KeyboardEvent): void {
+    // The list filters as the user types; Enter must not press Done, the default button.
+    if (event.key === "Enter") {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Escape" && this.search.value !== "") {
       event.preventDefault();
       event.stopPropagation();
@@ -513,18 +559,19 @@ class KeyboardSettingsPanel {
       : `${keys} is assigned to ${other}.`;
     const choices: HTMLButtonElement[] = [];
     if (!locked_owner && conflict.index !== null) {
-      const swap = button("sheetwrite-dialog-button sheetwrite-dialog-default", "Swap");
+      const swap = button("sheetwrite-button", "Swap");
+      swap.dataset.variant = "primary";
       swap.title = `${other} takes ${keysLabel(keysOf(conflict.action, this.bindings)[conflict.index]!)}`;
       swap.addEventListener("click", () => this.resolve_conflict("swap"));
       choices.push(swap);
     }
     if (!locked_owner) {
-      const replace = button("sheetwrite-dialog-button", "Replace");
+      const replace = button("sheetwrite-button", "Replace");
       replace.title = `${other} loses ${keys}`;
       replace.addEventListener("click", () => this.resolve_conflict("replace"));
       choices.push(replace);
     }
-    const cancel = button("sheetwrite-dialog-button", "Cancel");
+    const cancel = button("sheetwrite-button", "Cancel");
     cancel.addEventListener("click", () => this.resolve_conflict(null));
     choices.push(cancel);
     this.prompt_buttons.replaceChildren(...choices);

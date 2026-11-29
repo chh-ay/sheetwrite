@@ -5,7 +5,9 @@
  * it.
  */
 
+import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";
+import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -16,6 +18,8 @@ interface DialogButton {
   readonly value: string;
   /** Enter chooses this button from anywhere in the dialog but another button or a multi-line field. */
   readonly default?: boolean;
+  /** Puts the button at the start of the row, apart from the buttons that answer the dialog. */
+  readonly start?: boolean;
 }
 
 /** What a dialog shows and how it answers. */
@@ -24,6 +28,12 @@ interface DialogOptions {
   readonly title: string;
   /** `alertdialog` for a warning the user must answer; `dialog` otherwise. */
   readonly role?: "dialog" | "alertdialog";
+  /**
+   * `small` (the default) fits a message; `medium` is wider; `large` is wider
+   * and tall, its body filling the rest, and fills a phone's screen. The
+   * widths are the --sheetwrite-width-* tokens.
+   */
+  readonly size?: "small" | "medium" | "large";
   /** A message, which also describes the dialog, or the dialog's content. */
   readonly body: string | HTMLElement;
   readonly buttons: readonly DialogButton[];
@@ -56,6 +66,8 @@ export interface DialogHost {
   returnFocus(): void;
   /** Keep `close`, which the grid calls when another dialog opens or the grid is destroyed. */
   adopt(close: () => void): void;
+  /** The host's icon overrides (`config.icons`), for the close button's glyph. */
+  icons(): IconOverrides | undefined;
 }
 
 const FOCUSABLE = "button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
@@ -65,12 +77,13 @@ let dialog_count = 0;
 /**
  * Open a modal dialog, centred in the window as Excel's are, whatever the
  * size and place of the grid: a `<dialog>` in the browser's top layer, so no
- * ancestor's overflow, transform or stacking can cut it. Its body scrolls
- * when the window is short, and the title and buttons stay in view. The rest
- * of the page is inert until the dialog closes. Tab and Shift+Tab stay inside
- * the dialog, Escape cancels and Enter chooses the default button. Keys never
- * reach the grid while the dialog has focus. On close the dialog is removed
- * and the grid gets its focus back.
+ * ancestor's overflow, transform or stacking can cut it. A scrim dims the
+ * page, which is inert until the dialog closes. The header holds the title
+ * and a close button, which cancels; the body scrolls when the window is
+ * short, and the header and the button row stay in view. Tab and Shift+Tab
+ * stay inside the dialog, Escape cancels and Enter chooses the default
+ * button. Keys never reach the grid while the dialog has focus. On close the
+ * dialog is removed and the grid gets its focus back.
  */
 export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   const { host } = grid;
@@ -79,7 +92,8 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
 
   // The dialog stays in the grid root, so it inherits the widget variables.
   const element = document.createElement("dialog");
-  element.className = "sheetwrite-dialog";
+  element.className = "sheetwrite-dialog sheetwrite-modal";
+  element.dataset.size = options.size ?? "small";
   element.setAttribute("role", options.role ?? "dialog");
   element.setAttribute("aria-modal", "true");
   element.setAttribute("aria-labelledby", `${id}-title`);
@@ -88,10 +102,24 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
     if (event.target === element) event.preventDefault();
   });
 
+  const header = document.createElement("div");
+  header.className = "sheetwrite-dialog-header";
   const title = document.createElement("h2");
   title.id = `${id}-title`;
   title.className = "sheetwrite-dialog-title";
   title.textContent = options.title;
+  const close_button = document.createElement("button");
+  close_button.type = "button";
+  close_button.className = "sheetwrite-dialog-close sheetwrite-icon-button";
+  close_button.dataset.variant = "ghost";
+  close_button.title = "Close";
+  close_button.setAttribute("aria-label", `Close ${options.title}`);
+  const glyph = document.createElement("span");
+  glyph.className = "sheetwrite-icon-slot";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.append(iconNode("close", grid.icons()));
+  close_button.append(glyph);
+  header.append(title, close_button);
 
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-body";
@@ -122,18 +150,21 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   for (const spec of options.buttons) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "sheetwrite-dialog-button";
+    button.className = "sheetwrite-dialog-button sheetwrite-button";
     button.textContent = spec.label;
     if (spec.default) {
       button.classList.add("sheetwrite-dialog-default");
+      button.dataset.variant = "primary";
       default_button = button;
     }
+    if (spec.start) button.dataset.start = "";
     button.addEventListener("click", () => {
       if (spec.value !== options.cancel && options.accept?.(spec.value) === false) return;
       close(spec.value);
     });
     row.append(button);
   }
+  close_button.addEventListener("click", () => close());
 
   element.addEventListener("keydown", (event) => {
     // The grid listens on its root, the dialog's parent: its keys stop here.
@@ -175,15 +206,17 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
     close();
   });
 
-  element.append(title, body, row);
+  element.append(header, body, row);
   host.append(element);
   element.showModal();
   checkStylePart(element, "grid", "The dialog");
   (
     options.initialFocus ??
     default_button ??
-    element.querySelector<HTMLElement>(FOCUSABLE)
-  )?.focus();
+    body.querySelector<HTMLElement>(FOCUSABLE) ??
+    row.querySelector<HTMLElement>(FOCUSABLE) ??
+    close_button
+  ).focus();
   grid.adopt(() => close());
 
   return { element, result, close };

@@ -992,7 +992,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   }
 
   // Merging cells that hold two values warns first: OK is focused, Tab
-  // cycles inside the alert, Escape cancels and Enter merges.
+  // cycles inside the alert through its header's Close, Escape cancels and
+  // Enter merges.
   await select_range(page, 5, 0, 5, 1);
   await page.evaluate(() =>
     window.__sheetwriteSpreadsheetGrid?.actions.mergeAndCenter({ ask: true }),
@@ -1004,11 +1005,16 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   );
   const ok = warning.getByRole("button", { name: "OK" });
   const cancel = warning.getByRole("button", { name: "Cancel" });
+  const close = warning.getByRole("button", { name: "Close Merge Cells" });
   await expect(ok).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(ok).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(close).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Escape");
@@ -1217,6 +1223,27 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   expect(await page.evaluate(() => window.__keyBindingEvents)).toEqual([
     { bold: ["Mod+Alt+K", "Mod+2"] },
   ]);
+  // A binding's remove button and the row's Add keys stay hidden until the
+  // row has the pointer or the focus; Tab from the binding reaches them, and
+  // they show.
+  const remove = panel.getByRole("button", { name: /^Remove .* from Bold$/ }).first();
+  const add = panel.getByRole("button", { name: "Add keys for Bold" });
+  const remove_width = () => remove.evaluate((element) => element.getBoundingClientRect().width);
+  const add_opacity = () => add.evaluate((element) => getComputedStyle(element).opacity);
+  await page.mouse.move(0, 0);
+  await search.focus();
+  expect([await remove_width(), await add_opacity()]).toEqual([0, "0"]);
+  await panel
+    .getByRole("button", { name: /^Change .* for Bold$/ })
+    .first()
+    .focus();
+  await page.keyboard.press("Tab");
+  await expect(remove).toBeFocused();
+  expect(await remove_width()).toBeGreaterThan(0);
+  // Bold's second binding, its remove button, then Add keys.
+  for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
+  await expect(add).toBeFocused();
+  expect(await add_opacity()).toBe("1");
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(grid).toBeFocused();
