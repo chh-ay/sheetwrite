@@ -154,6 +154,91 @@ export function panelSection(title: string): HTMLElement {
 }
 
 /**
+ * A panel button. `primary` marks the one action a form or row exists for;
+ * `focusKey` lets {@link rebuildPanel} put focus back on it.
+ */
+export function panelButton(
+  label: string,
+  run: () => void,
+  focusKey?: string,
+  primary = false,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "sheetwrite-panel-control";
+  button.textContent = label;
+  if (focusKey !== undefined) button.dataset.focusKey = focusKey;
+  if (primary) button.dataset.variant = "primary";
+  button.addEventListener("click", run);
+  return button;
+}
+
+/** A row of buttons that wraps on a narrow panel. */
+export function panelActions(...buttons: HTMLElement[]): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "sheetwrite-panel-actions";
+  row.append(...buttons);
+  return row;
+}
+
+/** A one-line text input without autocomplete or spell check. */
+export function panelTextInput(value = ""): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = value;
+  return input;
+}
+
+/** Muted secondary text. */
+export function panelNote(text = ""): HTMLParagraphElement {
+  const paragraph = document.createElement("p");
+  paragraph.className = "sheetwrite-panel-note";
+  paragraph.textContent = text;
+  return paragraph;
+}
+
+/** The line a panel reports its last action on; screen readers announce it. */
+export function panelStatus(): HTMLParagraphElement {
+  const paragraph = document.createElement("p");
+  paragraph.className = "sheetwrite-panel-status";
+  paragraph.setAttribute("role", "status");
+  paragraph.setAttribute("aria-live", "polite");
+  return paragraph;
+}
+
+/** A list of {@link panelCard} items. */
+export function panelList(label?: string): HTMLUListElement {
+  const list = document.createElement("ul");
+  list.className = "sheetwrite-panel-list";
+  if (label !== undefined) list.setAttribute("aria-label", label);
+  return list;
+}
+
+/**
+ * One item of a {@link panelList}: a bold title, then any muted lines and
+ * controls the caller appends.
+ */
+export function panelCard(title: string): HTMLLIElement {
+  const card = document.createElement("li");
+  card.className = "sheetwrite-panel-card";
+  const heading = document.createElement("strong");
+  heading.className = "sheetwrite-panel-card-title";
+  heading.textContent = title;
+  card.append(heading);
+  return card;
+}
+
+/** A muted secondary line inside a card. */
+export function panelMeta(text: string): HTMLElement {
+  const line = document.createElement("small");
+  line.className = "sheetwrite-panel-meta";
+  line.textContent = text;
+  return line;
+}
+
+/**
  * Rebuild `body` with `build`, then put focus back on the control that had it,
  * found by its `data-focus-key`. Panels rebuild after every committed change
  * and after changes from elsewhere (undo, a collaborator).

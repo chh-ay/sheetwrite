@@ -8,7 +8,19 @@ import type { RelationshipStatus, TableRelationship } from "../types/data-model.
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
-import { panelField, panelSection, rejectionMessage, selectOf } from "./panel-dom.js";
+import { countText } from "./field-words.js";
+import {
+  panelActions,
+  panelButton,
+  panelCard,
+  panelField,
+  panelList,
+  panelMeta,
+  panelNote,
+  panelSection,
+  rejectionMessage,
+  selectOf,
+} from "./panel-dom.js";
 
 /** What `RelationshipStatus` means to a user; rows count from 1 below the header. */
 function status_text(status: RelationshipStatus): string {
@@ -16,7 +28,7 @@ function status_text(status: RelationshipStatus): string {
     case "ok":
       return status.unmatched === 0
         ? "Every key matches."
-        : `${status.unmatched} keys match no row and show as blank.`;
+        : `No lookup row matches ${countText(status.unmatched, "key")}; those rows show blanks.`;
     case "missingTable":
       return "A table was removed.";
     case "missingColumn":
@@ -26,18 +38,8 @@ function status_text(status: RelationshipStatus): string {
     case "duplicateKey":
       return `The lookup table repeats a key in rows ${status.rows[0] + 1} and ${status.rows[1] + 1}.`;
     case "unavailable":
-      return "Key checks need the full engine.";
+      return "Keys can't be checked in this app.";
   }
-}
-
-function control_button(label: string, run: () => void, focus_key?: string): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = "sheetwrite-panel-control";
-  control.textContent = label;
-  if (focus_key !== undefined) control.dataset.focusKey = focus_key;
-  control.addEventListener("click", run);
-  return control;
 }
 
 /** `Table[Column]` for one side of a relationship. */
@@ -69,15 +71,17 @@ export function relationshipPanel(grid: Grid): GridPanel {
     title: "Data Model",
     render(body) {
       const tables_section = panelSection("Tables");
-      const table_list = document.createElement("ul");
+      const table_list = panelList("Tables");
       tables_section.append(table_list);
 
       const list_section = panelSection("Relationships");
-      const entries = document.createElement("div");
-      list_section.append(entries);
+      const empty = panelNote("No relationships yet. Pick two tables and their key columns below.");
+      const entries = panelList("Relationships");
+      list_section.append(empty, entries);
 
       const editor_section = panelSection("Relationship");
       const form = document.createElement("form");
+      form.className = "sheetwrite-panel-form";
       const from_table = panelField("Data table", selectOf([], ""), "from-table");
       const from_column = panelField("Key column", selectOf([], ""), "from-column");
       const to_table = panelField("Lookup table", selectOf([], ""), "to-table");
@@ -85,6 +89,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
       const save = document.createElement("button");
       save.type = "submit";
       save.className = "sheetwrite-panel-control";
+      save.dataset.variant = "primary";
       save.textContent = "Save";
       save.dataset.focusKey = "save-relationship";
       let editing: string | undefined;
@@ -149,8 +154,10 @@ export function relationshipPanel(grid: Grid): GridPanel {
         from_column.element,
         to_table.element,
         to_column.element,
-        save,
-        control_button("New relationship", () => edit(undefined), "new-relationship"),
+        panelActions(
+          save,
+          panelButton("New relationship", () => edit(undefined), "new-relationship"),
+        ),
       );
       editor_section.append(form);
       body.append(tables_section, list_section, editor_section);
@@ -159,44 +166,43 @@ export function relationshipPanel(grid: Grid): GridPanel {
         const workbook_tables = tables();
         table_list.replaceChildren(
           ...workbook_tables.map((table) => {
-            const item = document.createElement("li");
+            const item = panelCard(table.name);
             const rows =
               table.range.end.row -
               table.range.start.row +
               1 -
               (table.headerRow ? 1 : 0) -
               (table.totalsRow ? 1 : 0);
-            item.textContent = `${table.name}: ${table.columns.length} columns, ${rows} rows`;
+            item.append(
+              panelMeta(`${countText(table.columns.length, "column")} · ${countText(rows, "row")}`),
+            );
             return item;
           }),
         );
 
         const engine = storeEngine(grid.store);
         entries.replaceChildren();
-        if (relationships().length === 0) {
-          const empty = document.createElement("p");
-          empty.className = "sheetwrite-panel-note";
-          empty.textContent = "No relationships yet. Pick two tables and their key columns below.";
-          entries.append(empty);
-        }
+        empty.hidden = relationships().length > 0;
         for (const relationship of relationships()) {
           const label = `${column_label(workbook_tables, relationship.from.table, relationship.from.column)} → ${column_label(workbook_tables, relationship.to.table, relationship.to.column)}`;
-          const row = panelSection(label);
-          const status = document.createElement("p");
-          status.className = "sheetwrite-panel-note";
-          status.textContent = status_text(
-            engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
-          );
-          const change = control_button("Edit", () => edit(relationship));
+          const row = panelCard(label);
+          const change = panelButton("Edit", () => edit(relationship));
           change.setAttribute("aria-label", `Edit ${label}`);
-          const remove = control_button("Delete", () => {
+          const remove = panelButton("Delete", () => {
             const result = grid.applyTransaction({
               patches: [{ op: "removeRelationship", id: relationship.id }],
             });
             to_column.setError(rejectionMessage(result));
           });
           remove.setAttribute("aria-label", `Delete ${label}`);
-          row.append(status, change, remove);
+          row.append(
+            panelMeta(
+              status_text(
+                engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
+              ),
+            ),
+            panelActions(change, remove),
+          );
           entries.append(row);
         }
         fill_tables();
@@ -226,7 +232,9 @@ export function relationshipPanel(grid: Grid): GridPanel {
         const patch: DocumentOp = { op: "setRelationship", relationship };
         const message = rejectionMessage(grid.applyTransaction({ patches: [patch] }));
         if (message !== null) {
-          to_column.setError("Each pair of tables can have one relationship, without a cycle.");
+          to_column.setError(
+            "Two tables can have only one relationship, and relationships can't form a loop.",
+          );
           return;
         }
 

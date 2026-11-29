@@ -6,7 +6,7 @@ import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { Grid, GridPanel } from "../types/grid.js";
-import { panelSection, rejectionMessage } from "./panel-dom.js";
+import { panelActions, panelSection, panelStatus, rejectionMessage } from "./panel-dom.js";
 
 /** Width and height, in dashboard cells, of a new slicer. */
 const SLICER_BOX = { w: 3, h: 6 } as const;
@@ -45,6 +45,7 @@ export function slicerPanel(grid: Grid, sheet: SheetId): GridPanel {
     title: "Insert Slicers",
     render(body) {
       const form = document.createElement("form");
+      form.className = "sheetwrite-panel-form";
       const tables = grid.store.getWorkbook().sheets.flatMap((owner) => owner.tables ?? []);
       // Each checkbox value is an index into `choices`.
       const choices: { table: string; column: string }[] = [];
@@ -63,17 +64,16 @@ export function slicerPanel(grid: Grid, sheet: SheetId): GridPanel {
         form.appendChild(section);
       }
 
-      const status = document.createElement("p");
-      status.className = "sheetwrite-panel-note";
-      status.setAttribute("role", "status");
+      const status = panelStatus();
       status.textContent =
         tables.length === 0 ? "Add a table first: a slicer lists a table column." : "";
       const insert = document.createElement("button");
       insert.type = "submit";
       insert.className = "sheetwrite-panel-control";
+      insert.dataset.variant = "primary";
       insert.textContent = "Insert";
       insert.disabled = tables.length === 0;
-      form.append(status, insert);
+      form.append(status, panelActions(insert));
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();

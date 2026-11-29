@@ -81,8 +81,9 @@ if (lifecycleInitialUrls.has(sortPanelUrl) || attributionInitialUrls.has(sortPan
 if (sortPanelChunk.code.includes(PANEL_MARKER)) {
   throw new Error("The Sort panel shares a Next.js chunk with the other side panels");
 }
-// The Queries & Connections panel is a separate lazy chunk in the same way.
-const QUERY_PANEL_MARKER = "Kept from the file";
+// The Queries & Connections panel is a separate lazy chunk in the same way;
+// its Add step focus key is a DOM name, so copy changes leave it alone.
+const QUERY_PANEL_MARKER = "query-add-step";
 const queryPanelChunks = [];
 for (const path of selected.filter((file) => file.endsWith(".js"))) {
   if ((await readFile(path, "utf8")).includes(QUERY_PANEL_MARKER)) queryPanelChunks.push(path);

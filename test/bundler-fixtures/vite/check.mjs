@@ -223,8 +223,9 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
   }
 }
 
-// The Queries & Connections panel is a dynamic entry of its own as well.
-const QUERY_PANEL_MARKER = "Kept from the file";
+// The Queries & Connections panel is a dynamic entry of its own as well; its
+// Add step focus key is a DOM name, so copy changes leave it alone.
+const QUERY_PANEL_MARKER = "query-add-step";
 const query_panel_keys = Object.keys(manifest).filter(
   (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith("panels/query-panel.js"),
 );

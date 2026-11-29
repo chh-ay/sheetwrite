@@ -14,7 +14,7 @@ test("the try-it steps edit a saved query's steps and refresh new orders into th
 
   // Queries & Connections lists the saved queries; the step opens one in its editor.
   await expect(
-    page.locator(".sheetwrite-query-row strong", { hasText: "Large orders" }),
+    page.locator(".sheetwrite-panel-card-title", { hasText: "Large orders" }),
   ).toBeVisible();
   await open.click();
   await expect(page.getByText("Editing Region totals")).toBeVisible();

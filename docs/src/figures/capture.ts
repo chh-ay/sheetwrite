@@ -638,7 +638,7 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   "data-model": {
     parts: [
       PANEL_HEADER,
-      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-note",
+      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-card >> nth=0",
     ],
     steps: async (page) => {
       await page
@@ -646,7 +646,9 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
         .evaluate((tables) => ((tables as HTMLElement).style.display = "none"));
       await settle(page);
     },
-    hide: [".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> button"],
+    hide: [
+      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-actions",
+    ],
     across: PANEL,
   },
   // The panel's title, the range and its header row choice.
@@ -656,13 +658,13 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   },
   // The panel's title, Update All, and the linked workbook with its location and status.
   "edit-links": {
-    parts: [PANEL_HEADER, ".sheetwrite-panel-body .sheetwrite-panel-note >> nth=1"],
+    parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"],
     across: PANEL,
   },
   // The panel's title, Refresh All, and the first saved query with its commands.
-  queries: { parts: [PANEL_HEADER, ".sheetwrite-query-row >> nth=0"], across: PANEL },
+  queries: { parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"], across: PANEL },
   // The panel's title, Save a version, and the saved Quarter plan.
-  "version-history": { parts: [PANEL_HEADER, ".history-version >> nth=0"], across: PANEL },
+  "version-history": { parts: [PANEL_HEADER, "button[data-version] >> nth=0"], across: PANEL },
   // The formula bar and the argument guide under it, laid out narrower so the
   // guide's signature wraps instead of running past the card.
   "formula-help": {

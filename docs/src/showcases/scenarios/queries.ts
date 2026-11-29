@@ -393,8 +393,8 @@ export function createQueriesScenario(host: HTMLElement): QueriesScenario {
 
   /** The panel row of `name`, or null while Queries & Connections is closed. */
   const query_row = (name: string): HTMLElement | null =>
-    Array.from(host.querySelectorAll<HTMLElement>(".sheetwrite-query-row")).find(
-      (row) => row.querySelector("strong")?.textContent === name,
+    Array.from(host.querySelectorAll<HTMLElement>(".sheetwrite-panel-card")).find(
+      (row) => row.querySelector(".sheetwrite-panel-card-title")?.textContent === name,
     ) ?? null;
 
   /** The query open in the editor: its name field, once Edit filled it. */
@@ -428,7 +428,7 @@ export function createQueriesScenario(host: HTMLElement): QueriesScenario {
     // page where the reader pressed the step, and scroll the panel instead,
     // so its source and steps show together.
     window.scrollTo({ top: page_scroll, behavior: "instant" });
-    const steps = host.querySelector<HTMLElement>(".sheetwrite-query-steps");
+    const steps = host.querySelector<HTMLElement>('ol[aria-label="Steps"]');
     const body = steps?.closest<HTMLElement>(".sheetwrite-panel-body");
     const editor = steps?.closest<HTMLElement>(".sheetwrite-panel-section");
     if (!steps || !body || !editor) return;
@@ -510,7 +510,7 @@ export function createQueriesScenario(host: HTMLElement): QueriesScenario {
     async showAllStatuses() {
       await open_region_totals();
       const steps = await element_appearing(
-        () => host.querySelector<HTMLElement>(".sheetwrite-query-steps"),
+        () => host.querySelector<HTMLElement>('ol[aria-label="Steps"]'),
         "The step editor",
       );
       // Remove the status filter in the editor and save, as a reader would.

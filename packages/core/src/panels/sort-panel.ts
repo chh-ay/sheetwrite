@@ -9,7 +9,15 @@ import type { Range } from "../types/coordinates.js";
 import type { SortKey } from "../types/document.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import { selectionRange } from "./chart-model.js";
-import { panelField, panelSection, rejectionMessage, selectOf } from "./panel-dom.js";
+import {
+  panelActions,
+  panelButton as button,
+  panelField,
+  panelSection,
+  panelTextInput,
+  rejectionMessage,
+  selectOf,
+} from "./panel-dom.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
 
 /** Excel allows 64 sort levels. */
@@ -23,15 +31,6 @@ const KEY_OUTSIDE = "Pick sort columns inside the range.";
 interface SortLevel {
   col: number;
   ascending: boolean;
-}
-
-function button(label: string, run: () => void): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = "sheetwrite-panel-control";
-  control.textContent = label;
-  control.addEventListener("click", run);
-  return control;
 }
 
 function checkbox(
@@ -91,10 +90,8 @@ export function sortPanel(grid: Grid): GridPanel {
       const sheet = start?.sheet ?? sheets[0]?.id ?? "";
 
       const form = document.createElement("form");
-      const range_input = document.createElement("input");
-      range_input.type = "text";
-      range_input.autocomplete = "off";
-      range_input.spellcheck = false;
+      form.className = "sheetwrite-panel-form";
+      const range_input = panelTextInput();
       range_input.value = start === null ? "" : formatRangeText(start, sheets, sheet);
       const range_field = panelField("Range", range_input, "sort-range");
       const header = checkbox(
@@ -109,6 +106,7 @@ export function sortPanel(grid: Grid): GridPanel {
       const levels: SortLevel[] = [{ col: start?.start.col ?? 0, ascending: true }];
       const level_list = panelSection("Sort by");
       const rows = document.createElement("div");
+      rows.className = "sheetwrite-panel-list";
       level_list.append(rows);
 
       const parsed_range = (): Range | null => {
@@ -122,7 +120,7 @@ export function sortPanel(grid: Grid): GridPanel {
         rows.replaceChildren();
         levels.forEach((level, index) => {
           const row = document.createElement("div");
-          row.className = "sheetwrite-panel-row";
+          row.className = "sheetwrite-panel-card";
           const column = panelField(
             index === 0 ? "Sort by" : "Then by",
             selectOf(options, String(level.col)),
@@ -151,7 +149,10 @@ export function sortPanel(grid: Grid): GridPanel {
           });
           remove.setAttribute("aria-label", `Delete sort level ${index + 1}`);
           remove.disabled = levels.length === 1;
-          row.append(column.element, order.element, remove);
+          const fields = document.createElement("div");
+          fields.className = "sheetwrite-panel-row";
+          fields.append(column.element, order.element);
+          row.append(fields, panelActions(remove));
           rows.append(row);
         });
       };
@@ -166,6 +167,7 @@ export function sortPanel(grid: Grid): GridPanel {
       const sort = document.createElement("button");
       sort.type = "submit";
       sort.className = "sheetwrite-panel-control";
+      sort.dataset.variant = "primary";
       sort.textContent = "Sort";
       sort.dataset.focusKey = "sort-apply";
 
@@ -209,7 +211,14 @@ export function sortPanel(grid: Grid): GridPanel {
         range_field.setError(outcome.status === "noop" ? null : rejectionMessage(outcome));
       });
 
-      form.append(range_field.element, header.element, level_list, add, view_only.element, sort);
+      level_list.append(panelActions(add));
+      form.append(
+        range_field.element,
+        header.element,
+        level_list,
+        view_only.element,
+        panelActions(sort),
+      );
       body.append(form);
       draw_levels();
       sync_view_only();
