@@ -106,6 +106,8 @@ The cancellable request API owns one visible-window generation. Pages can carry 
 
 Full-sheet queries and exports report incomplete data until all required pages are loaded. `Store.queryCapability(sheet)` and `getCellLoadState(addr)` expose that state. Default chunk and cache values and eviction behavior are also listed in [Compatibility and limits](/docs/reference/compatibility-limits/#rendering-interaction-and-paged-data).
 
+Before its rows arrive, an unloaded cell is blank in dense storage and shows a static placeholder bar in paged storage. [Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons) shows how unloaded cells look and read, how to size the host and show a skeleton before the grid mounts, and how to check load state.
+
 ## Cells that visible formulas read
 
 A visible formula can read cells outside the visible window. For example, a variance column can read a plan column far to the right. The grid asks the engine which same-sheet cells the painted formulas read, also through other formulas, and requests those cells with the window. This includes frozen bands, overscan, and merge anchors reached by the paint plan. The formula then resolves instead of staying `#LOADING!`.

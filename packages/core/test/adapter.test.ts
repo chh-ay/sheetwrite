@@ -11,6 +11,7 @@ import {
   type GridReadyEvent,
   gridSizeStyle,
 } from "../src/adapter.js";
+import { engineGeneration, stopEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, GridOptions } from "../src/types.js";
@@ -78,6 +79,32 @@ for (const [retired_readiness, current_publication] of [
     expect(host.childElementCount).toBe(0);
   });
 }
+
+it("marks the host busy while the engine loads and clears it once the grid is ready", async () => {
+  stopEngine(new Error("engine unloaded for the test"), engineGeneration());
+  const host = mountHost();
+  const ready = Promise.withResolvers<void>();
+  const controller = createAdapterGridController(
+    { onReady: () => ready.resolve() },
+    {
+      publish() {},
+      setInitializationState() {},
+      reportConsumerFailure(error) {
+        throw error;
+      },
+    },
+  );
+  try {
+    controller.mount(host, { options: { workbook: makeWorkbook(1) } });
+    expect(host.getAttribute("aria-busy")).toBe("true");
+
+    await ready.promise;
+    expect(host.hasAttribute("aria-busy")).toBe(false);
+  } finally {
+    controller.unmount();
+    await initSheetwrite();
+  }
+});
 
 it("retires a new Grid after publication throws without reporting an initialization failure", () => {
   const host = mountHost();

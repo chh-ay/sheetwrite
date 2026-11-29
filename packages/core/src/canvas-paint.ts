@@ -16,6 +16,15 @@ import type { VisibleWindowView } from "./types/store.js";
 /** Space between a cell's text and its left and right gridlines, in CSS pixels at zoom 1. */
 const CELL_PAD = 6;
 
+/** The error value of a cell whose page has not loaded, or of a formula that reads one. */
+export const LOADING_VALUE = "#LOADING!";
+/** The loading placeholder's share of the cell width. */
+const LOADING_BAR_WIDTH = 0.6;
+/** The loading placeholder's height in CSS pixels at zoom 1. */
+const LOADING_BAR_HEIGHT = 8;
+/** The `--sheetwrite-skeleton` mix: 12 % of the text colour over the cell. */
+const LOADING_BAR_ALPHA = 0.12;
+
 /**
  * Space between a cell's text and its gridlines at `zoom`. Like the text, it
  * scales with the sheet's zoom, as in Excel.
@@ -1265,6 +1274,11 @@ function paint_cell(
         : theme.fg),
   );
 
+  if (value === LOADING_VALUE) {
+    paint_loading_placeholder(ctx, x, y, w, h, layout.zoom ?? 1);
+    return;
+  }
+
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
   // A filter header's text pads on the left as usual and ends at its text box.
@@ -1351,6 +1365,33 @@ function paint_cell(
   }
 
   ctx.restore();
+}
+
+/**
+ * Paints a static bar where a loading cell's `#LOADING!` would be, in the
+ * fill already applied for its text, at the `--sheetwrite-skeleton` mix. It
+ * is about 60 % of the cell wide, starts at the text's left padding and is
+ * centred on the cell's middle line. It is drawn in frames that happen
+ * anyway; nothing animates the canvas.
+ */
+function paint_loading_placeholder(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  zoom: number,
+): void {
+  const pad = cellPadding(zoom);
+  const bar_w = Math.min(w * LOADING_BAR_WIDTH, w - pad * 2);
+  const bar_h = Math.min(h / 2, LOADING_BAR_HEIGHT * zoom);
+  if (bar_w <= 0 || bar_h <= 0) return;
+
+  ctx.globalAlpha = LOADING_BAR_ALPHA;
+  ctx.beginPath();
+  ctx.roundRect(x + pad, y + (h - bar_h) / 2, bar_w, bar_h, bar_h / 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
 }
 
 function paint_borders(

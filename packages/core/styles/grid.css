@@ -19,6 +19,9 @@
   --sheetwrite-search-active: #fbbc04;
   --sheetwrite-highlight: #e8f0fe99;
   --sheetwrite-row-height: 28;
+  /* Loading placeholders: the canvas paints its loading bar in this mix of the
+     text colour, and host skeletons can use it before the grid mounts. */
+  --sheetwrite-skeleton: color-mix(in srgb, var(--sheetwrite-fg) 12%, var(--sheetwrite-bg));
 
   position: relative;
   overflow: hidden;
