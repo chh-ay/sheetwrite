@@ -116,7 +116,8 @@ function create_option(text: string, value: number): HTMLOptionElement {
 function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
   const sheets = grid.store.getWorkbook().sheets;
   const dialog = document.createElement("div");
-  dialog.className = "sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog";
+  dialog.className =
+    "sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog sheetwrite-popover";
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-label", `Move or copy ${sheet.name} sheet`);
   // WebKit does not focus a pressed button or checkbox, so a press would move
