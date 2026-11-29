@@ -163,9 +163,17 @@
   z-index: var(--sheetwrite-z-overlay);
 }
 
+/* The arrows and + are ghost buttons, but tabs scroll under them, so their
+   rest state keeps the bar's opaque surface (qualified by the variant to
+   outrank the ghost's transparent fill). */
 .sheetwrite-tab-scroll,
 .sheetwrite-tab-add {
   align-self: center;
+  background-color: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-tab-scroll[data-variant]:not(:hover, :active),
+.sheetwrite-tab-add[data-variant]:not(:hover, :active) {
   background-color: var(--sheetwrite-color-surface);
 }
 

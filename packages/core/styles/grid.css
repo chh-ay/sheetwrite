@@ -141,6 +141,9 @@
      cell padding, which scales with the zoom, less this border. */
   padding: 0 calc(var(--sheetwrite-cell-pad) - var(--sheetwrite-focus-width));
   box-sizing: border-box;
+  /* At least the pointer's target: a touch screen sets --sheetwrite-target,
+     so the editor reaches below a short cell there. */
+  min-height: var(--sheetwrite-target, 0px);
   z-index: var(--sheetwrite-z-editor);
   /* A long line scrolls with the caret, as Excel's in-cell editor does,
      without a scrollbar: a classic one would cover the line, and making room

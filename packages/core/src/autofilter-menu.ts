@@ -6,7 +6,7 @@
 
 import { serialToDate } from "./date-serial.js";
 import { iconNode } from "./icons/resolve.js";
-import { popupPosition } from "./menu-surface.js";
+import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
@@ -15,6 +15,9 @@ import type { ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/d
 import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
+
+/** The dropdown opens under its header button. */
+const AUTOFILTER_PLACEMENT: PopupPlacement = { side: "below", gap: 2 };
 
 /** What a column holds, which picks Excel's Number, Text or Date Filters. */
 type AutoFilterColumnKind = "number" | "text" | "date";
@@ -430,8 +433,8 @@ export class AutoFilterMenu {
     checkStylePart(root, "context-menu", "The filter dropdown");
     checkIconStyles(root, "The filter dropdown");
     this.refilter();
-    const size = root.getBoundingClientRect();
-    const position = popupPosition(request.anchor, size, { side: "below", gap: 2 });
+    const size = fitPopup(root, request.anchor, AUTOFILTER_PLACEMENT);
+    const position = popupPosition(request.anchor, size, AUTOFILTER_PLACEMENT);
     root.style.left = `${position.left}px`;
     root.style.top = `${position.top}px`;
     (sort_up.disabled ? search : sort_up).focus();
