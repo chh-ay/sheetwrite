@@ -314,7 +314,7 @@ Every size and colour in the stylesheet comes from a few inputs in `@sheetwrite/
 | `--sheetwrite-target-coarse` | `44px` | Smallest control on a touch screen |
 | `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
 | `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
-| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus colour. It is also the `accent` field of `Theme`, so set it where you set `--sheetwrite-bg` |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus colour. It is the `accent` field of `Theme`: set it on the grid host, as `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
 | `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
 | `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
 
