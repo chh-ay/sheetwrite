@@ -189,6 +189,8 @@
   --sheetwrite-z-popup: 5;
   --sheetwrite-z-assist-list: 6;
   --sheetwrite-z-dashboard: 7;
+  /* A loading cover over the grid's chrome and panels, under the status. */
+  --sheetwrite-z-cover: 9;
   --sheetwrite-z-status: 10;
   --sheetwrite-z-menu: 1000;
   --sheetwrite-z-float: 1001;
