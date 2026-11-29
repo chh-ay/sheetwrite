@@ -104,13 +104,14 @@ export function gridSkeletonStyle(
  *
  * @example
  * ```ts
- * import { createGrid, initSheetwrite, renderGridSkeleton } from "@sheetwrite/core";
+ * import { createGrid, initSheetwrite, renderGridSkeleton, type Workbook } from "@sheetwrite/core";
  *
- * const host = document.getElementById("grid")!;
- * const options = { workbook, config: { toolbar: true } };
- * renderGridSkeleton(host, options);
- * await initSheetwrite();
- * createGrid(host, options);
+ * export async function openGrid(host: HTMLElement, workbook: Workbook) {
+ *   const options = { workbook, config: { toolbar: true } };
+ *   renderGridSkeleton(host, options);
+ *   await initSheetwrite();
+ *   return createGrid(host, options);
+ * }
  * ```
  * @param host - The element the grid will be created in; give it its size first.
  * @param options - The options the grid will be created with.
