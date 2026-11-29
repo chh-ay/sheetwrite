@@ -4,9 +4,9 @@
  * the document, so Cancel leaves nothing to undo. It loads with the dialog.
  */
 
+import { type BorderEdits, editedBorder } from "./border-edits.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
-import { type BorderEdits, editedBorder } from "./style-borders.js";
 import type { CellStyle } from "./types/cell.js";
 
 /** Bits for the edges of the selected rectangles a cell lies on. */

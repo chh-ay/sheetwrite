@@ -6,10 +6,9 @@
  * first use.
  */
 
-import type { FormatCellsChange } from "./format-cells.js";
+import type { FormatSelection } from "./format-cells.js";
 import type { SelRect } from "./selection.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
-import { type BorderEdits, selectionBorderEditPatches } from "./style-borders.js";
 import type { CellStyle } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -62,7 +61,7 @@ export interface CellCommandsHost {
    * The Format Cells dialog for the selection; resolves to what OK changes,
    * or null. It loads as the Insert dialog does.
    */
-  formatCellsDialog(): Promise<FormatCellsChange | null>;
+  formatCellsDialog(): Promise<FormatSelection | null>;
 }
 
 /** What to insert or delete in a range that is neither whole rows nor whole columns. */
@@ -278,25 +277,21 @@ function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, dow
 
 /**
  * Format Cells' OK: merge `style` into the selection's styles, then apply
- * the border `preset` (Ctrl+1 with a format) or the Border tab's `edits`, as
- * one undoable step. The style operations come first, so the border runs
- * merge into the styles they leave.
+ * the border `preset` (Ctrl+1 with a format) or the Border tab's `borders`
+ * patches, as one undoable step. The style operations come first, so the
+ * border runs merge into the styles they leave.
  */
 function format_selection(
   deps: StyleActionsDeps,
   style: Partial<CellStyle>,
   preset: BorderPreset | null,
-  edits: BorderEdits | null = null,
+  borders: readonly DocumentOp[] = [],
 ): void {
   const patches: DocumentOp[] = [];
   const collect = new StyleActions({ ...deps, commit: (ops) => patches.push(...ops) });
   if (Object.keys(style).length > 0) collect.applyStyle(style);
   if (preset !== null) collect.setBorders(preset);
-  if (edits !== null) {
-    const rects: SelRect[] = [];
-    deps.selection().forEachRect((rect) => rects.push(rect));
-    patches.push(...selectionBorderEditPatches(deps, rects, edits));
-  }
+  patches.push(...borders);
   if (patches.length > 0) deps.commit(patches);
 }
 

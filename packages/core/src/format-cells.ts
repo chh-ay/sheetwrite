@@ -4,6 +4,7 @@
  * the dialog shell it uses.
  */
 
+import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import {
   dialogCheckbox as checkbox,
@@ -37,7 +38,6 @@ import { formatNumber, numberFormatColor } from "./number-format.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";
-import type { BorderEdits } from "./style-borders.js";
 import type {
   CellAlign,
   CellBorder,
@@ -45,6 +45,7 @@ import type {
   CellStyle,
   CellVerticalAlign,
 } from "./types/cell.js";
+import type { DocumentOp } from "./types/document.js";
 
 /** A line the Border tab draws: an outer edge of the selection, or its inside lines. */
 type BorderLine = keyof BorderEdits;
@@ -146,12 +147,19 @@ function group(title: string, ...children: Node[]): HTMLFieldSetElement {
   return element;
 }
 
+/** What OK applies to the selection: the style changes, then the Border tab's lines. */
+export interface FormatSelection {
+  readonly style: Partial<CellStyle>;
+  /** The patches that draw the Border tab's lines; they read the cells' borders at OK. */
+  readonly borders: readonly DocumentOp[];
+}
+
 let dialog_count = 0;
 
 /**
  * Open Format Cells for the selection behind `deps`, showing its active
  * cell's format, with its column's number format when it has none of its
- * own. Resolves to the changes on OK, or to `null`. While it is open,
+ * own. Resolves to what OK applies, or to `null`. While it is open,
  * `preview` receives a transform of the painted windows that shows the
  * selected cells as OK would format them; it receives `null` when the dialog
  * closes, before the result resolves.
@@ -161,7 +169,7 @@ export function formatSelectionDialog(
   deps: StyleActionsDeps,
   font: string,
   preview?: (transform: PaintedWindowTransform | null) => void,
-): Promise<FormatCellsChange | null> {
+): Promise<FormatSelection | null> {
   const focus = deps.selection().focusCell;
   if (focus === null) return Promise.resolve(null);
   const sheet = deps.activeSheet();
@@ -208,7 +216,10 @@ export function formatSelectionDialog(
   };
   return formatCellsDialog(grid, input).result.then((change) => {
     preview?.(null);
-    return change;
+    if (change === null) return null;
+    const borders =
+      change.borders === null ? [] : selectionBorderEditPatches(deps, rects, change.borders);
+    return { style: change.style, borders };
   });
 }
 
