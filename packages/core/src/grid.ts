@@ -1101,11 +1101,13 @@ export class GridImpl implements Grid {
     this.scroller.appendChild(this.sizer);
     this.viewport_el.appendChild(this.scroller);
 
-    // The side panel docks on the right edge, between the ribbon and the tab bar.
+    // The side panel docks on the right edge, between the ribbon and the tab
+    // bar. On a narrow grid it covers the cells, so it stacks above their
+    // overlays (selection, editor, objects: up to 7) and below menus (1000).
     this.panel_host = document.createElement("div");
     this.panel_host.className = "sheetwrite-panel-host";
     this.panel_host.hidden = true;
-    this.panel_host.style.cssText = `position:absolute;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.panel_host.style.cssText = `position:absolute;z-index:8;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
     this.panel_width = new PanelWidth(
       () => this.host.clientWidth,
       () => {
@@ -4195,10 +4197,14 @@ export class GridImpl implements Grid {
     if (!is_open && had_focus) this.host.focus();
   }
 
-  /** Dock the open panel at its width and give the cells the rest. */
+  /**
+   * Dock the open panel at its width and give the cells the rest. On a grid
+   * too narrow to share, the panel covers it and the cells keep their width.
+   */
   private place_panel(): void {
-    const width = this.panel_host.hidden ? 0 : this.panel_width.value;
-    this.panel_host.style.width = `${width}px`;
+    const covers = !this.panel_host.hidden && this.panel_width.covers;
+    const width = this.panel_host.hidden || covers ? 0 : this.panel_width.value;
+    this.panel_host.style.width = covers ? "100%" : `${width}px`;
     this.viewport_el.style.right = `${width}px`;
   }
 
@@ -5205,8 +5211,9 @@ export class GridImpl implements Grid {
   }
 
   private on_resize(): void {
-    // A narrower grid can lower the panel's widest width.
+    // A narrower grid can lower the panel's widest width, or make it cover the grid.
     this.place_panel();
+    this.panel_width.resized();
     this.read_windows.noteViewportMoved();
     this.sync_sizer();
     this.render();

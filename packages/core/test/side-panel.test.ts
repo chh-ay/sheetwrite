@@ -45,7 +45,11 @@ async function setup(read_only = false) {
   };
   const store = new SheetwriteStore(workbook);
   const host = document.createElement("div");
-  Object.defineProperties(host, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
+  const size = { width: 900 };
+  Object.defineProperties(host, {
+    clientWidth: { get: () => size.width },
+    clientHeight: { value: 500 },
+  });
   document.body.appendChild(host);
   const grid = new GridImpl(host, { workbook, readOnly: false, config: { ribbon: true } }, store);
   grids.push(grid);
@@ -107,6 +111,7 @@ async function setup(read_only = false) {
   return {
     grid,
     host,
+    size,
     chartOps: chart_ops,
     control,
     openTab: open_tab,
@@ -325,8 +330,21 @@ it("keeps a draft on the first Escape and closes on the second", async () => {
   expect(panel()).toBeNull();
 });
 
-it("resizes the panel from its handle's keys within its range and keeps the width for the next panel", async () => {
-  const { grid, host } = await setup();
+it("resizes the panel from its handle within a range that follows the grid's width", async () => {
+  // The grid hears of its host's new width from a ResizeObserver; keep the one watching the host.
+  const resized: Array<() => void> = [];
+  const native_observer = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class implements ResizeObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element): void {
+      if (target.parentElement === document.body) resized.push(() => this.callback([], this));
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+  const { grid, host, size } = await setup().finally(() => {
+    globalThis.ResizeObserver = native_observer;
+  });
   const notes = { title: "Notes", render: () => () => {} };
   const handle = (): Element | null => host.querySelector('.sheetwrite-panel [role="separator"]');
   const width = () => [
@@ -365,6 +383,15 @@ it("resizes the panel from its handle's keys within its range and keeps the widt
   grid.openPanel(null);
   grid.openPanel(notes);
   expect(width()).toEqual(["296px", "296"]);
+
+  // A 700 px grid keeps 160 px of cells: the handle's range follows it.
+  size.width = 700;
+  for (const notify of resized) notify();
+  expect([...width(), handle()?.getAttribute("aria-valuemax")]).toEqual(["296px", "296", "540"]);
+  // Below 600 px the panel covers the whole grid, and the handle hides.
+  size.width = 500;
+  for (const notify of resized) notify();
+  expect([width()[0], handle()?.hasAttribute("hidden")]).toEqual(["100%", true]);
 });
 
 it("disables Insert › Chart without a selection and on a read-only grid", async () => {
