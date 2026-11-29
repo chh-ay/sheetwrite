@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 
-import { checkedPart, DOCS_ROOT, findRawCssValues } from "./check-css-tokens.js";
+import { checkedPart, CORE_ROOT, DOCS_ROOT, findRawCssValues } from "./check-css-tokens.js";
 
 it("reports raw colours, lengths, durations and z-indexes, and accepts token reads", () => {
   const css = `
@@ -36,9 +36,14 @@ it("reports raw colours, lengths, durations and z-indexes, and accepts token rea
 it("skips the tokens file and the part of a file a migration slice still owns", () => {
   expect(checkedPart("styles/tokens.css", ".a { color: #fff; }")).toBe("");
   expect(checkedPart("styles/primitives.css", ".a { color: #fff; }")).toBe(".a { color: #fff; }");
-  expect(checkedPart("styles/grid.css", ".a {}\n/* Modal dialogs */ .b { color: #fff; }")).toBe(
-    ".a {}\n",
-  );
+  // A slice that still owns the part of a file from a marker on.
+  const root = {
+    ...CORE_ROOT,
+    pending: [{ file: "styles/area.css", from: "/* Pending area", owner: "a slice" }],
+  };
+  expect(
+    checkedPart("styles/area.css", ".a {}\n/* Pending area */ .b { color: #fff; }", root),
+  ).toBe(".a {}\n");
 });
 
 it("checks the docs sheets against the docs tokens, with the docs inputs exempt", () => {
