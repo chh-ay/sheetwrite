@@ -588,14 +588,21 @@ export function formatMetricDelta(
 ): readonly [change: string, percentage: string] {
   if (previous === undefined || previous.unit !== current.unit) return ["not tracked", "—"];
   const delta = current.actual - previous.actual;
-  const [magnitude, unit] = formatMetricDisplay({ actual: Math.abs(delta), unit: current.unit });
+  const [magnitude, unit] = formatMetricDisplay({
+    actual: Math.abs(delta),
+    unit: current.unit,
+  });
   const change = delta === 0 ? `0 ${unit}` : `${delta > 0 ? "+" : "-"}${magnitude} ${unit}`;
+  // A change too small to show reads "0.0%", never "-0.0%" or "+0.0%".
+  const shown_percent = previous.actual === 0 ? "" : ((delta / previous.actual) * 100).toFixed(1);
   const percentage =
     previous.actual === 0
       ? current.actual === 0
         ? "0.0%"
         : "new"
-      : `${delta >= 0 ? "+" : ""}${((delta / previous.actual) * 100).toFixed(1)}%`;
+      : Number(shown_percent) === 0
+        ? "0.0%"
+        : `${delta > 0 ? "+" : ""}${shown_percent}%`;
   return [change, percentage];
 }
 
@@ -666,7 +673,11 @@ async function fetch_published(
 
 export async function capturePublishedRelease(
   version: string,
-  access: RegistryAccess = { fetch: (url) => fetch(url), sleep: Bun.sleep, log: console.log },
+  access: RegistryAccess = {
+    fetch: (url) => fetch(url),
+    sleep: Bun.sleep,
+    log: console.log,
+  },
 ): Promise<SizeReleaseSnapshot> {
   assert_release_version(version);
   const metrics: SizeReleaseSnapshot["metrics"] = {};

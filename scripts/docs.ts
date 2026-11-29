@@ -60,6 +60,7 @@ import { expectedChangelogFeed } from "./docs-feed.js";
 import { expectedLlmsFiles } from "./docs-llms.js";
 import { entrySlug } from "./docs-paths.js";
 import {
+  performanceReleases,
   renderEvidenceText,
   renderLandingBench,
   renderLandingStory,
@@ -297,9 +298,18 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
   // rather than per symbol page.
   const consumers = consumerIndex(manifest);
   const api_files: ExpectedFile[] = [
-    { path: join(contentRoot, "api/index.md"), content: renderApiIndex(manifest) },
-    { path: join(generatedDataRoot, "landing-bench.json"), content: await renderLandingBench() },
-    { path: join(generatedDataRoot, "landing-story.html"), content: await renderLandingStory() },
+    {
+      path: join(contentRoot, "api/index.md"),
+      content: renderApiIndex(manifest),
+    },
+    {
+      path: join(generatedDataRoot, "landing-bench.json"),
+      content: await renderLandingBench(),
+    },
+    {
+      path: join(generatedDataRoot, "landing-story.html"),
+      content: await renderLandingStory(),
+    },
   ];
   const symbol_owners = new Map<string, string>();
   for (const pkg of manifest.packages) {
@@ -411,7 +421,10 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
             },
           ],
     ),
-    { path: join(contentRoot, excel_coverage.route), content: excel_coverage.content },
+    {
+      path: join(contentRoot, excel_coverage.route),
+      content: excel_coverage.content,
+    },
     ...siteDataFiles(manifest, formula_pages),
     {
       path: join(generatedDataRoot, "formula-summary.json"),
@@ -438,16 +451,18 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
       content: stableJson(published_compatibility_results.testSet),
     },
     // Each figure leaves its page for a static HTML asset, so the page's script carries a placeholder.
-    ...splitPerformancePages(await renderEvidenceText()).flatMap((page) => {
-      const { content, assets } = extractFigureAssets(page.slug, page.content);
-      return [
-        { path: join(contentRoot, page.route), content },
-        ...assets.map((asset) => ({
-          path: join(generatedDataRoot, `perf-figures/${asset.name}.html`),
-          content: asset.html,
-        })),
-      ];
-    }),
+    ...splitPerformancePages(await renderEvidenceText(), await performanceReleases()).flatMap(
+      (page) => {
+        const { content, assets } = extractFigureAssets(page.slug, page.content);
+        return [
+          { path: join(contentRoot, page.route), content },
+          ...assets.map((asset) => ({
+            path: join(generatedDataRoot, `perf-figures/${asset.name}.html`),
+            content: asset.html,
+          })),
+        ];
+      },
+    ),
     { path: generatedManifestPath, content: stableJson(manifest) },
     { path: docsContractPath, content: stableJson(contract) },
   ];

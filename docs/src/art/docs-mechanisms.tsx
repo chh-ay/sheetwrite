@@ -112,7 +112,7 @@ export function VolatileDiagram() {
 export function VirtualScrollDiagram() {
   return (
     <FlowFigure
-      note="`OffsetIndex` maps a row to its offset and back in O(log n)."
+      note="`OffsetIndex` maps a row to its offset and back in O(log k) for k resized rows."
       steps={[
         { title: "Every row", lines: ["Taller than the browser's height cap"] },
         { title: "Scroll sizer, capped", lines: ["Measured by a probe, again on zoom"] },
