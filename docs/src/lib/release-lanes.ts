@@ -60,7 +60,13 @@ const KEYS: Readonly<
     shape: "circle",
     tone: "accent",
   },
-  mac: { name: "Mac", detail: "Apple M5 Pro", icon: "laptop", shape: "diamond", tone: "violet" },
+  mac: {
+    name: "Mac",
+    detail: "Apple M5 Pro",
+    icon: "laptop",
+    shape: "diamond",
+    tone: "violet",
+  },
   range: {
     name: "Range",
     detail: "Lowest to highest across machines and engines",
@@ -70,7 +76,11 @@ const KEYS: Readonly<
   },
 };
 
-const KEY_NAMES: Readonly<Record<string, LaneKey>> = { Linux: "linux", Mac: "mac", Range: "range" };
+const KEY_NAMES: Readonly<Record<string, LaneKey>> = {
+  Linux: "linux",
+  Mac: "mac",
+  Range: "range",
+};
 
 const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?`;
 const RANGE = String.raw`(${NUMBER})(?:–(${NUMBER}))?`;
@@ -79,7 +89,12 @@ const FRACTION_OF_TIME = new RegExp(String.raw`^${RANGE} of the (?:time|work)$`,
 const TIMES_FASTER = new RegExp(String.raw`^(?:about )?${RANGE}× faster$`, "u");
 const INSTEAD_OF = new RegExp(String.raw`^${TIME} instead of ${TIME}$`, "u");
 const LESS_TIME = new RegExp(String.raw`^(${NUMBER})% less time$`, "u");
-const SECONDS: Readonly<Record<string, number>> = { ns: 1e-9, µs: 1e-6, ms: 1e-3, s: 1 };
+const SECONDS: Readonly<Record<string, number>> = {
+  ns: 1e-9,
+  µs: 1e-6,
+  ms: 1e-3,
+  s: 1,
+};
 
 const number = (text: string) => Number(text.replaceAll(",", ""));
 
@@ -197,7 +212,7 @@ export function renderReleaseLanes(figure: ReleaseLanes, icon: PerfIconMarkup): 
     `<figure class="machines machines--words" aria-labelledby="${figure.id}-title" data-pagefind-ignore>`,
     `<p class="machines__title" id="${figure.id}-title">${escapeHtml(figure.title)}</p>`,
     `<ul class="machines__legend">${legend}</ul>`,
-    `<p class="machines__axis-title">Times faster than ${escapeHtml(figure.base)} on the same machine, log scale: 1× is as fast as ${escapeHtml(figure.base)}.</p>`,
+    `<p class="machines__axis-title">Speed against ${escapeHtml(figure.base)} on the same machine, log scale: right of 1× is faster, left of 1× is slower. "0.5 of the time" plots at 2× faster.</p>`,
     `<div class="machines__axis" aria-hidden="true"><span class="machines__ticks">${ratioTicks(axis)}</span></div>`,
     `<ul class="machines__rows">${figure.rows.map((entry) => row(entry, axis)).join("")}</ul>`,
     "</figure>",

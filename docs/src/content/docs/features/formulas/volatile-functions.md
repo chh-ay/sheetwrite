@@ -3,8 +3,10 @@ title: Volatile functions
 description: Recalculate random values and runtime references on edits, or supply a fixed UTC clock instant.
 ---
 
+A volatile function, such as `RAND` or `NOW`, recalculates after every edit, not only when its inputs change. This example shows the current time from a fixed clock:
+
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Read a fixed clock"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=TEXT(NOW(),\"yyyy-mm-dd hh:mm\")" } },
@@ -47,7 +49,7 @@ const grid = createGrid(host, {
   data: { rowCount: 1, columns: { result: [null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=TEXT(NOW(),\"yyyy-mm-dd hh:mm\")" } },
@@ -60,7 +62,7 @@ grid.store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));
 
 ## Recalculation and clock
 
-`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile, and so is a [custom function](/docs/features/formulas/custom-functions/) with `volatile: true`. Each edit recalculates them and their dependents, as in Excel. A transaction without source changes recalculates nothing. `TODAY` and `NOW` read the clock once per recalculation, never during paint or a dependency read, so every formula in one recalculation sees the same time. To recalculate without an edit, or to use a fixed time, the host passes one absolute instant to a barrier:
+`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile, and so is a [custom function](/docs/features/formulas/custom-functions/) with `volatile: true`. Each edit recalculates them and their dependents, as in Excel. A transaction without source changes recalculates nothing. `TODAY` and `NOW` read the clock once per recalculation, never during paint or a dependency read, so every formula in one recalculation sees the same time. To recalculate without an edit, or to use a fixed time, the host calls `store.recalculateVolatile(date)` with one fixed instant:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));

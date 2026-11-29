@@ -67,7 +67,8 @@ export function RuntimeBoundary() {
         question="Does XLSX support make my bundle bigger?"
         term={
           <>
-            Before the add-on is registered, an XLSX call fails with the typed error{" "}
+            Before <code>xlsxAddon()</code> is installed through{" "}
+            <code>initSheetwrite({"{ addons }"})</code>, an XLSX call fails with the typed error{" "}
             <code>optional-backend-unavailable</code> instead of a missing-module crash.
           </>
         }

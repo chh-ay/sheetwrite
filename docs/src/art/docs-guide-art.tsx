@@ -188,12 +188,12 @@ export function SvelteTutorialDiagram() {
   return (
     <TutorialFlow
       description={TUTORIAL_DESCRIPTION(
-        "The imported workbook and data go to <SheetwriteGrid> together, which creates a new Grid generation; bind:grid and onReady publish it, and the user edits it.",
+        "The imported workbook and data go to <SheetwriteGrid> together, which creates a new Grid generation; bind:grid publishes it, and the user edits it.",
       )}
       framework="Svelte"
       host={{
         title: "Edit in Svelte",
-        code: ["<SheetwriteGrid>", "bind:grid onReady={…}"],
+        code: ["<SheetwriteGrid>", "bind:grid={activeGrid}"],
       }}
     />
   );
@@ -202,7 +202,7 @@ export function SvelteTutorialDiagram() {
 export function NodeTutorialDiagram() {
   return (
     <FlowFigure
-      note="No `Grid`, no formula engine and no DOM: formula source is kept, not recalculated."
+      note="No `Grid` and no DOM: formula source is kept, not recalculated."
       steps={[
         { title: "Input file", code: ["readFile(input)"], lines: ["Size checked first"] },
         { title: "Snapshot", code: ["fromXlsxWorkbook(bytes, …)"], tone: "accent" },
@@ -227,12 +227,12 @@ export function ShellTutorialDiagram() {
       text={{
         title: "What the spreadsheet shell owns",
         description:
-          "createSpreadsheetShell mounts one Grid with its chrome: the ribbon (Home, Insert, Data and View, compact below 768 px with mode auto), the name box and formula bar, the grid, and the sheet tabs and selection status. The XLSX file buttons stay host-owned. shell.destroy() destroys the Grid and its chrome and is safe to call twice.",
+          "createSpreadsheetShell mounts one Grid with its chrome: the ribbon (Home, Insert, Formulas, Data and View; compact below 768 px in auto mode), the name box and formula bar, the grid, and the sheet tabs and selection status. The XLSX file buttons stay host-owned. shell.destroy() destroys the Grid and its chrome and is safe to call twice.",
       }}
       tiles={[
         {
           title: "Ribbon",
-          lines: ["Home, Insert, Data, View;", "compact below 768 px in auto mode"],
+          lines: ["Home, Insert, Formulas, Data, View;", "compact below 768 px in auto mode"],
         },
         { title: "Formula row", lines: ["Name box and formula bar"] },
         { title: "Grid", lines: ["The one Grid, shell.grid"], tone: "muted" },

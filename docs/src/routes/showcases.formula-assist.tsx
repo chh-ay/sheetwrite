@@ -93,8 +93,8 @@ function FormulaAssistShowcase() {
                   continues it; a formula only one side gives is not suggested.
                 </li>
                 <li>
-                  The one function or sheet name the typed letters can start, and the brackets that
-                  close calls with all their arguments.
+                  When the typed letters match only one function or sheet name, that name, and the
+                  brackets that close calls with all their arguments.
                 </li>
                 <li>
                   A suggestion shows only when the benchmark measured it right at least 90% of the

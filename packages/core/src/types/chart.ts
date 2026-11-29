@@ -3,7 +3,7 @@ import type { Range, SheetId } from "./coordinates.js";
 /** Chart families that the document model supports. */
 export type ChartKind = "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
 
-/** A deleted source remains explicit instead of silently reading another cell. */
+/** The cells a chart reads, or `"#REF!"` once they are deleted, so the chart never silently reads other cells. */
 export type ChartRange = Range | "#REF!";
 
 /** Position in worksheet coordinates; dimensions and offsets use CSS pixels. */
@@ -22,7 +22,7 @@ export interface ChartAnchor {
   height: number;
 }
 
-/** Sources are read in row-major order. */
+/** One series of a chart: its values, and optionally its name and category labels. Sources are read in row-major order. */
 export interface ChartSeries {
   /** Name shown in the legend; it wins over `nameRange`. */
   name?: string;
@@ -130,7 +130,7 @@ type DeepReadonly<T> = T extends readonly (infer Element)[]
  */
 export type ReadonlyChartDefinition = DeepReadonly<ChartDefinition>;
 
-/** One immutable-by-convention rendering input, refreshed on chart-change events. */
+/** Read-only rendering input for one chart, refreshed on chart-change events; development builds freeze it. */
 export interface ChartView {
   /**
    * The store's own definition, not a copy. The store replaces a chart when

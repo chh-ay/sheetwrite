@@ -73,7 +73,7 @@ export function DemoVideo(props: DemoVideoProps) {
     const shown = props[shape][theme];
     return (
       <img
-        alt=""
+        alt={props.label}
         class={`sw-demo-video__poster sw-demo-video__poster--${shape} sw-demo-video__poster--${theme}`}
         height={shown.height}
         loading="lazy"

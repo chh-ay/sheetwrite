@@ -145,7 +145,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "context-menu",
         size: "panel",
-        alt: "The right-click menu open over a Region cell of the Orders sheet: Cut and Copy, the Paste Options and Paste Special, Insert, Delete and Clear contents, the Row, Column, Filter and Merge submenus, Format cells, Pick from drop-down list, and New note.",
+        alt: "The right-click menu open over a Region cell of the Orders sheet: Cut and Copy, the Paste Options and Paste Special, Insert, Delete and Clear Contents, the Row, Column, Filter and Merge submenus, Format Cells, Pick From Drop-down List, and New Note.",
         caption: "Right-clicking a cell opens the bundled menu at the pointer.",
       },
     },
@@ -290,7 +290,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "formula-help",
         size: "panel",
-        alt: "A SUMIFS formula being typed in the formula bar above the Regions sheet, and the argument guide below it showing the signature with the current argument, rangeAndCriteria, in bold.",
+        alt: "A SUMIFS formula being typed in the formula bar above the Regions sheet, and the argument guide below it showing SUMIFS(sum_range, criteria_range1, criteria1, [criteria_range2, criteria2], …) with the current argument in bold.",
         caption:
           "Formula help in the formula bar: the argument guide follows the argument being typed.",
       },

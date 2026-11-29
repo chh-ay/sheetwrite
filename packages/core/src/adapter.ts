@@ -138,7 +138,7 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onLoadingChange?: (event: GridEvents["loading-change"]) => void;
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: (event: GridEvents["export-error"]) => void;
-  /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */
+  /** Receives the user's key bindings after each change in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: (event: GridReadyEvent) => void;

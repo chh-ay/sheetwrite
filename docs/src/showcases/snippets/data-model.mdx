@@ -1,5 +1,17 @@
-```ts prelude="core" title="data-model.ts"
-import { SheetwriteStore } from "@sheetwrite/core";
+```ts compile title="data-model.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, SheetwriteStore, type Workbook } from "@sheetwrite/core";
+
+// An "orders" table (Product, Amount) and a "products" table (ID, Category), and a "report" sheet
+declare const workbook: Workbook;
+
+// Pivots over the data model need the full engine
+await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
 
 // Orders (many) → Products (one) by stable IDs, and a measure: one undo step
 grid.applyTransaction({
@@ -47,5 +59,9 @@ grid.setPivot(
 );
 
 // Whether the keys resolve now: ok (with a count of unmatched keys), duplicateKey, …
-if (grid.store instanceof SheetwriteStore) grid.store.getRelationshipStatus("orders-products");
+if (grid.store instanceof SheetwriteStore) {
+  console.info(grid.store.getRelationshipStatus("orders-products"));
+}
+
+// When the page removes the host: grid.destroy();
 ```

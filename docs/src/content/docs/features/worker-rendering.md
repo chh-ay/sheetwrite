@@ -82,29 +82,22 @@ if (grid.rendererKind() !== "worker") {
 
 ### Raw string IDs and epochs
 
-Every `VisibleWindowView` carries a store-wide `stringPoolEpoch` (a u32 exposed
-as a JavaScript number). Its `stringPoolIds` and `stringPoolUpdateIds` are valid
-only in that epoch. Committed string collection can remap IDs: the same numeric
-ID may name different text afterward. Never persist raw pool IDs as document
-values or retain an ID-to-text cache across an epoch change.
+<details>
+<summary>Only for code that reads the WASM store directly</summary>
 
-Both transferable and shared-memory frames, including frozen panes, carry the
-issuing epoch. The host reader and paint worker invalidate their own caches
-before resolving IDs or applying that epoch's string updates. Resolved `values`
-and window-local error strings do not require pool lookup; the view still has
-its normal lifetime until the next store mutation or window refresh.
+The grid handles this for you. It matters only if you read cells from the WASM store yourself, without the grid.
 
-Direct WASM readers must compare `WindowView.stringPoolEpoch()` with
-`CellStore.stringPoolEpoch()` before passing IDs to `poolStrings`. For raw
-`persistedCellData` projections, capture the store epoch alongside the read and
-resolve those IDs before any operation that can collect strings. If the epoch
-has changed, discard the raw projection and read it again.
+Each window snapshot stores repeated text once, in a shared string pool, and refers to it by a number (a string ID). Every `VisibleWindowView` carries a `stringPoolEpoch`, a counter that grows when the store reclaims unused strings. Its `stringPoolIds` and `stringPoolUpdateIds` are valid only in that epoch: after the counter changes, the same number may name different text. So never save raw string IDs as document values, and never keep an ID-to-text cache across an epoch change.
+
+Before you pass IDs to `poolStrings`, check that `WindowView.stringPoolEpoch()` still equals `CellStore.stringPoolEpoch()`. For raw `persistedCellData` reads, record the store's epoch with the read and turn the IDs into text before anything else changes the store. If the epoch has changed, discard what you read and read it again.
+
+</details>
 
 ## Automatic fallback
 
 The grid creates the worker **before** it hands over the canvas. If that
 fails, because the browser has no `OffscreenCanvas` or blocks the worker URL,
-the grid paints on the main thread with `CanvasRenderer`. It emits one
+the grid paints on the main thread instead. It emits one
 `renderer-fallback` event with a `SheetwriteError`. The grid keeps working:
 worker rendering is an improvement, never a requirement.
 
@@ -113,15 +106,15 @@ one side cannot read, no `ready` reply in 10 seconds, or a lost 2D context.
 `error.context.failure` names the cause; see
 [Error handling](/docs/concepts/error-handling/#recovery-by-boundary).
 
-## Limitation: no custom renderers
+## Limitation: custom renderers draw in the DOM only
 
 Custom cell renderers are functions, and functions can't be sent to a worker.
-With `renderer: "worker"`, the `renderers` option and `defineCellRenderer`
-have no effect, because the worker has no renderers of its own. If you use a
-custom [`CellRenderer`](/docs/features/grid/options-and-presentation/#gridoptions),
-use the main-thread `canvas` renderer.
+With `renderer: "worker"`, a renderer's `canvas` hook is ignored. Its `dom`,
+`update` and `destroy` hooks still run on the main thread, in the DOM layer over
+the canvas. If your [custom cell renderer](/docs/features/grid/options-and-presentation/#custom-cell-renderers)
+draws on the canvas, use the main-thread `canvas` renderer.
 
 ## See also
 
-- [Configuration](/docs/features/grid/options-and-presentation/#gridoptions) for `renderer` and `workerUrl`.
+- [Grid options and presentation](/docs/features/grid/options-and-presentation/#gridoptions) for `renderer` and `workerUrl`.
 - [Concepts](/docs/concepts/runtime-ownership/#canvas-rendering-and-the-wasm-columnar-store) for the transferable window snapshot.

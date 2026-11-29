@@ -25,7 +25,7 @@ Use **`SheetwriteGrid`** for an advanced `Workbook` plus eager data or a datasou
 
 The imperative core has one ownership mode: the host supplies the workbook and data, awaits runtime initialization, and destroys the returned grid.
 
-```ts prelude="framework" partial="requires workbook and data declarations" title="Vanilla lifecycle"
+```ts prelude="framework" partial="requires host, workbook and data declarations" title="Vanilla lifecycle"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 
 await initSheetwrite();
@@ -88,7 +88,7 @@ The template ref exposes `{ grid }` after readiness. `defaultRows` seeds the doc
 
 ```svelte prelude="svelte" partial="requires component-owned columns and rows" title="Svelte ownership"
 <script lang="ts">
-  import type { GridReadyEvent } from "@sheetwrite/core/adapter";
+  import type { GridReadyEvent } from "@sheetwrite/svelte";
   const handleReady = ({ grid, generation, reason }: GridReadyEvent) =>
     observe(grid, generation, reason);
 </script>
@@ -98,8 +98,7 @@ The template ref exposes `{ grid }` after readiness. `defaultRows` seeds the doc
 
 ```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Svelte advanced grid"
 <script lang="ts">
-  import type { Grid } from "@sheetwrite/core";
-  import type { GridReadyEvent } from "@sheetwrite/core/adapter";
+  import type { Grid, GridReadyEvent } from "@sheetwrite/svelte";
   let gridRef = $state<Grid | undefined>();
   const handleReady = ({ grid }: GridReadyEvent) => connect(grid);
 </script>
@@ -211,7 +210,7 @@ An animated skeleton inside the grid would repaint every loading cell on every f
 
 ### Cells that have not loaded
 
-Before its page arrives, a cell shows a static bar about 60 % of the cell wide in `--sheetwrite-skeleton` (the text colour at 12 % over the cell), in both [datasource storage](/docs/features/data/datasources/#storage) modes:
+Before its page arrives, a cell shows a static bar about 60% of the cell wide in `--sheetwrite-skeleton` (the text color at 12% over the cell), in both [datasource storage](/docs/features/data/datasources/#storage) modes:
 
 - **Dense** (the default): an empty cell in rows the datasource has not delivered yet. A cell edited before its page arrives shows its value.
 - **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, instead of the `#LOADING!` text.

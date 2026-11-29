@@ -229,6 +229,17 @@
   min-width: calc(6 * var(--sheetwrite-control-height));
 }
 
+/* The menus the tab bar opens are surfaces of their own: their rows take the
+   widget ink, surface and line, as every other menu's do, not the tab text
+   colour the bar sets for its tabs (a grid seeds that from its header colour,
+   which a theme may make its accent). */
+.sheetwrite-tab-menu,
+.sheetwrite-tab-unhide-menu {
+  --sheetwrite-surface: initial;
+  --sheetwrite-ink: initial;
+  --sheetwrite-line: initial;
+}
+
 .sheetwrite-tab-menu-item-destructive {
   color: var(--sheetwrite-color-danger-ink);
 }

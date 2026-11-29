@@ -55,17 +55,21 @@ function comparison_of(
 }
 
 /**
- * What `condition` allows, in words, its bounds as the cell shows them:
- * "Allowed: a whole number between 1 and 5,000." Null for a rule a sentence
- * cannot state, such as a custom formula.
+ * What `condition` allows, in words: "Allowed: a whole number between 1 and
+ * 5,000." A decimal, date or time bound shows as the cell shows it; a whole
+ * number or a text length shows as a whole number with the locale's grouping,
+ * never in a cell format with decimals such as currency. Null for a rule a
+ * sentence cannot state, such as a custom formula.
  */
 function rule_text(
   condition: DataValidationCondition,
   format: ValidationCellFormat,
 ): string | null {
   const { numberFormat: code, locale } = format;
+  let whole = false;
   const shown = (operand: DataValidationOperand, fallback: string | null): string => {
     if (typeof operand === "string") return operand;
+    if (whole) return operand.toLocaleString(locale, { maximumFractionDigits: 0 });
     if (!isGeneralCode(code)) return formatNumber(operand, code, locale);
     return fallback === null ? operand.toLocaleString(locale) : formatNumber(operand, fallback);
   };
@@ -74,6 +78,7 @@ function rule_text(
   switch (condition.kind) {
     case "number":
       noun = condition.integer ? "a whole number" : "a number";
+      whole = condition.integer === true;
       break;
     case "date":
       noun = "a date";
@@ -85,6 +90,7 @@ function rule_text(
       break;
     case "textLength":
       noun = "text whose length is";
+      whole = true;
       break;
     case "list":
       return "values" in condition

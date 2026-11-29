@@ -4,12 +4,13 @@
  * the dialog shell it uses.
  */
 
+import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
+import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import {
   dialogCheckbox as checkbox,
   dialogField as field,
   type DialogListbox,
   dialogListbox,
-  dialogRadios,
   dialogSelect as select,
   dialogTabs,
 } from "./dialog-fields.js";
@@ -31,12 +32,23 @@ import {
   TIME_TYPES,
 } from "./format-presets.js";
 import { formatPreview } from "./format-preview.js";
+import type { IconName } from "./icons/icon-names.js";
+import { iconNode } from "./icons/resolve.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";
-import type { CellAlign, CellScalar, CellStyle, CellVerticalAlign } from "./types/cell.js";
-import type { BorderPreset } from "./types/grid.js";
+import type {
+  CellAlign,
+  CellBorder,
+  CellScalar,
+  CellStyle,
+  CellVerticalAlign,
+} from "./types/cell.js";
+import type { DocumentOp } from "./types/document.js";
+
+/** A line the Border tab draws: an outer edge of the selection, or its inside lines. */
+type BorderLine = keyof BorderEdits;
 
 /** What the dialog starts from: the active cell. */
 export interface FormatCellsInput {
@@ -46,14 +58,20 @@ export interface FormatCellsInput {
   readonly sample: CellScalar;
   /** The theme's font shorthand, for the size and family an unstyled cell shows. */
   readonly font: string;
+  /** The colour of an Automatic border line: the theme's text colour. */
+  readonly lineColor: string;
+  /** The selection's lines the Border tab shows at first. */
+  readonly borders?: { readonly [Line in BorderLine]?: CellBorder };
+  /** Whether the selection has lines between rows and between columns. */
+  readonly inside?: { readonly rows: boolean; readonly columns: boolean };
   /** Called with what OK would change each time the user changes a setting. */
   readonly onChange?: (change: FormatCellsChange) => void;
 }
 
-/** What OK changes: only the properties the user changed, and a border preset. */
+/** What OK changes: only the properties and the border lines the user changed. */
 export interface FormatCellsChange {
   readonly style: Partial<CellStyle>;
-  readonly border: BorderPreset | null;
+  readonly borders: BorderEdits | null;
 }
 
 /** The Number tab's categories, in Excel's order. */
@@ -77,14 +95,63 @@ const NEGATIVE_EXAMPLE = -1234.1;
 /** March 14 2026, 1:30:55 PM: the date and time the types show for a cell without a number. */
 const EXAMPLE_DATE_TIME = 46095.5631365741;
 
-/** `#rgb` or `#rrggbb` as the `#rrggbb` a color input takes; black otherwise. */
-function color_input_value(color: string | undefined): string {
-  if (color === undefined) return "#000000";
-  if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase();
-  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(color);
-  return short
-    ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase()
-    : "#000000";
+/** Excel's Font style list: each entry's bold and italic. */
+const FONT_STYLES = [
+  ["regular", "Regular", false, false],
+  ["italic", "Italic", false, true],
+  ["bold", "Bold", true, false],
+  ["boldItalic", "Bold Italic", true, true],
+] as const;
+
+/** The Border tab's line styles, thinnest first: those a cell border and XLSX both keep. */
+const LINE_STYLES = [
+  ["dotted", "Dotted", { width: 1, style: "dotted" }],
+  ["dashed", "Dashed", { width: 1, style: "dashed" }],
+  ["thin", "Thin", { width: 1, style: "solid" }],
+  ["mediumDashed", "Medium dashed", { width: 2, style: "dashed" }],
+  ["medium", "Medium", { width: 2, style: "solid" }],
+] as const;
+
+/** Each line's button glyph and name. */
+const BORDER_LINES: Readonly<Record<BorderLine, readonly [IconName, string]>> = {
+  top: ["borderTop", "Top border"],
+  insideHorizontal: ["borderInsideHorizontal", "Inside horizontal border"],
+  bottom: ["borderBottom", "Bottom border"],
+  left: ["borderLeft", "Left border"],
+  insideVertical: ["borderInsideVertical", "Inside vertical border"],
+  right: ["borderRight", "Right border"],
+};
+
+const OUTLINE: readonly BorderLine[] = ["top", "bottom", "left", "right"];
+const INSIDE: readonly BorderLine[] = ["insideHorizontal", "insideVertical"];
+const BORDER_LINE_NAMES: readonly BorderLine[] = [...OUTLINE, ...INSIDE];
+
+/** Whether two lines look the same: style, weight and colour. */
+function same_line(a: CellBorder | null, b: CellBorder): boolean {
+  return (
+    a !== null &&
+    (a.width ?? 1) === (b.width ?? 1) &&
+    (a.style ?? "solid") === (b.style ?? "solid") &&
+    hexColor(a.color) === hexColor(b.color)
+  );
+}
+
+/** A titled group of settings, as Excel's Text alignment or Effects. */
+function group(title: string, ...children: Node[]): HTMLFieldSetElement {
+  const element = document.createElement("fieldset");
+  element.className = "sheetwrite-dialog-group";
+  const legend = document.createElement("legend");
+  legend.className = "sheetwrite-dialog-heading sheetwrite-heading";
+  legend.textContent = title;
+  element.append(legend, ...children);
+  return element;
+}
+
+/** What OK applies to the selection: the style changes, then the Border tab's lines. */
+export interface FormatSelection {
+  readonly style: Partial<CellStyle>;
+  /** The patches that draw the Border tab's lines; they read the cells' borders at OK. */
+  readonly borders: readonly DocumentOp[];
 }
 
 let dialog_count = 0;
@@ -92,7 +159,7 @@ let dialog_count = 0;
 /**
  * Open Format Cells for the selection behind `deps`, showing its active
  * cell's format, with its column's number format when it has none of its
- * own. Resolves to the changes on OK, or to `null`. While it is open,
+ * own. Resolves to what OK applies, or to `null`. While it is open,
  * `preview` receives a transform of the painted windows that shows the
  * selected cells as OK would format them; it receives `null` when the dialog
  * closes, before the result resolves.
@@ -102,29 +169,57 @@ export function formatSelectionDialog(
   deps: StyleActionsDeps,
   font: string,
   preview?: (transform: PaintedWindowTransform | null) => void,
-): Promise<FormatCellsChange | null> {
+): Promise<FormatSelection | null> {
   const focus = deps.selection().focusCell;
   if (focus === null) return Promise.resolve(null);
+  const sheet = deps.activeSheet();
+  const cell_at = (row: number, col: number) => {
+    const anchor = deps.anchorCell(row, col);
+    return deps.store.getCell({ sheet, row: deps.toDataRow(anchor.row), col: anchor.col });
+  };
   const anchor = deps.anchorCell(focus.row, focus.col);
-  const cell = deps.store.getCell({
-    sheet: deps.activeSheet(),
-    row: deps.toDataRow(anchor.row),
-    col: anchor.col,
-  });
+  const cell = cell_at(focus.row, focus.col);
   const number_format = cell.style.numberFormat ?? deps.sheet().columns[anchor.col]?.numberFormat;
   const rects: SelRect[] = [];
   deps.selection().forEachRect((rect) => rects.push(rect));
-  const color = deps.theme().fg;
-  const input = {
+  // The Border tab shows the lines of the first rectangle's corner cells, as a
+  // sample of the selection's; only the lines the user changes are applied.
+  const first = rects[0] ?? { r0: focus.row, c0: focus.col, r1: focus.row, c1: focus.col };
+  const line = (row: number, col: number, edge: "top" | "bottom" | "left" | "right") => {
+    const border = cell_at(row, col).style.border;
+    return border?.[edge] ?? border?.all;
+  };
+  const spans = (row: number, col: number) => {
+    const start = deps.anchorCell(first.r0, first.c0);
+    const end = deps.anchorCell(row, col);
+    return start.row !== end.row || start.col !== end.col;
+  };
+  const inside = {
+    rows: first.r1 > first.r0 && spans(first.r1, first.c0),
+    columns: first.c1 > first.c0 && spans(first.r0, first.c1),
+  };
+  const input: FormatCellsInput = {
     style: { ...cell.style, numberFormat: number_format },
     sample: cell.resolved,
     font,
-    onChange:
-      preview && ((change: FormatCellsChange) => preview(formatPreview(rects, change, color))),
+    lineColor: deps.theme().fg,
+    borders: {
+      top: line(first.r0, first.c0, "top"),
+      bottom: line(first.r1, first.c0, "bottom"),
+      left: line(first.r0, first.c0, "left"),
+      right: line(first.r0, first.c1, "right"),
+      insideHorizontal: inside.rows ? line(first.r0, first.c0, "bottom") : undefined,
+      insideVertical: inside.columns ? line(first.r0, first.c0, "right") : undefined,
+    },
+    inside,
+    onChange: preview && ((change) => preview(formatPreview(rects, change))),
   };
   return formatCellsDialog(grid, input).result.then((change) => {
     preview?.(null);
-    return change;
+    if (change === null) return null;
+    const borders =
+      change.borders === null ? [] : selectionBorderEditPatches(deps, rects, change.borders);
+    return { style: change.style, borders };
   });
 }
 
@@ -146,8 +241,14 @@ export function formatCellsDialog(
   const number_panel = tabs.add("Number");
   const start_parts = numberFormatParts(style.numberFormat);
   const start_code = numberFormatCode(start_parts);
+  // Each setting the user changes previews at once, as OK would apply it;
+  // `change` is defined below, once every control exists.
+  const notify = (): void => input.onChange?.(change());
   // Every list and box calls this when it changes; it is defined below, once they all exist.
-  const changed = (): void => refresh_number();
+  const changed = (): void => {
+    refresh_number();
+    notify();
+  };
   const category = dialogListbox(
     `${id}-category`,
     "Category",
@@ -315,15 +416,21 @@ export function formatCellsDialog(
     start_vertical,
   );
   const wrap = checkbox("Wrap text", style.wrap === true);
-  const alignment_row = document.createElement("div");
-  alignment_row.className = "sheetwrite-dialog-row";
-  alignment_row.append(field("Horizontal", horizontal), field("Vertical", vertical));
-  alignment_panel.append(alignment_row, wrap.wrapper);
+  // Excel's Alignment tab: Text alignment, then Text control, at the width of Excel's.
+  const alignment = document.createElement("div");
+  alignment.className = "sheetwrite-dialog-section sheetwrite-format-cells-narrow";
+  alignment.append(
+    group("Text alignment", field("Horizontal", horizontal), field("Vertical", vertical)),
+    group("Text control", wrap.wrapper),
+  );
+  alignment_panel.append(alignment);
 
   const font_panel = tabs.add("Font");
   const theme_font = fontShorthandParts(input.font);
   const start_family = style.fontFamily ?? "";
-  const family = select(
+  const family = dialogListbox(
+    `${id}-font`,
+    "Font",
     [
       ["", `${theme_font.family ?? "Theme font"} (default)`],
       ...FONT_FAMILIES.filter((name) => name !== theme_font.family).map(
@@ -334,90 +441,262 @@ export function formatCellsDialog(
         : []),
     ],
     start_family,
+    () => changed_font(),
+  );
+  const start_face = FONT_STYLES.find(
+    ([, , bold, italic]) => bold === (style.bold === true) && italic === (style.italic === true),
+  )![0];
+  const face = dialogListbox(
+    `${id}-font-style`,
+    "Font style",
+    FONT_STYLES.map(([value, label]) => [value, label] as const),
+    start_face,
+    () => changed_font(),
   );
   const start_points = pixelsToPoints(style.fontSize ?? theme_font.px ?? pointsToPixels(11));
   const sizes = [...new Set([...FONT_SIZES_PT, start_points])].sort((a, b) => a - b);
-  const size = select(
+  const size = dialogListbox(
+    `${id}-size`,
+    "Size",
     sizes.map((points) => [String(points), String(points)] as const),
     String(start_points),
+    () => changed_font(),
   );
-  const bold = checkbox("Bold", style.bold === true);
-  const italic = checkbox("Italic", style.italic === true);
-  const underline = checkbox("Underline", style.underline === true);
+  for (const list of [family, face, size]) list.list.style.setProperty("--sheetwrite-rows", "7");
+  const underline = select(
+    [
+      ["none", "None"],
+      ["single", "Single"],
+    ],
+    style.underline === true ? "single" : "none",
+  );
   const strikethrough = checkbox("Strikethrough", style.strikethrough === true);
-  const automatic_color = checkbox("Automatic color", style.color === undefined);
-  const color = document.createElement("input");
-  color.type = "color";
-  color.className = "sheetwrite-dialog-control sheetwrite-control";
-  color.value = color_input_value(style.color);
-  color.disabled = style.color === undefined;
-  automatic_color.input.addEventListener("change", () => {
-    color.disabled = automatic_color.input.checked;
-  });
-  const font_row = document.createElement("div");
-  font_row.className = "sheetwrite-dialog-row";
-  font_row.append(field("Font", family), field("Size", size));
-  const effects = document.createElement("fieldset");
-  effects.className = "sheetwrite-dialog-choices";
-  const effects_legend = document.createElement("legend");
-  effects_legend.className = "sheetwrite-dialog-heading sheetwrite-heading";
-  effects_legend.textContent = "Font style";
-  effects.append(
-    effects_legend,
-    bold.wrapper,
-    italic.wrapper,
-    underline.wrapper,
-    strikethrough.wrapper,
+  const start_color = style.color === undefined ? null : hexColor(style.color);
+  const font_color = colorButton(
+    `${id}-font-color`,
+    "Color",
+    "Automatic",
+    "var(--sheetwrite-color-ink)",
+    start_color,
+    () => changed_font(),
   );
-  const color_row = document.createElement("div");
-  color_row.className = "sheetwrite-dialog-row";
-  color_row.append(automatic_color.wrapper, field("Color", color));
-  font_panel.append(font_row, effects, color_row);
+  const font_preview = document.createElement("div");
+  font_preview.className = "sheetwrite-dialog-preview sheetwrite-format-cells-font-preview";
+  font_preview.textContent = "AaBbCcYyZz";
+  const font_lists = document.createElement("div");
+  font_lists.className = "sheetwrite-format-cells-font";
+  font_lists.append(family.element, face.element, size.element);
+  // Excel's Font tab: Font, Font style and Size lists; then Underline and
+  // Color; then Effects and the Preview.
+  const font_details = document.createElement("div");
+  font_details.className = "sheetwrite-dialog-columns";
+  font_details.dataset.columns = "even";
+  font_details.append(
+    field("Underline", underline),
+    font_color.element,
+    group("Effects", strikethrough.wrapper),
+    field("Preview", font_preview),
+  );
+  font_panel.append(font_lists, font_details);
 
   const border_panel = tabs.add("Border");
-  const border = dialogRadios(
-    `${id}-border`,
-    "Presets",
-    [
-      ["keep", "No change"],
-      ["none", "None"],
-      ["outside", "Outline"],
-      ["all", "All borders"],
-      ["thickOutside", "Thick outline"],
-      ["top", "Top"],
-      ["bottom", "Bottom"],
-      ["left", "Left"],
-      ["right", "Right"],
-    ],
-    "keep",
+  const edits: { -readonly [Line in BorderLine]?: CellBorder | null } = {};
+  const shown_line = (line: BorderLine): CellBorder | null =>
+    line in edits ? (edits[line] ?? null) : (input.borders?.[line] ?? null);
+  const line_style = dialogListbox(
+    `${id}-line-style`,
+    "Style",
+    LINE_STYLES.map(([value, label, line]) => {
+      const sample = document.createElement("span");
+      sample.className = "sheetwrite-format-cells-line";
+      sample.style.borderTop = `${line.width}px ${line.style} currentColor`;
+      const name = document.createElement("span");
+      name.textContent = label;
+      const option = document.createDocumentFragment();
+      option.append(sample, name);
+      return [value, option] as const;
+    }),
+    "thin",
+    () => {},
   );
-  border_panel.append(border.group);
+  line_style.list.style.setProperty("--sheetwrite-rows", String(LINE_STYLES.length));
+  const line_color = colorButton(
+    `${id}-line-color`,
+    "Color",
+    "Automatic",
+    input.lineColor,
+    null,
+    () => {},
+  );
+  /** The line the Style and Color choices make, which presets and buttons apply. */
+  const chosen_line = (): CellBorder => {
+    const [, , line] = LINE_STYLES.find(([value]) => value === line_style.value())!;
+    return { ...line, color: line_color.value() ?? input.lineColor };
+  };
+  const inside = input.inside ?? { rows: false, columns: false };
+  const line_buttons = new Map<BorderLine, HTMLButtonElement>();
+  const icon_button = (icon: IconName, label: string): HTMLButtonElement => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sheetwrite-icon-button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.append(iconNode(icon, grid.icons()));
+    return button;
+  };
+  /** Whether the selection has the line: inside lines need two rows or two columns. */
+  const has_line = (line: BorderLine): boolean =>
+    (line !== "insideHorizontal" || inside.rows) && (line !== "insideVertical" || inside.columns);
+  const line_button = (line: BorderLine): HTMLButtonElement => {
+    const [icon, label] = BORDER_LINES[line];
+    const button = icon_button(icon, label);
+    button.disabled = !has_line(line);
+    button.addEventListener("click", () => {
+      // As Excel: a line already drawn in the chosen style comes off; otherwise it is drawn.
+      const next = chosen_line();
+      edits[line] = same_line(shown_line(line), next) ? null : next;
+      changed_border();
+    });
+    line_buttons.set(line, button);
+    return button;
+  };
+  const presets = document.createElement("div");
+  presets.className = "sheetwrite-format-cells-presets";
+  for (const [icon, label, lines] of [
+    ["borderNone", "None", BORDER_LINE_NAMES],
+    ["borderOutside", "Outline", OUTLINE],
+    ["borderInside", "Inside", INSIDE],
+  ] as const) {
+    const preset = document.createElement("div");
+    preset.className = "sheetwrite-format-cells-preset";
+    const button = icon_button(icon, label);
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    caption.setAttribute("aria-hidden", "true");
+    const applies = lines.filter(has_line);
+    button.disabled = applies.length === 0;
+    button.addEventListener("click", () => {
+      for (const line of applies) edits[line] = label === "None" ? null : chosen_line();
+      changed_border();
+    });
+    preset.append(button, caption);
+    presets.append(preset);
+  }
+  // Excel's border diagram: Top, inside horizontal and Bottom beside the
+  // preview; Left, inside vertical and Right under it.
+  const cells = document.createElement("div");
+  cells.className = "sheetwrite-format-cells-border-cells";
+  cells.style.gridTemplateColumns = inside.columns ? "1fr 1fr" : "1fr";
+  const cell_count = (inside.rows ? 2 : 1) * (inside.columns ? 2 : 1);
+  for (let at = 0; at < cell_count; at++) {
+    const text = document.createElement("span");
+    text.textContent = "Text";
+    cells.append(text);
+  }
+  const preview_box = document.createElement("div");
+  preview_box.className = "sheetwrite-format-cells-border-preview";
+  preview_box.setAttribute("role", "img");
+  preview_box.append(cells);
+  const side = document.createElement("div");
+  side.className = "sheetwrite-format-cells-border-side";
+  side.append(line_button("top"), line_button("insideHorizontal"), line_button("bottom"));
+  const foot = document.createElement("div");
+  foot.className = "sheetwrite-format-cells-border-foot";
+  foot.append(line_button("left"), line_button("insideVertical"), line_button("right"));
+  const diagram = document.createElement("div");
+  diagram.className = "sheetwrite-format-cells-border";
+  diagram.append(side, preview_box, foot);
+  const border_note = document.createElement("p");
+  border_note.className = "sheetwrite-dialog-note";
+  border_note.textContent =
+    "Choose a line style and color, then click a preset or a border button.";
+  const border_layout = document.createElement("div");
+  border_layout.className = "sheetwrite-dialog-columns";
+  border_layout.append(
+    group("Line", line_style.element, line_color.element),
+    group("Presets", presets),
+  );
+  border_panel.append(border_layout, group("Border", diagram), border_note);
+  const refresh_border = (): void => {
+    const css = (line: BorderLine): string => {
+      const shown = shown_line(line);
+      return shown
+        ? `${shown.width ?? 1}px ${shown.style ?? "solid"} ${shown.color ?? input.lineColor}`
+        : "";
+    };
+    for (const [line, button] of line_buttons) {
+      button.setAttribute("aria-pressed", String(shown_line(line) !== null));
+    }
+    cells.style.borderTop = css("top");
+    cells.style.borderBottom = css("bottom");
+    cells.style.borderLeft = css("left");
+    cells.style.borderRight = css("right");
+    const columns = inside.columns ? 2 : 1;
+    for (const [at, text] of [...cells.children].entries()) {
+      if (!(text instanceof HTMLElement)) continue;
+      text.style.borderTop = at >= columns ? css("insideHorizontal") : "";
+      text.style.borderLeft = at % columns === 1 ? css("insideVertical") : "";
+    }
+    const drawn = BORDER_LINE_NAMES.filter((line) => shown_line(line) !== null).map(
+      (line) => BORDER_LINES[line][1],
+    );
+    preview_box.setAttribute(
+      "aria-label",
+      drawn.length === 0 ? "Preview: no borders" : `Preview: ${drawn.join(", ")}`,
+    );
+  };
+  const changed_border = (): void => {
+    refresh_border();
+    notify();
+  };
+  refresh_border();
 
   const fill_panel = tabs.add("Fill");
-  const start_fill = style.backgroundColor === undefined ? "none" : "color";
-  const fill = dialogRadios(
-    `${id}-fill`,
-    "Background Color",
-    [
-      ["none", "No Color"],
-      ["color", "Color"],
-    ],
-    start_fill,
-  );
-  const fill_color = document.createElement("input");
-  fill_color.className = "sheetwrite-dialog-control sheetwrite-control";
-  fill_color.type = "color";
-  fill_color.value = color_input_value(style.backgroundColor ?? "#ffffff");
-  fill_color.setAttribute("aria-label", "Background color");
-  fill_color.addEventListener("input", () => {
-    for (const option of fill.inputs) option.checked = option.value === "color";
+  const start_fill = style.backgroundColor === undefined ? null : hexColor(style.backgroundColor);
+  const fill = colorPalette("Background Color", "No Color", start_fill, () => {
+    refresh_fill();
+    refresh_font();
+    notify();
   });
-  fill_panel.append(fill.group, fill_color);
+  const fill_sample = document.createElement("div");
+  fill_sample.className = "sheetwrite-format-cells-fill-sample";
+  fill_sample.setAttribute("role", "img");
+  // Excel's Fill tab: Background Color, its palette and More Colors…, and the Sample.
+  fill_panel.append(group("Background Color", fill.element), field("Sample", fill_sample));
+  const refresh_fill = (): void => {
+    const color = fill.value();
+    fill_sample.style.backgroundColor = color ?? "";
+    fill_sample.setAttribute("aria-label", color === null ? "No Color" : colorName(color));
+  };
+  refresh_fill();
+
+  /** The Font tab's Preview: the sample text as the cell would show it, on its fill. */
+  const refresh_font = (): void => {
+    const [, , bold, italic] = FONT_STYLES.find(([value]) => value === face.value())!;
+    const preview = font_preview.style;
+    preview.fontFamily = family.value() || (theme_font.family ?? "");
+    preview.fontSize = `${pointsToPixels(Number(size.value()))}px`;
+    preview.fontWeight = bold ? "bold" : "normal";
+    preview.fontStyle = italic ? "italic" : "normal";
+    const lines = [
+      underline.value === "single" ? "underline" : "",
+      strikethrough.input.checked ? "line-through" : "",
+    ];
+    preview.textDecorationLine = lines.filter(Boolean).join(" ") || "none";
+    preview.color = font_color.value() ?? "";
+    preview.backgroundColor = fill.value() ?? "";
+  };
+  const changed_font = (): void => {
+    refresh_font();
+    notify();
+  };
+  for (const control of [underline, strikethrough.input]) {
+    control.addEventListener("change", refresh_font);
+  }
+  refresh_font();
 
   body.append(tabs.list, ...tabs.panels);
   tabs.show(0);
-  // Each setting the user changes previews at once, as OK would apply it.
-  const notify = (): void => input.onChange?.(change());
   body.addEventListener("input", notify);
   body.addEventListener("change", notify);
 
@@ -431,30 +710,20 @@ export function formatCellsDialog(
     }
     if (vertical.value !== start_vertical) next.verticalAlign = vertical.value as CellVerticalAlign;
     if (wrap.input.checked !== (style.wrap === true)) next.wrap = wrap.input.checked;
-    if (family.value !== start_family)
-      next.fontFamily = family.value === "" ? undefined : family.value;
-    if (Number(size.value) !== start_points) next.fontSize = pointsToPixels(Number(size.value));
-    for (const [key, box] of [
-      ["bold", bold],
-      ["italic", italic],
-      ["underline", underline],
-      ["strikethrough", strikethrough],
-    ] as const) {
-      if (box.input.checked !== (style[key] === true)) next[key] = box.input.checked;
+    if (family.value() !== start_family)
+      next.fontFamily = family.value() === "" ? undefined : family.value();
+    if (Number(size.value()) !== start_points) next.fontSize = pointsToPixels(Number(size.value()));
+    const [, , bold, italic] = FONT_STYLES.find(([value]) => value === face.value())!;
+    if (bold !== (style.bold === true)) next.bold = bold;
+    if (italic !== (style.italic === true)) next.italic = italic;
+    const underlined = underline.value === "single";
+    if (underlined !== (style.underline === true)) next.underline = underlined;
+    if (strikethrough.input.checked !== (style.strikethrough === true)) {
+      next.strikethrough = strikethrough.input.checked;
     }
-    const next_color = automatic_color.input.checked ? undefined : color.value;
-    if (next_color !== (style.color === undefined ? undefined : color_input_value(style.color))) {
-      next.color = next_color;
-    }
-    const next_fill = fill.value() === "none" ? undefined : fill_color.value;
-    if (
-      next_fill !==
-      (style.backgroundColor === undefined ? undefined : color_input_value(style.backgroundColor))
-    ) {
-      next.backgroundColor = next_fill;
-    }
-    const preset = border.value();
-    return { style: next, border: preset === "keep" ? null : (preset as BorderPreset) };
+    if (font_color.value() !== start_color) next.color = font_color.value() ?? undefined;
+    if (fill.value() !== start_fill) next.backgroundColor = fill.value() ?? undefined;
+    return { style: next, borders: Object.keys(edits).length > 0 ? { ...edits } : null };
   };
 
   const dialog = openDialog(grid, {

@@ -24,7 +24,7 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 export const Route = createFileRoute("/showcases/host-rows")({
   head: () => ({
     meta: pageMeta(
-      "Host-owned rows — Sheetwrite",
+      "Host-owned rows — Sheetwrite showcases",
       "Sort and filter host-owned CRM accounts, import 10,000 leads through the row bridge, and watch the live ID-check and cell-load time.",
     ),
     links: [

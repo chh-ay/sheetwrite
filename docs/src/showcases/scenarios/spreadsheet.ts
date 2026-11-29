@@ -13,9 +13,9 @@ import { observeSiteTheme } from "../../lib/site-theme.js";
 import { fitColumnsToHost } from "../lib/grid-view.js";
 import { siteGridTheme } from "../site-grid-theme.js";
 
-// A two-sheet sales workbook for the ribbon showcase: a ledger of orders and a
-// summary that reads it through cross-sheet SUMIF formulas, so every ribbon
-// command has real numbers, dates and text to act on.
+// A three-sheet sales workbook for the ribbon showcase: a ledger of orders, a
+// summary that reads it through cross-sheet SUMIF formulas, and targets from a
+// saved query, so every ribbon command has real numbers, dates and text to act on.
 
 export const SALES_SHEET = "sales";
 const SUMMARY_SHEET = "summary";

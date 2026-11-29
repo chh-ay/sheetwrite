@@ -5,9 +5,9 @@ description: Show Excel's cell mode and Average, Count and Sum for the selected 
 
 The status bar names Excel's cell mode (Ready, Enter, Edit or Point) and shows Average, Count and Sum for the selected cells, next to the size of the selection.
 
-```ts prelude="core" partial="requires the initialized shell and sales data from Full setup" title="Summarize the selected amounts"
+```ts prelude="core" partial="requires the shell and sales data from Full setup below" title="Summarize the selected amounts"
 import type { createSpreadsheetShell } from "@sheetwrite/core/shell";
-declare const shell: ReturnType<typeof createSpreadsheetShell>;
+declare const shell: ReturnType<typeof createSpreadsheetShell>; // from Full setup
 
 shell.grid.setSelection({
   kind: "range",
@@ -105,6 +105,7 @@ status.destroy();
 | --- | --- |
 | Cell mode | Always, as in [Excel](https://support.microsoft.com/en-us/office/excel-status-bar-options-6055ecd9-e20f-4a7a-a611-4481bd488c55): **Ready** with no edit open, **Enter** after typing opened the editor, **Edit** after F2 or a double-click, and **Point** while an arrow key or a click has just picked a reference for a formula. See [Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing). |
 | Undo or redo step | Right after Ctrl/Cmd + Z or Ctrl/Cmd + Y, until the selection changes: the step and the cells it changed, such as `Undo: Paste in B2:D9` or `Redo: Insert Rows`. Steps are named as in Excel's undo list: Typing, Paste, Clear, Auto Fill, Replace, Sort, Format Cells, Insert Rows and so on. |
+| Records found | After a change to the filters of an AutoFilter, until the next other change or sheet switch: how many data rows the filters keep, such as `12 of 48 records found`, as in Excel. |
 | Average | Two or more selected cells hold values, and at least one of them is a number. |
 | Count | Two or more selected cells hold values. Text and errors count. |
 | Sum | Two or more selected cells hold values, and at least one of them is a number. |

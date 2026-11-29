@@ -49,7 +49,7 @@ function SortShowcase() {
               </li>
               <li>Formulas outside the range keep their references, so they read the new order.</li>
               <li>
-                Text sorts without case in Excel's order, and blank cells are last in both
+                Text sorts case-insensitively in Excel's order, and blank cells are last in both
                 directions.
               </li>
               <li>

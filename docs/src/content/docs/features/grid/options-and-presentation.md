@@ -96,7 +96,7 @@ type CreateGrid = (host: HTMLElement, opts: GridOptions) => Grid;
 
 ## Spreadsheet and data-grid presentation
 
-`presentation: "spreadsheet"` is the backward-compatible default. It paints and announces positional column headers (`A`, `B`, `C`, …). Use `presentation: "data-grid"` when the columns describe row-object fields:
+`presentation: "spreadsheet"` is the default, and grids from earlier releases keep it. It paints and announces positional column headers (`A`, `B`, `C`, …). Use `presentation: "data-grid"` when the columns describe row-object fields:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Semantic data-grid headers"
 const workbook: Workbook = {
@@ -168,9 +168,9 @@ Framework adapters classify every `GridOptions` field centrally:
 | `renderer`, `workerUrl`, `renderers` | `renderer-reset`: the adapter replaces the grid. |
 | `theme`, `readOnly`, `config`, `overscan`, `minColumns` | Live update of the existing grid. |
 
-Readiness includes the resulting generation and reset reason.
+Readiness includes the resulting generation (a counter of how many times the adapter has created a grid) and the reason for the last reset. See [Framework lifecycle](/docs/frameworks/lifecycle/).
 
-Framework adapters also accept `wasmSource`. Initialization is process-wide and first-source-wins:
+Framework adapters also accept `wasmSource`. Initialization happens once per page, and the first source to start it wins:
 
 - Concurrent calls that use the same source share one attempt. A different source rejects until that attempt settles.
 - If the winning attempt succeeds, every still-mounted adapter becomes ready, even when its prop changed during the attempt.

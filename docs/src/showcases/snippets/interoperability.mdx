@@ -1,9 +1,25 @@
-```ts prelude="core" title="interoperability.ts"
-import { fromXlsxWorkbook, toXlsxWorkbook } from "@sheetwrite/core";
+```ts compile title="interoperability.ts"
+import "@sheetwrite/core/styles.css";
+import {
+  createGrid,
+  createGridFromSnapshot,
+  fromXlsxWorkbook,
+  initSheetwrite,
+  toXlsxWorkbook,
+  type Workbook,
+} from "@sheetwrite/core";
 import { xlsxAddon } from "@sheetwrite/xlsx";
+
+// The workbook to export
+declare const workbook: Workbook;
 
 // The XLSX codec loads as an add-on, outside the first chunk
 await initSheetwrite({ addons: [xlsxAddon()] });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
 
 // Export the live workbook, then read the bytes back; each fidelity loss
 // arrives as a warning instead of a silent change
@@ -14,5 +30,10 @@ const bytes = await toXlsxWorkbook(grid.exportSnapshot(), {
 const reopened = await fromXlsxWorkbook(bytes, {
   onWarning: (warning) => warnings.push(warning),
 });
-createGridFromSnapshot(host, reopened);
+
+// Show the reopened copy in place of the original
+grid.destroy();
+const copy = createGridFromSnapshot(host, reopened);
+
+// When the page removes the host: copy.destroy();
 ```

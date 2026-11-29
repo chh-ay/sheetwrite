@@ -3,8 +3,10 @@ title: Operators
 description: Combine values and references with spreadsheet operators, intersections, unions, and 3-D sheet spans.
 ---
 
+Operators combine values and references in a formula: arithmetic such as `+` and `^`, text joining with `&`, comparisons such as `<`, and the reference operators that join or overlap ranges. This example adds the cells two ranges share, then two separate areas:
+
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add shared cells and separate areas"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 3 },
       value: { kind: "formula", src: "=SUM(A1:C3 B2:C3)" } },
@@ -60,7 +62,7 @@ const grid = createGrid(host, {
   },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 3 },
       value: { kind: "formula", src: "=SUM(A1:C3 B2:C3)" } },
@@ -85,7 +87,7 @@ grid.store.applyTransaction({
 | Multiplication | `*`, `/` | left |
 | Addition | `+`, `-` | left |
 | Concatenation | `&` | left |
-| Comparison | `=`, `<>`, `<`, `>`, `<=`, `>=` | one comparison |
+| Comparison | `=`, `<>`, `<`, `>`, `<=`, `>=` | not chained: one comparison per expression, so write `=(1<2)<3`, not `=1<2<3` |
 
 This follows Excel's spreadsheet precedence, not programming-language conventions:
 

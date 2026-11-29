@@ -9,7 +9,7 @@ import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 
 /** Edge cells above which side-only runs replace per-cell style reads. */
-const BORDER_EDGE_LIMIT = 65_536;
+export const BORDER_EDGE_LIMIT = 65_536;
 
 /** Grid reads that border patches need; style actions supply them. */
 export interface BorderPatchDeps {
@@ -30,7 +30,7 @@ type BorderSide = NonNullable<Border["top"]>;
 type EdgePreset = Exclude<BorderPreset, "all" | "none">;
 
 /** One anchor cell and the border edges it receives. */
-interface BorderCell {
+export interface BorderCell {
   row: number;
   col: number;
   border: Border;
@@ -222,8 +222,8 @@ function cell_borders(
     },
   }));
 
-  const rows = border_runs(sheet, merged, false);
-  const columns = border_runs(sheet, merged, true);
+  const rows = borderRuns(sheet, merged, false);
+  const columns = borderRuns(sheet, merged, true);
   return rows.length <= columns.length ? rows : columns;
 }
 
@@ -242,7 +242,8 @@ function border_patch(
   };
 }
 
-function border_runs(
+/** `cells`' borders as runs of one border each, along rows or down columns. */
+export function borderRuns(
   sheet: SheetId,
   cells: readonly BorderCell[],
   column_wise: boolean,

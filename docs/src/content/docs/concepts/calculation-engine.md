@@ -61,8 +61,11 @@ show `#CYCLE!`. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-
 ## Paged data and `#LOADING!`
 
 With a windowed datasource, only some rows are in memory. A formula that reads
-cells that are not loaded yet shows `#LOADING!` and calculates again when they
-arrive. For visible formulas, the Grid asks the engine which same-sheet cells
+cells that are not loaded yet has the value `#LOADING!` and calculates again
+when they arrive. On screen the grid paints a grey placeholder bar instead of
+the text, while `getCell` returns `#LOADING!` (see
+[Cells that have not loaded](/docs/frameworks/lifecycle/#cells-that-have-not-loaded)).
+For visible formulas, the Grid asks the engine which same-sheet cells
 they read and loads those cells with the window, within a cell budget. `INDEX`
 that returns one cell waits only for that cell, not for the rest of its area. See
 [Cells that visible formulas read](/docs/features/data/datasources/#cells-that-visible-formulas-read).

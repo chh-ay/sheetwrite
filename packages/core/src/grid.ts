@@ -3478,6 +3478,7 @@ export class GridImpl implements Grid {
       grid: this,
       host: this.host,
       theme: this.base_theme,
+      icons: () => this.config?.icons,
       sheet: () => this.sheet(),
       focus: () => {
         const focus = this.selection.focusCell;

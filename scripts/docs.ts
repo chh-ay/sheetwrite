@@ -14,12 +14,14 @@ import {
 } from "../docs/src/showcases/capability-validation.js";
 import {
   collectCompatibilityIssues,
+  collectCompatibilityWarningIssues,
   collectMissingCompatibilityFiles,
 } from "../docs/src/showcases/compatibility-validation.js";
 import {
   COMPATIBILITY_FIXTURES,
   COMPATIBILITY_INVENTORY,
 } from "../docs/src/showcases/compatibility.js";
+import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
 import {
   consumerIndex,
   documentationLinkRoutes,
@@ -38,13 +40,16 @@ import {
 import {
   collectCompatibilityDigestIssues,
   compatibilityResults,
+  emittedXlsxWarningCodes,
   publicCompatibilitySource,
+  publishedCompatibilityFixtures,
   renderCompatibilityResults,
 } from "./docs-compatibility.js";
 import {
   contentPathForRoute,
   markdownDocuments,
   readReadmes,
+  signatureExcerptIssues,
   siteLinkIssues,
   trackerReferenceIssues,
   unhighlightedFenceIssues,
@@ -55,6 +60,7 @@ import { expectedChangelogFeed } from "./docs-feed.js";
 import { expectedLlmsFiles } from "./docs-llms.js";
 import { entrySlug } from "./docs-paths.js";
 import {
+  performanceReleases,
   renderEvidenceText,
   renderLandingBench,
   renderLandingStory,
@@ -257,13 +263,19 @@ export function adapterContractIssues(manifest: PublicApiManifest): string[] {
 
 export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promise<ExpectedFile[]> {
   const compatibility_issues = [
-    ...collectCompatibilityIssues(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES),
+    ...collectCompatibilityIssues(
+      COMPATIBILITY_INVENTORY,
+      COMPATIBILITY_FIXTURES,
+      STORE_MEMORY_PROTOCOL_VERSION,
+    ),
     ...collectMissingCompatibilityFiles(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES, (path) =>
       existsSync(join(repositoryRoot, path)),
     ),
+    ...collectCompatibilityWarningIssues(COMPATIBILITY_INVENTORY, await emittedXlsxWarningCodes()),
     ...(await collectCompatibilityDigestIssues()),
   ];
   if (compatibility_issues.length > 0) throw new Error(compatibility_issues.join("\n"));
+  const compatibility_fixtures = await publishedCompatibilityFixtures();
   const [formula_inventory, formula_reference_entries, published_compatibility_results] =
     await Promise.all([
       loadFormulaContractInventory(repositoryRoot),
@@ -286,9 +298,18 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
   // rather than per symbol page.
   const consumers = consumerIndex(manifest);
   const api_files: ExpectedFile[] = [
-    { path: join(contentRoot, "api/index.md"), content: renderApiIndex(manifest) },
-    { path: join(generatedDataRoot, "landing-bench.json"), content: await renderLandingBench() },
-    { path: join(generatedDataRoot, "landing-story.html"), content: await renderLandingStory() },
+    {
+      path: join(contentRoot, "api/index.md"),
+      content: renderApiIndex(manifest),
+    },
+    {
+      path: join(generatedDataRoot, "landing-bench.json"),
+      content: await renderLandingBench(),
+    },
+    {
+      path: join(generatedDataRoot, "landing-story.html"),
+      content: await renderLandingStory(),
+    },
   ];
   const symbol_owners = new Map<string, string>();
   for (const pkg of manifest.packages) {
@@ -384,7 +405,7 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
     },
     {
       path: join(contentRoot, "reference/compatibility-results.md"),
-      content: renderCompatibilityResults(),
+      content: renderCompatibilityResults(compatibility_fixtures),
     },
     ...formula_pages.map((page) => ({
       path: join(contentRoot, page.route),
@@ -400,7 +421,10 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
             },
           ],
     ),
-    { path: join(contentRoot, excel_coverage.route), content: excel_coverage.content },
+    {
+      path: join(contentRoot, excel_coverage.route),
+      content: excel_coverage.content,
+    },
     ...siteDataFiles(manifest, formula_pages),
     {
       path: join(generatedDataRoot, "formula-summary.json"),
@@ -414,7 +438,7 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
           ...record,
           source: publicCompatibilitySource(source),
         })),
-        fixtures: COMPATIBILITY_FIXTURES.map(({ path: _path, ...fixture }) => fixture),
+        fixtures: compatibility_fixtures.map(({ path: _path, ...fixture }) => fixture),
       }),
     },
     {
@@ -427,16 +451,18 @@ export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promi
       content: stableJson(published_compatibility_results.testSet),
     },
     // Each figure leaves its page for a static HTML asset, so the page's script carries a placeholder.
-    ...splitPerformancePages(await renderEvidenceText()).flatMap((page) => {
-      const { content, assets } = extractFigureAssets(page.slug, page.content);
-      return [
-        { path: join(contentRoot, page.route), content },
-        ...assets.map((asset) => ({
-          path: join(generatedDataRoot, `perf-figures/${asset.name}.html`),
-          content: asset.html,
-        })),
-      ];
-    }),
+    ...splitPerformancePages(await renderEvidenceText(), await performanceReleases()).flatMap(
+      (page) => {
+        const { content, assets } = extractFigureAssets(page.slug, page.content);
+        return [
+          { path: join(contentRoot, page.route), content },
+          ...assets.map((asset) => ({
+            path: join(generatedDataRoot, `perf-figures/${asset.name}.html`),
+            content: asset.html,
+          })),
+        ];
+      },
+    ),
     { path: generatedManifestPath, content: stableJson(manifest) },
     { path: docsContractPath, content: stableJson(contract) },
   ];
@@ -557,7 +583,19 @@ async function check_docs(
       .filter((file) => file.path.startsWith(`${public_root}${sep}`))
       .map((file) => `/${posix(relative(public_root, file.path))}`),
   );
-  failures.push(...(await validateMarkdown(documents, manifest, generated_public_files)));
+  // Showcase snippets are not site pages, but their fences are checked like one:
+  // each TypeScript snippet is a `compile` fence, so it builds as written.
+  const showcase_snippets = await markdownDocuments(
+    join(repositoryRoot, "docs/src/showcases/snippets"),
+  );
+  failures.push(
+    ...(await validateMarkdown(
+      [...documents, ...showcase_snippets],
+      manifest,
+      generated_public_files,
+    )),
+  );
+  failures.push(...signatureExcerptIssues(documents, manifest));
   failures.push(...(await unresolvedCssTokens(join(repositoryRoot, "docs/src"))));
   failures.push(...adapterContractIssues(manifest));
 

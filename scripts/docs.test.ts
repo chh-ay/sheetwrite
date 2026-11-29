@@ -15,6 +15,7 @@ import {
 } from "./docs-api.js";
 import {
   parseFences,
+  signatureExcerptIssues,
   trackerReferenceIssues,
   unhighlightedFenceIssues,
   unresolvedSiteLinks,
@@ -99,7 +100,10 @@ const core_entry = entry_point(".", [
     ],
   ),
 ]);
-const core_package: ApiPackage = { name: "@sheetwrite/core", entryPoints: [core_entry] };
+const core_package: ApiPackage = {
+  name: "@sheetwrite/core",
+  entryPoints: [core_entry],
+};
 
 describe("API reference pages", () => {
   it("links symbols and gives every member and overload row a unique anchor", async () => {
@@ -158,7 +162,10 @@ describe("API reference pages", () => {
     };
     const entry = entry_point(".", [grid, ...core_entry.exports.slice(1)]);
     const pkg = { ...core_package, entryPoints: [entry] };
-    const routes = documentationLinkRoutes({ formatVersion: 2, packages: [pkg] });
+    const routes = documentationLinkRoutes({
+      formatVersion: 2,
+      packages: [pkg],
+    });
 
     const page = await renderSymbolPage(pkg, entry, grid, routes);
     expect(page).toContain("```tsx compile\nconst view = <div />;\n```");
@@ -281,7 +288,12 @@ describe("API reference pages", () => {
     );
     expect(generated_page).not.toContain("blob/develop/packages/wasm/pkg/");
     expect(undocumentedApi({ formatVersion: 2, packages: [pkg] })).toEqual([
-      { packageName: "@sheetwrite/wasm", members: [], parameters: [], returns: [] },
+      {
+        packageName: "@sheetwrite/wasm",
+        members: [],
+        parameters: [],
+        returns: [],
+      },
     ]);
   });
 
@@ -294,7 +306,11 @@ describe("API reference pages", () => {
     ).toEqual({
       parameters: [
         { name: "map", type: "Map<string, T>", optional: false },
-        { name: "pick", type: "(value: T, key: string) => boolean", optional: true },
+        {
+          name: "pick",
+          type: "(value: T, key: string) => boolean",
+          optional: true,
+        },
         { name: "...rest", type: "T[]", optional: false },
       ],
       returns: "Promise<T[]>",
@@ -347,7 +363,12 @@ describe("documentation content", () => {
 
     expect(parseFences(content)).toEqual([
       { language: "md", meta: "compile", code: "```ts\ninner\n```", line: 1 },
-      { language: "ts", meta: "compile", code: "const value: number = 'text';", line: 7 },
+      {
+        language: "ts",
+        meta: "compile",
+        code: "const value: number = 'text';",
+        line: 7,
+      },
     ]);
     expect([...headingAnchors("## Example\n\n## Example\n\n## Example\n")]).toEqual([
       "example",
@@ -367,7 +388,10 @@ describe("documentation content", () => {
       const readme = await readFile(resolve(root, "packages", directory, "README.md"), "utf8");
       for (const [, link] of readme.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
         // The link is in the compared value, so a failure names it.
-        expect({ link, allowed: allowed.some((prefix) => link?.startsWith(prefix)) }).toEqual({
+        expect({
+          link,
+          allowed: allowed.some((prefix) => link?.startsWith(prefix)),
+        }).toEqual({
           link,
           allowed: true,
         });
@@ -378,7 +402,10 @@ describe("documentation content", () => {
   it("rejects moved pages, moved headings and site links that resolve nowhere", () => {
     const content_root = resolve(import.meta.dir, "../docs/src/content/docs");
     const documents = [
-      { path: `${content_root}/features/grid/search.md`, content: "## Replace\n\nText.\n" },
+      {
+        path: `${content_root}/features/grid/search.md`,
+        content: "## Replace\n\nText.\n",
+      },
       { path: `${content_root}/guides/kept.md`, content: "Kept.\n" },
     ];
     const moved = {
@@ -481,6 +508,42 @@ describe("documentation content", () => {
       "docs/src/content/docs/a.md:13 code fence with language rust renders unhighlighted",
     ]);
   });
+
+  it("checks a signatures fence against every member of the exported interface", () => {
+    const manifest: PublicApiManifest = {
+      formatVersion: 2,
+      packages: [
+        {
+          name: "@sheetwrite/core",
+          entryPoints: [
+            entry_point(".", [
+              api_export(
+                "Grid",
+                "interface",
+                "export interface Grid { sortBy( col: number, ascending?: boolean, ): ApplyTransactionResult; undo(): void; refresh(): void; }",
+              ),
+            ]),
+          ],
+        },
+      ],
+    };
+    const content = [
+      '```ts signatures="@sheetwrite/core#Grid"',
+      "interface Grid {",
+      "  // History",
+      "  undo(): void;",
+      "  sortBy(col: number, ascending?: boolean): void;",
+      "}",
+      "```",
+    ].join("\n");
+    const path = resolve(import.meta.dir, "../docs/src/content/docs/a.md");
+
+    expect(signatureExcerptIssues([{ path, content }], manifest)).toEqual([
+      "docs/src/content/docs/a.md:1 Grid has no member `sortBy(col: number, ascending?: boolean): void;`",
+      "docs/src/content/docs/a.md:1 Grid excerpt misses `sortBy(col: number, ascending?: boolean): ApplyTransactionResult;`",
+      "docs/src/content/docs/a.md:1 Grid excerpt misses `refresh(): void;`",
+    ]);
+  });
 });
 
 describe("landing benchmark data", () => {
@@ -500,7 +563,11 @@ describe("landing benchmark data", () => {
     medianMs: median_ms,
     p95Ms: median_ms * 1.1,
     madMs: 0.01,
-    memory: { beforeBytes: 1_000_000, afterBytes: 2_000_000, deltaBytes: 1_000_000 },
+    memory: {
+      beforeBytes: 1_000_000,
+      afterBytes: 2_000_000,
+      deltaBytes: 1_000_000,
+    },
     validation: [],
   });
   const bench_evidence = (results: ReturnType<typeof bench_result>[], scenarios = ["a", "b"]) => ({
@@ -519,7 +586,11 @@ describe("landing benchmark data", () => {
       rounds: 2,
       launchAttempts: [],
     },
-    config: { engines: ["sheetwrite", "handsontable"], rows: [1_000, 1_000_000], scenarios },
+    config: {
+      engines: ["sheetwrite", "handsontable"],
+      rows: [1_000, 1_000_000],
+      scenarios,
+    },
     results,
   });
   const payload_of = (evidence: ReturnType<typeof bench_evidence>) =>
@@ -533,8 +604,16 @@ describe("landing benchmark data", () => {
     ];
     // results[] already contains the failures; adding failedKeys on top
     // published 1120/1140 for a 1120-cell matrix.
-    expect(runCompletionSummary(results)).toEqual({ successes: 5, total: 7, failures: 2 });
-    expect(runCompletionSummary([])).toEqual({ successes: 0, total: 0, failures: 0 });
+    expect(runCompletionSummary(results)).toEqual({
+      successes: 5,
+      total: 7,
+      failures: 2,
+    });
+    expect(runCompletionSummary([])).toEqual({
+      successes: 0,
+      total: 0,
+      failures: 0,
+    });
   });
 
   it("omits partial-round pairs and never publishes non-finite landing values", () => {
@@ -565,7 +644,10 @@ describe("landing benchmark data", () => {
         handsontableIncomplete: 1,
       }),
     ]);
-    expect(payload.heroStats).toMatchObject({ millionRowScenarios: 2, millionRowMedianMs: 2 });
+    expect(payload.heroStats).toMatchObject({
+      millionRowScenarios: 2,
+      millionRowMedianMs: 2,
+    });
 
     // No comparable pairs downgrades to the placeholder: null must never reach the landing.
     const none = landingBenchPayload({
@@ -600,7 +682,12 @@ describe("landing benchmark data", () => {
     expect(landingDownloads(first_load(130, Number.NaN, 2), engines)).toBeUndefined();
 
     // Sizes are published even when no benchmark capture is available.
-    const missing = { available: false as const, reason: "x", source: "x", reproduction: "x" };
+    const missing = {
+      available: false as const,
+      reason: "x",
+      source: "x",
+      reproduction: "x",
+    };
     expect(JSON.parse(landingBenchPayload(missing, downloads))).toEqual({
       available: false,
       reason: "x",
@@ -614,13 +701,18 @@ describe("performance pages", () => {
     .map((heading) => `## ${heading}\n\n${heading} body.\n`)
     .join("\n");
   const pages_of = (markdown: string) =>
-    new Map(splitPerformancePages(markdown).map((page) => [page.route, page.content]));
+    new Map(
+      splitPerformancePages(markdown, {
+        measured: "1.0.0",
+        current: "1.0.0",
+      }).map((page) => [page.route, page.content]),
+    );
 
   it("splits sections onto their pages and rejects a section no page lists", () => {
     const pages = pages_of(evidence);
     expect(pages.get("performance/memory.md")).toContain("## Grid lifetime and trimMemory");
     expect(pages.get("performance/index.md")).toContain("](/docs/performance/memory/)");
-    expect(() => splitPerformancePages(`${evidence}\n## New benchmark\n\nBody.\n`)).toThrow(
+    expect(() => pages_of(`${evidence}\n## New benchmark\n\nBody.\n`)).toThrow(
       "performance section has no page: New benchmark",
     );
   });
@@ -657,7 +749,12 @@ describe("performance pages", () => {
       groups: [
         {
           label: "Linux",
-          rows: [{ label: "1k rows", bars: [{ label: "", role: "measured", stat: { value: 2 } }] }],
+          rows: [
+            {
+              label: "1k rows",
+              bars: [{ label: "", role: "measured", stat: { value: 2 } }],
+            },
+          ],
         },
       ],
     });
@@ -686,7 +783,10 @@ describe("adapter documentation contract", () => {
     const manifest: PublicApiManifest = {
       formatVersion: 2,
       packages: [
-        { name: "@sheetwrite/core", entryPoints: [entry_point(".", [grid_options])] },
+        {
+          name: "@sheetwrite/core",
+          entryPoints: [entry_point(".", [grid_options])],
+        },
         { name: "@sheetwrite/vue", entryPoints: [entry_point(".", [])] },
       ],
     };

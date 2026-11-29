@@ -80,7 +80,7 @@ Checkbox rules open a real ARIA `checkbox`; Space toggles it.
 
 ### Error alerts and input messages
 
-A typed value that fails a rule shows Excel's error alert before it is stored. A formula is checked by its result. The alert shows `errorTitle` and `helpText`, or Excel's default message.
+A typed value that fails a rule shows Excel's error alert before it is stored. A formula is checked by its result. The alert's title is `errorTitle` and its message is `helpText`. A rule without them shows Excel's default title and message, followed by what the rule allows, with its bounds in the cell's number format.
 
 | Rule | Alert and its buttons |
 | --- | --- |
@@ -101,7 +101,7 @@ With `GridConfig.paste.keepValidation: true`, a paste keeps the target's rules i
 
 - a value a `reject` rule refuses is not pasted;
 - a value a `warn` rule refuses lands;
-- the status bar names both kinds of cell, such as "3 cells refused: B4, B7, B9.", with a **Select them** button.
+- the status bar names both kinds of cell, such as "2 cells refused: B4, B7. 1 cell outside the rules: B9.", with a **Select them** button.
 
 This goes beyond Excel: a dropdown list keeps working after a paste, and the user sees at once which pasted values did not fit.
 

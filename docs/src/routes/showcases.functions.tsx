@@ -19,7 +19,7 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 export const Route = createFileRoute("/showcases/functions")({
   head: () => ({
     meta: pageMeta(
-      "New Excel functions — Sheetwrite showcases",
+      "Excel functions in the full engine — Sheetwrite showcases",
       "Engineering, financial, statistics, information, LOOKUP, TRIMRANGE, GETPIVOTDATA and REGEX functions, calculated live as you change their inputs.",
     ),
     links: [
@@ -55,8 +55,9 @@ function FunctionsShowcase() {
           >
             <ul>
               <li>
-                Engineering, financial, the Excel 2007 statistics names, byte text and{" "}
-                <code>GETPIVOTDATA</code> run in the full engine, <code>@sheetwrite/formulas</code>.
+                Engineering, financial, the Excel 2007 statistics names, byte-width text functions (
+                <code>LENB</code>, <code>LEFTB</code> and the rest) and <code>GETPIVOTDATA</code>{" "}
+                run in the full engine, <code>@sheetwrite/formulas</code>.
               </li>
               <li>
                 <code>LOOKUP</code>, <code>TRIMRANGE</code>, the information functions and the new
@@ -95,11 +96,11 @@ function FunctionsShowcase() {
         }
         task={
           <>
-            Pick a family of Excel functions that 0.7.0 adds, change an input, and watch each result
+            Pick a family of Excel functions added in 0.7.0, change an input, and watch each result
             recalculate. Column F reads every formula back with <code>FORMULATEXT</code>.
           </>
         }
-        title="New Excel functions, calculated live"
+        title="Excel functions, calculated live"
       ></ShowcasePage>
     </NoHydration>
   );

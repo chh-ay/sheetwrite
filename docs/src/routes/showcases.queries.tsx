@@ -58,12 +58,17 @@ function QueriesShowcase() {
                 loads stay the same.
               </li>
               <li>
-                Large orders keeps orders of {LARGE_ORDER_AMOUNT.toLocaleString("en")} or more. A
+                Large orders keeps orders of ${LARGE_ORDER_AMOUNT.toLocaleString("en")} or more. A
                 refresh that would grow a table over other cells writes nothing.
               </li>
               <li>
-                With a Power Query codec, XLSX export writes the saved queries as Power Query parts
-                for Excel, and import reads them back.
+                XLSX export writes the saved queries as Power Query parts for Excel, and import
+                reads them back, once the Power Query codec is loaded: the queries add-on loads it,
+                or call <code>loadPowerQueryCodec()</code>. See{" "}
+                <a href="/docs/features/data/data-operations/#power-query-in-xlsx">
+                  Power Query in XLSX
+                </a>
+                .
               </li>
             </ul>
           </ShowcaseSection>

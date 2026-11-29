@@ -101,7 +101,7 @@ export function AnalysisStage(props: AnalysisStageProps) {
       actions={
         <ShowcaseActions>
           <ShowcaseAction
-            hint={`Read the ${props.dipRegion} line in the chart: it falls after a ${props.priceChangePercent}% price rise.`}
+            hint={`Read the ${props.dipRegion} line in the chart: it falls after the ${props.priceChangePercent}% price rise.`}
             label="Find the dip"
           />
           <ShowcaseAction
@@ -113,7 +113,7 @@ export function AnalysisStage(props: AnalysisStageProps) {
             result={dip_readout()}
           />
           <ShowcaseAction
-            hint={`Select a pivot cell, then move Product to Rows in its field list. ${props.launchProduct} starts in ${props.launchMonth}.`}
+            hint={`Select a pivot cell, then move Product to Rows in its field list. The ${props.launchProduct} product launches in ${props.launchMonth}.`}
             label="Rearrange the pivot"
           />
           <ShowcaseAction

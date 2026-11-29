@@ -57,6 +57,13 @@ export const TEST_FIXTURE_ISLANDS = {
         ({ FrameworkLifecycleFixture }) => with_props(FrameworkLifecycleFixture),
       ),
   },
+  "test-formula-controls": {
+    source: "src/test-fixtures/formula-controls/FormulaControlsFixture.tsx",
+    load: () =>
+      import("./formula-controls/FormulaControlsFixture.js").then(({ FormulaControlsFixture }) =>
+        with_props(FormulaControlsFixture),
+      ),
+  },
 } as const satisfies Readonly<Record<string, ShowcaseIsland>>;
 
 export type TestFixtureIslandName = keyof typeof TEST_FIXTURE_ISLANDS;

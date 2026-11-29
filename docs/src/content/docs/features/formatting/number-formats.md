@@ -160,13 +160,13 @@ As in Excel ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/o
 
 The ribbon's Number Format box then names the format as Excel does: a preset's name such as Short Date, or else the Format Cells category that makes the code, so the keys above show General, Number, Time, Date, Currency, Percentage and Scientific. Only a code no category makes shows Custom.
 
-Ctrl/Cmd + 1, the context menu's Format cells… or `grid.actions.formatCells()` opens the **Format Cells** dialog over the selection. It shows the active cell's format on five tabs:
+Ctrl/Cmd + 1, **Format Cells…** in the context menu, or `grid.actions.formatCells()` opens the **Format Cells** dialog over the selection. It shows the active cell's format on five tabs:
 
-- **Number**: General, Number (decimal places, 1000 separator, negative numbers), Currency (decimal places, negative numbers), Accounting, Date and Time (a list of types), Percentage, Fraction (up to one, two or three digits, or as halves, quarters, eighths, sixteenths, tenths or hundredths), Scientific (decimal places), Text and Custom (any format code), with a sample of the active cell's value.
-- **Alignment**: horizontal and vertical alignment, and wrap text.
-- **Font**: font, size, bold, italic, underline, strikethrough and color.
-- **Border**: None, Outline, All borders, Thick outline, Top, Bottom, Left or Right.
-- **Fill**: no fill or a color.
+- **Number**: a **Category** list beside a **Sample** of the active cell's value and the settings of the chosen category. The categories are General, Number (decimal places, 1000 separator, negative numbers), Currency (decimal places, negative numbers), Accounting, Date and Time (a list of types), Percentage, Fraction (up to one, two or three digits, or as halves, quarters, eighths, sixteenths, tenths or hundredths), Scientific (decimal places), Text, Special (Zip Code, Zip Code + 4, Phone Number, Social Security Number) and Custom (any format code).
+- **Alignment**: **Text alignment** (**Horizontal**: General, Left, Center or Right; **Vertical**: Top, Center or Bottom) and **Text control** (**Wrap text**).
+- **Font**: the **Font**, **Font style** (Regular, Italic, Bold, Bold Italic) and **Size** lists, **Underline** (None or Single), **Color**, **Strikethrough** under Effects, and a **Preview**.
+- **Border**: a **Line** section with the line **Style** (Dotted, Dashed, Thin, Medium dashed, Medium) and **Color**; the **None**, **Outline** and **Inside** presets; and border buttons (top, bottom, left, right, inside horizontal and inside vertical) around a preview of the selection. Choose a line style and color, then click a preset or a border button.
+- **Fill**: a **Background Color** palette with **No Color**, the Theme Colors and Standard Colors, and **More Colors…**, beside a **Sample**.
 
 OK applies only what you changed, to every selected cell, as one undoable step; the cells keep their other formatting. Cancel and Escape change nothing. Arrow keys move between the tabs, Tab moves into the shown tab, and Enter chooses OK. The dialog is in its own chunk, loaded on first use; keys pressed meanwhile reach it.
 

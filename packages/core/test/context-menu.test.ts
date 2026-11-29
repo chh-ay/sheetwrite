@@ -129,7 +129,7 @@ describe("ContextMenu", () => {
     return { host, grid, menu };
   }
 
-  it("offers PivotTable Fields only on a pivot's output, and not on a read-only grid", () => {
+  it("offers Show Field List only on a pivot's output, and not on a read-only grid", () => {
     const { host, grid, menu } = live_menu();
     // A pivot over A1:B3 with its output anchored at C1. The default engine keeps
     // the definition without output, so the anchor alone is the output cell.
@@ -163,7 +163,7 @@ describe("ContextMenu", () => {
     expect(open_at(0, 2)).not.toContain("pivotFields");
   });
 
-  it("shows Excel's cell dialogs: Cells… first in Insert and Delete, and Format cells…", () => {
+  it("shows Excel's cell dialogs: Cells… first in Insert and Delete, and Format Cells…", () => {
     const { host, grid, menu } = live_menu();
     const cell = { sheet: "s1", row: 1, col: 1 };
     grid.setSelection({ kind: "cell", addr: cell });

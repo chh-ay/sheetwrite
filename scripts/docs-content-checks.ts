@@ -247,6 +247,77 @@ function fence_meta_value(meta: string, name: string): string | undefined {
   return match?.[1] ?? match?.[2];
 }
 
+/** Whitespace, comments and trailing commas removed, so two layouts of one signature compare equal. */
+function normalize_signature(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(^|\s)\/\/[^\n\r]*/g, "$1")
+    .replace(/\s+/g, " ")
+    .replace(/([([{<]) /g, "$1")
+    .replace(/,? ([)\]}>])/g, "$1")
+    .replace(/,([)\]])/g, "$1")
+    .trim();
+}
+
+/** The members of an interface declaration, each normalized, split at the `;` that end them. */
+function interface_members(declaration: string): string[] {
+  const body = declaration.slice(declaration.indexOf("{") + 1, declaration.lastIndexOf("}"));
+  const members: string[] = [];
+  let nesting = 0;
+  let member = "";
+  for (const character of body) {
+    if ("({[".includes(character)) nesting++;
+    if (")}]".includes(character)) nesting--;
+    if (character === ";" && nesting === 0) {
+      members.push(normalize_signature(member));
+      member = "";
+    } else member += character;
+  }
+  const last = normalize_signature(member);
+  if (last !== "") members.push(last);
+  return members;
+}
+
+/**
+ * A fence marked `signatures="<package>#<export>"` lists every member of that
+ * exported interface with its exact signature, in any order, so it cannot
+ * drift from the public API. Comments in the fence are free.
+ */
+export function signatureExcerptIssues(
+  documents: readonly MarkdownDocument[],
+  manifest: PublicApiManifest,
+): string[] {
+  const failures: string[] = [];
+  for (const document of documents) {
+    for (const fence of parseFences(document.content)) {
+      const target = fence_meta_value(fence.meta, "signatures");
+      if (target === undefined) continue;
+      const location = `${posix(relative(repositoryRoot, document.path))}:${fence.line}`;
+      const [package_name = "", export_name = ""] = target.split("#");
+      const declaration = manifest.packages
+        .find((item) => item.name === package_name)
+        ?.entryPoints.find((entry) => entry.subpath === ".")
+        ?.exports.find((item) => item.name === export_name)?.signature;
+      if (declaration === undefined) {
+        failures.push(`${location} signatures names no public export: ${target}`);
+        continue;
+      }
+      const expected = new Set(interface_members(declaration));
+      const listed = new Set(interface_members(fence.code));
+      for (const member of listed) {
+        if (!expected.has(member)) {
+          failures.push(`${location} ${export_name} has no member \`${member};\``);
+        }
+      }
+      for (const member of expected) {
+        if (!listed.has(member))
+          failures.push(`${location} ${export_name} excerpt misses \`${member};\``);
+      }
+    }
+  }
+  return failures;
+}
+
 function mask_code(content: string): string {
   return maskFences(content).replace(/`[^`\n]*`/g, (code) => " ".repeat(code.length));
 }
@@ -356,6 +427,7 @@ const SNIPPET_COMPILER_OPTIONS = {
     // Subpaths whose `exports` target differs from the file name; the wildcard below
     // would resolve `history` to the internal undo module.
     "@sheetwrite/core/history": ["../packages/core/dist/history-archive.d.ts"],
+    "@sheetwrite/core/browser": ["../packages/core/dist/indexeddb.d.ts"],
     "@sheetwrite/core/browser/history": ["../packages/core/dist/history-indexeddb.d.ts"],
     "@sheetwrite/core/*": ["../packages/core/dist/*"],
     "@sheetwrite/queries": ["../packages/queries/dist/index.d.ts"],

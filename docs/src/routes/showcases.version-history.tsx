@@ -50,12 +50,12 @@ function VersionHistoryShowcase() {
           >
             <ul>
               <li>
-                The document authority journals each committed change in the archive, with its
-                author. Edits that are not committed yet never reach a version.
+                The server records each committed change in the archive, with its author. Edits that
+                are not committed yet never reach a version.
               </li>
               <li>
-                Versions are stored in content-addressed chunks, so unchanged cells are shared
-                between them. A compare loads a small WASM kernel the first time it runs.
+                Versions store each block of cells once and share the blocks that did not change, so
+                a new version costs only what changed.
               </li>
               <li>
                 A restore is one undoable change and one synced transaction, so Sam's client

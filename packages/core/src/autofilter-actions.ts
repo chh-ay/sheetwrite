@@ -10,7 +10,7 @@ import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar, Column } from "./types/cell.js";
 import type { Sheet } from "./types/document.js";
-import type { Grid } from "./types/grid.js";
+import type { Grid, IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 
 /** What the dropdown needs from the grid beyond its public methods. */
@@ -19,6 +19,8 @@ export interface AutoFilterHost {
   /** The grid's element: the dropdown's parent, and where focus returns. */
   readonly host: HTMLElement;
   readonly theme: Theme;
+  /** The host's glyph overrides (`config.icons`). */
+  readonly icons: () => IconOverrides | undefined;
   readonly sheet: () => Sheet;
   /** Sheet row `row`, column `col` in client coordinates, or `null` when it is not in view. */
   readonly anchor: (
@@ -46,7 +48,7 @@ export function openAutoFilterMenu(host: AutoFilterHost, col: number): void {
   if (!request) return;
   let menu = menus.get(host);
   if (!menu) {
-    const built = new AutoFilterMenu(host.host, host.theme);
+    const built = new AutoFilterMenu(host.host, host.theme, host.icons);
     menus.set(host, built);
     host.adopt(() => {
       built.destroy();

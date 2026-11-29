@@ -98,7 +98,7 @@ Every dropped native feature is reported through `onWarning` (`XlsxWorkbookWarni
 
 `grid.exportXlsx(...)` rejects when the XLSX add-on is not installed or encoding fails, and preserves the codec error. The four buffered table/workbook import/export functions are asynchronous. A missing add-on and codec failures reject with `SheetwriteError`; inspect `code`, not the installation message. Resource failures remain `XlsxResourceError` instances and satisfy `isSheetwriteError`.
 
-Built-in toolbar and context-menu actions show an alert and emit one `export-error` event with `{ format: "csv" | "xlsx", error }`:
+Built-in toolbar and context-menu actions show a message over the grid for 6 seconds (an element with `role="alert"`, not a browser `alert()` dialog) and emit one `export-error` event with `{ format: "csv" | "xlsx", error }`:
 
 ```ts prelude="core" partial="requires an initialized grid" title="Observe built-in failures"
 grid.on("export-error", ({ format, error }) => {
@@ -133,14 +133,14 @@ Hosts can implement `XlsxWorkbookBackend`, `XlsxTableExportBackend`, or `XlsxTab
 
 ## Options and limits
 
-All XLSX paths share `XlsxWorkbookOptions`: `maxCells`, `resourceLimits`, `signal` and `onWarning`. See [resource limits and streaming](/docs/import-export/large-files-and-streaming/#resource-limits) before increasing a budget. Buffered export holds its output in memory.
+All XLSX paths share `XlsxWorkbookOptions`: `maxCells`, `resourceLimits`, `signal`, `onWarning` and `powerQuery` (the codec for saved Power Query queries). See [resource limits and streaming](/docs/import-export/large-files-and-streaming/#resource-limits) before increasing a budget. Buffered export holds its output in memory.
 
 Export also takes `compression`, which import ignores:
 
 | `compression` | Result |
 | --- | --- |
 | `"deterministic"` (default) | The bundled `fflate` codec compresses the file. One workbook gives the same bytes in every runtime. |
-| `"native"` | The runtime's `CompressionStream` compresses the file where it has one, `fflate` elsewhere. Export is faster: a 50,000-row workbook took 12% less time in Bun and 29% less in Node. The compressed bytes differ between runtimes and can change when the runtime is updated. |
+| `"native"` | The runtime's `CompressionStream` compresses the file where it has one, `fflate` elsewhere. Export is faster: in a November 2026 measurement before release 0.7.0, a 50,000-row workbook took 12% less time in Bun and 29% less in Node. The compressed bytes differ between runtimes and can change when the runtime is updated. |
 
 With either value the file holds the same parts, and Excel reads the same workbook from it. Use `"native"` when export speed matters more than identical bytes, for example for downloads; keep the default when you compare or hash saved files. `toXlsxWorkbook`, `toXlsxWorkbookStream`, `toXlsxTable` and `toXlsxTableStream` all take it.
 
