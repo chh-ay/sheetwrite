@@ -15,6 +15,7 @@ const THEME: Theme = {
   gridLine: "#070809",
   headerBg: "#0a0b0c",
   headerFg: "#0d0e0f",
+  accent: "#0f1011",
   selection: "#10111299",
   selectionBorder: "#141516",
   rowHeight: 28,
