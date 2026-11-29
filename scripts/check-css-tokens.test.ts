@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 
-import { checkedPart, findRawCssValues } from "./check-css-tokens.js";
+import { checkedPart, DOCS_ROOT, findRawCssValues } from "./check-css-tokens.js";
 
 it("reports raw colours, lengths, durations and z-indexes, and accepts token reads", () => {
   const css = `
@@ -38,5 +38,18 @@ it("skips the tokens file and the part of a file a migration slice still owns", 
   expect(checkedPart("styles/primitives.css", ".a { color: #fff; }")).toBe(".a { color: #fff; }");
   expect(checkedPart("styles/grid.css", ".a {}\n/* Modal dialogs */ .b { color: #fff; }")).toBe(
     ".a {}\n",
+  );
+});
+
+it("checks the docs sheets against the docs tokens, with the docs inputs exempt", () => {
+  const css = ".a { --sw-py: 0.2em; --sheetwrite-py: 0.2em; padding: var(--sw-py) 4px; }";
+  expect(findRawCssValues(css, DOCS_ROOT.inputs).map(({ reason }) => reason)).toEqual([
+    "length 0.2em",
+    "length 4px",
+  ]);
+  expect(checkedPart("styles/tokens.css", ".a { color: #fff; }", DOCS_ROOT)).toBe("");
+  expect(checkedPart("styles/showcase.css", ".a { color: #fff; }", DOCS_ROOT)).toBe("");
+  expect(checkedPart("styles/components.css", ".a { color: #fff; }", DOCS_ROOT)).toBe(
+    ".a { color: #fff; }",
   );
 });

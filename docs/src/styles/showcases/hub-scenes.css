@@ -851,7 +851,7 @@
 .sw-hub-functions__categories i {
   padding: 0.15em 0.6em;
   border: 1px solid var(--sw-hub-line);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-hub-panel);
   color: var(--sw-fg-muted);
   font-style: normal;
@@ -1373,7 +1373,7 @@
 .sw-hub-records code {
   padding: 0.15em 0.4em;
   border: 1px solid color-mix(in srgb, var(--sw-hub-accent) 55%, transparent);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   color: color-mix(in srgb, var(--sw-hub-accent) 75%, var(--sw-fg-strong));
   font-weight: var(--sw-weight-semibold);
   text-align: center;
@@ -1480,7 +1480,7 @@
 .sw-hub-exchange__warn {
   justify-self: start;
   padding: 0.15em 0.5em;
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-warning-soft);
   color: var(--sw-warning);
   font-weight: var(--sw-weight-semibold);

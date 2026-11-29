@@ -7,7 +7,7 @@
   margin: var(--sw-space-6) 0 var(--sw-space-8);
   padding: var(--sw-space-6);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xl);
+  border-radius: var(--sw-radius-lg);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font-variant-numeric: tabular-nums;
@@ -83,7 +83,7 @@
 .speed-story__card {
   padding: var(--sw-space-4);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-0);
 }
 
@@ -198,7 +198,7 @@
   min-height: 1.875rem;
   margin: 0 calc(var(--sw-space-2) * -1) !important;
   padding: 0 var(--sw-space-2);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   transition: background-color var(--sw-motion-fast, 120ms) ease;
 }
 
@@ -238,7 +238,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sw-space-1);
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   color: var(--sw-accent);
   font-size: var(--sw-text-small);
   font-weight: 600;
@@ -368,7 +368,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sw-space-2);
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   color: var(--sw-fg-strong);
   font-size: var(--sw-text-small);
   font-weight: 600;
@@ -386,7 +386,7 @@
   width: 1.75rem;
   height: 1rem;
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background:
     radial-gradient(circle at 0.5rem 50%, var(--sw-fg-muted) 0.3rem, transparent 0.32rem),
     var(--sw-surface-2);
@@ -402,8 +402,8 @@
 }
 
 .speed-story__toggle:focus-visible + .speed-story__toggle-label {
-  outline: var(--sw-focus-ring-width) solid var(--sw-focus-ring);
-  outline-offset: var(--sw-focus-ring-offset);
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }
 
 .speed-story__toggle:checked ~ :is(.lane-legend, .lane-table),

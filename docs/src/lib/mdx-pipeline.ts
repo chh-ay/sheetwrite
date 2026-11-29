@@ -476,7 +476,7 @@ const expressive_code_options: RehypeExpressiveCodeOptions = {
     uiFontFamily: "var(--sw-font-body)",
     uiFontSize: "var(--sw-text-caption)",
     uiFontWeight: "var(--sw-weight-semibold)",
-    borderRadius: "var(--sw-radius-lg)",
+    borderRadius: "var(--sw-radius-surface)",
     borderColor: "var(--sw-border)",
     focusBorder: "var(--sw-accent)",
     scrollbarThumbColor: "var(--sw-border-strong)",
