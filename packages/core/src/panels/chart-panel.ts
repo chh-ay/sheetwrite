@@ -18,6 +18,7 @@ import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import { pivotValueCaptions, plotsPivotValue, withPivotValue } from "./chart-model.js";
 import {
   committingInput,
+  panelCheckbox,
   panelField,
   panelSection,
   rejectionMessage,
@@ -199,11 +200,7 @@ function render_chart_panel(
       value_captions = captions.join("\n");
       value_list.replaceChildren(
         ...captions.map((caption, slot) => {
-          const label = document.createElement("label");
-          label.className = "sheetwrite-panel-check";
-          const box = document.createElement("input");
-          box.type = "checkbox";
-          box.dataset.focusKey = `value-${slot}`;
+          const { element: label, box } = panelCheckbox(caption, false, `value-${slot}`);
           box.addEventListener("change", () => {
             const message = commit(
               (current) =>
@@ -213,7 +210,6 @@ function render_chart_panel(
             value_error.hidden = message === null;
             if (message !== null) box.checked = !box.checked;
           });
-          label.append(box, document.createTextNode(caption));
           return label;
         }),
       );
@@ -237,18 +233,17 @@ function render_chart_panel(
 
   // Format Axis › Multi-level Category Labels in Excel; it shows only when the categories have levels.
   const axis_section = panelSection("Category axis");
-  const levels_label = document.createElement("label");
-  levels_label.className = "sheetwrite-panel-check";
-  const levels_box = document.createElement("input");
-  levels_box.type = "checkbox";
-  levels_box.dataset.focusKey = "multi-level-labels";
+  const { element: levels_label, box: levels_box } = panelCheckbox(
+    "Multi-level category labels",
+    false,
+    "multi-level-labels",
+  );
   levels_box.addEventListener("change", () => {
     const on = levels_box.checked;
     if (commit((chart) => with_axis_setting(chart, "multiLevelLabels", on ? undefined : false))) {
       levels_box.checked = !on;
     }
   });
-  levels_label.append(levels_box, document.createTextNode("Multi-level category labels"));
   axis_section.appendChild(levels_label);
 
   /**

@@ -12,8 +12,10 @@ import { selectionRange } from "./chart-model.js";
 import {
   panelActions,
   panelButton as button,
+  panelCheckbox,
   panelField,
   panelSection,
+  panelSubmit,
   panelTextInput,
   rejectionMessage,
   selectOf,
@@ -31,21 +33,6 @@ const KEY_OUTSIDE = "Pick sort columns inside the range.";
 interface SortLevel {
   col: number;
   ascending: boolean;
-}
-
-function checkbox(
-  label: string,
-  checked: boolean,
-  focus_key: string,
-): { element: HTMLLabelElement; box: HTMLInputElement } {
-  const element = document.createElement("label");
-  element.className = "sheetwrite-panel-check";
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.checked = checked;
-  box.dataset.focusKey = focus_key;
-  element.append(box, label);
-  return { element, box };
 }
 
 /**
@@ -94,12 +81,16 @@ export function sortPanel(grid: Grid): GridPanel {
       const range_input = panelTextInput();
       range_input.value = start === null ? "" : formatRangeText(start, sheets, sheet);
       const range_field = panelField("Range", range_input, "sort-range");
-      const header = checkbox(
+      const header = panelCheckbox(
         "My data has headers",
         start !== null && looksLikeHeader(grid.store, start),
         "sort-header",
       );
-      const view_only = checkbox("Sort view only (cells keep their rows)", false, "sort-view-only");
+      const view_only = panelCheckbox(
+        "Sort view only (cells keep their rows)",
+        false,
+        "sort-view-only",
+      );
       const header_box = header.box;
       const view_only_box = view_only.box;
 
@@ -164,12 +155,7 @@ export function sortPanel(grid: Grid): GridPanel {
         draw_levels();
       });
 
-      const sort = document.createElement("button");
-      sort.type = "submit";
-      sort.className = "sheetwrite-panel-control";
-      sort.dataset.variant = "primary";
-      sort.textContent = "Sort";
-      sort.dataset.focusKey = "sort-apply";
+      const sort = panelSubmit("Sort", "sort-apply");
 
       const sync_view_only = (): void => {
         range_input.disabled = view_only_box.checked;

@@ -22,6 +22,12 @@ const LISTED_VALUES = 5;
 /** Characters of a listed value before it is cut with an ellipsis. */
 const LISTED_TEXT_LENGTH = 24;
 
+/** Excel's merge warning and the values it lists, one line each. */
+export interface MergeWarning {
+  readonly message: string;
+  readonly details: readonly string[];
+}
+
 /** A merge's inclusive bounds, in rows and columns of the active sheet. */
 interface MergeBounds {
   r0: number;
@@ -42,7 +48,7 @@ interface MergeBounds {
 export function mergeSelection(
   deps: StyleActionsDeps,
   center: boolean,
-  warn?: (message: string) => Promise<boolean>,
+  warn?: (warning: MergeWarning) => Promise<boolean>,
 ): void {
   const merge = merge_bounds(deps);
   if (merge === null) return;
@@ -141,17 +147,19 @@ function merge_values(deps: StyleActionsDeps, merge: MergeBounds): MergeValues {
       const shown =
         text.length > LISTED_TEXT_LENGTH ? `${text.slice(0, LISTED_TEXT_LENGTH - 1)}…` : text;
       const reference = `${colToA1(col)}${deps.toDataRow(row) + 1}`;
-      result.listed.push(`${reference}: ${typeof value === "string" ? `'${shown}'` : shown}`);
+      result.listed.push(`${reference}: ${shown}`);
     }
   }
   return result;
 }
 
-/** Excel's warning, then the values the merge would discard and where they are. */
-function merge_warning({ listed, discarded }: MergeValues): string {
+/** Excel's warning, then the values the merge would discard and where they are, one per line. */
+function merge_warning({ listed, discarded }: MergeValues): MergeWarning {
   const more = discarded - listed.length;
-  const values = more > 0 ? `${listed.join(", ")} and ${more} more` : listed.join(", ");
-  return `${MERGE_WARNING} ${discarded === 1 ? "This value" : "These values"} will be discarded: ${values}.`;
+  return {
+    message: `${MERGE_WARNING} ${discarded === 1 ? "This value" : "These values"} will be discarded:`,
+    details: more > 0 ? [...listed, `and ${more.toLocaleString()} more`] : listed,
+  };
 }
 
 function commit_merge(deps: StyleActionsDeps, merge: MergeBounds, center: boolean): void {

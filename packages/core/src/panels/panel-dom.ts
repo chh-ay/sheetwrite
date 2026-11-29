@@ -1,6 +1,7 @@
 // DOM helpers shared by the side panels, and the message a panel shows when
 // the grid rejects a change.
 
+import { selectBox } from "../dialog-fields.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
 const NOT_APPLIED = "The grid did not accept this change.";
@@ -40,13 +41,13 @@ export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
   const text = document.createElement("span");
   text.className = "sheetwrite-panel-label";
   text.textContent = label;
-  control.classList.add("sheetwrite-panel-control");
+  panelControl(control);
   control.dataset.focusKey = focusKey;
   const error = document.createElement("span");
   error.className = "sheetwrite-panel-error";
   error.id = error_id;
   error.hidden = true;
-  element.append(text, control, error);
+  element.append(text, control instanceof HTMLSelectElement ? selectBox(control) : control, error);
 
   return {
     element,
@@ -147,10 +148,31 @@ export function panelSection(title: string): HTMLElement {
   const section = document.createElement("section");
   section.className = "sheetwrite-panel-section";
   const heading = document.createElement("h3");
-  heading.className = "sheetwrite-panel-heading";
+  heading.className = "sheetwrite-panel-heading sheetwrite-heading";
   heading.textContent = title;
   section.appendChild(heading);
   return section;
+}
+
+/**
+ * Give `control` the shared control primitive its element calls for (button,
+ * text area, checkbox or input) and the panel's layout class. A select's
+ * primitive is the box around it: place {@link selectBox} of it, as
+ * {@link panelField} does.
+ */
+export function panelControl<T extends HTMLElement>(control: T): T {
+  control.classList.add("sheetwrite-panel-control");
+  if (control instanceof HTMLSelectElement) return control;
+  const primitive =
+    control instanceof HTMLButtonElement
+      ? "sheetwrite-button"
+      : control instanceof HTMLTextAreaElement
+        ? "sheetwrite-textarea"
+        : control instanceof HTMLInputElement && control.type === "checkbox"
+          ? "sheetwrite-check"
+          : "sheetwrite-input";
+  control.classList.add(primitive);
+  return control;
 }
 
 /**
@@ -163,14 +185,40 @@ export function panelButton(
   focusKey?: string,
   primary = false,
 ): HTMLButtonElement {
-  const button = document.createElement("button");
+  const button = panelControl(document.createElement("button"));
   button.type = "button";
-  button.className = "sheetwrite-panel-control";
   button.textContent = label;
   if (focusKey !== undefined) button.dataset.focusKey = focusKey;
   if (primary) button.dataset.variant = "primary";
   button.addEventListener("click", run);
   return button;
+}
+
+/** The primary button that submits a panel's form. */
+export function panelSubmit(label: string, focusKey?: string): HTMLButtonElement {
+  const button = panelControl(document.createElement("button"));
+  button.type = "submit";
+  button.dataset.variant = "primary";
+  button.textContent = label;
+  if (focusKey !== undefined) button.dataset.focusKey = focusKey;
+  return button;
+}
+
+/** A checkbox whose whole row is its label. */
+export function panelCheckbox(
+  label: string,
+  checked: boolean,
+  focusKey?: string,
+): { element: HTMLLabelElement; box: HTMLInputElement } {
+  const element = document.createElement("label");
+  element.className = "sheetwrite-panel-check sheetwrite-choice";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "sheetwrite-check";
+  box.checked = checked;
+  if (focusKey !== undefined) box.dataset.focusKey = focusKey;
+  element.append(box, label);
+  return { element, box };
 }
 
 /** A row of buttons that wraps on a narrow panel. */
@@ -222,7 +270,7 @@ export function panelList(label?: string): HTMLUListElement {
  */
 export function panelCard(title: string): HTMLLIElement {
   const card = document.createElement("li");
-  card.className = "sheetwrite-panel-card";
+  card.className = "sheetwrite-panel-card sheetwrite-card";
   const heading = document.createElement("strong");
   heading.className = "sheetwrite-panel-card-title";
   heading.textContent = title;

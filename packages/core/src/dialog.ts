@@ -5,6 +5,7 @@
  * it.
  */
 
+import { dialogRadios } from "./dialog-fields.js";
 import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
@@ -226,29 +227,51 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
 export interface ConfirmOptions {
   readonly title: string;
   readonly message: string;
+  /** Lines listed under the message, such as the values an action would discard. */
+  readonly details?: readonly string[];
   /** The accepting button; "OK" by default. */
   readonly ok?: string;
 }
 
 /**
  * Ask the user to confirm, as Excel's OK and Cancel warnings do: an alert
- * dialog with the message, OK (the default) and Cancel. `result` resolves to
- * `true` for OK and to `false` for Cancel, Escape or close.
+ * dialog with the message, its details as a list, OK (the default) and
+ * Cancel. `result` resolves to `true` for OK and to `false` for Cancel,
+ * Escape or close.
  */
 export function confirmDialog(
   grid: DialogHost,
   options: ConfirmOptions,
 ): { readonly result: Promise<boolean>; close(): void } {
+  let body: string | HTMLElement = options.message;
+  if (options.details?.length) {
+    const content = document.createElement("div");
+    content.id = `sheetwrite-dialog-details-${++dialog_count}`;
+    content.className = "sheetwrite-dialog-section";
+    const message = document.createElement("p");
+    message.className = "sheetwrite-dialog-message";
+    message.textContent = options.message;
+    const list = document.createElement("ul");
+    list.className = "sheetwrite-dialog-list";
+    for (const line of options.details) {
+      const item = document.createElement("li");
+      item.textContent = line;
+      list.append(item);
+    }
+    content.append(message, list);
+    body = content;
+  }
   const dialog = openDialog(grid, {
     title: options.title,
     role: "alertdialog",
-    body: options.message,
+    body,
     buttons: [
       { label: options.ok ?? "OK", value: "ok", default: true },
       { label: "Cancel", value: "cancel" },
     ],
     cancel: "cancel",
   });
+  if (typeof body !== "string") dialog.element.setAttribute("aria-describedby", body.id);
   return { result: dialog.result.then((value) => value === "ok"), close: () => dialog.close() };
 }
 
@@ -296,41 +319,27 @@ function choice_dialog(
   grid: DialogHost,
   options: ChoiceOptions,
 ): { readonly result: Promise<string | null>; close(): void } {
-  const group = document.createElement("fieldset");
-  group.className = "sheetwrite-dialog-choices";
-  const legend = document.createElement("legend");
-  legend.className = "sheetwrite-dialog-legend";
-  legend.textContent = options.title;
-  group.append(legend);
-  const name = `sheetwrite-dialog-choice-${++dialog_count}`;
-  const radios: HTMLInputElement[] = [];
-  for (const choice of options.choices) {
-    const label = document.createElement("label");
-    label.className = "sheetwrite-dialog-choice";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = name;
-    radio.value = choice.value;
-    radio.checked = choice.value === options.initial;
-    label.append(radio, choice.label);
-    group.append(label);
-    radios.push(radio);
-  }
-
+  // The dialog's title names the group, as Excel's Insert and Delete show no other.
+  const choices = dialogRadios(
+    `sheetwrite-dialog-choice-${++dialog_count}`,
+    null,
+    options.choices.map((choice) => [choice.value, choice.label] as const),
+    options.initial,
+  );
   const dialog = openDialog(grid, {
     title: options.title,
-    body: group,
+    body: choices.group,
     buttons: [
       { label: "OK", value: "ok", default: true },
       { label: "Cancel", value: "cancel" },
     ],
     cancel: "cancel",
-    initialFocus: radios.find((radio) => radio.checked),
+    initialFocus: choices.inputs.find((radio) => radio.checked),
   });
+  const title = dialog.element.getAttribute("aria-labelledby");
+  if (title !== null) choices.group.setAttribute("aria-labelledby", title);
   return {
-    result: dialog.result.then((value) =>
-      value === "ok" ? (radios.find((radio) => radio.checked)?.value ?? null) : null,
-    ),
+    result: dialog.result.then((value) => (value === "ok" ? choices.value() : null)),
     close: () => dialog.close(),
   };
 }

@@ -693,18 +693,15 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   },
   "data-validation": {
     parts: [
-      ".sheetwrite-data-validation-tabs",
+      ".sheetwrite-data-validation .sheetwrite-dialog-tabs",
       ".sheetwrite-dialog-choice:has-text('In-cell dropdown')",
     ],
   },
-  // The Number tab's Category list, cut to its first four categories, and the
-  // Sample of the selected cell in that category. The dialog is laid out as
-  // wide as the card, so they show at full size.
+  // The Number tab's Category and the Sample of the selected cell in that
+  // category. The dialog is laid out as wide as the card, so they show at
+  // full size.
   "format-cells": {
-    parts: [
-      ".sheetwrite-format-cells-panel >> nth=0 >> .sheetwrite-dialog-field >> nth=0",
-      ".sheetwrite-format-cells-panel >> nth=0 >> .sheetwrite-dialog-field >> nth=1",
-    ],
+    parts: [".sheetwrite-format-cells [role=tabpanel] >> nth=0 >> .sheetwrite-dialog-row"],
     steps: async (page) => {
       await page
         .locator(".sheetwrite-format-cells-dialog")
@@ -712,9 +709,6 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
           (dialog, width) => ((dialog as HTMLElement).style.width = `${width}px`),
           FORMAT_CELLS_CARD_DIALOG_WIDTH,
         );
-      await page
-        .locator(".sheetwrite-format-cells-panel >> nth=0 >> select >> nth=0")
-        .evaluate((list) => ((list as HTMLSelectElement).size = 4));
       await settle(page);
     },
     stage: "sectionTablet",

@@ -12,6 +12,7 @@ import {
   panelList,
   panelNote,
   panelSection,
+  panelSubmit,
   panelTextInput as text_input,
   rejectionMessage,
   selectOf,
@@ -54,12 +55,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
         formula.setError(null);
         name.control.focus();
       };
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.dataset.variant = "primary";
-      save.textContent = "Save";
-      save.dataset.focusKey = "save-name";
+      const save = panelSubmit("Save", "save-name");
       const note = panelNote(
         "References without $ signs are relative to cell A1. A name can hold a LAMBDA that calls itself up to 64 levels deep.",
       );

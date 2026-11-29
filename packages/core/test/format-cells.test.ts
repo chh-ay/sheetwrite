@@ -74,6 +74,30 @@ function set_value(element: HTMLInputElement | HTMLSelectElement, value: string)
   element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** The shown list labelled `label`: Category, or the Type list of the chosen category. */
+function listbox(dialog: HTMLElement, label: string): HTMLElement {
+  for (const list of dialog.querySelectorAll<HTMLElement>("[role=listbox]")) {
+    if (list.closest("[hidden]") !== null) continue;
+    const title = document.getElementById(list.getAttribute("aria-labelledby") ?? "");
+    if (title?.textContent === label) return list;
+  }
+  throw new Error(`no ${label} list`);
+}
+
+/** Press the option `value` of the list labelled `label`. */
+function choose(dialog: HTMLElement, label: string, value: string): void {
+  const option = [...listbox(dialog, label).querySelectorAll<HTMLElement>("[role=option]")].find(
+    (candidate) => candidate.dataset.value === value,
+  );
+  if (!option) throw new Error(`no ${value} in ${label}`);
+  option.click();
+}
+
+/** The selected option of the list labelled `label`. */
+function chosen(dialog: HTMLElement, label: string): string | undefined {
+  return listbox(dialog, label).querySelector<HTMLElement>("[aria-selected=true]")?.dataset.value;
+}
+
 describe("Format Cells", () => {
   it("opens with Ctrl+1 as a labelled dialog with Excel's five tabs", async () => {
     const dialog = await open_format_cells();
@@ -106,7 +130,7 @@ describe("Format Cells", () => {
 
   it("applies the number, alignment, font, border and fill changes as one undo step", async () => {
     const dialog = await open_format_cells();
-    set_value(control(dialog, "Category", HTMLSelectElement), "Percentage");
+    choose(dialog, "Category", "Percentage");
     set_value(control(dialog, "Decimal places", HTMLInputElement), "1");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe("50.0%");
     set_value(control(dialog, "Horizontal", HTMLSelectElement), "center");
@@ -138,7 +162,7 @@ describe("Format Cells", () => {
 
   it("shows a custom code's sample in its section's color, and keeps OK from closing while the code is empty", async () => {
     const dialog = await open_format_cells();
-    set_value(control(dialog, "Category", HTMLSelectElement), "Custom");
+    choose(dialog, "Category", "Custom");
     const code = [...dialog.querySelectorAll<HTMLInputElement>("input[type=text]")][0]!;
     const type = (text: string) => {
       code.value = text;
@@ -161,20 +185,24 @@ describe("Format Cells", () => {
 
   it("offers Excel's Fraction types and the Text category", async () => {
     let dialog = await open_format_cells();
-    set_value(control(dialog, "Category", HTMLSelectElement), "Fraction");
-    const type = [...dialog.querySelectorAll("select")].find((select) =>
-      [...select.options].some((option) => option.value === "# ?/4"),
-    )!;
-    expect(type.closest("label")!.hidden).toBe(false);
-    expect([...type.options].map((option) => option.textContent)).toContain("As quarters (2/4)");
-    set_value(type, "# ?/4");
+    choose(dialog, "Category", "Fraction");
+    const types = [...listbox(dialog, "Type").querySelectorAll("[role=option]")];
+    expect(types.map((option) => option.textContent)).toContain("As quarters (2/4)");
+    choose(dialog, "Type", "# ?/4");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe(" 2/4");
     await answerDialog(host, "OK");
     expect(cell(0, 1).style.numberFormat).toBe("# ?/4");
 
     dialog = await open_format_cells();
-    expect(control(dialog, "Category", HTMLSelectElement).value).toBe("Fraction");
-    set_value(control(dialog, "Category", HTMLSelectElement), "Text");
+    expect(chosen(dialog, "Category")).toBe("Fraction");
+    // The list takes its keys: Down moves to Text, the category after Scientific.
+    listbox(dialog, "Category").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+    );
+    listbox(dialog, "Category").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+    );
+    expect(chosen(dialog, "Category")).toBe("Text");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe("0.5");
     await answerDialog(host, "OK");
     expect(cell(1, 1).style.numberFormat).toBe("@");
