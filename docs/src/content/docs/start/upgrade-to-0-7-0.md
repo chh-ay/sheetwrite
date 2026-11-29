@@ -429,13 +429,15 @@ export function retitleChart(grid: Grid, sheet: SheetId, view: ChartView, title:
 
 Most apps never call the engine directly. If you call `CellStore` from
 `@sheetwrite/wasm` or `@sheetwrite/formulas` yourself, these methods change.
+From 0.7.2, both packages export functions that take and return plain values,
+so the code you wrote for 0.6 changes little.
 
-| 0.6 | 0.7.0 |
+| 0.6 | 0.7 |
 | --- | --- |
-| `setSparseBlock(..., numbers, texts, styles, ...)` with one string per entry | `setSparseBlock(..., numbers, textBuf, textOffsets, styles, ...)`: the UTF-8 bytes of the string entries only, in entry order. The n-th string entry owns bytes `textOffsets[n]` to `textOffsets[n + 1]`; a block without text passes an empty buffer and `[0]`. |
-| `convertXlsxFormulas(sources, exporting)`; scalar `formulaToXlsx` / `formulaFromXlsx` | `convertXlsxFormulas(sources.join(""), ends, exporting, changedIndices)`: `ends` are cumulative UTF-16 lengths (JavaScript `length`), `changedIndices` is a `Uint32Array` with one slot per source. It returns only the changed formulas and writes their input positions to the front of `changedIndices`; keep every other source. For one source use one end, `source.length`. Core's `XlsxFormulaEngine.convert` is unchanged. |
+| `setSparseBlock(..., numbers, texts, styles, ...)` with one string per entry | `setSparseCells(store, sheet, { row, col, rows, cols, offsets, kinds, numbers, texts, styles, ... })`, with one string per entry as before. `setBlockCells` and `setColumnBlockCells` do the same for `setBlockPacked` and `setColumnBlockPacked`. |
+| `convertXlsxFormulas(sources, exporting)`; scalar `formulaToXlsx` / `formulaFromXlsx` | `formulasToXlsx(engine, sources)` and `formulasFromXlsx(engine, sources)`, which return every formula in input order. For one formula, pass a list of one. Core's `XlsxFormulaEngine.convert` is unchanged. |
 | `PivotFields.names()`, `PivotFields.types()` | `takeNames()`, `takeTypes()`. Each hands the buffer over once and leaves it empty. |
-| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | Removed: use `setBlockPacked`, `setSparseBlock` or `setColumnBlockPacked`. |
+| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | Removed: use `setBlockCells`, `setSparseCells` or `setColumnBlockCells`. |
 | `DiffKernel.clearPage`, `DiffKernel.pageLength` | Removed: consume the page arrays, then call `compare` to start the next page; read the length of a returned page array. |
 | `setSheetName(sheet, id, name)` returned nothing and accepted any name | Returns whether it named the sheet. Like `renameSheet`, it refuses an empty name, a name another sheet holds in any case, and another sheet's id, and then changes nothing. |
 | `search(sheet, cols, query, caseInsensitive, wholeCell)` matched `query` as plain text | `query` takes Excel's wildcards: `*`, `?`, and `~` before a literal `*`, `?` or `~`. A sixth argument, `formulas`, matches a formula cell by its formula text; without it, cells match by their values. |
@@ -452,19 +454,14 @@ const names = fields.names();
 const types = fields.types();
 ```
 
-After:
+After, from 0.7.2:
 
 ```js partial="requires an engine CellStore, its block arrays and a PivotFields list"
-// The UTF-8 bytes of the string entries.
-// String entries have kind 2.
-const encoder = new TextEncoder();
-const parts = texts.filter((_, i) => kinds[i] === 2).map((text) => encoder.encode(text));
-const textOffsets = new Uint32Array(parts.length + 1);
-parts.forEach((part, i) => (textOffsets[i + 1] = textOffsets[i] + part.length));
-const textBuf = new Uint8Array(textOffsets[parts.length]);
-parts.forEach((part, i) => textBuf.set(part, textOffsets[i]));
-cells.setSparseBlock(sheet, row, col, rows, cols, offsets, kinds, numbers,
-  textBuf, textOffsets, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets);
+import { setSparseCells } from "@sheetwrite/wasm";
+
+// The same arrays, with one string per entry.
+setSparseCells(cells, sheet, { row, col, rows, cols, offsets, kinds, numbers,
+  texts, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets });
 
 // Take each buffer once.
 const names = fields.takeNames();
@@ -472,8 +469,8 @@ const types = fields.takeTypes();
 fields.free();
 ```
 
-XLSX formula conversion takes one joined string and returns only the changed
-formulas.
+XLSX formula conversion takes the list and returns every formula, in input
+order. An unchanged formula is the string you passed.
 
 Before:
 
@@ -481,18 +478,22 @@ Before:
 const converted = engine.convertXlsxFormulas(sources, true);
 ```
 
-After:
+After, from 0.7.2:
 
 ```js partial="requires an engine module and an array of formula sources"
-let end = 0;
-const ends = Uint32Array.from(sources, (source) => (end += source.length));
-const changedIndices = new Uint32Array(sources.length);
-const changed = engine.convertXlsxFormulas(sources.join(""), ends, true, changedIndices);
-const converted = sources.slice();
-changed.forEach((formula, position) => {
-  converted[changedIndices[position]] = formula;
-});
+import { formulasToXlsx } from "@sheetwrite/wasm";
+
+const converted = formulasToXlsx(engine, sources);
 ```
+
+The functions call the raw methods, which stay as the low-level transport.
+Most code should use the functions. `setSparseBlock`, `setBlockPacked` and
+`setColumnBlockPacked` take the text cells as one UTF-8 buffer and the byte
+offset of each, which `packTexts(texts)` builds. `convertXlsxFormulas(joined,
+ends, exporting, changedIndices)` takes the sources joined, their cumulative
+UTF-16 ends and a `Uint32Array` with one slot per source, and returns only the
+changed formulas. 0.7.0 and 0.7.1 have only the raw methods. See
+[Call the engine directly](/docs/start/choose-an-engine/#call-the-engine-directly).
 
 ## Keyboard defaults
 
