@@ -1,6 +1,5 @@
 /* @sheetwrite/core/styles/dashboard.css: the dashboard view. Its charts need
-   charts.css. Items are cards, slicer values are chips and the drop preview
-   is an empty card (primitives.css); this file lays them out on the grid. */
+   charts.css. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite-dashboard {
@@ -31,7 +30,6 @@
   gap: var(--sheetwrite-space-2);
 }
 
-/* A card whose header and body set their own padding. */
 .sheetwrite-dashboard-item {
   position: relative;
   display: flex;
@@ -42,7 +40,6 @@
   overflow: hidden;
 }
 
-/* An item in keyboard move or resize mode keeps the focus ring. */
 .sheetwrite-dashboard-item:focus-visible,
 .sheetwrite-dashboard-item[data-mode] {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
@@ -95,7 +92,6 @@
   padding: 0;
 }
 
-/* The resize grip: a triangle in the card's corner, a handle and a half wide. */
 .sheetwrite-dashboard-resize {
   position: absolute;
   inset-block-end: 0;
@@ -106,8 +102,6 @@
   background: linear-gradient(135deg, transparent 50%, var(--sheetwrite-color-edge) 50%);
 }
 
-/* Where a dragged item lands: an empty card drawn in the accent, or in the
-   danger colour over a place another item holds. */
 .sheetwrite-dashboard-preview[data-empty] {
   z-index: var(--sheetwrite-z-overlay);
   border-width: var(--sheetwrite-focus-width);

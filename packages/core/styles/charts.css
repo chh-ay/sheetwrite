@@ -1,6 +1,5 @@
 /* @sheetwrite/core/styles/charts.css: charts placed over the cells. The
-   series colours are inputs in tokens.css. A selected chart draws the shared
-   selection ring (`.sheetwrite-ring[data-selected]`, primitives.css). */
+   series colours are inputs in tokens.css. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite {
@@ -41,10 +40,8 @@
   text-align: center;
 }
 
-/* Resize handles, centred on the frame's edges and corners: each sits half
-   its own size outside the edge. */
+/* Resize handles, each centred on its edge or corner point. */
 .sheetwrite-object-handle {
-  --sheetwrite-object-handle-offset: calc(var(--sheetwrite-handle) / -2);
   position: absolute;
   display: none;
   width: var(--sheetwrite-handle);
@@ -52,6 +49,7 @@
   box-sizing: border-box;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
   background: var(--sheetwrite-color-surface);
+  translate: -50% -50%;
 }
 
 .sheetwrite-object[data-selected] .sheetwrite-object-handle {
@@ -63,31 +61,31 @@
 }
 
 .sheetwrite-object-handle[data-handle^="n"] {
-  top: var(--sheetwrite-object-handle-offset);
+  top: 0;
 }
 
 .sheetwrite-object-handle[data-handle^="s"] {
-  bottom: var(--sheetwrite-object-handle-offset);
+  top: 100%;
 }
 
 .sheetwrite-object-handle[data-handle="n"],
 .sheetwrite-object-handle[data-handle="s"] {
-  left: calc(50% + var(--sheetwrite-object-handle-offset));
+  left: 50%;
   cursor: ns-resize;
 }
 
 .sheetwrite-object-handle[data-handle="e"],
 .sheetwrite-object-handle[data-handle="w"] {
-  top: calc(50% + var(--sheetwrite-object-handle-offset));
+  top: 50%;
   cursor: ew-resize;
 }
 
 .sheetwrite-object-handle[data-handle$="w"] {
-  left: var(--sheetwrite-object-handle-offset);
+  left: 0;
 }
 
 .sheetwrite-object-handle[data-handle$="e"] {
-  right: var(--sheetwrite-object-handle-offset);
+  left: 100%;
 }
 
 .sheetwrite-object-handle[data-handle="nw"],
