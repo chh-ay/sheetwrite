@@ -539,52 +539,6 @@
   border: none;
 }
 
-/* The dialog's title already names the group. */
-.sheetwrite-dialog-legend {
-  position: absolute;
-  width: var(--sheetwrite-hairline);
-  height: var(--sheetwrite-hairline);
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-/* A radio or checkbox row: the whole row is its label. */
-.sheetwrite-dialog-choice {
-  display: flex;
-  align-items: center;
-  gap: var(--sheetwrite-gap);
-  min-height: var(--sheetwrite-control-height);
-  cursor: pointer;
-}
-
-.sheetwrite-dialog-choice:has(input:disabled) {
-  opacity: var(--sheetwrite-disabled-opacity);
-  cursor: default;
-}
-
-.sheetwrite-dialog-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sheetwrite-space-1);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-}
-
-.sheetwrite-dialog-tab {
-  min-height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-3);
-  border: none;
-  border-bottom: var(--sheetwrite-focus-width) solid transparent;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.sheetwrite-dialog-tab[aria-selected="true"] {
-  border-bottom-color: var(--sheetwrite-color-accent);
-  font-weight: 600;
-}
-
 /* A read-only sample of the value (Format Cells): a raised surface, not a
    field. */
 .sheetwrite-dialog-preview {
@@ -672,10 +626,6 @@
   padding-inline: calc(var(--sheetwrite-space-3) + var(--sheetwrite-hairline));
 }
 
-.sheetwrite-paste-special-dialog .sheetwrite-dialog-button:first-child {
-  margin-inline-end: auto;
-}
-
 /* The data-validation error alert (src/validation-alert.ts): the style's
    glyph beside the message, as Excel's Stop, Warning and Information icons.
    Hosts can recolour each style with --sheetwrite-validation-*. */
@@ -728,76 +678,4 @@
 .sheetwrite-data-validation {
   display: grid;
   gap: var(--sheetwrite-space-3);
-}
-
-.sheetwrite-format-cells-tabs,
-.sheetwrite-data-validation-tabs {
-  display: flex;
-  gap: var(--sheetwrite-hairline);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-}
-
-.sheetwrite-format-cells-tab,
-.sheetwrite-data-validation-tab {
-  min-height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-3);
-  border: none;
-  border-bottom: var(--sheetwrite-focus-width) solid transparent;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.sheetwrite-format-cells-tab[aria-selected="true"],
-.sheetwrite-data-validation-tab[aria-selected="true"] {
-  border-bottom-color: var(--sheetwrite-color-accent);
-  font-weight: 600;
-}
-
-.sheetwrite-format-cells-panel,
-.sheetwrite-data-validation-panel {
-  display: grid;
-  align-content: start;
-  gap: var(--sheetwrite-space-2);
-  min-height: calc(12 * 1lh);
-}
-
-.sheetwrite-format-cells-panel[hidden],
-.sheetwrite-data-validation-panel[hidden] {
-  display: none;
-}
-
-.sheetwrite-format-cells-sample {
-  min-height: 1lh;
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
-}
-
-.sheetwrite-dialog-control {
-  box-sizing: border-box;
-  min-width: 0;
-  height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-2);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-surface);
-  color: inherit;
-  font: inherit;
-}
-
-select.sheetwrite-dialog-control[size] {
-  height: auto;
-}
-
-/* Data Validation's input and error messages (src/data-validation-dialog.ts). */
-textarea.sheetwrite-dialog-control {
-  height: calc(3 * 1lh + 2 * var(--sheetwrite-space-2));
-  padding-block: var(--sheetwrite-space-2);
-  resize: vertical;
-}
-
-.sheetwrite-dialog-control[aria-invalid="true"] {
-  border-color: var(--sheetwrite-color-danger);
 }

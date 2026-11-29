@@ -31,7 +31,8 @@ export function menuButton(
   wrapper.className = "sheetwrite-panel-menu-anchor";
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "sheetwrite-panel-menu-button";
+  button.className = "sheetwrite-panel-menu-button sheetwrite-icon-button sheetwrite-button";
+  button.dataset.variant = "ghost";
   button.title = label;
   button.setAttribute("aria-label", label);
   button.setAttribute("aria-haspopup", "menu");
@@ -83,14 +84,14 @@ export function menuButton(
 
   const open = (keyboard: boolean): void => {
     menu = document.createElement("div");
-    menu.className = "sheetwrite-panel-menu";
+    menu.className = "sheetwrite-panel-menu sheetwrite-menu";
     menu.id = menu_id;
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", label);
     for (const item of items()) {
       const entry = document.createElement("button");
       entry.type = "button";
-      entry.className = "sheetwrite-panel-menu-item";
+      entry.className = "sheetwrite-panel-menu-item sheetwrite-row";
       entry.setAttribute("role", "menuitem");
       entry.tabIndex = -1;
       entry.textContent = item.label;

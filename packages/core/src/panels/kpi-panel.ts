@@ -5,7 +5,13 @@ import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { Grid, GridPanel } from "../types/grid.js";
-import { panelActions, panelField, panelStatus, rejectionMessage } from "./panel-dom.js";
+import {
+  panelActions,
+  panelField,
+  panelStatus,
+  panelSubmit,
+  rejectionMessage,
+} from "./panel-dom.js";
 
 /** Width and height, in dashboard cells, of a new KPI card. */
 const KPI_BOX = { w: 3, h: 3 } as const;
@@ -41,11 +47,7 @@ export function kpiPanel(grid: Grid, sheet: SheetId): GridPanel {
       const status = panelStatus();
       status.textContent =
         measures.length === 0 ? "Add a measure first: a KPI card shows a measure." : "";
-      const insert = document.createElement("button");
-      insert.type = "submit";
-      insert.className = "sheetwrite-panel-control";
-      insert.dataset.variant = "primary";
-      insert.textContent = "Insert";
+      const insert = panelSubmit("Insert");
       insert.disabled = measures.length === 0;
       form.append(field.element, status, panelActions(insert));
 

@@ -176,68 +176,21 @@
   font-weight: 500;
 }
 
-/* Inputs, selects and buttons share the control height; a button grows when
-   its label wraps. */
-.sheetwrite-panel-control {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-2);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-surface);
-  color: inherit;
-  font: inherit;
-}
-
-textarea.sheetwrite-panel-control,
-select.sheetwrite-panel-control[size],
-select.sheetwrite-panel-control[multiple] {
-  height: auto;
-  min-height: var(--sheetwrite-control-height);
-}
-
-textarea.sheetwrite-panel-control {
-  min-height: calc(3 * 1lh + 2 * var(--sheetwrite-space-2));
-  padding-block: var(--sheetwrite-space-2);
-  resize: vertical;
-}
-
+/* The control primitives draw inputs, selects and buttons. A panel button
+   keeps its own width, and a list box shows its rows. */
 button.sheetwrite-panel-control {
   justify-self: start;
   align-self: flex-start;
-  height: auto;
-  min-height: var(--sheetwrite-control-height);
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
-  background: var(--sheetwrite-color-raised);
-  cursor: pointer;
 }
 
-button.sheetwrite-panel-control:hover:not(:disabled, [data-variant="primary"]),
+select.sheetwrite-panel-control[size],
+select.sheetwrite-panel-control[multiple] {
+  height: auto;
+}
+
 button.sheetwrite-panel-card:hover,
 .sheetwrite-panel-kind:hover {
   background: var(--sheetwrite-color-hover);
-}
-
-.sheetwrite-panel-control:disabled {
-  opacity: var(--sheetwrite-disabled-opacity);
-  cursor: default;
-}
-
-.sheetwrite-panel-control[data-variant="primary"] {
-  border-color: var(--sheetwrite-color-accent);
-  background: var(--sheetwrite-color-accent);
-  color: var(--sheetwrite-color-on-accent);
-  font-weight: 600;
-}
-
-.sheetwrite-panel-control[data-variant="primary"]:hover:not(:disabled) {
-  background: var(--sheetwrite-color-accent-hover);
-}
-
-.sheetwrite-panel-control[aria-invalid="true"] {
-  border-color: var(--sheetwrite-color-danger);
 }
 
 .sheetwrite-panel-error {
@@ -293,16 +246,12 @@ button.sheetwrite-panel-card:hover,
   list-style: none;
 }
 
+/* The card primitive draws the box; a panel card stacks its lines. */
 .sheetwrite-panel-card {
-  box-sizing: border-box;
   display: grid;
   gap: var(--sheetwrite-space-1);
   min-width: 0;
   margin: 0;
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius-surface);
-  background: var(--sheetwrite-color-raised);
   color: inherit;
   font: inherit;
   text-align: start;
@@ -488,26 +437,8 @@ button.sheetwrite-panel-card {
   flex-basis: 100%;
 }
 
-.sheetwrite-panel-check {
-  display: flex;
-  align-items: center;
-  gap: var(--sheetwrite-gap);
-  min-height: var(--sheetwrite-control-height);
-}
-
 .sheetwrite-panel-menu-anchor {
   position: relative;
-}
-
-.sheetwrite-panel-menu-button {
-  width: var(--sheetwrite-control-height);
-  height: var(--sheetwrite-control-height);
-  padding: 0;
-  border: none;
-  border-radius: var(--sheetwrite-radius);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
 }
 
 /* A drawn chevron, so the menu button needs no glyph from the icon sheet. */
@@ -515,43 +446,13 @@ button.sheetwrite-panel-card {
   content: "\25be";
 }
 
+/* The menu primitive draws the list and its rows; it opens under its button. */
 .sheetwrite-panel-menu {
   position: absolute;
   z-index: var(--sheetwrite-z-overlay);
   top: 100%;
   inset-inline-end: 0;
-  display: grid;
   min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
-  padding: var(--sheetwrite-inset);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius-surface);
-  background: var(--sheetwrite-color-surface);
-  box-shadow: var(--sheetwrite-shadow-md);
-}
-
-.sheetwrite-panel-menu-item {
-  min-height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-3);
-  border: none;
-  border-radius: var(--sheetwrite-radius);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.sheetwrite-panel-menu-item:hover {
-  background: var(--sheetwrite-color-hover);
-}
-
-.sheetwrite-panel-menu-item[aria-disabled="true"] {
-  color: var(--sheetwrite-color-muted);
-  cursor: default;
-}
-
-.sheetwrite-panel-menu-item:focus-visible {
-  background: var(--sheetwrite-color-selected);
 }
 
 /* A value field's Number Format form in the pivot field list. */

@@ -49,6 +49,7 @@ import type {
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
+import type { ValidationCellFormat } from "./validation-alert.js";
 import { ValidationEditor } from "./validation-editor.js";
 import {
   failingValidationRule,
@@ -649,7 +650,10 @@ export class InteractionSessions {
         if (rule) {
           const text =
             typeof input === "string" ? input : this.entry_text(value, column?.type ?? "text");
-          this.alert_entry(rule, entry, text);
+          this.alert_entry(rule, entry, text, {
+            numberFormat: this.number_format_of(style, column),
+            locale: column?.numberLocale,
+          });
           return;
         }
         this.commit_cell_edit_at(entry, view_row);
@@ -742,7 +746,12 @@ export class InteractionSessions {
    * cell behind the alert as `text`; Retry and No return to it with the text
    * selected, Yes and OK store it, and Cancel drops it.
    */
-  private alert_entry(rule: DataValidationRule, entry: CellEntry, text: string): void {
+  private alert_entry(
+    rule: DataValidationRule,
+    entry: CellEntry,
+    text: string,
+    format: ValidationCellFormat,
+  ): void {
     const generation = this.generation;
     const { address } = entry;
     const current = (): number | null =>
@@ -755,7 +764,7 @@ export class InteractionSessions {
         if (view_row === null || this.isEditing) return;
         this.beginEdit(view_row, address.col, text, false, false);
         const shown = this.generation;
-        const answer = await validation_alert(this.deps.dialogs, rule).result;
+        const answer = await validation_alert(this.deps.dialogs, rule, format).result;
         if (shown !== this.generation) return;
         this.cancel_editor();
         view_row = this.deps.toViewRow(address.row);

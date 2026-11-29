@@ -18,6 +18,7 @@ import {
   panelNote,
   panelSection,
   panelStatus,
+  panelSubmit,
   panelTextInput as text_input,
   rejectionMessage,
   selectOf,
@@ -94,11 +95,7 @@ export function measurePanel(grid: Grid): GridPanel {
       const table = panelField("Table", selectOf([], ""), "measure-table");
       const formula = panelField("Formula", text_input(), "measure-formula");
       formula.control.classList.add("sheetwrite-explain-formula");
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.dataset.variant = "primary";
-      save.textContent = "Save measure";
+      const save = panelSubmit("Save measure");
       form.append(
         name.element,
         table.element,
