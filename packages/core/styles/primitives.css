@@ -115,11 +115,20 @@
   background-color: var(--sheetwrite-color-active);
 }
 
+/* On (a pressed toggle, a selected segment or chip): an accent tint with a
+   two-hairline accent edge. The edge carries the state: the accent keeps at
+   least 3:1 against the surface in both themes, where the unpressed control
+   shows a grey hairline or nothing. */
 .sheetwrite-button[aria-pressed="true"],
-.sheetwrite-icon-button[aria-pressed="true"],
+.sheetwrite-icon-button[aria-pressed="true"] {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-pressed);
+  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+}
+
 .sheetwrite-button[aria-expanded="true"],
 .sheetwrite-icon-button[aria-expanded="true"] {
-  background-color: var(--sheetwrite-color-selected);
+  background-color: var(--sheetwrite-color-active);
 }
 
 .sheetwrite-button[data-variant="primary"] {
@@ -628,9 +637,9 @@
 .sheetwrite-segment[aria-selected="true"],
 .sheetwrite-segment[aria-pressed="true"],
 .sheetwrite-segment[aria-checked="true"] {
-  border-color: var(--sheetwrite-color-line);
-  background-color: var(--sheetwrite-color-surface);
-  box-shadow: var(--sheetwrite-shadow-sm);
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-pressed);
+  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
 /* Chips and tags are pills; a key chip keeps the radius policy, as a key.
@@ -676,7 +685,8 @@ button.sheetwrite-chip:hover {
 .sheetwrite-chip[aria-checked="true"],
 .sheetwrite-chip[aria-selected="true"] {
   border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-selected);
+  background-color: var(--sheetwrite-color-pressed);
+  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
 .sheetwrite-kbd {
@@ -916,17 +926,39 @@ tr.sheetwrite-row > th {
 .sheetwrite-field:has(> .sheetwrite-field-input:disabled),
 .sheetwrite-segment:disabled,
 .sheetwrite-segment[aria-disabled="true"],
+.sheetwrite-row:disabled,
+.sheetwrite-row[aria-disabled="true"],
+.sheetwrite-swatch:disabled {
+  opacity: var(--sheetwrite-disabled-opacity);
+  cursor: default;
+}
+
+/* A disabled check, radio or switch keeps a readable box (about 2:1): a
+   lighter edge, and a grey fill where it is on. Its label turns muted. */
 .sheetwrite-check:disabled,
 .sheetwrite-check[aria-disabled="true"],
 .sheetwrite-radio:disabled,
 .sheetwrite-radio[aria-disabled="true"],
 .sheetwrite-switch:disabled,
-.sheetwrite-switch[aria-disabled="true"],
-.sheetwrite-choice:has(> :disabled),
-.sheetwrite-row:disabled,
-.sheetwrite-row[aria-disabled="true"],
-.sheetwrite-swatch:disabled {
-  opacity: var(--sheetwrite-disabled-opacity);
+.sheetwrite-switch[aria-disabled="true"] {
+  border-color: var(--sheetwrite-color-disabled);
+  background-color: var(--sheetwrite-color-raised);
+  cursor: default;
+}
+
+.sheetwrite-check:checked:disabled,
+.sheetwrite-check:indeterminate:disabled,
+.sheetwrite-check[aria-checked="true"][aria-disabled="true"],
+.sheetwrite-check[aria-checked="mixed"][aria-disabled="true"],
+.sheetwrite-radio:checked:disabled,
+.sheetwrite-radio[aria-checked="true"][aria-disabled="true"],
+.sheetwrite-switch:checked:disabled,
+.sheetwrite-switch[aria-checked="true"][aria-disabled="true"] {
+  background-color: var(--sheetwrite-color-disabled);
+}
+
+.sheetwrite-choice:has(> :disabled) {
+  color: var(--sheetwrite-color-muted);
   cursor: default;
 }
 

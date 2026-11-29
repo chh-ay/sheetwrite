@@ -15,7 +15,8 @@
       table { border-collapse: collapse; }
       th, td { padding: 6px 10px; text-align: start; vertical-align: middle; }
       th { font-weight: 600; font-size: 12px; opacity: 0.7; }
-      .stack { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      /* A cell stays a table cell, so every state lands in its own column. */
+      td.stack > * { margin: 4px 8px 4px 0; vertical-align: middle; }
       .surface-demo { width: 220px; }
     </style>
   </head>
@@ -112,6 +113,10 @@
             </td>
             <td class="stack">
               <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" disabled /> Disabled</label>
+              <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" checked disabled /> Checked</label>
+              <span class="sheetwrite-check" role="checkbox" aria-checked="mixed" aria-disabled="true" aria-label="Mixed, disabled"></span>
+              <input class="sheetwrite-radio" type="radio" name="radio-off" checked disabled aria-label="Radio, disabled" />
+              <input class="sheetwrite-switch" type="checkbox" role="switch" checked disabled aria-label="Switch, disabled" />
             </td>
             <td><input class="sheetwrite-check" type="checkbox" aria-invalid="true" aria-label="Invalid" /></td>
           </tr>

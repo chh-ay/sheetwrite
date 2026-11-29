@@ -142,6 +142,17 @@
     color-mix(in srgb, var(--sheetwrite-color-ink) 62%, var(--sheetwrite-color-surface))
   );
   --sheetwrite-color-on-accent: var(--sheetwrite-color-surface);
+  --sheetwrite-color-pressed: color-mix(
+    in srgb,
+    var(--sheetwrite-color-accent) 16%,
+    var(--sheetwrite-color-surface)
+  );
+  /* Disabled checks: about 2:1 against the surface, so the box stays visible. */
+  --sheetwrite-color-disabled: color-mix(
+    in srgb,
+    var(--sheetwrite-color-ink) 40%,
+    var(--sheetwrite-color-surface)
+  );
   --sheetwrite-color-accent-hover: color-mix(
     in srgb,
     var(--sheetwrite-color-accent) 86%,
