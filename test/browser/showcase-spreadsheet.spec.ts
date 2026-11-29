@@ -1285,3 +1285,22 @@ test("Format Cells keeps each tab's rows at the top: the tallest tab's height le
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    const name_box = page.getByRole("textbox", { name: "Cell reference" });
+    await select(page, "ZZ9");
+    await expect(name_box).not.toHaveAttribute("aria-invalid", "true");
+    await expect(name_box).toHaveValue("ZZ9");
+    await expect(page.getByRole("group", { name: "Spreadsheet grid" })).toBeFocused();
+    expect(
+      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getActiveSheetCell()),
+    ).toEqual({ sheet: "sales", row: 8, col: 701 });
+    // Scrolled to it: the column header shows ZZ.
+    await expect(page.locator('[role="columnheader"]', { hasText: /^ZZ$/ })).toHaveCount(1);
+  });
+});
