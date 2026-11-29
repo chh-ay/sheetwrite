@@ -83,6 +83,8 @@ export interface DatasourceControllerOptions {
   isCellNewerThan: (address: CellAddress, revision: number) => boolean;
   retainRevision: (revision: number) => () => void;
   onRowsLoaded: () => void;
+  /** Called when the view starts or stops waiting on `getRows` for rows it shows. */
+  onVisibleWaitChange?: (waiting: boolean) => void;
   onError: (request: Omit<DataSourceRequest, "signal">, error: unknown) => void;
   /** Monotonic clock injection for deterministic residency traces. */
   now?: () => number;
@@ -381,6 +383,7 @@ export class DatasourceController {
   private fetch_time_p90_ms = DATASOURCE_DEFAULT_FETCH_MS;
   private rows_landing = false;
   private telemetry = empty_telemetry();
+  private visible_waiting = false;
 
   private last_viewport: {
     start: number;
@@ -435,6 +438,7 @@ export class DatasourceController {
           : [];
       this.speculative_demand.length = 0;
       this.visible_wait_started.clear();
+      this.sync_visible_wait();
       this.drain_demand();
       return;
     }
@@ -501,6 +505,8 @@ export class DatasourceController {
       this.formula_read_demand.length = 0;
       this.speculative_demand.length = 0;
     }
+
+    this.sync_visible_wait();
   }
 
   getTelemetry(): DatasourcePrefetchTelemetry {
@@ -658,6 +664,7 @@ export class DatasourceController {
     this.visible_wait_durations.length = 0;
     this.visible_wait_sample_cursor = 0;
     this.visible_wait_started.clear();
+    this.sync_visible_wait();
   }
 
   resize(rowCount: number): void {
@@ -678,6 +685,7 @@ export class DatasourceController {
     this.loaded.clear();
     this.owners.clear();
     this.visible_wait_started.clear();
+    this.sync_visible_wait();
     this.last_viewport = null;
     this.schema_cache = null;
     this.last_canonical_columns = null;
@@ -1124,6 +1132,7 @@ export class DatasourceController {
         active_request.start,
         active_request.end,
       );
+      this.sync_visible_wait();
       this.finish_request(active_request);
       queueMicrotask(() => {
         if (this.destroyed || generation !== this.generation || controller.signal.aborted) return;
@@ -1169,6 +1178,7 @@ export class DatasourceController {
           active_request.start,
           active_request.end,
         );
+        this.sync_visible_wait();
         this.options.onError(request_without_signal(active_request), error);
       })
       .finally(() => {
@@ -1305,6 +1315,23 @@ export class DatasourceController {
           (this.visible_wait_sample_cursor + 1) % DATASOURCE_VISIBLE_WAIT_SAMPLE_LIMIT;
       }
     }
+
+    this.sync_visible_wait();
+  }
+
+  /**
+   * Reports when the view starts or stops waiting on `getRows`. Without a
+   * datasource nothing is ever requested, so the view never waits.
+   */
+  private sync_visible_wait(): void {
+    const waiting =
+      this.options.datasource !== undefined &&
+      this.options.loadable !== null &&
+      this.visible_wait_started.bandCount > 0;
+    if (waiting === this.visible_waiting) return;
+
+    this.visible_waiting = waiting;
+    this.options.onVisibleWaitChange?.(waiting);
   }
 
   private record_fetch_time(duration_ms: number): void {
@@ -1683,6 +1710,7 @@ export class DatasourceController {
     request.controller.abort();
     this.clear_owned(request);
     this.visible_wait_started.discard(request.columns, request.start, request.end);
+    this.sync_visible_wait();
     this.finish_request(request);
     this.telemetry.aborts += 1;
     if (reason === "reversal") this.telemetry.reversalAborts += 1;

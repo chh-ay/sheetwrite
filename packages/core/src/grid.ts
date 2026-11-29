@@ -935,6 +935,7 @@ export class GridImpl implements Grid {
           this.window_content_revision += 1;
           this.schedule_render();
         },
+        onVisibleWaitChange: (waiting) => this.aria_mirror.setBusy(waiting),
         onError: (request, error) => {
           // Identifiers and numbers only: column keys are host text, and a wide
           // request can hold thousands of bands.

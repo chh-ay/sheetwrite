@@ -150,6 +150,166 @@ function persist(event: ChangeEvent): void {
 
 Use `event.commitReason` for audit context, not to reconstruct the transaction. For offline durability and replay, persist operations with `SheetwriteStore` or your own `PersistenceAdapter`.
 
+## Loading states and skeletons
+
+A grid waits twice: for the WASM runtime before it mounts, and for datasource rows after it mounts.
+
+### Before the grid mounts
+
+Until the runtime is ready, each adapter shows its fallback inside the host element: React's `fallback` prop, Vue's `#fallback` slot or Svelte's `fallback` snippet. The host carries `aria-busy="true"` until the grid is ready or initialization fails.
+
+Give `SheetwriteGrid` (and `Sheetwrite`) a `height` or `fill`. Without one, the host has no height of its own: it collapses around the fallback, then jumps to the grid's size when the grid mounts. With one, the fallback and the grid fill the same box and nothing around them moves.
+
+A skeleton is a few bars in that box. The `--sheetwrite-skeleton` variable is the colour the grid paints its loading bars in, so the fallback matches them. The shimmer is optional and runs only when the user has not asked for reduced motion:
+
+```css partial="host stylesheet for the fallback" title="Host skeleton"
+.grid-skeleton {
+  --skeleton: var(--sheetwrite-skeleton, color-mix(in srgb, currentColor 12%, transparent));
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  height: 100%;
+  padding: 16px 12px;
+}
+
+.grid-skeleton span {
+  width: 60%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--skeleton);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grid-skeleton span {
+    background: linear-gradient(
+        90deg,
+        var(--skeleton) 40%,
+        color-mix(in srgb, var(--skeleton), transparent 50%) 50%,
+        var(--skeleton) 60%
+      )
+      0 0 / 300% 100%;
+    animation: grid-skeleton-shimmer 1.6s linear infinite;
+  }
+}
+
+@keyframes grid-skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+```
+
+<Tabs sync="framework" label="Framework">
+  <Tab title="Vanilla">
+
+Size the host and show the skeleton before `initSheetwrite`, then clear it before `createGrid`:
+
+```ts prelude="core" partial="requires a host element and workbook" title="Vanilla skeleton"
+host.style.height = "420px";
+host.innerHTML =
+  '<div class="grid-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>';
+host.setAttribute("aria-busy", "true");
+
+await initSheetwrite();
+host.replaceChildren();
+host.removeAttribute("aria-busy");
+const grid = createGrid(host, { workbook });
+```
+
+  </Tab>
+  <Tab title="React">
+
+```tsx prelude="react" partial="requires workbook and datasource declarations" title="React skeleton"
+<SheetwriteGrid
+  workbook={workbook}
+  datasource={datasource}
+  height={420}
+  fallback={
+    <div className="grid-skeleton" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </div>
+  }
+/>
+```
+
+  </Tab>
+  <Tab title="Vue">
+
+```vue prelude="vue" partial="requires workbook and datasource declarations" title="Vue skeleton"
+<SheetwriteGrid :workbook="workbook" :datasource="datasource" :height="420">
+  <template #fallback>
+    <div class="grid-skeleton" aria-hidden="true"><span /><span /><span /></div>
+  </template>
+</SheetwriteGrid>
+```
+
+  </Tab>
+  <Tab title="Svelte">
+
+```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Svelte skeleton"
+{#snippet skeleton()}
+  <div class="grid-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+{/snippet}
+
+<SheetwriteGrid {workbook} {datasource} height={420} fallback={skeleton} />
+```
+
+  </Tab>
+</Tabs>
+
+The fallback also stays when initialization fails. Show your error UI from `onInitializationError` (Vue: `initialization-error`) instead of leaving the skeleton up; see [Initialization failures](#initialization-failures).
+
+### Why the canvas does not animate
+
+An animated skeleton inside the grid would repaint every loading cell on every frame for as long as rows load. That keeps the main thread (or the render worker) busy, costs battery, competes with scrolling for the same frames, and stops a scroll from reusing the pixels it already painted. Moving placeholders also ignore users who asked for reduced motion. So the grid paints its loading placeholder once, in frames it paints anyway, and never schedules a frame for it. Animation belongs to the host's skeleton before mount, where CSS runs it off the canvas and `prefers-reduced-motion` can turn it off.
+
+### Cells that have not loaded
+
+How a cell looks before its rows arrive depends on the [datasource storage](/docs/features/data/datasources/#storage):
+
+- **Dense** (the default): an unloaded cell is blank, the same as an empty cell. Dense storage does not track which cells have loaded.
+- **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, shows a static bar about 60 % of the cell wide in `--sheetwrite-skeleton` (the text colour at 12 % over the cell) instead of the `#LOADING!` text.
+
+Only the painting changes. `getCell`, copy and export still return the `#LOADING!` error value for those cells.
+
+For assistive technology, the grid's `role="grid"` element carries `aria-busy="true"` while the rows it shows wait on `getRows`, and drops it when they arrive. A loading cell reads as "Loading".
+
+### Check load state
+
+A paged store answers which cells have loaded: `getCellLoadState(address)` for one cell (`"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`) and `isRangeFullyLoaded(range)` for a range. The grid emits no event when rows arrive, so poll while the visible rows are incomplete:
+
+```ts prelude="core" partial="requires a mounted grid with a paged datasource" title="Poll the visible rows' load state"
+import { SheetwriteStore } from "@sheetwrite/core";
+
+const status = document.querySelector<HTMLElement>("#grid-status");
+let poll: ReturnType<typeof setTimeout> | undefined;
+
+grid.on("scroll", ({ firstRow, lastRow, firstVisibleColumn, lastVisibleColumn }) => {
+  clearTimeout(poll);
+  const paged = grid.store;
+  if (!(paged instanceof SheetwriteStore)) return;
+
+  const check = () => {
+    const loaded = paged.isRangeFullyLoaded({
+      sheet: grid.getActiveSheet(),
+      start: { row: firstRow, col: firstVisibleColumn ?? 0 },
+      end: { row: lastRow, col: lastVisibleColumn ?? 0 },
+    });
+    if (status) status.textContent = loaded ? "" : "Loading rows…";
+    if (!loaded) poll = setTimeout(check, 250);
+  };
+  check();
+});
+```
+
+The scroll event's rows are view rows; they match sheet rows unless the sheet is sorted or filtered. A dense store always reports its cells as loaded.
+
 ## Initialization failures
 
 Framework components surface initialization errors instead of rendering a dead grid. React uses `fallback` and `onInitializationError`; Vue and Svelte support fallback content or slots plus their error callback/event.

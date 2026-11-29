@@ -37,6 +37,8 @@
     "loader-browser.mjs",
     "loader-node.mjs",
     "loader-state.mjs",
+    "cell-blocks.mjs",
+    "formula-batches.mjs",
     "loader.d.ts",
     "pkg/sheetwrite_wasm.js",
     "pkg/sheetwrite_wasm_factory.js",
