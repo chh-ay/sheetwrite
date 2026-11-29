@@ -68,7 +68,10 @@ function count_layout_reads(run: () => void): LayoutReads {
 }
 
 function open_editor(initial: string): HTMLTextAreaElement {
+  // The editor's host is the grid root, where tokens.css declares the tokens
+  // its border and padding read.
   const host = document.createElement("div");
+  host.className = "sheetwrite";
   document.body.appendChild(host);
   new EditController(host).begin({
     row: 0,
