@@ -7,98 +7,209 @@
   --sheetwrite-panels-ready: 1;
 }
 
-/* Side panel (Chart panel, pivot field list), docked to the grid's right edge
-   inside .sheetwrite-panel-host. It uses the ribbon's type scale: 13px body,
-   11px muted headings, 28px controls, 4px radii. */
+/* Side panel, docked to the grid's right edge inside .sheetwrite-panel-host.
+   Every panel is built from the same parts: sections with a title, fields
+   with the label above the control, button rows, and lists of cards. The
+   tokens set one spacing scale and one control height, 32 px (44 px on touch
+   screens), so the parts line up in every panel. Colours come from the widget
+   tokens, so both themes and host overrides apply. */
 .sheetwrite-panel {
+  --sheetwrite-panel-space-1: 4px;
+  --sheetwrite-panel-space-2: 8px;
+  --sheetwrite-panel-space-3: 12px;
+  --sheetwrite-panel-space-4: 16px;
+  --sheetwrite-panel-target: 32px;
+  --sheetwrite-panel-radius: 6px;
+  --sheetwrite-panel-fg: var(--sheetwrite-widget-fg, #111111);
+  --sheetwrite-panel-bg: var(--sheetwrite-widget-bg, #ffffff);
+  --sheetwrite-panel-accent: var(--sheetwrite-widget-accent, #2563eb);
+  /* Lines between sections and around cards: the grid's own line colour. */
+  --sheetwrite-panel-line: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #e5e5e5));
+  /* Control borders: 3:1 against the panel in both themes (WCAG 1.4.11). */
+  --sheetwrite-panel-edge: color-mix(
+    in srgb,
+    var(--sheetwrite-panel-fg) 50%,
+    var(--sheetwrite-panel-bg)
+  );
+  /* Secondary text: 4.5:1 against the panel in both themes. */
+  --sheetwrite-panel-muted: var(
+    --sheetwrite-widget-muted,
+    color-mix(in srgb, var(--sheetwrite-panel-fg) 62%, var(--sheetwrite-panel-bg))
+  );
+  --sheetwrite-panel-raised: color-mix(
+    in srgb,
+    var(--sheetwrite-panel-fg) 4%,
+    var(--sheetwrite-panel-bg)
+  );
+  --sheetwrite-panel-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-panel-fg) 10%,
+    var(--sheetwrite-panel-bg)
+  );
+  --sheetwrite-panel-error: var(
+    --sheetwrite-widget-error,
+    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-panel-fg))
+  );
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  border-left: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
+  min-width: 0;
+  border-left: 1px solid var(--sheetwrite-panel-line);
+  background: var(--sheetwrite-panel-bg);
+  color: var(--sheetwrite-panel-fg);
   font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+  line-height: 1.4;
   box-sizing: border-box;
 }
 
+@media (pointer: coarse) {
+  .sheetwrite-panel {
+    --sheetwrite-panel-target: 44px;
+  }
+}
+
 .sheetwrite-panel :focus-visible {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
+  outline: 2px solid var(--sheetwrite-panel-accent);
+  outline-offset: 1px;
+}
+
+/* Above the parts' own `display`, which would otherwise show them. */
+.sheetwrite-panel [hidden] {
+  display: none;
+}
+
+/* The resize handle on the panel's inner edge (src/side-panel.ts). It lies
+   inside the panel, over the body's padding, so it never covers the grid's
+   scroll bar; a line in the accent colour shows it on hover, drag and focus. */
+.sheetwrite-panel-resize {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  left: -1px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sheetwrite-panel-resize::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 3px;
+}
+
+.sheetwrite-panel-resize:hover::after,
+.sheetwrite-panel-resize[data-dragging]::after,
+.sheetwrite-panel-resize:focus-visible::after {
+  background: var(--sheetwrite-panel-accent);
+}
+
+.sheetwrite-panel-resize:focus-visible {
   outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-panel-resize {
+    width: 16px;
+  }
 }
 
 .sheetwrite-panel-header {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 12px;
-  border-bottom: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
+  gap: var(--sheetwrite-panel-space-2);
+  min-height: 48px;
+  padding: var(--sheetwrite-panel-space-1) var(--sheetwrite-panel-space-2)
+    var(--sheetwrite-panel-space-1) var(--sheetwrite-panel-space-4);
+  border-bottom: 1px solid var(--sheetwrite-panel-line);
   background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-header-bg, #f4ede1));
   color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-header-fg, #6b4a1f));
-  flex: none;
+  box-sizing: border-box;
 }
 
 .sheetwrite-panel-title {
   flex: 1;
+  min-width: 0;
   margin: 0;
-  overflow: hidden;
-  font-size: inherit;
+  font-size: 1.15em;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .sheetwrite-panel-close {
-  width: 28px;
-  height: 28px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sheetwrite-panel-target);
+  height: var(--sheetwrite-panel-target);
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--sheetwrite-panel-radius);
   background: transparent;
   color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
 /* A drawn ×, so the close button needs no glyph from the icon sheet. */
 .sheetwrite-panel-close::before {
   content: "\00d7";
-  font-size: 18px;
-  line-height: 28px;
+  font-size: 20px;
+  line-height: 1;
 }
 
 .sheetwrite-panel-close:hover,
 .sheetwrite-panel-menu-item:hover,
-.sheetwrite-panel-kind:hover {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
+.sheetwrite-panel-kind:hover,
+button.sheetwrite-panel-control:hover:not(:disabled, [data-variant="primary"]),
+button.sheetwrite-panel-card:hover {
+  background: var(--sheetwrite-menu-hover, var(--sheetwrite-panel-hover));
 }
 
+/* The scroll area. Its parts keep their height, so it scrolls instead of
+   squeezing them, and the scroll padding keeps a control scrolled into view
+   clear of its top and bottom edges. */
 .sheetwrite-panel-body {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--sheetwrite-panel-space-4);
   min-height: 0;
+  padding: var(--sheetwrite-panel-space-4);
   overflow: auto;
-  padding: 8px 12px 12px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scroll-padding-block: var(--sheetwrite-panel-space-4);
 }
 
-.sheetwrite-panel-section {
+.sheetwrite-panel-body > * {
+  flex: none;
+}
+
+/* A section: a title over its parts. A line separates it from the one before. */
+.sheetwrite-panel-section,
+.sheetwrite-panel-form {
   display: grid;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: var(--sheetwrite-panel-space-3);
+  min-width: 0;
+  margin: 0;
 }
 
-.sheetwrite-panel-section[hidden] {
-  display: none;
+.sheetwrite-panel-section + .sheetwrite-panel-section {
+  padding-top: var(--sheetwrite-panel-space-4);
+  border-top: 1px solid var(--sheetwrite-panel-line);
 }
 
 .sheetwrite-panel-heading {
-  margin: 4px 0 0;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
+  margin: 0;
+  font-size: 1em;
   font-weight: 600;
-  text-transform: uppercase;
+  line-height: 1.3;
 }
 
 /* Formulas › Explain Formula (panels/explain-panel.ts). */
@@ -109,8 +220,9 @@
 .sheetwrite-explain-formula {
   display: block;
   padding: 6px 8px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 4px;
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-raised);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -118,76 +230,235 @@
 
 .sheetwrite-explain-list {
   display: grid;
-  gap: 4px;
+  gap: var(--sheetwrite-panel-space-1);
   margin: 0;
-  padding-left: 16px;
-  overflow-wrap: anywhere;
+  padding-left: var(--sheetwrite-panel-space-4);
 }
 
 .sheetwrite-explain-reference {
   font-weight: 600;
 }
 
+/* A field: its label above its control, and an error under it. */
 .sheetwrite-panel-field {
   display: grid;
-  gap: 4px;
+  gap: var(--sheetwrite-panel-space-1);
+  min-width: 0;
 }
 
 .sheetwrite-panel-label {
-  padding: 0;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
+  color: var(--sheetwrite-panel-muted);
+  font-size: 0.92em;
+  font-weight: 500;
 }
 
+/* Inputs, selects and buttons share one height; a button grows when its
+   label wraps. */
 .sheetwrite-panel-control {
   min-width: 0;
-  height: 28px;
-  padding: 4px 6px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
+  max-width: 100%;
+  height: var(--sheetwrite-panel-target);
+  padding: 0 var(--sheetwrite-panel-space-2);
+  border: 1px solid var(--sheetwrite-panel-edge);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-bg);
   color: inherit;
   font: inherit;
   box-sizing: border-box;
 }
 
+textarea.sheetwrite-panel-control,
+select.sheetwrite-panel-control[size],
+select.sheetwrite-panel-control[multiple] {
+  height: auto;
+  min-height: var(--sheetwrite-panel-target);
+}
+
+textarea.sheetwrite-panel-control {
+  min-height: 64px;
+  padding-block: 6px;
+  resize: vertical;
+}
+
+button.sheetwrite-panel-control {
+  justify-self: start;
+  align-self: flex-start;
+  height: auto;
+  min-height: var(--sheetwrite-panel-target);
+  padding: 6px var(--sheetwrite-panel-space-3);
+  background: var(--sheetwrite-panel-raised);
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.sheetwrite-panel-control:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.sheetwrite-panel-control[data-variant="primary"] {
+  border-color: var(--sheetwrite-panel-accent);
+  background: var(--sheetwrite-panel-accent);
+  color: var(--sheetwrite-panel-bg);
+  font-weight: 600;
+}
+
+.sheetwrite-panel-control[data-variant="primary"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 85%, var(--sheetwrite-panel-fg));
+}
+
 .sheetwrite-panel-control[aria-invalid="true"] {
-  border-color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  border-color: var(--sheetwrite-panel-error);
 }
 
 .sheetwrite-panel-error {
-  color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
-  font-size: 11px;
+  color: var(--sheetwrite-panel-error);
+  font-size: 0.92em;
+}
+
+/* A row of buttons, and a row of fields side by side; both wrap. */
+.sheetwrite-panel-actions,
+.sheetwrite-panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sheetwrite-panel-space-2);
+  min-width: 0;
+}
+
+.sheetwrite-panel-row {
+  align-items: flex-end;
+}
+
+.sheetwrite-panel-row > .sheetwrite-panel-field {
+  flex: 1 1 120px;
+}
+
+.sheetwrite-panel-note,
+.sheetwrite-panel-status {
+  margin: 0;
 }
 
 .sheetwrite-panel-note {
-  margin: 0 0 8px;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
+  color: var(--sheetwrite-panel-muted);
 }
 
 .sheetwrite-panel-note[role="alert"] {
-  color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  color: var(--sheetwrite-panel-error);
+}
+
+/* An empty note or status line, a live region waiting for its text, takes no
+   room and leaves no gap. */
+.sheetwrite-panel-note:empty,
+.sheetwrite-panel-status:empty {
+  position: absolute;
+}
+
+/* A list of cards: versions, changes, queries, relationships. */
+.sheetwrite-panel-list {
+  display: grid;
+  gap: var(--sheetwrite-panel-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheetwrite-panel-card {
+  display: grid;
+  gap: var(--sheetwrite-panel-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 10px var(--sheetwrite-panel-space-3);
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-raised);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.sheetwrite-panel-card p {
+  margin: 0;
+}
+
+.sheetwrite-panel-card > :is(.sheetwrite-panel-actions, .sheetwrite-panel-form, details) {
+  margin-top: var(--sheetwrite-panel-space-1);
+}
+
+button.sheetwrite-panel-card {
+  width: 100%;
+  min-height: var(--sheetwrite-panel-target);
+  cursor: pointer;
+}
+
+.sheetwrite-panel-card[aria-pressed="true"] {
+  border-color: var(--sheetwrite-panel-accent);
+  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 10%, var(--sheetwrite-panel-bg));
+  box-shadow: inset 0 0 0 1px var(--sheetwrite-panel-accent);
+}
+
+/* A change card marks its kind with its left edge; its text names it too. */
+.sheetwrite-panel-card[data-change] {
+  border-left: 3px solid var(--sheetwrite-panel-accent);
+}
+
+.sheetwrite-panel-card[data-change="added"] {
+  border-left-color: color-mix(in srgb, #1a7f37 75%, var(--sheetwrite-panel-fg));
+}
+
+.sheetwrite-panel-card[data-change="removed"] {
+  border-left-color: var(--sheetwrite-panel-error);
+}
+
+.sheetwrite-panel-card-title {
+  font-weight: 600;
+}
+
+.sheetwrite-panel-meta {
+  display: block;
+  color: var(--sheetwrite-panel-muted);
+  font-size: 0.92em;
+}
+
+.sheetwrite-panel summary {
+  padding-block: calc((var(--sheetwrite-panel-target) - 1.4em) / 2);
+  cursor: pointer;
+}
+
+.sheetwrite-panel details > :not(summary) {
+  margin: var(--sheetwrite-panel-space-1) 0 0;
+}
+
+/* An inline question before a step that needs a second click. */
+.sheetwrite-panel-confirm {
+  display: grid;
+  gap: var(--sheetwrite-panel-space-3);
+  padding: var(--sheetwrite-panel-space-3);
+  border: 1px solid var(--sheetwrite-panel-accent);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 8%, var(--sheetwrite-panel-bg));
+}
+
+.sheetwrite-panel-confirm p {
+  margin: 0;
+}
+
+/* A read-only grid inside the panel, such as a version's preview. */
+.sheetwrite-panel-preview {
+  position: relative;
+  height: 260px;
+  min-width: 0;
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
+  overflow: hidden;
 }
 
 .sheetwrite-panel-kinds {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: var(--sheetwrite-panel-space-1);
 }
 
 .sheetwrite-panel-kind {
@@ -195,18 +466,19 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 4px 2px;
+  min-height: 44px;
+  padding: var(--sheetwrite-panel-space-1) 2px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--sheetwrite-panel-radius);
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 11px;
+  font-size: 0.92em;
   cursor: pointer;
 }
 
 .sheetwrite-panel-kind[aria-checked="true"] {
-  border-color: var(--sheetwrite-widget-accent, #2563eb);
+  border-color: var(--sheetwrite-panel-accent);
   background: var(--sheetwrite-widget-selection, #2563eb22);
 }
 
@@ -221,11 +493,12 @@
 
 .sheetwrite-panel-series {
   display: grid;
-  gap: 6px;
+  gap: var(--sheetwrite-panel-space-2);
   margin: 0;
-  padding: 6px 8px 8px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 4px;
+  padding: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-3)
+    var(--sheetwrite-panel-space-3);
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
 }
 
 .sheetwrite-panel-fields,
@@ -233,14 +506,14 @@
   display: grid;
   gap: 2px;
   margin: 0;
-  padding: 4px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 4px;
+  padding: var(--sheetwrite-panel-space-1);
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
   list-style: none;
 }
 
 .sheetwrite-panel-area {
-  min-height: 36px;
+  min-height: 40px;
 }
 
 .sheetwrite-panel-field-item,
@@ -249,9 +522,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding: 0 4px;
-  border-radius: 4px;
+  min-height: var(--sheetwrite-panel-target);
+  padding: 0 var(--sheetwrite-panel-space-1);
+  border-radius: var(--sheetwrite-panel-radius);
   cursor: grab;
 }
 
@@ -262,29 +535,21 @@
 .sheetwrite-panel-field-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sheetwrite-panel-badge {
-  padding: 0 4px;
+  padding: 0 var(--sheetwrite-panel-space-1);
   border-radius: 4px;
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
+  background: var(--sheetwrite-panel-hover);
+  color: var(--sheetwrite-panel-muted);
+  font-size: 0.92em;
 }
 
 .sheetwrite-panel-area-empty {
-  padding: 6px 4px;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
+  padding: 6px var(--sheetwrite-panel-space-1);
+  color: var(--sheetwrite-panel-muted);
+  font-size: 0.92em;
 }
 
 .sheetwrite-panel-area-item > .sheetwrite-panel-control,
@@ -295,8 +560,8 @@
 .sheetwrite-panel-check {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 24px;
+  gap: var(--sheetwrite-panel-space-2);
+  min-height: var(--sheetwrite-panel-target);
 }
 
 .sheetwrite-panel-menu-anchor {
@@ -304,11 +569,11 @@
 }
 
 .sheetwrite-panel-menu-button {
-  width: 24px;
-  height: 24px;
+  width: var(--sheetwrite-panel-target);
+  height: var(--sheetwrite-panel-target);
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--sheetwrite-panel-radius);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -326,16 +591,16 @@
   right: 0;
   display: grid;
   min-width: 160px;
-  padding: 4px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 6px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
+  padding: var(--sheetwrite-panel-space-1);
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-bg);
   box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
 }
 
 .sheetwrite-panel-menu-item {
-  height: 28px;
-  padding: 0 8px;
+  min-height: var(--sheetwrite-panel-target);
+  padding: 0 var(--sheetwrite-panel-space-2);
   border: none;
   border-radius: 4px;
   background: transparent;
@@ -346,10 +611,7 @@
 }
 
 .sheetwrite-panel-menu-item[aria-disabled="true"] {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
+  color: var(--sheetwrite-panel-muted);
   cursor: default;
 }
 
@@ -361,7 +623,7 @@
 .sheetwrite-panel-format {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sheetwrite-panel-space-1);
   width: 100%;
 }
 
@@ -371,16 +633,28 @@
 }
 
 /* The Keyboard shortcuts panel (src/keyboard-settings.ts): a dialog over the
-   grid with a searchable table of commands, their keys and Excel's default. */
+   grid with a searchable table of commands, their keys and Excel's default.
+   Its controls take the side panels' 32 px height (44 px on touch screens). */
 .sheetwrite-keyboard-settings {
+  --sheetwrite-keys-target: 32px;
   width: min(680px, calc(100% - 32px));
   max-width: none;
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-keyboard-settings {
+    --sheetwrite-keys-target: 44px;
+  }
+}
+
+.sheetwrite-keyboard-settings :is(.sheetwrite-dialog-control, .sheetwrite-dialog-button) {
+  height: var(--sheetwrite-keys-target);
 }
 
 .sheetwrite-keys {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-height: 0;
 }
 
@@ -398,7 +672,8 @@
 .sheetwrite-keys-filter {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-height: var(--sheetwrite-keys-target);
   white-space: nowrap;
 }
 
@@ -424,7 +699,7 @@
   max-height: min(420px, 55vh);
   overflow: auto;
   border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .sheetwrite-keys-table {
@@ -434,7 +709,7 @@
 
 .sheetwrite-keys-table th,
 .sheetwrite-keys-table td {
-  padding: 4px 8px;
+  padding: 6px 8px;
   text-align: left;
   vertical-align: top;
 }
@@ -453,7 +728,7 @@
 }
 
 .sheetwrite-keys-table .sheetwrite-keys-group th {
-  padding-top: 10px;
+  padding-top: 12px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -473,8 +748,9 @@
 .sheetwrite-keys-remove,
 .sheetwrite-keys-add,
 .sheetwrite-keys-reset-button {
-  min-height: 24px;
-  padding: 2px 6px;
+  min-width: var(--sheetwrite-keys-target);
+  min-height: var(--sheetwrite-keys-target);
+  padding: 2px 8px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -483,6 +759,8 @@
 }
 
 .sheetwrite-keys-chip kbd {
+  display: inline-flex;
+  align-items: center;
   cursor: default;
 }
 
@@ -530,9 +808,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px;
+  padding: 12px;
   border: 1px solid var(--sheetwrite-widget-accent, #2563eb);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .sheetwrite-keys-conflict[hidden],
@@ -554,7 +832,7 @@
 }
 
 .sheetwrite-keys-toast {
-  min-height: 28px;
+  min-height: var(--sheetwrite-keys-target);
 }
 
 .sheetwrite-keys-hidden-label {

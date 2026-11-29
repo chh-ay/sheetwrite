@@ -325,6 +325,48 @@ it("keeps a draft on the first Escape and closes on the second", async () => {
   expect(panel()).toBeNull();
 });
 
+it("resizes the panel from its handle's keys within its range and keeps the width for the next panel", async () => {
+  const { grid, host } = await setup();
+  const notes = { title: "Notes", render: () => () => {} };
+  const handle = (): Element | null => host.querySelector('.sheetwrite-panel [role="separator"]');
+  const width = () => [
+    host.querySelector<HTMLElement>(".sheetwrite-panel-host")?.style.width,
+    handle()?.getAttribute("aria-valuenow"),
+  ];
+  const press_on_handle = (name: string, shift_key = false): void => {
+    const target = handle();
+    if (target === null) throw new Error("no panel resize handle");
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: name,
+        shiftKey: shift_key,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  grid.openPanel(notes);
+  expect(width()).toEqual(["320px", "320"]);
+
+  // The handle is on the panel's left edge: Left widens, Right narrows.
+  press_on_handle("ArrowLeft");
+  expect(width()).toEqual(["336px", "336"]);
+  press_on_handle("ArrowRight", true);
+  expect(width()).toEqual(["280px", "280"]);
+  // The 900 px grid would keep 160 px of cells, but no panel is wider than 720 px.
+  press_on_handle("End");
+  press_on_handle("ArrowLeft");
+  expect(width()).toEqual(["720px", "720"]);
+  press_on_handle("Home");
+  press_on_handle("ArrowRight");
+  expect(width()).toEqual(["280px", "280"]);
+  press_on_handle("ArrowLeft");
+
+  grid.openPanel(null);
+  grid.openPanel(notes);
+  expect(width()).toEqual(["296px", "296"]);
+});
+
 it("disables Insert › Chart without a selection and on a read-only grid", async () => {
   const { grid, control, openTab: open_tab, selectRange: select_range } = await setup();
   open_tab("Insert");

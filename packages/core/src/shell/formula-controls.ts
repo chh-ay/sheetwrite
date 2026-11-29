@@ -191,7 +191,7 @@ export function createNameBox(
   };
 }
 
-const FORMULA_BAR_MIN_HEIGHT = 26;
+const FORMULA_BAR_MIN_HEIGHT = 32;
 
 /** Options for {@link createFormulaBar}. */
 export interface FormulaBarOptions {
