@@ -7,6 +7,23 @@
   --sheetwrite-tabs-ready: 1;
 }
 
+/* The grid and the shell carry the tab bar's height before it mounts, for
+   the loading skeleton (gridSkeletonStyle in skeleton.ts): a dense control at
+   the bar's type size, with a quarter of that size as py (the bar's input
+   below), plus the padding and the top rule. */
+.sheetwrite,
+.sheetwrite-shell {
+  --sheetwrite-chrome-tabbar: calc(
+    max(
+        var(--sheetwrite-target, var(--sheetwrite-chip-min)),
+        calc(
+          var(--sheetwrite-text-lg) / 2 + var(--sheetwrite-text-lg) * var(--sheetwrite-line-height)
+        )
+      ) +
+      var(--sheetwrite-text-lg) / 4 + var(--sheetwrite-hairline)
+  );
+}
+
 /* ── Sheet tab bar ────────────────────────────────────────────────────────── */
 /* grid.ts builds the bar and seeds the --sheetwrite-tab-* colours from the
    active Theme; the shell's bottom row holds the same tabs and its status.

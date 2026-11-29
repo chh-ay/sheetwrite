@@ -17,6 +17,40 @@
   --sheetwrite-ribbon-ready: 1;
 }
 
+/* The chrome's dense padding: a quarter of its text. The grid and the shell
+   also carry the chrome's heights before it mounts, for the loading skeleton
+   (gridSkeletonStyle in skeleton.ts): the sums below, from that padding and
+   the dense or touch target, with the line in the token line height. */
+.sheetwrite,
+.sheetwrite-shell,
+.sheetwrite-ribbon,
+.sheetwrite-command-toolbar,
+.sheetwrite-chrome-placeholder {
+  --sheetwrite-chrome-py: calc(var(--sheetwrite-text-md) / 4);
+}
+
+.sheetwrite,
+.sheetwrite-shell {
+  --sheetwrite-chrome-control: max(
+    var(--sheetwrite-target, var(--sheetwrite-chip-min)),
+    calc(
+      2 * var(--sheetwrite-chrome-py) + var(--sheetwrite-text-md) * var(--sheetwrite-line-height)
+    )
+  );
+  --sheetwrite-chrome-row: calc(var(--sheetwrite-chrome-control) + 4 * var(--sheetwrite-chrome-py));
+  --sheetwrite-chrome-tab-row: calc(
+    var(--sheetwrite-chrome-control) + 2 * var(--sheetwrite-chrome-py)
+  );
+  --sheetwrite-chrome-ribbon: calc(
+    var(--sheetwrite-chrome-tab-row) + 2 * var(--sheetwrite-chrome-py) + 3 *
+      var(--sheetwrite-chrome-control) + var(--sheetwrite-text-xs) * var(--sheetwrite-line-height) +
+      var(--sheetwrite-hairline)
+  );
+  --sheetwrite-chrome-ribbon-compact: calc(
+    var(--sheetwrite-chrome-tab-row) + var(--sheetwrite-chrome-row) + var(--sheetwrite-hairline)
+  );
+}
+
 /* The ribbon (config.ribbon / createRibbon) and the toolbar (config.toolbar /
    createToolbar) are dense token scopes (data-size="sm"). Their padding
    inputs re-derive every control inside, and each height below is a sum of
@@ -27,7 +61,7 @@
 .sheetwrite-ribbon,
 .sheetwrite-command-toolbar,
 .sheetwrite-chrome-placeholder {
-  --sheetwrite-py: 0.25em;
+  --sheetwrite-py: var(--sheetwrite-chrome-py);
   --sheetwrite-px: 0.375em;
   /* The tab row: a tab and the space above it. */
   --sheetwrite-ribbon-tab-row: calc(var(--sheetwrite-control-height) + var(--sheetwrite-space-4));
@@ -51,18 +85,23 @@
   user-select: none;
 }
 
+/* Heights include the bottom rule: the boxes are border-box. */
 .sheetwrite-ribbon,
 .sheetwrite-chrome-placeholder[data-chrome="ribbon"] {
-  min-height: calc(var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-panel));
+  min-height: calc(
+    var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-panel) + var(--sheetwrite-hairline)
+  );
 }
 
 .sheetwrite-ribbon[data-mode="compact"],
 .sheetwrite-chrome-placeholder[data-chrome="ribbon"][data-mode="compact"] {
-  min-height: calc(var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-row));
+  min-height: calc(
+    var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-row) + var(--sheetwrite-hairline)
+  );
 }
 
 .sheetwrite-ribbon[data-minimized="true"] {
-  min-height: var(--sheetwrite-ribbon-tab-row);
+  min-height: calc(var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-hairline));
 }
 
 .sheetwrite-chrome-placeholder[data-chrome="toolbar"] {
