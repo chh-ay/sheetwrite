@@ -694,18 +694,25 @@
    each, as Excel's dialog; Paste Link sits apart from OK and Cancel. */
 .sheetwrite-paste-special {
   display: grid;
-  gap: 10px;
+  gap: var(--sheetwrite-panel-space-3);
 }
 
+/* A titled frame of choice rows, which fill two columns top to bottom. */
 .sheetwrite-paste-special-group {
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(6, auto);
-  gap: 4px 16px;
+  gap: 0 var(--sheetwrite-panel-space-4);
   margin: 0;
-  padding: 6px 10px 8px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
+  padding: var(--sheetwrite-panel-space-1) var(--sheetwrite-panel-space-3)
+    var(--sheetwrite-panel-space-2);
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
+}
+
+.sheetwrite-paste-special-group > legend {
+  padding: 0 var(--sheetwrite-panel-space-1);
+  font-weight: 600;
 }
 
 .sheetwrite-paste-special-group + .sheetwrite-paste-special-group {
