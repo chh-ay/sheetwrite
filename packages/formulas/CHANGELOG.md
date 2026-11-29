@@ -1,5 +1,11 @@
 # @sheetwrite/formulas
 
+## 0.7.2
+
+### Patch Changes
+
+- [#1387](https://github.com/chh-ay/sheetwrite/pull/1387) [`11bc305`](https://github.com/chh-ay/sheetwrite/commit/11bc30509f4a641b73b224dc76b8df11e6f59dca) Thanks [@chh-ay](https://github.com/chh-ay)! - Call the engine directly with plain values. `setSparseCells`, `setBlockCells` and `setColumnBlockCells` write cells with one string per cell, as `setSparseBlock` took them in 0.6, and `formulasToXlsx`, `formulasFromXlsx` and `arrayFormulaIndices` take a list of formulas and return every formula in input order. They build the UTF-8 buffers, offsets and UTF-16 ends that the raw `CellStore` methods and formula functions take; the raw calls stay as the low-level transport, and `packTexts` builds their text buffer. Core builds its block text and XLSX formula batches with the same functions.
+
 ## 0.7.1
 
 No changes in this release.
