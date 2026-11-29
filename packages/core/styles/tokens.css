@@ -1,39 +1,13 @@
-/* @sheetwrite/core/styles/tokens.css: the design tokens every other part
-   reads. grid.css imports it first, so every grid has it.
+/* @sheetwrite/core/styles/tokens.css: every size and colour the other parts
+   read. grid.css imports it. The inputs ("Theming and CSS tokens" in the
+   docs) are never declared here, only read with their defaults, so a host
+   sets one on any ancestor. The rest is derived on the grid, the shell,
+   .sheetwrite-scope and each primitive: a custom property resolves its var()s
+   where it is declared, so each of those re-derives from the inputs above it.
+   Lengths stay font-relative (em, lh, cap) until the element using them. */
 
-   Inputs. Core never declares these; it reads each with its default, so a
-   host sets them in CSS on :root, the shell, the grid or one control, and
-   everything below re-derives:
-
-     --sheetwrite-font-size       1em     base UI text: by default the text
-                                          around it (the Theme's font)
-     --sheetwrite-type-ratio      1.08    type scale step
-     --sheetwrite-py              0.5em   vertical padding (density)
-     --sheetwrite-px              0.75em  horizontal padding
-     --sheetwrite-radius-policy   0.375   radius as a fraction of the pill:
-                                          0 square, 1 pill
-     --sheetwrite-target-fine     32px    control minimum, fine pointer
-     --sheetwrite-target-dense    24px    data-size="sm" minimum (WCAG 2.5.8)
-     --sheetwrite-target-coarse   44px    every control's minimum on touch
-     --sheetwrite-surface, --sheetwrite-ink, --sheetwrite-accent,
-     --sheetwrite-line            the base colours; default to the widget
-                                  colours the grid seeds from its Theme
-     --sheetwrite-danger, --sheetwrite-warning, --sheetwrite-success
-     --sheetwrite-chart-1 … -8    chart series colours
-
-   Everything else here is derived. Hosts set inputs, not derived tokens.
-
-   Derived tokens are declared on the grid, the shell, every primitive
-   (primitives.css) and .sheetwrite-scope, not once on the root: a custom
-   property resolves the var() in its value where it is declared, so an input
-   set on an element must be re-derived on that element. Put
-   .sheetwrite-scope on an area (a ribbon, a tab bar) that sets inputs for
-   everything inside it. Units are font-relative (em, lh, cap), so a token
-   resolves against the font of the element that uses it. */
-
-/* The icon size is a registered length: a primitive declares it as 1lh, and
-   it is computed there and inherited in px, so an icon slot with its own line
-   height still draws the control's icon. 16px is the sheet's own size. */
+/* Registered so a primitive's 1lh is computed there and inherited as a
+   length; 16px is the icon sheet's own size. */
 @property --sheetwrite-icon-size {
   syntax: "<length>";
   inherits: true;
@@ -62,19 +36,16 @@
 .sheetwrite-toast,
 .sheetwrite-modal,
 .sheetwrite-row {
-  /* Type: a geometric scale around the base size. Steps are for font-size,
-     where 1em is the inherited size. */
+  /* Type steps, for font-size, where 1em is the inherited size. */
   --sheetwrite-text-md: var(--sheetwrite-font-size, 1em);
   --sheetwrite-text-sm: calc(var(--sheetwrite-text-md) / var(--sheetwrite-type-ratio, 1.08));
   --sheetwrite-text-xs: calc(var(--sheetwrite-text-sm) / var(--sheetwrite-type-ratio, 1.08));
   --sheetwrite-text-lg: calc(var(--sheetwrite-text-md) * var(--sheetwrite-type-ratio, 1.08));
   --sheetwrite-text-xl: calc(var(--sheetwrite-text-lg) * var(--sheetwrite-type-ratio, 1.08));
-  /* Controls set this line height, so 1lh is the same on every platform
-     (line-height: normal depends on the font's own metrics). */
+  /* Primitives set it, so 1lh does not depend on the font's own metrics. */
   --sheetwrite-line-height: 1.25;
 
-  /* Space: py and px and their multiples. space-1 is the inset between a
-     surface's edge and the rows inside it. */
+  /* space-2 is py, space-3 px; space-1, the inset of rows in a surface. */
   --sheetwrite-space-2: var(--sheetwrite-py, 0.5em);
   --sheetwrite-space-3: var(--sheetwrite-px, 0.75em);
   --sheetwrite-space-1: calc(var(--sheetwrite-space-2) / 2);
@@ -83,11 +54,10 @@
   --sheetwrite-space-8: calc(var(--sheetwrite-space-2) * 4);
   --sheetwrite-inset: var(--sheetwrite-space-1);
 
-  /* Control box: one line of text plus py above and below, never below the
-     pointer's minimum target. The pill is half of it; the radius is the
-     policy's fraction of the pill, so it never exceeds a true pill. */
+  /* A control is one line plus py above and below, at least the pointer's
+     target. The radius is the policy's fraction of half that height, so it
+     never exceeds a true pill. */
   --sheetwrite-control-min: var(--sheetwrite-target, var(--sheetwrite-target-fine, 32px));
-  /* Chips and key chips are not controls, but stay a WCAG 2.5.8 target. */
   --sheetwrite-chip-min: var(--sheetwrite-target-dense, 24px);
   --sheetwrite-control-height: max(
     var(--sheetwrite-control-min),
@@ -98,33 +68,24 @@
   --sheetwrite-radius-surface: calc(var(--sheetwrite-radius) + var(--sheetwrite-inset));
   --sheetwrite-radius-lg: calc(var(--sheetwrite-radius) + var(--sheetwrite-space-4));
 
-  /* Optical gap: px less the empty line-box space above and below the caps,
-     never tighter than py. */
+  /* Optical gap: px less the empty line box above and below the caps. */
   --sheetwrite-gap: max(
     var(--sheetwrite-space-2),
     calc(var(--sheetwrite-space-3) - (1lh - 1cap) / 2)
   );
-
-  /* Check, radio and switch: between the cap height and the line. */
   --sheetwrite-check-size: calc((1cap + 1lh) / 2);
 
-  /* Lines: a 1 CSS px hairline, a 2px rule for focus rings, the editor and
-     selection edges, and a 3px tone edge. Plain lengths, not calc() of the
-     hairline: src/editor-textarea.ts reads the editor's border width back. */
+  /* Plain lengths: src/editor-textarea.ts reads the editor's border back. */
   --sheetwrite-hairline: 1px;
   --sheetwrite-focus-width: 2px;
   --sheetwrite-focus-offset: var(--sheetwrite-hairline);
   --sheetwrite-tone-width: 3px;
-
-  /* Object and resize handles: a quarter of the control minimum, so they
-     grow on touch screens, and never under 8px. */
   --sheetwrite-handle: max(
     8px,
     calc(var(--sheetwrite-control-min) / 4),
     calc(var(--sheetwrite-space-2) * 1.25)
   );
 
-  /* Base colours. */
   --sheetwrite-color-surface: var(
     --sheetwrite-surface,
     var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff))
@@ -145,12 +106,10 @@
   --sheetwrite-color-warning: var(--sheetwrite-warning, #f59e0b);
   --sheetwrite-color-success: var(--sheetwrite-success, #1a7f37);
 
-  /* Derived colours: ink mixed over the surface, so any theme or host
-     colour propagates. The documented widget variables a host may already
-     set (--sheetwrite-menu-hover, --sheetwrite-widget-selection, -muted,
-     -muted-bg and -error) win over the mix; the grid seeds menu-hover and
-     widget-selection from its Theme (src/widget-theme.ts), so a selected row
-     matches the canvas selection. */
+  /* Ink mixed over the surface. A documented widget variable a host sets
+     wins; the grid seeds menu-hover and widget-selection from its Theme, so
+     a selected row matches the canvas selection. 50% ink keeps 3:1 against
+     the surface (WCAG 1.4.11), 62% keeps 4.5:1. */
   --sheetwrite-color-raised: var(
     --sheetwrite-widget-muted-bg,
     color-mix(in srgb, var(--sheetwrite-color-ink) 4%, var(--sheetwrite-color-surface))
@@ -168,7 +127,6 @@
     --sheetwrite-widget-selection,
     color-mix(in srgb, var(--sheetwrite-color-accent) 16%, var(--sheetwrite-color-surface))
   );
-  /* 50% ink keeps 3:1 against the surface (WCAG 1.4.11), 62% keeps 4.5:1. */
   --sheetwrite-color-edge: color-mix(
     in srgb,
     var(--sheetwrite-color-ink) 50%,
@@ -212,8 +170,7 @@
   --sheetwrite-focus-color: var(--sheetwrite-color-accent);
   --sheetwrite-disabled-opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
 
-  /* Elevation. Shadows stay black in both themes; their offsets follow the
-     space scale. */
+  /* Shadows stay black in both themes. */
   --sheetwrite-color-shadow: rgb(0 0 0 / 18%);
   --sheetwrite-color-shadow-strong: rgb(0 0 0 / 35%);
   --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
@@ -224,9 +181,7 @@
   --sheetwrite-shadow-lg: 0 var(--sheetwrite-space-4) calc(var(--sheetwrite-space-8) * 1.5)
     var(--sheetwrite-color-shadow-strong);
 
-  /* Layers, lowest first: the overlays over the canvas, the editor, the
-     formula assist, in-grid popups, the dashboard, the status notice, then
-     menus and the popovers that open from them. */
+  /* Layers, lowest first. */
   --sheetwrite-z-overlay: 1;
   --sheetwrite-z-cells: 2;
   --sheetwrite-z-editor: 3;
@@ -234,27 +189,28 @@
   --sheetwrite-z-popup: 5;
   --sheetwrite-z-assist-list: 6;
   --sheetwrite-z-dashboard: 7;
+  /* A loading cover over the grid's chrome and panels, under the status. */
+  --sheetwrite-z-cover: 9;
   --sheetwrite-z-status: 10;
   --sheetwrite-z-menu: 1000;
   --sheetwrite-z-float: 1001;
 
-  /* Motion. */
   --sheetwrite-duration-fast: 120ms;
   --sheetwrite-duration-base: 200ms;
   --sheetwrite-ease: cubic-bezier(0.2, 0, 0, 1);
 
-  /* The cell's text inset: the canvas painter's cell padding at zoom 1
-     (cellPadding in src). The editor sets its own when the zoom changes it. */
+  /* The canvas painter's cell padding at zoom 1 (cellPadding in src); the
+     editor sets its own when the zoom changes it. */
   --sheetwrite-cell-pad: 6px;
 
-  /* Widths of popups and cards, in em so they follow the text. */
   --sheetwrite-width-sm: 18em;
   --sheetwrite-width-md: 32em;
   --sheetwrite-width-lg: 44em;
 }
 
-/* The Theme's CSS inputs (src/grid.ts resolveThemeFromCss reads them):
-   the grid's own colours, font and row height. */
+/* The Theme's CSS inputs (resolveThemeFromCss in src/grid.ts) and the chart
+   series colours, each at least 3:1 against its theme's surface (WCAG
+   1.4.11). */
 .sheetwrite {
   --sheetwrite-font: 13px / 1.4 system-ui, sans-serif;
   --sheetwrite-bg: #ffffff;
@@ -268,6 +224,14 @@
   --sheetwrite-search-active: #fbbc04;
   --sheetwrite-highlight: #e8f0fe99;
   --sheetwrite-row-height: 28;
+  --sheetwrite-chart-1: #1f6fd1;
+  --sheetwrite-chart-2: #c2410c;
+  --sheetwrite-chart-3: #15803d;
+  --sheetwrite-chart-4: #b91c1c;
+  --sheetwrite-chart-5: #7c3aed;
+  --sheetwrite-chart-6: #0e7490;
+  --sheetwrite-chart-7: #a16207;
+  --sheetwrite-chart-8: #be185d;
 }
 
 [data-theme="dark"] .sheetwrite,
@@ -277,10 +241,17 @@
   --sheetwrite-grid-line: #26262a;
   --sheetwrite-header-bg: #1a160f;
   --sheetwrite-header-fg: #e8c98a;
+  --sheetwrite-chart-1: #60a5fa;
+  --sheetwrite-chart-2: #fb923c;
+  --sheetwrite-chart-3: #4ade80;
+  --sheetwrite-chart-4: #f87171;
+  --sheetwrite-chart-5: #a78bfa;
+  --sheetwrite-chart-6: #22d3ee;
+  --sheetwrite-chart-7: #facc15;
+  --sheetwrite-chart-8: #f472b6;
 }
 
-/* One token switches every control to the touch minimum: --sheetwrite-target
-   outranks the fine and dense targets wherever it is set. */
+/* On a touch screen this one token outranks the fine and dense targets. */
 @media (pointer: coarse) {
   .sheetwrite,
   .sheetwrite-shell,
@@ -297,39 +268,12 @@
   }
 }
 
-/* ::backdrop inherits custom properties only from Chrome 122 and Safari
-   17.4, so the scrim colour is declared on it directly. */
+/* ::backdrop inherits custom properties only from Chrome 122 and Safari 17.4. */
 .sheetwrite-modal::backdrop {
   --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
 }
 
-/* Check marks for .sheetwrite-check, drawn as masks in currentColor. */
 .sheetwrite-check {
   --sheetwrite-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --sheetwrite-check-mixed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
-/* Chart series colours. Each keeps at least 3:1 against the default surface
-   of its theme (WCAG 1.4.11). Hosts may override them. */
-.sheetwrite {
-  --sheetwrite-chart-1: #1f6fd1;
-  --sheetwrite-chart-2: #c2410c;
-  --sheetwrite-chart-3: #15803d;
-  --sheetwrite-chart-4: #b91c1c;
-  --sheetwrite-chart-5: #7c3aed;
-  --sheetwrite-chart-6: #0e7490;
-  --sheetwrite-chart-7: #a16207;
-  --sheetwrite-chart-8: #be185d;
-}
-
-[data-theme="dark"] .sheetwrite,
-.dark .sheetwrite {
-  --sheetwrite-chart-1: #60a5fa;
-  --sheetwrite-chart-2: #fb923c;
-  --sheetwrite-chart-3: #4ade80;
-  --sheetwrite-chart-4: #f87171;
-  --sheetwrite-chart-5: #a78bfa;
-  --sheetwrite-chart-6: #22d3ee;
-  --sheetwrite-chart-7: #facc15;
-  --sheetwrite-chart-8: #f472b6;
 }

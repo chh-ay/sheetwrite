@@ -147,7 +147,7 @@
 }
 
 .sheetwrite-validation-option {
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -158,13 +158,17 @@
 }
 
 /* A checkbox rule's box covers one default row (the Theme's rowHeight, in
-   CSS px); its glyph fills the line inside the border. */
+   CSS px). Its glyph's line is the row less four pixels, and the glyph three
+   quarters of that line. */
 .sheetwrite-validation-checkbox {
+  --sheetwrite-validation-check-line: calc(
+    (var(--sheetwrite-row-height) - 4) * var(--sheetwrite-hairline)
+  );
   width: calc(var(--sheetwrite-row-height) * var(--sheetwrite-hairline));
   height: calc(var(--sheetwrite-row-height) * var(--sheetwrite-hairline));
   padding: 0;
-  font-size: var(--sheetwrite-text-xl);
-  line-height: calc((var(--sheetwrite-row-height) - 2) * var(--sheetwrite-hairline));
+  font-size: calc(var(--sheetwrite-validation-check-line) * 0.75);
+  line-height: var(--sheetwrite-validation-check-line);
   cursor: pointer;
 }
 

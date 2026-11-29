@@ -1,12 +1,9 @@
 /* @sheetwrite/core/styles/primitives.css: one definition of each control,
-   surface and row, built only from tokens.css. grid.css imports it after the
-   tokens, so the area parts that follow can add to a primitive without
-   repeating it. Add the class in the DOM; to change density or shape on one
-   area, set an input (--sheetwrite-py, --sheetwrite-px, …) on it.
-
-   States: :hover, :active, :focus-visible, :disabled or aria-disabled,
-   aria-invalid, selected (aria-selected, aria-current), on (aria-pressed,
-   aria-checked, :checked) and open (aria-expanded). */
+   surface and row, from tokens.css only. Add the class in the DOM; to change
+   an area's density or shape, set an input such as --sheetwrite-py on it.
+   States: hover, active, focus-visible, disabled, aria-invalid, selected
+   (aria-selected, aria-current), on (aria-pressed, aria-checked, :checked)
+   and open (aria-expanded). */
 
 /* The control box. */
 .sheetwrite-control,
@@ -42,6 +39,7 @@
 .sheetwrite-button,
 .sheetwrite-icon-button,
 .sheetwrite-field,
+.sheetwrite-select,
 .sheetwrite-segment,
 .sheetwrite-chip,
 .sheetwrite-kbd,
@@ -54,11 +52,16 @@
   .sheetwrite-button,
   .sheetwrite-icon-button,
   .sheetwrite-field,
+  .sheetwrite-select,
   .sheetwrite-segment,
   .sheetwrite-chip,
   .sheetwrite-kbd,
   .sheetwrite-row {
     --sheetwrite-icon-size: round(1lh, var(--sheetwrite-hairline));
+  }
+
+  .sheetwrite-chevron {
+    --sheetwrite-chevron-cell: round(calc(1cap * 24 / 9), var(--sheetwrite-hairline));
   }
 }
 
@@ -198,21 +201,120 @@
   --sheetwrite-edge: var(--sheetwrite-edge-label, 0px);
 }
 
-.sheetwrite-icon-slot:first-child,
-.sheetwrite-chevron:first-child,
-.sheetwrite-check:first-child,
-.sheetwrite-label:first-child,
-.sheetwrite-field-input:first-child {
+/* Only direct children of an edge parent move, so an icon or chevron nested
+   inside a slot keeps its place. Each selector ends in a class, so only
+   elements with that class check it on a restyle. */
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-icon-slot:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-chevron:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-check:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-label:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-field-input:first-child {
   margin-inline-start: var(--sheetwrite-edge);
 }
 
-.sheetwrite-icon-slot:last-child,
-.sheetwrite-chevron:last-child,
-.sheetwrite-check:last-child,
-.sheetwrite-label:last-child,
-.sheetwrite-row-hint:last-child,
-.sheetwrite-field-input:last-child,
-.sheetwrite-field-addon:last-child {
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-icon-slot:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-chevron:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-check:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-label:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-row-hint:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-field-input:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-field-addon:last-child {
   margin-inline-end: var(--sheetwrite-edge);
 }
 
@@ -246,31 +348,42 @@
   white-space: nowrap;
 }
 
-/* A chevron drawn from two borders in currentColor; it points down, or to
-   the inline end with data-direction="end" (submenus). */
+/* A chevron: the icon sheet's filterArrow glyph (cell 12, 9) in
+   currentColor, drawn so the glyph is one cap height wide (it spans 9 of
+   its cell's 24 units). It points down, or to the inline end with
+   data-direction="end" (submenus). */
 .sheetwrite-chevron {
-  display: inline-grid;
+  --sheetwrite-chevron-cell: calc(1cap * 24 / 9);
+  position: relative;
+  display: inline-block;
   flex: none;
-  place-items: center;
   width: var(--sheetwrite-icon-size);
   height: var(--sheetwrite-icon-size);
 }
 
+/* The glyph's cell is larger than the chevron's box; it is centred on it. */
 .sheetwrite-chevron::before {
   content: "";
-  width: calc(1cap / 2);
-  height: calc(1cap / 2);
-  border: solid currentColor;
-  border-width: 0 calc(1.5 * var(--sheetwrite-hairline)) calc(1.5 * var(--sheetwrite-hairline)) 0;
-  transform: translateY(-25%) rotate(45deg);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--sheetwrite-chevron-cell);
+  height: var(--sheetwrite-chevron-cell);
+  translate: -50% -50%;
+  background-color: currentColor;
+  -webkit-mask: var(--sheetwrite-icon-sheet, url("./icons.svg"))
+    calc(var(--sheetwrite-chevron-cell) * -12) calc(var(--sheetwrite-chevron-cell) * -9) /
+    calc(var(--sheetwrite-chevron-cell) * 24) no-repeat;
+  mask: var(--sheetwrite-icon-sheet, url("./icons.svg")) calc(var(--sheetwrite-chevron-cell) * -12)
+    calc(var(--sheetwrite-chevron-cell) * -9) / calc(var(--sheetwrite-chevron-cell) * 24) no-repeat;
 }
 
 .sheetwrite-chevron[data-direction="end"]::before {
-  transform: translateX(-25%) rotate(-45deg);
+  rotate: -90deg;
 }
 
 .sheetwrite-chevron[data-direction="end"]:dir(rtl)::before {
-  transform: translateX(25%) rotate(135deg);
+  rotate: 90deg;
 }
 
 /* Text fields. */
@@ -329,31 +442,40 @@
   border: 0;
 }
 
-/* A native select with a chevron at the inline end. */
+/* A select: the control box around a bare native <select> and a trailing
+   .sheetwrite-chevron, in one grid cell, so the whole box opens the list.
+   The chevron sits concentric with the box's end. */
 .sheetwrite-select {
-  appearance: none;
-  padding-inline-end: calc(var(--sheetwrite-space-3) + var(--sheetwrite-gap) + 1cap);
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:
-    calc(100% - var(--sheetwrite-space-3) - 1cap / 2) 55%,
-    calc(100% - var(--sheetwrite-space-3) - 1cap / 4) 55%;
-  background-size: calc(1cap / 4) calc(1cap / 4);
-  background-repeat: no-repeat;
+  display: inline-grid;
+  padding: 0;
   cursor: pointer;
 }
 
-.sheetwrite-select:dir(rtl) {
-  background-position:
-    calc(var(--sheetwrite-space-3) + 1cap / 4) 55%,
-    calc(var(--sheetwrite-space-3) + 1cap / 2) 55%;
+.sheetwrite-select > select,
+.sheetwrite-select > .sheetwrite-chevron {
+  grid-area: 1 / 1;
 }
 
-.sheetwrite-select[multiple],
-.sheetwrite-select[size] {
-  padding-block: var(--sheetwrite-space-1);
-  background-image: none;
+.sheetwrite-select > select {
+  appearance: none;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 calc(var(--sheetwrite-pill) + var(--sheetwrite-icon-size) / 2 + var(--sheetwrite-gap))
+    0 var(--sheetwrite-space-3);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+  outline: none;
+}
+
+.sheetwrite-select > .sheetwrite-chevron {
+  justify-self: end;
+  margin-inline-end: calc(var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2);
+  pointer-events: none;
 }
 
 /* Checkbox, radio and switch: a native input or any element with
@@ -369,7 +491,13 @@
   height: var(--sheetwrite-check-size);
   margin: 0;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
-  border-radius: calc(var(--sheetwrite-check-size) / 2 * var(--sheetwrite-radius-policy, 0.375));
+  /* A check is square: its container's radius less the inset between them
+     (concentric), between two hairlines and a quarter of its size. */
+  border-radius: clamp(
+    calc(2 * var(--sheetwrite-hairline)),
+    calc(var(--sheetwrite-radius) - var(--sheetwrite-pill) + var(--sheetwrite-check-size) / 2),
+    calc(var(--sheetwrite-check-size) / 4)
+  );
   background-color: var(--sheetwrite-color-surface);
   font: inherit;
   line-height: var(--sheetwrite-line-height);
@@ -393,31 +521,31 @@
   background-color: var(--sheetwrite-color-accent);
 }
 
-/* The mark is the on-accent colour painted through the glyph's mask, over
-   the accent fill. */
-.sheetwrite-check:checked,
-.sheetwrite-check[aria-checked="true"] {
-  background-image: linear-gradient(var(--sheetwrite-color-on-accent) 0 0);
-  background-size: 100% 100%;
-  -webkit-mask:
-    var(--sheetwrite-check-mark) center / 100% no-repeat,
-    linear-gradient(currentColor 0 0);
-  -webkit-mask-composite: source-out;
-  mask:
-    var(--sheetwrite-check-mark) center / 100% no-repeat exclude,
-    linear-gradient(currentColor 0 0);
-  background-image: none;
+/* The mark is a pseudo-element in the on-accent colour, shaped by the glyph
+   as a mask, so the box's own focus ring stays unmasked. */
+.sheetwrite-check {
+  display: inline-grid;
+  place-content: center;
 }
 
-.sheetwrite-check:indeterminate,
-.sheetwrite-check[aria-checked="mixed"] {
-  -webkit-mask:
-    var(--sheetwrite-check-mixed) center / 100% no-repeat,
-    linear-gradient(currentColor 0 0);
-  -webkit-mask-composite: source-out;
-  mask:
-    var(--sheetwrite-check-mixed) center / 100% no-repeat exclude,
-    linear-gradient(currentColor 0 0);
+.sheetwrite-check::before {
+  content: "";
+  width: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline));
+  height: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-check:checked::before,
+.sheetwrite-check[aria-checked="true"]::before {
+  background-color: var(--sheetwrite-color-on-accent);
+  -webkit-mask: var(--sheetwrite-check-mark) center / 100% no-repeat;
+  mask: var(--sheetwrite-check-mark) center / 100% no-repeat;
+}
+
+.sheetwrite-check:indeterminate::before,
+.sheetwrite-check[aria-checked="mixed"]::before {
+  background-color: var(--sheetwrite-color-on-accent);
+  -webkit-mask: var(--sheetwrite-check-mixed) center / 100% no-repeat;
+  mask: var(--sheetwrite-check-mixed) center / 100% no-repeat;
 }
 
 /* A radio's dot is concentric: the surface ring inside the accent border. */
@@ -529,10 +657,13 @@
   vertical-align: middle;
 }
 
+/* A chip is always a pill, whatever the policy; it does not change the
+   policy its children inherit. */
 .sheetwrite-chip {
-  --sheetwrite-radius-policy: 1;
+  --sheetwrite-edge-label: calc(var(--sheetwrite-pill) * 0.2146);
   border-radius: var(--sheetwrite-pill);
 }
+
 button.sheetwrite-chip {
   cursor: pointer;
 }
@@ -767,7 +898,7 @@ tr.sheetwrite-row > th {
 /* Invalid fields: the border and the focus ring turn to danger. */
 .sheetwrite-input[aria-invalid="true"],
 .sheetwrite-textarea[aria-invalid="true"],
-.sheetwrite-select[aria-invalid="true"],
+.sheetwrite-select:has(> select[aria-invalid="true"]),
 .sheetwrite-field:has(> .sheetwrite-field-input[aria-invalid="true"]),
 .sheetwrite-check[aria-invalid="true"] {
   --sheetwrite-focus-color: var(--sheetwrite-color-danger);
@@ -781,7 +912,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-icon-button[aria-disabled="true"],
 .sheetwrite-input:disabled,
 .sheetwrite-textarea:disabled,
-.sheetwrite-select:disabled,
+.sheetwrite-select:has(> select:disabled),
 .sheetwrite-field:has(> .sheetwrite-field-input:disabled),
 .sheetwrite-segment:disabled,
 .sheetwrite-segment[aria-disabled="true"],
@@ -818,7 +949,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-icon-slot:focus-visible,
 .sheetwrite-input:focus-visible,
 .sheetwrite-textarea:focus-visible,
-.sheetwrite-select:focus-visible,
+.sheetwrite-select:focus-within,
 .sheetwrite-field:focus-within,
 .sheetwrite-segment:focus-visible,
 .sheetwrite-check:focus-visible,
