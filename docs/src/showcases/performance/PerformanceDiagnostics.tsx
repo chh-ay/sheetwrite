@@ -169,7 +169,7 @@ function PagingSection() {
       </details>
 
       <details class="sw-sp-debug-disclosure" data-testid="scale-global-details">
-        <DisclosureSummary note="SUM + full-sheet CSV" title="Try incomplete global operations" />
+        <DisclosureSummary note="SUM + full-sheet CSV" title="Try operations that need every row" />
         <div class="sw-sp-console">
           <div class="sw-sp-console__intro">
             <h3>Whole-sheet answers need the whole sheet</h3>
@@ -246,7 +246,7 @@ function ResourcesSection() {
     <section aria-labelledby="resource-title" class="sw-sp-section" id="resources">
       <div class="sw-sp-resource-copy">
         <h2 class="sw-showcase__section-title" id="resource-title">
-          Data size, allocated memory and WASM pages, apart
+          Data size, allocated memory and WebAssembly memory, measured separately
         </h2>
         <p>
           The public resource report shows each separately. The page cache and the unsaved edits are
@@ -280,7 +280,7 @@ function ResourcesSection() {
         <details class="sw-sp-debug-disclosure">
           <DisclosureSummary
             note={`${resourceOwners().length} active owners`}
-            title="Inspect exclusive runtime owners"
+            title="See what holds memory now"
           />
           <div class="sw-sp-tablewrap">
             <table class="sw-sp-table" data-testid="scale-resource-owners">

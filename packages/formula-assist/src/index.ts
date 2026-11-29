@@ -80,7 +80,7 @@ function grid_suggester(store: Store): { suggester: FormulaSuggester; dispose():
 /**
  * The formula assist add-on. While a formula is typed in a grid's formula
  * bar, it shows the most likely rest of the formula as dimmed text after the
- * caret: Tab takes all of it, Ctrl+→ one word, and Esc hides it. It predicts
+ * caret: Tab takes all of it, Ctrl+→ one word (⌥→ on a Mac), and Esc hides it. It predicts
  * from the workbook itself, without network or AI: a formula that the cells
  * above and below, or left and right, agree on; the formula a run of cells in
  * the column repeats; the workbook's most common formulas; and the formula's

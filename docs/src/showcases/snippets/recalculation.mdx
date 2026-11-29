@@ -1,10 +1,22 @@
-```ts prelude="core" title="recalculation.ts"
-// 5,000 rows of SKU, price and units, each with a revenue formula such as
-// =B1*C1*(1+$G$1) that reads the price-change cell G1
+```ts title="recalculation.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type PackedCellBlock, type Workbook } from "@sheetwrite/core";
+
+// A "model" sheet of 100,000 rows. Each block holds 5,000 rows of SKU, price and
+// units, each with a revenue formula such as =B1*C1*(1+$G$1) that reads the
+// price-change cell G1.
+declare const workbook: Workbook;
 declare function orderBlock(start: number, rows: number): PackedCellBlock;
 
+await initSheetwrite();
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+
 // The grid mounts empty; the rows follow in blocks with a yield between them,
-// so the page paints and takes input while 100,000 formulas load
+// so the page paints and takes input while 100,000 formulas load. Loading goes
+// through applyRemoteOperations so it is not an undo step.
 const grid = createGrid(host, { workbook });
 for (let start = 0; start < 100_000; start += 5_000) {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -27,4 +39,6 @@ const recalcMs = performance.now() - started;
 requestAnimationFrame(() =>
   requestAnimationFrame(() => console.info({ recalcMs, paintedMs: performance.now() - started })),
 );
+
+// When the page removes the host: grid.destroy();
 ```

@@ -1,25 +1,52 @@
-```ts prelude="collaboration" title="version-history.ts"
-import { MemoryPersistenceAdapter } from "@sheetwrite/core";
+```ts title="version-history.ts"
+import "@sheetwrite/core/styles.css";
+import {
+  createGridFromSnapshot,
+  initSheetwrite,
+  MemoryPersistenceAdapter,
+  SyncCoordinator,
+  type WorkbookSnapshot,
+} from "@sheetwrite/core";
 import { historyAddon, HistoryArchive, MemoryHistoryStorage } from "@sheetwrite/core/history";
 
-// The authority journals every committed change, with its author, into the archive
+// The document to edit; a snapshot with a "budget" sheet and this documentId
+declare const snapshot: WorkbookSnapshot;
+const documentId = "budget-2027";
+
+// The server records every committed change, with its author, in the archive.
+// MemoryPersistenceAdapter stands in for your server here.
 const archive = await HistoryArchive.open({ documentId, storage: new MemoryHistoryStorage() });
 await archive.initialize(snapshot, Date.now());
-const authority = new MemoryPersistenceAdapter(snapshot);
-authority.recordHistory(documentId, archive);
+const server = new MemoryPersistenceAdapter(snapshot);
+server.recordHistory(documentId, archive);
 
 // Review › Version History and Save Version in the ribbon
 await initSheetwrite({ addons: [historyAddon()] });
-createGrid(host, {
-  workbook,
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGridFromSnapshot(host, snapshot, {
+  config: { ribbon: true },
   addons: { history: { archive, authorId: "you", sync: () => sync } },
 });
+const sync = new SyncCoordinator(grid, server, {
+  documentId,
+  serverVersion: snapshot.version ?? 0,
+  authorId: "you",
+});
+await sync.ready();
 
 // Name the committed head, compare it with the current document, restore a range
 const approved = await archive.saveVersion("Budget approved", "sam", Date.now());
-const page = await archive.diffVersions({ from: approved.id, to: "head" });
-await archive.restoreVersion(grid, approved.id, {
-  kind: "range",
-  range: { sheet: "budget", start: { row: 1, col: 4 }, end: { row: 8, col: 5 } },
-}, { sync });
+const changes = await archive.diffVersions({ from: approved.id, to: "head" });
+console.info(changes);
+await archive.restoreVersion(
+  grid,
+  approved.id,
+  { kind: "range", range: { sheet: "budget", start: { row: 1, col: 4 }, end: { row: 8, col: 5 } } },
+  { sync },
+);
+
+// When the page removes the host: sync.destroy(); grid.destroy();
 ```

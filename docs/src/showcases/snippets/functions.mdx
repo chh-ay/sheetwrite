@@ -1,8 +1,17 @@
-```ts prelude="core" title="functions.ts"
+```ts title="functions.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 import * as formulas from "@sheetwrite/formulas";
+
+// An "engineering" sheet with a distance in kilometres in B3
+declare const workbook: Workbook;
 
 // The full engine runs every family on this page
 await initSheetwrite({ engine: formulas });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
 const grid = createGrid(host, { workbook });
 
 // A formula is a cell value; the result is read back after the recalculation
@@ -10,5 +19,7 @@ const result = { sheet: "engineering", row: 4, col: 4 };
 grid.applyTransaction({
   patches: [{ op: "set", addr: result, value: { kind: "formula", src: '=CONVERT(B3,"km","mi")' } }],
 });
-grid.store.getCell(result).resolved;
+console.info(grid.store.getCell(result).resolved);
+
+// When the page removes the host: grid.destroy();
 ```

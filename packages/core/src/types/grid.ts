@@ -755,7 +755,7 @@ export interface KeyboardOptions {
 export type KeyBindings = NonNullable<KeyboardOptions["bindings"]>;
 
 /**
- * The Keyboard shortcuts panel, where the user rebinds the built-in actions.
+ * The Keyboard shortcuts dialog, where the user rebinds the built-in actions.
  * Shortcuts are a user preference, not part of the workbook: the grid emits
  * `key-bindings-change` after each change, and the host stores the bindings
  * and passes them back through `config.keyboard.bindings`.
@@ -768,7 +768,7 @@ export type KeyBindings = NonNullable<KeyboardOptions["bindings"]>;
  * ```
  */
 export interface KeyboardSettingsOptions {
-  /** Actions the panel shows read-only. A swap or a replace never changes them either. */
+  /** Actions the dialog shows read-only. A swap or a replace never changes them either. */
   locked?: readonly KeyboardAction[];
 }
 
@@ -829,7 +829,7 @@ export type ContextMenuItems =
   | ((context: ContextMenuContext) => readonly ContextMenuItem[]);
 
 /**
- * Toolbar / feature configuration. When `config` is set the built-in toolbar is
+ * Which built-in chrome and commands the grid shows. When `config` is set the built-in toolbar is
  * shown; control flags default to `true` except the opt-in `export` and
  * `keyboardSettings` flags.
  *
@@ -926,7 +926,7 @@ export interface GridConfig {
    */
   keyboard?: boolean | KeyboardOptions | ((e: KeyboardEvent, grid: Grid) => boolean);
   /**
-   * Let the user change the built-in keys in a Keyboard shortcuts panel
+   * Let the user change the built-in keys in a Keyboard shortcuts dialog
    * (default false). It opens from File › Options in the ribbon, from Shortcuts
    * in the compact ribbon's tab row, and from `grid.openKeyboardSettings()`. Pass an
    * object to lock some actions. See {@link KeyboardSettingsOptions}.
@@ -1218,7 +1218,7 @@ export interface GridEvents {
    */
   "engine-failed": { error: SheetwriteError };
   /**
-   * The user changed keys in the Keyboard shortcuts panel. `bindings` holds
+   * The user changed keys in the Keyboard shortcuts dialog. `bindings` holds
    * every action whose keys differ from Excel's defaults (`{}` after Reset
    * all); store it and pass it back as `config.keyboard.bindings`.
    */
@@ -1331,9 +1331,9 @@ export interface Grid {
   /** Platform-aware label for a bound action, or an empty string when disabled. */
   getShortcutLabel(action: KeyboardAction): string;
   /**
-   * Open the Keyboard shortcuts panel, for a host's own menu. Does nothing
-   * unless `config.keyboardSettings` is set. The panel's code loads on first
-   * use; focus returns to the element that had it when the panel closes.
+   * Open the Keyboard shortcuts dialog, for a host's own menu. Does nothing
+   * unless `config.keyboardSettings` is set. The dialog's code loads on first
+   * use; focus returns to the element that had it when the dialog closes.
    */
   openKeyboardSettings(): void;
   /** Imperative patch: merge `theme` into the accumulated base theme. */

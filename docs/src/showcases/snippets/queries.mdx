@@ -1,5 +1,10 @@
-```ts prelude="core" title="queries.ts"
+```ts title="queries.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 import { queriesAddon, querySessionOf } from "@sheetwrite/queries";
+
+// A workbook with an empty "report" sheet for the query's output table
+declare const workbook: Workbook;
 
 // The only path to source data: the host loads it, with its own credentials.
 await initSheetwrite({
@@ -12,9 +17,31 @@ await initSheetwrite({
     }),
   ],
 });
-const session = await querySessionOf(createGrid(host, { workbook }));
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
+const session = await querySessionOf(grid);
 
-// Orders from a CSV feed: keep shipped ones, merge the region list, group by region.
+// The region list, from JSON such as [{ "code": "EU", "regionName": "EMEA" }].
+// It has no output table: it only feeds the query below.
+session.define({
+  id: "regions",
+  name: "Regions",
+  source: {
+    kind: "json",
+    sourceId: "regions",
+    columns: [
+      { id: "code", name: "code", type: "text" },
+      { id: "regionName", name: "regionName", type: "text" },
+    ],
+  },
+  steps: [],
+});
+
+// Orders from a CSV feed: keep shipped ones, add each region's name from the
+// region list, and total them by region name.
 session.define({
   id: "region-totals",
   name: "Region totals",
@@ -49,4 +76,6 @@ session.define({
 
 // Every output table in one transaction, or none if a query fails.
 await session.refreshAll();
+
+// When the page removes the host: session.dispose(); grid.destroy();
 ```

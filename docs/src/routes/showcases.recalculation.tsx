@@ -59,8 +59,9 @@ function RecalculationShowcase() {
                 tabs change every number on this page.
               </li>
               <li>
-                The release benchmarks measure the same work on fixed machines; see the performance
-                pages for their results.
+                The release benchmarks measure the same work on fixed machines; see{" "}
+                <a href="/docs/performance/formula-engine/">formula engine performance</a> for their
+                results.
               </li>
             </ul>
           </ShowcaseSection>

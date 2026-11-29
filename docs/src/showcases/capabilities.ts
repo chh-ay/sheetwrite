@@ -736,7 +736,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "workflow",
     primary: "spreadsheet",
     interaction:
-      "Format and edit a two-sheet workbook from the ribbon's Home, Insert, Data and View tabs; narrow the window to watch groups shrink and fold into dropdowns.",
+      "Format and edit a three-sheet workbook from the ribbon's File, Home, Insert, Formulas, Data, Review and View tabs; narrow the window to watch groups shrink and fold into dropdowns.",
     scope: "browser",
     accessibility:
       "Tab list with arrow-key navigation, labeled groups, aria-pressed toggles, keyboard menus and lists, and Escape back to the grid.",
@@ -998,7 +998,8 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Optional package boundary",
     area: "interop",
     primary: "interoperability",
-    interaction: "Observe that XLSX support loads from @sheetwrite/xlsx only when registered.",
+    interaction:
+      "Observe that XLSX support loads from @sheetwrite/xlsx only once xlsxAddon() is installed through initSheetwrite({ addons }).",
     scope: "browser",
     accessibility: "The boundary is documented on-page in readable prose.",
     testPath: INTEROP_SPEC,
@@ -1207,7 +1208,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     accessibility: "Collaborator identity is available as text, not color-only cursors.",
     testPath: DATABASE_COLLAB_SPEC,
     sharedModules: [COLLABORATION_PROTOCOL],
-    boundary: "Presence is ephemeral and never persisted into snapshots or history.",
+    boundary: "Presence is never saved into snapshots or history.",
   },
   {
     id: "collab.conflicts",

@@ -1,15 +1,27 @@
-```ts prelude="core" title="formula-assist.ts"
+```ts title="formula-assist.ts"
+import "@sheetwrite/core/styles.css";
+import "@sheetwrite/core/shell.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 import { createFormulaBar } from "@sheetwrite/core/shell";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 
+// A sheet with monthly figures in columns B to G and a total per row
+declare const workbook: Workbook;
+
 // Install once per page; grids created afterwards get suggestions in their formula bar.
 await initSheetwrite({ addons: [formulaAssistAddon()] });
-
-const assisted = createGrid(host, { workbook });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
 const bar = document.createElement("div");
 host.before(bar);
-createFormulaBar(bar, assisted);
+createFormulaBar(bar, grid);
 
 // In the formula bar: type "=" under a column of =SUM(B2:G2), =SUM(B3:G3), …
-// Tab takes the ghost text, Ctrl+→ one word, Esc hides it until you type.
+// Tab takes the suggestion, Ctrl+→ one word of it (⌥→ on a Mac), and Esc hides
+// it until you type.
+
+// When the page removes the host: grid.destroy(); bar.remove();
 ```

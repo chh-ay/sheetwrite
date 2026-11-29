@@ -1,4 +1,18 @@
-```ts prelude="core" title="dashboards.ts"
+```ts title="dashboards.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type DashboardItem, type Workbook } from "@sheetwrite/core";
+
+// An "orders" table with a Region column (B) and a Revenue column (E)
+declare const workbook: Workbook;
+
+// Pivots and measures need the full engine
+await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
+
 // A dashboard sheet lays out pivots, charts, KPI cards and slicers on twelve columns
 grid.addSheet({ id: "dashboard", name: "Sales dashboard", kind: "dashboard" });
 grid.setPivot(
@@ -15,7 +29,7 @@ grid.setPivot(
 );
 
 const items: DashboardItem[] = [
-  // A KPI card shows a data model measure
+  // A KPI card shows a data model measure, defined below
   { id: "revenue-kpi", kind: "kpi", measure: "revenue", box: { x: 0, y: 0, w: 3, h: 3 } },
   { id: "region-pivot", kind: "pivot", pivot: "by-region", box: { x: 0, y: 3, w: 6, h: 6 } },
   // The slicer filters the KPI card and the pivot together
@@ -28,8 +42,17 @@ const items: DashboardItem[] = [
   },
 ];
 
-// Each item change is one undo step, saved and synced with the workbook
+// The measure and the items in one transaction: one undo step, saved and synced
+// with the workbook
 grid.applyTransaction({
-  patches: items.map((item) => ({ op: "setDashboardItem", sheet: "dashboard", item })),
+  patches: [
+    {
+      op: "setMeasure",
+      measure: { id: "revenue", name: "Revenue", table: "orders", formula: "=SUM(Orders[Revenue])" },
+    },
+    ...items.map((item) => ({ op: "setDashboardItem" as const, sheet: "dashboard", item })),
+  ],
 });
+
+// When the page removes the host: grid.destroy();
 ```

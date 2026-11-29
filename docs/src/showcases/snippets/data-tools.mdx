@@ -1,4 +1,17 @@
-```ts prelude="core" title="data-tools.ts"
+```ts title="data-tools.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+
+// An "operations" sheet of 4,800 rows with Region in column B and Units in column E
+declare const workbook: Workbook;
+
+await initSheetwrite();
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
+
 const REGION = 1;
 const UNITS = 4;
 const units = { sheet: "operations", start: { row: 0, col: UNITS }, end: { row: 4799, col: UNITS } };
@@ -17,4 +30,6 @@ grid.setValidationRule({
   policy: "reject",
   helpText: "Units must be an integer from 1 to 250.",
 });
+
+// When the page removes the host: grid.destroy();
 ```

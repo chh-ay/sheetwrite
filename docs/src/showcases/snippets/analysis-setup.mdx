@@ -1,14 +1,51 @@
-```ts
+```ts title="analysis.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { chartsAddon } from "@sheetwrite/charts";
+
+// An "orders" sheet with a header row (Month in column C, Region in D, Revenue in J)
+// and an empty "summary" sheet
+declare const workbook: Workbook;
+const MONTH = 2;
+const REGION = 3;
+const REVENUE = 9;
+
 // Pivot tables need the full engine; charts draw through their package
 await initSheetwrite({
   engine: await import("@sheetwrite/formulas"),
   addons: [chartsAddon()],
 });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
 
-grid.setPivot({ id, source, anchor,
-  rows: [MONTH], columns: [REGION],
-  values: [{ field: REVENUE, aggregation: "SUM" }] }, "summary");
+grid.setPivot(
+  {
+    id: "revenue-pivot",
+    name: "Revenue by month and region",
+    source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 480, col: 9 } } },
+    anchor: { row: 0, col: 0 },
+    rows: [MONTH],
+    columns: [REGION],
+    values: [{ field: REVENUE, aggregation: "SUM", name: "Revenue" }],
+  },
+  "summary",
+);
 
-// One line series per region, over the pivot's output cells
-grid.setChart({ id, kind: "line", series, anchor }, "summary");
+// A PivotChart: one line per region, read from the pivot, so it lists no series
+grid.setChart(
+  {
+    id: "revenue-chart",
+    kind: "line",
+    title: "Monthly revenue by region",
+    pivot: "revenue-pivot",
+    anchor: { row: 0, col: 8, offsetX: 0, offsetY: 0, width: 480, height: 280 },
+    series: [],
+  },
+  "summary",
+);
+
+// When the page removes the host: grid.destroy();
 ```

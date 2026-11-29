@@ -24,7 +24,7 @@ const description =
 
 export const Route = createFileRoute("/showcases/formulas")({
   head: () => ({
-    meta: pageMeta("Formula analysis with the full engine — Sheetwrite", description),
+    meta: pageMeta("Formula analysis with the full engine — Sheetwrite showcases", description),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -54,7 +54,7 @@ function FormulasShowcase() {
             <p>
               <code>@sheetwrite/wasm</code> is the default engine. <code>@sheetwrite/formulas</code>{" "}
               is the same engine with the full function set. Select it once, before you create a
-              grid. The function families 0.7.0 adds are on the{" "}
+              grid. The function families added in 0.7.0 are on the{" "}
               <a href="/showcases/functions/">functions showcase</a>.
             </p>
             <ul aria-label="Families on this page" class="sw-fx-families">

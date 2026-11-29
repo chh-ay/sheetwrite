@@ -1,7 +1,17 @@
-```ts
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+```ts title="formulas.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 import * as formulas from "@sheetwrite/formulas";
 
+// Your workbook: its sheets, cells and formulas
+declare const workbook: Workbook;
+
 await initSheetwrite({ engine: formulas });
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
 const grid = createGrid(host, { workbook });
+
+// When the page removes the host: grid.destroy();
 ```

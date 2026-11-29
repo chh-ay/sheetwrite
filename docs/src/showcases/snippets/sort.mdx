@@ -1,4 +1,17 @@
-```ts prelude="core" title="sort.ts"
+```ts title="sort.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+
+// An "orders" sheet: a header row and 39 orders in columns A to F
+declare const workbook: Workbook;
+
+await initSheetwrite();
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
+
 const orders = { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 39, col: 5 } };
 const REGION = 1;
 const REVENUE = 5;
@@ -13,6 +26,9 @@ grid.sortRange(orders, [
 grid.setViewSort([{ col: REVENUE, ascending: false }]);
 grid.setViewSort([]);
 
-// Data › Custom Sort: sort levels, a header row and "Sort view only".
+// The Sort panel (Data › Custom Sort; Excel's Data › Sort): sort levels, a
+// header row and "Sort view only".
 grid.actions.customSort();
+
+// When the page removes the host: grid.destroy();
 ```

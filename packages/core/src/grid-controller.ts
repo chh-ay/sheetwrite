@@ -54,7 +54,7 @@ export interface GridControllerHandlers<Id extends RowBridgeId = RowBridgeId> {
   /** Forwarded when a built-in XLSX export action fails. */
   onExportError?(event: GridEvents["export-error"]): void;
 
-  /** Forwarded after the user changes keys in the Keyboard shortcuts panel. */
+  /** Forwarded after the user changes keys in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
 }
 
