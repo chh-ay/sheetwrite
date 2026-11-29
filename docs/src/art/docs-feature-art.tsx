@@ -102,13 +102,13 @@ export function FillDiagram() {
           sheet: {
             cols: 2,
             rows: 4,
-            cells: [...source, [0, 2, "10"], [1, 2, "30"], [0, 3, "20"], [1, 3, "40"]],
+            cells: [...source, [0, 2, "30"], [1, 2, "50"], [0, 3, "40"], [1, 3, "60"]],
             ranges: [
               { from: [0, 0], to: [1, 1], tone: "accent" },
               { from: [0, 2], to: [1, 3], tone: "muted" },
             ],
           },
-          lines: ["The block repeats;", "it is not a series"],
+          lines: ["Each column continues", "its step"],
           tone: "accent",
         },
         {
@@ -120,7 +120,7 @@ export function FillDiagram() {
       text={{
         title: "What dragging the fill handle does",
         description:
-          "Select A1:B2, holding 10 and 20 in column A and 30 and 40 in column B, and drag the fill handle down through row 4. Rows 3 and 4 repeat the block, 10 and 30, then 20 and 40; it does not become a numeric series. Filled formulas shift their relative references by the fill offset and keep the absolute ones: =A1 + $B$1 filled one column right becomes =B1 + $B$1.",
+          "Select A1:B2, holding 10 and 20 in column A and 30 and 40 in column B, and drag the fill handle down through row 4. Each column continues its step: column A goes on with 30 and 40, and column B with 50 and 60. Filled formulas shift their relative references by the fill offset and keep the absolute ones: =A1 + $B$1 filled one column right becomes =B1 + $B$1.",
       }}
     />
   );
@@ -196,7 +196,7 @@ export function SelectionShapesDiagram() {
       text={{
         title: "The five shapes of a selection",
         description:
-          "A selection is one cell, a range, a multi selection of several ranges made with Ctrl or Cmd, a whole column, or a whole row. A click on a column letter selects the column; a row is selected only from code, with setSelection.",
+          "A selection is one cell, a range, a multi selection of several ranges made with Ctrl or Cmd, a whole column, or a whole row. A click on a column letter or a row number selects that column or row.",
       }}
     />
   );
@@ -541,18 +541,18 @@ export function FormulaHelpPartsDiagram() {
       text={{
         title: "What formula help shows while you type",
         description:
-          "While a cell editor or the formula bar holds a formula, the grid shows autocomplete for the function name at the caret, the argument guide with the current argument in bold, live errors underlined in the text, a colour for each reference and its range, and a preview of the result when the formula has no problem.",
+          "While a cell editor or the formula bar holds a formula, the grid shows autocomplete for the function name at the caret, the argument guide with the current argument in bold, live errors underlined in the text, a color for each reference and its range, and a preview of the result when the formula has no problem.",
       }}
       tiles={[
         { title: "Autocomplete", lines: ["Functions that start", "with the name at the caret"] },
         {
           title: "Argument guide",
-          code: ["ROUND(number, digits)"],
+          code: ["ROUND(number, num_digits)"],
           lines: ["The current argument in bold"],
           tone: "accent",
         },
         { title: "Live errors", lines: ["Underlined where the", "engine's parser fails"] },
-        { title: "Coloured references", lines: ["Each reference and its", "range share a colour"] },
+        { title: "Colored references", lines: ["Each reference and its", "range share a color"] },
         {
           title: "Result preview",
           code: ["= 0.99"],
@@ -846,13 +846,13 @@ export function FindAllDiagram() {
           lines: ["Every visible sheet,", "in tab order"],
           tone: "accent",
         },
-        { title: "12 cells found", lines: ["Sheet, cell, value", "and formula of each"] },
+        { title: "12 cells found", lines: ["Sheet, cell and value;", "formula when there is one"] },
         { title: "Click a result", lines: ["Its sheet shows and", "the cell is selected"] },
       ]}
       text={{
         title: "How Find All searches a workbook",
         description:
-          "In the find bar's Options, set Within to Workbook and Look in to Values. Find All then searches every visible sheet in tab order, skipping hidden sheets, and lists each match with its sheet, cell, value and formula, counted as, for example, 12 cells found. Clicking a result shows its sheet and selects the cell. Find Next also goes on to the next sheet that has a match.",
+          "In the find bar's Options, set Within to Workbook and Look in to Values. Find All then searches every visible sheet in tab order, skipping hidden sheets, and lists each match with its sheet, cell and value, and its formula when it has one, counted as, for example, 12 cells found. Clicking a result shows its sheet and selects the cell. Find Next also goes on to the next sheet that has a match.",
       }}
     />
   );

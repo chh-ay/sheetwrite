@@ -5,7 +5,7 @@ description: "The imperative Grid handle that createGrid returns, grouped by tas
 
 `createGrid` returns an imperative `Grid` handle. Use it to read and change the document, the selection, the view and the layout.
 
-The methods most code uses, by task. Each section below lists every method of its task.
+The methods most code uses, by task. The sections below cover each task, and [Signatures](#signatures) lists every member of `Grid`.
 
 | Task | Methods |
 | --- | --- |
@@ -37,11 +37,35 @@ off();
 </div>
 
 <details>
-<summary>Usage example (requires an initialized grid)</summary>
+<summary>Full setup</summary>
 
-This API excerpt needs an initialized grid with a text item column and a numeric cost column. Use these data rows in order: Lamp / 40, Desk / 300, Chair / 120. There is no header row in the cell data.
+```ts compile title="Drive the grid from code in a page"
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import "@sheetwrite/core/styles.css";
 
-```ts prelude="core" partial="requires surrounding host state" title="Drive the grid from code"
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "320px";
+
+const workbook: Workbook = {
+  activeSheet: "costs",
+  sheets: [{
+    id: "costs",
+    name: "Costs",
+    rowCount: 3,
+    columns: [
+      { key: "item", header: "Item", type: "text", width: 160 },
+      { key: "cost", header: "Cost", type: "number", width: 120 },
+    ],
+  }],
+};
+
+await initSheetwrite();
+const grid = createGrid(host, {
+  workbook,
+  data: { rowCount: 3, columns: { item: ["Lamp", "Desk", "Chair"], cost: new Float64Array([40, 300, 120]) } },
+});
+
 const sheet = grid.getActiveSheet();
 grid.setSelection({ kind: "cell", addr: { sheet, row: 0, col: 1 } });
 grid.setViewSort([{ col: 1, ascending: false }]); // display largest first
@@ -49,29 +73,105 @@ grid.setFrozen(1);      // pin the first view row
 grid.setZoom(1.25);
 console.log(grid.getZoom()); // 1.25
 const off = grid.on("selection", ({ selection }) => console.log(selection));
-// later
-off();
+
+// Tear down when the page goes away.
+window.addEventListener("pagehide", () => {
+  off();
+  grid.destroy();
+});
 ```
 
 </details>
 
 The grid shows column B sorted from largest to smallest, the first row stays in place while the body scrolls, and content is drawn at 125%.
 
-Each name in the tables links to its entry in the [`Grid` API reference](/docs/api/core/grid/). These are the signatures of the methods on this page:
+## Signatures
 
-```ts prelude="core" partial="interface excerpt; the API reference lists every member" title="Grid signatures"
+Each name in the tables links to its entry in the [`Grid` API reference](/docs/api/core/grid/). This block lists every member of `Grid`, grouped by task. `docs:check` compares it with the published type, so it always matches the API:
+
+```ts prelude="core" partial="interface listing; the API reference documents each member" signatures="@sheetwrite/core#Grid" title="Grid signatures"
 interface Grid {
+  // Document and sheets
   readonly store: Store;
   readonly actions: GridActions;
+  applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
+  undo(): void;
+  redo(): void;
+  getActiveSheet(): SheetId;
   setActiveSheet(id: SheetId): void;
-  scrollToCell(addr: CellAddress): void;
+  addSheet(input: AddSheetInput): SheetLifecycleResult;
+  removeSheet(id: SheetId): SheetLifecycleResult;
+  renameSheet(id: SheetId, name: string): SheetLifecycleResult;
+  moveSheet(id: SheetId, toIndex: number): SheetLifecycleResult;
+  copySheet(id: SheetId, options?: { index?: number; name?: string }): SheetLifecycleResult;
+  setSheetTabColor(id: SheetId, color: string | null): SheetLifecycleResult;
+  setSheetVisibility(id: SheetId, visibility: SheetVisibility): SheetLifecycleResult;
+  insertRows(at: number, count?: number): void;
+  removeRows(at: number, count?: number): void;
+  insertColumns(at: number, count?: number): void;
+  removeColumns(at: number, count?: number): void;
+  styleRange(range: Range, style: Partial<CellStyle> | null): void;
+  setConditionalFormats(rules: readonly ConditionalFormatRule[]): void;
+  setValidationRule(rule: DataValidationRule): ApplyTransactionResult;
+  removeValidationRule(id: string): ApplyTransactionResult;
+  setProtectedRange(protectedRange: ProtectedRange): ApplyTransactionResult;
+  removeProtectedRange(id: string): ApplyTransactionResult;
+  setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
+  setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
+  getNote(addr: CellAddress): string | null;
+  setHyperlink(hyperlink: CellHyperlink): ApplyTransactionResult;
+  removeHyperlink(id: string): ApplyTransactionResult;
+  getHyperlink(addr: CellAddress): CellHyperlink | null;
+  activateHyperlink(addr: CellAddress): boolean;
+  getPivots(sheet?: SheetId): PivotDefinition[];
+  setPivot(pivot: PivotDefinition, sheet?: SheetId): ApplyTransactionResult;
+  removePivot(id: string, sheet?: SheetId): ApplyTransactionResult;
+  getPivotFields(sheet: SheetId, id: string): PivotSourceField[];
+  getPivotResult(sheet: SheetId, id: string): PivotResultView | null;
+  getCharts(sheet?: SheetId): readonly ChartDefinition[];
+  setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
+  removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
+  selectChart(id: string | null, sheet?: SheetId): void;
+  exportCsv(filename: string): void;
+  exportXlsx(filename: string): Promise<void>;
+  importWorkbook(
+    source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
+    options?: { signal?: AbortSignal },
+  ): Promise<void>;
+  exportSnapshot(): WorkbookSnapshot;
+  applyRemoteOperations(operations: readonly DocumentOp[], options?: RemoteOperationOptions): ApplyTransactionResult;
+
+  // Selection, editing and search
   getSelection(): Selection | null;
   setSelection(sel: Selection | null): void;
-  setTheme(theme: Partial<Theme>): void;
-  defineCellRenderer(name: string, renderer: CellRenderer): void;
+  summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
+  scrollToCell(addr: CellAddress): void;
+  goToCell(addr: CellAddress): boolean;
+  getActiveSheetCell(): CellAddress | null;
+  getActiveCellInput(): CellInputSnapshot | null;
+  getCellInput(row: number, col: number): CellInputSnapshot | null;
+  getCellText(addr: CellAddress): string;
+  getCellMode(): CellMode;
+  getCellAtPoint(clientX: number, clientY: number): CellAddress | null;
+  beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
+  dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
+  canPasteVisibleRows(): boolean;
+  search(query: string, opts?: SearchOptions): SearchResult;
+  findNext(): SearchResult;
+  findPrev(): SearchResult;
+  selectMatch(index: number): SearchResult;
+  clearSearch(): void;
+  replaceCurrent(replacement: string): SearchResult;
+  replaceAll(replacement: string): ReplaceResult;
+  previewReplaceAll(replacement: string, limit?: number): ReplacePreview;
+  highlightCells(ranges: readonly HighlightRange[] | null, color?: string): void;
+  setPresenceOverlays(overlays: readonly PresenceOverlay[] | null): void;
+
+  // Views: sort, filter, hide and group
   aggregate(col: number, op: AggregateOp): number;
-  sortBy(col: number, ascending?: boolean): void;
-  setViewSort(keys: readonly SortKey[]): void;
+  sortBy(col: number, ascending?: boolean): ApplyTransactionResult;
+  sortRange(range: Range, keys: readonly SortKey[], options?: { hasHeader?: boolean }): ApplyTransactionResult;
+  setViewSort(keys: readonly SortKey[]): ApplyTransactionResult;
   filterBy(col: number, needle: string): void;
   setColumnFilter(col: number, filter: ColumnFilter | null): void;
   getColumnFilters(): ReadonlyMap<number, ColumnFilter>;
@@ -82,6 +182,8 @@ interface Grid {
   hideRows(rows: readonly number[]): void;
   showRows(rows?: readonly number[]): void;
   hiddenRows(): readonly number[];
+  sheetRowOf(viewRow: number): number | null;
+  viewRowOf(sheetRow: number): number | null;
   hideColumns(cols?: readonly number[]): void;
   showColumns(cols?: readonly number[]): void;
   hiddenColumns(): readonly number[];
@@ -90,50 +192,43 @@ interface Grid {
   setGroupCollapsed(start: number, collapsed: boolean): void;
   rowGroups(): readonly RowGroup[];
   clearView(): void;
-  undo(): void;
-  redo(): void;
-  exportCsv(filename: string): void;
-  exportXlsx(filename: string): Promise<void>;
-  search(query: string, opts?: SearchOptions): SearchResult;
-  findNext(): SearchResult;
-  findPrev(): SearchResult;
-  clearSearch(): void;
-  replaceCurrent(replacement: string): SearchResult;
-  replaceAll(replacement: string): ReplaceResult;
-  insertRows(at: number, count?: number): void;
-  removeRows(at: number, count?: number): void;
-  insertColumns(at: number, count?: number): void;
-  removeColumns(at: number, count?: number): void;
-  highlightCells(ranges: readonly HighlightRange[] | null, color?: string): void;
-  styleRange(range: Range, style: Partial<CellStyle> | null): void;
-  setValidationRule(rule: DataValidationRule): ApplyTransactionResult;
-  removeValidationRule(id: string): ApplyTransactionResult;
-  setProtectedRange(range: ProtectedRange): ApplyTransactionResult;
-  removeProtectedRange(id: string): ApplyTransactionResult;
-  setProtectionResolver(resolver?: ProtectionResolver, mode?: MutationPolicyMode): void;
-  setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
-  getNote(addr: CellAddress): string | null;
-  beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
-  dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
+
+  // Layout and appearance
+  setFrozen(rows: number, cols?: number): void;
+  setZoom(zoom: number): void;
+  getZoom(): number;
   setRowHeight(row: number, height: number): void;
   setColumnWidth(col: number, width: number): void;
   autoFitRows(range?: Range): void;
   autoFitColumns(cols?: readonly number[]): void;
-  setFrozen(rows: number, cols?: number): void;
-  setZoom(zoom: number): void;
-  getZoom(): number;
-  on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
-  refresh(): void;
-  destroy(): void;
-  // Also covered under "Other methods" below:
-  applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
-  exportSnapshot(): WorkbookSnapshot;
-  applyRemoteOperations(operations: readonly DocumentOp[], options?: RemoteOperationOptions): ApplyTransactionResult;
-  getCommandState(command: GridCommandName): GridCommandState;
-  getFocusCellStyle(): CellStyle;
-  getCellAtPoint(clientX: number, clientY: number): CellAddress | null;
+  setOverscan(overscan?: number): void;
+  setMinColumns(minColumns?: number): void;
+  getTheme(): Theme;
+  setTheme(theme: Partial<Theme>): void;
+  replaceTheme(theme: Partial<Theme> | undefined): void;
+  getEffectiveTheme(): Theme;
+  defineCellRenderer(name: string, renderer: CellRenderer): void;
+  rendererKind(): "canvas" | "worker";
+
+  // Chrome, commands and configuration
   setConfig(config: GridConfig | undefined): void;
   setReadOnly(readOnly: boolean): void;
+  getCommandState(command: GridCommandName): GridCommandState;
+  getFocusCellStyle(): CellStyle;
+  getShortcutLabel(action: KeyboardAction): string;
+  openKeyboardSettings(): void;
+  openPanel(panel: GridPanel | null): void;
+
+  // Lifecycle and resources
+  on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
+  refresh(): void;
+  getRuntimeResourceSnapshot(
+    operation: RuntimeResourceOperation,
+    phase: RuntimeResourcePhase,
+    runtime?: RuntimeMemoryObservation,
+  ): RuntimeResourceSnapshot;
+  trimMemory(): void;
+  destroy(): void;
 }
 ```
 
@@ -145,13 +240,13 @@ interface Grid {
 | [`actions`](/docs/api/core/grid/#grid-actions) | Imperative action surface (`toggleBold()`, `merge()`, `undo()`, `exportCsv()`, …) the toolbar and context menu bind to. Use it to wire custom controls. |
 | [`setActiveSheet(id)`](/docs/api/core/grid/#grid-set-active-sheet) | Switch the visible sheet. |
 | [`addSheet(input)`](/docs/api/core/grid/#grid-add-sheet) / `copySheet(id, options?)` / `moveSheet(id, toIndex)` / `setSheetTabColor(id, color)` | Add a sheet at a tab position (`input.index`), copy a sheet as Excel's **Move or Copy** does, move one, or color its tab (`#RRGGBB`, or `null` for no color). Each returns its result when the change is made; `sheet` in the result of `copySheet` is the copy's ID. A copy is named like `Sales (2)`; its references to its own sheet refer to the copy, and its tables get new names. |
-| [`undo()`](/docs/api/core/grid/#grid-undo) / [`redo()`](/docs/api/core/grid/#grid-redo) | Undo or redo the last recorded cell edit (also bound to Ctrl+Z / Ctrl+Shift+Z). |
+| [`undo()`](/docs/api/core/grid/#grid-undo) / [`redo()`](/docs/api/core/grid/#grid-redo) | Undo or redo the last recorded cell edit (also bound to Ctrl/Cmd+Z, and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y). |
 | [`insertRows(at, count?)`](/docs/api/core/grid/#grid-insert-rows) / `removeRows(at, count?)` / `insertColumns(at, count?)` / `removeColumns(at, count?)` | Structural edits through undoable patches. |
 | [`styleRange(range, style)`](/docs/api/core/grid/#grid-style-range) | Merge or clear (`null`) store-backed cell styles across a range. |
 | [`setValidationRule(rule)`](/docs/api/core/grid/#grid-set-validation-rule) / `removeValidationRule(id)` | Add, replace, or remove a serializable range validation rule. List and checkbox rules get accessible editors. |
-| [`setProtectedRange(range)`](/docs/api/core/grid/#grid-set-protected-range) / `removeProtectedRange(id)` / `setProtectionResolver(resolver?, mode?)` | Define protected-range metadata and host-owned local permission policy. This is not server authorization. |
+| [`setProtectedRange(range)`](/docs/api/core/grid/#grid-set-protected-range) / `removeProtectedRange(id)` / `setProtectionResolver(resolver, mode?)` | Define protected-range metadata and host-owned local permission policy; pass `undefined` as the resolver to remove it. This is not server authorization. |
 | [`setNote(addr, text)`](/docs/api/core/grid/#grid-set-note) / `getNote(addr)` | Set, clear (`null`), or read a serializable plain-text cell note. |
-| [`exportCsv(filename)`](/docs/api/core/grid/#grid-export-csv) / `exportXlsx(filename)` | Download the active data; `exportXlsx` returns a promise. See [Data operations](/docs/import-export/xlsx-export/#errors-and-built-in-actions). |
+| [`exportCsv(filename)`](/docs/api/core/grid/#grid-export-csv) / `exportXlsx(filename)` | Download the active data; `exportXlsx` returns a promise. See [XLSX export → Errors and built-in actions](/docs/import-export/xlsx-export/#errors-and-built-in-actions). |
 
 ## Selection, editing and search
 
@@ -217,7 +312,7 @@ interface Grid {
 ## Edge cases and limits
 
 - Undo history keeps at most 200 entries. It also drops its oldest entries once retained range snapshots pass 256 MiB, about twenty million-cell clears. The newest entry always stays undoable.
-- The 256 MiB policy counts engine-reported snapshot bytes, not total process memory. Cloned formula ASTs and JavaScript patch/redo payloads are bounded only by the 200-entry limit.
+- The 256 MiB limit counts the snapshot bytes the engine reports, not total process memory. Copies of parsed formulas and the undo/redo data kept in JavaScript are bounded only by the 200-entry limit.
 - Undo of a large clear restores the saved range directly from a packed engine snapshot.
 - View sorts and filters do not change the document; an in-place sort (`sortBy`, `sortRange`) does. `clearView()` keeps hidden rows and row groups.
 

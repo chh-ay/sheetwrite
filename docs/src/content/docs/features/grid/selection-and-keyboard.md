@@ -103,7 +103,7 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 | Page Up / Page Down | Move by a viewport of rows. |
 | Home | Move to the first column of the row. |
 | Ctrl/Cmd + Home | Move to A1. |
-| Ctrl/Cmd + End | Move to the last used cell: the lowest used row of the rightmost used column. |
+| Ctrl/Cmd + End | Move to the last used cell: the cell where the lowest used row meets the rightmost used column. |
 | Shift + any of the above | Extend the selection from its moving corner; the active cell stays. |
 | Enter / Shift + Enter | Move the active cell down / up. Inside a selected range it moves within the range. After a run of Tab moves, Enter goes to the next row in the column where the run started, as in Excel. |
 | Tab / Shift + Tab | Move the active cell right / left, within a selected range. |
@@ -139,7 +139,7 @@ The keys inside the inline editor are on [Editing and clipboard](/docs/features/
 
 From code, `grid.actions.insertCells()` and `grid.actions.deleteCells()` insert or delete before they return, without a dialog, as Excel's `Range.Insert` and `Range.Delete` do in a macro. For a range that is neither whole rows nor whole columns, `{ entire: "row" }` or `{ entire: "column" }` chooses; without it, a range at least as wide as it is tall takes entire rows and a taller one entire columns, the choice Excel's dialog starts on. `{ ask: true }` opens the dialog, as the keys do.
 
-In a dialog the grid opens, such as the merge warning, Tab and Shift + Tab move between its controls and stay inside it, Enter chooses OK, and Escape cancels. The grid has focus again when the dialog closes.
+In a dialog the grid opens, such as the merge warning, Tab and Shift + Tab move between its controls and stay inside it, Enter chooses the primary button (**Merge** in the merge warning), and Escape cancels. The grid has focus again when the dialog closes.
 
 ## Rebind an action
 

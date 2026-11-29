@@ -16,9 +16,9 @@ When a cell editor or the formula bar holds a formula (text that starts with `=`
   - **Remove the extra )** for a `)` that closes nothing;
   - **Did you mean SUM?** for an unknown function within two edits of a known one, such as `SUMM`;
   - **Did you mean SalesUnits?** for a name that no defined name or table has but one comes within two edits of. Such a name is marked as an error too, because the cell would show `#NAME?`. A formula with `LET` or `LAMBDA` gets no name fixes, because it names its own values.
+
   Excel offers a correction only after Enter, as a yes or no question about the whole formula. Here the fix shows while you type, says in words what it changes, and changes only the marked text. Without a fix to offer, Tab commits and moves right, as in Excel.
 - **Colored references.** Each reference gets a color in the text, and its range on the grid gets a fill in the same color. Equal references share one color.
-
 - **Result preview.** When you stop typing for a moment and the formula has no problem and does not end in a name you are still typing (such as `=AVER` while the list offers AVERAGE), as in Excel, a line under the guide shows its result, such as `= 0.99`, or the first value and size of an array, such as `= 5 … (2 × 3 array)`.
 
 ## Result preview
@@ -72,7 +72,7 @@ While the list is closed, the keys do what the editor does: Enter commits, Tab m
 
 ## Explain Formula
 
-**Formulas › Formula Auditing › Explain Formula** opens a side panel for the formula in the focus cell. The panel shows:
+**Formulas › Formula Auditing › Explain Formula** opens a side panel for the formula in the focus cell. Explain Formula is Sheetwrite's own command; Excel's nearest is Evaluate Formula. The panel shows:
 
 - the formula, with each reference in its color;
 - each function call, with its signature, its description and the text of each argument;
