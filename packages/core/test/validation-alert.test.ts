@@ -65,6 +65,21 @@ describe("data validation error alert", () => {
     store.dispose();
   });
 
+  it("states the rule under Excel's default message, its bounds as the cell shows numbers", async () => {
+    const { grid, host, store } = mountGridWithData(10);
+    grid.setValidationRule(
+      amount_rule({ condition: { kind: "number", integer: true, min: 1, max: 5000 } }),
+    );
+
+    type_into_amount(host, grid, "99999");
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    expect(dialog.textContent).toContain("doesn't match the data validation restrictions");
+    expect(dialog.textContent).toContain("5,000");
+    await answerDialog(host, "Cancel");
+    grid.destroy();
+    store.dispose();
+  });
+
   it("keeps the value on a Warning's Yes and returns to the entry on No", async () => {
     const { grid, host, store } = mountGridWithData(10);
     grid.setValidationRule(amount_rule({ policy: "warn" }));

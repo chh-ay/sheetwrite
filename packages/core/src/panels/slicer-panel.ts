@@ -6,7 +6,14 @@ import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { Grid, GridPanel } from "../types/grid.js";
-import { panelActions, panelSection, panelStatus, rejectionMessage } from "./panel-dom.js";
+import {
+  panelActions,
+  panelCheckbox,
+  panelSection,
+  panelStatus,
+  panelSubmit,
+  rejectionMessage,
+} from "./panel-dom.js";
 
 /** Width and height, in dashboard cells, of a new slicer. */
 const SLICER_BOX = { w: 3, h: 6 } as const;
@@ -52,14 +59,10 @@ export function slicerPanel(grid: Grid, sheet: SheetId): GridPanel {
       for (const table of tables) {
         const section = panelSection(table.name);
         for (const column of table.columns) {
-          const label = document.createElement("label");
-          label.className = "sheetwrite-panel-check";
-          const box = document.createElement("input");
-          box.type = "checkbox";
+          const { element, box } = panelCheckbox(column.name, false);
           box.value = String(choices.length);
           choices.push({ table: table.id, column: column.id });
-          label.append(box, column.name);
-          section.appendChild(label);
+          section.appendChild(element);
         }
         form.appendChild(section);
       }
@@ -67,11 +70,7 @@ export function slicerPanel(grid: Grid, sheet: SheetId): GridPanel {
       const status = panelStatus();
       status.textContent =
         tables.length === 0 ? "Add a table first: a slicer lists a table column." : "";
-      const insert = document.createElement("button");
-      insert.type = "submit";
-      insert.className = "sheetwrite-panel-control";
-      insert.dataset.variant = "primary";
-      insert.textContent = "Insert";
+      const insert = panelSubmit("Insert");
       insert.disabled = tables.length === 0;
       form.append(status, panelActions(insert));
 

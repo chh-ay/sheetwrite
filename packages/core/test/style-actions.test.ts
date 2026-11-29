@@ -158,7 +158,7 @@ describe("StyleActions merge policy", () => {
 
     const merges = (grid: Grid) => grid.store.getWorkbook().sheets[0]!.merges ?? [];
 
-    it("asks first with `ask`, in a labelled alert dialog, and merges after OK", async () => {
+    it("asks first with `ask`, in a labelled alert dialog, and merges after Merge", async () => {
       const { host, grid } = two_values();
       grid.actions.mergeAndCenter({ ask: true });
       const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
@@ -169,13 +169,16 @@ describe("StyleActions merge policy", () => {
       expect(dialog.getAttribute("aria-modal")).toBe("true");
       const title = document.getElementById(dialog.getAttribute("aria-labelledby") ?? "");
       expect(title?.textContent).toBe("Merge Cells");
-      const message = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
-      expect(message?.textContent).toBe(
-        "Merging cells only keeps the upper-left value and discards other values. This value will be discarded: B6: 'm2'.",
+      const warning = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+      expect(warning?.querySelector(".sheetwrite-dialog-message")?.textContent).toBe(
+        "Merging cells only keeps the upper-left value and discards other values. This value will be discarded:",
       );
-      expect(document.activeElement?.textContent).toBe("OK");
+      expect([...(warning?.querySelectorAll("li") ?? [])].map((item) => item.textContent)).toEqual([
+        "B6: m2",
+      ]);
+      expect(document.activeElement?.textContent).toBe("Merge");
 
-      await answerDialog(host, "OK");
+      await answerDialog(host, "Merge");
       expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
       expectSame(document.activeElement, host);
       expect(merges(grid)).toEqual([{ r0: 5, c0: 0, r1: 5, c1: 1 }]);
@@ -216,10 +219,15 @@ describe("StyleActions merge policy", () => {
 
       grid.actions.merge({ ask: true });
       const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
-      const message = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
-      expect(message?.textContent).toBe(
-        "Merging cells only keeps the upper-left value and discards other values. These values will be discarded: B1: 50%, C1: 'A very long customer na…', A2: 3, B2: 4, C2: 5 and 9 more.",
-      );
+      const warning = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+      expect([...(warning?.querySelectorAll("li") ?? [])].map((item) => item.textContent)).toEqual([
+        "B1: 50%",
+        "C1: A very long customer na…",
+        "A2: 3",
+        "B2: 4",
+        "C2: 5",
+        "and 9 more",
+      ]);
       await answerDialog(host, "Cancel");
       grid.destroy();
     });

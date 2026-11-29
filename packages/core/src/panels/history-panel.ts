@@ -241,7 +241,7 @@ class HistoryPanel {
     this.more.hidden = !page.cursor;
     for (const version of page.versions) {
       const button = this.button("", () => this.select(version));
-      button.className = "sheetwrite-panel-card";
+      button.className = "sheetwrite-panel-card sheetwrite-card";
       button.dataset.version = version.id;
       button.setAttribute("aria-pressed", String(version.id === this.selected?.id));
       const title = document.createElement("strong");

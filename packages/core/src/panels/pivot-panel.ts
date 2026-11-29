@@ -4,6 +4,7 @@
 // `grid.setPivot`, so it is one undo step and the output updates at once.
 
 import { scanColumnValues } from "../data-window-reads.js";
+import { selectBox } from "../dialog-fields.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { patchSheetId } from "../store/ranges.js";
@@ -18,7 +19,16 @@ import type {
   PivotSource,
   PivotSourceField,
 } from "../types/pivot.js";
-import { panelSection, rebuildPanel, rejectionMessage, selectOf } from "./panel-dom.js";
+import {
+  panelButton,
+  panelCheckbox,
+  panelControl,
+  panelSection,
+  panelSubmit,
+  rebuildPanel,
+  rejectionMessage,
+  selectOf,
+} from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
 import {
   AGGREGATION_LABELS,
@@ -656,27 +666,24 @@ function area_section(
     );
 
     if (area === "values" && value && "aggregation" in value) {
-      const select = selectOf(AGGREGATION_LABELS, value.aggregation);
-      select.className = "sheetwrite-panel-control";
+      const select = panelControl(selectOf(AGGREGATION_LABELS, value.aggregation));
       select.dataset.focusKey = `${area}-${index}-aggregation`;
       select.setAttribute("aria-label", `Summarize ${header(field)} by`);
       select.addEventListener("change", () => {
         const choice = AGGREGATION_LABELS.find(([key]) => key === select.value)?.[0];
         if (choice !== undefined) actions.commit(setAggregation(pivot, index, choice));
       });
-      item.appendChild(select);
+      item.appendChild(selectBox(select));
     } else if (area === "rows" || area === "columns") {
-      const select = selectOf(
-        SORT_OPTIONS,
-        isDescending(pivot, area, field) ? "descending" : "ascending",
+      const select = panelControl(
+        selectOf(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
       );
-      select.className = "sheetwrite-panel-control";
       select.dataset.focusKey = `${area}-${index}-sort`;
       select.setAttribute("aria-label", `Sort ${header(field)}`);
       select.addEventListener("change", () =>
         actions.commit(setSortOrder(pivot, area, field, select.value === "descending")),
       );
-      item.appendChild(select);
+      item.appendChild(selectBox(select));
     } else if (area === "filters") {
       item.appendChild(filter_values(pivot, index, field, header(field), actions));
     }
@@ -746,17 +753,15 @@ function filter_values(
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", `Values of ${header} to show`);
   all.forEach((value, position) => {
-    const label = document.createElement("label");
-    label.className = "sheetwrite-panel-check";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = kept_set.has(value);
-    box.dataset.focusKey = `filters-${index}-value-${position}`;
+    const { element: label, box } = panelCheckbox(
+      scalarLabel(value),
+      kept_set.has(value),
+      `filters-${index}-value-${position}`,
+    );
     box.addEventListener("change", () => {
       const next = box.checked ? [...kept, value] : kept.filter((candidate) => candidate !== value);
       actions.commit(setFilterValues(pivot, index, next), box.dataset.focusKey);
     });
-    label.append(box, scalarLabel(value));
     group.appendChild(label);
   });
   details.appendChild(group);
@@ -779,12 +784,12 @@ function number_format_form(
   form.setAttribute("aria-label", `Number format of ${caption}`);
 
   const preset = VALUE_NUMBER_FORMATS.find(([code]) => code === (current ?? ""));
-  const select = selectOf([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom");
-  select.className = "sheetwrite-panel-control";
+  const select = panelControl(
+    selectOf([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom"),
+  );
   select.dataset.focusKey = `values-${index}-format`;
   select.setAttribute("aria-label", "Category");
-  const code = document.createElement("input");
-  code.className = "sheetwrite-panel-control";
+  const code = panelControl(document.createElement("input"));
   code.setAttribute("aria-label", "Format code");
   code.value = current ?? "";
   code.spellcheck = false;
@@ -796,16 +801,8 @@ function number_format_form(
     select.value = match?.[0] ?? "custom";
   });
 
-  const ok = document.createElement("button");
-  ok.type = "submit";
-  ok.className = "sheetwrite-panel-control";
-  ok.dataset.variant = "primary";
-  ok.textContent = "OK";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "sheetwrite-panel-control";
-  cancel.textContent = "Cancel";
-  cancel.addEventListener("click", () => actions.editFormat(null));
+  const ok = panelSubmit("OK");
+  const cancel = panelButton("Cancel", () => actions.editFormat(null));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const format = code.value.trim();
@@ -816,6 +813,6 @@ function number_format_form(
     );
   });
 
-  form.append(select, code, ok, cancel);
+  form.append(selectBox(select), code, ok, cancel);
   return form;
 }

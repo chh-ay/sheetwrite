@@ -5,6 +5,13 @@
  */
 
 import { parseDateInput } from "./date-serial.js";
+import {
+  dialogCheckbox as checkbox,
+  dialogField as field,
+  dialogSelect as select,
+  dialogTabs,
+  dialogTextBox as text_box,
+} from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { formatNumber } from "./number-format.js";
 import type {
@@ -173,53 +180,6 @@ function source_text(condition: DataValidationCondition | undefined): string {
 
 let dialog_count = 0;
 
-function field(label: string, control: HTMLElement): HTMLLabelElement {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-field";
-  const text = document.createElement("span");
-  text.textContent = label;
-  wrapper.append(text, control);
-  return wrapper;
-}
-
-function select(options: readonly (readonly [string, string])[], value: string): HTMLSelectElement {
-  const element = document.createElement("select");
-  element.className = "sheetwrite-dialog-control";
-  for (const [option_value, label] of options) {
-    const option = document.createElement("option");
-    option.value = option_value;
-    option.textContent = label;
-    element.append(option);
-  }
-  element.value = value;
-  return element;
-}
-
-function text_box(
-  value: string,
-  max_length: number,
-  multiline = false,
-): HTMLInputElement | HTMLTextAreaElement {
-  const element = document.createElement(multiline ? "textarea" : "input");
-  element.className = "sheetwrite-dialog-control";
-  element.maxLength = max_length;
-  element.value = value;
-  return element;
-}
-
-function checkbox(
-  label: string,
-  checked: boolean,
-): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-choice";
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.checked = checked;
-  wrapper.append(input, label);
-  return { wrapper, input };
-}
-
 /**
  * Open Data Validation over `grid`. `result` resolves to the change on OK,
  * or to null on Cancel, Escape or close. The tabs follow the ARIA tabs
@@ -234,59 +194,9 @@ export function dataValidationDialog(
   const body = document.createElement("div");
   body.className = "sheetwrite-data-validation";
 
-  const tab_list = document.createElement("div");
-  tab_list.setAttribute("role", "tablist");
-  tab_list.setAttribute("aria-label", "Data Validation");
-  tab_list.className = "sheetwrite-data-validation-tabs";
-  const tabs: HTMLButtonElement[] = [];
-  const panels: HTMLDivElement[] = [];
-  const show_tab = (index: number, focus = false): void => {
-    for (const [at, tab] of tabs.entries()) {
-      const selected = at === index;
-      tab.setAttribute("aria-selected", String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      const panel = panels[at];
-      if (panel) panel.hidden = !selected;
-    }
-    if (focus) tabs[index]?.focus();
-  };
-  const add_tab = (label: string): HTMLDivElement => {
-    const index = tabs.length;
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.id = `${id}-tab-${index}`;
-    tab.className = "sheetwrite-data-validation-tab";
-    tab.setAttribute("role", "tab");
-    tab.textContent = label;
-    const panel = document.createElement("div");
-    panel.id = `${id}-panel-${index}`;
-    panel.className = "sheetwrite-data-validation-panel";
-    panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", tab.id);
-    tab.setAttribute("aria-controls", panel.id);
-    tab.addEventListener("click", () => show_tab(index));
-    tabs.push(tab);
-    panels.push(panel);
-    tab_list.append(tab);
-    return panel;
-  };
-  tab_list.addEventListener("keydown", (event) => {
-    const current = tabs.findIndex((tab) => tab === event.target);
-    if (current < 0) return;
-    const last = tabs.length - 1;
-    const moves: Record<string, number> = {
-      ArrowRight: current === last ? 0 : current + 1,
-      ArrowLeft: current === 0 ? last : current - 1,
-      Home: 0,
-      End: last,
-    };
-    const next = moves[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    show_tab(next, true);
-  });
+  const tabs = dialogTabs(id, "Data Validation");
 
-  const settings_panel = add_tab("Settings");
+  const settings_panel = tabs.add("Settings");
   const allow = select(ALLOW, allow_of(start?.condition));
   const blank = checkbox("Ignore blank", start?.allowBlank ?? true);
   const start_comparison = comparison_of(start?.condition);
@@ -321,14 +231,15 @@ export function dataValidationDialog(
   const value_field = field("Value", value);
   const source_field = field("Source", source);
   const formula_field = field("Formula", formula);
-  const label_of = (wrapper: HTMLLabelElement): HTMLElement | null => wrapper.querySelector("span");
+  const label_of = (wrapper: HTMLLabelElement): HTMLElement | null =>
+    wrapper.querySelector(".sheetwrite-dialog-label");
   const sync_settings = (): void => {
     const kind = allow.value as Allow;
     const bounded = kind !== "any" && kind !== "list" && kind !== "custom";
     const interval = operator.value === "between" || operator.value === "notBetween";
     const labels = bound_labels(kind);
     operator_field.hidden = !bounded;
-    min_field.hidden = max_field.hidden = !bounded || !interval;
+    min_field.hidden = max_field.hidden = bounds_row.hidden = !bounded || !interval;
     value_field.hidden = !bounded || interval;
     const min_label = label_of(min_field);
     const max_label = label_of(max_field);
@@ -342,12 +253,14 @@ export function dataValidationDialog(
   };
   allow.addEventListener("change", sync_settings);
   operator.addEventListener("change", sync_settings);
+  const bounds_row = document.createElement("div");
+  bounds_row.className = "sheetwrite-dialog-row";
+  bounds_row.append(min_field, max_field);
   settings_panel.append(
     field("Allow", allow),
     blank.wrapper,
     operator_field,
-    min_field,
-    max_field,
+    bounds_row,
     value_field,
     source_field,
     dropdown.wrapper,
@@ -355,7 +268,7 @@ export function dataValidationDialog(
     apply_to_all.wrapper,
   );
 
-  const input_panel = add_tab("Input Message");
+  const input_panel = tabs.add("Input Message");
   const show_input = checkbox(
     "Show input message when cell is selected",
     start?.showInputMessage ?? true,
@@ -368,7 +281,7 @@ export function dataValidationDialog(
     field("Input message", input_message),
   );
 
-  const error_panel = add_tab("Error Alert");
+  const error_panel = tabs.add("Error Alert");
   const show_error = checkbox(
     "Show error alert after invalid data is entered",
     start ? start.policy !== "allow" : true,
@@ -384,10 +297,10 @@ export function dataValidationDialog(
   );
 
   const status = document.createElement("p");
-  status.className = "sheetwrite-dialog-message";
+  status.className = "sheetwrite-dialog-error";
   status.setAttribute("role", "alert");
-  body.append(tab_list, ...panels, status);
-  show_tab(0);
+  body.append(tabs.list, ...tabs.panels, status);
+  tabs.show(0);
   sync_settings();
 
   // Clear All: the fields of a cell without a rule.
@@ -473,9 +386,10 @@ export function dataValidationDialog(
   let accepted: ValidationSettings | null = null;
   const dialog = openDialog(grid, {
     title: "Data Validation",
+    size: "medium",
     body,
     buttons: [
-      { label: "Clear All", value: "clear" },
+      { label: "Clear All", value: "clear", start: true },
       { label: "OK", value: "ok", default: true },
       { label: "Cancel", value: "cancel" },
     ],
@@ -489,7 +403,7 @@ export function dataValidationDialog(
       const built = settings();
       if (typeof built === "string") {
         status.textContent = built;
-        show_tab(0);
+        tabs.show(0);
         return false;
       }
       accepted = built;

@@ -127,7 +127,7 @@ describe("createToolbar", () => {
     expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style.border?.all).toBeUndefined();
     await click("merge");
     // A1:B2 holds values, so the merge asks first, as in Excel.
-    await answerDialog(host, "OK");
+    await answerDialog(host, "Merge");
     expect(grid.store.getWorkbook().sheets[0]?.merges ?? []).toHaveLength(1);
     await click("unmerge");
     expect(grid.store.getWorkbook().sheets[0]?.merges ?? []).toHaveLength(0);

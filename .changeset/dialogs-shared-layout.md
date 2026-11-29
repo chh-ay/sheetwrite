@@ -1,0 +1,5 @@
+---
+"@sheetwrite/core": patch
+---
+
+Move every dialog onto the shared dialog layout. Format Cells, Data Validation, Paste Special, the Insert and Delete choices, the merge warning and the data-validation error alert now use the same fields, tabs, lists, choice rows and button rows at the 32 px (44 px on touch) target in both themes, and the side panels' controls use the same control styles. Format Cells' Number tab is laid out as Excel's: the Category list (now with Special: Zip Code, Zip Code + 4, Phone Number and Social Security Number) beside a read-only Sample and the category's settings, with Date and Time types listed as the cell's value in each format, negative-number choices in the chosen format, and a message when OK is refused for an empty custom code. Its tabs share one height, so switching tabs doesn't jump. The merge warning lists the values it would discard, one per line, with a Merge button. When a rule has no message of its own, the error alert shows Excel's default text, then what the rule allows, with its bounds in the cell's number format.
