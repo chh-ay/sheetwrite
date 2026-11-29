@@ -568,9 +568,14 @@ button.sheetwrite-panel-card {
 }
 
 /* The Keyboard shortcuts panel (src/keyboard-settings.ts): a large dialog
-   with a searchable table of commands, their keys and Excel's default. The
-   table fills the dialog and scrolls under its sticky header; on a phone the
-   dialog fills the screen and each row stacks. */
+   with a searchable table of commands, their keys and Excel's default. It
+   keeps the large dialog's full height, so filtering the list does not
+   resize it; the table fills it and scrolls under its sticky header. On a
+   phone the dialog fills the screen and each row stacks. */
+.sheetwrite-keyboard-settings[data-size="large"] {
+  height: var(--sheetwrite-dialog-height);
+}
+
 .sheetwrite-keyboard-settings .sheetwrite-dialog-body {
   display: flex;
   flex-direction: column;
@@ -793,10 +798,15 @@ button.sheetwrite-panel-card {
   white-space: nowrap;
 }
 
-/* A phone (a window under 600 CSS px; media queries cannot read tokens):
-   each command stacks its name and Reset over its keys and Excel's default.
-   The column headers stay for screen readers. */
+/* A phone (a window under 600 CSS px; media queries cannot read tokens): the
+   dialog fills the screen, as every large dialog does there, and each
+   command stacks its name over its keys and, when changed, Excel's default
+   and Reset. The column headers stay for screen readers. */
 @media (max-width: 37.5em) {
+  .sheetwrite-keyboard-settings[data-size="large"] {
+    height: 100%;
+  }
+
   .sheetwrite-keys-table thead {
     position: absolute;
     width: var(--sheetwrite-hairline);
