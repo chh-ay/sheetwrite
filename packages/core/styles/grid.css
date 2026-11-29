@@ -18,19 +18,14 @@
   outline: none;
 }
 
+/* The status notice (src/action-feedback.ts): a toast in the grid's corner. */
 .sheetwrite-action-status {
   position: absolute;
   right: var(--sheetwrite-space-4);
   bottom: var(--sheetwrite-space-4);
   z-index: var(--sheetwrite-z-status);
   max-width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-4)));
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-bg);
-  color: var(--sheetwrite-fg);
   font: var(--sheetwrite-font);
-  box-shadow: var(--sheetwrite-shadow-sm);
 }
 
 .sheetwrite-action-status[hidden] {
@@ -42,10 +37,15 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--sheetwrite-selection-border);
+  color: var(--sheetwrite-color-accent);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.sheetwrite-action-status-button:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
 }
 
 .sheetwrite-scroller {
@@ -242,26 +242,24 @@
   display: none;
 }
 
-/* Cell notes (src/note-popover.ts): the hover card and the editor share one
-   look. Both are position: fixed under the grid host, so the widget variables
-   reach them and overflow cannot clip them. The amber edge matches the corner
-   mark the canvas paints on a noted cell. */
+/* Cell notes (src/note-popover.ts): the hover card and the editor are one
+   warning-toned card. Both are position: fixed under the grid host, so the
+   widget variables reach them and overflow cannot clip them. The amber edge
+   matches the corner mark the canvas paints on a noted cell. */
 .sheetwrite-note,
 .sheetwrite-note-editor {
   z-index: var(--sheetwrite-z-float);
-  box-sizing: border-box;
   width: max-content;
   max-width: var(--sheetwrite-width-sm);
   margin: 0;
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-left: var(--sheetwrite-tone-width) solid
-    var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
   font: var(--sheetwrite-widget-font);
   box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
+}
+
+/* A host may give notes their own edge colour. */
+.sheetwrite-note[data-tone],
+.sheetwrite-note-editor[data-tone] {
+  border-inline-start-color: var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
 }
 
 .sheetwrite-note {
@@ -275,11 +273,11 @@
   width: var(--sheetwrite-width-sm);
   height: calc(var(--sheetwrite-width-sm) / 2);
   resize: both;
-  outline: none;
 }
 
 .sheetwrite-note-editor:focus-visible {
-  border-color: var(--sheetwrite-selection-border);
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
 }
 
 @media (forced-colors: active) {
@@ -293,20 +291,16 @@
   }
 }
 
-/* A validation rule's input message (src/overlay-painter.ts): a box below the
-   selected cell, as Excel shows it, in the overlay so it scrolls with the cell. */
+/* A validation rule's input message (src/overlay-painter.ts): a card below
+   the selected cell, as Excel shows it, in the overlay so it scrolls with the
+   cell. */
 .sheetwrite-input-message {
   z-index: var(--sheetwrite-z-cells);
   display: grid;
   gap: var(--sheetwrite-space-1);
-  box-sizing: border-box;
   width: max-content;
   max-width: var(--sheetwrite-width-sm);
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
   background: var(--sheetwrite-input-message-bg, var(--sheetwrite-color-surface));
-  color: var(--sheetwrite-color-ink);
   font: var(--sheetwrite-widget-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -1,5 +1,6 @@
 /* @sheetwrite/core/styles/charts.css: charts placed over the cells. The
-   series colours are inputs in tokens.css. */
+   series colours are inputs in tokens.css. A selected chart draws the shared
+   selection ring (`.sheetwrite-ring[data-selected]`, primitives.css). */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite {
@@ -9,9 +10,9 @@
 /* Floating objects (charts) over the cells. */
 .sheetwrite-object {
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-grid-line);
-  background: var(--sheetwrite-bg);
-  color: var(--sheetwrite-fg);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
   cursor: move;
   outline: none;
   touch-action: none;
@@ -19,11 +20,6 @@
 
 .sheetwrite-object-layer[data-readonly="true"] .sheetwrite-object {
   cursor: default;
-}
-
-.sheetwrite-object-selected {
-  outline: 2px solid var(--sheetwrite-selection-border);
-  outline-offset: 1px;
 }
 
 .sheetwrite-object-host {
@@ -37,7 +33,7 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: 8px;
+  padding: var(--sheetwrite-space-2);
   box-sizing: border-box;
   overflow: hidden;
   font: var(--sheetwrite-font);
@@ -45,17 +41,20 @@
   text-align: center;
 }
 
+/* Resize handles, centred on the frame's edges and corners: each sits half
+   its own size outside the edge. */
 .sheetwrite-object-handle {
+  --sheetwrite-object-handle-offset: calc(var(--sheetwrite-handle) / -2);
   position: absolute;
   display: none;
-  width: 8px;
-  height: 8px;
+  width: var(--sheetwrite-handle);
+  height: var(--sheetwrite-handle);
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-selection-border);
-  background: var(--sheetwrite-bg);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
+  background: var(--sheetwrite-color-surface);
 }
 
-.sheetwrite-object-selected .sheetwrite-object-handle {
+.sheetwrite-object[data-selected] .sheetwrite-object-handle {
   display: block;
 }
 
@@ -64,31 +63,31 @@
 }
 
 .sheetwrite-object-handle[data-handle^="n"] {
-  top: -4px;
+  top: var(--sheetwrite-object-handle-offset);
 }
 
 .sheetwrite-object-handle[data-handle^="s"] {
-  bottom: -4px;
+  bottom: var(--sheetwrite-object-handle-offset);
 }
 
 .sheetwrite-object-handle[data-handle="n"],
 .sheetwrite-object-handle[data-handle="s"] {
-  left: calc(50% - 4px);
+  left: calc(50% + var(--sheetwrite-object-handle-offset));
   cursor: ns-resize;
 }
 
 .sheetwrite-object-handle[data-handle="e"],
 .sheetwrite-object-handle[data-handle="w"] {
-  top: calc(50% - 4px);
+  top: calc(50% + var(--sheetwrite-object-handle-offset));
   cursor: ew-resize;
 }
 
 .sheetwrite-object-handle[data-handle$="w"] {
-  left: -4px;
+  left: var(--sheetwrite-object-handle-offset);
 }
 
 .sheetwrite-object-handle[data-handle$="e"] {
-  right: -4px;
+  right: var(--sheetwrite-object-handle-offset);
 }
 
 .sheetwrite-object-handle[data-handle="nw"],
