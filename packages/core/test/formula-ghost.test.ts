@@ -4,7 +4,7 @@ import { FormulaAssist } from "../src/formula-assist.js";
 import type { AssistDeps } from "../src/formula-help.js";
 import { setFormulaSuggester } from "../src/formula-suggestions.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
-import type { FormulaSuggester } from "../src/types.js";
+import type { FormulaEdit, FormulaSuggester } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
 // Ghost text in the formula bar: a formula suggester's suggestion, drawn
@@ -19,19 +19,24 @@ let store: SheetwriteStore;
 let feedback: string[] = [];
 /** The suggester's answer for each typed text. */
 let answers = new Map<string, string>();
+/** The edit the suggester opened last. */
+let opened: FormulaEdit | null = null;
 let remove_suggester: () => void = () => undefined;
 
 const suggester: FormulaSuggester = {
-  open: () => ({
-    suggest: (text) => {
-      const answer = answers.get(text);
-      return answer === undefined ? null : { text: answer };
-    },
-    feedback: (event) => {
-      feedback.push(event);
-    },
-    close: () => undefined,
-  }),
+  open: (edit) => {
+    opened = edit;
+    return {
+      suggest: (text) => {
+        const answer = answers.get(text);
+        return answer === undefined ? null : { text: answer };
+      },
+      feedback: (event) => {
+        feedback.push(event);
+      },
+      close: () => undefined,
+    };
+  },
 };
 
 beforeAll(async () => {
@@ -49,6 +54,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   feedback = [];
   answers = new Map();
+  opened = null;
 });
 
 async function wait_for(is_ready: () => boolean, what: string): Promise<void> {
@@ -135,6 +141,16 @@ describe("ghost text", () => {
 
     type("=B4+");
     expect(ghost_text()).toBe("C4");
+  });
+
+  it("asks the suggester again when its edit refreshes, without another key", async () => {
+    await field(true);
+    expect(ghost_text()).toBeNull();
+
+    // The answer for "=" comes after the key, as from a suggester still loading.
+    answers.set("=", "SUM(B2:B4)");
+    opened?.refresh();
+    expect(ghost_text()).toBe("SUM(B2:B4)");
   });
 
   /** Type `=VL` until the function list shows: the list loads after formula help. */

@@ -128,6 +128,16 @@ export class WorkbookPatterns {
     return this.by_count;
   }
 
+  /**
+   * Whether every visible sheet is counted to its last cell. Until then,
+   * `common` holds the cells read so far, whose shares can be far from the
+   * workbook's: the rows above a totals row are read before the totals.
+   */
+  complete(): boolean {
+    for (const sheet of this.sheets.values()) if (sheet.row < sheet.rows) return false;
+    return true;
+  }
+
   /** Stop counting and forget the workbook. */
   dispose(): void {
     this.disposed = true;

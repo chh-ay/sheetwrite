@@ -49,6 +49,13 @@ export interface FormulaEdit {
    * until the list has loaded; read it on each `suggest` instead of keeping it.
    */
   functions(): readonly FormulaFunctionMetadata[];
+  /**
+   * Asks the formula bar to call `suggest` again for the text it shows now.
+   * Call it when the suggestion changes without a key, such as when the
+   * suggester's data finishes loading after the user typed. It does nothing
+   * once the edit has ended. Don't call it from `suggest`.
+   */
+  refresh(): void;
 }
 
 /** Suggestions for one formula edit, from its first key to its commit or cancel. */

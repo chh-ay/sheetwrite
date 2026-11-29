@@ -57,7 +57,7 @@ function doubled_column(): SheetwriteStore {
   return SheetwriteStore.fromSnapshot(snapshot);
 }
 
-it("fetches the predictor when the grid mounts; an edit opened before it arrives waits for it", async () => {
+it("fetches the predictor when the grid mounts; an edit opened before it arrives asks again once it does", async () => {
   const store = doubled_column();
   const edit = await openFormulaEdit(store, { sheet: "s", row: 2, col: 1 });
   const analysis = analyzeFormula("=", 1, edit.functions());
@@ -74,15 +74,21 @@ it("fetches the predictor when the grid mounts; an edit opened before it arrives
   // Mounting the grid starts the chunk's load, and an edit opens at once, before it arrives.
   const unmount = addon.grid?.(context);
   if (suggester === undefined) throw new Error("The add-on registered no suggester");
-  const first = suggester.open(edit);
+  let refreshes = 0;
+  const first = suggester.open({
+    ...edit,
+    refresh: () => {
+      refreshes += 1;
+    },
+  });
   // The predictor chunk is still loading: nothing shows, and Excel's keys apply.
   expect(first.suggest("=", analysis)).toBeNull();
 
-  // Once the chunk has loaded, the waiting session and every later one suggest.
+  // Once the chunk has loaded, the waiting session asks the bar for a suggestion again, without
+  // another key, and it and every later session suggest.
   await import("../src/predictor.js");
-  for (let tries = 0; tries < 10 && first.suggest("=", analysis) === null; tries++) {
-    await Promise.resolve();
-  }
+  for (let tries = 0; tries < 10 && refreshes === 0; tries++) await Promise.resolve();
+  expect(refreshes).toBe(1);
   expect(first.suggest("=", analysis)?.text).toBe("A3*2");
   first.close();
   const next = suggester.open(edit);
