@@ -613,12 +613,16 @@
   cursor: pointer;
 }
 
-/* Segmented control and dialog tabs: joined segments inside one box; each
-   segment's radius is the box's less the inset, so the corners are
-   concentric. */
+/* Segmented control and dialog tabs: segments in a track. Every segment is
+   inset by exactly one --sheetwrite-inset on all sides (the track's padding,
+   no margins, stretched), and its radius is the track's inner radius less
+   that inset, so the corners are concentric. The track hugs its segments;
+   data-width="full" spreads them as equal columns across the full width. */
 .sheetwrite-segmented {
   box-sizing: border-box;
-  display: inline-flex;
+  display: inline-grid;
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
   align-items: stretch;
   gap: var(--sheetwrite-hairline);
   padding: var(--sheetwrite-inset);
@@ -627,13 +631,23 @@
   background-color: var(--sheetwrite-color-raised);
 }
 
+.sheetwrite-segmented[data-width="full"] {
+  display: grid;
+  grid-auto-columns: 1fr;
+}
+
 .sheetwrite-segment {
   min-height: calc(var(--sheetwrite-control-height) - 2 * var(--sheetwrite-inset));
   border-color: transparent;
-  border-radius: var(--sheetwrite-radius);
+  border-radius: max(
+    0px,
+    calc(var(--sheetwrite-radius-surface) - var(--sheetwrite-hairline) - var(--sheetwrite-inset))
+  );
   background-color: transparent;
 }
 
+/* The selected thumb keeps its box (the same hairline border, recoloured)
+   and draws its second hairline inside, so it never moves or grows. */
 .sheetwrite-segment[aria-selected="true"],
 .sheetwrite-segment[aria-pressed="true"],
 .sheetwrite-segment[aria-checked="true"] {

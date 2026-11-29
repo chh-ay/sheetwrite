@@ -123,7 +123,7 @@
           <tr data-primitive="segmented">
             <th>Segmented, tabs</th>
             <td>
-              <span class="sheetwrite-segmented" role="tablist">
+              <span class="sheetwrite-segmented" role="tablist" id="segmented-content">
                 <button class="sheetwrite-segment" role="tab" aria-selected="true" type="button">Number</button>
                 <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Alignment</button>
                 <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Font</button>
@@ -131,6 +131,18 @@
             </td>
             <td></td>
             <td><span class="sheetwrite-segmented"><button class="sheetwrite-segment" disabled type="button">Disabled</button></span></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="segmented-full">
+            <th>Segmented, full width</th>
+            <td colspan="2">
+              <div class="sheetwrite-segmented" data-width="full" role="tablist" id="segmented-full" style="width: 420px">
+                <button class="sheetwrite-segment" role="tab" aria-selected="true" type="button">Settings</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Input Message</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Error Alert</button>
+              </div>
+            </td>
+            <td></td>
             <td></td>
           </tr>
           <tr data-primitive="chip">
