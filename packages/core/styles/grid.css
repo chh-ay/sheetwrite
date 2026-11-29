@@ -340,93 +340,284 @@
   color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #333333));
 }
 
+/* The side panels (panels.css) and the dialogs share one set of tokens: a
+   spacing scale, one control height, 32 px (44 px on touch screens), and
+   colours derived from the widget tokens, so both themes and host overrides
+   apply. */
+.sheetwrite-panel,
+.sheetwrite-dialog {
+  --sheetwrite-panel-space-1: 4px;
+  --sheetwrite-panel-space-2: 8px;
+  --sheetwrite-panel-space-3: 12px;
+  --sheetwrite-panel-space-4: 16px;
+  --sheetwrite-panel-target: 32px;
+  --sheetwrite-panel-radius: 6px;
+  --sheetwrite-panel-fg: var(--sheetwrite-widget-fg, #111111);
+  --sheetwrite-panel-bg: var(--sheetwrite-widget-bg, #ffffff);
+  --sheetwrite-panel-accent: var(--sheetwrite-widget-accent, #2563eb);
+  /* Lines between sections and around cards: the grid's own line colour. */
+  --sheetwrite-panel-line: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #e5e5e5));
+  /* Control borders: 3:1 against the background in both themes (WCAG 1.4.11). */
+  --sheetwrite-panel-edge: color-mix(
+    in srgb,
+    var(--sheetwrite-panel-fg) 50%,
+    var(--sheetwrite-panel-bg)
+  );
+  /* Secondary text: 4.5:1 against the background in both themes. */
+  --sheetwrite-panel-muted: var(
+    --sheetwrite-widget-muted,
+    color-mix(in srgb, var(--sheetwrite-panel-fg) 62%, var(--sheetwrite-panel-bg))
+  );
+  --sheetwrite-panel-raised: color-mix(
+    in srgb,
+    var(--sheetwrite-panel-fg) 4%,
+    var(--sheetwrite-panel-bg)
+  );
+  --sheetwrite-panel-hover: color-mix(
+    in srgb,
+    var(--sheetwrite-panel-fg) 10%,
+    var(--sheetwrite-panel-bg)
+  );
+  --sheetwrite-panel-error: var(
+    --sheetwrite-widget-error,
+    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-panel-fg))
+  );
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-panel,
+  .sheetwrite-dialog {
+    --sheetwrite-panel-target: 44px;
+  }
+}
+
 /* Modal dialogs (src/dialog.ts): Format Cells, Data Validation, Paste
    Special, Insert and Delete, the alerts and Keyboard shortcuts. Each is a
-   <dialog> in the top layer, centred in the window as Excel's are. A short
-   window scrolls the body; the title and the buttons stay in view. The
+   <dialog> in the top layer, centred in the window as Excel's are, over a
+   scrim that dims the inert page. A header with the title and a close
+   button, a body that scrolls, and a row of buttons with one primary. The
    browser centres a modal dialog only through its default `margin: auto`,
    which a host page's reset (`* { margin: 0 }`) removes, so the dialog sets
    its own place and size. */
 .sheetwrite-dialog::backdrop {
-  background: var(--sheetwrite-dialog-backdrop, rgba(0, 0, 0, 0.2));
+  background: var(--sheetwrite-dialog-backdrop, rgb(0 0 0 / 55%));
 }
 
 .sheetwrite-dialog {
+  --sheetwrite-dialog-width: 440px;
   position: fixed;
   inset: 0;
   width: fit-content;
+  min-width: min(320px, calc(100% - 32px));
   height: fit-content;
   margin: auto;
-  max-width: min(480px, calc(100% - 32px));
+  max-width: min(var(--sheetwrite-dialog-width), calc(100% - 32px));
   max-height: calc(100% - 32px);
-  padding: 16px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 8px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111));
+  padding: 0;
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: 10px;
+  background: var(--sheetwrite-panel-bg);
+  color: var(--sheetwrite-panel-fg);
   font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-shadow: var(--sheetwrite-dialog-shadow, 0 4px 16px rgba(60, 64, 67, 0.3));
+  line-height: 1.4;
+  box-shadow: var(--sheetwrite-dialog-shadow, 0 12px 40px rgb(0 0 0 / 35%));
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.sheetwrite-dialog[data-size="medium"],
+.sheetwrite-dialog[data-size="large"] {
+  width: min(var(--sheetwrite-dialog-width), calc(100% - 32px));
+}
+
+.sheetwrite-dialog[data-size="medium"] {
+  --sheetwrite-dialog-width: 560px;
+}
+
+/* Tall, so a long list fills it and scrolls inside, not the page. */
+.sheetwrite-dialog[data-size="large"] {
+  --sheetwrite-dialog-width: 760px;
+  height: min(720px, calc(100% - 32px));
+}
+
+/* On a phone a large dialog is the whole screen. */
+@media (max-width: 600px) {
+  .sheetwrite-dialog[data-size="large"] {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+  }
 }
 
 .sheetwrite-dialog[open] {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.sheetwrite-dialog-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
 }
 
 .sheetwrite-dialog :focus-visible {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
+  outline: 2px solid var(--sheetwrite-panel-accent);
   outline-offset: 1px;
 }
 
-.sheetwrite-dialog-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+.sheetwrite-dialog [hidden] {
+  display: none;
 }
 
-.sheetwrite-dialog-message {
-  margin: 0;
-}
-
-.sheetwrite-dialog-buttons {
+.sheetwrite-dialog-header {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  flex: none;
+  align-items: center;
+  gap: var(--sheetwrite-panel-space-2);
+  padding: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-2)
+    var(--sheetwrite-panel-space-2) 20px;
+  border-bottom: 1px solid var(--sheetwrite-panel-line);
 }
 
-.sheetwrite-dialog-button {
-  min-width: 72px;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
+.sheetwrite-dialog-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.15em;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-dialog-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sheetwrite-panel-target);
+  height: var(--sheetwrite-panel-target);
+  padding: 0;
+  border: none;
+  border-radius: var(--sheetwrite-panel-radius);
+  background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-.sheetwrite-dialog-button:hover {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
+/* A drawn ×, so the close button needs no glyph from the icon sheet. */
+.sheetwrite-dialog-close::before {
+  content: "\00d7";
+  font-size: 20px;
+  line-height: 1;
 }
 
-.sheetwrite-dialog-default {
-  border-color: var(--sheetwrite-widget-accent, #2563eb);
+.sheetwrite-dialog-body {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--sheetwrite-panel-space-3);
+  min-height: 0;
+  padding: var(--sheetwrite-panel-space-4) 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-dialog-message,
+.sheetwrite-dialog-note {
+  margin: 0;
+}
+
+.sheetwrite-dialog-note {
+  color: var(--sheetwrite-panel-muted);
+}
+
+.sheetwrite-dialog-error {
+  margin: 0;
+  color: var(--sheetwrite-panel-error);
+  font-size: 0.92em;
+}
+
+/* The button row. Buttons marked `data-start` (Import, Export) sit at its
+   start, apart from the ones that answer the dialog. */
+.sheetwrite-dialog-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sheetwrite-panel-space-2);
+  padding: var(--sheetwrite-panel-space-3) 20px;
+  border-top: 1px solid var(--sheetwrite-panel-line);
+}
+
+.sheetwrite-dialog-buttons > [data-start] + :not([data-start]) {
+  margin-inline-start: auto;
+}
+
+.sheetwrite-dialog-button,
+.sheetwrite-dialog-tab {
+  min-width: 72px;
+  min-height: var(--sheetwrite-panel-target);
+  padding: 0 var(--sheetwrite-panel-space-4);
+  border: 1px solid var(--sheetwrite-panel-edge);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-dialog-button:hover,
+.sheetwrite-dialog-close:hover,
+.sheetwrite-dialog-tab:hover {
+  background: var(--sheetwrite-panel-hover);
+}
+
+/* The one primary button: the default, which Enter chooses. */
+.sheetwrite-dialog-default,
+.sheetwrite-dialog-default:hover {
+  border-color: var(--sheetwrite-panel-accent);
+  background: var(--sheetwrite-panel-accent);
+  color: var(--sheetwrite-panel-bg);
   font-weight: 600;
+}
+
+.sheetwrite-dialog-section,
+.sheetwrite-dialog-field {
+  display: grid;
+  gap: var(--sheetwrite-panel-space-1);
+  min-width: 0;
+}
+
+.sheetwrite-dialog-section {
+  gap: var(--sheetwrite-panel-space-2);
+}
+
+.sheetwrite-dialog-heading {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.sheetwrite-dialog-label {
+  color: var(--sheetwrite-panel-muted);
+  font-size: 0.92em;
+  font-weight: 500;
+}
+
+/* Fields side by side; they wrap on a narrow dialog. */
+.sheetwrite-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sheetwrite-panel-space-3);
+}
+
+.sheetwrite-dialog-row > * {
+  flex: 1 1 140px;
 }
 
 .sheetwrite-dialog-choices {
   display: grid;
-  gap: 6px;
+  gap: 0;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
@@ -441,14 +632,46 @@
   clip-path: inset(50%);
 }
 
+/* A radio or checkbox row: the whole row is its label. */
 .sheetwrite-dialog-choice {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sheetwrite-panel-space-2);
+  min-height: var(--sheetwrite-panel-target);
+  cursor: pointer;
 }
 
 .sheetwrite-dialog-choice:has(input:disabled) {
   opacity: 0.55;
+  cursor: default;
+}
+
+.sheetwrite-dialog-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sheetwrite-panel-space-1);
+  border-bottom: 1px solid var(--sheetwrite-panel-line);
+}
+
+.sheetwrite-dialog-tab {
+  min-width: 0;
+  border-color: transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--sheetwrite-panel-radius) var(--sheetwrite-panel-radius) 0 0;
+  background: transparent;
+}
+
+.sheetwrite-dialog-tab[aria-selected="true"] {
+  border-bottom-color: var(--sheetwrite-panel-accent);
+  font-weight: 600;
+}
+
+.sheetwrite-dialog-preview {
+  min-height: 1.4em;
+  padding: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-3);
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-raised);
 }
 
 /* Paste Special (src/paste-special.ts): Paste and Operation in two columns
@@ -574,30 +797,20 @@
   display: none;
 }
 
-.sheetwrite-dialog-field {
-  display: grid;
-  gap: 4px;
-}
-
-.sheetwrite-dialog-field[hidden],
-.sheetwrite-dialog-choice[hidden] {
-  display: none;
-}
-
 .sheetwrite-format-cells-sample {
   min-height: 1.4em;
   padding: 2px 6px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
+  border: 1px solid var(--sheetwrite-panel-line);
   border-radius: 4px;
 }
 
 .sheetwrite-dialog-control {
   min-width: 0;
-  height: 28px;
-  padding: 4px 6px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #d0d0d0));
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
+  height: var(--sheetwrite-panel-target);
+  padding: 0 var(--sheetwrite-panel-space-2);
+  border: 1px solid var(--sheetwrite-panel-edge);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-bg);
   color: inherit;
   font: inherit;
   box-sizing: border-box;
@@ -610,12 +823,10 @@ select.sheetwrite-dialog-control[size] {
 /* Data Validation's input and error messages (src/data-validation-dialog.ts). */
 textarea.sheetwrite-dialog-control {
   height: 64px;
+  padding-block: 6px;
   resize: vertical;
 }
 
 .sheetwrite-dialog-control[aria-invalid="true"] {
-  border-color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  border-color: var(--sheetwrite-panel-error);
 }

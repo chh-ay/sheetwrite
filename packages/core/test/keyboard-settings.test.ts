@@ -158,6 +158,18 @@ describe("opening the panel", () => {
     // The search box has focus, so typing searches at once.
     expectSame(document.activeElement, by_label(panel, "Search commands or press keys"));
   });
+
+  it("closes from its header's close button and gives the focus back to the opener", async () => {
+    const { grid, host } = setup();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const panel = await open(grid, host);
+
+    by_label(panel, "Close Keyboard shortcuts").click();
+    expect(host.querySelector(".sheetwrite-keyboard-settings")).toBeNull();
+    expectSame(document.activeElement, opener);
+  });
 });
 
 describe("Excel's defaults on each platform", () => {

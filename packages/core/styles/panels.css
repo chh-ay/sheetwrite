@@ -9,47 +9,10 @@
 
 /* Side panel, docked to the grid's right edge inside .sheetwrite-panel-host.
    Every panel is built from the same parts: sections with a title, fields
-   with the label above the control, button rows, and lists of cards. The
-   tokens set one spacing scale and one control height, 32 px (44 px on touch
-   screens), so the parts line up in every panel. Colours come from the widget
-   tokens, so both themes and host overrides apply. */
+   with the label above the control, button rows, and lists of cards. Its
+   spacing, control height and colour tokens, shared with the dialogs, are
+   in grid.css. */
 .sheetwrite-panel {
-  --sheetwrite-panel-space-1: 4px;
-  --sheetwrite-panel-space-2: 8px;
-  --sheetwrite-panel-space-3: 12px;
-  --sheetwrite-panel-space-4: 16px;
-  --sheetwrite-panel-target: 32px;
-  --sheetwrite-panel-radius: 6px;
-  --sheetwrite-panel-fg: var(--sheetwrite-widget-fg, #111111);
-  --sheetwrite-panel-bg: var(--sheetwrite-widget-bg, #ffffff);
-  --sheetwrite-panel-accent: var(--sheetwrite-widget-accent, #2563eb);
-  /* Lines between sections and around cards: the grid's own line colour. */
-  --sheetwrite-panel-line: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #e5e5e5));
-  /* Control borders: 3:1 against the panel in both themes (WCAG 1.4.11). */
-  --sheetwrite-panel-edge: color-mix(
-    in srgb,
-    var(--sheetwrite-panel-fg) 50%,
-    var(--sheetwrite-panel-bg)
-  );
-  /* Secondary text: 4.5:1 against the panel in both themes. */
-  --sheetwrite-panel-muted: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-panel-fg) 62%, var(--sheetwrite-panel-bg))
-  );
-  --sheetwrite-panel-raised: color-mix(
-    in srgb,
-    var(--sheetwrite-panel-fg) 4%,
-    var(--sheetwrite-panel-bg)
-  );
-  --sheetwrite-panel-hover: color-mix(
-    in srgb,
-    var(--sheetwrite-panel-fg) 10%,
-    var(--sheetwrite-panel-bg)
-  );
-  --sheetwrite-panel-error: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-panel-fg))
-  );
   position: relative;
   display: flex;
   flex-direction: column;
@@ -62,12 +25,6 @@
   font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
   line-height: 1.4;
   box-sizing: border-box;
-}
-
-@media (pointer: coarse) {
-  .sheetwrite-panel {
-    --sheetwrite-panel-target: 44px;
-  }
 }
 
 .sheetwrite-panel :focus-visible {
@@ -632,29 +589,20 @@ button.sheetwrite-panel-card {
   min-width: 0;
 }
 
-/* The Keyboard shortcuts panel (src/keyboard-settings.ts): a dialog over the
-   grid with a searchable table of commands, their keys and Excel's default.
-   Its controls take the side panels' 32 px height (44 px on touch screens). */
-.sheetwrite-keyboard-settings {
-  --sheetwrite-keys-target: 32px;
-  width: min(680px, calc(100% - 32px));
-  max-width: none;
-}
-
-@media (pointer: coarse) {
-  .sheetwrite-keyboard-settings {
-    --sheetwrite-keys-target: 44px;
-  }
-}
-
-.sheetwrite-keyboard-settings :is(.sheetwrite-dialog-control, .sheetwrite-dialog-button) {
-  height: var(--sheetwrite-keys-target);
+/* The Keyboard shortcuts panel (src/keyboard-settings.ts): a large dialog
+   with a searchable table of commands, their keys and Excel's default. The
+   table fills the dialog and scrolls under its sticky header; on a phone the
+   dialog fills the screen and each row stacks. */
+.sheetwrite-keyboard-settings .sheetwrite-dialog-body {
+  display: flex;
+  flex-direction: column;
 }
 
 .sheetwrite-keys {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sheetwrite-panel-space-3);
   min-height: 0;
 }
 
@@ -662,7 +610,7 @@ button.sheetwrite-panel-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-4);
 }
 
 .sheetwrite-keys-search {
@@ -672,9 +620,10 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-filter {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: var(--sheetwrite-keys-target);
+  gap: var(--sheetwrite-panel-space-2);
+  min-height: var(--sheetwrite-panel-target);
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .sheetwrite-keys-hint,
@@ -682,65 +631,81 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-default,
 .sheetwrite-keys-reset,
 .sheetwrite-keys-none,
-.sheetwrite-keys-group th,
+.sheetwrite-keys-add,
+.sheetwrite-keys-remove,
+.sheetwrite-keys-table thead th,
 .sheetwrite-keys-empty td {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
+  color: var(--sheetwrite-panel-muted);
 }
 
 .sheetwrite-keys-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.92em;
 }
 
 .sheetwrite-keys-scroll {
-  max-height: min(420px, 55vh);
+  flex: 1 1 auto;
+  min-height: 160px;
   overflow: auto;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 6px;
+  border: 1px solid var(--sheetwrite-panel-line);
+  border-radius: var(--sheetwrite-panel-radius);
 }
 
+/* Separate borders: a sticky header cell keeps its border while it sticks. */
 .sheetwrite-keys-table {
   width: 100%;
-  border-collapse: collapse;
+  border-spacing: 0;
 }
 
 .sheetwrite-keys-table th,
 .sheetwrite-keys-table td {
-  padding: 6px 8px;
+  padding: var(--sheetwrite-panel-space-1) var(--sheetwrite-panel-space-3);
+  border-top: 1px solid var(--sheetwrite-panel-line);
+  font-weight: 400;
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .sheetwrite-keys-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  border-bottom: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  background: var(--sheetwrite-widget-bg, #ffffff);
+  padding-block: var(--sheetwrite-panel-space-2);
+  border-top: none;
+  border-bottom: 1px solid var(--sheetwrite-panel-line);
+  background: var(--sheetwrite-panel-bg);
+  font-size: 0.92em;
   font-weight: 600;
 }
 
-.sheetwrite-keys-table tbody th {
-  font-weight: 400;
+.sheetwrite-keys-table thead th:first-child {
+  width: 28%;
 }
 
-.sheetwrite-keys-table .sheetwrite-keys-group th {
-  padding-top: 12px;
-  font-size: 11px;
+.sheetwrite-keys-table thead th:nth-child(3) {
+  width: 24%;
+}
+
+.sheetwrite-keys-table thead + tbody > tr:first-child > * {
+  border-top: none;
+}
+
+.sheetwrite-keys-group th {
+  padding-top: var(--sheetwrite-panel-space-4);
+  background: var(--sheetwrite-panel-raised);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
+/* One chip per binding: its keys, then a remove button that opens on the
+   row's hover or focus. Touch screens, which have no hover, always show it. */
 .sheetwrite-keys-chip {
   display: inline-flex;
-  margin: 0 4px 4px 0;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
-  overflow: hidden;
+  align-items: center;
+  margin: 2px var(--sheetwrite-panel-space-2) 2px 0;
+  border: 1px solid var(--sheetwrite-panel-edge);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: var(--sheetwrite-panel-raised);
+  vertical-align: middle;
 }
 
 .sheetwrite-keys-chip kbd,
@@ -748,10 +713,13 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-remove,
 .sheetwrite-keys-add,
 .sheetwrite-keys-reset-button {
-  min-width: var(--sheetwrite-keys-target);
-  min-height: var(--sheetwrite-keys-target);
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--sheetwrite-panel-target);
+  padding: 0 10px;
   border: 0;
+  border-radius: var(--sheetwrite-panel-radius);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -759,63 +727,61 @@ button.sheetwrite-panel-card {
 }
 
 .sheetwrite-keys-chip kbd {
-  display: inline-flex;
-  align-items: center;
   cursor: default;
 }
 
 .sheetwrite-keys-remove {
-  border-left: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
+  width: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--sheetwrite-panel-muted);
+  font-size: 1.15em;
 }
 
-.sheetwrite-keys-add,
-.sheetwrite-keys-reset-button {
-  border: 1px dashed var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
+.sheetwrite-keys-table tr:is(:hover, :focus-within) .sheetwrite-keys-remove {
+  width: var(--sheetwrite-panel-target);
+}
+
+@media (hover: none) {
+  .sheetwrite-keys-remove {
+    width: var(--sheetwrite-panel-target);
+  }
 }
 
 .sheetwrite-keys-reset-button {
-  border-style: solid;
+  border: 1px solid var(--sheetwrite-panel-edge);
 }
 
 .sheetwrite-keys-change:hover,
 .sheetwrite-keys-remove:hover,
 .sheetwrite-keys-add:hover,
 .sheetwrite-keys-reset-button:hover {
-  background: var(--sheetwrite-menu-hover, #eeeeee);
+  background: var(--sheetwrite-panel-hover);
+  color: var(--sheetwrite-panel-fg);
 }
 
-.sheetwrite-keys-change[data-recording] {
-  background: var(--sheetwrite-widget-selection, rgba(37, 99, 235, 0.12));
-  box-shadow: inset 0 0 0 2px var(--sheetwrite-widget-accent, #2563eb);
+.sheetwrite-keys-change[data-recording],
+.sheetwrite-keys-add[data-recording] {
+  background: var(--sheetwrite-widget-selection, rgb(37 99 235 / 12%));
+  box-shadow: inset 0 0 0 2px var(--sheetwrite-panel-accent);
+  color: var(--sheetwrite-panel-fg);
 }
 
 .sheetwrite-keys-warning {
   margin: 2px 0 0;
-  font-size: 12px;
-  color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  color: var(--sheetwrite-panel-error);
+  font-size: 0.92em;
 }
 
 .sheetwrite-keys-conflict {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--sheetwrite-widget-accent, #2563eb);
-  border-radius: 6px;
-}
-
-.sheetwrite-keys-conflict[hidden],
-.sheetwrite-keys-undo[hidden] {
-  display: none;
+  gap: var(--sheetwrite-panel-space-2);
+  padding: var(--sheetwrite-panel-space-3);
+  border: 1px solid var(--sheetwrite-panel-accent);
+  border-radius: var(--sheetwrite-panel-radius);
+  background: color-mix(in srgb, var(--sheetwrite-panel-accent) 8%, var(--sheetwrite-panel-bg));
 }
 
 .sheetwrite-keys-conflict-text,
@@ -827,19 +793,65 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-conflict-buttons,
 .sheetwrite-keys-toast {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--sheetwrite-panel-space-2);
 }
 
-.sheetwrite-keys-toast {
-  min-height: var(--sheetwrite-keys-target);
-}
-
-.sheetwrite-keys-hidden-label {
+.sheetwrite-keys-hidden-label,
+.sheetwrite-keys-message:empty {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* A phone: each command stacks its name and Reset over its keys and Excel's
+   default. The column headers stay for screen readers. */
+@media (max-width: 600px) {
+  .sheetwrite-keys-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sheetwrite-keys-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px var(--sheetwrite-panel-space-2);
+    padding: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-3);
+    border-top: 1px solid var(--sheetwrite-panel-line);
+  }
+
+  .sheetwrite-keys-table tr > * {
+    padding: 0;
+    border: none;
+  }
+
+  .sheetwrite-keys-table .sheetwrite-keys-group:not([hidden]) {
+    display: block;
+    background: var(--sheetwrite-panel-raised);
+  }
+
+  .sheetwrite-keys-reset {
+    grid-area: 1 / 2;
+  }
+
+  .sheetwrite-keys-current,
+  .sheetwrite-keys-default {
+    grid-column: 1 / -1;
+  }
+
+  .sheetwrite-keys-default {
+    font-size: 0.92em;
+  }
+
+  .sheetwrite-keys-default::before {
+    content: "Excel default: ";
+  }
 }

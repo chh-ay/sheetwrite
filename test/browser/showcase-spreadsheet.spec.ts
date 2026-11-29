@@ -1217,6 +1217,23 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   expect(await page.evaluate(() => window.__keyBindingEvents)).toEqual([
     { bold: ["Mod+Alt+K", "Mod+2"] },
   ]);
+  // A binding's remove button stays folded away until its row has the
+  // pointer or the focus; Tab from the binding reaches it, and it opens.
+  const remove_width = () =>
+    panel
+      .getByRole("button", { name: /^Remove .* from Bold$/ })
+      .first()
+      .evaluate((element) => element.getBoundingClientRect().width);
+  await page.mouse.move(0, 0);
+  await search.focus();
+  expect(await remove_width()).toBe(0);
+  await panel
+    .getByRole("button", { name: /^Change .* for Bold$/ })
+    .first()
+    .focus();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: /^Remove .* from Bold$/ }).first()).toBeFocused();
+  expect(await remove_width()).toBeGreaterThanOrEqual(32);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(grid).toBeFocused();

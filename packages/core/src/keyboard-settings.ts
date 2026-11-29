@@ -71,6 +71,18 @@ function button(class_name: string, text: string, label?: string): HTMLButtonEle
   return node;
 }
 
+/** A row or cell of the commands table, with its role spelled out (see the table). */
+function table_part<K extends "tr" | "th" | "td">(
+  tag: K,
+  class_name: string,
+  role: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = element(tag, class_name, text);
+  node.setAttribute("role", role);
+  return node;
+}
+
 function keys_list(action: KeyboardAction, bindings: KeyBindings): string {
   return keysOf(action, bindings).map(keysLabel).join(", ") || "no keys";
 }
@@ -173,23 +185,32 @@ class KeyboardSettingsPanel {
     this.prompt.append(this.prompt_text, this.prompt_buttons);
 
     const scroll = element("div", "sheetwrite-keys-scroll");
+    // Explicit table roles: on a phone the rows stack as grids, and a table
+    // laid out that way loses its native semantics in some browsers.
     const table = element("table", "sheetwrite-keys-table");
     table.id = `${id}-table`;
+    table.setAttribute("role", "table");
     table.setAttribute("aria-label", "Commands and their keys");
     const head = element("thead", "");
+    head.setAttribute("role", "rowgroup");
     const head_row = element("tr", "");
+    head_row.setAttribute("role", "row");
     for (const [text, hidden] of [
       ["Command", false],
       ["Keys", false],
       ["Excel default", false],
       ["Reset", true],
     ] as const) {
-      const cell = element("th", hidden ? "sheetwrite-keys-hidden-label" : "", text);
+      // The Reset column's cell stays in the sticky header row; only its name is hidden.
+      const cell = element("th", "", hidden ? "" : text);
+      if (hidden) cell.append(element("span", "sheetwrite-keys-hidden-label", text));
       cell.scope = "col";
+      cell.setAttribute("role", "columnheader");
       head_row.append(cell);
     }
     head.append(head_row);
     this.rows = element("tbody", "");
+    this.rows.setAttribute("role", "rowgroup");
     table.append(head, this.rows);
     scroll.append(table);
 
@@ -218,12 +239,13 @@ class KeyboardSettingsPanel {
       { ...host.dialogs, returnFocus: () => this.return_focus() },
       {
         title: "Keyboard shortcuts",
+        size: "large",
         body: this.body,
         buttons: [
-          { label: "Import…", value: "import" },
-          { label: "Export", value: "export" },
-          { label: "Reset all", value: "reset" },
-          { label: "Close", value: "close" },
+          { label: "Import…", value: "import", start: true },
+          { label: "Export", value: "export", start: true },
+          { label: "Reset all", value: "reset", start: true },
+          { label: "Done", value: "close", default: true },
         ],
         cancel: "close",
         initialFocus: this.search,
@@ -257,8 +279,8 @@ class KeyboardSettingsPanel {
     let changed = 0;
     const rows: HTMLTableRowElement[] = [];
     for (const group of COMMAND_GROUPS) {
-      const header = element("tr", "sheetwrite-keys-group");
-      const title = element("th", "", group.label);
+      const header = table_part("tr", "sheetwrite-keys-group", "row");
+      const title = table_part("th", "", "rowheader", group.label);
       title.scope = "rowgroup";
       title.colSpan = 4;
       header.append(title);
@@ -281,10 +303,11 @@ class KeyboardSettingsPanel {
       shown += group_shown;
     }
     if (shown === 0) {
-      const empty = element("tr", "sheetwrite-keys-empty");
-      const cell = element(
+      const empty = table_part("tr", "sheetwrite-keys-empty", "row");
+      const cell = table_part(
         "td",
         "",
+        "cell",
         this.pressed !== null
           ? `No command uses ${keysLabel(this.pressed)}.`
           : this.changed_only && this.query.trim() === ""
@@ -302,12 +325,14 @@ class KeyboardSettingsPanel {
   }
 
   private render_row(action: KeyboardAction, label: string, changed: boolean): HTMLTableRowElement {
-    const row = element("tr", "");
+    const row = table_part("tr", "", "row");
     row.dataset.action = action;
-    const name = element("th", "", label);
+    const name = table_part("th", "", "rowheader", label);
     name.scope = "row";
 
-    const keys_cell = element("td", "sheetwrite-keys-current");
+    // Each binding is one chip: its keys, which record new ones when pressed,
+    // and a remove button that shows on hover and when it has the focus.
+    const keys_cell = table_part("td", "sheetwrite-keys-current", "cell");
     const keys = keysOf(action, this.bindings);
     const editable = !this.fixed && !this.locked.has(action);
     keys.forEach((key, index) => {
@@ -328,9 +353,8 @@ class KeyboardSettingsPanel {
     });
     if (keys.length === 0) keys_cell.append(element("span", "sheetwrite-keys-none", "None"));
     if (editable) {
-      const add = button("sheetwrite-keys-add", "+", `Add keys for ${label}`);
+      const add = button("sheetwrite-keys-add", "Add keys", `Add keys for ${label}`);
       add.dataset.focus = `${action}:add`;
-      add.title = `Add keys for ${label}`;
       add.addEventListener("click", () => this.start_recording(action, null, add));
       keys_cell.append(add);
     }
@@ -338,14 +362,15 @@ class KeyboardSettingsPanel {
     if (unreachable !== null)
       keys_cell.append(element("p", "sheetwrite-keys-warning", unreachable));
 
-    const defaults = element(
+    const defaults = table_part(
       "td",
       "sheetwrite-keys-default",
+      "cell",
       defaultKeys(action).map(keysLabel).join(", ") || "None",
     );
     defaults.dataset.default = "";
 
-    const reset = element("td", "sheetwrite-keys-reset");
+    const reset = table_part("td", "sheetwrite-keys-reset", "cell");
     if (!editable) {
       reset.textContent = "Set by your app";
     } else if (changed) {
@@ -479,6 +504,11 @@ class KeyboardSettingsPanel {
 
   /** Keys pressed in the search box find their command; text-editing keys still edit. */
   private search_key(event: KeyboardEvent): void {
+    // The list filters as the user types; Enter must not press Done, the default button.
+    if (event.key === "Enter") {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Escape" && this.search.value !== "") {
       event.preventDefault();
       event.stopPropagation();

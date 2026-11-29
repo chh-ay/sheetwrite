@@ -92,10 +92,8 @@ describe("data validation error alert", () => {
 
     type_into_amount(host, grid, "99");
     const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
-    expect([...dialog.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-      "OK",
-      "Cancel",
-    ]);
+    const buttons = dialog.querySelectorAll(".sheetwrite-dialog-buttons button");
+    expect([...buttons].map((button) => button.textContent)).toEqual(["OK", "Cancel"]);
     await answerDialog(host, "OK");
     expect(store.getCell(amount).resolved).toBe(99);
     grid.destroy();
