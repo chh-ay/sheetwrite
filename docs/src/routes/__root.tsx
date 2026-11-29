@@ -1,5 +1,5 @@
 import headingFont from "@docs/fonts/bricolage-grotesque-latin-650-opsz.woff2?url";
-import { SITE_URL } from "@docs/lib/seo.js";
+import { SITE_NAME, SITE_URL, siteStructuredData } from "@docs/lib/seo.js";
 import bodyFont from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce } from "@tanstack/solid-router";
 import type { JSX } from "solid-js";
@@ -31,30 +31,9 @@ const SITE_DESCRIPTION =
   "Spreadsheet and data-grid engine for multi-sheet workbooks, with XLSX/CSV exchange, Rust/WASM core, and React/Vue/Svelte framework adapters.";
 const SOCIAL_IMAGE_ALT =
   "Sheetwrite multi-sheet workbook with selected formula cell and sheet tabs";
-const STRUCTURED_DATA = JSON.stringify({
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "WebSite",
-      "@id": `${SITE_URL}/#website`,
-      name: "Sheetwrite",
-      url: SITE_URL,
-      description: SITE_DESCRIPTION,
-      inLanguage: "en",
-    },
-    {
-      "@type": "SoftwareSourceCode",
-      "@id": `${SITE_URL}/#source`,
-      name: "Sheetwrite",
-      description: SITE_DESCRIPTION,
-      url: SITE_URL,
-      codeRepository: "https://github.com/chh-ay/sheetwrite",
-      license: "https://opensource.org/license/mit",
-      programmingLanguage: ["TypeScript", "Rust"],
-      runtimePlatform: ["Web", "WebAssembly"],
-      version: corePackage.version,
-    },
-  ],
+const STRUCTURED_DATA = siteStructuredData({
+  description: SITE_DESCRIPTION,
+  version: corePackage.version,
 });
 
 /**
@@ -129,7 +108,8 @@ export const Route = createRootRoute({
         { name: "robots", content: "index, follow" },
         { name: "theme-color", content: "#080b12" },
         { property: "og:type", content: "website" },
-        { property: "og:site_name", content: "Sheetwrite" },
+        { name: "application-name", content: SITE_NAME },
+        { property: "og:site_name", content: SITE_NAME },
         { property: "og:locale", content: "en_US" },
         { property: "og:title", content: SITE_TITLE },
         { property: "og:description", content: SITE_DESCRIPTION },

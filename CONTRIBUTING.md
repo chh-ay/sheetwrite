@@ -220,6 +220,7 @@ DOCS_OUTPUT_DIR=.vercel/output/static bun run test:browser
 The package step replaces only `.vercel/output`. It preserves the project link
 and other `.vercel` files. IndexNow runs only after a successful production
 deployment and reads the deployed sitemap; local builds and PR checks do not
-send a notification.
+send a notification. The IndexNow key file at the site root
+(`docs/public/<key>.txt`) is public by design, not a secret.
 
 See [SUPPORT.md](SUPPORT.md) for issue routing and [SECURITY.md](SECURITY.md) for private vulnerability reports.
