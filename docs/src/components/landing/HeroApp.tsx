@@ -253,6 +253,7 @@ function Ribbon() {
         <span data-tab="insert" data-target="tab-insert">
           Insert
         </span>
+        <span>Formulas</span>
         <span>Data</span>
         <span>View</span>
       </div>
@@ -298,6 +299,13 @@ function Ribbon() {
               <Small icon="percent" />
               <Small icon="comma" />
             </span>
+          </span>
+        </Group>
+        <Group fold="medium" label="Cells">
+          <span class="ha-stack">
+            <Small icon="insert" label="Insert" />
+            <Small icon="delete" label="Delete" />
+            <Small icon="format" label="Format" />
           </span>
         </Group>
         <Group fold="medium" label="Editing">

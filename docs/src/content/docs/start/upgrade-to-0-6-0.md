@@ -75,7 +75,8 @@ claimed from that result.
 ## Opt into UI additions
 
 The flat toolbar stays the default. Enable `config.ribbon: true` for the Home,
-Insert, Data, and View ribbon. The ribbon loads as a separate chunk and reserves
+Insert, Data, and View ribbon (0.7 adds the Formulas tab, plus File and Review
+when their commands are on). The ribbon loads as a separate chunk and reserves
 its height during loading. A failed chunk falls back to the flat toolbar and
 reports the error.
 

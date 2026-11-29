@@ -278,7 +278,13 @@ function Landing() {
                   <dt>
                     {localPassed.toLocaleString("en")} / {totalTests.toLocaleString("en")}
                   </dt>
-                  <dd>Excel compatibility checks pass, {regressions} regressions</dd>
+                  <dd>
+                    checks{" "}
+                    <a href="/docs/reference/compatibility-results/">
+                      match Excel's documented results
+                    </a>
+                    , {regressions} regressions
+                  </dd>
                 </div>
                 <Show when={downloads}>
                   {(sizes) => (

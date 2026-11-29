@@ -1,10 +1,12 @@
 ```svelte
 <script lang="ts">
   import { Sheetwrite, type SimpleColumn } from "@sheetwrite/svelte";
+  import type { Transaction } from "@sheetwrite/core";
   import "@sheetwrite/svelte/styles.css";
 
   type Row = { product: string; amount: number };
-  let { columns, rows }: { columns: SimpleColumn<Row>[]; rows: Row[] } = $props();
+  type Props = { columns: SimpleColumn<Row>[]; rows: Row[]; save: (change: Transaction) => void };
+  let { columns, rows, save }: Props = $props();
 </script>
 
 <Sheetwrite
