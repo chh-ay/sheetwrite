@@ -148,7 +148,7 @@
 .sheetwrite-button[data-variant="danger"] {
   border-color: var(--sheetwrite-color-danger);
   background-color: var(--sheetwrite-color-danger);
-  color: var(--sheetwrite-color-on-accent);
+  color: var(--sheetwrite-color-on-danger);
 }
 
 .sheetwrite-button[data-variant="danger"]:hover {
