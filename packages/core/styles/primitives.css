@@ -1,12 +1,9 @@
 /* @sheetwrite/core/styles/primitives.css: one definition of each control,
-   surface and row, built only from tokens.css. grid.css imports it after the
-   tokens, so the area parts that follow can add to a primitive without
-   repeating it. Add the class in the DOM; to change density or shape on one
-   area, set an input (--sheetwrite-py, --sheetwrite-px, …) on it.
-
-   States: :hover, :active, :focus-visible, :disabled or aria-disabled,
-   aria-invalid, selected (aria-selected, aria-current), on (aria-pressed,
-   aria-checked, :checked) and open (aria-expanded). */
+   surface and row, from tokens.css only. Add the class in the DOM; to change
+   an area's density or shape, set an input such as --sheetwrite-py on it.
+   States: hover, active, focus-visible, disabled, aria-invalid, selected
+   (aria-selected, aria-current), on (aria-pressed, aria-checked, :checked)
+   and open (aria-expanded). */
 
 /* The control box. */
 .sheetwrite-control,
@@ -198,21 +195,120 @@
   --sheetwrite-edge: var(--sheetwrite-edge-label, 0px);
 }
 
-.sheetwrite-icon-slot:first-child,
-.sheetwrite-chevron:first-child,
-.sheetwrite-check:first-child,
-.sheetwrite-label:first-child,
-.sheetwrite-field-input:first-child {
+/* Only direct children of an edge parent move, so an icon or chevron nested
+   inside a slot keeps its place. Each selector ends in a class, so only
+   elements with that class check it on a restyle. */
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-icon-slot:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-chevron:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-check:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-label:first-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-field-input:first-child {
   margin-inline-start: var(--sheetwrite-edge);
 }
 
-.sheetwrite-icon-slot:last-child,
-.sheetwrite-chevron:last-child,
-.sheetwrite-check:last-child,
-.sheetwrite-label:last-child,
-.sheetwrite-row-hint:last-child,
-.sheetwrite-field-input:last-child,
-.sheetwrite-field-addon:last-child {
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-icon-slot:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-chevron:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-check:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-label:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-row-hint:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-field-input:last-child,
+:is(
+    .sheetwrite-button,
+    .sheetwrite-field,
+    .sheetwrite-segment,
+    .sheetwrite-chip,
+    .sheetwrite-kbd,
+    .sheetwrite-row
+  )
+  > .sheetwrite-field-addon:last-child {
   margin-inline-end: var(--sheetwrite-edge);
 }
 
@@ -338,15 +434,15 @@
     linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-position:
     calc(100% - var(--sheetwrite-space-3) - 1cap / 2) 55%,
-    calc(100% - var(--sheetwrite-space-3) - 1cap / 4) 55%;
-  background-size: calc(1cap / 4) calc(1cap / 4);
+    calc(100% - var(--sheetwrite-space-3)) 55%;
+  background-size: calc(1cap / 2) calc(1cap / 2);
   background-repeat: no-repeat;
   cursor: pointer;
 }
 
 .sheetwrite-select:dir(rtl) {
   background-position:
-    calc(var(--sheetwrite-space-3) + 1cap / 4) 55%,
+    var(--sheetwrite-space-3) 55%,
     calc(var(--sheetwrite-space-3) + 1cap / 2) 55%;
 }
 
