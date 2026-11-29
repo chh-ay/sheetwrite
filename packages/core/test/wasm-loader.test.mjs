@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { readFile } from "node:fs/promises";
 
 import { createLoader } from "../../wasm/loader-state.mjs";
@@ -105,3 +105,230 @@ describe("WASM loader lifecycle", () => {
     });
   }
 });
+
+const KIND_NUMBER = 1;
+const KIND_TEXT = 2;
+const NO_ENTRIES = new Uint32Array(0);
+/** CJK text takes three UTF-8 bytes per UTF-16 unit and an emoji four per two, so the offsets differ. */
+const TEXTS = ["東京", "😀 emoji", "", "ascii"];
+
+/** The UTF-8 buffer and offsets of `texts`, built by hand as the raw block methods take them. */
+function packed_by_hand(texts) {
+  const encoder = new TextEncoder();
+  const parts = texts.map((text) => encoder.encode(text));
+  const offsets = new Uint32Array(parts.length + 1);
+  parts.forEach((part, index) => (offsets[index + 1] = offsets[index] + part.length));
+  const bytes = new Uint8Array(offsets[parts.length]);
+  parts.forEach((part, index) => bytes.set(part, offsets[index]));
+  return { bytes, offsets };
+}
+
+/** The formulas joined, with the cumulative UTF-16 ends the raw formula batch calls take. */
+function joined_by_hand(formulas) {
+  let end = 0;
+  return {
+    joined: formulas.join(""),
+    ends: Uint32Array.from(formulas, (formula) => (end += formula.length)),
+  };
+}
+
+/** Kind, number and text of every cell of a `rows` × `cols` sheet, row by row. */
+function sheet_cells(store, sheet, rows, cols) {
+  const cells = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const cell = store.getCell(sheet, row, col);
+      try {
+        cells.push({ kind: cell.kind, num: cell.num, text: cell.string });
+      } finally {
+        cell.free();
+      }
+    }
+  }
+  return cells;
+}
+
+// Each block function against its raw store method on a fresh 2 × 2 sheet. The formula entry
+// sits between text entries, so the text offsets must skip it.
+const BLOCK_WRITES = [
+  {
+    helper: "setSparseCells",
+    cells: {
+      offsets: Uint32Array.of(0, 1, 2, 3),
+      kinds: Uint8Array.of(KIND_TEXT, KIND_NUMBER, 0, KIND_TEXT),
+      numbers: Float64Array.of(0, 42, 0, 0),
+      texts: [TEXTS[0], undefined, undefined, TEXTS[1]],
+      styles: new Uint32Array(4),
+      formulaOffsets: Uint32Array.of(2),
+      formulaSources: ["=B1*2"],
+    },
+    raw: (store, sheet, text, cells) =>
+      store.setSparseBlock(
+        sheet,
+        0,
+        0,
+        2,
+        2,
+        cells.offsets,
+        cells.kinds,
+        cells.numbers,
+        text.bytes,
+        text.offsets,
+        cells.styles,
+        cells.formulaOffsets,
+        cells.formulaSources,
+        NO_ENTRIES,
+        NO_ENTRIES,
+      ),
+  },
+  {
+    helper: "setBlockCells",
+    cells: {
+      kinds: Uint8Array.of(KIND_TEXT, KIND_NUMBER, 0, KIND_TEXT),
+      numbers: Float64Array.of(0, 42, 0, 0),
+      texts: [TEXTS[0], undefined, undefined, TEXTS[1]],
+      styles: new Uint32Array(4),
+      formulaOffsets: Uint32Array.of(2),
+      formulaSources: ["=B1*2"],
+    },
+    raw: (store, sheet, text, cells) =>
+      store.setBlockPacked(
+        sheet,
+        0,
+        0,
+        2,
+        2,
+        cells.kinds,
+        cells.numbers,
+        text.bytes,
+        text.offsets,
+        cells.styles,
+        cells.formulaOffsets,
+        cells.formulaSources,
+        NO_ENTRIES,
+        NO_ENTRIES,
+      ),
+  },
+  {
+    // Column by column: A1, A2, B1, B2.
+    helper: "setColumnBlockCells",
+    cells: {
+      kinds: Uint8Array.of(KIND_TEXT, 0, KIND_NUMBER, KIND_TEXT),
+      numbers: Float64Array.of(0, 0, 42, 0),
+      texts: [TEXTS[0], undefined, undefined, TEXTS[1]],
+      styles: new Uint32Array(4),
+      formulaOffsets: Uint32Array.of(1),
+      formulaSources: ["=B1*2"],
+    },
+    raw: (store, sheet, text, cells) =>
+      store.setColumnBlockPacked(
+        sheet,
+        0,
+        0,
+        2,
+        2,
+        cells.kinds,
+        cells.numbers,
+        text.bytes,
+        text.offsets,
+        cells.styles,
+        cells.formulaOffsets,
+        cells.formulaSources,
+        NO_ENTRIES,
+        NO_ENTRIES,
+      ),
+  },
+];
+
+for (const name of ["wasm", "formulas"]) {
+  describe(`${name} plain-value engine functions`, () => {
+    // Loaded by the first test, after the lifecycle tests above own the published module.
+    let loading;
+    const loaded = () =>
+      (loading ??= import(`../../${name}/loader-node.mjs`).then(async (loader) => ({
+        loader,
+        engine: await loader.createEngine(),
+      })));
+    afterAll(async () => {
+      if (loading !== undefined) (await loading).engine.retire();
+    });
+
+    it("packs texts as the raw block methods take them", async () => {
+      const { loader } = await loaded();
+      for (const texts of [TEXTS, ["only", "ascii"], []]) {
+        const { textBuf: text_buf, textOffsets: text_offsets } = loader.packTexts(texts);
+        const expected = packed_by_hand(texts);
+        expect([...text_buf]).toEqual([...expected.bytes]);
+        expect([...text_offsets]).toEqual([...expected.offsets]);
+      }
+    });
+
+    for (const write of BLOCK_WRITES) {
+      it(`${write.helper} writes the cells its raw method writes`, async () => {
+        const { loader, engine } = await loaded();
+        const through_helper = new engine.CellStore();
+        const through_raw = new engine.CellStore();
+        try {
+          const helper_sheet = through_helper.addSheet(2, 2);
+          const raw_sheet = through_raw.addSheet(2, 2);
+          const block = { row: 0, col: 0, rows: 2, cols: 2, ...write.cells };
+          const strings = TEXTS.slice(0, 2);
+
+          expect(loader[write.helper](through_helper, helper_sheet, block)).toBe(0);
+          expect(write.raw(through_raw, raw_sheet, packed_by_hand(strings), write.cells)).toBe(0);
+          through_helper.recompute(helper_sheet);
+          through_raw.recompute(raw_sheet);
+
+          const cells = sheet_cells(through_helper, helper_sheet, 2, 2);
+          expect(cells).toEqual(sheet_cells(through_raw, raw_sheet, 2, 2));
+          expect(cells.map((cell) => cell.text ?? cell.num)).toEqual([
+            strings[0],
+            42,
+            84,
+            strings[1],
+          ]);
+        } finally {
+          through_helper.free();
+          through_raw.free();
+        }
+      });
+    }
+
+    it("converts formulas to and from XLSX as convertXlsxFormulas does, keeping unchanged ones", async () => {
+      const { loader, engine } = await loaded();
+      const formulas = ['=CONCAT("東京😀", A1)', "=SUM(A1:A3)", '=TEXTJOIN("😀", TRUE, A1:A3)'];
+      const raw = (sources, exporting) => {
+        const { joined, ends } = joined_by_hand(sources);
+        const indices = new Uint32Array(sources.length);
+        const converted = sources.slice();
+        engine
+          .convertXlsxFormulas(joined, ends, exporting, indices)
+          .forEach((formula, position) => (converted[indices[position]] = formula));
+        return converted;
+      };
+
+      const saved = loader.formulasToXlsx(engine, formulas);
+      expect(saved).toEqual(raw(formulas, true));
+      expect(saved).toEqual([
+        '=_xlfn.CONCAT("東京😀", A1)',
+        "=SUM(A1:A3)",
+        '=_xlfn.TEXTJOIN("😀", TRUE, A1:A3)',
+      ]);
+      expect(saved[1]).toBe(formulas[1]);
+      expect(loader.formulasFromXlsx(engine, saved)).toEqual(raw(saved, false));
+      expect(loader.formulasFromXlsx(engine, saved)).toEqual(formulas);
+      expect(loader.formulasToXlsx(engine, [])).toEqual([]);
+    });
+
+    it("finds array formulas as xlsxArrayFormulas does", async () => {
+      const { loader, engine } = await loaded();
+      const formulas = ['="😀東京"', "=SEQUENCE(3)", "=SUM(A1)", '=A1:A3&"😀"'];
+      const { joined, ends } = joined_by_hand(formulas);
+
+      const indices = loader.arrayFormulaIndices(engine, formulas);
+      expect([...indices]).toEqual([...engine.xlsxArrayFormulas(joined, ends)]);
+      expect([...indices]).toEqual([1, 3]);
+      expect([...loader.arrayFormulaIndices(engine, [])]).toEqual([]);
+    });
+  });
+}

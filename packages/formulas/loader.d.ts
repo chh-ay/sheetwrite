@@ -62,3 +62,221 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
  * @returns The new engine, with its own memory; `retire()` releases it.
  */
 export declare function createEngine(source?: Parameters<typeof load>[0]): Promise<EngineInstance>;
+
+/**
+ * One rectangle of cells, every cell in it, for {@link setBlockCells} and
+ * {@link setColumnBlockCells}. Each array holds one entry per cell, in the
+ * order the function names: row by row, or column by column.
+ */
+export interface CellBlock {
+  /** The first row of the block, from 0. */
+  row: number;
+  /** The first column of the block, from 0. */
+  col: number;
+  /** The rows in the block. */
+  rows: number;
+  /** The columns in the block. */
+  cols: number;
+  /** The kind of each cell: 0 blank, 1 number, 2 text, 3 boolean. */
+  kinds: Uint8Array;
+  /** The number of each number cell, and 1 or 0 for a boolean. Omitted, every number is 0. */
+  numbers?: Float64Array;
+  /** The text of each text cell; entries of other cells are not read. */
+  texts?: readonly (string | undefined)[];
+  /** The style id of each cell. Omitted, every cell takes style 0. */
+  styles?: Uint32Array;
+  /** The offset in the block of each formula cell. */
+  formulaOffsets?: Uint32Array;
+  /** The formula of each cell in `formulaOffsets`, with its `=`. */
+  formulaSources?: string[];
+  /** The offset in the block of each cell that is a reference to another cell. */
+  referenceOffsets?: Uint32Array;
+  /** Three numbers for each cell in `referenceOffsets`: the sheet, row and column it refers to. */
+  referenceTargets?: Uint32Array;
+}
+
+/**
+ * Some cells of one rectangle, for {@link setSparseCells}. Each array holds
+ * one entry per written cell, in the order of `offsets`.
+ */
+export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets" | "referenceOffsets"> {
+  /** The row-major offset in the rectangle of each written cell: `row * cols + col`. */
+  offsets: Uint32Array;
+  /** The offset of each formula cell; each is also in `offsets`. */
+  formulaOffsets?: Uint32Array;
+  /** The offset of each reference cell; each is also in `offsets`. */
+  referenceOffsets?: Uint32Array;
+}
+
+/**
+ * Write some cells of one rectangle with `CellStore.setSparseBlock`, with one
+ * text per cell. This function packs the text into the UTF-8 buffer and
+ * offsets that the store method takes; call the method itself only when you
+ * already hold text in that form.
+ *
+ * @example
+ * ```ts
+ * import { CellStore, load, setSparseCells } from "@sheetwrite/formulas";
+ *
+ * const KIND_NUMBER = 1;
+ * const KIND_TEXT = 2;
+ *
+ * await load();
+ * const store = new CellStore();
+ * const sheet = store.addSheet(4, 100);
+ * // A1 is "東京 😀" and B2 is 42: offsets 0 and 5 of a 4-column rectangle.
+ * setSparseCells(store, sheet, {
+ *   row: 0,
+ *   col: 0,
+ *   rows: 2,
+ *   cols: 4,
+ *   offsets: Uint32Array.of(0, 5),
+ *   kinds: Uint8Array.of(KIND_TEXT, KIND_NUMBER),
+ *   numbers: Float64Array.of(0, 42),
+ *   texts: ["東京 😀", undefined],
+ * });
+ * ```
+ * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ *
+ * @param store - The store to write to.
+ * @param sheet - The sheet's handle, from `addSheet`.
+ * @param cells - The rectangle and the cells to write in it.
+ * @returns The status of `setSparseBlock`: 0 written; 1 a bad shape or a
+ *   rectangle outside the sheet; 2 a bad formula or reference offset; 3 a
+ *   paged sheet with no room for the edit. Unless it is 0, nothing changed.
+ */
+export declare function setSparseCells(
+  store: Pick<WasmExports.CellStore, "setSparseBlock">,
+  sheet: number,
+  cells: SparseCellBlock,
+): number;
+
+/**
+ * Write every cell of one rectangle, row by row, with
+ * `CellStore.setBlockPacked`, with one text per cell. This function packs the
+ * text into the UTF-8 buffer and offsets that the store method takes.
+ *
+ * @example
+ * ```ts
+ * import { CellStore, load, setBlockCells } from "@sheetwrite/formulas";
+ *
+ * const KIND_NUMBER = 1;
+ * const KIND_TEXT = 2;
+ *
+ * await load();
+ * const store = new CellStore();
+ * const sheet = store.addSheet(2, 100);
+ * // A1:B1 hold "Name" and "Total"; A2:B2 hold "東京" and 42.
+ * setBlockCells(store, sheet, {
+ *   row: 0,
+ *   col: 0,
+ *   rows: 2,
+ *   cols: 2,
+ *   kinds: Uint8Array.of(KIND_TEXT, KIND_TEXT, KIND_TEXT, KIND_NUMBER),
+ *   numbers: Float64Array.of(0, 0, 0, 42),
+ *   texts: ["Name", "Total", "東京", undefined],
+ * });
+ * ```
+ * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ *
+ * @param store - The store to write to.
+ * @param sheet - The sheet's handle, from `addSheet`.
+ * @param cells - The rectangle and its cells, row by row.
+ * @returns The status of `setBlockPacked`, as for {@link setSparseCells}.
+ */
+export declare function setBlockCells(
+  store: Pick<WasmExports.CellStore, "setBlockPacked">,
+  sheet: number,
+  cells: CellBlock,
+): number;
+
+/**
+ * Write every cell of one rectangle, column by column, with
+ * `CellStore.setColumnBlockPacked`, with one text per cell. Cell (row, col)
+ * is entry `col * rows + row`, so columnar data fills the arrays in place.
+ *
+ * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ *
+ * @param store - The store to write to.
+ * @param sheet - The sheet's handle, from `addSheet`.
+ * @param cells - The rectangle and its cells, column by column.
+ * @returns The status of `setColumnBlockPacked`, as for {@link setSparseCells}.
+ */
+export declare function setColumnBlockCells(
+  store: Pick<WasmExports.CellStore, "setColumnBlockPacked">,
+  sheet: number,
+  cells: CellBlock,
+): number;
+
+/**
+ * Pack strings into one UTF-8 buffer and the byte offset of each, as the raw
+ * block methods `setSparseBlock`, `setBlockPacked` and `setColumnBlockPacked`
+ * take their text. String `n` owns bytes `textOffsets[n]` to
+ * `textOffsets[n + 1]`. {@link setSparseCells}, {@link setBlockCells} and
+ * {@link setColumnBlockCells} call it for you.
+ *
+ * @param texts - The text of each text cell, in cell order.
+ * @returns The buffer, and one offset per string plus the buffer's length.
+ */
+export declare function packTexts(texts: readonly string[]): {
+  textBuf: Uint8Array;
+  textOffsets: Uint32Array;
+};
+
+/**
+ * The formulas in XLSX spelling, such as `=_xlfn.CONCAT(A1, B1)` for
+ * `=CONCAT(A1, B1)`, in input order. It calls `convertXlsxFormulas` once for
+ * the whole list; only the changed formulas come back from WASM.
+ *
+ * @example
+ * ```ts
+ * import { createEngine, formulasToXlsx } from "@sheetwrite/formulas";
+ *
+ * const engine = await createEngine();
+ * // ["=SUM(A1:A3)", "=_xlfn.CONCAT(A1, B1)"]
+ * const saved = formulasToXlsx(engine, ["=SUM(A1:A3)", "=CONCAT(A1, B1)"]);
+ * engine.retire();
+ * ```
+ * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ *
+ * @param engine - The loaded package, or an engine from `createEngine`.
+ * @param formulas - The formulas in editor spelling.
+ * @returns One formula for each input; an unchanged formula is the input string.
+ */
+export declare function formulasToXlsx(
+  engine: Pick<typeof WasmExports, "convertXlsxFormulas">,
+  formulas: readonly string[],
+): string[];
+
+/**
+ * The XLSX formulas in editor spelling, without the `_xlfn.` and `_xlpm.`
+ * prefixes, in input order. It calls `convertXlsxFormulas` once for the whole
+ * list; only the changed formulas come back from WASM.
+ *
+ * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ *
+ * @param engine - The loaded package, or an engine from `createEngine`.
+ * @param formulas - The formulas as an XLSX file holds them.
+ * @returns One formula for each input; an unchanged formula is the input string.
+ */
+export declare function formulasFromXlsx(
+  engine: Pick<typeof WasmExports, "convertXlsxFormulas">,
+  formulas: readonly string[],
+): string[];
+
+/**
+ * The indices of the formulas whose result is an array, such as
+ * `=SEQUENCE(3)` or `=A1:A3`, which an XLSX file marks so that Excel spills
+ * them. It calls `xlsxArrayFormulas` once for the whole list. Each formula is
+ * read without a workbook, so a name never counts.
+ *
+ * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ *
+ * @param engine - The loaded package, or an engine from `createEngine`.
+ * @param formulas - The formulas in editor spelling.
+ * @returns The input index of each array formula, ascending.
+ */
+export declare function arrayFormulaIndices(
+  engine: Pick<typeof WasmExports, "xlsxArrayFormulas">,
+  formulas: readonly string[],
+): Uint32Array;
