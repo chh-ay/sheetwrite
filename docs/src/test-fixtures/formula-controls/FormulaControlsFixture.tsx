@@ -9,13 +9,14 @@ const ROW_STYLE = { display: "flex", "align-items": "center", gap: "8px", width:
 const GRID_HOST_STYLE = { height: "200px", width: "600px" };
 
 export function FormulaControlsFixture() {
-  let row!: HTMLDivElement;
-  let grid_host!: HTMLDivElement;
+  let row: HTMLDivElement | undefined;
+  let grid_host: HTMLDivElement | undefined;
   const [mounted, set_mounted] = createSignal(false);
   let dispose = (): void => {};
 
   onMount(async () => {
     await initSheetwrite();
+    if (row === undefined || grid_host === undefined) throw new Error("the fixture did not mount");
     const grid = createGrid(grid_host, {
       workbook: {
         activeSheet: "sheet1",
@@ -41,8 +42,18 @@ export function FormulaControlsFixture() {
 
   return (
     <div data-mounted={mounted() ? "true" : undefined}>
-      <div ref={row} style={ROW_STYLE} />
-      <div ref={grid_host} style={GRID_HOST_STYLE} />
+      <div
+        ref={(element) => {
+          row = element;
+        }}
+        style={ROW_STYLE}
+      />
+      <div
+        ref={(element) => {
+          grid_host = element;
+        }}
+        style={GRID_HOST_STYLE}
+      />
     </div>
   );
 }
