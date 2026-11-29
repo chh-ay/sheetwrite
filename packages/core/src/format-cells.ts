@@ -7,6 +7,8 @@
 import {
   dialogCheckbox as checkbox,
   dialogField as field,
+  type DialogListbox,
+  dialogListbox,
   dialogRadios,
   dialogSelect as select,
   dialogTabs,
@@ -25,6 +27,7 @@ import {
   numberFormatParts,
   pixelsToPoints,
   pointsToPixels,
+  SPECIAL_TYPES,
   TIME_TYPES,
 } from "./format-presets.js";
 import { formatPreview } from "./format-preview.js";
@@ -65,6 +68,7 @@ const CATEGORIES: readonly NumberCategory[] = [
   "Fraction",
   "Scientific",
   "Text",
+  "Special",
   "Custom",
 ];
 
@@ -142,10 +146,20 @@ export function formatCellsDialog(
   const number_panel = tabs.add("Number");
   const start_parts = numberFormatParts(style.numberFormat);
   const start_code = numberFormatCode(start_parts);
-  const category = select(
+  // Every list and box calls this when it changes; it is defined below, once they all exist.
+  const changed = (): void => refresh_number();
+  const category = dialogListbox(
+    `${id}-category`,
+    "Category",
     CATEGORIES.map((name) => [name, name] as const),
     start_parts.category,
+    () => {
+      // Choosing Custom starts from the code the other settings made, as Excel does.
+      if (category.value() === "Custom" && custom.value.trim() === "") custom.value = start_code;
+      changed();
+    },
   );
+  category.list.style.setProperty("--sheetwrite-rows", String(CATEGORIES.length));
   const decimals = document.createElement("input");
   decimals.type = "number";
   decimals.min = "0";
@@ -162,18 +176,27 @@ export function formatCellsDialog(
   );
   // Excel lists each date and time type as a value in it: the cell's own, or its example.
   const example = typeof input.sample === "number" ? input.sample : EXAMPLE_DATE_TIME;
-  const date_type = select(
+  const type_list = (
+    name: NumberCategory,
+    types: readonly (readonly [string, string])[],
+  ): DialogListbox =>
+    dialogListbox(
+      `${id}-${name.toLowerCase()}-type`,
+      "Type",
+      types,
+      start_parts.category === name ? start_parts.code : (types[0]?.[0] ?? ""),
+      changed,
+    );
+  const date_type = type_list(
+    "Date",
     DATE_TYPES.map((code) => [code, formatNumber(example, code)] as const),
-    start_parts.category === "Date" ? start_parts.code : DATE_TYPES[0]!,
   );
-  const time_type = select(
+  const time_type = type_list(
+    "Time",
     TIME_TYPES.map((code) => [code, formatNumber(example, code)] as const),
-    start_parts.category === "Time" ? start_parts.code : TIME_TYPES[0]!,
   );
-  const fraction_type = select(
-    FRACTION_TYPES,
-    start_parts.category === "Fraction" ? start_parts.code : FRACTION_TYPES[0]![0],
-  );
+  const fraction_type = type_list("Fraction", FRACTION_TYPES);
+  const special_type = type_list("Special", SPECIAL_TYPES);
   const custom = document.createElement("input");
   custom.type = "text";
   custom.className = "sheetwrite-dialog-control sheetwrite-input";
@@ -189,31 +212,28 @@ export function formatCellsDialog(
   sample.setAttribute("aria-live", "polite");
   const decimals_field = field("Decimal places", decimals);
   const negative_field = field("Negative numbers", negative);
-  const date_field = field("Type", date_type);
-  const time_field = field("Type", time_type);
-  const fraction_field = field("Type", fraction_type);
   const custom_field = field("Type", custom);
   custom_field.append(custom_error);
+  const type_lists: ReadonlyArray<readonly [NumberCategory, DialogListbox]> = [
+    ["Date", date_type],
+    ["Time", time_type],
+    ["Fraction", fraction_type],
+    ["Special", special_type],
+  ];
   const parts = (): NumberFormatParts => {
-    const name = category.value as NumberCategory;
+    const name = category.value() as NumberCategory;
     const count = Math.min(MAX_DECIMALS, Math.max(0, Math.trunc(Number(decimals.value) || 0)));
+    const typed = type_lists.find(([list_category]) => list_category === name)?.[1];
     return {
       category: name,
       decimals: count,
       thousands: thousands.input.checked,
       parentheses: negative.value === "parentheses",
-      code:
-        name === "Date"
-          ? date_type.value
-          : name === "Time"
-            ? time_type.value
-            : name === "Fraction"
-              ? fraction_type.value
-              : custom.value.trim(),
+      code: typed?.value() ?? custom.value.trim(),
     };
   };
   const refresh_number = (): void => {
-    const name = category.value as NumberCategory;
+    const name = category.value() as NumberCategory;
     decimals_field.hidden = ![
       "Number",
       "Currency",
@@ -223,9 +243,7 @@ export function formatCellsDialog(
     ].includes(name);
     thousands.wrapper.hidden = name !== "Number";
     negative_field.hidden = name !== "Number" && name !== "Currency";
-    date_field.hidden = name !== "Date";
-    time_field.hidden = name !== "Time";
-    fraction_field.hidden = name !== "Fraction";
+    for (const [list_category, list] of type_lists) list.element.hidden = name !== list_category;
     custom_field.hidden = name !== "Custom";
     // The negative choices show -1234.10 in the format each would make, as Excel's list does.
     for (const option of negative.options) {
@@ -254,36 +272,26 @@ export function formatCellsDialog(
     sample.style.color =
       typeof input.sample === "number" ? (numberFormatColor(input.sample, code) ?? "") : "";
   };
-  // Choosing Custom starts from the code the other settings made, as Excel does.
-  category.addEventListener("change", () => {
-    if (category.value === "Custom" && custom.value.trim() === "") custom.value = start_code;
-    refresh_number();
-  });
-  for (const control of [
-    decimals,
-    thousands.input,
-    negative,
-    date_type,
-    time_type,
-    fraction_type,
-    custom,
-  ]) {
-    control.addEventListener("input", refresh_number);
-    control.addEventListener("change", refresh_number);
+  for (const control of [decimals, thousands.input, negative, custom]) {
+    control.addEventListener("input", changed);
+    control.addEventListener("change", changed);
   }
-  const category_row = document.createElement("div");
-  category_row.className = "sheetwrite-dialog-row";
-  category_row.append(field("Category", category), field("Sample", sample));
-  number_panel.append(
-    category_row,
+  // Excel's Number tab: the categories on the left; the sample and the
+  // category's settings on the right.
+  const settings = document.createElement("div");
+  settings.className = "sheetwrite-dialog-section";
+  settings.append(
+    field("Sample", sample),
     decimals_field,
     thousands.wrapper,
     negative_field,
-    date_field,
-    time_field,
-    fraction_field,
+    ...type_lists.map(([, list]) => list.element),
     custom_field,
   );
+  const columns = document.createElement("div");
+  columns.className = "sheetwrite-dialog-columns";
+  columns.append(category.element, settings);
+  number_panel.append(columns);
   refresh_number();
 
   const alignment_panel = tabs.add("Alignment");
@@ -460,13 +468,25 @@ export function formatCellsDialog(
     cancel: "cancel",
     initialFocus: tabs.tabs[0],
     accept: () => {
-      if (category.value !== "Custom" || custom.value.trim() !== "") return true;
+      if (category.value() !== "Custom" || custom.value.trim() !== "") return true;
       tabs.show(0);
       custom.focus();
       return false;
     },
   });
   dialog.element.classList.add("sheetwrite-format-cells-dialog");
+  // The tabs share the tallest one's height, so switching tabs neither jumps
+  // nor leaves a void under a short one. Measured once, now it is laid out.
+  const tallest = Math.max(
+    ...tabs.panels.map((panel) => {
+      const hidden = panel.hidden;
+      panel.hidden = false;
+      const height = panel.getBoundingClientRect().height;
+      panel.hidden = hidden;
+      return height;
+    }),
+  );
+  for (const panel of tabs.panels) panel.style.minHeight = `${tallest}px`;
   return {
     result: dialog.result.then((value) => (value === "ok" ? change() : null)),
     close: () => dialog.close(),

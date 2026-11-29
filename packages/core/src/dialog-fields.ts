@@ -116,6 +116,101 @@ export function dialogRadios(
   };
 }
 
+/** What {@link dialogListbox} returns. */
+export interface DialogListbox {
+  /** The labelled field holding the list. */
+  readonly element: HTMLElement;
+  /** The list itself, which takes focus. */
+  readonly list: HTMLElement;
+  /** The selected option's value. */
+  value(): string;
+}
+
+/**
+ * A visible list of options with a label above it, as Excel's Category and
+ * Type lists: one option selected at a time, chosen by a press, the arrow
+ * keys, Home, End or a letter. The list keeps focus and points at its
+ * selection with `aria-activedescendant`. `onChange` runs after each change
+ * of selection.
+ */
+export function dialogListbox(
+  id: string,
+  label: string,
+  options: readonly (readonly [string, string])[],
+  value: string,
+  onChange: (value: string) => void,
+): DialogListbox {
+  const element = document.createElement("div");
+  element.className = "sheetwrite-dialog-field";
+  const title = document.createElement("span");
+  title.id = `${id}-label`;
+  title.className = "sheetwrite-dialog-label";
+  title.textContent = label;
+  const list = document.createElement("div");
+  list.className = "sheetwrite-dialog-listbox sheetwrite-menu";
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-labelledby", title.id);
+  list.tabIndex = 0;
+  const rows = options.map(([option_value, text], index) => {
+    const row = document.createElement("div");
+    row.id = `${id}-option-${index}`;
+    row.className = "sheetwrite-row";
+    row.setAttribute("role", "option");
+    row.dataset.value = option_value;
+    row.textContent = text;
+    return row;
+  });
+  list.append(...rows);
+  element.append(title, list);
+
+  let selected = Math.max(
+    0,
+    rows.findIndex((row) => row.dataset.value === value),
+  );
+  const select = (index: number, notify: boolean): void => {
+    const row = rows[index];
+    if (row === undefined) return;
+    selected = index;
+    for (const [at, candidate] of rows.entries()) {
+      candidate.setAttribute("aria-selected", String(at === index));
+    }
+    list.setAttribute("aria-activedescendant", row.id);
+    row.scrollIntoView?.({ block: "nearest" });
+    if (notify) onChange(row.dataset.value ?? "");
+  };
+  select(selected, false);
+
+  list.addEventListener("click", (event) => {
+    const row = event.target instanceof Element ? event.target.closest("[role=option]") : null;
+    const index = rows.findIndex((candidate) => candidate === row);
+    if (index >= 0 && index !== selected) select(index, true);
+  });
+  list.addEventListener("keydown", (event) => {
+    const last = rows.length - 1;
+    let next: number | null = null;
+    if (event.key === "ArrowDown") next = Math.min(last, selected + 1);
+    else if (event.key === "ArrowUp") next = Math.max(0, selected - 1);
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // A letter selects the next option that starts with it, wrapping, as a native list does.
+      const letter = event.key.toLowerCase();
+      for (let step = 1; step <= rows.length; step++) {
+        const index = (selected + step) % rows.length;
+        if (rows[index]?.textContent?.toLowerCase().startsWith(letter)) {
+          next = index;
+          break;
+        }
+      }
+    }
+    if (next === null) return;
+    event.preventDefault();
+    if (next !== selected) select(next, true);
+  });
+
+  return { element, list, value: () => rows[selected]?.dataset.value ?? value };
+}
+
 /** What {@link dialogTabs} returns. */
 export interface DialogTabs {
   /** The tab list, to place above the panels. */

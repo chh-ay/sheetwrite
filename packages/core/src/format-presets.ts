@@ -45,6 +45,7 @@ export type NumberCategory =
   | "Fraction"
   | "Scientific"
   | "Text"
+  | "Special"
   | "Custom";
 
 /** The Date and Time categories' types, as Excel lists them for en-US. */
@@ -69,6 +70,13 @@ export const FRACTION_TYPES: readonly (readonly [code: string, label: string])[]
   ["# ?/10", "As tenths (3/10)"],
   ["# ??/100", "As hundredths (30/100)"],
 ];
+/** The Special category's types and Excel's names for them (en-US). */
+export const SPECIAL_TYPES: readonly (readonly [code: string, label: string])[] = [
+  ["00000", "Zip Code"],
+  ["00000-0000", "Zip Code + 4"],
+  ["[<=9999999]###-####;(###) ###-####", "Phone Number"],
+  ["000-00-0000", "Social Security Number"],
+];
 const TEXT_FORMAT = "@";
 
 /** A category's settings. */
@@ -79,7 +87,7 @@ export interface NumberFormatParts {
   readonly thousands: boolean;
   /** Number and Currency: negatives in parentheses instead of a minus sign. */
   readonly parentheses: boolean;
-  /** Date, Time and Fraction: the chosen type; Custom: the code. */
+  /** Date, Time, Fraction and Special: the chosen type; Custom: the code. */
   readonly code: string;
 }
 
@@ -111,6 +119,7 @@ export function numberFormatCode(parts: NumberFormatParts): string {
     case "Date":
     case "Time":
     case "Fraction":
+    case "Special":
     case "Custom":
       return parts.code;
   }
@@ -125,6 +134,7 @@ export function numberFormatParts(code: string | undefined): NumberFormatParts {
   if (DATE_TYPES.includes(code)) return { ...base, category: "Date" };
   if (TIME_TYPES.includes(code)) return { ...base, category: "Time" };
   if (FRACTION_TYPES.some(([type]) => type === code)) return { ...base, category: "Fraction" };
+  if (SPECIAL_TYPES.some(([type]) => type === code)) return { ...base, category: "Special" };
   if (code === TEXT_FORMAT) return { ...base, category: "Text" };
   for (const category of [
     "Number",
