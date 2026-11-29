@@ -141,8 +141,23 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
     if (!open) return;
     open = false;
     element.remove();
+    window.removeEventListener("resize", place);
     grid.returnFocus();
     resolve(value);
+  };
+
+  // A fixed box's containing block leaves out the window's scroll bar, or the
+  // gutter `scrollbar-gutter: stable` keeps for it, so the dialog would sit
+  // half of it off the window's centre. Measure it and reach over it.
+  const place = (): void => {
+    element.style.removeProperty("--sheetwrite-dialog-gutter");
+    const style = getComputedStyle(element);
+    const block =
+      element.getBoundingClientRect().width +
+      Number.parseFloat(style.marginLeft) +
+      Number.parseFloat(style.marginRight);
+    const gutter = window.innerWidth - block;
+    if (gutter > 0) element.style.setProperty("--sheetwrite-dialog-gutter", `${gutter}px`);
   };
 
   const row = document.createElement("div");
@@ -210,6 +225,8 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   element.append(header, body, row);
   host.append(element);
   element.showModal();
+  place();
+  window.addEventListener("resize", place);
   checkStylePart(element, "grid", "The dialog");
   (
     options.initialFocus ??

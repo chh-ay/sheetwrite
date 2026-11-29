@@ -62,6 +62,18 @@ test("Move or Copy is a modal dialog whose Before sheet list uses the widget fon
   await expect(dialog).toHaveCount(0);
 });
 
+test("a dialog is centred in the window, whatever the page's scroll bar", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());
+  const dialog = page.getByRole("dialog", { name: "Format Cells" });
+  await expect(dialog).toBeVisible();
+  const off_centre = await dialog.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return box.left + box.width / 2 - window.innerWidth / 2;
+  });
+  expect(Math.abs(off_centre)).toBeLessThan(1);
+});
+
 test("Keyboard shortcuts with no matching command shows one line, not an empty table", async ({
   page,
 }) => {

@@ -10,7 +10,7 @@ import type { SheetId } from "./types/coordinates.js";
 import type { SheetSnapshot } from "./types/document.js";
 import type { Grid, KeyboardAction, SheetLifecycleResult } from "./types/grid.js";
 
-/** A sheet tab bar's Remove and its menu's commands, which open the grid's dialogs. */
+/** A sheet tab bar's Delete and its menu's commands, which open the grid's dialogs. */
 export interface SheetTabActions {
   readonly remove: (id: SheetId) => SheetLifecycleResult;
   readonly command: (command: SheetTabCommand, id: SheetId) => void;

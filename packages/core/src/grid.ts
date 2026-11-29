@@ -3617,8 +3617,8 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * The Remove and the menu commands of a sheet tab bar, `tabs()`: the
-   * grid's own or the spreadsheet shell's. As in Excel, Remove deletes a sheet
+   * The Delete and the menu commands of a sheet tab bar, `tabs()`: the
+   * grid's own or the spreadsheet shell's. As in Excel, Delete removes a sheet
    * that holds data only after the user answers Delete to "… will permanently
    * delete this sheet", and an empty sheet at once. Move or Copy is a modal
    * dialog, so the menu closes under it.
