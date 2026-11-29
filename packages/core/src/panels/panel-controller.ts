@@ -165,13 +165,18 @@ export function openKpiPanel(grid: Grid): void {
 export function openSortPanel(grid: Grid): void {
   // A dynamic import, so bundlers emit the Sort panel as its own chunk that
   // loads on first open instead of with every grid.
-  open_lazy_panel(grid, { kind: "sort" }, async () => (await import("./sort-panel.js")).sortPanel);
+  open_lazy_panel(
+    grid,
+    { kind: "sort" },
+    "Sort",
+    async () => (await import("./sort-panel.js")).sortPanel,
+  );
 }
 
 /** Data › Queries & Connections, or Get Data with the new-query form open. */
 export function openQueryPanel(grid: Grid, create: boolean): void {
   // Only grids with a query session load this chunk.
-  open_lazy_panel(grid, { kind: "queries" }, async () => {
+  open_lazy_panel(grid, { kind: "queries" }, "Queries & Connections", async () => {
     const { queryPanel: query_panel } = await import("./query-panel.js");
     return (target) => query_panel(target, create);
   });
@@ -179,7 +184,7 @@ export function openQueryPanel(grid: Grid, create: boolean): void {
 
 /** Data › Queries & Connections › Edit Links. */
 export function openEditLinksPanel(grid: Grid): void {
-  open_lazy_panel(grid, { kind: "links" }, async () => {
+  open_lazy_panel(grid, { kind: "links" }, "Edit Links", async () => {
     const { editLinksPanel: edit_links_panel } = await import("./edit-links-panel.js");
     return edit_links_panel;
   });
@@ -187,36 +192,58 @@ export function openEditLinksPanel(grid: Grid): void {
 
 /** Open the opted-in history panel; `load` imports its chunk and returns its builder. */
 export function openHistoryPanel(grid: Grid, load: () => Promise<(grid: Grid) => GridPanel>): void {
-  open_lazy_panel(grid, { kind: "history" }, load);
+  open_lazy_panel(grid, { kind: "history" }, "Version History", load);
 }
 
 /**
- * Open a panel whose code is a chunk of its own, loaded on first open. The
- * panel opens once the chunk is ready; until then the grid stays as it is.
- * The latest request wins, so a second command during the load opens only
- * its own panel. A failed load is not cached: the next open tries again, and
- * the failure stays a rejected promise that the host's unhandled-rejection
- * path observes.
+ * Open a panel whose code is a chunk of its own, loaded on first open. Until
+ * the chunk is ready the panel shows `title` over a skeleton body, so a slow
+ * network never leaves the command looking ignored. The latest request wins,
+ * so a second command during the load opens only its own panel, and closing
+ * the skeleton panel cancels its request. A failed load closes it and is not
+ * cached: the next open tries again, and the failure stays a rejected promise
+ * that the host's unhandled-rejection path observes.
  */
 function open_lazy_panel(
   grid: Grid,
   open: OpenPanel,
+  title: string,
   load: () => Promise<(grid: Grid) => GridPanel>,
 ): void {
   const state = state_of(grid);
   const request = Symbol(open.kind);
   state.lazyRequest = request;
-
-  void load().then((build) => {
-    if (state.lazyRequest !== request) return;
-
-    state.lazyRequest = null;
-    const panel = build(grid);
-    grid.openPanel({
-      ...panel,
-      render: (body) => track_open(state, open, panel.render(body)),
-    });
+  grid.openPanel({
+    title,
+    focus: false,
+    render(body) {
+      const skeleton = document.createElement("div");
+      skeleton.className = "sheetwrite-panel-skeleton";
+      skeleton.setAttribute("aria-hidden", "true");
+      body.append(skeleton);
+      body.setAttribute("aria-busy", "true");
+      // Closed by the user, or replaced by another panel, before the chunk arrived.
+      return () => {
+        if (state.lazyRequest === request) state.lazyRequest = null;
+      };
+    },
   });
+
+  void load().then(
+    (build) => {
+      if (state.lazyRequest !== request) return;
+
+      const panel = build(grid);
+      grid.openPanel({
+        ...panel,
+        render: (body) => track_open(state, open, panel.render(body)),
+      });
+    },
+    (error: unknown) => {
+      if (state.lazyRequest === request) grid.openPanel(null);
+      throw error;
+    },
+  );
 }
 
 /** Record the open panel until its cleanup runs, whoever closes it. */

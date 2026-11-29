@@ -16,10 +16,10 @@
 /* The tint covers the glyphs only, with no padding, so it never reaches over
    the next character (the comma after a function name). */
 .expressive-code .sw-code-popover__trigger {
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   color: inherit;
   text-decoration: underline dotted transparent;
-  text-decoration-thickness: var(--sw-border-width);
+  text-decoration-thickness: var(--sw-hairline);
   text-underline-offset: 0.25em;
   cursor: help;
   outline: none;
@@ -56,13 +56,13 @@
 }
 
 .expressive-code .sw-code-popover__trigger:focus-visible {
-  text-decoration-thickness: var(--sw-focus-ring-width);
+  text-decoration-thickness: var(--sw-focus-width);
 }
 
 /* Forced colors drop the tint, so keyboard focus there shows a ring. */
 @media (forced-colors: active) {
   .expressive-code .sw-code-popover__trigger:focus-visible {
-    outline: var(--sw-focus-ring-width) solid Highlight;
+    outline: var(--sw-focus-width) solid Highlight;
   }
 }
 
@@ -70,7 +70,7 @@
 .sw-prose .expressive-code a.sw-code-ref {
   color: inherit;
   text-decoration: underline dotted var(--sw-field-edge);
-  text-decoration-thickness: var(--sw-border-width);
+  text-decoration-thickness: var(--sw-hairline);
   text-underline-offset: 0.25em;
 }
 
@@ -94,8 +94,8 @@
   overflow: auto;
   visibility: hidden;
   pointer-events: none;
-  border: var(--sw-border-width) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   box-shadow: var(--sw-shadow-lg);
   color: var(--sw-fg);
@@ -117,7 +117,7 @@
   display: block;
   padding: var(--sw-space-3) 0 var(--sw-space-3) var(--sw-space-4);
   overflow-x: auto;
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-code-bg);
   color: var(--sw-code-fg);
   font: var(--sw-weight-regular) var(--sw-text-code) / var(--sw-leading-code) var(--sw-font-mono);
@@ -190,7 +190,7 @@
   align-items: center;
   gap: var(--sw-space-1-5);
   padding: var(--sw-space-2) var(--sw-space-4);
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-0);
   color: var(--sw-accent);
   font-weight: var(--sw-weight-semibold);

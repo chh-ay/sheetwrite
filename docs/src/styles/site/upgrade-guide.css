@@ -13,7 +13,7 @@
   margin: 0;
   padding: var(--sw-space-4) var(--sw-space-5) var(--sw-space-4) var(--sw-space-16);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   counter-increment: upgrade-step;
   --step-hue: var(--sw-accent);
@@ -38,7 +38,7 @@
   width: 1.75rem;
   height: 1.75rem;
   border: 1px solid color-mix(in srgb, var(--step-hue) 45%, var(--sw-border));
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   color: var(--step-hue);
   background: color-mix(in srgb, var(--step-hue) 10%, var(--sw-surface-1));
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-mono);
@@ -70,7 +70,7 @@
 }
 .sw-prose .sw-upgrade__impact {
   border: 1px solid color-mix(in srgb, var(--step-hue) 40%, var(--sw-border));
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   padding: var(--sw-space-0-5) var(--sw-space-2);
   color: var(--step-hue);
   background: color-mix(in srgb, var(--step-hue) 8%, transparent);
@@ -97,7 +97,7 @@
   gap: var(--sw-space-1-5);
   margin-top: var(--sw-space-2);
   padding: var(--sw-space-3) var(--sw-space-3);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
 }
 .sw-prose .sw-upgrade__compare p {

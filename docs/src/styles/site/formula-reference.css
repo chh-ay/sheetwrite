@@ -5,7 +5,7 @@
   gap: var(--sw-space-3);
   padding: var(--sw-space-4);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
 .sw-formula-filter label,
@@ -23,7 +23,7 @@
   min-height: 2.6rem;
   padding: var(--sw-space-2);
   border: 1px solid var(--sw-field-edge, var(--sw-border-strong));
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-0);
   color: var(--sw-fg-strong);
   font: inherit;
@@ -111,7 +111,7 @@
 .sw-prose .sw-formula-differs {
   display: inline-block;
   padding: var(--sw-space-0-5) var(--sw-space-2);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   font-size: var(--sw-text-eyebrow);
   line-height: 1.4;
   white-space: nowrap;
@@ -152,7 +152,7 @@
   margin: 0;
   padding: var(--sw-space-4);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 .sw-prose .sw-function-family p {
@@ -352,7 +352,7 @@
   margin: var(--sw-space-5) 0;
   padding: var(--sw-space-6);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 .sw-prose .sw-key-preview > div > span,
@@ -374,7 +374,7 @@
   padding: var(--sw-space-1) var(--sw-space-2);
   border: 1px solid var(--sw-border);
   border-bottom-width: 3px;
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-0);
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-body) / 1.5 var(--sw-font-mono);
@@ -392,7 +392,7 @@
   margin: var(--sw-space-5) 0;
   list-style: none;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-border);
 }
 .sw-prose .sw-command-states > li {
@@ -408,7 +408,7 @@
 .sw-prose .sw-command-states__error {
   padding: var(--sw-space-2) var(--sw-space-3);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-small) / 1.5 var(--sw-font-body);
 }
@@ -444,7 +444,7 @@
   }
   .sw-prose .sw-formula-table tr {
     padding: var(--sw-space-2) var(--sw-space-3);
-    border-bottom: var(--sw-border-width) solid var(--sw-border);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
   }
   .sw-prose .sw-formula-table td {
     padding: var(--sw-space-0-5) 0;

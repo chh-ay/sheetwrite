@@ -436,18 +436,31 @@
   --sw-space-20: 5rem;
   --sw-space-section: clamp(4rem, 2.75rem + 5vw, 7rem);
 
-  /* ── Radius, borders, elevation ─────────────────────────────────────── */
-  --sw-radius-xs: 0.25rem;
-  --sw-radius-sm: 0.375rem;
-  --sw-radius-md: 0.5rem;
-  --sw-radius-lg: 0.75rem;
-  --sw-radius-xl: 1rem;
-  --sw-radius-pill: 999px;
-  --sw-border-width: 1px;
-  /* One keyboard focus ring for every control: a solid outline in
-     `--sw-focus-ring`, at least 3:1 on every surface. */
-  --sw-focus-ring-width: 2px;
-  --sw-focus-ring-offset: 2px;
+  /* ── Controls: the inputs ─────────────────────────────────────────────
+     The site's controls follow the method and the names of core's tokens
+     (packages/core/styles/tokens.css), with the `--sw-` prefix. These are
+     the only inputs: padding (density), the radius policy and the target
+     floors. Everything in the derived block below is computed from them and
+     from the control's own text (em, lh, cap), so setting an input on any
+     element retunes every control inside it. */
+  --sw-py: 0.5em;
+  --sw-px: 0.75em;
+  /* The radius as a fraction of half the control's height: 0 square, 1 pill. */
+  --sw-radius-policy: 0.5;
+  --sw-target-fine: 2rem;
+  --sw-target-dense: 1.5rem;
+  --sw-target-coarse: 2.75rem;
+  /* Controls set their text on this leading, so 1lh is one line of it. */
+  --sw-leading-control: 1.25;
+  /* The one length constant: borders and the focus ring are counted in it. */
+  --sw-hairline: 1px;
+  /* A control that cannot be used right now. */
+  --sw-disabled-opacity: 0.55;
+  /* One line box and the cap height. Firefox before 120 has no `lh` and
+     Chrome before 118 and Safari before 17.2 no `cap`: the rules below
+     give those a computed value instead. */
+  --sw-lh: 1lh;
+  --sw-cap: 1cap;
 
   /* ── Icons ────────────────────────────────────────────────────────────
      The Sheetwrite sprite (src/icons/sprite.svg): one stroke, three sizes on
@@ -484,13 +497,135 @@
      shares. A page with a wider or narrower frame sets it on its root (the
      landing's 80rem; a showcase stage's 120rem). */
   --sw-frame-max: var(--sw-page-max);
-  --sw-control-height: 2.25rem;
-  --sw-control-height-lg: 2.75rem;
+  /* Fixed widths in the docs bar, so the web font swapping in moves nothing. */
+  --sw-docs-search-width: 13.5rem;
+  --sw-docs-link-width: 4.25rem;
+  --sw-header-search-max: 28rem;
+  /* The search dialog: a command palette, as wide and tall as a column. */
+  --sw-dialog-width: 43rem;
+  --sw-dialog-height: 42rem;
+  --sw-dialog-list-height: 32rem;
+  /* Frosted bars over scrolling content, and the dim behind a modal. */
+  --sw-blur-surface: 0.75rem;
+  --sw-blur-backdrop: 0.3125rem;
+  --sw-scrollbar-size: 0.625rem;
+  /* A showcase try bar's typed field: its basis and its widest. */
+  --sw-try-field-min: 10rem;
+  --sw-try-field-max: 14rem;
+  /* A select's narrowest field, and how tall a list grows before it scrolls. */
+  --sw-select-min-width: 8rem;
+  --sw-list-max-height: 20rem;
+  /* The key chip in the search button: wide enough for "Ctrl K". */
+  --sw-kbd-width: 3.75rem;
+  /* The docs outline column, the phone menu drawer, and the API page's
+     wider reading column. */
+  --sw-docs-outline-width: 14rem;
+  --sw-nav-drawer-width: 22rem;
+  --sw-api-content-width: 76rem;
+  /* Grid cards' narrowest column. */
+  --sw-card-min: 14rem;
+  --sw-fact-min: 10.5rem;
+  /* The landing footer: the brand column and its line, the accent line on
+     its top edge. */
+  --sw-footer-brand-measure: 22rem;
+  --sw-footer-glow-width: 36rem;
+  /* The 404 page's search field. */
+  --sw-not-found-search-width: 24rem;
+  /* A diagram drawn at its own size: a narrower frame scrolls it. */
+  --sw-collab-flow-width: 47.5rem;
+  /* The fade at a scrolling table's edges: the cover and the shadow. */
+  --sw-scroll-cover: 2rem;
+  --sw-scroll-shadow: 0.8rem;
+
+  /* ── Text details ─────────────────────────────────────────────────────
+     Offsets in the text's own em, so they follow its size. */
+  /* An icon inside a line of text sits on its centre line. */
+  --sw-icon-baseline: -0.2em;
+  --sw-underline-offset: 0.2em;
+  /* Inline code: smaller than its text, never below the eyebrow. */
+  --sw-code-inline-size: 0.86em;
+  --sw-tracking-code: 0.01em;
+
+  /* ── Layers ───────────────────────────────────────────────────────── */
+  --sw-z-behind: -1;
+  --sw-z-raised: 1;
+  --sw-z-sticky: 3;
+  --sw-z-bar: 20;
+  --sw-z-header: 50;
+  --sw-z-popover: 100;
+  --sw-z-skip: 2000;
+
+  /* ── Showcase frame ───────────────────────────────────────────────────
+     A showcase's page frame: wide enough for a working grid, not so wide
+     that it fills thousands of pixels with empty rows. The grid takes the
+     viewport under the header less the window and try bars, within a floor
+     and a ceiling; folded code stops at a short screen. */
+  --sw-showcase-frame-max: 120rem;
+  --sw-showcase-grid-min: 24rem;
+  --sw-showcase-grid-max: 60rem;
+  --sw-showcase-chrome-height: 9rem;
+  --sw-code-fold-height: 26rem;
+  --sw-control-group-min: 17rem;
 
   /* Framework brand colours, used only for framework marks. */
   --color-fw-react: #61dafb;
   --color-fw-vue: #42b883;
   --color-fw-svelte: #ff5a1f;
+}
+
+/* ── Controls: derived ────────────────────────────────────────────────────
+   Declared on every element, so an input set anywhere (`--sw-py` on a
+   button, `--sw-radius-policy` on a section) reaches the values derived from
+   it there. The em, lh and cap lengths resolve on the element that uses a
+   token, so each control measures its own text. Never set these. */
+*,
+::before,
+::after {
+  /* 32 px for a mouse, 44 px on a touch screen (the media rule below). */
+  --sw-control-min: var(--sw-target-fine);
+  --sw-control-height: max(var(--sw-control-min), 2 * var(--sw-py) + var(--sw-lh));
+  --sw-pill: calc(var(--sw-control-height) / 2);
+  --sw-radius: calc(var(--sw-pill) * var(--sw-radius-policy));
+  /* Icon to text: the side padding less the line box's empty space above
+     the caps, never below the vertical padding. */
+  --sw-gap: max(var(--sw-py), var(--sw-px) - (var(--sw-lh) - var(--sw-cap)) / 2);
+  --sw-icon-size: var(--sw-lh);
+  /* An icon at a control's edge pulls out to sit concentric in the end; a
+     label pushes in by the area the rounded end removes, r·(1 − π/4),
+     scaled by r / pill (0 for a square control). `--sw-edge` is what the
+     `:first-child` / `:last-child` rules apply. */
+  --sw-edge-icon: calc(var(--sw-pill) - var(--sw-lh) / 2 - var(--sw-px));
+  --sw-edge-label: calc(var(--sw-radius) * (1 - pi / 4) * var(--sw-radius-policy));
+  /* Surfaces and the shapes inside them stay concentric: an inner radius is
+     the outer one less the inset between them. */
+  --sw-inset: calc(var(--sw-py) / 2);
+  --sw-radius-inner: max(0px, var(--sw-radius) - var(--sw-inset));
+  --sw-radius-surface: calc(var(--sw-radius) + var(--sw-inset));
+  --sw-radius-lg: calc(var(--sw-radius) + 2 * var(--sw-py));
+  /* Fully round shapes that are not controls: dots, bars, tracks. */
+  --sw-radius-round: calc(infinity * var(--sw-hairline));
+  --sw-focus-width: calc(2 * var(--sw-hairline));
+  --sw-focus-offset: calc(2 * var(--sw-hairline));
+}
+
+@media (pointer: coarse) {
+  *,
+  ::before,
+  ::after {
+    --sw-control-min: var(--sw-target-coarse);
+  }
+}
+
+@supports not (width: 1lh) {
+  :root {
+    --sw-lh: calc(var(--sw-leading-control) * 1em);
+  }
+}
+
+@supports not (width: 1cap) {
+  :root {
+    --sw-cap: calc(0.7 * 1em);
+  }
 }
 
 /* ── Light theme ──────────────────────────────────────────────────────────
@@ -525,7 +660,9 @@
   --sw-accent-strong: #005a3d;
   --sw-accent-soft: #d6f5e6;
   --sw-accent-ink: #ffffff;
-  --sw-focus-ring: #005a3d;
+  /* The keyboard focus ring on every control: the hover step of the brand,
+     at least 3:1 on every surface in both themes. */
+  --sw-focus-color: var(--sw-accent-strong);
   /* The icon accent: a brighter brand green for the selected part of an
      icon; a graphic, so it clears 3:1 on every surface. */
   --sw-icon-accent: #00936a;
@@ -608,7 +745,8 @@
   --sw-accent-strong: #7eeabd;
   --sw-accent-soft: #0b3a2a;
   --sw-accent-ink: #03190f;
-  --sw-focus-ring: #7eeabd;
+  /* Again here, so an inverse band resolves it against its own accent. */
+  --sw-focus-color: var(--sw-accent-strong);
   --sw-icon-accent: #3edc9b;
   --sw-violet: #b69cff;
   --sw-violet-soft: #2a1f4d;

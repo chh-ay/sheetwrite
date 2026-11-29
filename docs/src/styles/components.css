@@ -42,7 +42,7 @@
 a:not([class]) > .sw-icon:last-child {
   display: inline-block;
   margin-inline-start: var(--sw-space-1);
-  vertical-align: -0.2em;
+  vertical-align: var(--sw-icon-baseline);
 }
 
 /* Sprite icons as CSS masks, for markers drawn by CSS in generated markup
@@ -104,28 +104,99 @@ body {
   text-transform: uppercase;
 }
 
-/* ── Buttons ────────────────────────────────────────────────────────────
-   One shape: default (outlined), primary (brand fill) and quiet (no frame);
-   sizes sm, md (default) and lg. Pressed toggles use aria-pressed. */
-.sw-button {
+/* ── The control box: one rule for every control on the site ─────────────
+   Height, padding, gap, radius and border all come from the inputs in
+   tokens.css (`--sw-py`, `--sw-px`, `--sw-radius-policy`), measured on the
+   control's own text. A control that needs a different density sets the
+   inputs, never the box. The padding block takes the border off, so the
+   height is exactly `--sw-control-height`.
+
+   Children carry their own `--sw-edge`: an icon pulls out to sit
+   concentric in the rounded end, a text child pushes in by the area the
+   curve removes. `:first-child` and `:last-child` apply it, so icon-first,
+   icon-last, text only and icon only all balance without a variant. A
+   control whose label is bare text has no child to carry it, so its own
+   padding takes the label's edge. */
+:where(
+  .sw-button,
+  .sw-icon-button,
+  .sw-header__nav a,
+  .sw-header__link,
+  .sw-docs-bar__link,
+  .sw-docs-tabs a,
+  .sw-tabs__list [role="tab"],
+  .sw-search-button,
+  .sw-search-dialog form > button,
+  .sw-showcase__try-form input,
+  .sw-symbol-filter__field,
+  .sw-route-fallback__actions button,
+  .sw-skip-link
+) {
   display: inline-flex;
+  box-sizing: border-box;
   min-height: var(--sw-control-height);
-  gap: var(--sw-space-2);
+  gap: var(--sw-gap);
   align-items: center;
   justify-content: center;
-  padding: 0 var(--sw-space-4);
-  border: var(--sw-border-width) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-md);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
+  padding: calc(var(--sw-py) - var(--sw-hairline)) calc(var(--sw-px) - var(--sw-hairline));
+  border: var(--sw-hairline) solid transparent;
+  border-radius: var(--sw-radius);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--sw-font-body);
   text-decoration: none;
   white-space: nowrap;
-  cursor: pointer;
   transition:
     border-color var(--sw-motion-fast) var(--sw-motion-standard),
-    background var(--sw-motion-fast) var(--sw-motion-standard),
+    background-color var(--sw-motion-fast) var(--sw-motion-standard),
     color var(--sw-motion-fast) var(--sw-motion-standard);
+
+  &:not(input, :has(> input)) {
+    cursor: pointer;
+  }
+
+  &:not(:has(> *)) {
+    padding-inline: calc(var(--sw-px) + var(--sw-edge-label) - var(--sw-hairline));
+  }
+
+  & > * {
+    --sw-edge: var(--sw-edge-label);
+  }
+
+  /* :is() with the sized form in it, so the line-box size outranks an icon's
+     own `data-size`: inside a control the icon is one line of its text. */
+  & > :is(.sw-icon, .sw-icon[data-size], svg) {
+    --sw-edge: var(--sw-edge-icon);
+    flex: none;
+    width: var(--sw-icon-size);
+    height: var(--sw-icon-size);
+  }
+
+  & > :first-child {
+    margin-inline-start: var(--sw-edge);
+  }
+
+  /* A screen-reader label after the icon takes no space, so the icon before
+     it is the visible end. */
+  & > :last-child,
+  & > :has(+ .sw-visually-hidden:last-child) {
+    margin-inline-end: var(--sw-edge);
+  }
+
+  &:disabled,
+  &[data-disabled],
+  &[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: var(--sw-disabled-opacity);
+  }
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────
+   Default (outlined), primary (brand fill) and quiet (no frame); sizes sm
+   and lg set the inputs. Pressed toggles use aria-pressed. */
+.sw-button {
+  border-color: var(--sw-border-strong);
+  background: var(--sw-surface-1);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
 }
 
 .sw-button:hover:not(:disabled, [data-disabled]) {
@@ -164,38 +235,24 @@ body {
   color: var(--sw-fg-strong);
 }
 
+/* Dense: the fine-pointer floor drops to 24 px; a touch screen keeps 44 px. */
 .sw-button[data-size="sm"] {
-  min-height: calc(var(--sw-control-height) - var(--sw-space-2));
-  padding: 0 var(--sw-space-3);
+  --sw-target-fine: var(--sw-target-dense);
   font-size: var(--sw-text-caption);
 }
 
 .sw-button[data-size="lg"] {
-  min-height: var(--sw-control-height-lg);
-  padding: 0 var(--sw-space-6);
+  --sw-py: 0.75em;
+  --sw-px: 1.25em;
   font-size: var(--sw-text-body);
 }
 
-.sw-button:disabled,
-.sw-button[data-disabled] {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
+/* Square: the icon's edges make it so, the width floor keeps it square when
+   the height floor is taller than the content. */
 .sw-icon-button {
-  display: inline-grid;
-  width: var(--sw-control-height);
-  height: var(--sw-control-height);
-  place-items: center;
-  padding: 0;
-  border: var(--sw-border-width) solid transparent;
-  border-radius: var(--sw-radius-md);
+  min-width: var(--sw-control-height);
   background: transparent;
   color: var(--sw-fg-muted);
-  cursor: pointer;
-  transition:
-    background var(--sw-motion-fast) var(--sw-motion-standard),
-    color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-icon-button:hover {
@@ -203,16 +260,9 @@ body {
   color: var(--sw-fg-strong);
 }
 
-.sw-icon-button .sw-icon {
-  width: var(--sw-icon-md);
-  height: var(--sw-icon-md);
-}
-
-/* An icon button that draws its own path (no sprite class) takes the same
-   size and stroke as a sprite icon. */
+/* An icon button that draws its own path (no sprite class) takes the
+   stroke of a sprite icon. */
 .sw-icon-button > svg:not(.sw-icon) {
-  width: var(--sw-icon-md);
-  height: var(--sw-icon-md);
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -233,7 +283,7 @@ body {
 .sw-link-arrow:hover {
   color: var(--sw-accent-strong);
   text-decoration: underline;
-  text-underline-offset: 0.2em;
+  text-underline-offset: var(--sw-underline-offset);
 }
 
 .sw-link-arrow .sw-icon:last-child {
@@ -244,16 +294,20 @@ body {
   transform: translateX(var(--sw-space-0-5));
 }
 
-/* ── Badges ─────────────────────────────────────────────────────────────── */
+/* ── Badges: a pill sized by its own text ─────────────────────────────────
+   The padding inputs are the badge's; its pill and gap derive from them. */
 .sw-badge {
+  --sw-py: 0.15em;
+  --sw-px: 0.6em;
   display: inline-flex;
-  gap: var(--sw-space-1);
+  gap: var(--sw-gap);
   align-items: center;
-  padding: var(--sw-space-0-5) var(--sw-space-2);
-  border-radius: var(--sw-radius-pill);
+  padding: var(--sw-py) var(--sw-px);
+  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2);
   background: var(--sw-surface-2);
   color: var(--sw-fg);
-  font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
+  font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-control)
+    var(--sw-font-body);
   white-space: nowrap;
 }
 
@@ -283,9 +337,9 @@ body {
 }
 
 .sw-badge[data-size="sm"] {
-  padding: 0 var(--sw-space-1-5);
+  --sw-py: 0.1em;
+  --sw-px: 0.5em;
   font-size: var(--sw-text-eyebrow);
-  line-height: 1.5;
 }
 
 /* ── Cards ──────────────────────────────────────────────────────────────── */
@@ -294,8 +348,8 @@ body {
   gap: var(--sw-space-3);
   align-content: start;
   padding: var(--sw-space-5);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
 }
@@ -340,9 +394,8 @@ a.sw-card:hover {
   align-items: start;
   margin: var(--sw-space-5) 0;
   padding: var(--sw-space-3) var(--sw-space-4);
-  border: var(--sw-border-width) solid
-    color-mix(in srgb, var(--sw-callout-tone) 32%, var(--sw-border));
-  border-radius: var(--sw-radius-xl);
+  border: var(--sw-hairline) solid color-mix(in srgb, var(--sw-callout-tone) 32%, var(--sw-border));
+  border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-callout-tone) 7%, var(--sw-surface-1));
   color: var(--sw-fg);
 }
@@ -361,7 +414,7 @@ a.sw-card:hover {
 
 /* The icon sits on the first line of text. */
 .sw-callout > .sw-icon {
-  margin-top: calc((var(--sw-leading-body) * 1em - var(--sw-icon-md)) / 2);
+  margin-top: calc((1lh - var(--sw-icon-md)) / 2);
   color: var(--sw-callout-tone);
   font-size: var(--sw-text-body);
 }
@@ -391,20 +444,14 @@ a.sw-card:hover {
   display: flex;
   gap: var(--sw-space-1);
   overflow-x: auto;
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   scrollbar-width: none;
 }
 
 .sw-tabs__list [role="tab"] {
   position: relative;
-  min-height: var(--sw-control-height);
-  padding: 0 var(--sw-space-3);
-  border: 0;
   background: transparent;
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-small) / 1 var(--sw-font-body);
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 .sw-tabs__list [role="tab"]:hover {
@@ -416,13 +463,14 @@ a.sw-card:hover {
   font-weight: var(--sw-weight-semibold);
 }
 
+/* The selected tab's bar sits on the list's rule, under the label's width:
+   two hairlines down, past the tab's own border and onto the list's. */
 .sw-tabs__list [role="tab"][aria-selected="true"]::after {
   position: absolute;
-  right: var(--sw-space-2);
-  bottom: calc(var(--sw-border-width) * -1);
-  left: var(--sw-space-2);
-  height: var(--sw-space-0-5);
-  border-radius: var(--sw-radius-pill);
+  inset-inline: var(--sw-px);
+  bottom: calc(-2 * var(--sw-hairline));
+  height: calc(2 * var(--sw-hairline));
+  border-radius: var(--sw-radius-round);
   background: var(--sw-accent);
   content: "";
 }
@@ -439,7 +487,7 @@ a.sw-card:hover {
 .sw-table th,
 .sw-table td {
   padding: var(--sw-space-2) var(--sw-space-3);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   text-align: left;
   vertical-align: top;
 }
@@ -534,7 +582,7 @@ samp,
   --sw-header-inset: max(var(--sw-page-gutter), (100% - var(--sw-frame-max)) / 2);
 
   position: sticky;
-  z-index: 50;
+  z-index: var(--sw-z-header);
   top: 0;
   display: grid;
   min-height: var(--sw-header-height);
@@ -542,9 +590,9 @@ samp,
   gap: var(--sw-space-2) var(--sw-space-8);
   align-items: center;
   padding: var(--sw-space-2) var(--sw-header-inset);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: color-mix(in srgb, var(--sw-surface-0) 92%, transparent);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(var(--sw-blur-surface));
 }
 
 .sw-header[data-has-search="true"] {
@@ -581,19 +629,7 @@ samp,
 
 .sw-header__nav a,
 .sw-header__link {
-  display: inline-flex;
-  min-height: var(--sw-control-height);
-  gap: var(--sw-space-2);
-  align-items: center;
-  padding: 0 var(--sw-space-3);
-  border-radius: var(--sw-radius-md);
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-small) / 1 var(--sw-font-body);
-  text-decoration: none;
-  white-space: nowrap;
-  transition:
-    background var(--sw-motion-fast) var(--sw-motion-standard),
-    color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 /* Hover: a deeper tint and the strong text colour, visible on the bar in both
@@ -610,17 +646,21 @@ samp,
   font-weight: var(--sw-weight-semibold);
 }
 
+/* A chip on the brand: its own small padding, a pill from its own text. */
 .sw-header__version {
-  padding: var(--sw-space-0-5) var(--sw-space-1-5);
-  border: var(--sw-border-width) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-pill);
+  --sw-py: 0.2em;
+  --sw-px: 0.5em;
+  padding: var(--sw-py) var(--sw-px);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2 + var(--sw-hairline));
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1 var(--sw-font-mono);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-control)
+    var(--sw-font-mono);
 }
 
 .sw-header__search {
   min-width: 0;
-  max-width: 28rem;
+  max-width: var(--sw-header-search-max);
 }
 
 .sw-header__actions {
@@ -669,7 +709,7 @@ samp,
     flex-direction: column;
     align-items: stretch;
     padding: var(--sw-space-2) var(--sw-header-inset) var(--sw-space-4);
-    border-bottom: var(--sw-border-width) solid var(--sw-border);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
     background: var(--sw-surface-0);
     box-shadow: var(--sw-shadow-md);
   }
@@ -681,7 +721,8 @@ samp,
   .sw-header__nav a,
   .sw-header__nav .sw-header__nav-github {
     display: flex;
-    min-height: var(--sw-control-height-lg);
+    justify-content: flex-start;
+    min-height: var(--sw-target-coarse);
   }
 
   .sw-header__search {
@@ -703,10 +744,7 @@ samp,
   .sw-header__brand::after,
   .sw-header__actions .sw-icon-button::after {
     position: absolute;
-    top: min(0px, calc(50% - 22px));
-    right: min(0px, calc(50% - 22px));
-    bottom: min(0px, calc(50% - 22px));
-    left: min(0px, calc(50% - 22px));
+    inset: min(0px, calc(50% - var(--sw-target-coarse) / 2));
     content: "";
   }
 }

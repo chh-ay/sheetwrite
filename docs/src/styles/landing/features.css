@@ -27,7 +27,7 @@
   grid-template-rows: auto auto 1fr auto;
   overflow: clip;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xl);
+  border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
   color: var(--sw-fg);
   text-decoration: none;

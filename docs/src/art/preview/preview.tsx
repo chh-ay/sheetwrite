@@ -78,7 +78,7 @@ function Diagrams() {
             <div
               style={{
                 border: "1px solid var(--sw-border)",
-                "border-radius": "var(--sw-radius-lg)",
+                "border-radius": "var(--sw-radius-surface)",
                 background: "var(--sw-surface-1)",
                 padding: "clamp(0.75rem, 2vw, 1.5rem)",
               }}

@@ -36,7 +36,9 @@ export const mountVue: MountAdapter = async (props) => {
               gridProps.onReady?.(event);
             },
           },
-          { fallback: () => h("span", { "data-lifecycle-fallback": "" }, fallbackLabel) },
+          fallbackLabel === undefined
+            ? {}
+            : { fallback: () => h("span", { "data-lifecycle-fallback": "" }, fallbackLabel) },
         );
       };
     },

@@ -655,7 +655,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
     ],
   ],
-  // The File tab: import and options, and closing a panel or dialog.
+  // The File tab: import and options.
   [
     ["importXlsx", [DOCUMENT, DOCUMENT_FOLD, "M2 12h10m-3-3 3 3-3 3", "M9 18h6"]],
     ["settings", [gear(8, 9, 6.6), "M14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0Z"]],
@@ -664,8 +664,6 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "keyboardShortcuts",
       [frame(2.5, 6, 19, 12), bold("M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01"), "M7.5 14h9"],
     ],
-    // Close: Delete's cross, alone and larger.
-    ["close", ["m6.5 6.5 11 11m0-11-11 11"]],
   ],
   // Sheets: the tab menu. Tabs hang from the sheet's edge, as in the tab bar.
   [

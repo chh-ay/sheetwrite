@@ -32,8 +32,8 @@
   width: var(--sw-space-8);
   height: var(--sw-space-8);
   place-items: center;
-  border: var(--sw-border-width) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-pill);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-surface-1);
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
@@ -47,7 +47,7 @@
   top: calc(var(--sw-space-8) + var(--sw-space-2));
   bottom: var(--sw-space-2);
   left: calc(var(--sw-space-8) / 2);
-  width: var(--sw-border-width);
+  width: var(--sw-hairline);
   background: var(--sw-border-strong);
   content: "";
 }
@@ -94,8 +94,8 @@
   flex-direction: column;
   gap: var(--sw-space-1-5);
   padding: var(--sw-space-5);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-xl);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-lg);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   text-decoration: none;
@@ -137,8 +137,8 @@
   height: auto;
   aspect-ratio: 2 / 1;
   margin: calc(var(--sw-space-5) * -1) calc(var(--sw-space-5) * -1) var(--sw-space-3);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-xl) var(--sw-radius-xl) 0 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-lg) var(--sw-radius-lg) 0 0;
   background: var(--sw-surface-2);
 }
 
@@ -148,8 +148,8 @@
   overflow: hidden;
   aspect-ratio: 2 / 1;
   margin: calc(var(--sw-space-5) * -1) calc(var(--sw-space-5) * -1) var(--sw-space-3);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-xl) var(--sw-radius-xl) 0 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-lg) var(--sw-radius-lg) 0 0;
   background: var(--sw-surface-2);
 }
 
@@ -245,7 +245,7 @@ a.sw-tooltip__term {
   max-width: min(18rem, 80vw);
   gap: var(--sw-space-0-5);
   padding: var(--sw-space-2) var(--sw-space-3);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-inverse);
   box-shadow: var(--sw-shadow-md);
   color: var(--sw-fg-inverse);
@@ -271,7 +271,7 @@ a.sw-tooltip__term {
 /* ── CodeGroup: the tabs are the code block's title bar ────────────────── */
 .sw-tabs[data-variant="code"] {
   overflow: hidden;
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
 }
 
 .sw-tabs[data-variant="code"] > .sw-tabs__list {

@@ -2,15 +2,13 @@
 /* An open reading layout: the page is one surface, and hairlines (not boxed
    cards) separate navigation, text and outline. */
 .sw-docs {
-  /* The on-page outline column beside the article on wide screens. */
-  --sw-docs-outline-width: 14rem;
   min-height: 100vh;
   background: var(--sw-surface-1);
 }
 /* An icon inside a line of text (a link's trailing arrow) sits on the text's
    centre line instead of its baseline. */
 .sw-docs :is(a, strong, span) > .sw-icon {
-  vertical-align: -0.2em;
+  vertical-align: var(--sw-icon-baseline);
 }
 
 /* Release post: date and steps to the newer and older posts, under the title. */
@@ -34,7 +32,7 @@
   text-decoration: underline;
 }
 .sw-release-strip__latest {
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   padding: var(--sw-space-0-5) var(--sw-space-2);
   color: var(--sw-accent-strong);
   background: color-mix(in srgb, var(--sw-accent) 12%, transparent);
@@ -65,8 +63,7 @@
      screen's left edge) and hairline run the full page height from here. */
   background: linear-gradient(
     to right,
-    var(--sw-surface-0)
-      calc(var(--sw-docs-outside) + var(--sw-sidebar-width) - var(--sw-border-width)),
+    var(--sw-surface-0) calc(var(--sw-docs-outside) + var(--sw-sidebar-width) - var(--sw-hairline)),
     var(--sw-border) 0 calc(var(--sw-docs-outside) + var(--sw-sidebar-width)),
     var(--sw-surface-1) 0
   );
@@ -85,7 +82,7 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  border-right: var(--sw-border-width) solid var(--sw-border);
+  border-right: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-0);
   overflow-y: auto;
   /* The gutter is reserved even before the list overflows, so opening a
@@ -97,7 +94,7 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
 .sw-sidebar__brand {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--sw-z-raised);
   display: flex;
   flex: none;
   align-items: center;
@@ -130,19 +127,20 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
   letter-spacing: var(--sw-tracking-eyebrow);
   text-transform: uppercase;
 }
-/* Page rows and group rows: icon, label, then a badge or chevron. */
-/* Rows of 34 px; the icon sits in a fixed column so every label starts on
-   the same line. Rows align to the top, padded so one line sits in the
-   middle of 34 px, and the icons centre on the first line: a label that
-   wraps keeps its icon beside its first line, not between its lines. */
+/* Page rows and group rows: icon, label, then a badge or chevron. Rows are
+   control rows: one line plus the vertical padding on each side, the
+   control radius and the optical icon gap. The icon sits in a fixed column
+   so every label starts on the same line. Rows align to the top and the
+   icons centre on the first line: a label that wraps keeps its icon beside
+   its first line, not between its lines. */
 .sw-sidebar__nav a,
 .sw-nav-subgroup > summary {
   display: flex;
   align-items: flex-start;
-  gap: var(--sw-space-3);
-  min-height: 2.125rem;
-  padding: calc((2.125rem - 1lh) / 2) var(--sw-space-3);
-  border-radius: var(--sw-radius-md);
+  gap: var(--sw-gap);
+  min-height: var(--sw-control-height);
+  padding: var(--sw-py) var(--sw-px);
+  border-radius: var(--sw-radius);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
@@ -200,7 +198,7 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
 .sw-toc-inline > summary {
   display: flex;
   align-items: center;
-  gap: var(--sw-space-2);
+  gap: var(--sw-gap);
 }
 .sw-nav-subgroup > summary::-webkit-details-marker,
 .sw-toc-inline > summary::-webkit-details-marker {
@@ -219,17 +217,21 @@ details[open] > summary > .sw-disclosure-icon {
   gap: var(--sw-space-0-5);
   margin: var(--sw-space-0-5) 0 var(--sw-space-1) calc(var(--sw-space-2) + var(--sw-icon-sm) / 2);
   padding-left: var(--sw-space-2);
-  border-left: var(--sw-border-width) solid var(--sw-border);
+  border-left: var(--sw-hairline) solid var(--sw-border);
 }
 /* One quiet badge for pages new in the current release: tinted, never a
-   solid fill, so it never outweighs the current page's highlight. */
+   solid fill, so it never outweighs the current page's highlight. A pill
+   from its own line. */
 .sw-nav-badge {
+  --sw-py: 0em;
+  --sw-px: 0.5em;
   flex: 0 0 auto;
-  border-radius: var(--sw-radius-pill);
-  padding: 0 var(--sw-space-1-5);
+  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2);
+  padding: var(--sw-py) var(--sw-px);
   background: var(--sw-accent-soft);
   color: var(--sw-accent-strong);
-  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-body);
+  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-control)
+    var(--sw-font-body);
 }
 
 /* The top bar over the reading column: tabs left; search, GitHub, theme and
@@ -237,7 +239,7 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-docs-bar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--sw-z-bar);
   /* First in the source, so the tabs and search come before the sidebar in
      the tab order; placed over the reading column. */
   grid-row: 1;
@@ -248,19 +250,19 @@ details[open] > summary > .sw-disclosure-icon {
   gap: var(--sw-space-6);
   min-height: var(--sw-header-height);
   padding: 0 max(var(--sw-page-gutter), (100% - var(--sw-docs-frame-max)) / 2);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(var(--sw-blur-surface));
 }
 /* Past the frame, the bar's surface and bottom edge run on to the screen's
    right edge, as the page's surface does below it. */
 .sw-docs-bar::after {
   position: absolute;
   top: 0;
-  bottom: calc(-1 * var(--sw-border-width));
+  bottom: calc(-1 * var(--sw-hairline));
   left: 100%;
   width: 50vw;
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: inherit;
   backdrop-filter: inherit;
   content: "";
@@ -279,18 +281,12 @@ details[open] > summary > .sw-disclosure-icon {
   gap: var(--sw-space-1);
   min-width: 0;
 }
+/* Tabs stretch to the bar's height; the box is the control's. */
 .sw-docs-tabs a {
   position: relative;
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: var(--sw-space-2);
-  padding: 0 var(--sw-space-3);
+  border-radius: 0;
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-small) / 1 var(--sw-font-body);
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 .sw-docs-tabs a:hover {
   color: var(--sw-fg-strong);
@@ -303,11 +299,10 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-docs-tabs a[aria-current]::after {
   content: "";
   position: absolute;
-  right: var(--sw-space-3);
-  bottom: calc(var(--sw-border-width) * -1);
-  left: var(--sw-space-3);
-  height: 2px;
-  border-radius: 2px 2px 0 0;
+  inset-inline: var(--sw-px);
+  bottom: calc(-2 * var(--sw-hairline));
+  height: calc(2 * var(--sw-hairline));
+  border-radius: var(--sw-radius-inner) var(--sw-radius-inner) 0 0;
   background: var(--sw-accent);
 }
 .sw-docs-tabs a[aria-current] > .sw-icon {
@@ -321,17 +316,11 @@ details[open] > summary > .sw-disclosure-icon {
 }
 /* Fixed widths, so the web font swapping in moves nothing in the bar. */
 .sw-docs-bar .sw-search-button {
-  width: 13.5rem;
+  width: var(--sw-docs-search-width);
 }
 .sw-docs-bar__link {
-  display: inline-block;
-  min-width: 4.25rem;
-  text-align: center;
-  padding: var(--sw-space-2);
-  border-radius: var(--sw-radius-md);
+  min-width: var(--sw-docs-link-width);
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-small) / 1 var(--sw-font-body);
-  text-decoration: none;
 }
 .sw-docs-bar__link:hover {
   color: var(--sw-fg-strong);
@@ -493,9 +482,9 @@ details[open] > summary > .sw-disclosure-icon {
 }
 /* In the side outline, the current section marks its piece of the rail. */
 .sw-toc a {
-  margin-left: calc(var(--sw-border-width) * -1);
+  margin-left: calc(var(--sw-hairline) * -1);
   padding-left: var(--sw-space-4);
-  border-left: var(--sw-focus-ring-width) solid transparent;
+  border-left: var(--sw-focus-width) solid transparent;
 }
 .sw-toc a:hover,
 .sw-toc-inline a:hover {
@@ -513,16 +502,24 @@ details[open] > summary > .sw-disclosure-icon {
 /* A long outline scrolls in its column; lib/shell.ts marks an end that hides
    entries, and that edge fades, because overlay scroll bars show nothing. */
 .sw-toc[data-more="end"] {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sw-space-12)), transparent);
+  mask-image: linear-gradient(
+    to bottom,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+    transparent
+  );
 }
 .sw-toc[data-more="start"] {
-  mask-image: linear-gradient(to top, #000 calc(100% - var(--sw-space-12)), transparent);
+  mask-image: linear-gradient(
+    to top,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+    transparent
+  );
 }
 .sw-toc[data-more="start end"] {
   mask-image: linear-gradient(
     transparent,
-    #000 var(--sw-space-12),
-    #000 calc(100% - var(--sw-space-12)),
+    var(--sw-mask-opaque) var(--sw-space-12),
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
     transparent
   );
 }
@@ -534,7 +531,7 @@ details[open] > summary > .sw-disclosure-icon {
    with one rule of its own instead of adding a second line above. */
 .sw-toc-inline {
   margin: calc(var(--sw-space-4) * -1) 0 var(--sw-space-8);
-  border-bottom: 1px solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   padding: 0 0 var(--sw-space-3);
 }
 .sw-toc-inline:not(:has(li)) {
@@ -565,39 +562,41 @@ details[open] > summary > .sw-disclosure-icon {
   font-weight: var(--sw-weight-semibold);
   color: var(--sw-fg-strong);
 }
+/* A field: the control box around a bare input, the icon and the clear
+   button as its edge children. The ring draws on the field. */
 .sw-symbol-filter__field {
-  display: flex;
-  align-items: center;
-  gap: var(--sw-space-2);
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-md);
-  padding: var(--sw-space-2) var(--sw-space-3);
+  justify-content: flex-start;
+  border-color: var(--sw-field-edge);
   background: var(--sw-surface-0);
+  font-weight: var(--sw-weight-regular);
 }
 .sw-symbol-filter__field:focus-within {
   border-color: var(--sw-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-accent) 15%, transparent);
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }
 .sw-symbol-filter__field .sw-icon {
-  flex: none;
   color: var(--sw-fg-muted);
 }
 .sw-symbol-filter__field input {
+  --sw-edge: 0px;
   min-width: 0;
   flex: 1;
   border: 0;
   outline: 0;
   color: var(--sw-fg-strong);
   background: transparent;
-  font-size: var(--sw-text-small);
+  font: inherit;
 }
 .sw-symbol-filter__field input:focus-visible {
-  box-shadow: none;
+  outline: 0;
 }
+/* Clear: a chip set one inset in from the field's end, concentric with it. */
 .sw-symbol-filter__clear {
+  --sw-edge: calc(var(--sw-inset) - var(--sw-px));
   border: 0;
-  border-radius: var(--sw-radius-xs);
-  padding: var(--sw-space-1) var(--sw-space-2);
+  border-radius: var(--sw-radius-inner);
+  padding: var(--sw-inset) var(--sw-px);
   color: var(--sw-fg);
   background: var(--sw-surface-2);
   cursor: pointer;
@@ -623,7 +622,7 @@ details[open] > summary > .sw-disclosure-icon {
 }
 .sw-docs .api-symbol-card {
   padding: var(--sw-space-4);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-0);
 }
 .sw-docs .api-symbol-card__desc {
@@ -639,8 +638,8 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-doc-pager__link {
   display: grid;
   gap: var(--sw-space-1-5);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   padding: var(--sw-space-4);
   background: var(--sw-surface-0);
   text-decoration: none;
@@ -662,13 +661,13 @@ details[open] > summary > .sw-disclosure-icon {
 }
 
 .sw-nav-dialog {
-  width: min(22rem, calc(100vw - 3rem));
+  width: min(var(--sw-nav-drawer-width), 100vw - var(--sw-space-12));
   max-width: none;
   height: 100dvh;
   max-height: 100dvh;
   margin: 0;
   border: 0;
-  border-right: 1px solid var(--sw-border);
+  border-right: var(--sw-hairline) solid var(--sw-border);
   border-radius: 0;
   padding: 0;
   color: var(--sw-fg);
@@ -690,7 +689,7 @@ html:has(.sw-nav-dialog[open]) {
   justify-content: space-between;
   flex: none;
   padding: var(--sw-space-4);
-  border-bottom: 1px solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
 .sw-nav-dialog__title {
   font-size: var(--sw-text-body);
@@ -707,7 +706,7 @@ html:has(.sw-nav-dialog[open]) {
 /* Symbol pages: a wider reading column that holds the reference and its
    example aside; the aside takes the outline's place on the right. */
 .sw-docs--api {
-  --sw-content-width: 76rem;
+  --sw-content-width: var(--sw-api-content-width);
 }
 .sw-docs--api .sw-toc {
   display: none;
@@ -740,7 +739,7 @@ html:has(.sw-nav-dialog[open]) {
     overflow-y: auto;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
-    border-left: var(--sw-border-width) solid var(--sw-border);
+    border-left: var(--sw-hairline) solid var(--sw-border);
   }
   .sw-document > .sw-toc-inline {
     display: none;
@@ -752,7 +751,7 @@ html:has(.sw-nav-dialog[open]) {
     --sw-header-height: calc(var(--sw-header-height-compact) + var(--sw-docs-tab-row-height));
   }
   .sw-docs {
-    --sw-docs-tab-row-height: 2.75rem;
+    --sw-docs-tab-row-height: var(--sw-target-coarse);
     grid-template-columns: minmax(0, 1fr);
     background: var(--sw-surface-1);
   }
@@ -795,16 +794,18 @@ html:has(.sw-nav-dialog[open]) {
    outline's, the bar shares the narrow reading column's edges, so it keeps
    the tabs their room and GitHub leaves the bar. */
 @media (min-width: 64rem) and (max-width: 87.999rem), (max-width: 42rem) {
+  /* Icon only: the icon is the first and last visible child, so both its
+     edges pull out and the button comes out square and concentric. */
   .sw-docs .sw-search-button {
-    width: var(--sw-control-height);
-    height: var(--sw-control-height);
-    justify-content: center;
-    padding: 0;
+    width: auto;
+  }
+  .sw-docs .sw-search-button > .sw-icon {
+    margin-inline: var(--sw-edge-icon);
   }
   .sw-docs .sw-search-button span {
     position: absolute;
-    width: 1px;
-    height: 1px;
+    width: var(--sw-hairline);
+    height: var(--sw-hairline);
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
@@ -819,15 +820,15 @@ html:has(.sw-nav-dialog[open]) {
   .sw-document {
     padding-top: var(--sw-space-6);
   }
-  /* The bar's icon buttons keep their size but take a 44px touch target,
+  /* The bar's icon buttons keep their size but take a 44 px touch target,
      the height of the tab row's targets. The inset is measured from the
-     padding box, so it also reaches over the buttons' 1px border. */
+     padding box, so it also reaches over the buttons' border. */
   .sw-docs-bar :is(.sw-search-button, .sw-icon-button) {
     position: relative;
   }
   .sw-docs-bar :is(.sw-search-button, .sw-icon-button)::after {
     position: absolute;
-    inset: calc((44px - var(--sw-control-height)) / -2 - 1px);
+    inset: calc((var(--sw-target-coarse) - var(--sw-control-height)) / -2 - var(--sw-hairline));
     content: "";
   }
   .sw-doc-pager,
@@ -849,7 +850,7 @@ html:has(.sw-nav-dialog[open]) {
   padding-block: var(--sw-space-16);
 }
 .sw-route-fallback > * {
-  max-width: 40rem;
+  max-width: var(--sw-measure-lead);
 }
 .sw-route-fallback__actions {
   display: flex;
@@ -858,23 +859,16 @@ html:has(.sw-nav-dialog[open]) {
   gap: var(--sw-space-4);
   margin: 0;
 }
+/* Primary buttons: the brand fill and its hover step. */
 .sw-route-fallback__actions button {
-  padding: var(--sw-space-3) var(--sw-space-4);
-  border: 0;
-  border-radius: var(--sw-radius-md);
+  border-color: var(--sw-accent);
   background: var(--sw-accent);
   color: var(--sw-accent-ink);
-  font: inherit;
-  font-size: var(--sw-text-small);
   font-weight: var(--sw-weight-semibold);
-  cursor: pointer;
 }
 .sw-route-fallback__actions button:hover {
-  filter: brightness(1.08);
-}
-.sw-route-fallback__actions button:focus-visible {
-  outline: 2px solid var(--sw-accent);
-  outline-offset: 2px;
+  border-color: var(--sw-accent-strong);
+  background: var(--sw-accent-strong);
 }
 
 /* Phone touch targets: every control takes at least 44 × 44 px. Buttons and
@@ -903,19 +897,16 @@ html:has(.sw-nav-dialog[open]) {
     .compat-result__body > a
   )::after {
     position: absolute;
-    top: min(0px, calc(50% - 22px));
-    right: min(0px, calc(50% - 22px));
-    bottom: min(0px, calc(50% - 22px));
-    left: min(0px, calc(50% - 22px));
+    inset: min(0px, calc(50% - var(--sw-target-coarse) / 2));
     content: "";
   }
   /* Code blocks' copy buttons draw their frame and icon with both pseudo-elements. */
   .sw-prose .expressive-code .copy button {
-    width: 44px;
-    height: 44px;
+    width: var(--sw-target-coarse);
+    height: var(--sw-target-coarse);
   }
   .sw-terminal__tabs button {
-    min-width: 44px;
+    min-width: var(--sw-target-coarse);
   }
   /* The 44 px tabs take the gaps' place, and the prompt glyph leaves the bar,
      so the tabs and Copy fit a phone's column; a narrower one wraps Copy to
@@ -931,15 +922,15 @@ html:has(.sw-nav-dialog[open]) {
     display: none;
   }
   .sw-tabs__list [role="tab"] {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
   }
   .sw-toc-inline > summary {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
   }
   /* A symbol's member index: 44 px pill links. */
   .sw-prose .api-member-index a {
     display: inline-flex;
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     align-items: center;
   }
   /* A link that is a whole list item or paragraph ("See also", next steps,
@@ -950,32 +941,34 @@ html:has(.sw-nav-dialog[open]) {
   .sw-prose .api-metadata dd a {
     display: inline-flex;
     max-width: 100%;
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     align-items: center;
   }
   .sw-prose .sw-link-row,
   .sw-docs .sw-prose .sw-update__version a {
     display: inline-flex;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--sw-target-coarse);
+    min-height: var(--sw-target-coarse);
     align-items: center;
   }
   /* A field's type link sits in its signature: the card header is 44 px
      tall and the link's target fills it, without growing the text. */
   .sw-prose .api-field .api-card__head {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     align-items: center;
   }
   .sw-prose .api-sig__type a {
     position: relative;
   }
+  /* The link's line box grown to the touch target, with a little room at
+     its sides. */
   .sw-prose .api-sig__type a::after {
     position: absolute;
-    inset: -13px -6px;
+    inset: calc((var(--sw-target-coarse) - 1lh) / -2) calc(-1 * var(--sw-space-1-5));
     content: "";
   }
   .fig-range-row__name {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     align-items: center;
   }
   /* An API index lists its exports as one 44 px row each on a phone: the
@@ -984,14 +977,14 @@ html:has(.sw-nav-dialog[open]) {
   .sw-docs .api-symbol-grid {
     gap: 0;
     margin-block: var(--sw-space-2) var(--sw-space-8);
-    border-top: var(--sw-border-width) solid var(--sw-border);
+    border-top: var(--sw-hairline) solid var(--sw-border);
   }
   .sw-docs .api-symbol-card {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     justify-content: center;
     padding: var(--sw-space-1) var(--sw-space-2);
     border: 0;
-    border-bottom: var(--sw-border-width) solid var(--sw-border);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
     border-radius: 0;
     background: transparent;
   }
@@ -1001,26 +994,26 @@ html:has(.sw-nav-dialog[open]) {
   /* The open outline's rows are 44 px tall. */
   .sw-toc-inline a {
     display: flex;
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     align-items: center;
   }
   /* Article disclosures (signature profiles, accordions): text centred where
      the browser can centre a block's content, at the top elsewhere. */
   .sw-prose details > summary {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     align-content: center;
   }
   /* One line each (they never wrap); the line height keeps their disclosure marker. */
   .sw-prose .sw-formula-table summary {
-    line-height: 44px;
+    line-height: var(--sw-target-coarse);
   }
   /* An opened contract lists its four profile links as 44 px rows under the
      summary (their line breaks are then the rows' edges). */
   .sw-prose .sw-formula-table details a {
     display: flex;
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
     flex-wrap: wrap;
-    column-gap: 0.25em;
+    column-gap: var(--sw-inset);
     align-items: center;
   }
   .sw-prose .sw-formula-table details br {
@@ -1028,11 +1021,12 @@ html:has(.sw-nav-dialog[open]) {
   }
   .sw-formula-filter input,
   .sw-formula-filter__engine .sw-demo-select__trigger {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
   }
-  /* The field draws the border; the input inside it takes the field's full height. */
+  /* The field draws the border; the input inside it takes the field's
+     full height, the touch target inside the two border lines. */
   .sw-symbol-filter__field {
-    min-height: 46px;
+    min-height: calc(var(--sw-target-coarse) + 2 * var(--sw-hairline));
     padding-block: 0;
   }
   .sw-symbol-filter__field input {
@@ -1072,12 +1066,12 @@ html:has(.sw-nav-dialog[open]) {
   line-height: var(--sw-leading-body);
 }
 .sw-not-found__search .sw-search-button {
-  width: min(100%, 24rem);
-  min-height: 44px;
+  width: min(100%, var(--sw-not-found-search-width));
+  min-height: var(--sw-target-coarse);
 }
 .sw-not-found__links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(var(--sw-card-min), 1fr));
   gap: var(--sw-space-4);
 }
 .sw-not-found__link {
@@ -1087,10 +1081,10 @@ html:has(.sw-nav-dialog[open]) {
   /* Cards in a row share a height; the rows stay at the top, so every title starts on one line. */
   align-content: start;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--sw-target-coarse);
   padding: var(--sw-space-4);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   color: var(--sw-fg-strong);
   text-decoration: none;
@@ -1111,6 +1105,6 @@ html:has(.sw-nav-dialog[open]) {
   border-color: var(--sw-accent);
 }
 .sw-not-found__link:focus-visible {
-  outline: 2px solid var(--sw-accent);
-  outline-offset: 2px;
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }

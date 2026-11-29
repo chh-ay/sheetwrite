@@ -129,6 +129,8 @@ export {
   resolveThemeFromCss,
 } from "./grid.js";
 
+export { type GridSkeletonOptions, renderGridSkeleton } from "./skeleton.js";
+
 export {
   hyperlinkAt,
   isSafeExternalHyperlink,

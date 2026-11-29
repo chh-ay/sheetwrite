@@ -156,95 +156,31 @@ A grid waits twice: for the WASM runtime before it mounts, and for datasource ro
 
 ### Before the grid mounts
 
-Until the runtime is ready, each adapter shows its fallback inside the host element: React's `fallback` prop, Vue's `#fallback` slot or Svelte's `fallback` snippet. The host carries `aria-busy="true"` until the grid is ready or initialization fails.
+While the runtime loads, and until the grid paints its first frame, each adapter covers the host with a skeleton of the grid: the column header bar, the row number strip and faint grid lines at the grid's own row height and column widths, with the toolbar and sheet tab bands when they are on. It is static HTML and CSS, so a server-rendered page has it in its HTML. When the first frame is painted, including a worker renderer's first frame, the cover fades out (at once under reduced motion). The host carries `aria-busy="true"` until then, or until initialization fails.
 
-Give `SheetwriteGrid` (and `Sheetwrite`) a `height` or `fill`. Without one, the host has no height of its own: it collapses around the fallback, then jumps to the grid's size when the grid mounts. With one, the fallback and the grid fill the same box and nothing around them moves.
+Give `SheetwriteGrid` (and `Sheetwrite`) a `height` or `fill`. Without one, the host has no height of its own: it collapses around the cover, then jumps to the grid's size when the grid mounts. With one, the cover and the grid fill the same box and nothing around them moves.
 
-A skeleton is a few bars in that box. The `--sheetwrite-skeleton` variable is the colour the grid paints its loading bars in, so the fallback matches them. The shimmer is optional and runs only when the user has not asked for reduced motion:
-
-```css partial="host stylesheet for the fallback" title="Host skeleton"
-.grid-skeleton {
-  --skeleton: var(--sheetwrite-skeleton, color-mix(in srgb, currentColor 12%, transparent));
-  box-sizing: border-box;
-  display: grid;
-  align-content: start;
-  gap: 20px;
-  height: 100%;
-  padding: 16px 12px;
-}
-
-.grid-skeleton span {
-  width: 60%;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--skeleton);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .grid-skeleton span {
-    background: linear-gradient(
-        90deg,
-        var(--skeleton) 40%,
-        color-mix(in srgb, var(--skeleton), transparent 50%) 50%,
-        var(--skeleton) 60%
-      )
-      0 0 / 300% 100%;
-    animation: grid-skeleton-shimmer 1.6s linear infinite;
-  }
-}
-
-@keyframes grid-skeleton-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-```
+To show your own loading UI instead, pass it as the fallback: React's `fallback` prop, Vue's `#fallback` slot or Svelte's `fallback` snippet. It goes inside a `.sheetwrite-fallback` element that covers the host and fades out the same way. `skeleton={false}` (Vue: `:skeleton="false"`) shows nothing instead.
 
 <Tabs sync="framework" label="Framework">
-  <Tab title="Vanilla">
-
-Size the host and show the skeleton before `initSheetwrite`, then clear it before `createGrid`:
-
-```ts prelude="core" partial="requires a host element and workbook" title="Vanilla skeleton"
-host.style.height = "420px";
-host.innerHTML =
-  '<div class="grid-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>';
-host.setAttribute("aria-busy", "true");
-
-await initSheetwrite();
-host.replaceChildren();
-host.removeAttribute("aria-busy");
-const grid = createGrid(host, { workbook });
-```
-
-  </Tab>
   <Tab title="React">
 
-```tsx prelude="react" partial="requires workbook and datasource declarations" title="React skeleton"
+```tsx prelude="react" partial="requires workbook and datasource declarations" title="Own fallback"
 <SheetwriteGrid
   workbook={workbook}
   datasource={datasource}
   height={420}
-  fallback={
-    <div className="grid-skeleton" aria-hidden="true">
-      <span />
-      <span />
-      <span />
-    </div>
-  }
+  fallback={<p className="grid-loading">Loading the pipeline…</p>}
 />
 ```
 
   </Tab>
   <Tab title="Vue">
 
-```vue prelude="vue" partial="requires workbook and datasource declarations" title="Vue skeleton"
+```vue prelude="vue" partial="requires workbook and datasource declarations" title="Own fallback"
 <SheetwriteGrid :workbook="workbook" :datasource="datasource" :height="420">
   <template #fallback>
-    <div class="grid-skeleton" aria-hidden="true"><span /><span /><span /></div>
+    <p class="grid-loading">Loading the pipeline…</p>
   </template>
 </SheetwriteGrid>
 ```
@@ -252,22 +188,26 @@ const grid = createGrid(host, { workbook });
   </Tab>
   <Tab title="Svelte">
 
-```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Svelte skeleton"
-{#snippet skeleton()}
-  <div class="grid-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Own fallback"
+{#snippet loading()}
+  <p class="grid-loading">Loading the pipeline…</p>
 {/snippet}
 
-<SheetwriteGrid {workbook} {datasource} height={420} fallback={skeleton} />
+<SheetwriteGrid {workbook} {datasource} height={420} fallback={loading} />
 ```
 
   </Tab>
 </Tabs>
 
-The fallback also stays when initialization fails. Show your error UI from `onInitializationError` (Vue: `initialization-error`) instead of leaving the skeleton up; see [Initialization failures](#initialization-failures).
+Without a framework, call `renderGridSkeleton(host, options)` before `initSheetwrite`; `createGrid` removes the skeleton after its first frame. See [Show a skeleton while it loads](/docs/frameworks/vanilla/#show-a-skeleton-while-it-loads). Your own markup can use the same sizes: `gridSkeletonStyle(options)` from `@sheetwrite/core/adapter` returns the skeleton's CSS custom properties for the options you give the grid.
+
+The skeleton does not move by default. To add a shimmer, set `--sheetwrite-skeleton-shimmer: sheetwrite-shimmer` on the host or an ancestor. It is CSS only, and reduced motion turns it off.
+
+After a failed initialization only your fallback shows, not the skeleton. Show your error UI from `onInitializationError` (Vue: `initialization-error`); see [Initialization failures](#initialization-failures).
 
 ### Why the canvas does not animate
 
-An animated skeleton inside the grid would repaint every loading cell on every frame for as long as rows load. That keeps the main thread (or the render worker) busy, costs battery, competes with scrolling for the same frames, and stops a scroll from reusing the pixels it already painted. Moving placeholders also ignore users who asked for reduced motion. So the grid paints its loading placeholder once, in frames it paints anyway, and never schedules a frame for it. Animation belongs to the host's skeleton before mount, where CSS runs it off the canvas and `prefers-reduced-motion` can turn it off.
+An animated skeleton inside the grid would repaint every loading cell on every frame for as long as rows load. That keeps the main thread (or the render worker) busy, costs battery, competes with scrolling for the same frames, and stops a scroll from reusing the pixels it already painted. Moving placeholders also ignore users who asked for reduced motion. So the grid paints its loading placeholder once, in frames it paints anyway, and never schedules a frame for it. Animation belongs to the skeleton before mount, where CSS runs it off the canvas and `prefers-reduced-motion` can turn it off.
 
 ### Cells that have not loaded
 

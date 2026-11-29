@@ -71,7 +71,7 @@
   min-height: 2rem;
   margin: 0 calc(var(--sw-space-2) * -1) !important;
   padding: var(--sw-space-0-5) var(--sw-space-2);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   outline: none;
   transition: background-color var(--sw-motion-fast, 120ms) ease;
 }
@@ -82,8 +82,8 @@
 
 /* The name is the row's button; its focus ring frames the whole row. */
 .fig-range-row:has(.fig-range-row__name:focus-visible) {
-  outline: var(--sw-focus-ring-width) solid var(--sw-focus-ring);
-  outline-offset: calc(var(--sw-focus-ring-width) * -1);
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(var(--sw-focus-width) * -1);
 }
 
 .fig-range-row__name {
@@ -117,7 +117,7 @@
   justify-self: end;
   min-width: 100%;
   padding: var(--sw-space-0-5) var(--sw-space-2);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: linear-gradient(
     to right,
     color-mix(in srgb, var(--fig-tone, var(--sw-icon-accent)) 24%, transparent)
@@ -148,8 +148,8 @@
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  border: var(--sw-border-width) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   box-shadow: var(--sw-shadow-lg);
   font-size: var(--sw-text-caption);
