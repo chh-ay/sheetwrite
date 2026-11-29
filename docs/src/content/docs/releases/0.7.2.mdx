@@ -1,0 +1,168 @@
+---
+title: Sheetwrite 0.7.2
+description: One design system for every control, redesigned dialogs and Find & Replace, skeletons and loading states for slow devices, plain-value engine helpers, and the upgrade checklist for Sheetwrite 0.7.2.
+---
+
+Sheetwrite 0.7.2 puts every control on one design system, redesigns the dialogs and the find bar,
+and shows something useful from the first byte to the first frame on a slow device. It has no
+breaking API changes. All ten packages release as 0.7.2.
+
+## Highlights
+
+- **Dialogs on one layout.** Every dialog has a scrim, a header with a close button, a body that
+  scrolls and one primary button. Keyboard shortcuts and Format Cells are redesigned.
+- **A redesigned Find & Replace bar.** Icon buttons with tooltips, the match count in the search
+  field, and Find all results in a table.
+- **No blank screen on slow devices.** On a 6× CPU slowdown, the React showcase shows no blank
+  frame instead of about 5.6 s of one, and a 1 MB XLSX import shows about 2 s of blank instead of
+  about 94 s.
+- **One set of CSS tokens.** A few inputs, such as the padding, the font size, the corner radius
+  and the colours, size and colour every control. `Theme` has a new `accent`.
+- **Plain-value engine helpers.** Write cells and convert formulas with one string per cell or
+  formula, without packing buffers.
+
+## Changes
+
+### Dialogs
+
+Every dialog shares one modal layout in both themes: a scrim that dims the page, a header with
+the title and a close button, a body that scrolls, and a row of buttons with one primary action.
+Controls are 32 px tall, 44 px on touch screens. On a phone, a dialog fills the screen.
+
+- **Keyboard shortcuts.** The table fills the dialog under a sticky header. Each binding is one
+  chip, and its remove button shows on hover or focus. On a phone, each command is stacked.
+- **Format Cells.** The Number tab is laid out as Excel's: the Category list beside a Sample and
+  the category's settings. The new Special category has Zip Code, Zip Code + 4, Phone Number and
+  Social Security Number. The tabs share one height, so switching tabs doesn't jump.
+- **Merge warning.** It lists the values a merge would discard, one per line, with a Merge
+  button.
+- **Data validation alert.** When a rule has no message of its own, the alert shows Excel's
+  default text, then what the rule allows, with its bounds in the cell's number format.
+- Paste Special, Data Validation, and the Insert and Delete choices use the same fields, tabs,
+  lists and button rows.
+
+See [Keyboard shortcuts](/docs/features/grid/keyboard-shortcuts/),
+[the Format Cells dialog](/docs/features/formatting/number-formats/#keys-and-the-format-cells-dialog)
+and [the Data Validation dialog](/docs/features/data/validation-protection-and-notes/#the-data-validation-dialog).
+
+### Find & Replace
+
+The search field shows its match count inside it. Previous, Next, Find all, Replace, Options and
+Close are icon buttons with tooltips, and Replace and Options are toggles. The replace field lines
+up with the search field and stays hidden until you press Ctrl+H (Cmd+H on a Mac) or turn on
+Replace. Find all results are a table with a sticky header, without a Formula column when no
+match has a formula. The new `findPrevious`, `findNext`, `findAll`, `replace` and `close` icons
+can be replaced through `config.icons`.
+
+See [Options and Find All in the find bar](/docs/features/grid/search/#options-and-find-all-in-the-find-bar).
+
+### Skeletons and loading states
+
+A slow device no longer shows an empty box between the engine loading and the grid painting:
+
+- The React, Vue and Svelte `fallback` stays over the host until the grid paints its first
+  frame, then fades out (at once under `prefers-reduced-motion`).
+- Without a `fallback`, the adapters show a built-in skeleton of the column headers, row headers
+  and grid lines at the grid's own sizes. `skeleton={false}` turns it off. A page without a
+  framework calls `renderGridSkeleton(host, options)` before `initSheetwrite`.
+- A chart shows a static chart shape until it draws, a panel that loads later shows a skeleton
+  body, and opening a large workbook shows an "Opening workbook…" status.
+
+Measured with the CPU slowed 6×:
+
+| Case | 0.7.1 | 0.7.2 |
+| --- | --- | --- |
+| React showcase, time with a blank screen | about 5.6 s | none |
+| Importing a 1 MB XLSX file, time with a blank screen | about 94 s | about 2 s |
+
+Cells that are still loading paint a static bar in the new `--sheetwrite-skeleton` colour instead
+of `#LOADING!` text, without animating the canvas. Screen readers read them as "Loading", and the
+grid and the adapter host carry `aria-busy="true"` while they wait. `getCell`, copy and export are
+unchanged. Dense datasource storage shows the same bars. The new `loading-change` event,
+`{ sheet, waiting }`, tells you when the rows on screen start or stop waiting on `getRows`: React
+`onLoadingChange`, Vue `@loading-change` and Svelte `onLoadingChange`.
+
+See [Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons) and
+[Show a skeleton while it loads](/docs/frameworks/vanilla/#show-a-skeleton-while-it-loads).
+
+### CSS tokens and `Theme.accent`
+
+Every size and colour in the stylesheet now comes from a few inputs in the new
+`styles/tokens.css`: the padding (`--sheetwrite-py`, `--sheetwrite-px`), the font size, the corner
+radius policy, the smallest touch and mouse targets, and the base colours. Spacing, control
+heights, radii, focus rings, hover colours and shadows are derived from them, so one input changes
+every control, menu, dialog and panel it reaches. `grid.css` imports the new files, so your imports
+stay the same.
+
+The ribbon, toolbar, formula bar, name box, sheet tabs, menus, dropdowns, pickers, dashboards,
+charts, notes and input messages are built on the same shared controls. Toolbars and menus use
+dense rows: 24 px, 44 px on touch screens.
+
+`Theme` has a new `accent` field (CSS `--sheetwrite-accent`) for primary buttons, checked boxes,
+pressed toggles, focus rings and the active ribbon tab. It defaults to Sheetwrite green, `#00744f`
+(`#3edc9b` in the dark theme). Text on the accent is whichever of the theme's text and background
+colours contrasts more with it.
+
+```css partial="host-scoped visual override" title="Roomier controls with a blue accent"
+.my-app .sheetwrite {
+  --sheetwrite-py: 0.65em;
+  --sheetwrite-px: 1em;
+  --sheetwrite-accent: #1f6fd1;
+}
+```
+
+See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
+
+### Engine helpers
+
+The engine and formula packages export functions that take plain values and pack the buffers
+the raw `CellStore` methods and formula functions take: `setSparseCells`, `setBlockCells`,
+`setColumnBlockCells`, `formulasToXlsx`, `formulasFromXlsx`, `arrayFormulaIndices` and
+`packTexts`. The raw methods stay.
+
+Before, you encoded every text into one UTF-8 buffer with byte offsets for
+`store.setSparseBlock`. Now you pass the strings:
+
+```ts partial="fragment of the engine example" title="0.7.2"
+setSparseCells(store, sheet, { ...block, texts: ["東京", undefined, undefined] });
+```
+
+See [Call the engine directly](/docs/start/choose-an-engine/#call-the-engine-directly).
+
+### Docs
+
+The sitemap dates each page by its last real change, and the docs site uses the same tokens as
+the grid.
+
+## Deprecations
+
+`--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg` and `--sheetwrite-tab-active-bg` are
+deprecated and are removed in 0.8.0. They still override when you set them. The tab bar's hover
+and selected colours are now derived from `--sheetwrite-tab-bg`, `--sheetwrite-tab-fg`,
+`--sheetwrite-tab-border` and `--sheetwrite-tab-active-fg`, and its text from the widget font.
+
+## Upgrade checklist
+
+<ol class="sw-upgrade">
+<li class="sw-upgrade__step" data-impact="required">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">Everyone</span><span class="sw-upgrade__impact">Required</span></p>
+<p class="sw-upgrade__title">Update every package together</p>
+<p>Install 0.7.2 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. Nothing else breaks.</p>
+<p class="sw-upgrade__packages"><code>core</code><code>wasm</code><code>formulas</code><code>formula-assist</code><code>queries</code><code>xlsx</code><code>charts</code><code>react</code><code>vue</code><code>svelte</code></p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you style built-in controls by class name</span><span class="sw-upgrade__impact">Check</span></p>
+<p class="sw-upgrade__title">Check the renamed classes and attributes</p>
+<p><code>.sheetwrite-ribbon-icon</code> and <code>.sheetwrite-tab-icon</code> and <code>.sheetwrite-tab-menu-icon</code> are now <code>.sheetwrite-icon-slot</code>; <code>.sheetwrite-ribbon-label</code> is <code>.sheetwrite-label</code>; <code>.sheetwrite-ribbon-caret</code> is <code>.sheetwrite-chevron</code>; <code>.sheetwrite-command-toolbar-separator</code> is <code>.sheetwrite-separator</code>. A selected chart has <code>data-selected</code> instead of the <code>sheetwrite-object-selected</code> class, and a slicer value no row has is <code>data-empty</code> instead of <code>data-no-data</code>. Formula help reads <code>--sheetwrite-surface</code>, <code>--sheetwrite-ink</code> and <code>--sheetwrite-line</code> instead of <code>--sheetwrite-assist-*</code>. The context menu hooks stay.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you set <code>headerFg</code> but not <code>accent</code></span><span class="sw-upgrade__impact">Check</span></p>
+<p class="sw-upgrade__title">Set <code>accent</code> to keep your accent colour</p>
+<p>Primary buttons, checked boxes and focus rings used <code>headerFg</code> before and are now Sheetwrite green. Set <code>accent</code> in your theme to keep the old colour.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you upgrade from 0.6.x</span><span class="sw-upgrade__impact">Also do</span></p>
+<p class="sw-upgrade__title">Complete the 0.7.0 steps first</p>
+<p>Read the <a href="/docs/start/upgrade-to-0-7-0/">0.7.0 upgrade guide</a>.</p>
+</li>
+</ol>
