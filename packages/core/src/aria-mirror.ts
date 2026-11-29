@@ -1,8 +1,11 @@
-import { cellDisplayText } from "./canvas-paint.js";
+import { cellDisplayText, LOADING_VALUE } from "./canvas-paint.js";
 import type { CellRef } from "./selection.js";
 import type { Column } from "./types/cell.js";
 import type { Selection } from "./types/coordinates.js";
 import type { VisibleWindowView } from "./types/store.js";
+
+/** What a screen reader hears for a cell whose page has not loaded. */
+const LOADING_TEXT = "Loading";
 
 let aria_seq = 0;
 
@@ -218,6 +221,13 @@ export class AriaMirror {
     else this.aria.removeAttribute("aria-readonly");
   }
 
+  /** Marks the grid busy while the rows it shows wait on the datasource. */
+  setBusy(busy: boolean): void {
+    if (this.destroyed) return;
+    if (busy) this.aria.setAttribute("aria-busy", "true");
+    else this.aria.removeAttribute("aria-busy");
+  }
+
   /** Displayed data rows; the header row adds one to `aria-rowcount`. */
   setRowCount(count: number): void {
     this.row_count_value = String(count + 1);
@@ -273,7 +283,11 @@ export class AriaMirror {
           column?.cellStyle?.numberFormat ??
           column?.numberFormat;
         this.cell_texts[index] =
-          value === null ? "" : cellDisplayText(value, format, column?.numberLocale);
+          value === null
+            ? ""
+            : value === LOADING_VALUE
+              ? LOADING_TEXT
+              : cellDisplayText(value, format, column?.numberLocale);
         this.cell_descriptions[index] = this.description_at(row, this.cols[column_index] ?? -1);
       }
     }

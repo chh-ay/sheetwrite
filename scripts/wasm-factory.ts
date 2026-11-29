@@ -4,15 +4,17 @@ import { basename, resolve } from "node:path";
 import { checkWasmFunctionSizes, WASM_FUNCTION_BUDGET_BYTES } from "./wasm-function-sizes.js";
 
 /**
- * The JavaScript loaders that both engine packages publish. `packages/wasm` owns
- * them; every other engine package gets a copy at build time, so the loaders
- * cannot drift between engines.
+ * The JavaScript loaders and plain-value helpers that both engine packages
+ * publish. `packages/wasm` owns them; every other engine package gets a copy
+ * at build time, so they cannot drift between engines.
  */
 export const ENGINE_LOADER_FILES = [
   "loader.mjs",
   "loader-browser.mjs",
   "loader-node.mjs",
   "loader-state.mjs",
+  "cell-blocks.mjs",
+  "formula-batches.mjs",
 ] as const;
 
 const LOADER_SOURCE_DIRECTORY = resolve(import.meta.dir, "../packages/wasm");

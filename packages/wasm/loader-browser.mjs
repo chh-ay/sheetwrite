@@ -3,6 +3,8 @@ import init from "./pkg/sheetwrite_wasm.js";
 import { adoptPublishedModule, createInstance } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
+export * from "./cell-blocks.mjs";
+export * from "./formula-batches.mjs";
 
 const loader = createLoader(async (source) => {
   if (source === undefined) {
