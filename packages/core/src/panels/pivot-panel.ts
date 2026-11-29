@@ -63,9 +63,8 @@ const SORT_OPTIONS: readonly (readonly [string, string])[] = [
   ["descending", "Descending"],
 ];
 
-const NEEDS_FULL_ENGINE =
-  "Pivot tables need the full engine. Load @sheetwrite/formulas to edit fields.";
-const MISSING_PIVOT = "This pivot table no longer exists.";
+const NEEDS_FULL_ENGINE = "PivotTable fields can't be edited in this app.";
+const MISSING_PIVOT = "This PivotTable no longer exists.";
 const TOO_MANY_VALUES = `This field has more than ${MAX_FILTER_VALUES.toLocaleString("en-US")} values, so it cannot be a filter.`;
 const EMPTY_AREA = "Drag fields here";
 
@@ -739,7 +738,7 @@ function filter_values(
   const details = document.createElement("details");
   details.className = "sheetwrite-panel-filter";
   const summary = document.createElement("summary");
-  summary.textContent = `${kept_set.size} of ${all.length} shown`;
+  summary.textContent = `${kept_set.size.toLocaleString()} of ${all.length.toLocaleString()} shown`;
   summary.dataset.focusKey = `filters-${index}-values`;
   details.appendChild(summary);
 
@@ -800,6 +799,7 @@ function number_format_form(
   const ok = document.createElement("button");
   ok.type = "submit";
   ok.className = "sheetwrite-panel-control";
+  ok.dataset.variant = "primary";
   ok.textContent = "OK";
   const cancel = document.createElement("button");
   cancel.type = "button";

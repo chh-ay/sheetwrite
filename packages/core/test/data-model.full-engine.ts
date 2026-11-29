@@ -163,7 +163,7 @@ it("refuses a relationship in the panel while its lookup keys repeat", async () 
     expect(set_id("C3").status).toBe("applied");
     press(save);
     expect(grid.store.getWorkbook().dataModel?.relationships).toHaveLength(1);
-    expect(panel_text()).toContain("1 keys match no row and show as blank.");
+    expect(panel_text()).toContain("No lookup row matches 1 key; those rows show blanks.");
   } finally {
     grid.destroy();
     host.remove();

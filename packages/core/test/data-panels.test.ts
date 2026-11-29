@@ -220,9 +220,7 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
   add_table(table("customers", 3, ["id", "region"]));
   await open_panel("Relationships");
 
-  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain(
-    "Orders: 2 columns, 3 rows",
-  );
+  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain("2 columns · 3 rows");
   choose(field("Data table"), "orders");
   choose(field("Key column", 0), "customer");
   choose(field("Lookup table"), "customers");
@@ -239,7 +237,7 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
   expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([created]);
   // The default engine keeps relationships but checks no keys.
   expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain(
-    "Key checks need the full engine.",
+    "Keys can't be checked in this app.",
   );
 
   const label = "Orders[customer] → Customers[id]";
@@ -351,7 +349,7 @@ it("saves a new query from Get Data through the session's define", async () => {
   input<HTMLTextAreaElement>("query-columns").value = "Region: text\nTotal: number";
   press(input("query-add-step"));
   const step = document.querySelector<HTMLInputElement>(
-    '.sheetwrite-query-steps input[aria-label="Step"]',
+    '[aria-label="Steps"] input[aria-label="Step"]',
   );
   if (step === null) throw new Error("no step input");
   step.value = "Total >= 100";
@@ -422,12 +420,10 @@ it("lists saved queries, removes one undoably and shows kept unsupported members
   await open_query_panel("queries");
 
   expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain("Sales");
-  const kept = host.querySelector('.sheetwrite-query-row[aria-disabled="true"]');
+  const kept = host.querySelector('.sheetwrite-panel-card[aria-disabled="true"]');
   expect(kept?.textContent).toContain("Budget");
   expect(kept?.textContent).toContain("Not supported: schema.");
-  expect(kept?.textContent).toContain(
-    "stays in the file unchanged while the saved queries are not edited",
-  );
+  expect(kept?.textContent).toContain("It stays in the file as it is");
 
   press(button_labelled("Remove"));
   expect(grid.store.getWorkbook().queries ?? []).toEqual([]);

@@ -145,7 +145,7 @@ it("saves a named version, shows the edit and its author, and restores it as one
   name.value = "Before price change";
   button_in(panel(host), "Save Version").click();
   await until(() =>
-    host.querySelector(".history-version")?.textContent?.includes("Before price change")
+    host.querySelector("button[data-version]")?.textContent?.includes("Before price change")
       ? true
       : null,
   );
@@ -153,14 +153,27 @@ it("saves a named version, shows the edit and its author, and restores it as one
   await edit(grid, sync, {
     op: "set",
     addr: { sheet: "data", row: 0, col: 0 },
-    value: { kind: "literal", value: 5 },
+    value: { kind: "literal", value: 45000 },
+  });
+  await edit(grid, sync, {
+    op: "setSheetMeta",
+    sheet: "data",
+    patch: { frozenCols: 1, tabColor: "#2563EB" },
   });
 
   button_in(panel(host), "Before price change").click();
-  const change = await until(() => host.querySelector(".history-change"));
-  expect(change.textContent).toContain("Changed (≠) Data!A1");
-  expect(change.textContent).toContain("1 → 5");
+  const change = await until(() =>
+    [...panel(host).querySelectorAll("li")].find((item) => item.textContent?.includes("Data!A1")),
+  );
+  expect(change.textContent).toContain("Data!A1");
+  expect(change.textContent).toContain("1 → 45,000");
   expect(change.textContent).toContain("Last changed by Alice");
+  // Users read what changed in words, never a property name such as frozenCols.
+  const lines = [...panel(host).querySelectorAll("li, li *")]
+    .filter((element) => element.children.length === 0)
+    .map((element) => element.textContent ?? "");
+  expect(lines.join("\n")).toContain("frozen columns");
+  expect(lines.filter((line) => /\b[a-z]+[A-Z]/.test(line))).toEqual([]);
 
   button_in(panel(host), "Restore…").click();
   const confirm = await until(() => host.querySelector('[role="alertdialog"]'));
@@ -170,7 +183,7 @@ it("saves a named version, shows the edit and its author, and restores it as one
   );
 
   grid.undo();
-  expect(grid.store.getCell({ sheet: "data", row: 0, col: 0 }).resolved).toBe(5);
+  expect(grid.store.getCell({ sheet: "data", row: 0, col: 0 }).resolved).toBe(45000);
   sync.destroy();
   grid.destroy();
 });

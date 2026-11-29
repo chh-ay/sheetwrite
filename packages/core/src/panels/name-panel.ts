@@ -4,7 +4,18 @@ import type { Range } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot } from "../types/document.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import { selectionRange } from "./chart-model.js";
-import { panelField, panelSection, rejectionMessage, selectOf } from "./panel-dom.js";
+import {
+  panelActions,
+  panelButton as button,
+  panelCard,
+  panelField,
+  panelList,
+  panelNote,
+  panelSection,
+  panelTextInput as text_input,
+  rejectionMessage,
+  selectOf,
+} from "./panel-dom.js";
 
 function absolute_formula(grid: Grid, range: Range): string {
   const sheet = grid.store.getWorkbook().sheets.find((sheet) => sheet.id === range.sheet);
@@ -12,23 +23,6 @@ function absolute_formula(grid: Grid, range: Range): string {
   const start = `$${colToA1(range.start.col)}$${range.start.row + 1}`;
   const end = `$${colToA1(range.end.col)}$${range.end.row + 1}`;
   return `='${sheet.name.replaceAll("'", "''")}'!${start}:${end}`;
-}
-
-function text_input(): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  return input;
-}
-
-function button(label: string, run: () => void): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = "sheetwrite-panel-control";
-  control.textContent = label;
-  control.addEventListener("click", run);
-  return control;
 }
 
 /**
@@ -41,10 +35,12 @@ export function namePanel(grid: Grid, define = false): GridPanel {
     title: "Name Manager",
     render(body) {
       const list = panelSection("Defined names");
-      const entries = document.createElement("div");
-      list.append(entries);
+      const empty = panelNote("No names yet. Name a cell, a range or a formula below.");
+      const entries = panelList("Defined names");
+      list.append(empty, entries);
       const editor = panelSection("Define name");
       const form = document.createElement("form");
+      form.className = "sheetwrite-panel-form";
       const name = panelField("Name", text_input(), "defined-name");
       const scope = panelField("Scope", selectOf([], ""), "name-scope");
       const formula = panelField("Refers to", text_input(), "name-formula");
@@ -61,15 +57,21 @@ export function namePanel(grid: Grid, define = false): GridPanel {
       const save = document.createElement("button");
       save.type = "submit";
       save.className = "sheetwrite-panel-control";
+      save.dataset.variant = "primary";
       save.textContent = "Save";
       save.dataset.focusKey = "save-name";
-      form.append(name.element, scope.element, formula.element, save, button("New name", reset));
+      const note = panelNote(
+        "References without $ signs are relative to cell A1. A name can hold a LAMBDA that calls itself up to 64 levels deep.",
+      );
+      form.append(
+        name.element,
+        scope.element,
+        formula.element,
+        note,
+        panelActions(save, button("New name", reset)),
+      );
       editor.append(form);
-      const note = document.createElement("p");
-      note.className = "sheetwrite-panel-note";
-      note.textContent =
-        "Relative references are based on A1. Named LAMBDAs require the full engine and allow 64 nested calls.";
-      body.append(list, editor, note);
+      body.append(list, editor);
 
       const draw = (): void => {
         const workbook = grid.store.getWorkbook();
@@ -84,6 +86,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
         scope.control.replaceChildren(...options.childNodes);
         scope.control.value = selected_scope;
         entries.replaceChildren();
+        empty.hidden = (workbook.namedRanges?.length ?? 0) > 0;
         for (const definition of workbook.namedRanges ?? []) {
           const scope_label =
             definition.scope === undefined
@@ -95,7 +98,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
             definition.range === undefined
               ? definition.formula
               : absolute_formula(grid, definition.range);
-          const row = panelSection(label);
+          const row = panelCard(label);
           const source = document.createElement("code");
           source.className = "sheetwrite-explain-formula";
           source.textContent = definition_source;
@@ -121,7 +124,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
             formula.setError(rejectionMessage(result));
           });
           remove.setAttribute("aria-label", `Delete ${label}`);
-          row.append(source, edit, remove);
+          row.append(source, panelActions(edit, remove));
           entries.append(row);
         }
       };

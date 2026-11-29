@@ -5,7 +5,7 @@ import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { Grid, GridPanel } from "../types/grid.js";
-import { rejectionMessage } from "./panel-dom.js";
+import { panelActions, panelField, panelStatus, rejectionMessage } from "./panel-dom.js";
 
 /** Width and height, in dashboard cells, of a new KPI card. */
 const KPI_BOX = { w: 3, h: 3 } as const;
@@ -32,25 +32,22 @@ export function kpiPanel(grid: Grid, sheet: SheetId): GridPanel {
     title: "Insert KPI Card",
     render(body) {
       const form = document.createElement("form");
+      form.className = "sheetwrite-panel-form";
       const measures = grid.store.getWorkbook().dataModel?.measures ?? [];
-      const label = document.createElement("label");
-      label.textContent = "Measure";
       const select = document.createElement("select");
-      select.className = "sheetwrite-panel-control";
       for (const measure of measures) select.add(new Option(measure.name, measure.id));
-      label.appendChild(select);
+      const field = panelField("Measure", select, "kpi-measure");
 
-      const status = document.createElement("p");
-      status.className = "sheetwrite-panel-note";
-      status.setAttribute("role", "status");
+      const status = panelStatus();
       status.textContent =
         measures.length === 0 ? "Add a measure first: a KPI card shows a measure." : "";
       const insert = document.createElement("button");
       insert.type = "submit";
       insert.className = "sheetwrite-panel-control";
+      insert.dataset.variant = "primary";
       insert.textContent = "Insert";
       insert.disabled = measures.length === 0;
-      form.append(label, status, insert);
+      form.append(field.element, status, panelActions(insert));
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();
