@@ -107,7 +107,7 @@ export function DatabaseLab(props: DatabaseLabProps) {
               </For>
             </dl>
             <p class="sw-dbx__note">
-              Compaction folds the operation tail into snapshot revision after{" "}
+              Compaction folds the logged operations into a new snapshot revision after{" "}
               {props.maxTailRecords} tail records or{" "}
               {formatBytes(props.maxTailBytes, { kib: 0, mib: 1, groupKib: true })}.
             </p>

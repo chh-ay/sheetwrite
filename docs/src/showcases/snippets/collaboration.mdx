@@ -1,9 +1,32 @@
-```ts prelude="collaboration" title="collaboration.ts"
-import { SyncCoordinator } from "@sheetwrite/core";
+```ts compile title="collaboration.ts"
+import "@sheetwrite/core/styles.css";
+import {
+  createGridFromSnapshot,
+  initSheetwrite,
+  SyncCoordinator,
+  type PersistenceAdapter,
+  type VersionedOperation,
+  type WorkbookSnapshot,
+} from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 
-// Each client commits through the server's sequencing link. Its commits carry
-// its person, and unacknowledged ones wait in IndexedDB while it is offline.
+// Your server: an adapter that commits to it, the snapshot it sent, and the
+// stream of commits it broadcasts to every client
+declare const adapter: PersistenceAdapter;
+declare const snapshot: WorkbookSnapshot;
+declare const remoteOperationSource: AsyncIterable<VersionedOperation>;
+const documentId = "forecast";
+
+await initSheetwrite();
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGridFromSnapshot(host, snapshot);
+
+// Each client commits through the server, which puts every commit in one order.
+// Its commits carry its person, and unacknowledged ones wait in IndexedDB while
+// it is offline.
 const client = new SyncCoordinator(grid, adapter, {
   documentId,
   serverVersion: snapshot.version ?? 0,
@@ -12,10 +35,12 @@ const client = new SyncCoordinator(grid, adapter, {
 });
 await client.ready();
 
-// The server orders every commit once and broadcasts it; the other client
-// applies it, buffers gaps, and reports conflicts instead of guessing.
+// The server broadcasts each commit; this client applies the other clients'
+// commits, waits for any it missed, and reports a conflict instead of guessing.
 client.subscribe(remoteOperationSource);
 client.on((event) => {
-  if (event.type === "conflict") showConflict(event.response);
+  if (event.type === "conflict") console.warn("Conflict", event.response);
 });
+
+// When the page removes the host: client.destroy(); grid.destroy();
 ```

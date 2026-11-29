@@ -24,7 +24,7 @@ const description =
 
 export const Route = createFileRoute("/showcases/collaboration")({
   head: () => ({
-    meta: pageMeta("Live collaboration — Sheetwrite", description),
+    meta: pageMeta("Live collaboration — Sheetwrite showcases", description),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -42,13 +42,13 @@ const COLLABORATION_PAGE: ProofPageContent = {
       concern: "Commit ordering",
       owner: "sheetwrite",
       detail:
-        "SyncCoordinator: optimistic local commits, ordered acknowledgements, echo deduplication, gap buffering, and fail-closed input limits.",
+        "SyncCoordinator: shows local edits at once, applies the server's acknowledgements in order, ignores its own edits when the server sends them back, holds versions that arrive early until the missing ones come, and rejects oversized input before applying any of it.",
     },
     {
-      concern: "Presence & conservative rebase",
+      concern: "Presence & safe rebase",
       owner: "sheetwrite",
       detail:
-        "PresenceCoordinator shares ephemeral selections; rebaseDocumentOperations transforms safe edits and reports explicit conflicts instead of guessing.",
+        "PresenceCoordinator shares selections that are never saved; rebaseDocumentOperations moves an edit made on an old version onto the new one when that is safe, and reports a conflict instead of guessing when it is not.",
     },
     {
       concern: "Transport",
@@ -83,7 +83,7 @@ const COLLABORATION_PAGE: ProofPageContent = {
       value: COLLABORATION_ACTORS.map((actor) => actor.displayName).join(" and "),
     },
     { label: "Ordering", value: "Server-sequenced versions" },
-    { label: "Conflicts", value: "Conservative rebase" },
+    { label: "Conflicts", value: "Reported, never guessed" },
   ],
   guideHref: "/docs/features/collaboration/",
   guideLabel: "Read the collaboration guide",
@@ -108,7 +108,7 @@ const COLLABORATION_PAGE: ProofPageContent = {
     {
       title: "Gaps and conflicts are shown",
       detail:
-        "A version that arrives early waits until the missing one comes. An edit on an old version shows as a conflict, which the client recovers from through the rebase loop the guide describes.",
+        'A version that arrives early waits until the missing one comes. An edit on an old version shows as a conflict; the client recovers as "Conflict and snapshot reload" in the collaboration guide describes.',
     },
     {
       title: "Big restores, all or nothing",

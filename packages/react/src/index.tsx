@@ -74,7 +74,7 @@ type SheetwriteGridHostAttributes = Omit<
   GridAdapterEventHandlerName | GridAdapterEventHandlerParity | "children"
 >;
 
-/** Advanced framework adapter props for workbook data or datasource ownership. */
+/** Props for `SheetwriteGrid`: a workbook or datasource you own, plus grid options and event handlers. */
 export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   extends
     GridOptions,
@@ -95,7 +95,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onLoadingChange?: GridAdapterEventHandlers["onLoadingChange"];
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: GridAdapterEventHandlers["onExportError"];
-  /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */
+  /** Receives the user's key bindings after each change in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: GridAdapterEventHandlers["onReady"];
@@ -330,10 +330,11 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
 );
 
 /**
- * Advanced framework component with inferred row-bridge identity.
+ * Renders a workbook or datasource you own; use `Sheetwrite` for plain row objects.
  *
  * @example
  * ```tsx
+ * import "@sheetwrite/react/styles.css";
  * import { SheetwriteGrid } from "@sheetwrite/react";
  * import type { Workbook } from "@sheetwrite/core";
  *
@@ -409,6 +410,7 @@ const SheetwriteComponent = forwardRef<
  *
  * @example
  * ```tsx
+ * import "@sheetwrite/react/styles.css";
  * import { Sheetwrite } from "@sheetwrite/react";
  *
  * export function Sales() {

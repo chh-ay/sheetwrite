@@ -216,7 +216,7 @@ export interface AutoFilter {
   range: Range;
 }
 
-/** A collapsible row group (data-row range, end-inclusive), Sheets-style. */
+/** A collapsible row group, as Excel's Data › Group makes (data-row range, end-inclusive). */
 export interface RowGroup {
   /** Zero-based first row of the group. */
   start: number;
@@ -302,7 +302,7 @@ interface NamedFormulaSnapshot {
   range?: never;
 }
 
-/** Reject-or-warn policy attached to a data-validation rule. */
+/** What happens to a value that fails a data-validation rule: `reject` refuses it, `warn` accepts it after a warning, and `allow` accepts it without an alert. */
 export type ValidationPolicy = "reject" | "warn" | "allow";
 
 /**

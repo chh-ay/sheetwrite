@@ -33,7 +33,7 @@ const description =
 
 export const Route = createFileRoute("/showcases/performance")({
   head: () => ({
-    meta: pageMeta("One-billion-address Grid — Sheetwrite", description),
+    meta: pageMeta("One-billion-address Grid — Sheetwrite showcases", description),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -138,7 +138,7 @@ function EvidenceSection() {
       <div class="sw-sp-proof-heading">
         <div>
           <h2 class="sw-showcase__section-title" id="evidence-title">
-            The working set stays bounded as the address space grows
+            Measured against other grids as the sheet grows
           </h2>
         </div>
         <p>
