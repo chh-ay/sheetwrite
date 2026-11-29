@@ -48,11 +48,13 @@
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
 }
 
-/* The name box fits a reference such as AB1048 at any text size. Rules on a
-   primitive are qualified by the primitive's class, so they win wherever a
-   bundler puts this file relative to primitives.css, inside a shell or not. */
+/* The name box fits a reference such as AB1048 at any text size, and stays
+   one control high in a taller host row. Rules on a primitive are qualified
+   by the primitive's class, so they win wherever a bundler puts this file
+   relative to primitives.css, inside a shell or not. */
 .sheetwrite-input.sheetwrite-shell-namebox {
   flex: none;
+  align-self: center;
   width: calc(2.25 * var(--sheetwrite-control-height));
   text-align: center;
 }
