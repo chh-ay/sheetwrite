@@ -211,44 +211,71 @@ An animated skeleton inside the grid would repaint every loading cell on every f
 
 ### Cells that have not loaded
 
-How a cell looks before its rows arrive depends on the [datasource storage](/docs/features/data/datasources/#storage):
+Before its page arrives, a cell shows a static bar about 60 % of the cell wide in `--sheetwrite-skeleton` (the text colour at 12 % over the cell), in both [datasource storage](/docs/features/data/datasources/#storage) modes:
 
-- **Dense** (the default): an unloaded cell is blank, the same as an empty cell. Dense storage does not track which cells have loaded.
-- **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, shows a static bar about 60 % of the cell wide in `--sheetwrite-skeleton` (the text colour at 12 % over the cell) instead of the `#LOADING!` text.
+- **Dense** (the default): an empty cell in rows the datasource has not delivered yet. A cell edited before its page arrives shows its value.
+- **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, instead of the `#LOADING!` text.
 
-Only the painting changes. `getCell`, copy and export still return the `#LOADING!` error value for those cells.
+Only the painting changes. `getCell`, copy and export still return what the store holds: an empty cell in dense storage, the `#LOADING!` error value in paged storage.
 
 For assistive technology, the grid's `role="grid"` element carries `aria-busy="true"` while the rows it shows wait on `getRows`, and drops it when they arrive. A loading cell reads as "Loading".
 
-### Check load state
+### React to loading
 
-A paged store answers which cells have loaded: `getCellLoadState(address)` for one cell (`"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`) and `isRangeFullyLoaded(range)` for a range. The grid emits no event when rows arrive, so poll while the visible rows are incomplete:
+The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, a microtask after it, so a listener added right after `createGrid` hears the first wait.
 
-```ts prelude="core" partial="requires a mounted grid with a paged datasource" title="Poll the visible rows' load state"
-import { SheetwriteStore } from "@sheetwrite/core";
+<Tabs sync="framework" label="Framework">
+  <Tab title="Vanilla">
 
+```ts prelude="core" partial="requires a mounted grid with a datasource" title="Vanilla loading status"
 const status = document.querySelector<HTMLElement>("#grid-status");
-let poll: ReturnType<typeof setTimeout> | undefined;
-
-grid.on("scroll", ({ firstRow, lastRow, firstVisibleColumn, lastVisibleColumn }) => {
-  clearTimeout(poll);
-  const paged = grid.store;
-  if (!(paged instanceof SheetwriteStore)) return;
-
-  const check = () => {
-    const loaded = paged.isRangeFullyLoaded({
-      sheet: grid.getActiveSheet(),
-      start: { row: firstRow, col: firstVisibleColumn ?? 0 },
-      end: { row: lastRow, col: lastVisibleColumn ?? 0 },
-    });
-    if (status) status.textContent = loaded ? "" : "Loading rows…";
-    if (!loaded) poll = setTimeout(check, 250);
-  };
-  check();
+grid.on("loading-change", ({ waiting }) => {
+  if (status) status.textContent = waiting ? "Loading rows…" : "";
 });
 ```
 
-The scroll event's rows are view rows; they match sheet rows unless the sheet is sorted or filtered. A dense store always reports its cells as loaded.
+  </Tab>
+  <Tab title="React">
+
+```tsx prelude="react" partial="requires workbook and datasource declarations" title="React loading status"
+<SheetwriteGrid
+  workbook={workbook}
+  datasource={datasource}
+  height={420}
+  onLoadingChange={({ waiting }) => document.body.toggleAttribute("data-loading-rows", waiting)}
+/>
+```
+
+  </Tab>
+  <Tab title="Vue">
+
+```vue prelude="vue" partial="requires workbook and datasource declarations" title="Vue loading status"
+<SheetwriteGrid
+  :workbook="workbook"
+  :datasource="datasource"
+  :height="420"
+  @loading-change="({ waiting }) => document.body.toggleAttribute('data-loading-rows', waiting)"
+/>
+```
+
+  </Tab>
+  <Tab title="Svelte">
+
+```svelte prelude="svelte" partial="requires workbook and datasource declarations" title="Svelte loading status"
+<script lang="ts">
+  import type { GridEvents } from "@sheetwrite/core";
+  let loading = $state(false);
+  const handleLoadingChange = ({ waiting }: GridEvents["loading-change"]) => (loading = waiting);
+</script>
+
+<p>{loading ? "Loading rows…" : ""}</p>
+<SheetwriteGrid {workbook} {datasource} height={420} onLoadingChange={handleLoadingChange} />
+```
+
+  </Tab>
+</Tabs>
+
+To ask about particular cells, a paged store has `getCellLoadState(address)` (`"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`) and `isRangeFullyLoaded(range)`. A dense store reports every cell as loaded.
 
 ## Initialization failures
 

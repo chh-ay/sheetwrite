@@ -59,6 +59,7 @@ type GridAdapterEventHandlerName =
   | "onMutationRejected"
   | "onRendererFallback"
   | "onDatasourceError"
+  | "onLoadingChange"
   | "onExportError"
   | "onKeyBindingsChange"
   | "onReady"
@@ -90,6 +91,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onRendererFallback?: GridAdapterEventHandlers["onRendererFallback"];
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: GridAdapterEventHandlers["onDatasourceError"];
+  /** Fires when the rows the grid shows start or stop waiting on the datasource. */
+  onLoadingChange?: GridAdapterEventHandlers["onLoadingChange"];
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: GridAdapterEventHandlers["onExportError"];
   /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */
@@ -135,6 +138,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       onMutationRejected: on_mutation_rejected,
       onRendererFallback: on_renderer_fallback,
       onDatasourceError: on_datasource_error,
+      onLoadingChange: on_loading_change,
       onExportError: on_export_error,
       onKeyBindingsChange: on_key_bindings_change,
       onReady: on_ready,
@@ -197,6 +201,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
         onMutationRejected: on_mutation_rejected,
         onRendererFallback: on_renderer_fallback,
         onDatasourceError: on_datasource_error,
+        onLoadingChange: on_loading_change,
         onExportError: on_export_error,
         onKeyBindingsChange: on_key_bindings_change,
         onReady: on_ready,
@@ -219,6 +224,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       on_mutation_rejected,
       on_renderer_fallback,
       on_datasource_error,
+      on_loading_change,
       on_export_error,
       on_key_bindings_change,
       on_ready,
@@ -259,6 +265,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
           onMutationRejected: (event) => handlers.current?.onMutationRejected?.(event),
           onRendererFallback: (event) => handlers.current?.onRendererFallback?.(event),
           onDatasourceError: (event) => handlers.current?.onDatasourceError?.(event),
+          onLoadingChange: (event) => handlers.current?.onLoadingChange?.(event),
           onExportError: (event) => handlers.current?.onExportError?.(event),
           onKeyBindingsChange: (event) => handlers.current?.onKeyBindingsChange?.(event),
           onReady: (event) => handlers.current?.onReady?.(event),
