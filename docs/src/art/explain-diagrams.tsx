@@ -55,7 +55,7 @@ export function DashboardDiagram() {
 export function QueriesRefreshDiagram() {
   return (
     <FlowFigure
-      note="Undo and redo restore the written values with no new source load. With a Power Query codec, XLSX export writes the queries; import reads them back."
+      note="Undo and redo restore the written values with no new source load."
       outcome={{
         from: 3,
         kind: "fail",
@@ -72,13 +72,13 @@ export function QueriesRefreshDiagram() {
           tone: "muted",
         },
         { title: "Source", lines: ["The CSV feed"] },
-        { title: "Steps", lines: ["Large orders: keep 1,500 or more"], tone: "accent" },
+        { title: "Steps", lines: ["Large orders: keep $1,500 or more"], tone: "accent" },
         { title: "Table", lines: ["Written on the sheet"] },
       ]}
       text={{
         title: "What a refresh does",
         description:
-          "A refresh loads the source only through your fetchSource callback, with your credentials and network rules, runs the saved steps, such as Large orders keeping orders of 1,500 or more, and writes the table. Undo and redo restore the written values without another source load. A refresh that would grow a table over other cells writes nothing.",
+          "A refresh loads the source only through your fetchSource callback, with your credentials and network rules, runs the saved steps, such as Large orders keeping orders of $1,500 or more, and writes the table. Undo and redo restore the written values without another source load. A refresh that would grow a table over other cells writes nothing.",
       }}
     />
   );
@@ -141,7 +141,7 @@ export function FunctionEnginesDiagram() {
 export function VersionsDiagram() {
   return (
     <FlowFigure
-      note="A compare loads a small WASM kernel the first time it runs."
+      note="The first compare loads a small WebAssembly module."
       outcome={{
         from: 0,
         kind: "fail",
