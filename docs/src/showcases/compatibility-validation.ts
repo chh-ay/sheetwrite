@@ -1,4 +1,9 @@
-import type { CompatibilityFixture, CompatibilityRecord } from "./compatibility.js";
+import {
+  type CompatibilityFixture,
+  type CompatibilityRecord,
+  PRODUCER_EVIDENCE_WARNING,
+  SHEETWRITE_PRODUCER,
+} from "./compatibility.js";
 
 const AREAS = new Set([
   "formula",
@@ -38,9 +43,14 @@ function repo_path(path: string): boolean {
   return usable_text(path) && !path.startsWith("/") && !path.includes("..") && !path.includes("\\");
 }
 
+/**
+ * Shape and consistency problems of the inventory. `protocolVersion` is the
+ * current store-memory protocol; a record verified under another one is stale.
+ */
 export function collectCompatibilityIssues(
   records: readonly CompatibilityRecord[],
   fixtures: readonly CompatibilityFixture[],
+  protocolVersion: number,
 ): string[] {
   const issues: string[] = [];
   if (records.length === 0) issues.push("compatibility inventory is empty");
@@ -58,10 +68,17 @@ export function collectCompatibilityIssues(
     if (!repo_path(fixture.path)) issues.push(`invalid compatibility fixture path: ${fixture.id}`);
     if (
       !usable_text(fixture.producer) ||
-      !usable_text(fixture.producerVersion) ||
       !usable_text(fixture.license) ||
       !usable_text(fixture.provenance)
     ) {
+      issues.push(`incomplete compatibility fixture provenance: ${fixture.id}`);
+    }
+    // Sheetwrite's own fixtures take the version being built, so none can name an old release.
+    if (fixture.producer === SHEETWRITE_PRODUCER) {
+      if (fixture.producerVersion !== undefined) {
+        issues.push(`Sheetwrite compatibility fixture names a fixed version: ${fixture.id}`);
+      }
+    } else if (!usable_text(fixture.producerVersion ?? "")) {
       issues.push(`incomplete compatibility fixture provenance: ${fixture.id}`);
     }
     if (fixture.expected.length === 0 || fixture.expected.some((entry) => !usable_text(entry))) {
@@ -129,7 +146,7 @@ export function collectCompatibilityIssues(
     if (record.resultMode === "warning" && !record.warningCode) {
       issues.push(`warning compatibility result has no warning code: ${record.id}`);
     }
-    if (record.lastVerifiedProtocolVersion !== 3) {
+    if (record.lastVerifiedProtocolVersion !== protocolVersion) {
       issues.push(`stale compatibility protocol version: ${record.id}`);
     }
   }
@@ -152,4 +169,26 @@ export function collectMissingCompatibilityFiles(
     .sort()
     .filter((path) => !exists(path))
     .map((path) => `missing compatibility evidence file: ${path}`);
+}
+
+/**
+ * Records whose warning code the XLSX codec no longer emits. `emitted` holds
+ * the codes in `@sheetwrite/xlsx`'s source; the page's own producer-evidence
+ * code is not an XLSX warning.
+ */
+export function collectCompatibilityWarningIssues(
+  records: readonly CompatibilityRecord[],
+  emitted: ReadonlySet<string>,
+): string[] {
+  return records
+    .filter(
+      (record) =>
+        record.warningCode !== null &&
+        record.warningCode !== PRODUCER_EVIDENCE_WARNING &&
+        !emitted.has(record.warningCode),
+    )
+    .map(
+      (record) =>
+        `compatibility warning code is not emitted by @sheetwrite/xlsx: ${record.id}=${record.warningCode}`,
+    );
 }
