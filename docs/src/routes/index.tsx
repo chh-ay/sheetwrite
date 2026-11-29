@@ -222,7 +222,7 @@ function Landing() {
       : undefined;
   const million_row = evidence?.sizes.find((entry) => entry.size === 1_000_000);
   const { downloads } = bench;
-  const highlighted = releaseFacts.highlighted;
+  const release = releaseFacts.highlighted;
   return (
     <div class="sw-landing">
       <canvas aria-hidden="true" class="sw-landing__glow" />
@@ -440,19 +440,13 @@ function Landing() {
               </pre>
             </article>
           </div>
-          <Show when={highlighted}>
-            {(release) => (
-              <aside aria-labelledby="landing-new" class="sw-lp-new">
-                <h3 id="landing-new">New in {release().minor}</h3>
-                <ul>
-                  <For each={release().highlights}>{(highlight) => <li>{highlight}</li>}</For>
-                </ul>
-                <MoreLink href={release().href}>
-                  Read what is new and the upgrade checklist
-                </MoreLink>
-              </aside>
-            )}
-          </Show>
+          <aside aria-labelledby="landing-new" class="sw-lp-new">
+            <h3 id="landing-new">New in {release.version}</h3>
+            <ul>
+              <For each={release.highlights}>{(highlight) => <li>{highlight}</li>}</For>
+            </ul>
+            <MoreLink href={release.href}>Read what is new and the upgrade checklist</MoreLink>
+          </aside>
         </section>
 
         <section aria-labelledby="landing-bench" class="sw-lp-section" id="benchmarks">
