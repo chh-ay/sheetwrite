@@ -5,6 +5,8 @@ import init, { initSync } from "./pkg/sheetwrite_wasm.js";
 import { adoptPublishedModule, createInstance } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
+export * from "./cell-blocks.mjs";
+export * from "./formula-batches.mjs";
 
 /**
  * The bundled engine's bytes. The read is synchronous: compiling the bytes
