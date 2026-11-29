@@ -91,7 +91,8 @@ export class TextMirror {
   constructor(private readonly field: HTMLInputElement | HTMLTextAreaElement) {
     const style = getComputedStyle(field);
     const layer = document.createElement("div");
-    layer.className = "sheetwrite-formula-mirror";
+    // A token scope, so its error marks read the danger colour outside the grid too.
+    layer.className = "sheetwrite-formula-mirror sheetwrite-scope";
     layer.setAttribute("aria-hidden", "true");
     for (const name of GEOMETRY_STYLES) layer.style[name] = style[name];
     layer.style.color = style.color;

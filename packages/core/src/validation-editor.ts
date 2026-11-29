@@ -134,7 +134,8 @@ export class ValidationEditor {
     input.addEventListener("blur", this.on_blur);
 
     const listbox = document.createElement("div");
-    listbox.className = "sheetwrite-validation-list";
+    listbox.className = "sheetwrite-menu sheetwrite-validation-list";
+    listbox.dataset.size = "sm";
     listbox.id = list_id;
     listbox.setAttribute("role", "listbox");
     listbox.setAttribute("aria-label", options.rule.inputTitle || "Choices");
@@ -175,7 +176,7 @@ export class ValidationEditor {
     }
     const options = this.shown.map((index, position) => {
       const option = document.createElement("div");
-      option.className = "sheetwrite-validation-option";
+      option.className = "sheetwrite-row";
       option.id = `${listbox.id}-${position}`;
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", "false");

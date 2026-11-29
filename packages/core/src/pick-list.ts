@@ -4,6 +4,7 @@
 
 import type { EditNavigate, EditRect } from "./editor.js";
 import type { Theme } from "./types/render.js";
+import { seedWidgetTheme } from "./widget-theme.js";
 
 /** Entries a Page Up or Page Down moves over. */
 const PAGE_ENTRIES = 8;
@@ -24,14 +25,13 @@ export class EntryList {
 
   constructor(host: HTMLElement, label: string, theme: Theme, onPick: (entry: string) => void) {
     const element = document.createElement("div");
-    // The look of a list rule's list.
-    element.className = "sheetwrite-validation-list sheetwrite-entry-list";
+    // The look of a list rule's list: a dense menu in the grid's theme.
+    element.className = "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list";
+    element.dataset.size = "sm";
     element.id = this.id;
     element.setAttribute("role", "listbox");
     element.setAttribute("aria-label", label);
-    element.style.setProperty("--sheetwrite-bg", theme.bg);
-    element.style.setProperty("--sheetwrite-fg", theme.fg);
-    element.style.setProperty("--sheetwrite-selection-border", theme.selectionBorder);
+    seedWidgetTheme(element, theme);
     // A press neither moves the focus nor reaches the grid, so the pick lands first.
     element.addEventListener("pointerdown", (event) => {
       event.preventDefault();
@@ -63,7 +63,7 @@ export class EntryList {
     this.element.replaceChildren(
       ...entries.map((entry, index) => {
         const option = document.createElement("div");
-        option.className = "sheetwrite-validation-option";
+        option.className = "sheetwrite-row";
         option.id = `${this.id}-${index}`;
         option.dataset.index = String(index);
         option.setAttribute("role", "option");

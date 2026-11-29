@@ -221,9 +221,9 @@ describe("AutoFilter in the grid", () => {
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
     press(host, "ArrowDown", { altKey: true });
     const dialog = await dropdown();
-    const labels = [...dialog.querySelectorAll(".sheetwrite-autofilter-label")].map(
-      (label) => label.textContent,
-    );
+    const labels = [
+      ...dialog.querySelectorAll(".sheetwrite-autofilter-option > .sheetwrite-label"),
+    ].map((label) => label.textContent);
     expect(labels).toEqual(["(Select All)", "2026", "15%", "$4.50", "7", "N"]);
   });
 
@@ -244,9 +244,7 @@ describe("AutoFilter in the grid", () => {
       const list = dialog.querySelector<HTMLElement>(".sheetwrite-autofilter-list");
       if (!list) throw new Error("no value list");
       const labels = () =>
-        [...list.querySelectorAll(".sheetwrite-autofilter-label")].map(
-          (label) => label.textContent,
-        );
+        [...list.querySelectorAll(".sheetwrite-label")].map((label) => label.textContent);
       return { dialog, list, labels };
     };
 

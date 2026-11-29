@@ -388,8 +388,6 @@ function action_handler(
 const SUBMENU_HOVER_MS = 120;
 /** How far a submenu overlaps its parent, so the pointer crosses without a gap. */
 const SUBMENU_OVERLAP_PX = 2;
-/** The menu's top padding; a submenu's first row lines up with its parent row. */
-const MENU_PADDING_PX = 4;
 
 interface Submenu {
   readonly element: HTMLDivElement;
@@ -497,7 +495,8 @@ export class ContextMenu {
 
   private create_menu_element(class_name: string): HTMLDivElement {
     const menu = document.createElement("div");
-    menu.className = class_name;
+    menu.className = `${class_name} sheetwrite-menu sheetwrite-scope`;
+    menu.dataset.size = "sm";
     menu.setAttribute("role", "menu");
     // Fixed positioning + visibility toggle are behavior; cosmetics live in styles.css.
     menu.style.position = "fixed";
@@ -526,9 +525,9 @@ export class ContextMenu {
   private enabled_rows(menu: HTMLElement): HTMLElement[] {
     return [
       ...menu.querySelectorAll<HTMLElement>(
-        ":scope > .sheetwrite-context-menu-item:not(.sheetwrite-context-menu-item-disabled), " +
+        ':scope > .sheetwrite-row:not([aria-disabled="true"]), ' +
           ":scope > .sheetwrite-context-menu-inline > div > " +
-          ".sheetwrite-context-menu-item:not(.sheetwrite-context-menu-item-disabled)",
+          '.sheetwrite-row:not([aria-disabled="true"])',
       ),
     ];
   }
@@ -542,7 +541,7 @@ export class ContextMenu {
     for (const item of visible_items(items, context)) {
       if (item.action === "separator") {
         const separator = document.createElement("div");
-        separator.className = "sheetwrite-context-menu-sep";
+        separator.className = "sheetwrite-separator sheetwrite-context-menu-sep";
         separator.setAttribute("role", "separator");
         menu.appendChild(separator);
         continue;
@@ -570,17 +569,21 @@ export class ContextMenu {
     group.setAttribute("role", "group");
     if (item.id) group.dataset.contextMenuItem = item.id;
     const label = document.createElement("div");
-    label.className = "sheetwrite-context-menu-inline-label";
+    label.className = "sheetwrite-heading";
     label.textContent = `${item.label ?? ""}:`;
     group.setAttribute("aria-label", item.label ?? "");
     const buttons = document.createElement("div");
     for (const child of visible_items(children, context)) {
       if (child.action === "separator") continue;
       const button = this.render_row(menu, child, context);
-      const name = button.querySelector(".sheetwrite-context-menu-label")?.textContent ?? "";
-      const shortcut = button.querySelector(".sheetwrite-context-menu-shortcut")?.textContent;
-      button.title = shortcut ? `${name} (${shortcut})` : name;
-      button.setAttribute("aria-label", name);
+      // An icon-only button: its name moves to the tooltip and the label.
+      const name = button.querySelector(".sheetwrite-label");
+      const shortcut = button.querySelector(".sheetwrite-row-hint");
+      const text = name?.textContent ?? "";
+      button.title = shortcut?.textContent ? `${text} (${shortcut.textContent})` : text;
+      button.setAttribute("aria-label", text);
+      name?.remove();
+      shortcut?.remove();
       buttons.append(button);
     }
     group.append(label, buttons);
@@ -593,7 +596,7 @@ export class ContextMenu {
     context: ContextMenuContext,
   ): HTMLDivElement {
     const row = document.createElement("div");
-    row.className = "sheetwrite-context-menu-item";
+    row.className = "sheetwrite-row sheetwrite-context-menu-item";
     row.setAttribute("role", "menuitem");
     row.tabIndex = -1;
     const action = item.action;
@@ -616,7 +619,7 @@ export class ContextMenu {
 
     // Every row keeps the icon column, so labels line up with or without a glyph.
     const icon_slot = document.createElement("span");
-    icon_slot.className = "sheetwrite-context-menu-icon";
+    icon_slot.className = "sheetwrite-icon-slot";
     icon_slot.setAttribute("aria-hidden", "true");
     const icon_name =
       item.icon ??
@@ -625,7 +628,7 @@ export class ContextMenu {
     row.appendChild(icon_slot);
 
     const label = document.createElement("span");
-    label.className = "sheetwrite-context-menu-label";
+    label.className = "sheetwrite-label";
     label.textContent = item.label ?? (built_in ? DEFAULT_LABEL[built_in] : "");
     if (pending) {
       row.setAttribute("aria-busy", "true");
@@ -658,7 +661,8 @@ export class ContextMenu {
     row.setAttribute("aria-haspopup", "menu");
     row.setAttribute("aria-expanded", "false");
     const arrow = document.createElement("span");
-    arrow.className = "sheetwrite-context-menu-arrow";
+    arrow.className = "sheetwrite-chevron";
+    arrow.dataset.direction = "end";
     arrow.setAttribute("aria-hidden", "true");
     row.appendChild(arrow);
 
@@ -709,7 +713,7 @@ export class ContextMenu {
           : formatShortcut(parseShortcut(binding));
     if (!shortcut_label) return;
     const shortcut = document.createElement("span");
-    shortcut.className = "sheetwrite-context-menu-shortcut";
+    shortcut.className = "sheetwrite-row-hint sheetwrite-context-menu-shortcut";
     shortcut.textContent = shortcut_label;
     row.appendChild(shortcut);
   }
@@ -749,9 +753,11 @@ export class ContextMenu {
     if (left + submenu.offsetWidth > window.innerWidth) {
       left = Math.max(0, parent_rect.left - submenu.offsetWidth + SUBMENU_OVERLAP_PX);
     }
+    // The submenu's first row lines up with the parent row: up by its inset.
+    const inset = Number.parseFloat(getComputedStyle(submenu).paddingTop) || 0;
     const top = Math.max(
       0,
-      Math.min(row_rect.top - MENU_PADDING_PX, window.innerHeight - submenu.offsetHeight),
+      Math.min(row_rect.top - inset, window.innerHeight - submenu.offsetHeight),
     );
     submenu.style.left = `${left}px`;
     submenu.style.top = `${top}px`;

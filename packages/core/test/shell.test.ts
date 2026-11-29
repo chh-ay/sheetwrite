@@ -588,8 +588,8 @@ describe("the formula bar's formula help", () => {
     const layer = find_layer() ?? (await added);
     observer.disconnect();
 
-    const background = layer.style.getPropertyValue("--sheetwrite-assist-bg");
-    const text = layer.style.getPropertyValue("--sheetwrite-assist-fg");
+    const background = layer.style.getPropertyValue("--sheetwrite-widget-bg");
+    const text = layer.style.getPropertyValue("--sheetwrite-widget-fg");
     expect([background, text]).toEqual([theme.bg, theme.fg]);
   });
 });

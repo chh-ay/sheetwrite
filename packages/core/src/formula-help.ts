@@ -29,6 +29,7 @@ import { checkStylePart } from "./style-parts.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
+import { seedWidgetTheme } from "./widget-theme.js";
 
 /** The text fields formula help works in: the cell editor and the formula bar. */
 export type FormulaEditorElement = HTMLInputElement | HTMLTextAreaElement;
@@ -636,22 +637,18 @@ export class FormulaHelp {
   /** The layer under the field that holds the guide and the function list. */
   private mount_layer(field: FormulaEditorElement, theme: Theme | null): void {
     const layer = document.createElement("div");
-    layer.className = "sheetwrite-formula-help";
-    if (theme !== null) {
-      layer.style.setProperty("--sheetwrite-assist-bg", theme.bg);
-      layer.style.setProperty("--sheetwrite-assist-fg", theme.fg);
-      layer.style.setProperty("--sheetwrite-assist-border", theme.selectionBorder);
-      layer.style.setProperty("--sheetwrite-assist-selected", theme.selection);
-    }
+    layer.className = "sheetwrite-formula-help sheetwrite-scope";
+    // The layer may sit outside the grid, where the grid's seeded colours do not reach.
+    if (theme !== null) seedWidgetTheme(layer, theme);
 
     // The guide is a live region from the start, so its first text is announced.
     const guide = document.createElement("div");
-    guide.className = "sheetwrite-formula-guide";
+    guide.className = "sheetwrite-popover sheetwrite-formula-guide";
     guide.id = `${this.id}-guide`;
     guide.setAttribute("role", "status");
     // The preview is not a live region: it changes on every keystroke.
     const preview = document.createElement("div");
-    preview.className = "sheetwrite-formula-preview";
+    preview.className = "sheetwrite-popover sheetwrite-formula-preview";
     preview.id = `${this.id}-preview`;
     layer.append(guide, preview);
     field.setAttribute("aria-describedby", `${guide.id} ${preview.id}`);
@@ -776,14 +773,15 @@ export class FormulaHelp {
     if (field === null || this.layer === null) return;
 
     const list = this.list ?? document.createElement("div");
-    list.className = "sheetwrite-assist";
+    list.className = "sheetwrite-menu sheetwrite-assist";
+    list.dataset.size = "sm";
     list.id = `${this.id}-list`;
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", "Formula AutoComplete");
     list.replaceChildren(
       ...matches.map((item, index) => {
         const option = document.createElement("div");
-        option.className = "sheetwrite-assist-item";
+        option.className = "sheetwrite-row";
         option.id = `${this.id}-option-${index}`;
         option.setAttribute("role", "option");
         option.dataset.kind = item.kind;
@@ -894,7 +892,8 @@ export class FormulaHelp {
     if (fix !== null) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "sheetwrite-formula-fix";
+      button.className = "sheetwrite-button sheetwrite-formula-fix";
+      button.dataset.size = "sm";
       button.textContent = fix.label;
       button.title = "Tab";
       // mousedown, not click, so the fix lands before the field blurs.

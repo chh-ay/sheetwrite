@@ -151,13 +151,15 @@
 }
 
 /* A list rule's dropdown (src/validation-editor.ts): a text box over the
-   cell, and below it the items the box's text keeps. */
+   cell, and below it a menu of the items the box's text keeps. Both use the
+   grid's font, as the cell does. */
 .sheetwrite-validation-combo {
   position: absolute;
   z-index: var(--sheetwrite-z-popup);
   display: grid;
   align-content: start;
   gap: var(--sheetwrite-space-1);
+  font: var(--sheetwrite-font);
 }
 
 /* The box's text lines up with the cell's, as the editor's does. */
@@ -182,20 +184,6 @@
   opacity: 0;
 }
 
-.sheetwrite-validation-list {
-  box-sizing: border-box;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
-  border-radius: var(--sheetwrite-radius);
-  color: var(--sheetwrite-fg);
-  background: var(--sheetwrite-bg);
-  box-shadow: var(--sheetwrite-shadow-md);
-  font: var(--sheetwrite-font);
-}
-
-.sheetwrite-validation-list[hidden] {
-  display: none;
-}
-
 .sheetwrite-validation-checkbox {
   position: absolute;
   z-index: var(--sheetwrite-z-popup);
@@ -212,19 +200,11 @@
 /* Twelve lines of options, then the list scrolls. */
 .sheetwrite-validation-list {
   max-height: 12lh;
-  overflow-y: auto;
-  padding: var(--sheetwrite-inset) 0;
 }
 
-.sheetwrite-validation-option {
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  cursor: pointer;
+.sheetwrite-validation-list > .sheetwrite-row {
   white-space: nowrap;
-}
-
-.sheetwrite-validation-option:hover,
-.sheetwrite-validation-option[aria-selected="true"] {
-  background: color-mix(in srgb, var(--sheetwrite-selection-border) 14%, transparent);
+  cursor: pointer;
 }
 
 /* A checkbox rule's box covers one default row (the Theme's rowHeight, in
@@ -261,18 +241,13 @@
 }
 
 /* The fill handle's value tip and the Auto Fill Options button after a fill
-   (src/overlay-painter.ts). Both sit in the overlay, positioned by transform. */
+   (src/overlay-painter.ts): a tooltip and an icon button, in the overlay,
+   positioned by transform. */
 .sheetwrite-fill-tip,
 .sheetwrite-auto-fill-options {
   position: absolute;
   top: 0;
   left: 0;
-  box-sizing: border-box;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: calc(var(--sheetwrite-radius) / 2);
-  background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
-  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-sm));
 }
 
 /* The values a dragged fill will write, drawn faintly in their cells. */
@@ -286,25 +261,17 @@
   display: none;
 }
 
+/* The widget font, at the tooltip's smaller step. */
 .sheetwrite-fill-tip {
-  padding: var(--sheetwrite-hairline) var(--sheetwrite-space-2);
   font: var(--sheetwrite-widget-font);
-  white-space: nowrap;
+  font-size: var(--sheetwrite-text-sm);
 }
 
-/* One icon line with an inset around it. */
+/* A small button over the cells: an eighth em of py, lifted off them. */
 .sheetwrite-auto-fill-options {
-  display: grid;
-  place-items: center;
-  width: calc(1lh + 2 * var(--sheetwrite-space-1));
-  height: calc(1lh + var(--sheetwrite-space-1));
-  padding: 0;
-  cursor: pointer;
+  --sheetwrite-py: 0.125em;
+  box-shadow: var(--sheetwrite-shadow-sm);
   pointer-events: auto;
-}
-
-.sheetwrite-auto-fill-options:hover {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-color-line));
 }
 
 .sheetwrite-fill-tip[hidden],
@@ -386,6 +353,7 @@
    as Excel shows it; the glyph comes from icons.css. */
 .sheetwrite-list-button {
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: calc(var(--sheetwrite-radius) / 2);
   background: var(--sheetwrite-color-surface);
 }
 
