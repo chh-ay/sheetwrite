@@ -423,9 +423,11 @@ async function site_issues(
     listed.add(path);
     if (!opens(path)) issues.push(`sitemap lists ${path}, which answers ${answer(path).status}`);
     else if (!indexable(path)) issues.push(`sitemap lists ${path}, which is noindex`);
-    const lastmod = entry.match(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/)?.[1];
-    if (lastmod === undefined) issues.push(`sitemap entry ${path} has no lastmod`);
-    else lastmods.add(lastmod);
+    // A page whose sources are unknown has no lastmod (scripts/normalize-sitemap.ts).
+    const lastmod = entry.match(/<lastmod>([^<]*)<\/lastmod>/)?.[1];
+    if (lastmod === undefined) continue;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(lastmod)) lastmods.add(lastmod);
+    else issues.push(`sitemap entry ${path} has lastmod "${lastmod}", not a date`);
   }
   if (listed.size > ONE_DATE_LIMIT && lastmods.size === 1)
     issues.push(
