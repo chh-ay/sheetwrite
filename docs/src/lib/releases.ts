@@ -53,6 +53,12 @@ const RELEASES: readonly Release[] = [
     date: "2026-11-29",
     summary:
       "One design system for every control, redesigned dialogs, and skeletons on slow devices.",
+    highlights: [
+      "Dialogs on one layout, each with a header, a close button and one primary button",
+      "A redesigned Find & Replace bar with the match count in the field and Find All results in a table",
+      "Skeletons and loading states, so slow devices show no blank screen",
+      "One set of CSS tokens that sizes and colors every control, and a Theme accent color",
+    ],
     figure: {
       headline: ["One design system", ["Every control from a few", "CSS tokens, with an accent"]],
       tiles: [
@@ -71,6 +77,12 @@ const RELEASES: readonly Release[] = [
     version: "0.7.1",
     date: "2026-11-29",
     summary: "Redesigned side panels, Version History in plain words, and resizable panels.",
+    highlights: [
+      "One layout for every side panel, with a header, titled sections and cards",
+      "Version History that names sheet settings in words and shows values in the cell's number format",
+      "Side panels you can resize, and full-width panels on phones",
+      "A taller name box and formula bar: 32 px, and 44 px on touch screens",
+    ],
     figure: {
       headline: ["Side panels", ["One layout, resizable,", "full width on phones"]],
       tiles: [
@@ -262,17 +274,18 @@ const PUBLISHED_RELEASES = RELEASES.filter(
   (release): release is PublishedRelease => release.unreleased !== true,
 );
 
-/** The newest published release: the header, the release card and the landing name it. */
+/**
+ * The newest published release: the header, the release card and the landing
+ * name it, and the landing lists its highlights.
+ */
 const LATEST_RELEASE = PUBLISHED_RELEASES[0] as PublishedRelease;
 
-/**
- * The newest published release that lists highlights. Patch releases have
- * none, so the landing keeps naming the minor release until the next one ships.
- */
-const LATEST_HIGHLIGHTED_RELEASE = PUBLISHED_RELEASES.find(
-  (release): release is PublishedRelease & { highlights: readonly string[] } =>
-    release.highlights !== undefined,
-);
+if (LATEST_RELEASE.highlights === undefined) {
+  throw new Error(
+    `Release ${LATEST_RELEASE.version} needs highlights: the landing lists the newest release's highlights.`,
+  );
+}
+const LATEST_HIGHLIGHTS: readonly string[] = LATEST_RELEASE.highlights;
 
 const RELEASES_HREF: string = "/docs/releases/";
 
@@ -319,14 +332,11 @@ function releaseFacts() {
       summary: LATEST_RELEASE.summary,
       href: releaseHref(LATEST_RELEASE.version),
     },
-    highlighted:
-      LATEST_HIGHLIGHTED_RELEASE === undefined
-        ? null
-        : {
-            minor: minorVersion(LATEST_HIGHLIGHTED_RELEASE.version),
-            highlights: LATEST_HIGHLIGHTED_RELEASE.highlights,
-            href: releaseHref(LATEST_HIGHLIGHTED_RELEASE.version),
-          },
+    highlighted: {
+      version: LATEST_RELEASE.version,
+      highlights: LATEST_HIGHLIGHTS,
+      href: releaseHref(LATEST_RELEASE.version),
+    },
     links: [
       { label: "All releases", href: RELEASES_HREF },
       ...RELEASES.map((release) => ({
@@ -338,7 +348,6 @@ function releaseFacts() {
 }
 
 export {
-  LATEST_HIGHLIGHTED_RELEASE,
   LATEST_RELEASE,
   RELEASES,
   RELEASES_HREF,

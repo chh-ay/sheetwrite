@@ -19,6 +19,11 @@ npm install @sheetwrite/react   # or: pnpm add, yarn add, bun add
 import { Sheetwrite } from "@sheetwrite/react";
 import "@sheetwrite/react/styles.css";
 
+const products = [
+  { name: "Notebook", price: 12.5 },
+  { name: "Pen", price: 2.25 },
+];
+
 <Sheetwrite
   columns={[
     { key: "name", title: "Name" },
@@ -38,7 +43,7 @@ Use the equivalent `Sheetwrite` export and package-local `styles.css` from `@she
 durable/versioned writes use `SyncCoordinator`; do not persist only
 `event.changes`, which omits non-cell document operations.
 
-`SheetwriteGrid` remains the advanced component for explicit `workbook` plus `data`/`datasource`. Reset-bound inputs are `workbook`, `data`, `datasource`, `datasourceStorage`, `renderer`, `workerUrl`, and `renderers`. Live inputs are `theme`, `readOnly`, `config`, `overscan`, and `minColumns`.
+`SheetwriteGrid` remains the advanced component for explicit `workbook` plus `data`/`datasource`. A change to a reset-bound input replaces the grid: `workbook`, `data`, `datasource`, `datasourceStorage`, `renderer`, `workerUrl`, `presentation`, `renderers`, `editors`, `protectionResolver`, `mutationPolicy`, `transactionResourceLimits`, `hyperlinkActivation`, and `addons`. Live inputs update the current grid: `theme`, `readOnly`, `config`, `overscan`, and `minColumns`. See [Pick the ownership model](https://www.sheetwrite.dev/docs/frameworks/lifecycle/#pick-the-ownership-model).
 
 Readiness reports `{ grid, generation, reason }`, where reason is `initial`, `input-reset`, or `renderer-reset`. Grid events use collision-free names: `onGridChange`/`grid-change`, `onViewportChange`/`viewport-change`, selection, edit, search, and active-sheet variants. Native host change and scroll events remain available.
 
@@ -69,20 +74,26 @@ const workbook: Workbook = {
   ],
 };
 
-const grid = createGrid(document.querySelector("#grid")!, {
+const host = document.querySelector<HTMLElement>("#grid")!;
+host.style.height = "420px"; // the grid fills its host, so give the host a height
+
+const grid = createGrid(host, {
   workbook,
   data: {
     rowCount: 2,
     columns: { name: ["Notebook", "Pen"], price: [12.5, 2.25] },
   },
 });
+
+// When the host is removed from the page:
+// grid.destroy();
 ```
 
 Call `initSheetwrite()` with no arguments; you can call it more than once. To load the WASM file yourself, for example with a bundler that cannot resolve it, see [Installation](https://www.sheetwrite.dev/docs/start/installation/).
 
 ## Choose a formula engine
 
-The default engine, `@sheetwrite/wasm`, installs with the core. It has the standard functions and the smaller download. Install the full engine when the app needs analysis functions such as `GROUPBY`, `PIVOTBY`, `LAMBDA`, statistics, regression, and finance:
+The default engine, `@sheetwrite/wasm`, installs with the core. It has the standard functions and the smaller download. Install the full engine when the app needs the analysis functions: statistics, distributions, regression, finance, regex, database, matrix and reshaping functions, the `LAMBDA` helpers, `GROUPBY` and `PIVOTBY`:
 
 ```sh
 npm install @sheetwrite/formulas
@@ -201,28 +212,29 @@ presence, comments, and version history.
 | `@sheetwrite/vue` | Vue `Sheetwrite` and `SheetwriteGrid` |
 | `@sheetwrite/svelte` | Svelte `Sheetwrite` and `SheetwriteGrid` |
 
-## New in 0.7.0
+## What's new
 
-- **Dashboards.** Pivots, slicers, PivotCharts and KPI cards on one dashboard sheet. Slicers filter every pivot they reach through relationships. See [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
-- **Data model and measures.** Relate tables one-to-many, pivot over related tables, and write measures with `CALCULATE` and `ALL`. See [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/).
-- **Sort in place.** Sort commands move the cells in Excel's sort order, as one undoable change. The display-only sort is now the view sort. See [Sort cells in place](https://www.sheetwrite.dev/docs/features/data/data-operations/#sort-cells-in-place).
-- **Linked workbooks.** Formulas such as `[Budget.xlsx]Annual!C10` read the values a link saved. See [References, ranges, and named ranges](https://www.sheetwrite.dev/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges).
-- **Saved queries.** The optional `@sheetwrite/queries` engine refreshes tables from CSV, JSON or host data. XLSX keeps queries as Power Query M. See [Saved queries and refresh](https://www.sheetwrite.dev/docs/features/data/data-operations/#saved-queries-and-refresh).
-- **Version history.** Save named versions, compare two versions cell by cell, and restore a workbook, sheet or range. See [Opt-in version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives).
-- **Excel editing.** AutoFilter, cut and paste that moves cells, Paste Special, Data Validation, the Format Cells dialog, Excel's keys and AutoComplete. See [AutoFilter](https://www.sheetwrite.dev/docs/features/data/autofilter/), [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/) and [Keyboard shortcuts](https://www.sheetwrite.dev/docs/features/grid/keyboard-shortcuts/).
-- **Formula assist.** The optional `@sheetwrite/formula-assist` add-on shows the likely rest of a formula in the formula bar, and Tab takes it. On real workbooks it saves 62.2% of keystrokes. See [Formula assist](https://www.sheetwrite.dev/docs/features/formulas/formula-assist/).
-- **One add-on call.** Every add-on installs through `initSheetwrite({ engine, addons })`. The `/register` imports are removed. See [Add-ons install through `initSheetwrite`](https://www.sheetwrite.dev/docs/releases/0.7.0/#add-ons-install-through-initsheetwrite).
-- **Faster.** Against 0.6.1, recalculation is 2.8× faster on Linux and 3.1× faster on a Mac, and XLSX import takes 0.64–0.65 of the time. The engine download is 28% (default) and 32% (full) larger. See [Performance](https://www.sheetwrite.dev/docs/releases/0.7.0/#performance).
+The current release is 0.7.2. Highlights of the 0.7 releases:
 
-Read the [full 0.7.0 release notes](https://www.sheetwrite.dev/docs/releases/0.7.0/) and the [upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) before you upgrade. Older versions are on the [releases page](https://www.sheetwrite.dev/docs/releases/), for example [0.6.1](https://www.sheetwrite.dev/docs/releases/0.6.1/) and [0.6.0](https://www.sheetwrite.dev/docs/releases/0.6.0/).
+- **Dialogs and Find & Replace (0.7.2).** Every dialog shares one layout with one primary button, and the Find & Replace bar shows the match count and lists Find All results in a table.
+- **No blank screen while loading (0.7.2).** Adapters show a skeleton before the grid mounts, and cells that have not loaded show a placeholder. See [Loading states and skeletons](https://www.sheetwrite.dev/docs/frameworks/lifecycle/#loading-states-and-skeletons).
+- **One set of CSS tokens (0.7.2).** A few tokens size and color every control, and `Theme` has an `accent` color.
+- **Plain-value engine helpers (0.7.2).** `setSparseCells`, `formulasToXlsx` and the other helpers take one string per cell or formula. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/choose-an-engine/#call-the-engine-directly).
+- **Side panels (0.7.1).** One layout for every side panel, resizable panel width, and full-width panels on phones.
+- **Dashboards, data model and measures (0.7.0).** Pivots, slicers, PivotCharts and KPI cards on one sheet, over related tables, with `CALCULATE` measures. See [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
+- **Excel editing (0.7.0).** Sort in place, AutoFilter, cut and paste that moves cells, Paste Special, Data Validation, Format Cells and Excel's keys. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/).
+- **Version history and saved queries (0.7.0).** Named versions you can compare and restore, and the optional `@sheetwrite/queries` engine. See [Opt-in version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives).
+
+Each release has notes with an upgrade checklist on the [releases page](https://www.sheetwrite.dev/docs/releases/). Coming from 0.6, read the [upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) first.
 
 ## Compatibility
 
-2,350 checked examples cover worksheet operations, formulas, workbook tables and
+Checked examples cover worksheet operations, formulas, workbook tables and
 structured references, links, and conditional formatting. Each example is an
-original Sheetwrite test or links to the public specification that it uses. The
-results show what Sheetwrite does; they do not claim full Excel or Google Sheets
-compatibility. See the
+original Sheetwrite test or compares Sheetwrite's result with an expected value
+cited from a public specification, such as Excel's documentation; Excel itself
+is not run. The results show what Sheetwrite does; they do not claim full Excel
+or Google Sheets compatibility. See the
 [detailed compatibility results](https://www.sheetwrite.dev/docs/reference/compatibility-results/)
 and [compatibility limits](https://www.sheetwrite.dev/docs/reference/compatibility-limits/).
 

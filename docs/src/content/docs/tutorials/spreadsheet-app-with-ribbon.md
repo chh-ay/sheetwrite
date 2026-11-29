@@ -20,7 +20,7 @@ const shell = createSpreadsheetShell(host, {
 
 </div>
 
-Select B1 and use Home to change its number format. The value stays `12`; the selected format changes its display. Save XLSX writes the current workbook, including supported styles and formula source.
+Select B1 and pick a format in the Number Format box (Home › Number Format). The value stays `12`; the selected format changes its display. Save XLSX writes the current workbook, including supported styles and formula source.
 
 [Try it live → Spreadsheet showcase](/showcases/spreadsheet/)
 
@@ -30,13 +30,15 @@ Select B1 and use Home to change its number format. The value stays `12`; the se
 Use a browser TypeScript entry in a Vite application:
 
 ```sh verify
-npm install @sheetwrite/core @sheetwrite/xlsx
+npm install @sheetwrite/core @sheetwrite/xlsx @sheetwrite/charts
 ```
 
 ```ts compile
+import { chartsAddon } from "@sheetwrite/charts";
 import { initSheetwrite } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import "@sheetwrite/core/styles.css";
+import "@sheetwrite/core/shell.css";
 import {
   fromXlsxTable, toXlsxWorkbook, downloadBytes, isSheetwriteError,
   type ColumnarData, type Workbook, type Grid, type XlsxWorkbookOptions,
@@ -60,7 +62,7 @@ const message = (error: unknown) => isSheetwriteError(error)
 const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export async function mountExcel(host: HTMLElement) {
-  await initSheetwrite({ addons: [xlsxAddon()] });
+  await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
   const controller = new AbortController();
   const controls = document.createElement("div");
   const picker = document.createElement("input");
@@ -125,7 +127,7 @@ try {
 
 ## Shell ownership
 
-The shell owns one Grid and its ribbon, name box, formula bar, sheet tabs and selection status. Keep the host at a real size. Call `shell.destroy()` when the view leaves; it destroys its Grid and chrome and is safe to call twice. Do not also turn on the Grid's built-in ribbon with `config.ribbon`.
+The shell owns one Grid and its ribbon, name box, formula bar, sheet tabs and selection status. Import `@sheetwrite/core/shell.css` after `styles.css`: it lays out the ribbon, formula bar and sheet tabs around the grid. Keep the host at a real size. Call `shell.destroy()` when the view leaves; it destroys its Grid and chrome and is safe to call twice. Do not also turn on the Grid's built-in ribbon with `config.ribbon`.
 
 The file buttons are host-owned. A successful table import destroys the old shell and starts a new one. This also resets undo history and sheet selection. Parse failure leaves the old shell intact. On teardown, abort work before destroying the shell so a late conversion cannot recreate it.
 
@@ -142,7 +144,7 @@ The file buttons are host-owned. A successful table import destroys the old shel
 
 The ribbon loads as a separate chunk. The shell reserves its height while loading and ignores a late chunk after destruction. A failed load falls back to the toolbar, which shows the same commands, and still reports an unhandled promise rejection; the file-handler `try/catch` does not catch that asynchronous load failure. Keep chunk URLs available after deployment.
 
-XLSX column, bar, line, area, pie, doughnut and scatter charts import as editable charts, and **Insert › Chart** adds one; see [Charts](/docs/features/analysis/charts/). Other chart types stay kept parts and cannot be edited.
+XLSX column, bar, line, area, pie, doughnut and scatter charts import as editable charts, and **Insert › Chart** adds one; see [Charts](/docs/features/analysis/charts/). Charts draw only when `chartsAddon()` from `@sheetwrite/charts` is installed, as in the setup above; without it, the grid draws an empty frame with the chart title. Other chart types stay kept parts and cannot be edited.
 
 ## Options and limits
 
@@ -151,7 +153,7 @@ XLSX column, bar, line, area, pie, doughnut and scatter charts import as editabl
 | Import | `fromXlsxTable` reads only the first sheet. Its first row supplies headers. Formula source and workbook formatting are not preserved by table import. |
 | Save | `toXlsxWorkbook` saves the current Grid as a workbook, not only its visible viewport. |
 | Budget | This example accepts 100,000 cells and at most 8 MiB of input. Codec defaults still bound ZIP entries, expanded bytes, XML depth and other resources. |
-| Cancel | Unmount aborts work between bounded codec stages. Cancellation is not an immediate interrupt inside a stage. |
+| Cancel | The disposer that `mountExcel` returns aborts work between codec stages. Cancellation is not an immediate interrupt inside a stage. |
 
 Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
 

@@ -480,10 +480,10 @@ export function FirstGridFigure(): JSX.Element {
     <FlowFigure
       steps={[
         { title: "1 · Install", code: ["npm install @sheetwrite/core"] },
-        { title: "2 · Create", code: ["createGrid(host, { workbook })"] },
+        { title: "2 · Create", code: ["createGrid(host, options)"] },
         {
           title: "3 · Formula",
-          code: ["=SUM(B2:B4)"],
+          code: ["=SUM(B1:B3)"],
           lines: ["A total that updates"],
           tone: "accent",
         },
@@ -553,7 +553,7 @@ export function LoadOrderFigure(): JSX.Element {
       text={{
         title: "What loads when",
         description:
-          "Install @sheetwrite/core, which uses the default engine, @sheetwrite/wasm; add @sheetwrite/formulas for the full engine. initSheetwrite() loads the engine once, before the first grid or store; framework adapters call it on mount, and an engine passed to it is selected for good. Then createGrid mounts the grid. Worker rendering and XLSX stay explicit: the worker entry comes from @sheetwrite/core/worker, and XLSX needs @sheetwrite/xlsx registered with initSheetwrite({ addons: [xlsxAddon()] }).",
+          "Install @sheetwrite/core, which uses the default engine, @sheetwrite/wasm; add @sheetwrite/formulas for the full engine. initSheetwrite() loads the engine once, before the first grid or store; framework adapters call it on mount, and an engine passed to it is selected for good. Then createGrid mounts the grid. Worker rendering and XLSX stay explicit: the worker entry comes from @sheetwrite/core/worker, and XLSX needs @sheetwrite/xlsx installed with initSheetwrite({ addons: [xlsxAddon()] }).",
       }}
     />
   );

@@ -8,8 +8,11 @@ is 0.6 code, and "after" code is 0.7.0 code.
 
 ## Update packages together
 
-Install 0.7.0 for every `@sheetwrite/*` package that you use. Packages from
-different versions are not supported together.
+Install the latest 0.7 release (0.7.2) for every `@sheetwrite/*` package that
+you use. Packages from different versions are not supported together. After
+this guide, follow the upgrade checklists in the
+[0.7.1](/docs/releases/0.7.1/#upgrade-checklist) and
+[0.7.2](/docs/releases/0.7.2/#upgrade-checklist) release notes.
 
 The main API changes, one per row. The sections below show each change in
 full: [Sort](#sort), [Revisions move to version history](#revisions-move-to-version-history)
@@ -432,7 +435,7 @@ Most apps never call the engine directly. If you call `CellStore` from
 From 0.7.2, both packages export functions that take and return plain values,
 so the code you wrote for 0.6 changes little.
 
-| 0.6 | 0.7 |
+| 0.6 | 0.7.2 |
 | --- | --- |
 | `setSparseBlock(..., numbers, texts, styles, ...)` with one string per entry | `setSparseCells(store, sheet, { row, col, rows, cols, offsets, kinds, numbers, texts, styles, ... })`, with one string per entry as before. `setBlockCells` and `setColumnBlockCells` do the same for `setBlockPacked` and `setColumnBlockPacked`. |
 | `convertXlsxFormulas(sources, exporting)`; scalar `formulaToXlsx` / `formulaFromXlsx` | `formulasToXlsx(engine, sources)` and `formulasFromXlsx(engine, sources)`, which return every formula in input order. For one formula, pass a list of one. Core's `XlsxFormulaEngine.convert` is unchanged. |
@@ -737,7 +740,7 @@ spilled column uses the spilled values.
 
 Sort A to Z and Sort Z to A in the ribbon, the toolbar and the column menu
 move the cells. One undo restores them. To sort only the displayed rows, use
-Sort View A to Z, Sort View Z to A, or "Sort view only" in Data › Custom Sort. A view sort is still
+Sort View A to Z, Sort View Z to A, or "Sort view only" in the Sort panel (Data › Custom Sort; Excel calls this button Data › Sort). A view sort is still
 saved with the sheet.
 
 ### Imported worksheet sort state
