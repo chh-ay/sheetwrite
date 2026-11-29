@@ -35,14 +35,15 @@ describe("release performance lanes", () => {
   it("keeps the note's words beside the marks", () => {
     const html = renderReleaseLanes(
       parseReleaseLanes(
-        'title="Charts" base="0.6.1"',
+        'title="Charts" base="9.8.7"',
         "Edit | Mac: 0.006 ms instead of 20.2 ms",
         "c",
       ),
       () => "",
     );
     expect(html).toContain("<b>0.006 ms instead of 20.2 ms</b>");
-    expect(html).toContain("Times faster than 0.6.1");
+    // The axis title names the release the figure's data compares with.
+    expect(/class="machines__axis-title">[^<]*9\.8\.7/u.test(html)).toBe(true);
   });
 
   it("fails the build on a result it can't read", () => {
