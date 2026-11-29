@@ -170,7 +170,7 @@ test.describe("on a touch screen", () => {
     }
   });
 
-  test("the find bar keeps a usable field with its count inside, and dialog tabs, selects, fields and the cell editor reach 44 px", async ({
+  test("the find bar stacks its full-width field over one row of buttons, and dialog tabs, selects, fields and the cell editor reach 44 px", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
@@ -182,22 +182,40 @@ test.describe("on a touch screen", () => {
     await search.fill("a");
     await search.press("Enter");
     await expect(page.locator(".sheetwrite-find-count")).toHaveText(/ of /);
+    await page.locator(".sheetwrite-find-replace-toggle").click();
+    await expect(page.locator(".sheetwrite-find-replace-input")).toBeVisible();
     const find = await page.evaluate(() => {
-      const bar = document.querySelector(".sheetwrite-find")?.getBoundingClientRect();
-      const field = document.querySelector(".sheetwrite-find-field")?.getBoundingClientRect();
-      const count = document.querySelector(".sheetwrite-find-count")?.getBoundingClientRect();
-      if (!bar || !field || !count) return null;
-      return { bar: bar.width, field: field.width, countOut: count.right - field.right };
+      const rect = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      const field = rect(".sheetwrite-find-field");
+      const count = rect(".sheetwrite-find-count");
+      const replace = rect(".sheetwrite-find-replace-input");
+      const buttons = [
+        ...document.querySelectorAll(".sheetwrite-find-row > .sheetwrite-find-actions > *"),
+      ].map((button) => button.getBoundingClientRect());
+      const content = document.querySelector(".sheetwrite-find")?.clientWidth;
+      if (!field || !count || !replace || content === undefined) return null;
+      return {
+        fieldShare: field.width / content,
+        countOut: count.right - field.right,
+        replaceUnderField: replace.top >= field.bottom && Math.abs(replace.width - field.width) < 1,
+        buttonRows: new Set(buttons.map((button) => Math.round(button.top))).size,
+        buttonsUnderReplace: buttons.every((button) => button.top >= replace.bottom),
+        buttonCount: buttons.length,
+      };
     });
-    if (find === null) throw new Error("The find bar has no field or count");
-    // About half the bar, or 160 px when that is less.
-    expect(find.field).toBeGreaterThanOrEqual(Math.min(160, find.bar / 2));
+    if (find === null) throw new Error("The find bar has no field, count or replace field");
+    // The field spans the bar, less its padding.
+    expect(find.fieldShare).toBeGreaterThan(0.9);
     expect(find.countOut).toBeLessThanOrEqual(0);
+    expect(find.replaceUnderField).toBe(true);
+    expect(find.buttonCount).toBe(6);
+    expect(find.buttonRows).toBe(1);
+    expect(find.buttonsUnderReplace).toBe(true);
     const find_targets = await targets(
       page,
-      ".sheetwrite-find-input, .sheetwrite-find-actions > *",
+      ".sheetwrite-find-input, .sheetwrite-find-row > .sheetwrite-find-actions > *",
     );
-    expect(find_targets.filter((target) => target.height < 44)).toEqual([]);
+    expect(find_targets.filter((target) => target.height < 44 || target.width < 44)).toEqual([]);
     expect(overlapping(find_targets)).toEqual([]);
     await page.keyboard.press("Escape");
 
@@ -241,6 +259,28 @@ test.describe("on a touch screen", () => {
       expect(shown.y).toBeGreaterThanOrEqual(0);
       expect(shown.y + shown.height).toBeLessThanOrEqual(height);
     }
+  });
+
+  test("the showcase's try bar never covers the grid's name box as the page scrolls", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const name_box = page.getByRole("textbox", { name: "Cell reference" });
+    // Scroll the name box to just under the site header, where a sticky bar would sit.
+    await name_box.evaluate((box) => {
+      const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      window.scrollBy(0, box.getBoundingClientRect().top - header - 8);
+    });
+    await nextFrames(page);
+    const covered = await page.evaluate(() => {
+      const box = document.querySelector('[aria-label="Cell reference"]')?.getBoundingClientRect();
+      const bar = document.querySelector(".sw-showcase__try")?.getBoundingClientRect();
+      if (!box || !bar) return null;
+      return Math.min(box.bottom, bar.bottom) - Math.max(box.top, bar.top);
+    });
+    if (covered === null) throw new Error("No name box or try bar on the page");
+    expect(covered).toBeLessThanOrEqual(0);
   });
 
   test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {

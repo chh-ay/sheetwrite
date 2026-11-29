@@ -285,6 +285,8 @@ export class FindBar {
   private result: SearchResult = { query: "", matches: [], active: -1 };
   private formula_column: FormulaColumn | null = null;
   private unsubscribe: (() => void) | null = null;
+  /** Re-fits the bar's layout while it is open and the grid's width changes. */
+  private resize_observer: ResizeObserver | null = null;
 
   constructor(
     host: HTMLElement,
@@ -305,6 +307,7 @@ export class FindBar {
   open(opts: { replace?: boolean } = {}): void {
     const elements = this.elements ?? this.build();
     elements.el.hidden = false;
+    this.fit_layout(elements.el);
     this._open = true;
     if (opts.replace) this.show_replace(true);
 
@@ -336,6 +339,8 @@ export class FindBar {
     clearTimeout(this.preview_timer);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.resize_observer?.disconnect();
+    this.resize_observer = null;
     this.elements?.el.remove();
     this.elements = null;
   }
@@ -343,6 +348,21 @@ export class FindBar {
   private search(): void {
     const input = this.elements?.input;
     if (input) this.grid.search(input.value, this.options);
+  }
+
+  /**
+   * Stack the bar when its buttons would wrap beside the field, as on a
+   * phone: the field at full width, the replace row under it, then every
+   * button in one row (find.css). Measured in the one-row layout first.
+   */
+  private fit_layout(el: HTMLDivElement): void {
+    delete el.dataset.layout;
+    const actions = el.querySelector(".sheetwrite-find-row > .sheetwrite-find-actions");
+    const first = actions?.firstElementChild;
+    if (!actions || !first) return;
+    const wrapped =
+      actions.getBoundingClientRect().height > first.getBoundingClientRect().height + 1;
+    if (wrapped) el.dataset.layout = "stacked";
   }
 
   private build(): FindBarElements {
@@ -455,6 +475,12 @@ export class FindBar {
     }
     el.append(options.panel, find_all.el);
     this.host.appendChild(el);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resize_observer = new ResizeObserver(() => {
+        if (this._open) this.fit_layout(el);
+      });
+      this.resize_observer.observe(this.host);
+    }
     checkStylePart(el, "find", "The find bar");
 
     this.elements = {

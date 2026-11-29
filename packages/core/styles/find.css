@@ -14,9 +14,8 @@
 /* One grid: the search and replace fields share the first column, so they
    have one width and one left edge, and their buttons share the second. The
    options and results span both. The bar's radius is its controls' plus its
-   padding: concentric. When the bar is narrower than its content, as on a
-   phone, the buttons keep their room first and wrap into more rows, and the
-   fields narrow, to four controls' width at the least (about half the bar). */
+   padding: concentric. When the buttons would wrap beside the field, as on a
+   phone, src/find-bar.ts stacks the bar (data-layout="stacked", below). */
 .sheetwrite-find {
   position: absolute;
   inset-block-start: var(--sheetwrite-space-3);
@@ -60,6 +59,38 @@
   justify-content: flex-end;
   align-items: center;
   gap: var(--sheetwrite-space-1);
+}
+
+/* Stacked, on a narrow grid: the bar spans the grid; the search field takes
+   the full width, the replace row (when shown) sits under it, then every
+   button of the search row in one row. Grid items follow `order`; the rows
+   are `display: contents`, so their children are the items. */
+.sheetwrite-find[data-layout="stacked"] {
+  inset-inline-start: var(--sheetwrite-space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sheetwrite-find[data-layout="stacked"]
+  :is(.sheetwrite-find-field, .sheetwrite-find-replace-input) {
+  inline-size: auto;
+}
+
+.sheetwrite-find[data-layout="stacked"] > .sheetwrite-find-replace-row > * {
+  order: 1;
+}
+
+.sheetwrite-find[data-layout="stacked"] > .sheetwrite-find-row > .sheetwrite-find-actions {
+  order: 2;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.sheetwrite-find[data-layout="stacked"] > :not(.sheetwrite-find-row, .sheetwrite-find-replace-row) {
+  order: 3;
+}
+
+.sheetwrite-find[data-layout="stacked"] .sheetwrite-find-close {
+  margin-inline-start: 0;
 }
 
 /* "12 of 340" keeps one width while the numbers change. */
