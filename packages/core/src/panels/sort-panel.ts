@@ -134,7 +134,7 @@ export function sortPanel(grid: Grid): GridPanel {
           order.control.addEventListener("change", () => {
             level.ascending = order.control.value === ASCENDING;
           });
-          const remove = button("Delete level", () => {
+          const remove = button("Delete Level", () => {
             levels.splice(index, 1);
             draw_levels();
           });
@@ -148,7 +148,7 @@ export function sortPanel(grid: Grid): GridPanel {
         });
       };
 
-      const add = button("Add level", () => {
+      const add = button("Add Level", () => {
         if (levels.length >= MAX_LEVELS) return;
         const last = levels.at(-1);
         levels.push({ col: last?.col ?? 0, ascending: true });

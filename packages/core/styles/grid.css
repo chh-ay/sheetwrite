@@ -381,6 +381,10 @@
   --sheetwrite-dialog-margin: calc(2 * var(--sheetwrite-space-8));
   position: fixed;
   inset: 0;
+  /* The window's scroll bar or reserved gutter, which a fixed box's
+     containing block leaves out (src/dialog.ts measures it), so the dialog
+     centres in the window. */
+  inset-inline-end: calc(-1 * var(--sheetwrite-dialog-gutter, 0px));
   width: fit-content;
   min-width: min(var(--sheetwrite-width-sm), calc(100% - var(--sheetwrite-dialog-margin)));
   height: fit-content;

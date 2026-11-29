@@ -29,6 +29,8 @@ export interface AutoFilterHost {
   ) => { readonly left: number; readonly top: number; readonly bottom: number } | null;
   /** Run `dispose` when the grid is destroyed. */
   readonly adopt: (dispose: () => void) => void;
+  /** Tell the user `message` in an alert dialog, as when Excel refuses a sort. */
+  readonly alert: (title: string, message: string) => void;
 }
 
 /** Most values a dropdown lists, as Excel's list shows at most 10,000. */
@@ -149,7 +151,9 @@ function auto_filter_request(host: AutoFilterHost, col: number): AutoFilterMenuR
     canSort: !grid.getCommandState("sortAsc").disabled,
     sort: (ascending) => {
       const current = host.sheet().autoFilter?.range;
-      if (current) grid.sortRange(current, [{ col, ascending }], { hasHeader: true });
+      if (!current) return;
+      const result = grid.sortRange(current, [{ col, ascending }], { hasHeader: true });
+      if (result.status === "rejected") host.alert("Sort", result.issues[0]?.message ?? "");
     },
     apply: (filter) => grid.setColumnFilter(col, filter),
     closed: () => host.host.focus({ preventScroll: true }),

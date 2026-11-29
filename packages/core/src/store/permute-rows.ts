@@ -141,7 +141,7 @@ export function tablesAllowRowMove(tables: readonly WorkbookTable[], bounds: Ran
 
 /** Excel's message when merged cells of different sizes block a sort. */
 export const MERGED_CELLS_SORT_MESSAGE =
-  "This operation requires the merged cells to be identically sized.";
+  "To do this, all the merged cells need to be the same size.";
 
 /** How a sort request changes a range. */
 export type SortRangePlan =

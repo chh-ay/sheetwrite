@@ -5,6 +5,7 @@ import { sortPanel } from "../src/panels/sort-panel.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, Workbook } from "../src/types.js";
+import { answerDialog, elementAdded } from "./fixtures.js";
 
 let restore: () => void;
 const grids: GridImpl[] = [];
@@ -59,7 +60,7 @@ function setup() {
     [0, 1, 2, 3].map((row) => store.getCell({ sheet: "s1", row, col }).resolved);
   const focus = (row: number, col: number) =>
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row, col } });
-  return { grid, store, column, focus };
+  return { grid, store, host, column, focus };
 }
 
 it("quick sort moves the cells of the current region and keeps its header", () => {
@@ -74,6 +75,25 @@ it("quick sort moves the cells of the current region and keeps its header", () =
 
   grid.undo();
   expect(column(0)).toEqual(["Name", "pear", "apple", "fig"]);
+});
+
+/** Microsoft Learn: Excel refuses to sort merged cells of different sizes, and says so. */
+it("quick sort over merged cells of different sizes changes nothing and tells why", async () => {
+  const { grid, store, host, column, focus } = setup();
+  store.applyTransaction({
+    patches: [{ op: "addMerge", sheet: "s1", merge: { r0: 1, c0: 0, r1: 2, c1: 0 } }],
+  });
+  focus(1, 1);
+
+  grid.actions.sort(true);
+  const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+
+  expect(dialog.getAttribute("role")).toBe("alertdialog");
+  expect(dialog.querySelector(".sheetwrite-dialog-message")?.textContent).toBe(
+    "To do this, all the merged cells need to be the same size.",
+  );
+  expect(column(1)).toEqual(["Qty", 3, 1, 2]);
+  await answerDialog(host, "OK");
 });
 
 it("quick sort in a table sorts the table body", () => {

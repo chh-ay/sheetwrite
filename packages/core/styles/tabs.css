@@ -372,27 +372,3 @@
 .sheetwrite-tab-swatch-none {
   grid-column: 1 / -1;
 }
-
-.sheetwrite-tab-dialog {
-  display: grid;
-  gap: var(--sheetwrite-space-2);
-  min-width: calc(8 * var(--sheetwrite-control-height));
-  padding: var(--sheetwrite-space-2);
-}
-
-/* The sheets to move before: a list box inset like a menu's rows. */
-.sheetwrite-tab-dialog-list {
-  padding: var(--sheetwrite-inset);
-  font: inherit;
-}
-
-.sheetwrite-tab-dialog-list:focus-visible {
-  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
-  outline-offset: var(--sheetwrite-focus-offset);
-}
-
-.sheetwrite-tab-dialog-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sheetwrite-space-2);
-}
