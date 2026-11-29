@@ -664,6 +664,7 @@ export class GridImpl implements Grid {
     "hyperlink-activate": new Set(),
     "renderer-fallback": new Set(),
     "datasource-error": new Set(),
+    "loading-change": new Set(),
     "mutation-rejected": new Set(),
     "export-error": new Set(),
     "theme-change": new Set(),
@@ -678,6 +679,8 @@ export class GridImpl implements Grid {
 
   private theme: Theme;
   private active_sheet: SheetId;
+  /** The sheet whose rows the view waits on; a `loading-change` stop reports it. */
+  private loading_sheet: SheetId = "";
   /** Memoized active `Sheet` object; invalidated on store change / tab switch. */
   private active_sheet_cache: Sheet | null = null;
   /** Shows the dashboard view while a dashboard sheet is active; spreadsheet grids only. */
@@ -919,7 +922,17 @@ export class GridImpl implements Grid {
           this.window_content_revision += 1;
           this.schedule_render();
         },
-        onVisibleWaitChange: (waiting) => this.aria_mirror.setBusy(waiting),
+        onVisibleWaitChange: (waiting) => {
+          if (waiting) this.loading_sheet = this.active_sheet;
+          this.aria_mirror.setBusy(waiting);
+          // The first paint runs inside the constructor, before any listener
+          // can subscribe, so each change is delivered a microtask later.
+          const event = { sheet: this.loading_sheet, waiting };
+          queueMicrotask(() => {
+            if (this.lifetime.closed) return;
+            for (const fn of this.listeners["loading-change"]) fn(event);
+          });
+        },
         onError: (request, error) => {
           // Identifiers and numbers only: column keys are host text, and a wide
           // request can hold thousands of bands.
@@ -3309,7 +3322,13 @@ export class GridImpl implements Grid {
       ({ FindBar: FindBarClass }) => {
         if (build.closed) return;
         if (!this.find_bar) {
-          const find_bar = new FindBarClass(this.host, this.base_theme, this, this.read_only);
+          const find_bar = new FindBarClass(
+            this.host,
+            this.base_theme,
+            this,
+            this.read_only,
+            this.config?.icons,
+          );
           this.find_bar = find_bar;
           build.add(() => {
             find_bar.destroy();

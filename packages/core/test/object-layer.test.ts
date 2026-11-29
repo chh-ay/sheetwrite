@@ -284,7 +284,7 @@ describe("object layer editing", () => {
 
     press(frame, "Escape");
     expectSame(document.activeElement, host_of(grid));
-    expect(frame.classList.contains("sheetwrite-object-selected")).toBe(false);
+    expect(frame.hasAttribute("data-selected")).toBe(false);
   });
 });
 

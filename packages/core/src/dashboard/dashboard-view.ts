@@ -278,7 +278,8 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
     const size = cell_size(container);
     const drag: Drag = { item, kind, startX: event.clientX, startY: event.clientY, box: item.box };
     const preview = document.createElement("div");
-    preview.className = "sheetwrite-dashboard-preview";
+    preview.className = "sheetwrite-card sheetwrite-dashboard-preview";
+    preview.dataset.empty = "";
     place_box(preview, item.box);
     container.appendChild(preview);
     element.setPointerCapture(event.pointerId);
@@ -334,7 +335,7 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
   const render_item = (view: ItemView): HTMLElement => {
     const { item } = view;
     const element = document.createElement("section");
-    element.className = "sheetwrite-dashboard-item";
+    element.className = "sheetwrite-card sheetwrite-dashboard-item";
     element.tabIndex = 0;
     element.dataset.itemId = item.id;
     element.setAttribute("aria-label", item_title(grid, item));
@@ -582,7 +583,9 @@ function render_slicer(
 
   const clear = document.createElement("button");
   clear.type = "button";
-  clear.className = "sheetwrite-dashboard-slicer-clear";
+  clear.className = "sheetwrite-button sheetwrite-dashboard-slicer-clear";
+  clear.dataset.variant = "ghost";
+  clear.dataset.size = "sm";
   clear.textContent = "Clear";
   clear.disabled = kept === undefined;
   clear.addEventListener("click", () => select(undefined));
@@ -597,9 +600,9 @@ function render_slicer(
     if (no_data && item.itemsWithNoData === "hide") continue;
     const button = document.createElement("button");
     // Excel dims a value that no row has under the other slicers; it stays selectable.
-    if (no_data) button.dataset.noData = "";
+    if (no_data) button.dataset.empty = "";
     button.type = "button";
-    button.className = "sheetwrite-dashboard-slicer-value";
+    button.className = "sheetwrite-chip sheetwrite-dashboard-slicer-value";
     button.textContent = scalarLabel(value);
     const on = kept === undefined || kept.includes(value);
     button.setAttribute("aria-pressed", String(on));

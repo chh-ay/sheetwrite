@@ -72,13 +72,15 @@ export class NotePopover {
     // Position, visibility and hit-testing are behavior, so they stay inline;
     // everything cosmetic lives in styles.css.
     this.card = document.createElement("div");
-    this.card.className = "sheetwrite-note";
+    this.card.className = "sheetwrite-card sheetwrite-note";
+    this.card.dataset.tone = "warning";
     this.card.setAttribute("role", "tooltip");
     this.card.style.position = "fixed";
     this.card.style.pointerEvents = "none";
 
     this.editor = document.createElement("textarea");
-    this.editor.className = "sheetwrite-note-editor";
+    this.editor.className = "sheetwrite-card sheetwrite-note-editor";
+    this.editor.dataset.tone = "warning";
     this.editor.style.position = "fixed";
     this.editor.addEventListener("keydown", this.on_editor_key_down);
     this.editor.addEventListener("blur", this.on_editor_blur);

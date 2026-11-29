@@ -748,6 +748,25 @@ export class DatasourceController {
     return snapshot;
   }
 
+  /**
+   * Calls `visit` with each run of rows in `[start, end)` of `column` that no
+   * page has loaded. Without a datasource nothing loads, so nothing is
+   * reported; nor is a column past the schema, which no request names.
+   */
+  forEachUnloaded(
+    column: number,
+    start: number,
+    end: number,
+    visit: (start: number, end: number) => void,
+  ): void {
+    if (!this.options.datasource || !this.options.loadable || this.destroyed) return;
+    if (column >= this.schema().keys.length || start >= end) return;
+
+    const resident = this.loaded.rows(column);
+    if (resident) resident.forEachGap(start, end, visit);
+    else visit(start, end);
+  }
+
   private request_columns(indices: readonly number[]): readonly number[] {
     const schema = this.schema();
     const normalized = [...indices].sort((a, b) => a - b);
@@ -1325,6 +1344,7 @@ export class DatasourceController {
    */
   private sync_visible_wait(): void {
     const waiting =
+      !this.destroyed &&
       this.options.datasource !== undefined &&
       this.options.loadable !== null &&
       this.visible_wait_started.bandCount > 0;

@@ -49,7 +49,7 @@ class ActionFeedback {
   constructor(host: HTMLElement, lifetime: Scope) {
     this.host = host;
     this.el = document.createElement("div");
-    this.el.className = "sheetwrite-action-status";
+    this.el.className = "sheetwrite-toast sheetwrite-action-status";
     this.el.setAttribute("role", "alert");
     this.el.hidden = true;
     host.appendChild(this.el);
