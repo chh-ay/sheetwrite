@@ -164,7 +164,7 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
   "loading-change": GridEvents["loading-change"];
   /** A built-in XLSX export action failed. */
   "export-error": GridEvents["export-error"];
-  /** The user changed keys in the Keyboard shortcuts panel. */
+  /** The user changed keys in the Keyboard shortcuts dialog. */
   "key-bindings-change": GridEvents["key-bindings-change"];
   /** The adapter published a ready Grid generation. */
   ready: GridReadyEvent;

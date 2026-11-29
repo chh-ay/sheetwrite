@@ -49,6 +49,16 @@ function fixed(value: number, digits: number): string {
   });
 }
 
+/** Words a benchmark ID writes in lower case that read as names: "csv import" reads "CSV import". */
+const ID_WORDS: Readonly<Record<string, string>> = {
+  csv: "CSV",
+  tsv: "TSV",
+  xlsx: "XLSX",
+  wasm: "WASM",
+  json: "JSON",
+  setblock: "setBlock",
+};
+
 /**
  * A benchmark ID as words: "scroll-down.top-left" reads "Scroll down · top
  * left", "windowRead" reads "Window read". The raw ID stays in the title.
@@ -60,10 +70,59 @@ function readableId(id: string): string {
       part
         .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
         .replaceAll(/[-_]/g, " ")
-        .toLowerCase(),
+        .toLowerCase()
+        .replace(/\b[a-z]+\b/gu, (word) => ID_WORDS[word] ?? word),
     )
     .join(" · ");
-  return capitalized(words);
+  return /^[a-z]+[A-Z]/u.test(words) ? words : capitalized(words);
+}
+
+/**
+ * Excel functions that formula workload IDs name. Words that are also plain
+ * English in these IDs (sort, filter, unique) are left out.
+ */
+const EXCEL_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
+  [
+    "BYROW",
+    "CONCAT",
+    "COUNTIF",
+    "DSUM",
+    "GETPIVOTDATA",
+    "GROUPBY",
+    "INDEX",
+    "INDIRECT",
+    "LAMBDA",
+    "LET",
+    "LINEST",
+    "MAP",
+    "MATCH",
+    "MMULT",
+    "OFFSET",
+    "PIVOTBY",
+    "RANK",
+    "REDUCE",
+    "REGEXREPLACE",
+    "ROUND",
+    "SORTBY",
+    "SUBTOTAL",
+    "SUM",
+    "SUMIFS",
+    "SUMPRODUCT",
+    "TAKE",
+    "TEXTSPLIT",
+    "VLOOKUP",
+    "XIRR",
+    "XLOOKUP",
+  ].map((name) => [name, true]),
+);
+
+/** A formula workload label with Excel's function names: "Countif" reads "COUNTIF", "mode mult" reads "MODE.MULT". */
+function excelFunctionNames(label: string): string {
+  return label
+    .replace(/\bmode mult\b/giu, "MODE.MULT")
+    .replace(/\b[a-z]+\b/giu, (word) =>
+      EXCEL_FUNCTIONS[word.toUpperCase()] === true ? word.toUpperCase() : word,
+    );
 }
 
 /**
@@ -179,6 +238,7 @@ export {
   allMeasurements,
   capitalized,
   evidenceHeadline,
+  excelFunctionNames,
   formatCaptureTime,
   formatBytes,
   formatCount,

@@ -251,7 +251,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "enabling-it": "/docs/features/worker-rendering/#enabling-it",
       "how-it-works": "/docs/features/worker-rendering/#how-it-works",
       "limitation-no-custom-renderers":
-        "/docs/features/worker-rendering/#limitation-no-custom-renderers",
+        "/docs/features/worker-rendering/#limitation-custom-renderers-draw-in-the-dom-only",
       "raw-string-ids-and-epochs": "/docs/features/worker-rendering/#raw-string-ids-and-epochs",
       "see-also": "/docs/features/worker-rendering/#see-also",
       "verify-it-actually-started": "/docs/features/worker-rendering/#verify-it-actually-started",

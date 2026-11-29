@@ -5,6 +5,7 @@ import {
 } from "../bench/src/matched-engine-bench.js";
 import {
   allMeasurements,
+  excelFunctionNames,
   formatBytes,
   formatCaptureTime,
   provenanceList,
@@ -48,7 +49,7 @@ function analysis_detail(machines: readonly MachineEvidence<FullEngineResult>[])
   return [
     "#### Analysis workloads",
     "",
-    "Each workload has 1,000 formulas. It has one untimed warmup and five measured samples. Each sample uses a fresh store. The timer measures first recompute. Setup and output reads are outside the timer. Every result is read and summed as a checked checksum. The default engine does not run these analysis functions.",
+    "Each workload has 1,000 formulas. It has one untimed warmup and five measured samples. Each sample uses a fresh store. The timer measures first recompute. Setup and output reads are outside the timer. Every result is read and summed into a checksum that the run checks. The default engine does not run these analysis functions.",
     "",
     "LINEST, SORTBY, and MAP/REDUCE use 100 input rows. DSUM uses 100 database rows, a header, and the criterion `key > 0`. XIRR uses two cash flows one year apart. The text workload uses three fields. MODE.MULT uses five scalar inputs. MMULT uses two 2-by-2 matrices. Array outputs are reduced to scalar results.",
     "",
@@ -63,7 +64,7 @@ function analysis_detail(machines: readonly MachineEvidence<FullEngineResult>[])
         machines,
         (capture) =>
           capture.analysis.map((row) => ({
-            label: readableId(row.id),
+            label: excelFunctionNames(readableId(row.id)),
             id: row.id,
             bars: [{ label: "", role: "measured", stat: fastestToP95(row.stat) }],
           })),

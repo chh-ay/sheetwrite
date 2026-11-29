@@ -4,8 +4,10 @@ description: One design system for every control, redesigned dialogs and Find & 
 ---
 
 Sheetwrite 0.7.2 puts every control on one design system, redesigns the dialogs and the find bar,
-and shows something useful from the first byte to the first frame on a slow device. It has no
-breaking API changes. All ten packages release as 0.7.2.
+and shows something useful from the first byte to the first frame on a slow device. No API
+changes break existing code. Two visual changes can affect custom styles: some CSS class names
+changed, and the default accent colour is now Sheetwrite green. The
+[upgrade checklist](#upgrade-checklist) lists both. All ten packages release as 0.7.2.
 
 ## Highlights
 
@@ -49,8 +51,9 @@ and [the Data Validation dialog](/docs/features/data/validation-protection-and-n
 
 The search field shows its match count inside it. Previous, Next, Find all, Replace, Options and
 Close are icon buttons with tooltips, and Replace and Options are toggles. The replace field lines
-up with the search field and stays hidden until you press Ctrl+H (Cmd+H on a Mac) or turn on
-Replace. Find all results are a table with a sticky header, without a Formula column when no
+up with the search field and stays hidden until you press Ctrl+H or turn on Replace. Use Ctrl+H
+on a Mac too, as Excel for Mac does: Cmd+H hides the browser. Find all results are a table with a
+sticky header, without a Formula column when no
 match has a formula. The new `findPrevious`, `findNext`, `findAll`, `replace` and `close` icons
 can be replaced through `config.icons`.
 
@@ -63,7 +66,8 @@ A slow device no longer shows an empty box between the engine loading and the gr
 - The React, Vue and Svelte `fallback` stays over the host until the grid paints its first
   frame, then fades out (at once under `prefers-reduced-motion`).
 - Without a `fallback`, the adapters show a built-in skeleton of the column headers, row headers
-  and grid lines at the grid's own sizes. `skeleton={false}` turns it off. A page without a
+  and grid lines at the grid's own sizes. To turn it off, pass `skeleton={false}` in React and
+  Svelte, or `:skeleton="false"` in Vue. A page without a
   framework calls `renderGridSkeleton(host, options)` before `initSheetwrite`.
 - A chart shows a static chart shape until it draws, a panel that loads later shows a skeleton
   body, and opening a large workbook shows an "Opening workbook…" status.
@@ -152,7 +156,7 @@ and selected colours are now derived from `--sheetwrite-tab-bg`, `--sheetwrite-t
 <li class="sw-upgrade__step" data-impact="required">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">Everyone</span><span class="sw-upgrade__impact">Required</span></p>
 <p class="sw-upgrade__title">Update every package together</p>
-<p>Install 0.7.2 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. Nothing else breaks.</p>
+<p>Install 0.7.2 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. No API changes break your code; if you style built-in controls by class name or set <code>headerFg</code>, check the next two steps.</p>
 <p class="sw-upgrade__packages"><code>core</code><code>wasm</code><code>formulas</code><code>formula-assist</code><code>queries</code><code>xlsx</code><code>charts</code><code>react</code><code>vue</code><code>svelte</code></p>
 </li>
 <li class="sw-upgrade__step" data-impact="optional">

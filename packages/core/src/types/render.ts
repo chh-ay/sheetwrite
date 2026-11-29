@@ -4,7 +4,11 @@
 import type { CellScalar, CellStyle, Column } from "./cell.js";
 import type { VisibleWindowView } from "./store.js";
 
-/** Resolved canvas colors, typography, and geometry used for painting. */
+/**
+ * Resolved colors, typography and geometry for painting the canvas and colouring
+ * the built-in chrome. `accent` defaults to `#00744f` (`#3edc9b` in the dark
+ * theme); CSS can set it with `--sheetwrite-accent`.
+ */
 export interface Theme {
   /** Canvas font shorthand used for unstyled cells. */
   font: string;

@@ -178,12 +178,9 @@ data-row order, also show hidden rows and expand row groups.
 
 ## Aggregate
 
-`aggregate` computes a column reduction over the active sheet's data and returns a
-number:
-
-```ts prelude="core" partial="requires surrounding host state" title="Partial example"
-type Aggregate = Grid["aggregate"];
-```
+`grid.aggregate(col: number, op: AggregateOp): number` reduces one column of the
+active sheet's data to a number. `col` is the zero-based column index and `op`
+is one of `"sum"`, `"avg"`, `"min"`, `"max"` or `"count"`.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 const total = grid.aggregate(4, "sum");
@@ -346,8 +343,12 @@ Power Query M and read them back. `loadPowerQueryCodec` loads the same lazy
 query artifact as the engine.
 
 ```ts compile title="Keep saved queries in an XLSX file"
-import { type Grid, toXlsxWorkbook } from "@sheetwrite/core";
+import { type Grid, initSheetwrite, toXlsxWorkbook } from "@sheetwrite/core";
 import { loadPowerQueryCodec } from "@sheetwrite/queries";
+import { xlsxAddon } from "@sheetwrite/xlsx";
+
+// XLSX export needs the add-on; call this once, before you create the grid.
+await initSheetwrite({ addons: [xlsxAddon()] });
 
 async function saveWithQueries(grid: Grid) {
   const powerQuery = await loadPowerQueryCodec();
@@ -385,5 +386,5 @@ async function saveWithQueries(grid: Grid) {
 
 ## See also
 
-- [Interaction](/docs/features/grid/selection-and-keyboard/) for clipboard TSV and the toolbar sort control.
+- [Editing and clipboard](/docs/features/grid/editing-and-clipboard/#clipboard-interoperability) for clipboard TSV, and [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/) for the toolbar sort control.
 - [Concepts](/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions) for row/column `DocumentOp` transactions.

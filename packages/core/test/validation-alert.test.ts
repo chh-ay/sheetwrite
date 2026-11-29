@@ -80,6 +80,60 @@ describe("data validation error alert", () => {
     store.dispose();
   });
 
+  it("shows whole-number and length bounds as whole numbers, and decimal, date and time bounds as the cell does", async () => {
+    const { grid, host, store } = mountGridWithData(10);
+    const currency = "$#,##0.00";
+    const cases: Array<[DataValidationRule["condition"], string, string, string]> = [
+      [
+        { kind: "number", integer: true, min: 1, max: 10 },
+        currency,
+        "99",
+        "Allowed: a whole number between 1 and 10.",
+      ],
+      [
+        { kind: "number", integer: true, min: 1000, max: 5000 },
+        currency,
+        "99",
+        "Allowed: a whole number between 1,000 and 5,000.",
+      ],
+      [
+        { kind: "textLength", min: 2, max: 8 },
+        currency,
+        "far too long",
+        "Allowed: text whose length is between 2 and 8.",
+      ],
+      [
+        { kind: "number", min: 1.5, max: 10 },
+        currency,
+        "99",
+        "Allowed: a number between $1.50 and $10.00.",
+      ],
+      [
+        { kind: "date", min: 46095, max: 46096 },
+        "d-mmm-yy",
+        "99",
+        "Allowed: a date between 14-Mar-26 and 15-Mar-26.",
+      ],
+      [
+        { kind: "time", min: 0.5, max: 0.75 },
+        "h:mm",
+        "0.1",
+        "Allowed: a time between 12:00 and 18:00.",
+      ],
+    ];
+    for (const [condition, number_format, entry, line] of cases) {
+      grid.setSelection({ kind: "cell", addr: amount });
+      grid.actions.formatCells({ style: { numberFormat: number_format } });
+      grid.setValidationRule(amount_rule({ condition }));
+      type_into_amount(host, grid, entry);
+      const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+      expect(dialog.querySelector(".sheetwrite-dialog-note")?.textContent, line).toBe(line);
+      await answerDialog(host, "Cancel");
+    }
+    grid.destroy();
+    store.dispose();
+  });
+
   it("keeps the value on a Warning's Yes and returns to the entry on No", async () => {
     const { grid, host, store } = mountGridWithData(10);
     grid.setValidationRule(amount_rule({ policy: "warn" }));

@@ -19,8 +19,8 @@ Excel's Open command. Save or export the old document first if you need it later
 
 If parsing, validation or cancellation fails, the old document and history stay
 intact. A new import aborts the previous import. Destroying the grid also aborts
-import. The command and picker live in lazy chrome. Document replacement loads
-on first import; core does not load the XLSX codec unless the host installs the add-on.
+import. The command and its file picker load the first time they are used, and
+so does document replacement; core does not load the XLSX codec unless the host installs the add-on.
 
 ## Replace a document through the API
 
@@ -63,6 +63,8 @@ const snapshot = await fromXlsxWorkbook(bytes, {
   onWarning: (warning) => console.warn(warning.code, warning.message),
 });
 const importedStore = SheetwriteStore.fromSnapshot(snapshot);
+// ... use the store, then free its WASM memory when you no longer need it:
+importedStore.dispose();
 ```
 
 For a workbook containing `10`, `20` and `=SUM(A1:A2)` in A1:A3, the imported grid evaluates:
@@ -112,6 +114,7 @@ const snapshot = await fromXlsxWorkbook(bytes, {
 });
 const importedStore = SheetwriteStore.fromSnapshot(snapshot);
 console.log(importedStore.exportSnapshot().sheets[0]?.name); // Sales
+importedStore.dispose(); // a store holds WASM memory until you dispose it
 ```
 
 </details>
@@ -136,7 +139,7 @@ Supported native hyperlinks, conditional formats, tables, validation and notes a
 
 ## Hyperlinks
 
-Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activation of stale host-held targets fails closed.
+Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activating a link whose target no longer exists is refused.
 
 External mutation and activation allow only absolute `https://` and `mailto:` targets. `javascript:`, `data:`, `file:`, HTTP, credentials, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation.
 
@@ -144,9 +147,9 @@ Sheetwrite never calls `window.open`. Ctrl/Meta-click and `grid.activateHyperlin
 
 ## Conditional formats
 
-Rules run in array order. Earlier rules have style precedence. A matching `stopIfTrue` blocks later rules from the main/Worker match mask. Formula predicates are anchored at the rule range's top-left: relative A1 references move per cell; `$`-absolute components stay fixed.
+Rules run in array order. Earlier rules have style precedence. A matching `stopIfTrue` rule stops later rules from applying to that cell. Formula predicates are anchored at the rule range's top-left: relative A1 references move per cell; `$`-absolute components stay fixed.
 
-A sheet supports at most 32 rules (the renderer's deterministic `u32` mask). One predicate formula is limited to 8,192 characters. SpreadsheetML `cellIs`, blank/text and expression rules round-trip with priority and stop behavior. Color scales, data bars, icon sets and unrepresentable differential styles enter neither the live model nor the renderer. Import emits a deterministic `format-loss` warning naming the dropped rule kind.
+A sheet supports at most 32 rules. One predicate formula is limited to 8,192 characters. SpreadsheetML `cellIs`, blank/text and expression rules round-trip with priority and stop behavior. Color scales, data bars, icon sets and unrepresentable differential styles enter neither the live model nor the renderer. Import emits a deterministic `format-loss` warning naming the dropped rule kind.
 
 ## Options and limits
 

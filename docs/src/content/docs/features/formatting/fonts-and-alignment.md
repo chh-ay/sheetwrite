@@ -21,7 +21,7 @@ grid.actions.setVerticalAlign("bottom");
 
 <div class="sw-grid-result" data-caption="Result: A1 is bold, 16 px Georgia, wrapped and top-aligned. A2:B4 use Calibri at 11 pt and align to the bottom.">
 
-| <strong>Quarterly sales for the north and east regions</strong> | 0 |
+| <strong>Quarterly sales for the north and east regions</strong> | |
 | --- | ---: |
 | North | 120 |
 | East | 95 |
@@ -58,7 +58,7 @@ const data: ColumnarData = {
   rowCount: 4,
   columns: {
     region: ["Quarterly sales for the north and east regions", "North", "East", "West"],
-    sales: new Float64Array([0, 120, 95, 80]),
+    sales: [null, 120, 95, 80],
   },
 };
 
@@ -150,9 +150,7 @@ grid.actions.setFontSize(null); // back to the default size
 
 ## Vertical alignment in XLSX and LibreOffice
 
-*Updated in 0.6.0.* An XLSX cell with no vertical alignment is bottom-aligned in Excel, but an unset Sheetwrite cell paints centered. Import and export now convert between the two defaults, so imported files look as they do in Excel. LibreOffice reads and writes the same XLSX attributes, and the LibreOffice round trip has no vertical-alignment differences.
-
-Visible change: imported cells with no vertical alignment now sit at the bottom, as in Excel.
+An XLSX cell with no vertical alignment is bottom-aligned in Excel, but an unset Sheetwrite cell paints centered. Import and export convert between the two defaults, so imported files look as they do in Excel. LibreOffice reads and writes the same XLSX attributes, and the LibreOffice round trip has no vertical-alignment differences.
 
 Import (cell styles):
 
@@ -193,6 +191,6 @@ Fonts on import: only fonts other than the workbook default become a cell `fontF
 
 - [Styles and themes](/docs/features/formatting/styles/#cellstyle) for the full `CellStyle` and borders.
 - [Number formats](/docs/features/formatting/number-formats/)
-- [Configuration](/docs/features/grid/options-and-presentation/) for the toolbar.
+- [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/) for the toolbar.
 - [XLSX export](/docs/import-export/xlsx-export/)
 - [`GridActions`](/docs/api/core/grid-actions/), [`CellStyle`](/docs/api/core/cell-style/) and [`isCellFontFamily`](/docs/api/core/is-cell-font-family/) API reference.

@@ -1,8 +1,9 @@
-```ts prelude="core" title="host-rows.ts"
+```ts compile title="host-rows.ts"
+import "@sheetwrite/core/styles.css";
 import { createRowBridge, initSheetwrite } from "@sheetwrite/core";
 import { createGridController, createSimpleGridInput } from "@sheetwrite/core/adapter";
 
-declare const host: HTMLElement;
+// Your app's rows and columns, and where it saves a change
 declare const columns: { key: "name" | "amount"; title: string }[];
 declare const rows: { id: string; name: string; amount: number }[];
 declare function saveDelta(delta: unknown): void;
@@ -19,10 +20,17 @@ const bridge = createRowBridge({
 // Every edit, insert and delete arrives as deltas that name row IDs, whatever
 // the view's sort or filter
 await initSheetwrite();
-const { grid } = createGridController(
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const controller = createGridController(
   host,
   input,
   { onRowDelta: (projection) => projection.deltas.forEach(saveDelta) },
   bridge,
 );
+
+// When the page removes the host, destroy the grid and its listeners:
+// controller.destroy();
 ```

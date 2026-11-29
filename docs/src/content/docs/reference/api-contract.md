@@ -13,7 +13,7 @@ Every exported subpath has one explicit classification:
 | --- | --- |
 | `supported` | Public application API. The generated reference describes it. Before 1.0, a minor release can change it; see [Deprecations and removals](#deprecations-and-removals). |
 | `internal` | Required runtime plumbing, such as the WASM loader. Published intentionally but not a general extension surface. |
-| `testing-only` | Deterministic harnesses for consumers' tests; never production code. |
+| `test-only` | Deterministic harnesses for consumers' tests; never production code. |
 | `asset` | CSS, Worker, or WASM bytes rather than a TypeScript symbol surface. |
 
 The `internal` entry points are the engine packages (`@sheetwrite/wasm`, `@sheetwrite/formulas` and `@sheetwrite/wasm/history`) and `@sheetwrite/core/codec`, which is for Sheetwrite's own codecs; no compatibility promise.

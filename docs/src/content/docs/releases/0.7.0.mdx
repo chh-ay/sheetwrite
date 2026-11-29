@@ -43,11 +43,11 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
     Sort commands move the cells in Excel's sort order, as one undoable, synced change. The
     display-only sort is now the view sort.
   </Card>
-  <Card title="Linked workbooks" screenshot="card-edit-links" size="highlight" alt="The Edit Links panel: Update All, and the linked Budget 2027.xlsx with its location and status." href="/docs/features/formulas/">
+  <Card title="Linked workbooks" screenshot="card-edit-links" size="highlight" alt="The Edit Links panel: Update All, and the linked Budget 2027.xlsx with its location and status." href="/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges">
     Formulas such as `[Budget.xlsx]Annual!C10` read the values a link saved. Update, change or
     break links from Edit Links.
   </Card>
-  <Card title="Saved queries" screenshot="card-queries" size="highlight" alt="The Queries and Connections panel: Refresh All, and the saved Regional targets query from a CSV source." href="/docs/features/data/">
+  <Card title="Saved queries" screenshot="card-queries" size="highlight" alt="The Queries and Connections panel: Refresh All, and the saved Regional targets query from a CSV source." href="/docs/features/data/data-operations/#saved-queries-and-refresh">
     The optional `@sheetwrite/queries` engine refreshes tables from CSV, JSON or host data, and
     XLSX keeps queries as Power Query M.
   </Card>
@@ -55,11 +55,11 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
     Save named versions, compare two versions cell by cell with authors, and restore a
     workbook, sheet or range.
   </Card>
-  <Card title="Formula help" screenshot="card-formula-help" size="highlight" alt="A SUMIFS formula typed in the formula bar, and the argument guide under it with the current argument in bold." href="/docs/features/formulas/">
+  <Card title="Formula help" screenshot="card-formula-help" size="highlight" alt="A SUMIFS formula typed in the formula bar, and the argument guide under it with the current argument in bold." href="/docs/features/formulas/formula-help/">
     Formula AutoComplete, an argument guide, live syntax errors, reference colours and Explain Formula
     in the cell editor and the formula bar.
   </Card>
-  <Card title="Compact ribbon" screenshot="card-compact-ribbon" size="highlight" alt="The compact ribbon: each group is a menu, and the Number menu is open under it." href="/docs/features/grid/">
+  <Card title="Compact ribbon" screenshot="card-compact-ribbon" size="highlight" alt="The compact ribbon: each group is a menu, and the Number menu is open under it." href="/docs/features/grid/toolbar-and-ribbon/">
     One command model drives the toolbar, the full ribbon and a new compact ribbon for narrow
     layouts.
   </Card>
@@ -81,8 +81,8 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
   <Card title="Format Cells" screenshot="card-format-cells" size="highlight" alt="The Format Cells dialog's Category list with Currency selected, and the sample $4,047,955." href="/docs/features/formatting/number-formats/#keys-and-the-format-cells-dialog">
     Ctrl+1 opens Excel's dialog, and the selected cells preview the new format while it is open.
   </Card>
-  <Card title="Keyboard shortcuts" screenshot="card-keyboard-shortcuts" size="highlight" alt="The Keyboard shortcuts panel: a search box that also takes keys, and the Copy and Cut commands with their keys." href="/docs/features/grid/keyboard-shortcuts/">
-    Excel's keys by default, and a panel where users find, record and reset their own.
+  <Card title="Keyboard shortcuts" screenshot="card-keyboard-shortcuts" size="highlight" alt="The Keyboard shortcuts dialog: a search box that also takes keys, and the Copy and Cut commands with their keys." href="/docs/features/grid/keyboard-shortcuts/">
+    Excel's keys by default, and a dialog where users find, record and reset their own.
   </Card>
   <Card title="AutoComplete" screenshot="card-autocomplete" size="highlight" alt="A cell in the Region column with Am typed and the rest of Americas selected after it." href="/docs/features/grid/editing-and-clipboard/#autocomplete">
     Typing a text entry completes it from the entries above and below in the column.
@@ -146,7 +146,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
   change with the `permuteRows` operation and the `"sort"` commit reason. Formulas, merged
   cells, spill ranges and tables follow Excel's rules.
 - Sort A to Z and Sort Z to A sort in place from the ribbon, the toolbar and the column menu.
-  Data › Custom Sort opens a Sort panel with sort levels, a header row and a "Sort view only"
+  Data › Custom Sort (Excel's Data › Sort) opens a Sort panel with sort levels, a header row and a "Sort view only"
   option.
 - Sorts use Excel's sort order: case-insensitive text in Excel's character order, errors after
   logical values, and blanks last in both directions.
@@ -164,7 +164,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 ### Saved queries
 
 - The optional `@sheetwrite/queries` package is a columnar query engine for CSV, JSON and typed
-  host batches, in a lazily loaded 85 KB gzip WebAssembly module.
+  host batches, in a lazily loaded WebAssembly module of 85 KiB gzipped.
 - Saved workbook queries refresh into workbook tables through `queriesAddon({ fetchSource })`:
   one undoable, synced transaction per refresh, with sources loaded only through your callback.
 - Data › Get Data, Refresh All and Queries & Connections in the ribbon and toolbar. XLSX keeps
@@ -185,7 +185,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 
 - Defined-name formulas, named LAMBDAs and a Name Manager.
 - Formula help in the cell editor and the formula bar: Formula AutoComplete, an argument guide,
-  live syntax errors, reference colours and Formulas › Explain Formula. Alt+Enter adds a line
+  live syntax errors, reference colours and Formulas › Explain Formula, a Sheetwrite command that Excel doesn't have. Alt+Enter adds a line
   break, and both editors grow to eight lines.
 - Formula assist, the new `@sheetwrite/formula-assist` package installed with
   `initSheetwrite({ addons: [formulaAssistAddon()] })`, shows the likely rest of a formula as
@@ -256,7 +256,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 
 - **Excel's keys**: the active cell, Enter and Tab, the editor's Enter, Edit and Point modes, and
   Excel's format, fill, hide, insert and sheet keys.
-- **Keyboard shortcuts panel**: `config.keyboardSettings: true` adds a panel where users search
+- **Keyboard shortcuts dialog**: `config.keyboardSettings: true` adds a dialog where users search
   commands by name or keys, record, swap and reset keys, and export them. The grid emits
   `key-bindings-change` for you to store.
 - **AutoComplete**: typing a text entry completes it from the column, and several matches show

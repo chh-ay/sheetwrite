@@ -24,7 +24,7 @@ await initSheetwrite({
     ]),
   ],
 });
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 }, value: { kind: "literal", value: "EU" } },
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
@@ -84,7 +84,7 @@ const grid = createGrid(host, {
   data: { rowCount: 1, columns: { region: [null], rate: [null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 }, value: { kind: "literal", value: "EU" } },
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
@@ -148,7 +148,7 @@ In a grid with host functions, the ribbon's **Formulas** tab shows **Insert Func
 
 ## Function metadata
 
-`await listFunctions(store)` returns one list of `FormulaFunctionMetadata`: the built-in functions of the active engine, then the host functions of the store in the order the grid registered them. The table of built-in functions loads on the first call, so an application that never asks for it does not download it. Built-in and host functions use the same fields:
+`await listFunctions(store)`, imported with `import { listFunctions } from "@sheetwrite/core/functions"`, returns one list of `FormulaFunctionMetadata`: the built-in functions of the active engine, then the host functions of the store in the order the grid registered them. Pass `grid.store` for a grid. The table of built-in functions loads on the first call, so an application that never asks for it does not download it. Built-in and host functions use the same fields:
 
 | Field | Meaning |
 | --- | --- |
