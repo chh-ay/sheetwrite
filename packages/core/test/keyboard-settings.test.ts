@@ -139,7 +139,7 @@ describe("opening the panel", () => {
     expect(host.querySelector(".sheetwrite-keyboard-settings")).toBeNull();
   });
 
-  it("is a labelled dialog that lists every command with its keys and Excel's default", async () => {
+  it("is a labelled dialog that lists every command with its keys, and Excel's default only where they differ", async () => {
     const { grid, host } = setup();
     const panel = await open(grid, host);
 
@@ -153,10 +153,26 @@ describe("opening the panel", () => {
     expect(paste_special.querySelector("th")?.textContent).toBe("Paste Special");
     const bold = panel.querySelector<HTMLElement>('tr[data-action="bold"]')!;
     expect(bold.querySelector("th")?.textContent).toBe("Bold");
-    expect(bold.querySelector("[data-default]")?.textContent).toBe("Ctrl+B, Ctrl+2");
+    // An unchanged row has Excel's keys, so it does not repeat them as its default.
+    expect(
+      [...bold.querySelectorAll(".sheetwrite-keys-change")].map((chip) => chip.textContent),
+    ).toEqual(["Ctrl+B", "Ctrl+2"]);
+    expect(bold.querySelector(".sheetwrite-keys-default")?.textContent).toBe("");
     expect(by_label(panel, "Change Ctrl+B for Bold").textContent).toBe("Ctrl+B");
     // The search box has focus, so typing searches at once.
     expectSame(document.activeElement, by_label(panel, "Search commands or press keys"));
+  });
+
+  it("closes from its header's close button and gives the focus back to the opener", async () => {
+    const { grid, host } = setup();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const panel = await open(grid, host);
+
+    by_label(panel, "Close Keyboard shortcuts").click();
+    expect(host.querySelector(".sheetwrite-keyboard-settings")).toBeNull();
+    expectSame(document.activeElement, opener);
   });
 });
 
@@ -180,7 +196,11 @@ describe("Excel's defaults on each platform", () => {
       const panel = await open(grid, host);
 
       const paste_special = panel.querySelector<HTMLElement>('tr[data-action="pasteSpecial"]')!;
-      expect(paste_special.querySelector("[data-default]")?.textContent).toBe(label);
+      expect(
+        [...paste_special.querySelectorAll(".sheetwrite-keys-change")]
+          .map((chip) => chip.textContent)
+          .join(", "),
+      ).toBe(label);
       // Firefox reserves no default; Safari keeps ⌘⇧3 for Date.
       const warned = platform === "MacIntel" ? paste_special : panel;
       expectSame(warned.querySelector(".sheetwrite-keys-warning"), null);
@@ -212,9 +232,9 @@ describe("recording keys", () => {
     expect(grid.getShortcutLabel("bold")).toBe("Ctrl+Shift+B");
     expect(by_label(panel, "Change Ctrl+Shift+B for Bold").textContent).toBe("Ctrl+Shift+B");
     expect(status(panel)).toContain("Bold now uses Ctrl+Shift+B, Ctrl+2.");
-    // Excel's default stays beside it.
+    // Excel's default shows beside the changed keys.
     expect(panel.querySelector('tr[data-action="bold"] [data-default]')?.textContent).toBe(
-      "Ctrl+B, Ctrl+2",
+      "Excel: Ctrl+B, Ctrl+2",
     );
   });
 
@@ -296,7 +316,7 @@ describe("conflicts", () => {
     expect(events.at(-1)).toEqual({ bold: ["Mod+U", "Mod+2"], underline: ["Mod+4"] });
     // Excel's default stays beside the new keys.
     expect(panel.querySelector('tr[data-action="bold"] [data-default]')?.textContent).toBe(
-      "Ctrl+B, Ctrl+2",
+      "Excel: Ctrl+B, Ctrl+2",
     );
 
     record(panel, "Change Ctrl+U for Bold", "i", { ctrlKey: true, code: "KeyI" });

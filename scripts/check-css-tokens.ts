@@ -68,8 +68,6 @@ export const CORE_ROOT: StyleRoot = {
     { file: "styles/ribbon.css", from: "/* Popups live under the grid host", owner: "menus" },
     { file: "styles/context-menu.css", owner: "menus" },
     { file: "styles/formula-help.css", owner: "menus" },
-    { file: "styles/panels.css", owner: "panels and dialogs" },
-    { file: "styles/grid.css", from: "/* Modal dialogs", owner: "panels and dialogs" },
   ],
   stylesheets: () => [
     "styles.css",
