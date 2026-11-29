@@ -63,8 +63,9 @@ function FunctionsShowcase() {
                 math functions run in both engines.
               </li>
               <li>
-                A reference to another workbook keeps its text, moves when you fill it, and shows{" "}
-                <code>#REF!</code> until the workbook has values for the link.
+                A reference to another workbook keeps its text and reads the values saved for its
+                link. Update Values asks your app for the linked workbook&apos;s current values; a
+                link with no saved values shows <code>#REF!</code>.
               </li>
             </ul>
           </ShowcaseSection>

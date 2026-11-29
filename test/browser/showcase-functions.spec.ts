@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures.js";
 
-test("every family calculates; only links to other workbooks show #REF!", async ({ page }) => {
+test("every family calculates, and a linked workbook's new value reaches its formulas", async ({
+  page,
+}) => {
   await page.goto("/showcases/functions/");
   const family_result = page.getByTestId("functions-family-result");
   const pick_family = async (family: string) => {
@@ -21,10 +23,14 @@ test("every family calculates; only links to other workbooks show #REF!", async 
     "Math & text",
     "Lookup",
     "Regex",
+    "Links",
   ]) {
     await pick_family(family);
     await expect(family_result, family).toHaveText(/^\d+ functions, all calculated$/);
   }
-  await pick_family("Links");
-  await expect(family_result).toContainText("Cell shows #REF!");
+  // The links read the values saved for Budget.xlsx; Update Values brings its new C10.
+  await expect(page.getByTestId("function-result-Cell")).toHaveText("41,200");
+  await page.getByRole("textbox", { name: "C10 in Budget.xlsx" }).fill("50000");
+  await page.getByRole("button", { name: "Update values" }).click();
+  await expect(page.getByTestId("function-result-Cell")).toHaveText("50,000");
 });
