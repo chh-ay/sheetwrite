@@ -1,5 +1,5 @@
 import type { AriaMirror } from "./aria-mirror.js";
-import { intersectingMerges, prepareMergeIndex } from "./canvas-paint.js";
+import { intersectingMerges, LOADING_VALUE, prepareMergeIndex } from "./canvas-paint.js";
 import type { DatasourceController } from "./datasource-controller.js";
 import type { DomMergeAnchorRequest, DomOverlay } from "./dom-overlay.js";
 import { isEngineTrap } from "./engine.js";
@@ -7,6 +7,7 @@ import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { OverlayPainter } from "./overlay-painter.js";
 import { scheduleFrame } from "./scope.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { PanePaint, Renderer, Theme, Viewport } from "./types/render.js";
@@ -30,6 +31,43 @@ function sorted_has_value_in(values: Uint32Array, start: number, end: number): b
     else high = middle;
   }
   return low < values.length && (values[low] ?? 0) <= end;
+}
+
+/**
+ * `view` with the cells at `indices` encoded as `#LOADING!` in its raw arrays
+ * too, the way the engine encodes a formula error: a local string. The worker
+ * renderer paints from the raw arrays, not from `values`. The arrays are
+ * copied, since the store reuses them for its next window.
+ */
+function encode_loading_cells(
+  view: VisibleWindowView,
+  indices: readonly number[],
+): VisibleWindowView {
+  const {
+    valueKinds: value_kinds,
+    stringPoolIds: string_pool_ids,
+    stringLocalIds: string_local_ids,
+  } = view;
+  if (!value_kinds || !string_pool_ids || !string_local_ids) return view;
+
+  const kinds = value_kinds.slice();
+  const pool_ids = string_pool_ids.slice();
+  const local_ids = string_local_ids.slice();
+  const local_strings = [...(view.localStrings ?? []), LOADING_VALUE];
+  const loading_id = local_strings.length - 1;
+  for (const index of indices) {
+    kinds[index] = KIND_STRING;
+    pool_ids[index] = NO_STRING;
+    local_ids[index] = loading_id;
+  }
+
+  return {
+    ...view,
+    valueKinds: kinds,
+    stringPoolIds: pool_ids,
+    stringLocalIds: local_ids,
+    localStrings: local_strings,
+  };
 }
 
 /**
@@ -893,7 +931,42 @@ export class ReadWindowController {
     for (let index = 0; index < this.main_view_value_pool.length; index++) {
       this.main_view_value_pool[index] = view.values[index] ?? null;
     }
-    return { ...view, values: this.main_view_value_pool };
+    return this.with_unloaded_cells({ ...view, values: this.main_view_value_pool });
+  }
+
+  /**
+   * Shows the empty cells of a dense datasource sheet that no page has loaded
+   * as `#LOADING!`, as a paged sheet's engine already reads them, so they
+   * paint the loading placeholder and the mirror reads them as loading. Dense
+   * storage holds them as empty cells; the datasource controller's loaded
+   * rows tell them apart. A cell edited before its page arrives keeps its
+   * value. `view.values` is this controller's own copy, so it is written in
+   * place.
+   */
+  private with_unloaded_cells(
+    view: VisibleWindowView & { values: CellScalar[] },
+  ): VisibleWindowView {
+    const engine = storeEngine(this.options.store);
+    if (!this.options.datasourceEnabled || !engine || engine.isPaged(view.sheet)) return view;
+
+    const { rows, cols, values } = view;
+    const marked: number[] = [];
+    for (let column_index = 0; column_index < cols.length; column_index++) {
+      const col = cols[column_index];
+      if (col === undefined) continue;
+
+      this.options.datasource.forEachUnloaded(col, rows.start, rows.end, (start, end) => {
+        for (let row = start; row < end; row++) {
+          const index = (row - rows.start) * cols.length + column_index;
+          if (values[index] !== null) continue;
+
+          values[index] = LOADING_VALUE;
+          marked.push(index);
+        }
+      });
+    }
+
+    return marked.length === 0 ? view : encode_loading_cells(view, marked);
   }
 
   private previewed(view: VisibleWindowView): VisibleWindowView {
@@ -908,6 +981,6 @@ export class ReadWindowController {
     }
 
     for (let index = 0; index < values.length; index++) values[index] = view.values[index] ?? null;
-    return { ...view, values };
+    return this.with_unloaded_cells({ ...view, values });
   }
 }
