@@ -1,20 +1,11 @@
-// The fixed heights of the command chrome, apart from the chrome itself: the
-// grid reserves this space before the lazily loaded ribbon or toolbar arrives,
-// so the page never shifts when it mounts. Keep in step with
-// `.sheetwrite-ribbon-tabs`, `.sheetwrite-ribbon-panel` and
-// `.sheetwrite-command-toolbar` in styles.css.
+// Where the command chrome's height comes from before the chrome itself: the
+// grid and the shell hold its place while the lazily loaded ribbon or toolbar
+// arrives, so the page never shifts when it mounts. The heights live only in
+// ribbon.css, as sums of the chrome's control height; the stand-in carries the
+// chrome's classes and takes them from there.
 
 import { SheetwriteError } from "../errors.js";
 import type { GridConfig, RibbonConfig, RibbonMode } from "../types/grid.js";
-
-/** Tab row height in CSS pixels. */
-export const RIBBON_TAB_ROW_HEIGHT = 30;
-
-/** Group panel height in CSS pixels. */
-export const RIBBON_PANEL_HEIGHT = 92;
-
-/** One row of compact ribbon controls, including padding. */
-export const RIBBON_COMPACT_PANEL_HEIGHT = 36;
 
 /** Automatic layout switches below this width in CSS pixels. */
 const RIBBON_COMPACT_WIDTH = 768;
@@ -32,14 +23,27 @@ export function ribbonIsCompact(
   return mode === "compact" || (mode === "auto" && width < compactWidth);
 }
 
-/** Height of a ribbon with this layout at `width` CSS pixels: tab row plus panel. */
-export function ribbonHeight(config: RibbonConfig, width: number): number {
-  const compact = ribbonIsCompact(width, config.mode, config.compactWidth);
-  return RIBBON_TAB_ROW_HEIGHT + (compact ? RIBBON_COMPACT_PANEL_HEIGHT : RIBBON_PANEL_HEIGHT);
+/**
+ * An empty element with the classes of the chrome that will mount: the
+ * ribbon with `config` (in the layout it takes at `width` CSS pixels), or the
+ * toolbar when `config` is null. ribbon.css gives it the chrome's height and
+ * look, so the owner places it where the chrome goes and swaps it out once
+ * the chunk arrives.
+ */
+export function chromePlaceholder(config: RibbonConfig | null, width: number): HTMLDivElement {
+  const placeholder = document.createElement("div");
+  placeholder.className =
+    config === null
+      ? "sheetwrite-scope sheetwrite-command-toolbar"
+      : "sheetwrite-scope sheetwrite-ribbon";
+  placeholder.dataset.size = "sm";
+  if (config !== null) {
+    const compact = ribbonIsCompact(width, config.mode, config.compactWidth);
+    placeholder.dataset.mode = compact ? "compact" : "full";
+  }
+  placeholder.setAttribute("aria-hidden", "true");
+  return placeholder;
 }
-
-/** The toolbar's one row, the same height as a compact ribbon panel. */
-export const TOOLBAR_HEIGHT = RIBBON_COMPACT_PANEL_HEIGHT;
 
 /**
  * Reject a breakpoint that would make automatic layout unpredictable. Owners

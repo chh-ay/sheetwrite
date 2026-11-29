@@ -66,7 +66,6 @@ import {
   ZOOM_MAX,
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
-  TAB_BAR_HEIGHT,
 } from "./grid-constants.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
@@ -94,7 +93,7 @@ import {
 } from "./resource-accounting.js";
 import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
-import { assertRibbonConfig, ribbonHeight, TOOLBAR_HEIGHT } from "./ribbon/ribbon-metrics.js";
+import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
@@ -199,7 +198,7 @@ import type {
   TransactionResourceLimits,
 } from "./types/transaction.js";
 import { hasInputMessage } from "./validation-rule.js";
-import { seedWidgetTheme, tabBarFont } from "./widget-theme.js";
+import { seedWidgetTheme } from "./widget-theme.js";
 import { WorkerRenderer } from "./worker-renderer.js";
 
 /** Platform fallback used when no reliable browser scroll clamp can be measured. */
@@ -602,6 +601,25 @@ export class GridImpl implements Grid {
   private tab_bar: HTMLDivElement | null = null;
   private sheet_tabs: SheetTabs | null = null;
   private tab_bar_height = 0;
+  /**
+   * The tab bar's and the toolbar's heights come from the stylesheet, so they
+   * change with the text size and density; the viewport follows them. The
+   * ribbon reports its own through `onHeightChange`.
+   */
+  private readonly chrome_resized: ResizeObserver | null =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver((entries) => {
+          for (const { target } of entries) {
+            if (!target.isConnected) continue;
+            const height = target.getBoundingClientRect().height;
+            if (target === this.tab_bar) {
+              if (height !== this.tab_bar_height) this.set_tab_bar_height(height);
+            } else if (height !== this.toolbar_height) {
+              this.set_toolbar_height(height);
+            }
+          }
+        });
   private keyboard_policy: boolean | KeyboardOptions | ((e: KeyboardEvent) => boolean) = true;
   private keymap: Keymap;
   private zoom = 1;
@@ -831,8 +849,6 @@ export class GridImpl implements Grid {
       this.base_theme,
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
-
-    this.tab_bar_height = opts.config?.tabs !== false ? TAB_BAR_HEIGHT : 0;
 
     this.document = new DocumentController({
       store: this.store,
@@ -1411,7 +1427,7 @@ export class GridImpl implements Grid {
       previewWindow: () => this.format_preview,
     });
 
-    if (this.tab_bar_height > 0) this.build_tab_bar();
+    if (config?.tabs !== false) this.build_tab_bar();
 
     this.dispose_store = this.store.on("change", (event) => this.on_store_change(event));
 
@@ -1425,6 +1441,7 @@ export class GridImpl implements Grid {
       const resize_observer = new ResizeObserver(() => this.on_resize());
       resize_observer.observe(host);
       this.lifetime.add(() => resize_observer.disconnect());
+      this.lifetime.add(() => this.chrome_resized?.disconnect());
     }
 
     this.arm_resolution_listener();
@@ -1880,17 +1897,18 @@ export class GridImpl implements Grid {
 
   private build_tab_bar(): void {
     const bar = document.createElement("div");
-    bar.className = "sheetwrite-tabbar";
-    // Positioning is behavior (the bar reserves this.tabBarHeight in the host
-    // layout); everything cosmetic lives in styles.css behind CSS custom
-    // properties seeded from the theme, so host CSS can restyle freely.
+    bar.className = "sheetwrite-scope sheetwrite-tabbar";
+    bar.dataset.size = "sm";
+    // Positioning is behavior (the viewport ends above the bar); its height
+    // and everything cosmetic live in tabs.css behind CSS custom properties
+    // seeded from the theme, so host CSS can restyle freely.
     bar.style.position = "absolute";
     bar.style.left = "0";
     bar.style.right = "0";
     bar.style.bottom = "0";
-    bar.style.height = `${this.tab_bar_height}px`;
     this.host.appendChild(bar);
     this.tab_bar = bar;
+    this.chrome_resized?.observe(bar);
     this.sheet_tabs = new SheetTabs(bar, {
       onActivate: (id) => this.setActiveSheet(id),
       focusSheet: () => this.host.focus({ preventScroll: true }),
@@ -1911,17 +1929,21 @@ export class GridImpl implements Grid {
     this.render_tabs();
   }
 
-  /** Re-seed the tab bar's CSS custom properties from the (base) theme. */
+  /**
+   * Re-seed the tab bar's CSS custom properties from the (base) theme, then
+   * end the viewport above the bar's height, which tabs.css derives from the
+   * bar's text.
+   */
   private sync_tab_bar_theme(): void {
     const bar = this.tab_bar;
     if (!bar) return;
-    bar.style.setProperty("--sheetwrite-tab-font", tabBarFont(this.base_theme.font));
     bar.style.setProperty("--sheetwrite-tab-bg", this.base_theme.bg);
     bar.style.setProperty("--sheetwrite-tab-fg", this.base_theme.headerFg);
     bar.style.setProperty("--sheetwrite-tab-border", this.base_theme.gridLine);
-    bar.style.setProperty("--sheetwrite-tab-hover-bg", this.base_theme.headerBg);
-    bar.style.setProperty("--sheetwrite-tab-active-bg", this.base_theme.selection);
     bar.style.setProperty("--sheetwrite-tab-active-fg", this.base_theme.selectionBorder);
+    this.tab_bar_height = bar.getBoundingClientRect().height;
+    this.viewport_el.style.bottom = `${this.tab_bar_height}px`;
+    this.panel_host.style.bottom = `${this.tab_bar_height}px`;
   }
 
   private render_tabs(): void {
@@ -3261,10 +3283,18 @@ export class GridImpl implements Grid {
     if (!config || config.toolbar === false) return;
 
     const ribbon = Boolean(config.ribbon) && !Array.isArray(config.toolbar);
+    // The ribbon spans the host, so the host's width decides its layout now.
+    const layout = typeof config.ribbon === "object" ? config.ribbon : {};
+    const placeholder = chromePlaceholder(ribbon ? layout : null, this.host.clientWidth);
+    this.place_chrome(placeholder);
+    build.add(() => placeholder.remove());
+    this.toolbar_height = placeholder.getBoundingClientRect().height;
+
     const failed = (error: unknown): void => {
       if (build.closed) return;
 
       // Give the space back and tell the user; the load error still reaches the host.
+      placeholder.remove();
       this.set_toolbar_height(0);
       this.action_feedback.show(
         `The ${ribbon ? "ribbon" : "toolbar"} could not load: ${errorDetail(error)}`,
@@ -3273,18 +3303,18 @@ export class GridImpl implements Grid {
     };
 
     if (!ribbon) {
-      this.toolbar_height = TOOLBAR_HEIGHT;
       void import("./ribbon/command-toolbar.js").then(({ CommandToolbar: ToolbarClass }) => {
-        if (!build.closed) this.mount_toolbar(build, ToolbarClass, config);
+        if (build.closed) return;
+        placeholder.remove();
+        this.mount_toolbar(build, ToolbarClass, config);
       }, failed);
       return;
     }
 
-    // The ribbon spans the host, so the host's width decides its layout now.
-    const layout = typeof config.ribbon === "object" ? config.ribbon : {};
-    this.toolbar_height = ribbonHeight(layout, this.host.clientWidth);
     void import("./ribbon/ribbon.js").then(({ Ribbon: RibbonClass }) => {
-      if (!build.closed) this.mount_ribbon(build, RibbonClass, config);
+      if (build.closed) return;
+      placeholder.remove();
+      this.mount_ribbon(build, RibbonClass, config);
     }, failed);
   }
 
@@ -3547,9 +3577,14 @@ export class GridImpl implements Grid {
       ...(Array.isArray(config.toolbar) ? { items: config.toolbar } : {}),
       ...(config.icons === undefined ? {} : { icons: config.icons }),
     });
-    toolbar.element.style.height = `${TOOLBAR_HEIGHT}px`;
     this.place_chrome(toolbar.element);
-    build.add(() => toolbar.destroy());
+    build.add(() => {
+      this.chrome_resized?.unobserve(toolbar.element);
+      toolbar.destroy();
+    });
+    this.chrome_resized?.observe(toolbar.element);
+    const height = toolbar.element.getBoundingClientRect().height;
+    if (height !== this.toolbar_height) this.set_toolbar_height(height);
   }
 
   private mount_ribbon(build: Scope, RibbonClass: typeof Ribbon, config: GridConfig): void {
@@ -3568,6 +3603,14 @@ export class GridImpl implements Grid {
     this.toolbar_height = height;
     this.viewport_el.style.top = `${height}px`;
     this.panel_host.style.top = `${height}px`;
+    this.apply_layout();
+    this.render();
+  }
+
+  private set_tab_bar_height(height: number): void {
+    this.tab_bar_height = height;
+    this.viewport_el.style.bottom = `${height}px`;
+    this.panel_host.style.bottom = `${height}px`;
     this.apply_layout();
     this.render();
   }
@@ -3646,10 +3689,11 @@ export class GridImpl implements Grid {
 
     this.sheet_tabs?.destroy();
     this.sheet_tabs = null;
+    if (this.tab_bar) this.chrome_resized?.unobserve(this.tab_bar);
     this.tab_bar?.remove();
     this.tab_bar = null;
-    this.tab_bar_height = config?.tabs !== false ? TAB_BAR_HEIGHT : 0;
-    if (this.tab_bar_height > 0) this.build_tab_bar();
+    this.tab_bar_height = 0;
+    if (config?.tabs !== false) this.build_tab_bar();
 
     this.viewport_el.style.top = `${this.toolbar_height}px`;
     this.viewport_el.style.bottom = `${this.tab_bar_height}px`;

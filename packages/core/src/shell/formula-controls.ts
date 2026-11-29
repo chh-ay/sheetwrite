@@ -58,7 +58,7 @@ export function createNameBox(
 ): ShellPiece {
   const input = document.createElement("input");
   input.type = "text";
-  input.className = "sheetwrite-shell-namebox";
+  input.className = "sheetwrite-input sheetwrite-shell-namebox";
   input.setAttribute("aria-label", options.label ?? "Cell reference");
   input.autocomplete = "off";
   input.spellcheck = false;
@@ -191,8 +191,6 @@ export function createNameBox(
   };
 }
 
-const FORMULA_BAR_MIN_HEIGHT = 32;
-
 /** Options for {@link createFormulaBar}. */
 export interface FormulaBarOptions {
   /** Called after Enter commits or Escape cancels, so the grid regains focus. */
@@ -233,7 +231,7 @@ export function createFormulaBar(
   input.wrap = "off";
   input.setAttribute("aria-multiline", "true");
   input.setAttribute(EDIT_SURFACE_ATTRIBUTE, "");
-  input.className = "sheetwrite-shell-formula";
+  input.className = "sheetwrite-textarea sheetwrite-shell-formula";
   input.setAttribute("aria-label", options.label ?? "Formula bar");
   input.autocomplete = "off";
   input.spellcheck = false;
@@ -258,7 +256,7 @@ export function createFormulaBar(
   let sized_lines = -1;
 
   const size = (): void => {
-    sizeEditorTextarea(input, FORMULA_BAR_MIN_HEIGHT);
+    sizeEditorTextarea(input);
     sized_lines = editorLineCount(input.value);
   };
 
