@@ -50,11 +50,14 @@
 
 /* ── Shared parts ─────────────────────────────────────────────────────── */
 
-/* A miniature sheet: every row a subgrid of one column template. */
+/* A miniature sheet: every row a subgrid of one column template. The markup
+   sets the templates (`--hub-columns`, `--hub-narrow-columns`), as it sets
+   each bar's `--hub-share` or `--hub-bar`: layout values local to a scene,
+   not site tokens. */
 .sw-hub-sheet {
   display: grid;
   min-width: 0;
-  grid-template-columns: var(--sw-hub-columns);
+  grid-template-columns: var(--hub-columns);
   overflow: hidden;
   border: 1px solid var(--sw-hub-line);
   border-radius: 0.375em;
@@ -94,7 +97,7 @@
 /* Narrow cards drop the cells marked wide, and their columns. */
 @container sw-hub-art (width < 25rem) {
   .sw-hub-sheet {
-    grid-template-columns: var(--sw-hub-narrow-columns);
+    grid-template-columns: var(--hub-narrow-columns);
   }
 
   .sw-hub-sheet__cell[data-wide] {
@@ -356,8 +359,14 @@
   font-weight: var(--sw-weight-semibold);
 }
 
-.sw-hub-app__sheet > .sw-hub-sheet__row:last-child {
+/* The total: the last row before the spare ones. */
+.sw-hub-app__sheet > .sw-hub-sheet__row:nth-last-child(1 of :not([data-tone="spare"])) {
   font-weight: var(--sw-weight-semibold);
+}
+
+/* Empty rows under the total, for a pane taller than the scene (hub.css). */
+.sw-hub-app__sheet > .sw-hub-sheet__row[data-tone="spare"] {
+  display: none;
 }
 
 .sw-hub-scene [data-tone="selected"] {
@@ -628,7 +637,7 @@
 
 .sw-hub-dash__bars i {
   width: 72%;
-  height: calc(var(--sw-hub-bar) * 2.8em);
+  height: calc(var(--hub-bar) * 2.8em);
   border-radius: 0.2em 0.2em 0 0;
   background: var(--sw-hub-accent);
 }
@@ -1090,7 +1099,7 @@
 
 .sw-hub-tele__bars i {
   flex: 1;
-  height: var(--sw-hub-share);
+  height: var(--hub-share);
   border-radius: 1px 1px 0 0;
   background: color-mix(in srgb, var(--sw-hub-accent) 45%, var(--sw-hub-line));
 }
@@ -1371,7 +1380,7 @@
 }
 
 .sw-hub-records b {
-  width: var(--sw-hub-share);
+  width: var(--hub-share);
   height: 0.7em;
   border-radius: 0.2em;
   background: color-mix(in srgb, var(--sw-hub-accent) 35%, transparent);

@@ -295,12 +295,31 @@
   grid-template-rows: auto;
 }
 
-/* Desktop, every card shown: the app card takes two thirds beside Analysis,
-   so the nine cards after them fill three rows of thirds with no orphan. Its
-   scene fills its pane, however tall the row beside it is. */
+/* Desktop, every card shown: the app card takes two thirds and two rows,
+   with Analysis and Data model stacked beside it, so the fifteen cards after
+   them fill five rows of thirds with no orphan. In a pane that tall its
+   scene sits above the copy and shows the sheet's empty rows under the
+   total (hub-scenes.css hides them elsewhere). */
 @media (min-width: 80rem) {
   .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] {
     grid-column: span 8;
+    grid-row: span 2;
+  }
+
+  .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] > .sw-hub-launch {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+
+  .sw-hub-scenes[data-group="all"] > li[data-owner="spreadsheet"] .sw-hub-launch__body {
+    border-top: 1px solid color-mix(in srgb, var(--sw-hub-accent) 40%, var(--sw-border));
+    border-left: 0;
+  }
+
+  .sw-hub-scenes[data-group="all"]
+    > li[data-owner="spreadsheet"]
+    .sw-hub-sheet__row[data-tone="spare"] {
+    display: grid;
   }
 }
 
@@ -331,6 +350,17 @@
   .sw-hub-scenes > li,
   .sw-hub-scenes > li[data-kind="framework"] {
     grid-column: span 6;
+  }
+}
+
+/* In pairs, a last shown card with no partner takes the whole row. The app
+   card has a row of its own, so it does not count towards the pairs. */
+@media (min-width: 40rem) and (max-width: 79.999rem) {
+  .sw-hub-scenes
+    > li:nth-child(odd of :not([hidden], [data-owner="spreadsheet"])):nth-last-child(
+      1 of :not([hidden])
+    ) {
+    grid-column: 1 / -1;
   }
 }
 

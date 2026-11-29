@@ -108,8 +108,8 @@ function Sheet(
       data-head={props.head || undefined}
       data-letters={props.letters || undefined}
       style={{
-        "--sw-hub-columns": props.columns,
-        "--sw-hub-narrow-columns": props.narrow_columns ?? props.columns,
+        "--hub-columns": props.columns,
+        "--hub-narrow-columns": props.narrow_columns ?? props.columns,
       }}
     >
       <For each={props.rows}>
@@ -231,6 +231,27 @@ const APP_ROWS: readonly SheetRow[] = [
   ],
 ];
 
+/**
+ * Empty rows under the total, shown only when the card's pane is tall
+ * enough (the desktop layout, where the app card spans two rows).
+ */
+const APP_SPARE_ROWS = 10;
+const APP_ROWS_WITH_SPARES: readonly SheetRow[] = [
+  ...APP_ROWS,
+  ...Array.from({ length: APP_SPARE_ROWS }, (_, index): SheetRow => [
+    String(APP_ROWS.length + index),
+    "",
+    "",
+    "",
+    "",
+    { text: "", wide: true },
+    { text: "", wide: true },
+  ]),
+];
+const APP_SPARE_TONES: Readonly<Record<number, string>> = Object.fromEntries(
+  Array.from({ length: APP_SPARE_ROWS }, (_, index) => [APP_ROWS.length + index, "spare"]),
+);
+
 function SpreadsheetScene() {
   return (
     <Scene caption="ribbon · formula bar · sheet tabs · folds when narrow" id="spreadsheet">
@@ -293,7 +314,8 @@ function SpreadsheetScene() {
           letters
           columns="auto 1.1fr 1.3fr 0.6fr 0.9fr 1.1fr 0.7fr"
           narrow_columns="auto 1.1fr 1.3fr 0.6fr 0.9fr"
-          rows={APP_ROWS}
+          row_tones={APP_SPARE_TONES}
+          rows={APP_ROWS_WITH_SPARES}
         />
         <span class="sw-hub-app__tabs">
           <i data-on="true">Sales</i>
@@ -447,7 +469,7 @@ function DashboardsScene() {
           <span class="sw-hub-dash__bars">
             <For each={DASHBOARD_CHANNELS}>
               {(bar) => (
-                <span style={{ "--sw-hub-bar": bar.share }}>
+                <span style={{ "--hub-bar": bar.share }}>
                   <b>${bar.revenue}K</b>
                   <i />
                   <small>{bar.channel}</small>
@@ -763,7 +785,7 @@ function PerformanceScene() {
         <span class="sw-hub-tele__bars">
           <For each={FRAME_HEIGHTS}>
             {(height) => (
-              <i data-long={height >= 58 || undefined} style={{ "--sw-hub-share": `${height}%` }} />
+              <i data-long={height >= 58 || undefined} style={{ "--hub-share": `${height}%` }} />
             )}
           </For>
         </span>
@@ -956,7 +978,7 @@ function HostRowsScene() {
           {(row) => (
             <span data-edited={("edited" in row && row.edited) || undefined}>
               <code>{row.id}</code>
-              <b style={{ "--sw-hub-share": `${row.share}%` }} />
+              <b style={{ "--hub-share": `${row.share}%` }} />
               <small>{row.arr}</small>
             </span>
           )}
