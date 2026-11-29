@@ -92,7 +92,7 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
           </For>
         </div>
         <button
-          class="sw-terminal__copy"
+          class="sw-icon-button sw-terminal__copy"
           {...pendingProps(copy.pending)}
           onClick={() => {
             // The command at click time, as the copied text.

@@ -1194,6 +1194,15 @@ export interface GridEvents {
     request: Omit<DataSourceRequest, "signal">;
     error: SheetwriteError;
   };
+  /**
+   * The rows the grid shows started (`waiting: true`) or stopped waiting on
+   * `DataSource.getRows`. Fires once per change, a microtask after it, so a
+   * listener added right after `createGrid` hears the first wait. `sheet` is
+   * the sheet whose rows were awaited, also when the wait ends after a switch
+   * to another sheet. While it waits, the grid's `role="grid"` element is
+   * `aria-busy`.
+   */
+  "loading-change": { sheet: SheetId; waiting: boolean };
   /** Built-in toolbar/context-menu export failed after its action was dispatched. */
   "export-error": { format: "csv" | "xlsx"; error: SheetwriteError };
   /** A chart object on the active sheet was selected; `null` when no object is selected. */

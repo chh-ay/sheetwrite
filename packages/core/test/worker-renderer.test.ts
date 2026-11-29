@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 
+import { createAdapterGridController } from "../src/adapter.js";
 import type { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -375,6 +376,38 @@ describe("WorkerRenderer", () => {
       expect(worker.terminations).toBe(1);
       grid.destroy();
       expect(host.querySelectorAll("canvas")).toHaveLength(0);
+    } finally {
+      restore_stubs();
+    }
+  });
+
+  it("keeps an adapter's cover until the paint worker's first frame", async () => {
+    await initSheetwrite();
+    const restore_stubs = installCanvasTestStubs();
+    try {
+      const host = mountHost();
+      const states: string[] = [];
+      const ready: number[] = [];
+      const controller = createAdapterGridController(
+        { onReady: (event) => ready.push(event.generation) },
+        {
+          publish() {},
+          setInitializationState: (state) => states.push(state),
+          reportConsumerFailure(error) {
+            throw error;
+          },
+        },
+      );
+      controller.mount(host, {
+        options: { workbook: makeWorkbook(5), data: makeColumnarData(5), renderer: "worker" },
+      });
+      expect(ready).toEqual([1]);
+      expect(states).not.toContain("ready");
+
+      latest_worker().emitMessage({ type: "ready" });
+      latest_worker().emitMessage({ type: "painted" });
+      expect(states.at(-1)).toBe("ready");
+      controller.unmount();
     } finally {
       restore_stubs();
     }

@@ -27,6 +27,7 @@ import {
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
+import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
 import { attachDashboardView, type DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
@@ -239,7 +240,7 @@ export function measureMaxElementHeight(
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
 /** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
-const DEFAULT_COL_WIDTH = 100;
+export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
@@ -399,7 +400,7 @@ export const DEFAULT_THEME: Theme = {
  * clips at 6-7 digit row counts. An explicit `rowHeaderWidth: 0` still hides
  * the gutter entirely.
  */
-function adaptive_row_header_width(theme: Theme, data_row_count: number): number {
+export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): number {
   if (theme.rowHeaderWidth <= 0) return theme.rowHeaderWidth;
   const digits = String(Math.max(1, data_row_count)).length;
   const font_match = /(\d+(?:\.\d+)?)px/.exec(theme.font);
@@ -513,6 +514,23 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
       .replace(/\s{2,}/g, " ")
       .trim();
   return theme;
+}
+
+/**
+ * Callbacks waiting for a grid's first painted frame. A grid leaves the map
+ * when it paints it: the canvas renderer paints in the constructor, the
+ * worker renderer when its worker has started, which can take seconds.
+ */
+const first_frame_waiters = new WeakMap<Grid, Array<() => void>>();
+
+/**
+ * Calls `callback` once `grid` has painted its first frame, at once when it
+ * already has. Adapters keep their loading cover over the host until then.
+ */
+export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
+  const waiters = first_frame_waiters.get(grid);
+  if (waiters) waiters.push(callback);
+  else callback();
 }
 
 /**
@@ -652,6 +670,8 @@ export class GridImpl implements Grid {
   private readonly held_keys: KeyboardEvent[] = [];
   private readonly notes: NotePopover;
   private readonly action_feedback: ActionFeedback;
+  /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
+  private skeleton: HTMLElement | null;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
   private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
@@ -682,6 +702,7 @@ export class GridImpl implements Grid {
     "hyperlink-activate": new Set(),
     "renderer-fallback": new Set(),
     "datasource-error": new Set(),
+    "loading-change": new Set(),
     "mutation-rejected": new Set(),
     "export-error": new Set(),
     "theme-change": new Set(),
@@ -696,6 +717,8 @@ export class GridImpl implements Grid {
 
   private theme: Theme;
   private active_sheet: SheetId;
+  /** The sheet whose rows the view waits on; a `loading-change` stop reports it. */
+  private loading_sheet: SheetId = "";
   /** Memoized active `Sheet` object; invalidated on store change / tab switch. */
   private active_sheet_cache: Sheet | null = null;
   /** Shows the dashboard view while a dashboard sheet is active; spreadsheet grids only. */
@@ -935,7 +958,17 @@ export class GridImpl implements Grid {
           this.window_content_revision += 1;
           this.schedule_render();
         },
-        onVisibleWaitChange: (waiting) => this.aria_mirror.setBusy(waiting),
+        onVisibleWaitChange: (waiting) => {
+          if (waiting) this.loading_sheet = this.active_sheet;
+          this.aria_mirror.setBusy(waiting);
+          // The first paint runs inside the constructor, before any listener
+          // can subscribe, so each change is delivered a microtask later.
+          const event = { sheet: this.loading_sheet, waiting };
+          queueMicrotask(() => {
+            if (this.lifetime.closed) return;
+            for (const fn of this.listeners["loading-change"]) fn(event);
+          });
+        },
         onError: (request, error) => {
           // Identifiers and numbers only: column keys are host text, and a wide
           // request can hold thousands of bands.
@@ -1103,6 +1136,9 @@ export class GridImpl implements Grid {
       this.lifetime.add(() => host.removeAttribute("aria-description"));
     }
     this.action_feedback = attachActionFeedback(this, host, this.lifetime);
+    first_frame_waiters.set(this, []);
+    this.skeleton = host.querySelector<HTMLElement>(":scope > .sheetwrite-skeleton");
+    this.lifetime.add(() => this.remove_skeleton());
 
     const config = this.config;
     this.create_toolbar(config);
@@ -1450,6 +1486,7 @@ export class GridImpl implements Grid {
     // A host store built before an engine stop starts this grid read-only.
     if (this.engine_generation !== engineGeneration()) this.on_engine_failed(engineFailedError());
     this.render();
+    if (this.active_renderer_kind === "canvas") this.first_frame_painted();
     // Registered last: a constructor that throws earlier leaves no listener
     // behind. A trap in the first paint reaches `on_engine_failed` through `onEngineTrap`.
     this.remove_engine_failure_listener = onEngineFailure((failure) =>
@@ -1813,9 +1850,12 @@ export class GridImpl implements Grid {
     if (opts.renderer === "worker") {
       try {
         let worker: WorkerRenderer;
-        worker = new WorkerRenderer(opts.workerUrl, {}, (error) => {
-          this.fallback_worker_renderer(worker, error);
-        });
+        worker = new WorkerRenderer(
+          opts.workerUrl,
+          {},
+          (error) => this.fallback_worker_renderer(worker, error),
+          () => this.first_frame_painted(),
+        );
         worker.mount(host, this.theme);
         this.active_renderer_kind = "worker";
         return worker;
@@ -1847,8 +1887,32 @@ export class GridImpl implements Grid {
     this.renderer = canvas;
     this.active_renderer_kind = "canvas";
     this.apply_layout();
-    this.schedule_render();
+    // A worker that failed before its first frame leaves the host covered: paint now.
+    this.render();
+    this.first_frame_painted();
     this.emit_renderer_fallback(error);
+  }
+
+  /**
+   * The first frame is on screen: release the adapters waiting for it, and
+   * fade the skeleton off the host.
+   */
+  private first_frame_painted(): void {
+    const waiters = first_frame_waiters.get(this);
+    if (!waiters) return;
+
+    first_frame_waiters.delete(this);
+    const skeleton = this.skeleton;
+    if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
+    for (const waiter of waiters) waiter();
+  }
+
+  private remove_skeleton(): void {
+    if (!this.skeleton) return;
+
+    this.skeleton.remove();
+    this.skeleton = null;
+    this.host.removeAttribute("aria-busy");
   }
 
   private emit_renderer_fallback(error: unknown): void {
@@ -2106,7 +2170,7 @@ export class GridImpl implements Grid {
 
   /** The gutter tracks the active sheet's digit count; identity when unchanged. */
   private with_adaptive_gutter(theme: Theme, row_count: number): Theme {
-    const row_header_width = adaptive_row_header_width(theme, row_count);
+    const row_header_width = adaptiveRowHeaderWidth(theme, row_count);
     return row_header_width === theme.rowHeaderWidth
       ? theme
       : { ...theme, rowHeaderWidth: row_header_width };
@@ -3338,7 +3402,13 @@ export class GridImpl implements Grid {
       ({ FindBar: FindBarClass }) => {
         if (build.closed) return;
         if (!this.find_bar) {
-          const find_bar = new FindBarClass(this.host, this.base_theme, this, this.read_only);
+          const find_bar = new FindBarClass(
+            this.host,
+            this.base_theme,
+            this,
+            this.read_only,
+            this.config?.icons,
+          );
           this.find_bar = find_bar;
           build.add(() => {
             find_bar.destroy();
@@ -3760,6 +3830,7 @@ export class GridImpl implements Grid {
       await replace_document(
         {
           grid: this,
+          element: this.host,
           store: this.loadable,
           cancelOperations: () => this.document_operations?.close(),
           windows: this.read_windows,

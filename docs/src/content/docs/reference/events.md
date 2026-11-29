@@ -40,6 +40,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `theme-change` | `{ theme: Theme }`, after `setTheme` or `replaceTheme` changes the base theme. |
 | `renderer-fallback` | `{ requested: "worker"; error: SheetwriteError }`, once, when the worker renderer could not start or stopped. `error.context.failure` is `spawn`, `crash`, `protocol`, `timeout` or `fatal`. |
 | `datasource-error` | `{ request; error: SheetwriteError }`; `request` is the `DataSourceRequest` without its `signal`. `error.context` holds the request numbers, `columnBandCount` and the `start` and `end` of the first 64 column bands; read the column keys from `request`. |
+| `loading-change` | `{ sheet: SheetId; waiting: boolean }`, when the rows the grid shows start or stop waiting on `DataSource.getRows`; once per change, a microtask after it. `sheet` is the sheet whose rows were awaited. Adapters: React `onLoadingChange`, Vue `@loading-change`, Svelte `onLoadingChange`. See [Loading states](/docs/frameworks/lifecycle/#react-to-loading). |
 | `export-error` | `{ format: "csv" \| "xlsx"; error: SheetwriteError }`, when a built-in toolbar or context-menu export fails. |
 | `chart-select` | `ChartRef \| null`, when a chart on the active sheet is selected; `null` when no chart is selected. |
 | `chart-activate` | `ChartRef`, when the user presses Enter on a selected chart, for example to open its editor. |

@@ -61,8 +61,14 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   height?: number | string;
   /** Fills the parent's available size. */
   fill?: true;
-  /** Content shown until initialization succeeds. */
+  /**
+   * Content that covers the host while WASM loads and until the grid's first
+   * frame is painted, then fades out; also shown when initialization fails.
+   * Without it the adapter shows the built-in skeleton.
+   */
   fallback?: Snippet;
+  /** `false` shows nothing instead of the built-in skeleton while the grid loads. */
+  skeleton?: boolean;
   /** Bindable live Grid, cleared on reset or unmount. */
   grid?: Grid;
 }

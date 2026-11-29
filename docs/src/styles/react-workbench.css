@@ -56,7 +56,7 @@
   min-width: calc(var(--sw-space-4) * 5.5);
   padding: calc(var(--sw-space-1) * 1.5) var(--sw-space-2);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: var(--sw-surface-0);
   color: var(--sw-accent-strong);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-mono);
@@ -80,7 +80,7 @@
   min-height: calc(var(--sw-space-4) * 2);
   padding-inline: var(--sw-space-2);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font: var(--sw-weight-medium) var(--sw-text-caption) / 1 var(--sw-font-mono);
@@ -90,7 +90,7 @@
 .sw-rwb-editrow__field input:focus-visible,
 .sw-rwb-tools__field input:focus-visible {
   border-color: var(--sw-accent);
-  outline-offset: calc(-1 * var(--sw-focus-ring-width));
+  outline-offset: calc(-1 * var(--sw-focus-width));
 }
 
 /* Disabled inputs still carry the row's only instruction ("select a cell"),
@@ -115,7 +115,7 @@
   min-height: calc(var(--sw-space-4) * 2);
   padding-inline: var(--sw-space-2);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-body);
@@ -496,7 +496,7 @@
 .sw-rwb-toolgroup kbd {
   padding: 0 var(--sw-space-1);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: var(--sw-surface-0);
   color: var(--sw-fg-strong);
   font-family: var(--sw-font-mono);
@@ -529,7 +529,7 @@
   align-items: center;
   padding-inline: var(--sw-space-2);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-body);
@@ -540,7 +540,7 @@
 .sw-rwb-workflow__import input,
 .sw-rwb .sw-rwb-workflow__import input:disabled {
   position: absolute;
-  inset: calc(-1 * var(--sw-border-width));
+  inset: calc(-1 * var(--sw-hairline));
   opacity: 0;
   cursor: pointer;
 }

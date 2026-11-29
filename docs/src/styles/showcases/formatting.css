@@ -6,7 +6,7 @@
 .sw-formatting-caption {
   margin: 0;
   padding: var(--sw-space-2) var(--sw-space-4);
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-2);
 }
 
