@@ -356,7 +356,7 @@
     "@sheetwrite/core#.#SyncVersionGapRequest": "1129195c67df",
     "@sheetwrite/core#.#TableColumnRef": "bccc22174af0",
     "@sheetwrite/core#.#TableRelationship": "2cfbc99b5cff",
-    "@sheetwrite/core#.#Theme": "5c5b171d9e4b",
+    "@sheetwrite/core#.#Theme": "91d389d8794e",
     "@sheetwrite/core#.#ToolbarActionName": "c7e7a1ad13bf",
     "@sheetwrite/core#.#ToolbarIcon": "9be24bdded03",
     "@sheetwrite/core#.#ToolbarItem": "624e026f8097",

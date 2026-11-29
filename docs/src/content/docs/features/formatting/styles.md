@@ -98,6 +98,7 @@ interface Theme {
   gridLine: string;
   headerBg: string;
   headerFg: string;
+  accent: string;            // primary buttons, checked boxes, pressed toggles, focus rings
   selection: string;
   selectionBorder: string;
   rowHeight: number;
@@ -119,6 +120,7 @@ interface Theme {
 | `gridLine` | `"#eeeeee"` |
 | `headerBg` | `"#f4ede1"` |
 | `headerFg` | `"#6b4a1f"` |
+| `accent` | `"#00744f"` (the stylesheet's dark variant: `"#3edc9b"`) |
 | `selection` | `"#2563eb22"` |
 | `selectionBorder` | `"#2563eb"` |
 | `rowHeight` | `28` |
@@ -172,6 +174,7 @@ const DARK: Partial<Theme> = {
   gridLine: "#26262a",
   headerBg: "#1a160f",
   headerFg: "#e8c98a",
+  accent: "#3edc9b",
   selection: "#e8c98a22",
   selectionBorder: "#e8c98a",
 };
@@ -193,7 +196,7 @@ import "@sheetwrite/core/styles.css";
 
 | Part | What it styles | Needed when |
 | --- | --- | --- |
-| `grid.css` | The grid host, the cell editor, data validation lists, notes, action messages, dialogs such as the merge warning, and the theme variables | Always |
+| `grid.css` | The grid host, the cell editor, data validation lists, notes, action messages, dialogs such as the merge warning, and the theme variables. It imports `tokens.css` and `primitives.css` (below) | Always |
 | `formula-help.css` | The function list, argument guide and colored references while a formula is edited | Always, unless users never type formulas |
 | `find.css` | The find and replace bar | `find` is not `false` |
 | `ribbon.css` | The ribbon, the toolbar, and their menus and forms | `toolbar` or `ribbon` is set, or you call `createToolbar` or `createRibbon` |
@@ -230,6 +233,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-grid-line` | `gridLine` |
 | `--sheetwrite-header-bg` | `headerBg` |
 | `--sheetwrite-header-fg` | `headerFg` |
+| `--sheetwrite-accent` | `accent` |
 | `--sheetwrite-selection` | `selection` |
 | `--sheetwrite-selection-border` | `selectionBorder` |
 | `--sheetwrite-row-height` | `rowHeight` (parsed as a number) |
@@ -252,7 +256,7 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-widget-bg` | Widget and dashboard card background | theme `bg` |
 | `--sheetwrite-widget-fg` | Widget text color | theme `fg` |
 | `--sheetwrite-widget-border` | Borders and separators for toolbar, find and menu chrome | theme `gridLine` |
-| `--sheetwrite-widget-accent` | Accented labels | theme `headerFg` |
+| `--sheetwrite-widget-accent` | Accents: primary buttons, checked boxes, pressed toggles, focus rings, the active ribbon tab | theme `accent` |
 | `--sheetwrite-widget-selection` | Selected rows and values | theme `selection` |
 | `--sheetwrite-toolbar-bg` | Toolbar background | theme `headerBg` |
 | `--sheetwrite-toolbar-fg` | Toolbar text | theme `headerFg` |
@@ -296,6 +300,45 @@ darkBtn.addEventListener("click", () => {
   stage.setAttribute("data-theme", "dark");
 });
 ```
+
+### Theming and CSS tokens
+
+Every size and colour in the stylesheet comes from a few inputs in `@sheetwrite/core/styles/tokens.css`. The rest is derived from them with `calc()`, `max()` and `color-mix()`, so a change to one input reaches every control, menu, panel and dialog. Set an input in your own CSS on any ancestor of the grid, on the grid host, or on one widget:
+
+| Input | Default | Controls |
+| --- | --- | --- |
+| `--sheetwrite-py` | `0.5em` | Vertical padding: the density. A control is `2 × py` plus one line tall |
+| `--sheetwrite-px` | `0.75em` | Horizontal padding |
+| `--sheetwrite-font-size` | the inherited size (the theme's `font`) | Base of the type scale (ratio `--sheetwrite-type-ratio`, `1.08`) |
+| `--sheetwrite-radius-policy` | `0.375` | Corner radius as a fraction of half a control's height: `0` square, `1` a pill |
+| `--sheetwrite-target-fine` | `32px` | Smallest control with a mouse |
+| `--sheetwrite-target-dense` | `24px` | Smallest dense control (toolbars, dense lists) and chip |
+| `--sheetwrite-target-coarse` | `44px` | Smallest control on a touch screen |
+| `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
+| `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus colour. It is the `accent` field of `Theme`: set it on the grid host, as `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
+| `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
+| `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
+
+Hover, pressed, selected, muted text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colours, so cells and chrome stay in step when you change the theme.
+
+This makes every control roomier and squarer, and gives the chrome a blue accent on a warm surface:
+
+```css partial="host-scoped visual override" title="Change the density and the base colours"
+.my-app .sheetwrite {
+  --sheetwrite-py: 0.65em;
+  --sheetwrite-px: 1em;
+  --sheetwrite-radius-policy: 0.2;
+  --sheetwrite-surface: #fffaf3;
+  --sheetwrite-accent: #1f6fd1;
+}
+```
+
+An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-color-*`, `--sheetwrite-control-height` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
+
+`@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it.
+
+The tokens use the `lh` and `cap` units and `color-mix()`, which the browsers Sheetwrite supports all have.
 
 ## CellStyle
 

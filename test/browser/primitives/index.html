@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sheetwrite primitives</title>
+    <!-- The page under test is core's own stylesheet; this page only lays it out. -->
+    <link rel="stylesheet" href="../../../packages/core/styles.css" />
+    <style>
+      body { margin: 0; font: 13px system-ui, sans-serif; }
+      [data-theme="dark"] body { background: #0b0b0c; }
+      .page { padding: 16px; }
+      .inputs { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 16px; }
+      .inputs label { display: grid; gap: 2px; font-size: 12px; }
+      table { border-collapse: collapse; }
+      th, td { padding: 6px 10px; text-align: start; vertical-align: middle; }
+      th { font-weight: 600; font-size: 12px; opacity: 0.7; }
+      /* A cell stays a table cell, so every state lands in its own column. */
+      td.stack > * { margin: 4px 8px 4px 0; vertical-align: middle; }
+      .surface-demo { width: 220px; }
+    </style>
+  </head>
+  <body>
+    <main class="page sheetwrite sheetwrite-scope" id="scope">
+      <form class="inputs" id="inputs" aria-label="Foundation inputs">
+        <label>py (em) <input name="py" type="number" step="0.05" value="0.5" /></label>
+        <label>px (em) <input name="px" type="number" step="0.05" value="0.75" /></label>
+        <label>font size (px) <input name="font" type="number" step="1" value="13" /></label>
+        <label>radius policy <input name="policy" type="range" min="0" max="1" step="0.025" value="0.375" /></label>
+        <label>surface <input name="surface" type="color" value="#ffffff" /></label>
+        <label>ink <input name="ink" type="color" value="#111111" /></label>
+        <label>accent <input name="accent" type="color" value="#00744f" /></label>
+        <label>theme
+          <select name="theme"><option value="light">light</option><option value="dark">dark</option></select>
+        </label>
+        <button type="reset">Reset</button>
+      </form>
+
+      <table>
+        <thead>
+          <tr><th>Primitive</th><th>Default</th><th>On / selected</th><th>Disabled</th><th>Invalid</th></tr>
+        </thead>
+        <tbody>
+          <tr data-primitive="button">
+            <th>Button</th>
+            <td class="stack">
+              <button class="sheetwrite-button" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="bold"></span></span><span class="sheetwrite-label">Bold</span></button>
+              <button class="sheetwrite-button" type="button"><span class="sheetwrite-label">Text only</span></button>
+              <button class="sheetwrite-button" type="button"><span class="sheetwrite-label">Next</span><span class="sheetwrite-chevron" data-direction="end"></span></button>
+              <button class="sheetwrite-button" data-variant="primary" type="button"><span class="sheetwrite-label">Primary</span></button>
+              <button class="sheetwrite-button" data-variant="ghost" type="button"><span class="sheetwrite-label">Ghost</span></button>
+              <button class="sheetwrite-button" data-variant="danger" type="button"><span class="sheetwrite-label">Delete</span></button>
+            </td>
+            <td><button class="sheetwrite-button" aria-pressed="true" type="button"><span class="sheetwrite-label">Toggle</span></button></td>
+            <td><button class="sheetwrite-button" disabled type="button"><span class="sheetwrite-label">Disabled</span></button></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="icon-button">
+            <th>Icon button, split</th>
+            <td class="stack">
+              <button class="sheetwrite-icon-button" aria-label="Copy" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="copy"></span></span></button>
+              <span class="sheetwrite-split">
+                <button class="sheetwrite-button" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="paste"></span></span><span class="sheetwrite-label">Paste</span></button>
+                <button class="sheetwrite-icon-button" aria-label="Paste options" aria-haspopup="menu" type="button"><span class="sheetwrite-chevron"></span></button>
+              </span>
+              <button class="sheetwrite-button" data-size="sm" data-variant="ghost" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="bold"></span></span><span class="sheetwrite-label">Dense</span></button>
+            </td>
+            <td><button class="sheetwrite-icon-button" aria-pressed="true" aria-label="Bold" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="bold"></span></span></button></td>
+            <td><button class="sheetwrite-icon-button" disabled aria-label="Copy" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="copy"></span></span></button></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="input">
+            <th>Text, search, number</th>
+            <td class="stack">
+              <input class="sheetwrite-input" placeholder="Text" />
+              <label class="sheetwrite-field"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="find"></span></span><input class="sheetwrite-field-input" type="search" placeholder="Search" /><span class="sheetwrite-field-addon">12 of 340</span></label>
+              <input class="sheetwrite-input" type="number" value="42" />
+            </td>
+            <td></td>
+            <td><input class="sheetwrite-input" disabled value="Disabled" /></td>
+            <td><input class="sheetwrite-input" aria-invalid="true" value="Invalid" /></td>
+          </tr>
+          <tr data-primitive="textarea">
+            <th>Textarea</th>
+            <td><textarea class="sheetwrite-textarea" placeholder="Three lines"></textarea></td>
+            <td></td>
+            <td><textarea class="sheetwrite-textarea" disabled>Disabled</textarea></td>
+            <td><textarea class="sheetwrite-textarea" aria-invalid="true">Invalid</textarea></td>
+          </tr>
+          <tr data-primitive="select">
+            <th>Select, combobox</th>
+            <td class="stack">
+              <span class="sheetwrite-select"><select aria-label="Function"><option>Sum</option><option>Average</option></select><span class="sheetwrite-chevron"></span></span>
+              <button class="sheetwrite-button" aria-haspopup="listbox" type="button"><span class="sheetwrite-label">Dropdown</span><span class="sheetwrite-chevron"></span></button>
+              <label class="sheetwrite-field"><input class="sheetwrite-field-input" role="combobox" aria-expanded="false" value="Combobox" /><span class="sheetwrite-chevron"></span></label>
+            </td>
+            <td><button class="sheetwrite-button" aria-haspopup="listbox" aria-expanded="true" type="button"><span class="sheetwrite-label">Open</span><span class="sheetwrite-chevron"></span></button></td>
+            <td><span class="sheetwrite-select"><select disabled aria-label="Disabled"><option>Disabled</option></select><span class="sheetwrite-chevron"></span></span></td>
+            <td><span class="sheetwrite-select"><select aria-invalid="true" aria-label="Invalid"><option>Invalid</option></select><span class="sheetwrite-chevron"></span></span></td>
+          </tr>
+          <tr data-primitive="check">
+            <th>Checkbox, radio, switch</th>
+            <td class="stack">
+              <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" /> Checkbox</label>
+              <label class="sheetwrite-choice"><input class="sheetwrite-radio" type="radio" name="radio" /> Radio</label>
+              <label class="sheetwrite-choice"><input class="sheetwrite-switch" type="checkbox" role="switch" /> Switch</label>
+              <span class="sheetwrite-check" role="checkbox" aria-checked="mixed" aria-label="Mixed"></span>
+            </td>
+            <td class="stack">
+              <input class="sheetwrite-check" type="checkbox" checked aria-label="Checked" />
+              <input class="sheetwrite-radio" type="radio" name="radio" checked aria-label="Checked" />
+              <input class="sheetwrite-switch" type="checkbox" role="switch" checked aria-label="On" />
+            </td>
+            <td class="stack">
+              <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" disabled /> Disabled</label>
+              <label class="sheetwrite-choice"><input class="sheetwrite-check" type="checkbox" checked disabled /> Checked</label>
+              <span class="sheetwrite-check" role="checkbox" aria-checked="mixed" aria-disabled="true" aria-label="Mixed, disabled"></span>
+              <input class="sheetwrite-radio" type="radio" name="radio-off" checked disabled aria-label="Radio, disabled" />
+              <input class="sheetwrite-switch" type="checkbox" role="switch" checked disabled aria-label="Switch, disabled" />
+            </td>
+            <td><input class="sheetwrite-check" type="checkbox" aria-invalid="true" aria-label="Invalid" /></td>
+          </tr>
+          <tr data-primitive="segmented">
+            <th>Segmented, tabs</th>
+            <td>
+              <span class="sheetwrite-segmented" role="tablist" id="segmented-content">
+                <button class="sheetwrite-segment" role="tab" aria-selected="true" type="button">Number</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Alignment</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Font</button>
+              </span>
+            </td>
+            <td></td>
+            <td><span class="sheetwrite-segmented"><button class="sheetwrite-segment" disabled type="button">Disabled</button></span></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="segmented-full">
+            <th>Segmented, full width</th>
+            <td colspan="2">
+              <div class="sheetwrite-segmented" data-width="full" role="tablist" id="segmented-full" style="width: 420px">
+                <button class="sheetwrite-segment" role="tab" aria-selected="true" type="button">Settings</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Input Message</button>
+                <button class="sheetwrite-segment" role="tab" aria-selected="false" type="button">Error Alert</button>
+              </div>
+            </td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="chip">
+            <th>Chip, tag, key chip</th>
+            <td class="stack">
+              <span class="sheetwrite-chip"><span class="sheetwrite-label">Tag</span></span>
+              <button class="sheetwrite-chip" aria-pressed="false" type="button"><span class="sheetwrite-label">North</span></button>
+              <span class="sheetwrite-chip" data-empty><span class="sheetwrite-label">(blank)</span></span>
+              <span class="sheetwrite-kbd"><span class="sheetwrite-label">Ctrl+C</span><button class="sheetwrite-icon-slot" aria-label="Remove" type="button">×</button></span>
+            </td>
+            <td><button class="sheetwrite-chip" aria-pressed="true" type="button"><span class="sheetwrite-label">South</span></button></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="swatch">
+            <th>Swatch</th>
+            <td class="stack">
+              <button class="sheetwrite-swatch" style="--sheetwrite-swatch: #1f6fd1" aria-label="Blue" type="button"></button>
+              <button class="sheetwrite-swatch" style="--sheetwrite-swatch: #c2410c" aria-label="Orange" type="button"></button>
+            </td>
+            <td><button class="sheetwrite-swatch" style="--sheetwrite-swatch: #15803d" aria-selected="true" aria-label="Green" type="button"></button></td>
+            <td><button class="sheetwrite-swatch" style="--sheetwrite-swatch: #7c3aed" disabled aria-label="Violet" type="button"></button></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="menu">
+            <th>Menu, rows</th>
+            <td>
+              <div class="sheetwrite-menu surface-demo" role="menu">
+                <div class="sheetwrite-heading">Clipboard</div>
+                <button class="sheetwrite-row" role="menuitem" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="copy"></span></span><span class="sheetwrite-label">Copy</span><span class="sheetwrite-row-hint">Ctrl+C</span></button>
+                <button class="sheetwrite-row" role="menuitem" data-active type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="paste"></span></span><span class="sheetwrite-label">Paste</span><span class="sheetwrite-row-hint">Ctrl+V</span></button>
+                <hr class="sheetwrite-separator" />
+                <button class="sheetwrite-row" role="menuitemcheckbox" aria-checked="true" type="button"><span class="sheetwrite-check" aria-hidden="true" aria-checked="true"></span><span class="sheetwrite-label">Gridlines</span></button>
+                <button class="sheetwrite-row" role="menuitem" aria-haspopup="menu" aria-expanded="true" type="button"><span class="sheetwrite-label">Sort</span><span class="sheetwrite-chevron" data-direction="end"></span></button>
+                <button class="sheetwrite-row" role="menuitem" disabled type="button"><span class="sheetwrite-label">Disabled</span></button>
+              </div>
+            </td>
+            <td>
+              <div class="sheetwrite-menu surface-demo" role="listbox">
+                <div class="sheetwrite-row" role="option" aria-selected="true"><span class="sheetwrite-label">Selected option</span></div>
+                <div class="sheetwrite-row" role="option"><span class="sheetwrite-label">Option</span></div>
+              </div>
+            </td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr data-primitive="surface">
+            <th>Surfaces</th>
+            <td class="stack">
+              <div class="sheetwrite-popover surface-demo">Popover</div>
+              <span class="sheetwrite-tooltip">Tooltip</span>
+              <div class="sheetwrite-card surface-demo" data-tone="warning">Card with a warning edge</div>
+              <div class="sheetwrite-toast surface-demo">Toast</div>
+              <div class="sheetwrite-card surface-demo" data-empty>Empty card</div>
+            </td>
+            <td><div class="sheetwrite-modal surface-demo" style="padding: 12px">Modal surface</div></td>
+            <td></td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+    <script>
+      // Each control sets one foundation input; everything else re-derives.
+      const scope = document.getElementById("scope");
+      const form = document.getElementById("inputs");
+      const apply = () => {
+        const data = new FormData(form);
+        scope.style.setProperty("--sheetwrite-py", `${data.get("py")}em`);
+        scope.style.setProperty("--sheetwrite-px", `${data.get("px")}em`);
+        scope.style.setProperty("--sheetwrite-radius-policy", String(data.get("policy")));
+        scope.style.fontSize = `${data.get("font")}px`;
+        for (const name of ["surface", "ink", "accent"]) {
+          const value = String(data.get(name));
+          if (form.elements[name].defaultValue === value) scope.style.removeProperty(`--sheetwrite-${name}`);
+          else scope.style.setProperty(`--sheetwrite-${name}`, value);
+        }
+        document.documentElement.dataset.theme = String(data.get("theme"));
+      };
+      form.addEventListener("input", apply);
+      form.addEventListener("reset", () => setTimeout(apply));
+      apply();
+    </script>
+  </body>
+</html>

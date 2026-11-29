@@ -1,34 +1,9 @@
-/* @sheetwrite/core/styles/charts.css: chart series colors and charts placed
-   over the cells. */
+/* @sheetwrite/core/styles/charts.css: charts placed over the cells. The
+   series colours are inputs in tokens.css. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite {
   --sheetwrite-charts-ready: 1;
-}
-
-/* Chart series colors. Each one has at least 3:1 contrast against the
-   default surface of its theme (WCAG 1.4.11). Hosts may override them. */
-.sheetwrite {
-  --sheetwrite-chart-1: #1f6fd1;
-  --sheetwrite-chart-2: #c2410c;
-  --sheetwrite-chart-3: #15803d;
-  --sheetwrite-chart-4: #b91c1c;
-  --sheetwrite-chart-5: #7c3aed;
-  --sheetwrite-chart-6: #0e7490;
-  --sheetwrite-chart-7: #a16207;
-  --sheetwrite-chart-8: #be185d;
-}
-
-[data-theme="dark"] .sheetwrite,
-.dark .sheetwrite {
-  --sheetwrite-chart-1: #60a5fa;
-  --sheetwrite-chart-2: #fb923c;
-  --sheetwrite-chart-3: #4ade80;
-  --sheetwrite-chart-4: #f87171;
-  --sheetwrite-chart-5: #a78bfa;
-  --sheetwrite-chart-6: #22d3ee;
-  --sheetwrite-chart-7: #facc15;
-  --sheetwrite-chart-8: #f472b6;
 }
 
 /* Floating objects (charts) over the cells. */

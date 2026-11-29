@@ -15,6 +15,7 @@ const THEME: Theme = {
   gridLine: "#070809",
   headerBg: "#0a0b0c",
   headerFg: "#0d0e0f",
+  accent: "#0f1011",
   selection: "#10111299",
   selectionBorder: "#141516",
   rowHeight: 28,
@@ -67,9 +68,17 @@ function inject_style(css: string): void {
 
 describe("built-in widget styling", () => {
   // No widget paints a light-theme colour under a dark theme. The menu shadow
-  // and the disabled row opacity are the same in every theme.
+  // and the disabled row opacity are the same in every theme. A fallback may
+  // also read a token, which tokens.css derives from the seeded colours.
   it("derives every unseeded widget custom property from seeded ones", async () => {
     const { host } = await make_grid();
+    const tokens = new Set(
+      [
+        ...readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8").matchAll(
+          /(--sheetwrite-[a-z0-9-]+)\s*:/g,
+        ),
+      ].map((match) => match[1] ?? ""),
+    );
     const seeded = (name: string) => host.style.getPropertyValue(name) !== "";
     const constants: Readonly<Record<string, true>> = {
       "--sheetwrite-menu-shadow": true,
@@ -96,9 +105,9 @@ describe("built-in widget styling", () => {
     }
     const problems = reads.filter(({ name, fallback }) => {
       if (seeded(name)) return false;
-      const used = [...fallback.matchAll(/var\((--[a-z-]+)/g)].map((match) => match[1] ?? "");
-      if (constants[name]) return used.length > 0;
-      return used.length === 0 || !used.every(seeded);
+      const used = [...fallback.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1] ?? "");
+      if (constants[name]) return !used.every((read) => tokens.has(read));
+      return used.length === 0 || !used.every((read) => seeded(read) || tokens.has(read));
     });
 
     expect(reads.length).toBeGreaterThan(0);
