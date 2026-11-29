@@ -721,14 +721,14 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
       },
     ],
     interaction:
-      "Pick a function family, change its first input, and read each live result; references to other workbooks keep their text and show #REF!.",
+      "Pick a function family, change its first input, and read each live result; on the Links sheet, change a value in the linked workbook and update the links.",
     scope: "browser",
     accessibility:
-      "The family is a labeled select, the input a labeled field, and every result is text in the side panel.",
+      "The family is a labeled select, the input a labeled field, and each step's live result is text in the try bar.",
     testPath: "test/browser/showcase-functions.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/functions.ts"],
     boundary:
-      "Most families run only in the full engine; values for links to other workbooks are not loaded yet.",
+      "Most families run only in the full engine; linked workbooks are values the host serves, never opened files.",
   },
   {
     id: "workflow.ribbon",
