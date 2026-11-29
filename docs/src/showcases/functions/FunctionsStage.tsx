@@ -62,6 +62,32 @@ export function FunctionsStage(props: FunctionsStageProps) {
     return errors.map((result) => `${result.name} shows ${result.value}`).join(" · ");
   };
 
+  /**
+   * Step 2: type an input of the family into B2. On the Links sheet the input
+   * lives in another workbook, so the step changes Budget.xlsx and runs
+   * Update Values, as a reader would in Excel.
+   */
+  const input_step = () =>
+    family().id === "links"
+      ? {
+          label: "Change C10 in Budget.xlsx",
+          field: "C10 in Budget.xlsx",
+          placeholder: String(live.snapshot()?.linkedValue ?? ""),
+          submit: "Update values",
+          run: (current: FunctionsScenario) => {
+            const value = Number(draft());
+            if (!Number.isFinite(value)) throw new Error("C10 in Budget.xlsx takes a number");
+            return current.updateLinkedValue(value);
+          },
+        }
+      : {
+          label: `Change ${family().firstInput.label.toLowerCase()} in B2`,
+          field: `${family().firstInput.label} in B2`,
+          placeholder: String(family().firstInput.value),
+          submit: "Set B2",
+          run: (current: FunctionsScenario) => current.setFirstInput(parsed_input(draft())),
+        };
+
   return (
     <ShowcaseStage
       actions={
@@ -81,7 +107,7 @@ export function FunctionsStage(props: FunctionsStageProps) {
             />
           </ShowcaseAction>
           <ShowcaseAction
-            label={`Change ${family().firstInput.label.toLowerCase()} in B2`}
+            label={input_step().label}
             result={
               <>
                 {first_result()?.name ?? family().formulaNames[0]} reads it:{" "}
@@ -95,20 +121,19 @@ export function FunctionsStage(props: FunctionsStageProps) {
               class="sw-showcase__try-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                void action.run("The input", (current) =>
-                  current.setFirstInput(parsed_input(draft())),
-                );
+                const step = input_step();
+                void action.run("The input", (current) => step.run(current));
               }}
             >
               <input
-                aria-label={`${family().firstInput.label} in B2`}
+                aria-label={input_step().field}
                 disabled={action.disabled()}
                 onInput={(event) => set_draft(event.currentTarget.value)}
-                placeholder={String(family().firstInput.value)}
+                placeholder={input_step().placeholder}
                 value={draft()}
               />
               <Button disabled={action.disabled() || draft().trim() === ""} type="submit">
-                Set B2
+                {input_step().submit}
               </Button>
             </form>
           </ShowcaseAction>
