@@ -352,7 +352,7 @@ export function formatCellsDialog(
   const effects = document.createElement("fieldset");
   effects.className = "sheetwrite-dialog-choices";
   const effects_legend = document.createElement("legend");
-  effects_legend.className = "sheetwrite-dialog-legend";
+  effects_legend.className = "sheetwrite-dialog-heading";
   effects_legend.textContent = "Font style";
   effects.append(
     effects_legend,

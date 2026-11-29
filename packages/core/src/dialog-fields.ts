@@ -74,7 +74,7 @@ export function dialogRadios(
   group.className = "sheetwrite-dialog-choices";
   if (legend !== null) {
     const title = document.createElement("legend");
-    title.className = "sheetwrite-dialog-legend";
+    title.className = "sheetwrite-dialog-heading";
     title.textContent = legend;
     group.append(title);
   }

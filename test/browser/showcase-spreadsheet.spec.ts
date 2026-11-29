@@ -991,8 +991,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     await expect(grid).toBeFocused();
   }
 
-  // Merging cells that hold two values warns first: OK is focused, Tab
-  // cycles inside the alert, Escape cancels and Enter merges.
+  // Merging cells that hold two values warns first and lists them: Merge is
+  // focused, Tab cycles inside the alert, Escape cancels and Enter merges.
   await select_range(page, 5, 0, 5, 1);
   await page.evaluate(() =>
     window.__sheetwriteSpreadsheetGrid?.actions.mergeAndCenter({ ask: true }),
@@ -1000,9 +1000,10 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   const warning = page.getByRole("alertdialog", { name: "Merge Cells" });
   await expect_centred(page, warning);
   await expect(warning).toContainText(
-    "Merging cells only keeps the upper-left value and discards other values. This value will be discarded: B6: 'm2'.",
+    "Merging cells only keeps the upper-left value and discards other values. This value will be discarded:",
   );
-  const ok = warning.getByRole("button", { name: "OK" });
+  await expect(warning.getByRole("listitem")).toHaveText(["B6: m2"]);
+  const ok = warning.getByRole("button", { name: "Merge" });
   const cancel = warning.getByRole("button", { name: "Cancel" });
   await expect(ok).toBeFocused();
   await page.keyboard.press("Tab");

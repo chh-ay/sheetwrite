@@ -289,7 +289,6 @@ function choice_group(
   const group = document.createElement("fieldset");
   group.className = "sheetwrite-dialog-choices sheetwrite-paste-special-group";
   const legend = document.createElement("legend");
-  legend.className = "sheetwrite-dialog-legend";
   legend.textContent = legend_text;
   group.append(legend);
   const radios: HTMLInputElement[] = [];
