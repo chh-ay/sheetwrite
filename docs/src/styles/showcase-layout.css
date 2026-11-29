@@ -661,11 +661,10 @@ a.sw-showcase__call-name:hover {
   min-height: var(--sw-control-min);
 }
 
-/* Phones: a bar is one row that scrolls sideways, the extra control last,
-   and it stays under the site header while the grid scrolls by, so each
-   action and its effect stay in view together. A bar with a select wraps
-   instead, since a scrolling row would clip the select's list; it does not
-   stick, since a wrapped bar would cover much of the screen. */
+/* Phones: a bar is one row that scrolls sideways, the extra control last. A
+   bar with a select wraps instead, since a scrolling row would clip the
+   select's list. The bar scrolls with the page: stuck under the site header
+   it covered the demo's name box and formula bar. */
 @media (max-width: 39.99rem) {
   .sw-showcase__try {
     display: flex;
@@ -682,9 +681,6 @@ a.sw-showcase__call-name:hover {
   }
 
   .sw-showcase__try:not(:has(.sw-select)) {
-    position: sticky;
-    top: var(--sw-header-height);
-    z-index: var(--sw-z-sticky);
     flex-wrap: nowrap;
     overflow-x: auto;
     overscroll-behavior-x: contain;

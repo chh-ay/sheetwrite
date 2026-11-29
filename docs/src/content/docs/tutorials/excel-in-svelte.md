@@ -7,11 +7,10 @@ description: Open an XLSX table, edit it in Svelte, and download the current wor
 <script lang="ts">
 let { input }: { input: { workbook: Workbook; data: ColumnarData } } = $props();
 let activeGrid = $state<Grid | undefined>();
-function ready(event: GridReadyEvent) { activeGrid = event.grid; }
 </script>
 
 <SheetwriteGrid workbook={input.workbook} data={input.data}
-  height={420} bind:grid={activeGrid} onReady={ready} />
+  height={420} bind:grid={activeGrid} />
 ```
 
 <div class="sw-grid-result" data-caption="Result: imported rows after opening a workbook whose first row is Item, Amount">
@@ -40,7 +39,7 @@ Save this as `ExcelTable.svelte` and render it from your application.
 ```svelte prelude="svelte" partial="complete Svelte 5 component; requires the Svelte compiler"
 <script lang="ts">
 import { onMount } from "svelte";
-import { SheetwriteGrid, type GridReadyEvent } from "@sheetwrite/svelte";
+import { SheetwriteGrid } from "@sheetwrite/svelte";
 import "@sheetwrite/svelte/styles.css";
 import {
   fromXlsxTable, toXlsxWorkbook, downloadBytes, isSheetwriteError,
@@ -71,7 +70,6 @@ let busy = $state(false);
 let error = $state("");
 const controller = new AbortController();
 onMount(() => () => { controller.abort(); activeGrid = undefined; });
-function ready(event: GridReadyEvent) { activeGrid = event.grid; }
 const options = (): XlsxWorkbookOptions => ({
   signal: controller.signal, maxCells: 100_000,
   resourceLimits: { maxInputBytes: 8 * 1024 * 1024 },
@@ -114,16 +112,16 @@ function choose(event: Event) {
 <button disabled={busy} onclick={() => void save()}>Save XLSX</button>
 <p role="status">{error}</p>
 <SheetwriteGrid workbook={input.workbook} data={input.data} height={420}
-  bind:grid={activeGrid} onReady={ready} onInitializationError={(failure) => { error = message(failure); }} />
+  bind:grid={activeGrid} onInitializationError={(failure) => { error = message(failure); }} />
 ```
 
 </details>
 
 ## Readiness and cleanup
 
-The adapter initializes WASM after client mount and destroys its Grid on unmount. Use the handle published by `onReady`, not a handle captured before initialization. Import replaces the workbook and data together. This creates a new Grid generation; ready publishes its replacement. Do not call `grid.destroy()` on an adapter-owned Grid.
+The adapter initializes WASM after client mount and destroys its Grid on unmount. `bind:grid` publishes the live handle after readiness; do not use a handle captured before initialization. Import replaces the workbook and data together. This creates a new Grid generation, and `bind:grid` then holds its replacement. Do not call `grid.destroy()` on an adapter-owned Grid.
 
-The adapter clears its exposed or bound handle before reset. The ready callback receives the new generation. Dispose any host subscriptions or persistence coordinators before attaching them to the replacement. This example attaches none. File controls are disabled during conversion, and unmount aborts the outstanding codec operation.
+The adapter clears its bound handle before reset. Dispose any host subscriptions or persistence coordinators before attaching them to the replacement. This example attaches none. File controls are disabled during conversion, and unmount aborts the outstanding codec operation.
 
 For SvelteKit, use a client-only route or create this component after client mount. Import the adapter stylesheet once. Keep `workbook` and `data` identities stable between imports so unrelated renders do not reset edits.
 
@@ -137,6 +135,5 @@ For SvelteKit, use a client-only route or create this component after client mou
 | Cancel | Unmount aborts work between bounded codec stages. Cancellation is not an immediate interrupt inside a stage. |
 
 Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
-
 
 See [adapter lifecycle](/docs/frameworks/lifecycle/) and the [Svelte adapter](/docs/frameworks/svelte/).

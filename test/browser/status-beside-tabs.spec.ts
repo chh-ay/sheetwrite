@@ -96,3 +96,30 @@ test("the tabs give way to half the row, then the status drops parts, Sum last",
   }
   expect(problems).toEqual([]);
 });
+
+test("the selection summary keeps clear of the row's end and names the whole line in a tooltip", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("A1:G12");
+  await name_box.press("Enter");
+  const status = page.locator(".sheetwrite-shell-status");
+  await expect(status).toContainText("12 × 7 cells");
+  await nextFrames(page);
+  const layout = await page.evaluate(() => {
+    const row = document.querySelector(".sheetwrite-shell-bottom-row")?.getBoundingClientRect();
+    const parts = [...document.querySelectorAll(".sheetwrite-shell-status-part")].filter(
+      (part) => part instanceof HTMLElement && part.offsetWidth > 0,
+    );
+    const last = parts.at(-1)?.getBoundingClientRect();
+    const line = document.querySelector(".sheetwrite-shell-status-text")?.textContent;
+    return row && last ? { clearance: row.right - last.right, line } : null;
+  });
+  if (layout === null) throw new Error("No status row or drawn part");
+  // The shell sits in rounded frames: the text keeps a control's padding from the end.
+  expect(layout.clearance).toBeGreaterThanOrEqual(12);
+  await expect(status).toHaveAttribute("title", layout.line ?? "");
+});

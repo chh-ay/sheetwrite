@@ -2,6 +2,9 @@
 import { createGrid, initSheetwrite, type Sheet } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
+const host = document.querySelector<HTMLElement>("#grid")!;
+host.style.height = "420px"; // the grid fills its host
+
 await initSheetwrite();
 
 const sheet: Sheet = {
@@ -22,4 +25,7 @@ const grid = createGrid(host, {
     columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, 9] },
   },
 });
+
+// When the host is removed:
+// grid.destroy();
 ```

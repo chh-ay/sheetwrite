@@ -1,13 +1,17 @@
 ```vue
 <script setup lang="ts">
 import { Sheetwrite, type SimpleColumn } from "@sheetwrite/vue";
-import type { ChangeEvent } from "@sheetwrite/core";
+import type { ChangeEvent, Transaction } from "@sheetwrite/core";
 import "@sheetwrite/vue/styles.css";
 
 type Row = { product: string; amount: number };
-defineProps<{ columns: SimpleColumn<Row>[]; rows: Row[] }>();
+const props = defineProps<{
+  columns: SimpleColumn<Row>[];
+  rows: Row[];
+  save: (change: Transaction) => void;
+}>();
 
-const onChange = (event: ChangeEvent) => save(event.transaction);
+const onChange = (event: ChangeEvent) => props.save(event.transaction);
 </script>
 
 <template>

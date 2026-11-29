@@ -3,7 +3,7 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
-import { type PopupPlacement, popupPosition } from "../menu-surface.js";
+import { fitPopup, type PopupPlacement, popupPosition } from "../menu-surface.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
@@ -168,12 +168,14 @@ export class RibbonPopup {
    * surface is fixed so the grid host's `overflow: hidden` cannot clip it. A
    * transformed ancestor would make "fixed" relative to that ancestor instead
    * of the viewport, so measure where (0, 0) actually lands and subtract it.
+   * The surface is never wider than the viewport, so its contents wrap
+   * (ribbon.css), and scrolls when it is too tall for either side (`fitPopup`).
    */
   private place(anchor: DOMRect, surface: HTMLElement): void {
     surface.style.position = "fixed";
     surface.style.left = "0px";
     surface.style.top = "0px";
-    const origin = surface.getBoundingClientRect();
+    const origin = fitPopup(surface, anchor, POPUP_PLACEMENT);
     const { left, top } = popupPosition(anchor, origin, POPUP_PLACEMENT);
     surface.style.left = `${left - origin.left}px`;
     surface.style.top = `${top - origin.top}px`;

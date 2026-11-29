@@ -145,5 +145,4 @@ Use a client-only boundary in Nuxt. Import the adapter stylesheet once. Keep `wo
 
 Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
 
-
 See [adapter lifecycle](/docs/frameworks/lifecycle/) and the [Vue adapter](/docs/frameworks/vue/).

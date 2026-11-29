@@ -133,7 +133,7 @@ export default function ExcelTable() {
 
 The adapter initializes WASM after client mount and destroys its Grid on unmount. Use the handle published by `onReady`, not a handle captured before initialization. Import replaces the workbook and data together. This creates a new Grid generation; ready publishes its replacement. Do not call `grid.destroy()` on an adapter-owned Grid.
 
-React clears the host-held handle in effect cleanup. Vue and Svelte adapters also clear their exposed or bound handle on reset. Dispose any host subscriptions or persistence coordinators before attaching them to the replacement. This example attaches none. File controls are disabled during conversion, and unmount aborts the outstanding codec operation.
+React clears the host-held handle in effect cleanup. Dispose any host subscriptions or persistence coordinators before attaching them to the replacement. This example attaches none. File controls are disabled during conversion, and unmount aborts the outstanding codec operation.
 
 Use a client component in Next.js. Import the adapter stylesheet once. Keep `workbook` and `data` identities stable between imports so unrelated renders do not reset edits.
 
@@ -147,6 +147,5 @@ Use a client component in Next.js. Import the adapter stylesheet once. Keep `wor
 | Cancel | Unmount aborts work between bounded codec stages. Cancellation is not an immediate interrupt inside a stage. |
 
 Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
-
 
 See [adapter lifecycle](/docs/frameworks/lifecycle/) and the [React adapter](/docs/frameworks/react/).
