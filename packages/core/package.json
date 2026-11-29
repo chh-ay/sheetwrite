@@ -74,6 +74,8 @@
       "default": "./dist/testing.js"
     },
     "./styles.css": "./styles.css",
+    "./styles/tokens.css": "./styles/tokens.css",
+    "./styles/primitives.css": "./styles/primitives.css",
     "./styles/grid.css": "./styles/grid.css",
     "./styles/formula-help.css": "./styles/formula-help.css",
     "./styles/find.css": "./styles/find.css",

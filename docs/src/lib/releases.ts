@@ -1,12 +1,29 @@
 /**
  * Releases with a release post, newest first. The release pull request adds
  * one entry together with its `releases/<version>.md` post; the header
- * version link, the sidebar and the version strip on each post read this
- * list, so a new version shows everywhere at once. The next release may be
- * listed ahead of its publication with `unreleased: true`: its post and the
- * release list show it as "(next)", while the header, the latest-release card
- * and the landing keep the newest published release.
+ * version link, the sidebar, the version strip on each post and the release
+ * figures read this list, so a new version shows everywhere at once. The next
+ * release may be listed ahead of its publication with `unreleased: true`: its
+ * post and the release list show it as "(next)", while the header, the
+ * latest-release card and the landing keep the newest published release.
  */
+
+/** One highlight in a post's summary figure: its number or one-word change, its title and up to two short lines. */
+type ReleaseTile = readonly [lead: string, title: string, lines: readonly string[]];
+
+/**
+ * A release's figures, drawn by `art/docs-release-art.tsx`. Every number and
+ * claim comes from the post's Highlights and Changes sections.
+ */
+interface ReleaseFigure {
+  /** Its card on the Releases index: a title and up to two lines that read without the post. */
+  readonly headline: readonly [title: string, lines: readonly string[]];
+  /** The post's summary figure: one tile per highlight. */
+  readonly tiles: readonly ReleaseTile[];
+  /** The heading id the summary follows; the lead paragraph when absent. */
+  readonly after?: string;
+}
+
 interface PublishedRelease {
   readonly version: string;
   readonly unreleased?: false;
@@ -16,6 +33,7 @@ interface PublishedRelease {
   readonly summary: string;
   /** The changes a minor release leads with; the landing lists the newest set. */
   readonly highlights?: readonly string[];
+  readonly figure: ReleaseFigure;
 }
 
 /** The next release, before the release pull request dates it. */
@@ -24,6 +42,7 @@ interface UnreleasedRelease {
   readonly unreleased: true;
   readonly summary: string;
   readonly highlights?: readonly string[];
+  readonly figure: ReleaseFigure;
 }
 
 type Release = PublishedRelease | UnreleasedRelease;
@@ -33,6 +52,19 @@ const RELEASES: readonly Release[] = [
     version: "0.7.1",
     date: "2026-11-29",
     summary: "Redesigned side panels, Version History in plain words, and resizable panels.",
+    figure: {
+      headline: ["Side panels", ["One layout, resizable,", "full width on phones"]],
+      tiles: [
+        ["1 layout", "Side panels", ["Header, sections and cards,", "in both themes"]],
+        [
+          "Plain words",
+          "Version History",
+          ["Settings by name, values", "in the cell's number format"],
+        ],
+        ["280–720 px", "Resizable panels", ["Drag the inner edge,", "or use the keyboard"]],
+        ["Full width", "Panels on phones", ["A panel covers a grid", "narrower than 600 px"]],
+      ],
+    },
   },
   {
     version: "0.7.0",
@@ -45,11 +77,40 @@ const RELEASES: readonly Release[] = [
       "Excel's editing: AutoFilter, cut and paste that moves cells, Paste Special and Data Validation",
       "Formula assist, which suggests the rest of a formula from the workbook",
     ],
+    figure: {
+      headline: ["Dashboards", ["Pivots, slicers, PivotCharts and", "KPI cards on one sheet"]],
+      tiles: [
+        [
+          "12 columns",
+          "Dashboards",
+          ["Pivots, slicers, PivotCharts and", "KPI cards on one sheet"],
+        ],
+        ["CALCULATE", "Data model", ["Related tables, and", "measures in pivots"]],
+        ["In place", "Sort", ["Moves the cells, as", "Excel's Sort does"]],
+        ["[Budget.xlsx]", "Linked workbooks", ["Formulas read the", "values a link saved"]],
+        ["Power Query M", "Saved queries", ["Refresh tables from", "CSV, JSON or your data"]],
+        ["Restore", "Version history", ["Save, compare and", "restore versions"]],
+      ],
+      after: "highlights",
+    },
   },
   {
     version: "0.6.1",
     date: "2026-10-30",
     summary: "Faster data-grid edits, paged scrolling, text lookups and XLSX rejects.",
+    figure: {
+      headline: ["Data-grid edits", ["As fast as 0.5.4 again"]],
+      tiles: [
+        ["0.79×", "Data-grid edits", ["The time of 0.6.0,", "the same as 0.5.4"]],
+        ["0.60×", "Paged scrolling", ["Back to evicted pages,", "the time of 0.6.0"]],
+        ["9–17%", "Faster text lookups", ["Over 1,000 text cells,", "against 0.5.4"]],
+        [
+          "0.84×",
+          "XLSX safety rejects",
+          ["Too much expansion is rejected", "before any part is read"],
+        ],
+      ],
+    },
   },
   {
     version: "0.6.0",
@@ -62,26 +123,69 @@ const RELEASES: readonly Release[] = [
       "Reference operators, OFFSET and INDIRECT, and iterative calculation",
       "An Excel-style ribbon, and XLSX files that keep the parts Sheetwrite does not model",
     ],
+    figure: {
+      headline: ["Charts", ["Column, bar, line, area, pie,", "doughnut and scatter"]],
+      tiles: [
+        ["7", "Chart types", ["Column, bar, line, area, pie,", "doughnut and scatter"]],
+        ["Pivots", "Pivot tables", ["Insert and edit from the ribbon;", "kept in XLSX files"]],
+        ["3-D", "More formulas", ["Intersection, union, 3-D", "references, OFFSET, INDIRECT"]],
+        ["Cycles", "Iterative calculation", ["Circular references", "with Excel's settings"]],
+        ["Ribbon", "Excel-style ribbon", ["A grouped context menu, notes,", "status line totals"]],
+        ["Kept", "XLSX parts", ["Charts, pivots, images and VBA", "written back unchanged"]],
+      ],
+    },
   },
   {
     version: "0.5.4",
     date: "2026-10-24",
     summary: "No more references to unpublished source maps.",
+    figure: {
+      headline: ["Source maps", ["No references to source map", "files the packages don't ship"]],
+      tiles: [
+        ["0", "Missing source maps", ["No .map references to files", "the packages don't ship"]],
+        ["Bars", "Size charts", ["Before and after bars", "for each package"]],
+      ],
+    },
   },
   {
     version: "0.5.3",
     date: "2026-10-24",
     summary: "Readable published JavaScript and package READMEs for every package manager.",
+    figure: {
+      headline: ["Readable package code", ["Stack traces point", "to real lines"]],
+      tiles: [
+        ["Readable", "Package code", ["Stack traces point", "to real lines"]],
+        ["4", "Install commands", ["npm, pnpm, Yarn and Bun on", "every package README"]],
+      ],
+    },
   },
   {
     version: "0.5.2",
     date: "2026-10-23",
     summary: "Smaller packages, lower CSV import memory and shifted shortcuts.",
+    figure: {
+      headline: ["Smaller packages", ["Downloads 4.5% smaller,", "installs 13.2% smaller"]],
+      tiles: [
+        ["4.5%", "Smaller downloads", ["Installs are 13.2% smaller too"]],
+        ["21 MiB", "Less CSV memory", ["Peak for a 1,000,000-row import,", "9.6% lower"]],
+        ["Fixed", "Shifted shortcuts", ["Mod+Shift+1 runs when the", "browser reports !"]],
+        ["Patched", "Build runtimes", ["Bun 1.4.4 and Node 26.12.1", "fix a Brotli vulnerability"]],
+      ],
+    },
   },
   {
     version: "0.5.1",
     date: "2026-10-18",
     summary: "Typed shortcuts, command feedback and faster column sums.",
+    figure: {
+      headline: ["Typed shortcuts", ["Platform-aware labels", "in menus and toolbars"]],
+      tiles: [
+        ["⌘⇧K", "Typed shortcuts", ["Platform-aware labels", "in menus and toolbars"]],
+        ["Busy", "Command feedback", ["Busy states and visible errors", "on built-in buttons"]],
+        ["2×", "Faster column sums", ["About twice as fast as 0.5.0"]],
+        ["Docs", "Redesigned docs", ["A task-focused home", "and grouped navigation"]],
+      ],
+    },
   },
   {
     version: "0.5.0",
@@ -93,6 +197,28 @@ const RELEASES: readonly Release[] = [
       "Host-owned rows with stable IDs and per-record deltas",
       "Faster formula kernels, bulk loading, and streamed CSV and XLSX imports",
     ],
+    figure: {
+      headline: [
+        "Full formula engine",
+        ["Grouping, pivots, stats, finance,", "regex and reshaping functions"],
+      ],
+      tiles: [
+        [
+          "LAMBDA",
+          "Full formula engine",
+          ["Grouping, pivots, stats, finance,", "regex and reshaping functions"],
+        ],
+        ["A1#", "Spill references", ["=SUM(A1#) and ={1,2;3,4}", "in both engines"]],
+        ["1 step", "Large undo", ["A very large clear undoes", "as one history step"]],
+        [
+          "No reload",
+          "Conflict recovery",
+          ["recoverConflict() recovers a", "conflict on the live Grid"],
+        ],
+        ["38 MiB", "Engine memory", ["Down from 173 MiB once a", "million-row sheet is cleared"]],
+        ["52%", "Faster CSV import", ["XLSX import 38% faster;", "loading 26–35% faster"]],
+      ],
+    },
   },
 ];
 

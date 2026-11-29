@@ -18,6 +18,7 @@ const RELEASE_NOTES_PACKAGE_ORDER: readonly string[] = [
   "@sheetwrite/wasm",
   "@sheetwrite/formulas",
   "@sheetwrite/xlsx",
+  "@sheetwrite/queries",
   "@sheetwrite/charts",
   "@sheetwrite/formula-assist",
   "@sheetwrite/react",
@@ -97,10 +98,19 @@ function parse_entry(lines: readonly string[]): ChangelogEntry {
 
   const legacy = COMMIT_ENTRY.exec(first_line)?.groups;
   if (legacy?.summary !== undefined && legacy.commit !== undefined) {
-    return { summary: legacy.summary, details, commit: legacy.commit, authors: [] };
+    return {
+      summary: legacy.summary,
+      details,
+      commit: legacy.commit,
+      authors: [],
+    };
   }
 
-  return { summary: first_line.slice(ENTRY_START.length), details, authors: [] };
+  return {
+    summary: first_line.slice(ENTRY_START.length),
+    details,
+    authors: [],
+  };
 }
 
 /** Splits a group body into entries; each entry starts at a top-level list item. */
@@ -244,7 +254,10 @@ function notes_sections(packages: readonly PackageChangelog[]): NotesSection[] {
         const identity = changeset_identity(entry);
         const existing = placed.get(identity);
         if (existing === undefined) {
-          placed.set(identity, { heading: group.heading, placed: { entry, packages: [name] } });
+          placed.set(identity, {
+            heading: group.heading,
+            placed: { entry, packages: [name] },
+          });
         } else if (!existing.placed.packages.includes(name)) {
           existing.placed.packages.push(name);
         }
@@ -269,6 +282,48 @@ function notes_sections(packages: readonly PackageChangelog[]): NotesSection[] {
     groups.set(heading, entries);
   }
   return [...sections.values()].filter((section) => section.groups.size > 0);
+}
+
+const COUNT_WORDS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+];
+
+/**
+ * Names every package released at this version, since packages without their
+ * own changes have no section below. Packages move together, so a reader who
+ * sees only one section should still update them all.
+ */
+function released_packages_line(packages: readonly PackageChangelog[], version: string): string {
+  const ordered = [...packages].sort(byReleaseNotesOrder);
+  const names = ordered.map(({ name }) => name);
+  if (names.length === 1) return `${package_list(names)} is released at ${version}.`;
+
+  const count = COUNT_WORDS[names.length] ?? String(names.length);
+  const released = `All ${count} packages are released together at ${version}: ${package_list(names)}.`;
+  const changed = ordered
+    .filter(({ section }) => section.groups.length > 0)
+    .map(({ name }) => name);
+  if (changed.length === names.length || changed.length === 0) {
+    return `${released} Update them together.`;
+  }
+  const subject =
+    changed.length === 1
+      ? `Only ${package_list(changed)} has`
+      : `Only ${package_list(changed)} have`;
+  const them = changed.length === 1 ? "it" : "them";
+  return `${released} ${subject} user-facing changes; the others move with ${them} so their versions stay in step. Update them together.`;
 }
 
 /** GitHub rejects a release body longer than this many characters. */
@@ -296,7 +351,8 @@ export function renderReleaseNotes(
   const with_footer = (blocks: readonly string[]): string =>
     `${[...blocks, ...(footer.length > 0 ? ["---", ...footer] : [])].join("\n\n")}\n`;
 
-  const blocks: string[] = [];
+  const released = released_packages_line(packages, version);
+  const blocks: string[] = [released];
   for (const section of notes_sections(packages)) {
     blocks.push(`## ${section.title}`);
     for (const [heading, entries] of section.groups) {
@@ -313,6 +369,7 @@ export function renderReleaseNotes(
     .sort(byReleaseNotesOrder)
     .map(({ name }) => `${ENTRY_START}[\`${name}\`](${changelogUrl(name, version)})`);
   return with_footer([
+    released,
     "## Package changelogs",
     "This release has more changes than a GitHub release can hold. Each package's CHANGELOG lists them.",
     changelogs.join("\n"),

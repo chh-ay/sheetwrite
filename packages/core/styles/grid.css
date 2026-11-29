@@ -1,5 +1,8 @@
 /* @sheetwrite/core/styles/grid.css: the grid host, cell editor, data validation
-   lists, notes, action status, dialogs and the theme variables. Every grid needs it. */
+   lists, notes, action status and dialogs. Every grid needs it; it brings the
+   design tokens and the shared control primitives with it. */
+@import "./tokens.css";
+@import "./primitives.css";
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite {
@@ -7,19 +10,6 @@
 }
 
 .sheetwrite {
-  --sheetwrite-font: 13px / 1.4 system-ui, sans-serif;
-  --sheetwrite-bg: #ffffff;
-  --sheetwrite-fg: #111111;
-  --sheetwrite-grid-line: #eeeeee;
-  --sheetwrite-header-bg: #f4ede1;
-  --sheetwrite-header-fg: #6b4a1f;
-  --sheetwrite-selection: #2563eb33;
-  --sheetwrite-selection-border: #2563eb;
-  --sheetwrite-search-match: #fff47580;
-  --sheetwrite-search-active: #fbbc04;
-  --sheetwrite-highlight: #e8f0fe99;
-  --sheetwrite-row-height: 28;
-
   position: relative;
   overflow: hidden;
   font: var(--sheetwrite-font);
@@ -30,17 +20,17 @@
 
 .sheetwrite-action-status {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 10;
-  max-width: min(420px, calc(100% - 24px));
-  padding: 8px 12px;
-  border: 1px solid var(--sheetwrite-selection-border);
-  border-radius: 6px;
+  right: var(--sheetwrite-space-4);
+  bottom: var(--sheetwrite-space-4);
+  z-index: var(--sheetwrite-z-status);
+  max-width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-4)));
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
+  border-radius: var(--sheetwrite-radius);
   background: var(--sheetwrite-bg);
   color: var(--sheetwrite-fg);
   font: var(--sheetwrite-font);
-  box-shadow: 0 2px 8px #0002;
+  box-shadow: var(--sheetwrite-shadow-sm);
 }
 
 .sheetwrite-action-status[hidden] {
@@ -58,15 +48,6 @@
   cursor: pointer;
 }
 
-[data-theme="dark"] .sheetwrite,
-.dark .sheetwrite {
-  --sheetwrite-bg: #0b0b0c;
-  --sheetwrite-fg: #e7e7e7;
-  --sheetwrite-grid-line: #26262a;
-  --sheetwrite-header-bg: #1a160f;
-  --sheetwrite-header-fg: #e8c98a;
-}
-
 .sheetwrite-scroller {
   scrollbar-width: thin;
   /* Allow native panning but suppress double-tap zoom so captured drags
@@ -77,7 +58,7 @@
 .sheetwrite-editor {
   position: absolute;
   margin: 0;
-  border: 2px solid var(--sheetwrite-selection-border);
+  border: var(--sheetwrite-focus-width) solid var(--sheetwrite-selection-border);
   outline: none;
   resize: none;
   font: var(--sheetwrite-font);
@@ -88,9 +69,12 @@
   background: var(--sheetwrite-bg);
   /* The text sits as far from the gridlines as the cell paints it: the
      cell padding, which scales with the zoom, less this border. */
-  padding: 0 calc(var(--sheetwrite-cell-pad, 6px) - 2px);
+  padding: 0
+    calc(
+      var(--sheetwrite-cell-pad, var(--sheetwrite-cell-pad-default)) - var(--sheetwrite-focus-width)
+    );
   box-sizing: border-box;
-  z-index: 3;
+  z-index: var(--sheetwrite-z-editor);
   /* A long line scrolls with the caret, as Excel's in-cell editor does,
      without a scrollbar: a classic one would cover the line, and making room
      for it means reading the editor's layout on every open. Text past eight
@@ -103,18 +87,19 @@
    cell, and below it the items the box's text keeps. */
 .sheetwrite-validation-combo {
   position: absolute;
-  z-index: 5;
+  z-index: var(--sheetwrite-z-popup);
   display: grid;
   align-content: start;
-  gap: 2px;
+  gap: var(--sheetwrite-space-1);
 }
 
+/* The box's text lines up with the cell's, as the editor's does. */
 .sheetwrite-validation-input {
   box-sizing: border-box;
   min-width: 0;
   margin: 0;
-  padding: 0 4px;
-  border: 2px solid var(--sheetwrite-selection-border);
+  padding: 0 calc(var(--sheetwrite-cell-pad-default) - var(--sheetwrite-focus-width));
+  border: var(--sheetwrite-focus-width) solid var(--sheetwrite-selection-border);
   color: var(--sheetwrite-fg);
   background: var(--sheetwrite-bg);
   font: var(--sheetwrite-font);
@@ -132,11 +117,11 @@
 
 .sheetwrite-validation-list {
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-selection-border);
-  border-radius: 6px;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
+  border-radius: var(--sheetwrite-radius);
   color: var(--sheetwrite-fg);
   background: var(--sheetwrite-bg);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sheetwrite-shadow-md);
   font: var(--sheetwrite-font);
 }
 
@@ -146,25 +131,26 @@
 
 .sheetwrite-validation-checkbox {
   position: absolute;
-  z-index: 5;
+  z-index: var(--sheetwrite-z-popup);
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-selection-border);
-  border-radius: 6px;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
+  border-radius: var(--sheetwrite-radius);
   color: var(--sheetwrite-fg);
   background: var(--sheetwrite-bg);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sheetwrite-shadow-md);
   font: var(--sheetwrite-font);
   outline: none;
 }
 
+/* Twelve lines of options, then the list scrolls. */
 .sheetwrite-validation-list {
-  max-height: 220px;
+  max-height: 12lh;
   overflow-y: auto;
-  padding: 4px 0;
+  padding: var(--sheetwrite-inset) 0;
 }
 
 .sheetwrite-validation-option {
-  padding: 5px 10px;
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -174,12 +160,14 @@
   background: color-mix(in srgb, var(--sheetwrite-selection-border) 14%, transparent);
 }
 
+/* A checkbox rule's box covers one default row (the Theme's rowHeight, in
+   CSS px); its glyph fills the line inside the border. */
 .sheetwrite-validation-checkbox {
-  width: 28px;
-  height: 28px;
+  width: calc(var(--sheetwrite-row-height) * var(--sheetwrite-hairline));
+  height: calc(var(--sheetwrite-row-height) * var(--sheetwrite-hairline));
   padding: 0;
-  font-size: 18px;
-  line-height: 24px;
+  font-size: var(--sheetwrite-text-xl);
+  line-height: calc((var(--sheetwrite-row-height) - 2) * var(--sheetwrite-hairline));
   cursor: pointer;
 }
 
@@ -188,11 +176,11 @@
 }
 
 .sheetwrite-overlay {
-  z-index: 1;
+  z-index: var(--sheetwrite-z-overlay);
 }
 
 .sheetwrite-dom-overlay {
-  z-index: 2;
+  z-index: var(--sheetwrite-z-cells);
 }
 
 .sheetwrite-dom-cell-bounds > * {
@@ -209,10 +197,11 @@
   top: 0;
   left: 0;
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111));
-  box-shadow: var(--sheetwrite-menu-shadow, 0 2px 6px rgba(0, 0, 0, 0.18));
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: calc(var(--sheetwrite-radius) / 2);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-sm));
 }
 
 /* The values a dragged fill will write, drawn faintly in their cells. */
@@ -227,25 +216,24 @@
 }
 
 .sheetwrite-fill-tip {
-  padding: 1px 6px;
-  border-radius: 3px;
-  font: var(--sheetwrite-widget-font, 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+  padding: var(--sheetwrite-hairline) var(--sheetwrite-space-2);
+  font: var(--sheetwrite-widget-font);
   white-space: nowrap;
 }
 
+/* One icon line with an inset around it. */
 .sheetwrite-auto-fill-options {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 20px;
+  width: calc(1lh + 2 * var(--sheetwrite-space-1));
+  height: calc(1lh + var(--sheetwrite-space-1));
   padding: 0;
-  border-radius: 3px;
   cursor: pointer;
   pointer-events: auto;
 }
 
 .sheetwrite-auto-fill-options:hover {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
+  background: var(--sheetwrite-menu-hover, var(--sheetwrite-color-line));
 }
 
 .sheetwrite-fill-tip[hidden],
@@ -259,37 +247,38 @@
    mark the canvas paints on a noted cell. */
 .sheetwrite-note,
 .sheetwrite-note-editor {
-  z-index: 1001;
+  z-index: var(--sheetwrite-z-float);
   box-sizing: border-box;
   width: max-content;
-  max-width: 240px;
+  max-width: var(--sheetwrite-width-sm);
   margin: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-left: 3px solid var(--sheetwrite-note-accent, #f59e0b);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111));
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-shadow: var(--sheetwrite-menu-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-left: var(--sheetwrite-tone-width) solid
+    var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
+  font: var(--sheetwrite-widget-font);
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
 }
 
 .sheetwrite-note {
-  max-height: 240px;
+  max-height: var(--sheetwrite-width-sm);
   overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .sheetwrite-note-editor {
-  width: 240px;
-  height: 120px;
+  width: var(--sheetwrite-width-sm);
+  height: calc(var(--sheetwrite-width-sm) / 2);
   resize: both;
   outline: none;
 }
 
 .sheetwrite-note-editor:focus-visible {
-  border-color: var(--sheetwrite-selection-border, #2563eb);
+  border-color: var(--sheetwrite-selection-border);
 }
 
 @media (forced-colors: active) {
@@ -299,28 +288,28 @@
   }
 
   .sheetwrite-note-editor:focus-visible {
-    outline: 2px solid Highlight;
+    outline: var(--sheetwrite-focus-width) solid Highlight;
   }
 }
 
 /* A validation rule's input message (src/overlay-painter.ts): a box below the
    selected cell, as Excel shows it, in the overlay so it scrolls with the cell. */
 .sheetwrite-input-message {
-  z-index: 2;
+  z-index: var(--sheetwrite-z-cells);
   display: grid;
-  gap: 2px;
+  gap: var(--sheetwrite-space-1);
   box-sizing: border-box;
   width: max-content;
-  max-width: 240px;
-  padding: 6px 8px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #dddddd));
-  border-radius: 4px;
-  background: var(--sheetwrite-input-message-bg, var(--sheetwrite-widget-bg, #fffbe6));
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111));
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+  max-width: var(--sheetwrite-width-sm);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-input-message-bg, var(--sheetwrite-color-surface));
+  color: var(--sheetwrite-color-ink);
+  font: var(--sheetwrite-widget-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  box-shadow: var(--sheetwrite-menu-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
 }
 
 @media (forced-colors: active) {
@@ -332,12 +321,12 @@
 /* The dropdown arrow beside a selected list cell (src/overlay-painter.ts),
    as Excel shows it; the glyph comes from icons.css. */
 .sheetwrite-list-button {
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #c8c8c8));
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
 }
 
 .sheetwrite-list-glyph {
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #333333));
+  color: var(--sheetwrite-color-ink);
 }
 
 /* The side panels (panels.css), the dialogs and the sheet tab's Move or Copy
