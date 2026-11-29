@@ -387,7 +387,7 @@
   flex-direction: column;
 }
 
-:is(.sheetwrite-dialog, .sheetwrite-tab-dialog) [hidden] {
+.sheetwrite-dialog [hidden] {
   display: none;
 }
 
