@@ -1,5 +1,6 @@
 import { parseEngineBaselineLabel } from "../bench/src/gate-protocol.js";
 import {
+  excelFunctionNames,
   formatBytes,
   formatCaptureTime,
   formatCount,
@@ -240,6 +241,12 @@ export function validatePivotArtifact(value: Record<string, unknown>): PivotEvid
   return artifact;
 }
 
+/** A systemd `MemoryMax` such as `8G` in binary units: "8 GiB". */
+function memory_cap(memory_max: string): string {
+  const sized = /^(\d+)([KMGT])$/u.exec(memory_max);
+  return sized === null ? memory_max : `${sized[1]} ${sized[2]}iB`;
+}
+
 function provenance(meta: CaptureMeta, source: string, time_label = "Captured"): string[] {
   return provenanceList([
     [time_label, `${formatCaptureTime(meta.timestamp)} UTC`],
@@ -248,7 +255,7 @@ function provenance(meta: CaptureMeta, source: string, time_label = "Captured"):
     ...(meta.machine === undefined ? [] : [["Machine", html(meta.machine)] as [string, string]]),
     ...(meta.memoryMax === undefined
       ? []
-      : [["Capture memory cap", html(meta.memoryMax)] as [string, string]]),
+      : [["Capture memory cap", html(memory_cap(meta.memoryMax))] as [string, string]]),
     ...(meta.bun === undefined ? [] : [["Bun", html(meta.bun)] as [string, string]]),
     ...(meta.node === undefined ? [] : [["Node executable", html(meta.node)] as [string, string]]),
     ...(meta.npm === undefined ? [] : [["npm", html(meta.npm)] as [string, string]]),
@@ -295,8 +302,16 @@ export function renderChartTrackingSection(
           capture.rows.map((row) => ({
             label: `${formatCount(row.chartCount)} charts · ${row.source} source · edit ${row.scenario}`,
             bars: [
-              { label: "No charts", role: "base", stat: fastestToP95(row.baselineMs) },
-              { label: "With charts", role: "measured", stat: fastestToP95(row.commitMs) },
+              {
+                label: "No charts",
+                role: "base",
+                stat: fastestToP95(row.baselineMs),
+              },
+              {
+                label: "With charts",
+                role: "measured",
+                stat: fastestToP95(row.commitMs),
+              },
             ],
           })),
         (capture) => captureNote(capture.meta),
@@ -409,7 +424,11 @@ interface ReleaseComparisonEvidence {
     status: "compared" | "new-only" | "missing-candidate";
     comparisonLabel: string;
     base: { commit: string; timestamp: string | null } | null;
-    candidate: { commit: string; dirty: boolean | null; timestamp: string | null } | null;
+    candidate: {
+      commit: string;
+      dirty: boolean | null;
+      timestamp: string | null;
+    } | null;
     baselineCapture: { timestamp: string } | null;
     candidateCapture: { timestamp: string };
     threshold: { kind: string; source: string; description: string };
@@ -567,7 +586,8 @@ function metric_label(key: string): string {
         );
     }
   }
-  return readableId(parts.join("."));
+  const label = readableId(parts.join("."));
+  return key.includes("workloads[id=") ? excelFunctionNames(label) : label;
 }
 
 /** A value in the unit a reader expects: µs/ms/s, ns, MiB, whole counts. */
@@ -599,13 +619,14 @@ const VERDICT_LABELS: Readonly<Record<string, string>> = {
 
 /**
  * The verdict a reader can check against the shown values: an unbudgeted faster or
- * slower row whose values are equal once rounded for display reads unchanged.
+ * slower row whose median ratio rounds to 1.00× reads unchanged.
  */
 function shown_verdict(metric: ComparisonMetric): string {
   if (metric.verdict !== "faster" && metric.verdict !== "slower") return metric.verdict;
   const same =
-    metric_stat(metric.base, metric.unit) === metric_stat(metric.candidate, metric.unit) &&
-    (metric.medianRatio === null || formatRatio(metric.medianRatio) === formatRatio(1));
+    metric.medianRatio === null
+      ? metric_stat(metric.base, metric.unit) === metric_stat(metric.candidate, metric.unit)
+      : formatRatio(metric.medianRatio) === formatRatio(1);
   return same ? "unchanged" : metric.verdict;
 }
 
@@ -751,7 +772,7 @@ export function renderReleaseComparisonSection(
     ]),
     "### Capture conditions",
     "",
-    `Both releases were captured on the same machine and toolchain, one suite at a time, each in its own scope with a ${html(evidence.meta.memoryMax ?? "recorded")} memory cap. The parent slice's memory-high counter must stay unchanged during a suite. Each suite uses the same effective CPU mask on both sides; the comparison refuses a mismatch.`,
+    `Both releases were captured on the same machine and toolchain, one suite at a time, each in its own scope with ${evidence.meta.memoryMax === undefined ? "a recorded memory cap" : `a memory cap of ${html(memory_cap(evidence.meta.memoryMax))}`}. The parent slice's memory-high counter must stay unchanged during a suite. Each suite uses the same effective CPU mask on both sides; the comparison refuses a mismatch.`,
     "",
     "| Suite | Effective CPU mask |",
     "| --- | --- |",

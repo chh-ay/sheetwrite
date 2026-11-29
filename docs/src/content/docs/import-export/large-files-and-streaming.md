@@ -82,6 +82,8 @@ Every XLSX table/workbook path shares `XlsxWorkbookOptions`:
 | `resourceLimits` | Override specific input, archive, XML, dimension, preservation and output budgets. |
 | `signal` | Checked before the work and once per ZIP entry, worksheet and chunk of XML elements or cells, never once per cell. |
 | `onWarning` | Surface structured fidelity losses; one conversion reports at most 64 warnings. |
+| `powerQuery` | Codec for saved Power Query queries, such as `loadPowerQueryCodec()` from `@sheetwrite/queries`. Without it, query parts are kept as opaque parts. |
+| `compression` | Export only: `"deterministic"` (default) or `"native"`. See [XLSX export](/docs/import-export/xlsx-export/#options-and-limits). |
 
 Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
 
@@ -132,7 +134,7 @@ An XLSX error message keeps at most 8 KiB of text from the file, so a hostile pa
 
 ## Memory use
 
-Importing an XLSX workbook holds the whole result in memory. On a Linux machine with an Intel Core i9-12900H, generated workbooks of 8 columns peak at about this much process memory (median of seven runs, with the largest run in brackets):
+Importing an XLSX workbook holds the whole result in memory. On a Linux machine with an Intel Core i9-12900H, generated workbooks of 8 columns peaked at about this much process memory (median of seven runs, with the largest run in brackets). These figures were measured in October 2026, during 0.6.1 development, and have not been measured again since; the [XLSX codec performance page](/docs/performance/xlsx-codec/) has newer captures of other workloads.
 
 | Generated workbook | Import path | Peak memory |
 | --- | --- | --- |

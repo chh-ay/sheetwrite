@@ -16,6 +16,7 @@ import { exists, frontmatter, posix, repositoryRoot } from "./docs-shared.js";
 import {
   allMeasurements,
   evidenceHeadline,
+  excelFunctionNames,
   formatCaptureTime,
   formatCount,
   formatMs,
@@ -105,7 +106,11 @@ interface ValidatedRenderEvidence {
   };
   config: { engines: string[]; rows: number[]; scenarios: string[] };
   results: RenderEvidenceResult[];
-  completeness?: { failedKeys: string[]; missingKeys: string[]; complete: boolean };
+  completeness?: {
+    failedKeys: string[];
+    missingKeys: string[];
+    complete: boolean;
+  };
 }
 
 interface CaptureMeta {
@@ -175,7 +180,11 @@ export async function renderLandingStory(): Promise<string> {
   return scale.machines.length === 0
     ? ""
     : renderSpeedupStory(
-        { id: "story", baseName: "Handsontable", machines: story_machines(scale.machines) },
+        {
+          id: "story",
+          baseName: "Handsontable",
+          machines: story_machines(scale.machines),
+        },
         (name) => inlineIcon(name),
       );
 }
@@ -343,7 +352,12 @@ async function load_evidence<T>(
   const path = join(repositoryRoot, rel_path);
   const source = posix(relative(repositoryRoot, path));
   if (!(await exists(path)))
-    return { available: false, reason: "artifact is missing", source, reproduction };
+    return {
+      available: false,
+      reason: "artifact is missing",
+      source,
+      reproduction,
+    };
   try {
     const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
     if (capture_meta_of(value) === undefined) {
@@ -525,7 +539,12 @@ interface XlsxEvidence {
   rounds: number;
   maxBaselineRatio: number;
   fixture: { path: string; bytes: number; sha256: string; producer: string };
-  toolchain: { bun: string; node: string; cpu: string; baselineCommit?: string };
+  toolchain: {
+    bun: string;
+    node: string;
+    cpu: string;
+    baselineCommit?: string;
+  };
   summaries: Array<{
     engine: string;
     operation: string;
@@ -662,7 +681,10 @@ function fmt_rows(rows: number): string {
 /** The median of per-round values, banded by the lowest and highest round. */
 function across_rounds(values: readonly number[]): PerfStat | undefined {
   if (values.length === 0) return undefined;
-  return { value: median([...values]), spread: [Math.min(...values), Math.max(...values)] };
+  return {
+    value: median([...values]),
+    spread: [Math.min(...values), Math.max(...values)],
+  };
 }
 
 /** Panels of bars behind size tabs (and, for the render benchmark, metric tabs). */
@@ -670,7 +692,11 @@ interface TabbedPanels {
   /** Radio group name, which also prefixes each size tab's ID: `bench-size` → `bench-size-1000`. */
   readonly name: "bench-size" | "bench-data";
   readonly sizes: readonly number[];
-  readonly panels: ReadonlyArray<{ size: number; metric?: "speed" | "memory"; figure: string }>;
+  readonly panels: ReadonlyArray<{
+    size: number;
+    metric?: "speed" | "memory";
+    figure: string;
+  }>;
   readonly metricTabs: boolean;
 }
 
@@ -847,8 +873,16 @@ function render_rows(
       label: readableId(scenario),
       id: scenario,
       bars: [
-        { label: "Handsontable", role: "base", ...(handsontable ? { stat: handsontable } : {}) },
-        { label: "Sheetwrite", role: "measured", ...(sheetwrite ? { stat: sheetwrite } : {}) },
+        {
+          label: "Handsontable",
+          role: "base",
+          ...(handsontable ? { stat: handsontable } : {}),
+        },
+        {
+          label: "Sheetwrite",
+          role: "measured",
+          ...(sheetwrite ? { stat: sheetwrite } : {}),
+        },
       ],
     };
   });
@@ -1068,7 +1102,7 @@ function formula_rows(capture: FormulaEvidence): PerfRow[] {
     ),
   ].sort();
   const rows: PerfRow[] = ids.map((id) => ({
-    label: readableId(id),
+    label: excelFunctionNames(readableId(id)),
     id,
     bars: capture.workloads
       .filter((workload) => workload.id === id)
@@ -1114,12 +1148,13 @@ function formula_figure(machines: readonly MachineEvidence<FormulaEvidence>[]): 
 function workload_label(id: string, size: number): string {
   const scalar = /^scalar-edit-affects-(\d+)$/u.exec(id);
   if (scalar?.[1] !== undefined) {
-    return `Scalar edit read by ${formatCount(Number(scalar[1]))} formulas`;
+    const count = Number(scalar[1]);
+    return `Scalar edit read by ${formatCount(count)} ${count === 1 ? "formula" : "formulas"}`;
   }
   const name = id.replace(/-(\d+)(k?)$/u, (suffix, digits: string, thousands: string) =>
     Number(digits) * (thousands ? 1000 : 1) === size ? "" : suffix,
   );
-  return `${readableId(name)} · ${formatCount(size)} ${size === 1 ? "cell" : "cells"}`;
+  return `${excelFunctionNames(readableId(name))} · ${formatCount(size)} ${size === 1 ? "cell" : "cells"}`;
 }
 
 /** Where `bench:engine-comparison` writes each machine's captures, by platform. */
@@ -1135,12 +1170,13 @@ interface EngineComparisonManifest {
   readonly protocol: string;
   readonly base: { readonly version: string; readonly commit: string };
   readonly candidate: { readonly commit: string };
-  readonly machine: { readonly cpu: string; readonly bun: string; readonly powerProfile: string };
+  readonly machine: {
+    readonly cpu: string;
+    readonly bun: string;
+    readonly powerProfile: string;
+  };
   readonly finishedAt: string;
 }
-
-/** The name the pages use for the engine on develop, before its release. */
-const NEXT_ENGINE = "0.7.0 engine";
 
 /** The workloads both formula captures timed, keyed "id/size". */
 function shared_medians(
@@ -1156,13 +1192,14 @@ function shared_medians(
 }
 
 /**
- * The next release's formula engine against the last release, on every
- * machine; a machine without a capture reads "pending". Both sides ran in one
- * process tree on the same CPUs, so the comparison holds only within a machine.
+ * A development build of the formula engine against a release, on every
+ * machine that has a capture. Both sides ran in one process tree on the same
+ * CPUs, so the comparison holds only within a machine.
  */
 async function render_engine_change(machines: readonly CaptureMachine[]): Promise<string[]> {
   const entries: ChangeMachine[] = [];
   let base_name = "";
+  let candidate_name = "";
   let window_note = "";
   for (const { machine, directory } of ENGINE_COMPARISON_DIRECTORIES) {
     const owner = machines.find((entry) => entry.machine === machine);
@@ -1171,15 +1208,7 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
         ? { name: machine === "linux" ? "Linux" : "Mac", detail: "" }
         : machineName(owner);
     const manifest_path = join(repositoryRoot, directory, "capture.json");
-    if (!(await exists(manifest_path))) {
-      entries.push({
-        machine,
-        name,
-        detail,
-        pending: "Pending: this machine's capture follows with the next release capture.",
-      });
-      continue;
-    }
+    if (!(await exists(manifest_path))) continue;
     const manifest = JSON.parse(await readFile(manifest_path, "utf8")) as EngineComparisonManifest;
     if (manifest.protocol !== "sheetwrite-engine-comparison-v3") {
       throw new Error(`${directory}/capture.json is not an engine comparison manifest`);
@@ -1201,6 +1230,7 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
       throw new Error(`${directory} holds an engine comparison whose captures do not validate`);
     }
     base_name = manifest.base.version;
+    candidate_name = `commit ${manifest.candidate.commit.slice(0, 7)}`;
     const workloads = candidate.evidence.workloads.flatMap((measured) => {
       const before = base.evidence.workloads.find(
         (workload) => workload.id === measured.id && workload.size === measured.size,
@@ -1220,7 +1250,7 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
       machine,
       name,
       detail,
-      note: `Captured ${manifest.finishedAt.slice(0, 10)} · develop ${manifest.candidate.commit.slice(0, 7)} against ${manifest.base.version} (${manifest.base.commit.slice(0, 7)}) · Bun ${manifest.machine.bun}`,
+      note: `Captured ${manifest.finishedAt.slice(0, 10)} · commit ${manifest.candidate.commit.slice(0, 7)} against ${manifest.base.version} (${manifest.base.commit.slice(0, 7)}) · Bun ${manifest.machine.bun}`,
       workloads,
     });
     // The release's own benchmark on its own engine, timed in the same window, set beside the release capture.
@@ -1238,24 +1268,24 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
       window_note = `On ${name}, the absolute times here are not comparable with the release capture under "Every workload": ${manifest.base.version}'s own benchmark, run on its own engine in this window, took a median ${formatTimes(slowdown)} its release-capture time (power profile ${manifest.machine.powerProfile}). Compare times only within this figure.`;
     }
   }
-  if (entries.every((entry) => entry.workloads === undefined)) return [];
+  if (entries.length === 0) return [];
   return [
-    `### The ${NEXT_ENGINE}`,
+    `### Engine changes since ${base_name}`,
     "",
-    `The formula engine on develop, measured against the last release on the same machine and CPUs. A workload is faster or slower only when its run ranges (fastest to p95 run) do not overlap.`,
+    `A development build of the formula engine (${candidate_name}), measured against ${base_name} on the same machine and CPUs. It is not a release; "Every workload" below is the result for the release. A workload is faster or slower only when its run ranges (fastest to p95 run) do not overlap.`,
     "",
     releaseChange({
       id: "engine-change",
       baseName: base_name,
-      measuredName: NEXT_ENGINE,
+      measuredName: candidate_name,
       machines: entries,
     }),
     "",
     ...(window_note === "" ? [] : [window_note, ""]),
-    "Reproduce with clean, built checkouts of the last release and of develop, from `bench/`:",
+    "Reproduce with clean, built checkouts of the release and of the commit to measure, from `bench/`:",
     "",
-    '```sh partial="needs clean, built checkouts of the release and of develop" title="Engine comparison"',
-    "bun run bench:engine-comparison -- --base 0.6.0 --base-checkout <v0.6.0 checkout> --candidate-checkout <develop checkout>",
+    '```sh partial="needs clean, built checkouts of the release and of the commit to measure" title="Engine comparison"',
+    `bun run bench:engine-comparison -- --base ${base_name} --base-checkout <v${base_name} checkout> --candidate-checkout <checkout to measure>`,
     "```",
     "",
   ];
@@ -1271,7 +1301,11 @@ export function runCompletionSummary(results: ReadonlyArray<{ status: string }>)
   failures: number;
 } {
   const successes = results.filter((result) => result.status === "success").length;
-  return { successes, total: results.length, failures: results.length - successes };
+  return {
+    successes,
+    total: results.length,
+    failures: results.length - successes,
+  };
 }
 
 interface EvidenceCapture {
@@ -1365,7 +1399,14 @@ function render_failure_table(evidence: ValidatedRenderEvidence): string[] {
   if (failures.length === 0) return [];
   const groups = new Map<
     string,
-    { engine: string; rows: number; scenario: string; stage: string; error: string; cells: number }
+    {
+      engine: string;
+      rows: number;
+      scenario: string;
+      stage: string;
+      error: string;
+      cells: number;
+    }
   >();
   for (const failure of failures) {
     const stage = failure.stage ?? "unrecorded";
@@ -1478,13 +1519,25 @@ function render_core_paths_section(
                   label: readableId(scenario.id),
                   id: scenario.id,
                   detail: readableText(scenario_label(scenario.unit)),
-                  bars: [{ label: "", role: "measured", stat: fastestToP95(scenario.timing) }],
+                  bars: [
+                    {
+                      label: "",
+                      role: "measured",
+                      stat: fastestToP95(scenario.timing),
+                    },
+                  ],
                 },
                 ...(scenario.variants ?? []).map((variant): PerfRow => ({
                   label: readableId(variant.id),
                   id: variant.id,
                   detail: `Variant of ${readableId(scenario.id).toLowerCase()}, measured in the same run`,
-                  bars: [{ label: "", role: "measured", stat: fastestToP95(variant.timing) }],
+                  bars: [
+                    {
+                      label: "",
+                      role: "measured",
+                      stat: fastestToP95(variant.timing),
+                    },
+                  ],
                 })),
               ]),
             (capture) => captureNote(capture.metadata),
@@ -1556,7 +1609,10 @@ function xlsx_rows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] 
     const run = metric === "time" ? summary.durationMs : summary.maxRssBytes;
     // The codec capture records the median absolute deviation, not the fastest run.
     return Number.isFinite(run.mad)
-      ? { value: run.median, spread: [run.median - run.mad, run.median + run.mad] }
+      ? {
+          value: run.median,
+          spread: [run.median - run.mad, run.median + run.mad],
+        }
       : { value: run.median };
   };
   return capture.summaries
@@ -1583,7 +1639,11 @@ function xlsx_rows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] 
                   stat: stat_of(baseline),
                 },
               ]),
-          { label: "Current", role: "measured" as const, stat: stat_of(current) },
+          {
+            label: "Current",
+            role: "measured" as const,
+            stat: stat_of(current),
+          },
         ],
       };
     });
@@ -1781,6 +1841,53 @@ function lift_headings(markdown: string): string {
     .join("\n");
 }
 
+/** The releases the Performance pages name, read from the evidence rather than written by hand. */
+export interface PerformanceReleases {
+  /** The release the Linux release capture measured, e.g. `0.7.0`. */
+  readonly measured: string;
+  /** The latest published release in the size history, e.g. `0.7.2`. */
+  readonly current: string;
+  /** The release comparison's pair, when its artifact validates. */
+  readonly comparison?: { readonly base: string; readonly candidate: string };
+}
+
+export async function performanceReleases(): Promise<PerformanceReleases> {
+  const [render, size_history, comparison] = await Promise.all([
+    load_evidence("bench/results/render-scale.json", "", validate_render_artifact),
+    readFile(resolve(repositoryRoot, "scripts/size-history.json"), "utf8").then((text) =>
+      validateSizeHistory(JSON.parse(text)),
+    ),
+    load_evidence("bench/results/release-comparison.json", "", validateReleaseComparisonArtifact),
+  ]);
+  if (!("evidence" in render)) throw new Error(`render-scale.json: ${render.reason}`);
+  const current = size_history.releases.at(-1)?.version;
+  if (current === undefined) throw new Error("scripts/size-history.json lists no release");
+  return {
+    measured: render.evidence.metadata.engineVersions.sheetwrite,
+    current,
+    ...("evidence" in comparison
+      ? {
+          comparison: {
+            base: comparison.evidence.releases.base,
+            candidate: comparison.evidence.releases.candidate,
+          },
+        }
+      : {}),
+  };
+}
+
+/** Pages that name their own releases: sizes per release, and the release pair. */
+const PAGES_WITH_OWN_RELEASES: Readonly<Record<string, true>> = {
+  "delivery-size": true,
+  "release-comparison": true,
+};
+
+function measured_on(releases: PerformanceReleases): string {
+  return releases.measured === releases.current
+    ? `Measured on release ${releases.measured}.`
+    : `Measured on release ${releases.measured}. The current release, ${releases.current}, has not been measured on these benchmarks.`;
+}
+
 /**
  * Splits the evidence text into the Performance pages. Each `##` section goes
  * to the page that lists it; a section no page lists is an error, so a new
@@ -1789,7 +1896,12 @@ function lift_headings(markdown: string): string {
  */
 export function splitPerformancePages(
   evidence: string,
-): Array<{ readonly slug: string; readonly route: string; readonly content: string }> {
+  releases: PerformanceReleases,
+): Array<{
+  readonly slug: string;
+  readonly route: string;
+  readonly content: string;
+}> {
   const sections = new Map<string, string>();
   for (const part of evidence.split(/^(?=## )/m)) {
     if (!part.startsWith("## ")) continue;
@@ -1813,10 +1925,11 @@ export function splitPerformancePages(
         : page.sections.length === 1
           ? lift_headings((present[0] ?? "").replace(/^## [^\n]*\n+/, ""))
           : present.join("\n\n");
+    const note = PAGES_WITH_OWN_RELEASES[page.slug] === true ? "" : `${measured_on(releases)}\n\n`;
     return {
       slug: page.slug,
       route: `performance/${page.slug}.md`,
-      content: `${frontmatter(page.title, page.description)}${body}\n`,
+      content: `${frontmatter(page.title, page.description)}${note}${body}\n`,
     };
   });
   const overview = [
@@ -1828,9 +1941,17 @@ export function splitPerformancePages(
     "",
     "Each page shows the results first, then the method and the command that reproduces them.",
     "",
-    "## Results for 0.7.0",
+    `## Results measured on ${releases.measured}`,
     "",
-    "The pages below measure the code that ships as 0.7.0. The Render page includes charts that follow their source cells, and the Data engine page includes pivots that recalculate only what changed. The [0.7.0 release notes](/docs/releases/0.7.0/#performance) compare 0.7.0 with 0.6.1. The [release comparison](/docs/performance/release-comparison/) still compares 0.6.0 with 0.5.4.",
+    [
+      measured_on(releases),
+      "The Render page includes charts that follow their source cells, and the Data engine page includes pivots that recalculate only what changed.",
+      ...(releases.comparison === undefined
+        ? []
+        : [
+            `The [release comparison](/docs/performance/release-comparison/) compares ${releases.comparison.candidate} with ${releases.comparison.base}; the [${releases.comparison.candidate} release notes](/docs/releases/${releases.comparison.candidate}/#performance) summarize it.`,
+          ]),
+    ].join(" "),
     "",
     ...PERFORMANCE_PAGES.map(
       (page) => `- [${page.title}](/docs/performance/${page.slug}/): ${page.description}`,
@@ -2057,11 +2178,11 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   method_lines.push(
     "## Runtime resource ownership",
     "",
-    "The performance showcase at `/showcases/performance#resource-ownership` renders the public [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) protocol directly. It keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
+    "The [performance showcase](/showcases/performance/#resources) renders the public [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) protocol directly. It keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
     "",
     "The UI and this reference share [`RUNTIME_RESOURCE_SCHEMA_VERSION`](/docs/api/core/runtime-resource-schema-version/). Detailed peak phases remain in the validated benchmark artifact rather than being presented as measurements from the visitor's browser.",
     "",
-    "String collection reclaims obsolete pool text and densely remaps surviving IDs. Automatic collection runs only at committed edit transaction barriers, never during painting or page loading, when dead arena/span storage exceeds 256 KiB and the surviving arena/span storage. Growth-based backoff avoids repeatedly scanning unchanged live data. Bulk clears and sheet removal request a new threshold check at the next commit.",
+    "String collection reclaims text that no cell uses any more and renumbers the surviving strings. The engine keeps string text in large shared buffers (arenas), and each string is a span of one buffer. Automatic collection runs only at committed edit transaction barriers, never during painting or page loading, when the unreachable string storage exceeds both 256 KiB and the size of the live string storage. Growth-based backoff avoids repeatedly scanning unchanged live data. Bulk clears and sheet removal request a new threshold check at the next commit.",
     "",
     "`compactStringStorage()` explicitly collects unreachable text and trims growth slack outside an active mutation/page load. Raw IDs are valid only within `stringPoolEpoch()`; retain the epoch with projections and invalidate caches on a change, as described in the [worker rendering guide](/docs/features/worker-rendering/#raw-string-ids-and-epochs). History snapshots own captured text. Persist resolved values, not pool IDs. Reclaimed Rust ownership does not imply that WebAssembly committed linear memory shrinks.",
     "",

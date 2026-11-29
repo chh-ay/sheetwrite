@@ -3,9 +3,10 @@ title: Error handling
 description: Typed failures, stable codes, recovery paths, event direction, validation, and incomplete-data behavior.
 ---
 
-See [Event direction](/docs/reference/events/#event-direction) for committed
-transaction sources and framework readiness events.
-
+Sheetwrite reports every failure your code can see as a `SheetwriteError` with a
+stable `code`, so you can branch on it and recover. For committed transaction
+sources and framework readiness events, see
+[Event direction](/docs/reference/events/#event-direction).
 
 ## Stable failure envelope
 
@@ -30,7 +31,6 @@ import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
 declare const wasmUrl: URL;
 declare const correctedWasmUrl: URL;
 declare function showInitializationError(message: string): void;
-
 
 try {
   await initSheetwrite({ source: wasmUrl });

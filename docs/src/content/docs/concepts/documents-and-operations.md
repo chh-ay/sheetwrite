@@ -3,22 +3,28 @@ title: Documents and operations
 description: Understand authoritative workbook snapshots, document operations, storage transactions, and cell inputs.
 ---
 
+A Sheetwrite workbook is plain data: a snapshot you can save, and operations
+that change it. This page explains what a snapshot holds, how edits travel as
+operations, and how they reach your server.
+
 ## Document protocol and storage transactions
 
 `WorkbookSnapshot` is the versioned, JSON-safe authoritative document. Schema 1
 contains sheet order and identity, stable column keys, literal/formula/reference
 cell inputs, sparse styles and row metadata, merges, frozen panes, conditional
-formats, validation rules, protected ranges, notes, row groups, hidden document
-metadata, filters, sort keys, and named ranges. Workbook calculation settings
-and retained opaque XLSX source data also travel with the snapshot when present.
-Formula source is authoritative; resolved values are derived caches and are not
-serialized.
+formats, validation rules, protected ranges, notes, hyperlinks, row groups,
+hidden document metadata, filters, sort keys, tables, charts, PivotTables and
+named ranges. Workbook calculation settings, the data model, saved queries,
+external links and retained opaque XLSX source data also travel with the
+snapshot when present. Formula source is authoritative; resolved values are
+derived caches and are not serialized.
 
 `DocumentOp` is the exhaustive plain-data mutation vocabulary for that document.
 Cells, ranges, rows/columns, merges, row metadata, frozen panes, conditional
-formats, validation, protection, notes, row groups, named ranges, workbook
-calculation settings, and sheet lifecycle operations use the same store reducer
-and change-event shape. Local
+formats, validation, protection, notes, hyperlinks, row groups, named ranges,
+tables, charts, PivotTables, the data model, saved queries, external links,
+workbook calculation settings, and sheet lifecycle operations use the same store
+reducer and change-event shape. Local
 operations submitted through `Grid` enter grid undo/redo history;
 `SyncCoordinator` observes each non-empty local transaction and owns its durable
 mutation-ID record. Direct `Store.applyTransaction` calls deliberately bypass
@@ -29,7 +35,7 @@ grid read-only/history policy. Remote operations remain observable with
 const checked = validateWorkbookSnapshot(JSON.parse(payload));
 if (!checked.ok) throw new Error(checked.errors[0]?.message);
 
-const outcome = grid.store.applyTransaction({
+const outcome = grid.applyTransaction({
   patches: [
     {
       op: "set",
@@ -89,9 +95,9 @@ transaction containing any denied operation, while `partial` mode filters denied
 operations and reports them in `rejections`. Protection is client UX policy, not
 server authorization. Remote operations intentionally bypass local protection.
 
-Applied storage transactions emit `change` with the filtered transaction,
-per-cell rollback data, accumulated dirty patches, epoch, commit reason, and an
-explicit `source` (`local` or `remote`). Remote operations still update formulas
+Applied storage transactions emit `change` with `transaction` (the operations
+that committed), `changes` (per-cell before and after values), `commitReason`,
+`source` (`local` or `remote`) and `epoch`. Remote operations still update formulas
 and rendering, but do not re-enter outgoing persistence. Conflicts and no-ops
 return explicit outcomes rather than throwing.
 
