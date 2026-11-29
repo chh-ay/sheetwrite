@@ -720,7 +720,8 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     error.hidden = true;
     const save = document.createElement("button");
     save.type = "submit";
-    save.className = "sheetwrite-ribbon-form-button";
+    save.className = "sheetwrite-button";
+    save.dataset.variant = "primary";
     save.textContent = "OK";
     form.append(choices, location, error, save);
 
