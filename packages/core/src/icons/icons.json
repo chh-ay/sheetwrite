@@ -185,6 +185,18 @@
       "column": 8,
       "row": 3
     },
+    "borderInside": {
+      "column": 9,
+      "row": 3
+    },
+    "borderInsideHorizontal": {
+      "column": 10,
+      "row": 3
+    },
+    "borderInsideVertical": {
+      "column": 11,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4
@@ -219,6 +231,10 @@
     },
     "exportXlsx": {
       "column": 8,
+      "row": 4
+    },
+    "deleteNote": {
+      "column": 9,
       "row": 4
     },
     "insert": {
@@ -275,6 +291,14 @@
     },
     "autoFillOptions": {
       "column": 13,
+      "row": 5
+    },
+    "insertColumns": {
+      "column": 14,
+      "row": 5
+    },
+    "deleteColumns": {
+      "column": 15,
       "row": 5
     },
     "sortAsc": {
@@ -449,6 +473,22 @@
       "column": 2,
       "row": 12
     },
+    "renameSheet": {
+      "column": 3,
+      "row": 12
+    },
+    "hideSheet": {
+      "column": 4,
+      "row": 12
+    },
+    "unhideSheet": {
+      "column": 5,
+      "row": 12
+    },
+    "deleteSheet": {
+      "column": 6,
+      "row": 12
+    },
     "pasteVisibleRows": {
       "column": 0,
       "row": 13
@@ -472,6 +512,30 @@
     "close": {
       "column": 4,
       "row": 14
+    },
+    "autoFitRowHeight": {
+      "column": 0,
+      "row": 15
+    },
+    "autoFitColumnWidth": {
+      "column": 1,
+      "row": 15
+    },
+    "freezeTopRow": {
+      "column": 2,
+      "row": 15
+    },
+    "freezeFirstColumn": {
+      "column": 3,
+      "row": 15
+    },
+    "unfreezePanes": {
+      "column": 4,
+      "row": 15
+    },
+    "clearContents": {
+      "column": 5,
+      "row": 15
     }
   }
 }
