@@ -3,8 +3,10 @@
    core's shared primitives, derived from the same tokens and the
    --sheetwrite-widget-* colours the built-in widgets use (seeded from the
    grid theme at runtime), so host CSS overrides win without !important.
-   Every rule is scoped under .sheetwrite-shell; multiple shells per page
-   stay isolated. The mount host owns the shell's size. */
+   Rules are scoped under .sheetwrite-shell, so multiple shells per page stay
+   isolated, except the name box and formula bar: hosts mount those on their
+   own (createNameBox, createFormulaBar), so they select on their own classes.
+   The mount host owns the shell's size. */
 
 .sheetwrite-shell {
   display: flex;
@@ -46,11 +48,13 @@
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
 }
 
-/* The name box fits a reference such as AB1048 at any text size. Rules on a
-   primitive are qualified by the shell, so they win wherever a bundler puts
-   this file relative to primitives.css. */
-.sheetwrite-shell .sheetwrite-shell-namebox {
+/* The name box fits a reference such as AB1048 at any text size, and stays
+   one control high in a taller host row. Rules on a primitive are qualified
+   by the primitive's class, so they win wherever a bundler puts this file
+   relative to primitives.css, inside a shell or not. */
+.sheetwrite-input.sheetwrite-shell-namebox {
   flex: none;
+  align-self: center;
   width: calc(2.25 * var(--sheetwrite-control-height));
   text-align: center;
 }
@@ -65,7 +69,7 @@
 
 /* The formula bar is one control high, its line centred in it, and
    formula-controls.ts grows it by a line per line of text. */
-.sheetwrite-shell .sheetwrite-shell-formula {
+.sheetwrite-textarea.sheetwrite-shell-formula {
   flex: 1;
   min-width: 0;
   min-height: var(--sheetwrite-control-height);
