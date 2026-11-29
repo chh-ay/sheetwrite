@@ -506,15 +506,17 @@ export class Ribbon {
       return;
     }
     const menu = document.createElement("div");
-    menu.className = "sheetwrite-ribbon-menu";
     this.tabs.forEach((tab, index) => {
       if (tab.hidden || tab.dataset.overflow === undefined) return;
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "sheetwrite-ribbon-menu-item";
+      item.className = "sheetwrite-row";
       item.setAttribute("role", "menuitem");
       item.tabIndex = -1;
-      item.textContent = tab.textContent;
+      const label = document.createElement("span");
+      label.className = "sheetwrite-label";
+      label.textContent = tab.textContent;
+      item.appendChild(label);
       item.addEventListener("mousedown", (event) => event.preventDefault());
       item.addEventListener("click", (event) => {
         this.popup.closeAll(false);

@@ -102,7 +102,7 @@ try {
   press(button);
   const form = find<HTMLFormElement>("form.sheetwrite-ribbon-popup");
   const [, existing] = [...form.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-  const location = find<HTMLInputElement>("form.sheetwrite-ribbon-popup .sheetwrite-ribbon-field");
+  const location = find<HTMLInputElement>("form.sheetwrite-ribbon-popup .sheetwrite-input");
   assert.ok(existing);
   existing.checked = true;
   existing.dispatchEvent(new Event("change", { bubbles: true }));

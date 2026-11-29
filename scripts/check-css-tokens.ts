@@ -64,11 +64,7 @@ export const CORE_ROOT: StyleRoot = {
     "--sheetwrite-target-dense": true,
     "--sheetwrite-target-coarse": true,
   },
-  pending: [
-    { file: "styles/ribbon.css", from: "/* Popups live under the grid host", owner: "menus" },
-    { file: "styles/context-menu.css", owner: "menus" },
-    { file: "styles/formula-help.css", owner: "menus" },
-  ],
+  pending: [],
   stylesheets: () => [
     "styles.css",
     "shell.css",
