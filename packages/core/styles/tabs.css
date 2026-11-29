@@ -519,26 +519,6 @@
   border: none;
 }
 
-.sheetwrite-tab-dialog select,
-.sheetwrite-tab-dialog-button {
-  font: inherit;
-}
-
-.sheetwrite-tab-dialog-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.sheetwrite-tab-dialog-button {
-  padding: 4px 12px;
-  border: 1px solid var(--sheetwrite-tab-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
 /* Touch screens get targets of at least 24 px (WCAG 2.2 target size); mouse
    layouts keep their density. The bar keeps its 30 px: thinner padding gives
    the tabs 27 px, and the buttons beside them take the tabs' full height. */
