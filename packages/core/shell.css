@@ -44,10 +44,13 @@
   border-bottom: 1px solid var(--sheetwrite-widget-border, #eeeeee);
 }
 
+/* The name box and the formula bar are 32 px tall (44 px on touch screens),
+   the side panels' control height. formula-controls.ts grows the bar from
+   32 px by one 24 px line per line of text. */
 .sheetwrite-shell-namebox {
   width: 72px;
   flex: none;
-  height: 26px;
+  height: 32px;
   padding: 0 8px;
   border: 1px solid var(--sheetwrite-widget-border, #eeeeee);
   border-radius: 4px;
@@ -80,8 +83,8 @@
   white-space: pre;
   flex: 1;
   min-width: 0;
-  height: 26px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 3px 8px;
   border: 1px solid var(--sheetwrite-widget-border, #eeeeee);
   border-radius: 4px;
   background: var(--sheetwrite-widget-bg, #ffffff);
@@ -89,6 +92,16 @@
   font: inherit;
   line-height: 24px;
   box-sizing: border-box;
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-shell-namebox {
+    height: 44px;
+  }
+
+  .sheetwrite-shell-formula {
+    padding-block: 9px;
+  }
 }
 
 .sheetwrite-shell-grid {

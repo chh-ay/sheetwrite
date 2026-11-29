@@ -1,7 +1,8 @@
-// Chrome of the docked side panel: a header with the title and a close button
-// over a scrolling body. The grid owns the host element and decides when a
-// panel opens; this module only builds what goes inside it. The panel is not
-// modal: the sheet stays usable while it is open.
+// Chrome of the docked side panel: a resize handle on its inner edge and a
+// header with the title and a close button over a scrolling body. The grid
+// owns the host element, the panel's width and when a panel opens; this
+// module only builds what goes inside it. The panel is not modal: the sheet
+// stays usable while it is open.
 
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { GridPanel } from "./types/grid.js";
@@ -10,7 +11,119 @@ import type { GridPanel } from "./types/grid.js";
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 
+/** The width a panel opens at until the user resizes one, in CSS pixels. */
+const DEFAULT_WIDTH = 320;
+/** The narrowest panel whose fields and buttons still fit, in CSS pixels. */
+const MIN_WIDTH = 280;
+/** The widest panel; past this, lines get too long to read. */
+const MAX_WIDTH = 720;
+/** The width of cells a panel always leaves beside it, in CSS pixels. */
+const MIN_CELLS_WIDTH = 160;
+/** One arrow-key step of the resize handle; Shift+arrow moves four. */
+const KEY_STEP = 16;
+const SHIFT_STEPS = 4;
+
 let panel_serial = 0;
+
+/**
+ * The side panel's width. The grid keeps one for its whole life, so a width
+ * the user drags or keys to stays for every panel opened later in the
+ * session. The range follows the grid: the panel leaves at least 160 px of
+ * cells, but never narrows below 280 px. A narrower grid shrinks the panel
+ * only while it is narrow; the chosen width comes back when the grid widens.
+ */
+export class PanelWidth {
+  private chosen = DEFAULT_WIDTH;
+
+  /**
+   * @param host_width - The grid's width now; 0 while it is not laid out,
+   *   which leaves the panel's width unlimited by it.
+   * @param apply - Puts the panel at the width it takes now.
+   */
+  constructor(
+    private readonly host_width: () => number,
+    private readonly apply: () => void,
+  ) {}
+
+  readonly min = MIN_WIDTH;
+
+  get max(): number {
+    const host_width = this.host_width();
+    if (host_width === 0) return MAX_WIDTH;
+    return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, host_width - MIN_CELLS_WIDTH));
+  }
+
+  /** The width the panel takes in the grid's width now. */
+  get value(): number {
+    return Math.min(Math.max(this.chosen, MIN_WIDTH), this.max);
+  }
+
+  /** Choose `width`, clamped to the range, and put the panel at it. */
+  set(width: number): void {
+    this.chosen = Math.min(Math.max(Math.round(width), MIN_WIDTH), this.max);
+    this.apply();
+  }
+}
+
+/**
+ * The window-splitter handle on the panel's inner edge. Dragging it resizes
+ * the panel; with focus, Left and Right arrows widen and narrow it, Shift
+ * takes bigger steps, and Home and End go to the narrowest and widest.
+ */
+function resize_handle(width: PanelWidth, panel_id: string, title: string): HTMLElement {
+  const handle = document.createElement("div");
+  handle.className = "sheetwrite-panel-resize";
+  handle.tabIndex = 0;
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-orientation", "vertical");
+  handle.setAttribute("aria-controls", panel_id);
+  handle.setAttribute("aria-label", `Resize ${title}`);
+  handle.setAttribute("aria-valuemin", String(width.min));
+
+  const show = (): void => {
+    handle.setAttribute("aria-valuemax", String(width.max));
+    handle.setAttribute("aria-valuenow", String(width.value));
+  };
+  const resize = (to: number): void => {
+    width.set(to);
+    show();
+  };
+  show();
+  // The grid can narrow while the panel is open, which lowers the maximum.
+  handle.addEventListener("focus", show);
+
+  handle.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? KEY_STEP * SHIFT_STEPS : KEY_STEP;
+    // The handle is on the panel's left edge: moving it left widens the panel.
+    if (event.key === "ArrowLeft") resize(width.value + step);
+    else if (event.key === "ArrowRight") resize(width.value - step);
+    else if (event.key === "Home") resize(width.min);
+    else if (event.key === "End") resize(width.max);
+    else return;
+    event.preventDefault();
+  });
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const start_x = event.clientX;
+    const start_width = width.value;
+    handle.setPointerCapture(event.pointerId);
+    handle.dataset.dragging = "";
+    const on_move = (move: PointerEvent): void => resize(start_width + start_x - move.clientX);
+    const on_end = (): void => {
+      delete handle.dataset.dragging;
+      handle.removeEventListener("pointermove", on_move);
+      handle.removeEventListener("pointerup", on_end);
+      handle.removeEventListener("pointercancel", on_end);
+    };
+    handle.addEventListener("pointermove", on_move);
+    handle.addEventListener("pointerup", on_end);
+    handle.addEventListener("pointercancel", on_end);
+  });
+
+  return handle;
+}
 
 /**
  * Build the panel inside `host` and render its body. Unless the panel asks
@@ -22,13 +135,16 @@ let panel_serial = 0;
 export function mountSidePanel(
   host: HTMLElement,
   content: GridPanel,
+  width: PanelWidth,
   close: () => void,
 ): () => void {
   panel_serial += 1;
-  const title_id = `sheetwrite-panel-${panel_serial}-title`;
+  const panel_id = `sheetwrite-panel-${panel_serial}`;
+  const title_id = `${panel_id}-title`;
 
   const panel = document.createElement("section");
   panel.className = "sheetwrite-panel";
+  panel.id = panel_id;
   panel.setAttribute("role", "complementary");
   panel.setAttribute("aria-labelledby", title_id);
 
@@ -48,7 +164,7 @@ export function mountSidePanel(
 
   const body = document.createElement("div");
   body.className = "sheetwrite-panel-body";
-  panel.append(header, body);
+  panel.append(resize_handle(width, panel_id, content.title), header, body);
 
   // The panel sits inside the grid host, whose handler treats plain keys as
   // cell navigation and typing. Keep them here; Ctrl/Cmd shortcuts (undo)
