@@ -266,6 +266,12 @@
   gap: var(--sw-space-8);
   padding: var(--sw-space-1) var(--sw-space-2);
 }
+/* A glyph sits beside its label, as in the real menu. */
+.sw-mini-menu > div > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-2);
+}
 .sw-mini-menu kbd {
   color: var(--sw-fg-muted);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);

@@ -49,6 +49,7 @@ import {
   contentPathForRoute,
   markdownDocuments,
   readReadmes,
+  signatureExcerptIssues,
   siteLinkIssues,
   trackerReferenceIssues,
   unhighlightedFenceIssues,
@@ -579,6 +580,7 @@ async function check_docs(
       generated_public_files,
     )),
   );
+  failures.push(...signatureExcerptIssues(documents, manifest));
   failures.push(...(await unresolvedCssTokens(join(repositoryRoot, "docs/src"))));
   failures.push(...adapterContractIssues(manifest));
 

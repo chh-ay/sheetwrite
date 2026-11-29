@@ -130,13 +130,14 @@ export interface DialogListbox {
  * A visible list of options with a label above it, as Excel's Category and
  * Type lists: one option selected at a time, chosen by a press, the arrow
  * keys, Home, End or a letter. The list keeps focus and points at its
- * selection with `aria-activedescendant`. `onChange` runs after each change
- * of selection.
+ * selection with `aria-activedescendant`. An option shows its text, or a
+ * node such as a line sample beside its name. `onChange` runs after each
+ * change of selection.
  */
 export function dialogListbox(
   id: string,
   label: string,
-  options: readonly (readonly [string, string])[],
+  options: readonly (readonly [string, string | Node])[],
   value: string,
   onChange: (value: string) => void,
 ): DialogListbox {
@@ -157,7 +158,7 @@ export function dialogListbox(
     row.className = "sheetwrite-row";
     row.setAttribute("role", "option");
     row.dataset.value = option_value;
-    row.textContent = text;
+    row.append(text);
     return row;
   });
   list.append(...rows);
