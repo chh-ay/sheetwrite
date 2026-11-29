@@ -8,7 +8,7 @@ import { TAB_BAR_HEIGHT } from "./grid-constants.js";
 import { adaptiveRowHeaderWidth, DEFAULT_COL_WIDTH, DEFAULT_THEME } from "./grid.js";
 import { ribbonHeight, TOOLBAR_HEIGHT } from "./ribbon/ribbon-metrics.js";
 import { resolveActiveSheet } from "./store/ranges.js";
-import type { GridOptions } from "./types.js";
+import type { GridOptions } from "./types/grid.js";
 
 /** The grid options the skeleton is sized from; pass the ones you give the grid. */
 export type GridSkeletonOptions = Partial<
