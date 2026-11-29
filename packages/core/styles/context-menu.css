@@ -63,6 +63,13 @@
   display: none;
 }
 
+/* On a short screen the dropdown is capped to the viewport
+   (src/menu-surface.ts): the value list gives up its rows, down to two, so
+   OK and Cancel stay in view. */
+.sheetwrite-autofilter-main {
+  min-height: 0;
+}
+
 /* A filter submenu opens in place, indented under its row by one px. */
 .sheetwrite-autofilter-presets {
   margin: 0 0 var(--sheetwrite-inset) var(--sheetwrite-space-3);
@@ -79,10 +86,11 @@
    the script sets the index, the row count and the rows in view. The rows
    are inset on every side, so their radius is concentric with the list's.
    The list is as tall as its rows, up to the rows in view, and scrolls
-   beyond them. */
+   beyond them; on a short screen it shrinks to two rows so the dropdown fits. */
 .sheetwrite-autofilter-list {
   position: relative;
-  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  flex: 0 1 auto;
+  min-height: calc(2 * var(--sheetwrite-control-height));
   max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-control-height));
   padding-block: var(--sheetwrite-inset);
   overflow-y: auto;

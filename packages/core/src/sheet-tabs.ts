@@ -413,6 +413,9 @@ export class SheetTabs {
 
     this.host.replaceChildren(fragment);
     checkStylePart(tabstrip, "tabs", "The sheet tab bar");
+    // The arrows are created hidden. Show them now if the tabs overflow, since
+    // they move the tabs: everything placed below must see where they settle.
+    this.update_overflow();
     if (rename_input) {
       const placeholder = this.host.querySelector<HTMLElement>(
         `[data-rename-placeholder="${CSS.escape(rename_input.dataset.sheetId ?? "")}"]`,
@@ -432,7 +435,6 @@ export class SheetTabs {
       if (active_tab) this.overflow_observer?.observe(active_tab);
       this.observed_tab = active_tab;
     }
-    this.place_options();
     this.rendering = false;
 
     const edited_input = this.host.querySelector<HTMLInputElement>(".sheetwrite-tab-input");
@@ -1081,7 +1083,13 @@ export class SheetTabs {
     if (element.closest(".sheetwrite-tab-end") !== null) return;
     const { left, right } = this.view_edges();
     const tab_rect = element.getBoundingClientRect();
-    if (tab_rect.left < left) {
+    const has_options =
+      element.parentElement?.classList.contains("sheetwrite-tab-item-with-options") === true;
+    if (has_options && tab_rect.width > right - left) {
+      // Too wide to show whole: show its end, where its ⋯ button is, so the
+      // button can be pressed. The label's start fades under the leading arrow.
+      this.host.scrollLeft += tab_rect.right - right;
+    } else if (tab_rect.left < left) {
       this.host.scrollLeft += tab_rect.left - left;
     } else if (tab_rect.right > right) {
       this.host.scrollLeft += tab_rect.right - right;
@@ -1159,17 +1167,17 @@ export class SheetTabs {
     const previous = this.host.querySelector<HTMLButtonElement>(".sheetwrite-tab-scroll-previous");
     const next = this.host.querySelector<HTMLButtonElement>(".sheetwrite-tab-scroll-next");
     if (!previous || !next) return;
-    const {
-      scrollLeft: scroll_left,
-      scrollWidth: scroll_width,
-      clientWidth: client_width,
-    } = this.host;
+    const { scrollWidth: scroll_width, clientWidth: client_width } = this.host;
     const overflow = scroll_width > client_width + 1;
     if (previous.hidden === overflow) {
       previous.hidden = !overflow;
       next.hidden = !overflow;
+      // The arrows now take room at the strip's edges, which can cover the
+      // active tab's end and its ⋯ button: bring the tab back into view.
+      const active_tab = this.button_for(this.active_id);
+      if (overflow && active_tab) this.scroll_into_view(active_tab);
     }
-    const at_start = !overflow || scroll_left <= 1;
+    const at_start = !overflow || this.host.scrollLeft <= 1;
     // The last tab in view, not the scroll range: tabs are fractional pixels
     // wide (their height follows the text), and WebKit rounds scrollLeft.
     const last_tab = this.buttons.at(-1)?.getBoundingClientRect();

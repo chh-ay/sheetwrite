@@ -32,3 +32,24 @@ export function popupPosition(
     placement.side === "below" ? fits_below || !fits_above : !fits_above && fits_below;
   return { left, top: Math.max(POPUP_VIEWPORT_MARGIN, prefer_below ? below : above) };
 }
+
+/**
+ * Size `surface` so it fits the viewport beside `anchor`: never wider than
+ * the viewport, and, when it is too tall for either side, only as tall as
+ * the roomier side, so it scrolls instead of running off screen (a phone).
+ * Returns its size after that, for `popupPosition`.
+ */
+export function fitPopup(
+  surface: HTMLElement,
+  anchor: Pick<DOMRectReadOnly, "top" | "bottom">,
+  placement: PopupPlacement,
+): DOMRect {
+  const { clientWidth: client_width, clientHeight: client_height } = document.documentElement;
+  surface.style.maxWidth = `${client_width - 2 * POPUP_VIEWPORT_MARGIN}px`;
+  const size = surface.getBoundingClientRect();
+  const room_below = client_height - anchor.bottom - placement.gap - POPUP_VIEWPORT_MARGIN;
+  const room_above = anchor.top - placement.gap - POPUP_VIEWPORT_MARGIN;
+  if (size.height <= room_below || size.height <= room_above) return size;
+  surface.style.maxHeight = `${Math.max(room_below, room_above)}px`;
+  return surface.getBoundingClientRect();
+}
