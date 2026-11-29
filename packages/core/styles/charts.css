@@ -106,7 +106,7 @@
   position: absolute;
   inset: var(--sheetwrite-space-8) var(--sheetwrite-space-6) var(--sheetwrite-space-6);
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  --sheetwrite-bar: linear-gradient(var(--sheetwrite-color-skeleton) 0 0);
+  --sheetwrite-bar: linear-gradient(var(--sheetwrite-skeleton) 0 0);
   background:
     var(--sheetwrite-bar) 5% 100% / 14% 45% no-repeat,
     var(--sheetwrite-bar) 35% 100% / 14% 75% no-repeat,

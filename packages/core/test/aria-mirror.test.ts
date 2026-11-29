@@ -4,7 +4,7 @@ import { expectSame } from "../../../test/expect-same.js";
 import { createGrid, DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Column, Grid, GridOptions } from "../src/types.js";
-import { scrollerOf } from "./fixtures.js";
+import { coveredPage, scrollerOf } from "./fixtures.js";
 
 const ROW_COUNT = 1_000;
 const HOST_WIDTH = 400;
@@ -277,6 +277,49 @@ it("reads each cell as the canvas shows it, in the cell's number format", () => 
     "12.5%",
     "0.333333333",
   ]);
+});
+
+it("marks the grid busy while its shown rows load and reads a loading cell as Loading", async () => {
+  const page_ready = Promise.withResolvers<void>();
+  const host = document.createElement("div");
+  Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH });
+  Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT });
+  document.body.appendChild(host);
+  const grid = createGrid(host, {
+    workbook: {
+      activeSheet: "s1",
+      sheets: [{ id: "s1", name: "One", rowCount: ROW_COUNT, columns: PRODUCTS.columns }],
+    },
+    datasource: {
+      capabilities: { protocol: 2, columns: "windowed" },
+      getRows: async (request) => {
+        await page_ready.promise;
+        return coveredPage(
+          request,
+          Array.from({ length: request.end - request.start }, (_, offset) => ({
+            product: `Item ${request.start + offset}`,
+            qty: request.start + offset,
+          })),
+        );
+      },
+    },
+    datasourceStorage: { mode: "paged" },
+    config: { toolbar: false, find: false, contextMenu: false },
+  });
+  mounted = { grid, host };
+  flush_frames();
+
+  expect(mirror(host).getAttribute("aria-busy")).toBe("true");
+  expect(grid_cell(host, 0, 0)?.textContent).toBe("Loading");
+  // Only the painting and the mirror change: the cell's value is still the error.
+  expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("#LOADING!");
+
+  page_ready.resolve();
+  for (let turn = 0; turn < 16; turn++) await Promise.resolve();
+  flush_frames();
+
+  expect(mirror(host).hasAttribute("aria-busy")).toBe(false);
+  expect(grid_cell(host, 0, 0)?.textContent).toBe("Item 0");
 });
 
 it("leaves the host clean when a listener destroys the grid during a paint", () => {

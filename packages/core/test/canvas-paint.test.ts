@@ -72,7 +72,7 @@ function make_recording_ctx(): RecordingCtx {
   };
   ctx.save = () => saved_clips.push(active_clips);
   ctx.restore = () => (active_clips = saved_clips.pop() ?? []);
-  for (const op of ["setTransform", "setLineDash"]) {
+  for (const op of ["setTransform", "setLineDash", "roundRect", "fill"]) {
     ctx[op] = () => {};
   }
   return ctx;
@@ -221,6 +221,13 @@ it.each([
     values: [1234.5678, 123456789012, 1234567],
     styles: [{}, {}, { numberFormat: "#,##0" }],
     painted: ["1234.6", "1E+11", "######"],
+  },
+  {
+    name: "paints a loading cell as a static bar instead of its #LOADING! text",
+    column: { width: 100, type: "text" as const },
+    values: ["#LOADING!", "Ready"],
+    styles: [{}, {}],
+    painted: ["Ready"],
   },
 ])("$name", ({ column, values, styles, painted }) => {
   const ctx = paint_column(styles, values, column);

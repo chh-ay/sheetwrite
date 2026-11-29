@@ -318,6 +318,17 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   let lifetime = new Scope();
   let initialization = new ScopeSlot(lifetime);
 
+  /**
+   * Publishes the initialization state. While the engine loads, and until the
+   * grid's first frame is painted, the host shows the adapter's cover, so it
+   * carries `aria-busy` until then or until initialization fails.
+   */
+  function set_initialization_state(state: "loading" | "ready" | "error"): void {
+    if (state === "loading") host?.setAttribute("aria-busy", "true");
+    else host?.removeAttribute("aria-busy");
+    publication.setInitializationState(state);
+  }
+
   function retire(): void {
     const retiring = owned;
     const attachment = lifetime;
@@ -384,7 +395,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       const show_grid = (): void => {
         if (attachment.closed || owned !== created) return;
         try {
-          publication.setInitializationState("ready");
+          set_initialization_state("ready");
         } catch (error) {
           publication.reportConsumerFailure(error);
         }
@@ -412,7 +423,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     if (!input) return;
     const operation = initialization.next();
     const already_ready = isSheetwriteReady();
-    if (!already_ready) publication.setInitializationState("loading");
+    if (!already_ready) set_initialization_state("loading");
     const pending = initSheetwrite({ source: input.wasmSource });
     const attachment = lifetime;
     void pending
@@ -428,7 +439,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
         },
         (error: SheetwriteError) => {
           if (operation.closed) return;
-          publication.setInitializationState("error");
+          set_initialization_state("error");
           handlers.onInitializationError?.(error);
         },
       )
@@ -476,6 +487,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     },
     update,
     unmount() {
+      host?.removeAttribute("aria-busy");
       host = null;
       lifetime.close();
       retire();

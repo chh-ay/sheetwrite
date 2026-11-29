@@ -552,7 +552,7 @@ Direct `@sheetwrite/wasm` and `@sheetwrite/formulas` users must replace these bi
 
 | Removed | Replacement |
 | --- | --- |
-| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` |
+| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | From 0.7.2, `setColumnBlockCells`, `setBlockCells` or `setSparseCells`, which take one string per cell; on 0.7.0 and 0.7.1, the raw `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` |
 | `DiffKernel.clearPage` | Consume the page arrays; the next `compare` starts a new page |
 | `DiffKernel.pageLength` | Read the length of a returned page array |
 
@@ -593,10 +593,23 @@ clients together: a 0.6 peer refuses a snapshot or patch with a `general` column
 
 ### Direct XLSX formula conversion
 
-Direct callers of `@sheetwrite/wasm` or `@sheetwrite/formulas` now pass joined
-sources, cumulative UTF-16 ends and a changed-index buffer to `convertXlsxFormulas`,
-which returns only the changed formulas. The scalar `formulaToXlsx` and `formulaFromXlsx`
-exports are removed; use a one-source batch instead. Core's
+From 0.7.2, direct callers of `@sheetwrite/wasm` or `@sheetwrite/formulas` convert a list of
+formulas with one call, which returns every formula in input order:
+
+```ts compile title="Convert formulas for an XLSX file, from 0.7.2"
+import { createEngine, formulasToXlsx } from "@sheetwrite/wasm";
+
+const engine = await createEngine();
+// ["=SUM(A1:A3)", "=_xlfn.CONCAT(A1, B1)"]
+export const saved = formulasToXlsx(engine, ["=SUM(A1:A3)", "=CONCAT(A1, B1)"]);
+engine.retire();
+```
+
+`formulasFromXlsx` reads them back, and `setSparseCells` takes one string per entry, as
+`setSparseBlock` did in 0.6. The raw `convertXlsxFormulas` stays as the low-level transport: it
+takes joined sources, cumulative UTF-16 ends and a changed-index buffer, and returns only the
+changed formulas; 0.7.0 and 0.7.1 have only the raw call. The scalar `formulaToXlsx` and
+`formulaFromXlsx` exports are removed; pass a list of one formula instead. Core's
 `XlsxFormulaEngine.convert` keeps its array interface. See
 [Direct engine calls](/docs/start/upgrade-to-0-7-0/#direct-engine-calls).
 
