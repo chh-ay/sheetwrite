@@ -120,11 +120,16 @@ the raw `CellStore` methods and formula functions take: `setSparseCells`, `setBl
 `setColumnBlockCells`, `formulasToXlsx`, `formulasFromXlsx`, `arrayFormulaIndices` and
 `packTexts`. The raw methods stay.
 
-Before, you encoded every text into one UTF-8 buffer with byte offsets for
-`store.setSparseBlock`. Now you pass the strings:
+Before, you joined the formulas, worked out where each one ends in UTF-16 units and passed a
+buffer for the results to `convertXlsxFormulas`. Now you pass the formulas:
 
-```ts partial="fragment of the engine example" title="0.7.2"
-setSparseCells(store, sheet, { ...block, texts: ["東京", undefined, undefined] });
+```ts compile title="Spell formulas for XLSX in one call"
+import { createEngine, formulasToXlsx } from "@sheetwrite/wasm";
+
+const engine = await createEngine();
+// ["=_xlfn.CONCAT(A1, B1)"]
+export const saved = formulasToXlsx(engine, ["=CONCAT(A1, B1)"]);
+engine.retire();
 ```
 
 See [Call the engine directly](/docs/start/choose-an-engine/#call-the-engine-directly).
