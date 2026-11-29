@@ -150,24 +150,24 @@
   background-color: var(--sheetwrite-color-surface);
 }
 
-/* The ⋯, + and scroll glyphs sit in a line of the bar's text, as the tab
-   labels do, so their centre meets the labels' optical centre: the middle of
-   the x-height, half an ex above the baseline, not the middle of the box. The
-   line is centred in the control as a tab's label is. */
-.sheetwrite-tab-options-button,
-.sheetwrite-tab-add,
-.sheetwrite-tab-scroll {
-  display: inline-block;
-  padding-block: calc((var(--sheetwrite-control-height) - 1lh) / 2 - var(--sheetwrite-hairline));
-  text-align: center;
-}
-
-/* The negative margins keep the glyph from growing the line box, so the
-   baseline stays where the labels' is; the bottom margin edge then sits
-   0.5ex + 1lh − size/2 above the baseline, which puts the centre at 0.5ex. */
+/* The ⋯, + and scroll glyphs sit on the tab labels' optical centre: the
+   middle of the x-height, half an ex above the baseline, not the middle of
+   the box. Each slot is a line of the bar's text, centred in its button as a
+   tab's label is, and the glyph sits in that line by the baseline. */
 .sheetwrite-tab-options-button > .sheetwrite-icon-slot,
 .sheetwrite-tab-add > .sheetwrite-icon-slot,
 .sheetwrite-tab-scroll > .sheetwrite-icon-slot {
+  display: block;
+  height: 1lh;
+  line-height: var(--sheetwrite-line-height);
+}
+
+/* The negative margins keep the glyph from growing the line box; its bottom
+   margin edge then sits 0.5ex + 1lh − size/2 above the baseline, which puts
+   its centre at 0.5ex. */
+.sheetwrite-tab-options-button > .sheetwrite-icon-slot > svg,
+.sheetwrite-tab-add > .sheetwrite-icon-slot > svg,
+.sheetwrite-tab-scroll > .sheetwrite-icon-slot > svg {
   display: inline-block;
   margin-block: calc(-1 * 1lh);
   vertical-align: calc(0.5ex + 1lh - var(--sheetwrite-icon-size) / 2);
