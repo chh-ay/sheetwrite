@@ -696,63 +696,128 @@ button.sheetwrite-panel-card {
   font-weight: 600;
 }
 
-/* One chip per binding: its keys, then a remove button that opens on the
-   row's hover or focus. Touch screens, which have no hover, always show it. */
+/* Each binding is one chip: a pill of the control height. Its children take
+   the edge rules, whatever their order: a label at a rounded end moves in by
+   the area the curve takes, r·(1 − π/4), and an icon moves out to sit
+   concentric with the end, `--py` from the edge all around. The gap between
+   them leaves out the line box's empty space above the capitals. */
+.sheetwrite-keys-chip,
+.sheetwrite-keys-add,
+.sheetwrite-keys-reset-button {
+  --py: calc((var(--sheetwrite-panel-target) - 1lh) / 2 - 1px);
+  --px: 0.75em;
+  --pill: calc(var(--py) + 0.5lh);
+  /* 1 − π/4: the share of a rounded end's square the curve takes. */
+  --label-edge: calc(var(--pill) * 0.2146);
+}
+
 .sheetwrite-keys-chip {
+  --gap: max(var(--py), var(--px) - (1lh - 1cap) / 2);
+  position: relative;
   display: inline-flex;
   align-items: center;
+  gap: var(--gap);
   margin: 2px var(--sheetwrite-panel-space-2) 2px 0;
+  padding: var(--py) var(--px);
   border: 1px solid var(--sheetwrite-panel-edge);
-  border-radius: var(--sheetwrite-panel-radius);
+  border-radius: calc(var(--pill) + 1px);
   background: var(--sheetwrite-panel-raised);
   vertical-align: middle;
 }
 
+.sheetwrite-keys-chip > :first-child {
+  margin-inline-start: var(--edge);
+}
+
+.sheetwrite-keys-chip > :last-child {
+  margin-inline-end: var(--edge);
+}
+
 .sheetwrite-keys-chip kbd,
 .sheetwrite-keys-change,
-.sheetwrite-keys-remove,
-.sheetwrite-keys-add,
-.sheetwrite-keys-reset-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--sheetwrite-panel-target);
-  padding: 0 10px;
+.sheetwrite-keys-remove {
+  --edge: var(--label-edge);
+  padding: 0;
   border: 0;
-  border-radius: var(--sheetwrite-panel-radius);
   background: transparent;
   color: inherit;
   font: inherit;
+  line-height: inherit;
+}
+
+/* The keys button reaches over the whole chip, so the chip is its target and
+   carries its focus ring. */
+.sheetwrite-keys-change {
   cursor: pointer;
 }
 
-.sheetwrite-keys-chip kbd {
-  cursor: default;
+.sheetwrite-keys-change::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: calc(var(--pill) + 1px);
 }
 
+.sheetwrite-keys-change:focus-visible {
+  outline: none;
+}
+
+.sheetwrite-keys-change:focus-visible::after {
+  outline: 2px solid var(--sheetwrite-panel-accent);
+  outline-offset: 1px;
+}
+
+/* The remove icon: a 1lh circle whose target grows by `--py` all around.
+   With a pointer that hovers, it folds away, with its gap, until the row has
+   the pointer or the focus; folded, it leaves the keys' label edge at the
+   chip's end. Touch screens always show it. */
 .sheetwrite-keys-remove {
-  width: 0;
-  padding: 0;
-  overflow: hidden;
+  --edge: calc(var(--py) - var(--px));
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1lh;
+  height: 1lh;
+  border-radius: 50%;
   color: var(--sheetwrite-panel-muted);
-  font-size: 1.15em;
+  cursor: pointer;
 }
 
-.sheetwrite-keys-table tr:is(:hover, :focus-within) .sheetwrite-keys-remove {
-  width: var(--sheetwrite-panel-target);
+.sheetwrite-keys-remove::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--py));
 }
 
-@media (hover: none) {
-  .sheetwrite-keys-remove {
-    width: var(--sheetwrite-panel-target);
+@media (hover: hover) {
+  .sheetwrite-keys-table tr:not(:hover, :focus-within) .sheetwrite-keys-remove {
+    width: 0;
+    margin-inline: calc(-1 * var(--gap)) var(--label-edge);
+    overflow: hidden;
+    pointer-events: none;
   }
 }
 
+/* Text-only controls: the label edge on both ends of their padding. */
+.sheetwrite-keys-add,
 .sheetwrite-keys-reset-button {
-  border: 1px solid var(--sheetwrite-panel-edge);
+  padding: var(--py) calc(var(--px) + var(--label-edge));
+  border: 1px solid transparent;
+  border-radius: calc(var(--pill) + 1px);
+  background: transparent;
+  color: var(--sheetwrite-panel-muted);
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
 }
 
-.sheetwrite-keys-change:hover,
+.sheetwrite-keys-reset-button {
+  border-color: var(--sheetwrite-panel-edge);
+  color: inherit;
+}
+
+.sheetwrite-keys-chip:has(.sheetwrite-keys-change:hover),
 .sheetwrite-keys-remove:hover,
 .sheetwrite-keys-add:hover,
 .sheetwrite-keys-reset-button:hover {
@@ -760,10 +825,11 @@ button.sheetwrite-panel-card {
   color: var(--sheetwrite-panel-fg);
 }
 
-.sheetwrite-keys-change[data-recording],
+.sheetwrite-keys-chip:has([data-recording]),
 .sheetwrite-keys-add[data-recording] {
+  border-color: var(--sheetwrite-panel-accent);
   background: var(--sheetwrite-widget-selection, rgb(37 99 235 / 12%));
-  box-shadow: inset 0 0 0 2px var(--sheetwrite-panel-accent);
+  box-shadow: inset 0 0 0 1px var(--sheetwrite-panel-accent);
   color: var(--sheetwrite-panel-fg);
 }
 

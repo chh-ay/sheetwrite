@@ -353,6 +353,8 @@
   --sheetwrite-panel-space-4: 16px;
   --sheetwrite-panel-target: 32px;
   --sheetwrite-panel-radius: 6px;
+  /* How round a control's ends are: 0 square, 1 a pill (radius half its height). */
+  --sheetwrite-panel-round: 0.5;
   --sheetwrite-panel-fg: var(--sheetwrite-widget-fg, #111111);
   --sheetwrite-panel-bg: var(--sheetwrite-widget-bg, #ffffff);
   --sheetwrite-panel-accent: var(--sheetwrite-widget-accent, #2563eb);
@@ -405,8 +407,19 @@
   background: var(--sheetwrite-dialog-backdrop, rgb(0 0 0 / 55%));
 }
 
+/* The dialog's geometry comes from the control height, its inset (the
+   padding of the body, the button row and the header's start) and the
+   roundness. A button in a corner of the button row is concentric with the
+   dialog: the dialog's radius is the button's plus the inset. The header's
+   close button, a circle of the control height, sits concentric with the
+   other corner, so the header's padding is what is left over. */
 .sheetwrite-dialog {
   --sheetwrite-dialog-width: 440px;
+  --sheetwrite-dialog-inset: var(--sheetwrite-panel-space-4);
+  --sheetwrite-dialog-radius: calc(
+    var(--sheetwrite-panel-target) / 2 * var(--sheetwrite-panel-round) +
+      var(--sheetwrite-dialog-inset)
+  );
   position: fixed;
   inset: 0;
   width: fit-content;
@@ -417,7 +430,7 @@
   max-height: calc(100% - 32px);
   padding: 0;
   border: 1px solid var(--sheetwrite-panel-line);
-  border-radius: 10px;
+  border-radius: var(--sheetwrite-dialog-radius);
   background: var(--sheetwrite-panel-bg);
   color: var(--sheetwrite-panel-fg);
   font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
@@ -473,8 +486,11 @@
   flex: none;
   align-items: center;
   gap: var(--sheetwrite-panel-space-2);
-  padding: var(--sheetwrite-panel-space-2) var(--sheetwrite-panel-space-2)
-    var(--sheetwrite-panel-space-2) 20px;
+  padding: max(
+    var(--sheetwrite-panel-space-1),
+    var(--sheetwrite-dialog-radius) - var(--sheetwrite-panel-target) / 2
+  );
+  padding-inline-start: var(--sheetwrite-dialog-inset);
   border-bottom: 1px solid var(--sheetwrite-panel-line);
 }
 
@@ -488,26 +504,30 @@
   overflow-wrap: anywhere;
 }
 
+/* An icon-only control: a 1lh glyph with the same padding on every side,
+   so it is a circle of the control height, concentric with the corner. */
 .sheetwrite-dialog-close {
+  --py: calc((var(--sheetwrite-panel-target) - 1lh) / 2);
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--sheetwrite-panel-target);
-  height: var(--sheetwrite-panel-target);
-  padding: 0;
+  width: 1lh;
+  height: 1lh;
+  padding: var(--py);
   border: none;
-  border-radius: var(--sheetwrite-panel-radius);
+  border-radius: calc(var(--py) + 0.5lh);
   background: transparent;
   color: inherit;
   font: inherit;
+  box-sizing: content-box;
   cursor: pointer;
 }
 
 /* A drawn ×, so the close button needs no glyph from the icon sheet. */
 .sheetwrite-dialog-close::before {
   content: "\00d7";
-  font-size: 20px;
-  line-height: 1;
+  font-size: 1.5em;
+  line-height: 1lh;
 }
 
 .sheetwrite-dialog-body {
@@ -516,7 +536,7 @@
   align-content: start;
   gap: var(--sheetwrite-panel-space-3);
   min-height: 0;
-  padding: var(--sheetwrite-panel-space-4) 20px;
+  padding: var(--sheetwrite-dialog-inset);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -545,7 +565,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sheetwrite-panel-space-2);
-  padding: var(--sheetwrite-panel-space-3) 20px;
+  padding: var(--sheetwrite-dialog-inset);
   border-top: 1px solid var(--sheetwrite-panel-line);
 }
 
@@ -553,16 +573,23 @@
   margin-inline-start: auto;
 }
 
+/* A text control: its height is the control height, `--py` above and below
+   one line, and its radius a share of half that height. Its ends add the
+   area a rounded corner takes from the text, r·(1 − π/4), scaled by the
+   roundness (none when square). */
 .sheetwrite-dialog-button,
 .sheetwrite-dialog-tab {
+  --py: calc((var(--sheetwrite-panel-target) - 1lh) / 2 - 1px);
+  --px: 1em;
+  --r: calc(var(--sheetwrite-panel-target) / 2 * var(--sheetwrite-panel-round));
   min-width: 72px;
-  min-height: var(--sheetwrite-panel-target);
-  padding: 0 var(--sheetwrite-panel-space-4);
+  padding: var(--py) calc(var(--px) + var(--r) * 0.2146 * var(--sheetwrite-panel-round));
   border: 1px solid var(--sheetwrite-panel-edge);
-  border-radius: var(--sheetwrite-panel-radius);
+  border-radius: var(--r);
   background: var(--sheetwrite-panel-raised);
   color: inherit;
   font: inherit;
+  line-height: inherit;
   cursor: pointer;
 }
 
@@ -659,7 +686,7 @@
   min-width: 0;
   border-color: transparent;
   border-bottom: 2px solid transparent;
-  border-radius: var(--sheetwrite-panel-radius) var(--sheetwrite-panel-radius) 0 0;
+  border-radius: var(--r) var(--r) 0 0;
   background: transparent;
 }
 
