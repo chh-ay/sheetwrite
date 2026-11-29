@@ -192,7 +192,9 @@ it("lists the seven chart kinds under Insert › Chart and inserts the picked ki
   select_range(0, 0, 2, 2);
 
   press(control("Chart options"));
-  const items = [...host.querySelectorAll<HTMLElement>(".sheetwrite-ribbon-menu-item")];
+  const items = [
+    ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
+  ];
   expect(items.map((item) => item.textContent)).toEqual([
     "Column",
     "Bar",

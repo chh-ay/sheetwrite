@@ -95,7 +95,7 @@ it("Formulas › Insert Function shows only in a grid with host functions, and s
   await settled();
   insert.click();
   const item = document.querySelector<HTMLButtonElement>(
-    '.sheetwrite-ribbon-menu [role="menuitem"]',
+    '.sheetwrite-ribbon-popup [role="menuitem"]',
   );
   expect(item?.textContent).toBe("TAXRATE");
   expect(item?.title).toBe("TAXRATE(region, [year]): Sales tax rate of a region.");

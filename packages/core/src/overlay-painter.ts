@@ -1471,7 +1471,7 @@ export class OverlayPainter {
     let element = this.tip_element;
     if (!element) {
       element = document.createElement("div");
-      element.className = "sheetwrite-fill-tip";
+      element.className = "sheetwrite-tooltip sheetwrite-fill-tip";
       element.setAttribute("role", "tooltip");
       this.overlay.appendChild(element);
       this.tip_element = element;
@@ -1511,7 +1511,8 @@ export class OverlayPainter {
     if (!button) {
       button = document.createElement("button");
       button.type = "button";
-      button.className = "sheetwrite-auto-fill-options";
+      button.className = "sheetwrite-icon-button sheetwrite-auto-fill-options";
+      button.dataset.size = "sm";
       button.title = "Auto Fill Options";
       button.setAttribute("aria-label", "Auto Fill Options");
       button.setAttribute("aria-haspopup", "menu");

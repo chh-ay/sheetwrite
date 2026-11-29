@@ -699,204 +699,78 @@
 }
 
 /* Popups live under the grid host so the widget variables reach them;
-   ribbon-popup.ts makes them position: fixed so overflow cannot clip them. */
+   ribbon-popup.ts makes them position: fixed so overflow cannot clip them,
+   and gives each the menu primitive's surface with dense rows. A popup
+   scrolls after fourteen rows. */
 .sheetwrite-ribbon-popup {
-  z-index: 1001;
-  max-height: min(60vh, 420px);
-  padding: 4px;
-  overflow: auto;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-radius: 6px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-shadow: var(--sheetwrite-menu-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
-  box-sizing: border-box;
+  z-index: var(--sheetwrite-z-float);
+  min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
+  max-height: min(60vh, calc(14 * var(--sheetwrite-control-height)));
+  font: var(--sheetwrite-widget-font);
   user-select: none;
 }
 
-.sheetwrite-ribbon-menu,
-.sheetwrite-ribbon-listbox {
-  display: flex;
-  flex-direction: column;
-  min-width: 160px;
+/* Text in a popup's fields stays selectable. */
+.sheetwrite-ribbon-popup .sheetwrite-input,
+.sheetwrite-ribbon-popup .sheetwrite-textarea {
+  user-select: text;
 }
 
-.sheetwrite-ribbon-menu-item,
-.sheetwrite-ribbon-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-
-.sheetwrite-ribbon-option {
-  padding: 4px 10px;
-}
-
-.sheetwrite-ribbon-menu-item:hover,
-.sheetwrite-ribbon-menu-item:focus,
-.sheetwrite-ribbon-option:hover,
-.sheetwrite-ribbon-option:focus {
-  outline: none;
-  background: var(--sheetwrite-menu-hover, #eeeeee);
-}
-
-.sheetwrite-ribbon-option[aria-selected="true"] {
-  background: var(--sheetwrite-widget-selection, #2563eb22);
-}
-
-.sheetwrite-ribbon-menu-item > .sheetwrite-ribbon-icon > .sheetwrite-icon,
-.sheetwrite-ribbon-menu-item > .sheetwrite-ribbon-icon > :where(svg):not(.sheetwrite-icon) {
-  width: 16px;
-  height: 16px;
-}
-
+/* A colour menu: a clear row, then headed grids of swatches, then the
+   native picker. */
 .sheetwrite-ribbon-palette {
   display: grid;
-  gap: 4px;
-  width: 212px;
-}
-
-.sheetwrite-ribbon-palette-heading {
-  padding: 4px 2px 0;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
+  gap: var(--sheetwrite-inset);
 }
 
 .sheetwrite-ribbon-palette-grid {
   display: grid;
-  grid-template-columns: repeat(10, 18px);
-  gap: 3px;
-  padding: 0 2px;
-}
-
-.sheetwrite-ribbon-swatch {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid rgb(0 0 0 / 18%);
-  border-radius: 2px;
-  cursor: pointer;
-}
-
-.sheetwrite-ribbon-swatch:hover,
-.sheetwrite-ribbon-swatch:focus {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
-  outline-offset: 1px;
+  grid-template-columns: repeat(10, auto);
+  justify-content: start;
+  gap: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
 }
 
 .sheetwrite-ribbon-palette input[type="color"] {
-  width: 28px;
-  height: 20px;
-  margin-left: auto;
+  width: calc(2 * 1lh);
+  height: 1lh;
+  margin-inline-start: auto;
   padding: 0;
   border: none;
   background: transparent;
 }
 
+/* A one-field form (Link, Note) or a placement form (PivotTable). */
 .sheetwrite-ribbon-form {
   display: grid;
-  gap: 12px;
-  width: 280px;
-  padding: 10px 12px 12px;
-  box-sizing: border-box;
+  gap: var(--sheetwrite-space-3);
+  width: var(--sheetwrite-width-sm);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3) var(--sheetwrite-space-3);
 }
 
-.sheetwrite-ribbon-form label {
+.sheetwrite-ribbon-form label:not(.sheetwrite-choice) {
   display: grid;
-  gap: 4px;
+  gap: var(--sheetwrite-space-1);
 }
 
 /* A field the current choice does not use reads as off, label included. */
-.sheetwrite-ribbon-form label:has(> .sheetwrite-ribbon-field:disabled) {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
-.sheetwrite-ribbon-field {
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 6px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: inherit;
-  font: inherit;
-  box-sizing: border-box;
-  user-select: text;
-}
-
-.sheetwrite-ribbon-field::placeholder {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
-.sheetwrite-ribbon-field:focus {
-  border-color: var(--sheetwrite-widget-accent, #2563eb);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--sheetwrite-widget-selection, #2563eb33);
-}
-
-.sheetwrite-ribbon-field:disabled {
-  background: var(--sheetwrite-menu-hover, #f3f4f6);
-  cursor: not-allowed;
-}
-
-textarea.sheetwrite-ribbon-field {
-  min-height: 72px;
-  resize: vertical;
+.sheetwrite-ribbon-form label:has(> .sheetwrite-input:disabled) {
+  color: var(--sheetwrite-color-muted);
 }
 
 .sheetwrite-ribbon-form-error {
   margin: 0;
-  color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  color: var(--sheetwrite-color-danger-ink);
 }
 
-/* The form's one action: the accent border and weight mark it as the default
-   in any theme, with no fill colour that could lose contrast on dark ones. */
-.sheetwrite-ribbon-form-button {
+/* The form's one action, the default: primary, at the inline end. */
+.sheetwrite-ribbon-form > .sheetwrite-button {
   justify-self: end;
-  min-width: 72px;
-  height: 28px;
-  padding: 0 14px;
-  border: 1px solid var(--sheetwrite-widget-accent, #2563eb);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-selection, #2563eb22);
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sheetwrite-ribbon-form-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sheetwrite-widget-accent, #2563eb) 24%, transparent);
 }
 
 /* Disabled while the optional panel code loads after OK. */
-.sheetwrite-ribbon-form-button:disabled {
+.sheetwrite-ribbon-form > .sheetwrite-button:disabled {
   cursor: progress;
-  opacity: 0.6;
 }
 
 /* A collapsed group's controls, lent to the popup, list one under another in
@@ -977,42 +851,13 @@ textarea.sheetwrite-ribbon-field {
 /* The placement choice of Insert › PivotTable: radios in a borderless group. */
 .sheetwrite-ribbon-choices {
   display: grid;
-  gap: 6px;
   margin: 0;
   padding: 0;
   border: none;
 }
 
 .sheetwrite-ribbon-choices legend {
-  margin-bottom: 8px;
+  margin-bottom: var(--sheetwrite-space-1);
   padding: 0;
   font-weight: 600;
-}
-
-/* The row pads out by 4px and pulls back by the same, so the radios stay
-   aligned with the legend while the focus ring has room around the text. */
-.sheetwrite-ribbon-choices label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -4px;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-
-.sheetwrite-ribbon-choices input[type="radio"] {
-  margin: 0;
-  accent-color: var(--sheetwrite-widget-accent, #2563eb);
-}
-
-/* Focus rings the whole option row. A native radio ignores border-radius, so
-   a ring on the radio itself (ours or a host page's) draws a square. */
-.sheetwrite-ribbon-choices input[type="radio"]:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.sheetwrite-ribbon-choices label:has(> input:focus-visible) {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
-  outline-offset: 2px;
 }

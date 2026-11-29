@@ -44,10 +44,6 @@
   --sheetwrite-menu-hover: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-2));
   --sheetwrite-find-shadow: var(--sw-shadow-lg);
   --sheetwrite-menu-shadow: var(--sw-shadow-lg);
-  --sheetwrite-assist-bg: var(--sw-surface-2);
-  --sheetwrite-assist-fg: var(--sw-fg);
-  --sheetwrite-assist-border: var(--sw-border-strong);
-  --sheetwrite-assist-selected: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-2));
   --sheetwrite-tab-font: 600 12px / 1 var(--sw-font-body);
   --sheetwrite-tab-bg: var(--sw-surface-0);
   --sheetwrite-tab-fg: var(--sw-fg-muted);
@@ -58,6 +54,21 @@
 
   overflow: hidden;
   background: var(--sw-surface-1);
+}
+
+/* Menus, dropdowns and formula help take the raised surface through the
+   primitive inputs. */
+:is(.sw-dbx__grid, .sw-clb__grid)
+  :is(
+    .sheetwrite-context-menu,
+    .sheetwrite-autofilter,
+    .sheetwrite-ribbon-popup,
+    .sheetwrite-validation-list,
+    .sheetwrite-formula-help
+  ) {
+  --sheetwrite-surface: var(--sw-surface-2);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border-strong);
 }
 
 /* The database demo is its one Grid, at the shared stage height

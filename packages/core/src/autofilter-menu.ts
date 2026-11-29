@@ -49,7 +49,7 @@ export interface AutoFilterMenuRequest {
   readonly closed: () => void;
 }
 
-const ROW_HEIGHT = 24;
+/** Rows the value list shows before it scrolls (context-menu.css sizes it from this). */
 const LIST_ROWS = 9;
 /** Rows drawn above and below the visible ones, so short scrolls show no gap. */
 const OVERSCAN = 4;
@@ -204,8 +204,6 @@ type ListItem =
 
 /** Nesting of a date list: a year, a month and a day group, as Excel's. */
 const DAY_LEVEL = 2;
-/** Indent of each nesting level of a date list, in CSS pixels. */
-const LEVEL_INDENT = 16;
 /** Row counts read with thousands separators: "1,204". */
 const ROW_COUNT_FORMAT = "#,##0";
 
@@ -278,7 +276,8 @@ export class AutoFilterMenu {
     }
     const kept = request.kept === null ? values : request.kept;
     const root = document.createElement("div");
-    root.className = "sheetwrite-autofilter";
+    root.className = "sheetwrite-autofilter sheetwrite-menu sheetwrite-scope";
+    root.dataset.size = "sm";
     root.setAttribute("role", "dialog");
     root.setAttribute("aria-label", `Filter ${request.header}`);
     root.style.position = "fixed";
@@ -307,7 +306,7 @@ export class AutoFilterMenu {
 
     const search = document.createElement("input");
     search.type = "search";
-    search.className = "sheetwrite-autofilter-search";
+    search.className = "sheetwrite-input sheetwrite-autofilter-search";
     search.placeholder = "Search";
     search.setAttribute("aria-label", `Search values of ${request.header}`);
 
@@ -318,7 +317,7 @@ export class AutoFilterMenu {
     list.setAttribute("role", request.kind === "date" ? "tree" : "listbox");
     list.setAttribute("aria-multiselectable", "true");
     list.setAttribute("aria-label", `Values of ${request.header}`);
-    list.style.height = `${ROW_HEIGHT * LIST_ROWS}px`;
+    list.style.setProperty("--sheetwrite-autofilter-visible-rows", String(LIST_ROWS));
     search.setAttribute("aria-controls", list.id);
     const spacer = document.createElement("div");
     spacer.className = "sheetwrite-autofilter-spacer";
@@ -326,11 +325,12 @@ export class AutoFilterMenu {
 
     const footer = document.createElement("div");
     footer.className = "sheetwrite-autofilter-footer";
-    const ok = this.command("OK", () => this.apply_values());
+    const ok = this.button("OK", () => this.apply_values());
     ok.classList.add("sheetwrite-autofilter-ok");
+    ok.dataset.variant = "primary";
     // The button is named OK; its live row count is its description.
     ok.setAttribute("aria-label", "OK");
-    const cancel = this.command("Cancel", () => this.close());
+    const cancel = this.button("Cancel", () => this.close());
     footer.append(ok, cancel);
 
     main.append(
@@ -444,10 +444,25 @@ export class AutoFilterMenu {
     session.request.closed();
   }
 
-  private command(label: string, run: () => void): HTMLButtonElement {
+  /** A row of the dropdown's menu: a sort, clear or filters command. */
+  private command(text: string, run: () => void): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "sheetwrite-autofilter-command";
+    button.className = "sheetwrite-row";
+    const label = document.createElement("span");
+    label.className = "sheetwrite-label";
+    label.textContent = text;
+    button.appendChild(label);
+    button.addEventListener("click", run);
+    return button;
+  }
+
+  /** A footer button: OK or Cancel. */
+  private button(label: string, run: () => void): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sheetwrite-button";
+    button.dataset.size = "sm";
     button.textContent = label;
     button.addEventListener("click", run);
     return button;
@@ -455,7 +470,7 @@ export class AutoFilterMenu {
 
   private separator(): HTMLElement {
     const line = document.createElement("div");
-    line.className = "sheetwrite-autofilter-sep";
+    line.className = "sheetwrite-separator";
     line.setAttribute("role", "separator");
     return line;
   }
@@ -465,13 +480,9 @@ export class AutoFilterMenu {
   }
 
   private menu_item(label: string, run: () => void): HTMLButtonElement {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "sheetwrite-autofilter-command";
+    const item = this.command(label, run);
     item.setAttribute("role", "menuitem");
     item.tabIndex = -1;
-    item.textContent = label;
-    item.addEventListener("click", run);
     return item;
   }
 
@@ -532,7 +543,7 @@ export class AutoFilterMenu {
     form.className = "sheetwrite-autofilter-form";
     form.setAttribute("aria-label", `Custom AutoFilter for ${request.header}`);
     const heading = document.createElement("div");
-    heading.className = "sheetwrite-autofilter-heading";
+    heading.className = "sheetwrite-heading";
     heading.textContent = `Show rows where ${request.header}:`;
 
     const current = request.filter?.kind === "custom" ? request.filter : undefined;
@@ -554,8 +565,10 @@ export class AutoFilterMenu {
     join.setAttribute("aria-label", "Join");
     const radios = (["and", "or"] as const).map((value) => {
       const label = document.createElement("label");
+      label.className = "sheetwrite-choice";
       const radio = document.createElement("input");
       radio.type = "radio";
+      radio.className = "sheetwrite-radio";
       radio.name = `${session.idPrefix}-join`;
       radio.value = value;
       radio.checked = (current?.join ?? "and") === value;
@@ -568,9 +581,11 @@ export class AutoFilterMenu {
     footer.className = "sheetwrite-autofilter-footer";
     const ok = document.createElement("button");
     ok.type = "submit";
-    ok.className = "sheetwrite-autofilter-command sheetwrite-autofilter-ok";
+    ok.className = "sheetwrite-button sheetwrite-autofilter-ok";
+    ok.dataset.size = "sm";
+    ok.dataset.variant = "primary";
     ok.textContent = "OK";
-    const cancel = this.command("Cancel", () => this.close_form());
+    const cancel = this.button("Cancel", () => this.close_form());
     footer.append(ok, cancel);
     form.append(heading, first.row, join, second.row, footer);
     form.addEventListener("submit", (event) => {
@@ -631,6 +646,8 @@ export class AutoFilterMenu {
     select.value = op ?? "";
     const input = document.createElement("input");
     input.type = "text";
+    input.className = "sheetwrite-input";
+    input.dataset.size = "sm";
     input.setAttribute("aria-label", `Value ${index}`);
     if (condition && session) {
       input.value =
@@ -638,7 +655,15 @@ export class AutoFilterMenu {
           ? session.request.format(condition.value)
           : condition.value;
     }
-    row.append(select, input);
+    // The select primitive: a box around the native select and its chevron.
+    const box = document.createElement("span");
+    box.className = "sheetwrite-select";
+    box.dataset.size = "sm";
+    const chevron = document.createElement("span");
+    chevron.className = "sheetwrite-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    box.append(select, chevron);
+    row.append(box, input);
     return { row, op: select, value: input };
   }
 
@@ -686,7 +711,7 @@ export class AutoFilterMenu {
       ...others,
     ];
     session.active = Math.min(session.active, session.items.length - 1);
-    session.spacer.style.height = `${session.items.length * ROW_HEIGHT}px`;
+    session.spacer.style.setProperty("--sheetwrite-autofilter-rows", String(session.items.length));
     this.render_rows();
     this.update_ok();
   }
@@ -756,12 +781,22 @@ export class AutoFilterMenu {
     return checked === 0 ? "false" : checked === values.length ? "true" : "mixed";
   }
 
+  /**
+   * A list row's height, measured: the spacer is one row per item
+   * (context-menu.css), so this follows the density inputs. Zero before layout.
+   */
+  private row_height(session: Session): number {
+    return session.spacer.offsetHeight / session.items.length;
+  }
+
   /** Draw the rows in view, plus a few around them; the rest are spacer. */
   private render_rows(): void {
     const session = this.session;
     if (!session) return;
     const { list, items } = session;
-    const first = Math.max(0, Math.floor(list.scrollTop / ROW_HEIGHT) - OVERSCAN);
+    const row_height = this.row_height(session);
+    const in_view = row_height > 0 ? Math.floor(list.scrollTop / row_height) : 0;
+    const first = Math.max(0, in_view - OVERSCAN);
     const last = Math.min(items.length, first + LIST_ROWS + OVERSCAN * 2);
     for (const option of [...list.querySelectorAll(".sheetwrite-autofilter-option")]) {
       option.remove();
@@ -778,14 +813,13 @@ export class AutoFilterMenu {
     const item = session.items[index];
     if (!item) throw new Error(`The filter list has no row ${index}`);
     const option = document.createElement("div");
-    option.className = "sheetwrite-autofilter-option";
+    option.className = "sheetwrite-row sheetwrite-autofilter-option";
     option.id = `${session.idPrefix}-option-${index}`;
     option.setAttribute("role", session.dated ? "treeitem" : "option");
     option.setAttribute("aria-posinset", String(index + 1));
     option.setAttribute("aria-setsize", String(session.items.length));
     option.dataset.index = String(index);
-    option.style.top = `${index * ROW_HEIGHT}px`;
-    option.style.height = `${ROW_HEIGHT}px`;
+    option.style.setProperty("--sheetwrite-autofilter-index", String(index));
     let state: "true" | "false" | "mixed";
     if (item.kind === "all") state = this.state_of(session, session.shown);
     else if (item.kind === "group") state = this.state_of(session, item.values);
@@ -793,7 +827,7 @@ export class AutoFilterMenu {
     else state = this.shown_checks(session).has(item.value) ? "true" : "false";
     option.setAttribute("aria-selected", String(state === "true"));
     if (state === "mixed") option.setAttribute("aria-checked", "mixed");
-    option.classList.toggle("sheetwrite-autofilter-active", index === session.active);
+    option.toggleAttribute("data-active", index === session.active);
 
     // A date list indents its months and days, and opens a year or month from
     // the arrow before it.
@@ -801,21 +835,22 @@ export class AutoFilterMenu {
       const level = item.kind === "group" ? item.level : 0;
       option.setAttribute("aria-level", String(level + 1));
       const expander = document.createElement("span");
-      expander.className = "sheetwrite-autofilter-expander";
+      expander.className = "sheetwrite-chevron sheetwrite-autofilter-expander";
       expander.setAttribute("aria-hidden", "true");
-      expander.style.marginInlineStart = `${level * LEVEL_INDENT}px`;
+      expander.style.setProperty("--sheetwrite-autofilter-level", String(level));
       if (item.kind === "group" && item.level < DAY_LEVEL) {
         option.setAttribute("aria-expanded", String(item.open));
         expander.dataset.open = String(item.open);
+        if (!item.open) expander.dataset.direction = "end";
       }
       option.appendChild(expander);
     }
     const box = document.createElement("span");
-    box.className = "sheetwrite-autofilter-check";
-    box.dataset.state = state;
+    box.className = "sheetwrite-check";
+    box.setAttribute("aria-checked", state);
     box.setAttribute("aria-hidden", "true");
     const text = document.createElement("span");
-    text.className = "sheetwrite-autofilter-label";
+    text.className = "sheetwrite-label";
     if (item.kind === "all") {
       text.textContent = session.query ? "(Select All Search Results)" : "(Select All)";
     } else if (item.kind === "add") {
@@ -833,7 +868,7 @@ export class AutoFilterMenu {
           : undefined;
     if (rows !== undefined) {
       const tally = document.createElement("span");
-      tally.className = "sheetwrite-autofilter-tally";
+      tally.className = "sheetwrite-row-hint";
       tally.textContent = ` ${formatNumber(rows, ROW_COUNT_FORMAT)}`;
       option.appendChild(tally);
     }
@@ -850,10 +885,7 @@ export class AutoFilterMenu {
     for (const option of session.list.querySelectorAll<HTMLElement>(
       ".sheetwrite-autofilter-option",
     )) {
-      option.classList.toggle(
-        "sheetwrite-autofilter-active",
-        Number(option.dataset.index) === session.active,
-      );
+      option.toggleAttribute("data-active", Number(option.dataset.index) === session.active);
     }
   }
 
@@ -896,11 +928,14 @@ export class AutoFilterMenu {
     const session = this.session;
     if (!session) return;
     session.active = Math.max(0, Math.min(session.items.length - 1, index));
-    const top = session.active * ROW_HEIGHT;
+    // The row's place in the list's scroll, below the list's inset (context-menu.css).
+    const inset = Number.parseFloat(getComputedStyle(session.list).paddingTop) || 0;
+    const row_height = this.row_height(session);
+    const top = inset + session.active * row_height;
     const { list } = session;
-    if (top < list.scrollTop) list.scrollTop = top;
-    else if (top + ROW_HEIGHT > list.scrollTop + list.clientHeight) {
-      list.scrollTop = top + ROW_HEIGHT - list.clientHeight;
+    if (top - inset < list.scrollTop) list.scrollTop = top - inset;
+    else if (top + row_height + inset > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + row_height + inset - list.clientHeight;
     }
     this.render_rows();
   }

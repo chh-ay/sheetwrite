@@ -40,8 +40,6 @@ const PENDING: readonly { file: string; from?: string; owner: string }[] = [
   { file: "shell.css", owner: "chrome: formula bar, name box, status" },
   { file: "styles/ribbon.css", owner: "chrome: ribbon and toolbar" },
   { file: "styles/tabs.css", owner: "chrome: sheet tabs; panels: the Move or Copy popover" },
-  { file: "styles/context-menu.css", owner: "menus" },
-  { file: "styles/formula-help.css", owner: "menus" },
   { file: "styles/find.css", owner: "rest: Find and Replace" },
   { file: "styles/dashboard.css", owner: "rest: dashboard" },
   { file: "styles/charts.css", owner: "rest: charts" },

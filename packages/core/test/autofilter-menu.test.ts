@@ -45,7 +45,7 @@ function open(overrides: Partial<AutoFilterMenuRequest> = {}) {
     );
   const options = () =>
     [...list.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => [
-      option.querySelector(".sheetwrite-autofilter-label")?.textContent,
+      option.querySelector(".sheetwrite-label")?.textContent,
       option.getAttribute("aria-checked") ?? option.getAttribute("aria-selected"),
     ]);
   return { menu, dialog, list, applied, sorted, key, options, closed: () => closed };
@@ -173,7 +173,7 @@ describe("AutoFilter dropdown", () => {
       rows: 1_213,
       total: 1_500,
     });
-    const tallies = [...list.querySelectorAll(".sheetwrite-autofilter-tally")].map(
+    const tallies = [...list.querySelectorAll(".sheetwrite-row-hint")].map(
       (tally) => tally.textContent,
     );
     // In the list's order: North, Noth, South.

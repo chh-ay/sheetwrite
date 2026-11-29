@@ -1372,10 +1372,6 @@
   --sheetwrite-menu-hover: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-2));
   --sheetwrite-find-shadow: var(--sw-shadow-lg);
   --sheetwrite-menu-shadow: var(--sw-shadow-lg);
-  --sheetwrite-assist-bg: var(--sw-surface-2);
-  --sheetwrite-assist-fg: var(--sw-fg);
-  --sheetwrite-assist-border: var(--sw-border-strong);
-  --sheetwrite-assist-selected: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-2));
   --sheetwrite-tab-font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
   --sheetwrite-tab-bg: var(--sw-surface-0);
   --sheetwrite-tab-fg: var(--sw-fg-muted);
@@ -1417,21 +1413,19 @@
   color: var(--sw-fg);
 }
 
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-context-menu {
-  border-color: var(--sw-border-strong);
-  border-radius: var(--sw-radius-md);
-  background: var(--sw-surface-2);
-  color: var(--sw-fg);
-}
-
+/* Menus, dropdowns and formula help take the demo's raised surface through
+   the primitive inputs, so their derived hover, edge and radius follow. */
 :is(.sw-demo-app, .sw-vanilla-app)
-  .sheetwrite-context-menu-item:hover:not(.sheetwrite-context-menu-item-disabled) {
-  background: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-2));
-  color: var(--sw-fg-strong);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-context-menu-shortcut {
-  color: var(--sw-fg-muted);
+  :is(
+    .sheetwrite-context-menu,
+    .sheetwrite-autofilter,
+    .sheetwrite-ribbon-popup,
+    .sheetwrite-validation-list,
+    .sheetwrite-formula-help
+  ) {
+  --sheetwrite-surface: var(--sw-surface-2);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border-strong);
 }
 
 :is(.sw-demo-app, .sw-vanilla-app) :is(.sheetwrite-tabbar, .sheetwrite-shell-tabs) {

@@ -100,7 +100,9 @@ export class RibbonPopup {
 
     popup_serial += 1;
     surface.id = `sheetwrite-ribbon-popup-${popup_serial}`;
-    surface.classList.add("sheetwrite-ribbon-popup");
+    // Every popup is a menu surface with the ribbon's dense rows and controls.
+    surface.classList.add("sheetwrite-ribbon-popup", "sheetwrite-menu", "sheetwrite-scope");
+    surface.dataset.size = "sm";
     surface.setAttribute("role", options.role);
     surface.setAttribute("aria-label", options.label);
     surface.addEventListener("keydown", this.on_keydown);

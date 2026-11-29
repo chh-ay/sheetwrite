@@ -204,16 +204,15 @@ function render_button(spec: RibbonButtonSpec, context: RibbonContext): RibbonCo
 /** A `role="menu"` surface whose items run once and close the menu. */
 function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext): HTMLElement {
   const menu = document.createElement("div");
-  menu.className = "sheetwrite-ribbon-menu";
   for (const entry of items) {
     const item = document.createElement("button");
     item.type = "button";
-    item.className = "sheetwrite-ribbon-menu-item";
+    item.className = "sheetwrite-row";
     item.setAttribute("role", "menuitem");
     item.tabIndex = -1;
     if (entry.description !== undefined) item.title = entry.description;
     if (entry.icon !== undefined) item.appendChild(icon(entry.icon, context.icons));
-    item.append(entry.label);
+    item.appendChild(row_label(entry.label));
     item.addEventListener("mousedown", keep_focus);
     item.addEventListener("click", (event) => {
       const keyboard = from_keyboard(event);
@@ -339,15 +338,14 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
   const open_list = (focus: boolean): void => {
     const list = document.createElement("div");
     list.id = list_id;
-    list.className = "sheetwrite-ribbon-listbox";
     const current = input.value;
     for (const value of spec.options) {
       const option = document.createElement("div");
-      option.className = "sheetwrite-ribbon-option";
+      option.className = "sheetwrite-row";
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", String(value === current));
       option.tabIndex = -1;
-      option.textContent = value;
+      option.appendChild(row_label(value));
       // `inherit` is not valid inside a family list, so fall back to a generic.
       if (spec.previewFont) option.style.fontFamily = `"${value}", system-ui, sans-serif`;
       list.appendChild(option);
@@ -420,13 +418,21 @@ function swatch(label: string, color: string | null): HTMLButtonElement {
   button.setAttribute("role", "menuitem");
   button.setAttribute("aria-label", label);
   if (color === null) {
-    button.className = "sheetwrite-ribbon-menu-item";
-    button.textContent = label;
+    button.className = "sheetwrite-row";
+    button.appendChild(row_label(label));
   } else {
-    button.className = "sheetwrite-ribbon-swatch";
-    button.style.backgroundColor = color;
+    button.className = "sheetwrite-swatch";
+    button.style.setProperty("--sheetwrite-swatch", color);
   }
   return button;
+}
+
+/** A row's text, as the label child its edge spacing reads (primitives.css). */
+function row_label(text: string): HTMLSpanElement {
+  const label = document.createElement("span");
+  label.className = "sheetwrite-label";
+  label.textContent = text;
+  return label;
 }
 
 function render_color(spec: RibbonColorSpec, context: RibbonContext): RibbonControlView {
@@ -478,7 +484,7 @@ function render_color(spec: RibbonColorSpec, context: RibbonContext): RibbonCont
       ["Standard Colors", [STANDARD_COLORS]],
     ] as const) {
       const title = document.createElement("div");
-      title.className = "sheetwrite-ribbon-palette-heading";
+      title.className = "sheetwrite-heading";
       title.textContent = heading;
       const grid = document.createElement("div");
       grid.className = "sheetwrite-ribbon-palette-grid";
@@ -500,8 +506,8 @@ function render_color(spec: RibbonColorSpec, context: RibbonContext): RibbonCont
     });
 
     const more = document.createElement("label");
-    more.className = "sheetwrite-ribbon-menu-item";
-    more.textContent = "More Colors…";
+    more.className = "sheetwrite-row";
+    more.appendChild(row_label("More Colors…"));
     const input = document.createElement("input");
     input.type = "color";
     input.value = current;
@@ -543,7 +549,7 @@ function render_form(spec: RibbonFormSpec, context: RibbonContext): RibbonContro
     const field = spec.multiline
       ? document.createElement("textarea")
       : document.createElement("input");
-    field.className = "sheetwrite-ribbon-field";
+    field.className = spec.multiline ? "sheetwrite-textarea" : "sheetwrite-input";
     field.value = spec.read(context.grid, cell);
 
     const error = document.createElement("p");
@@ -553,7 +559,8 @@ function render_form(spec: RibbonFormSpec, context: RibbonContext): RibbonContro
 
     const save = document.createElement("button");
     save.type = "submit";
-    save.className = "sheetwrite-ribbon-form-button";
+    save.className = "sheetwrite-button";
+    save.dataset.variant = "primary";
     save.textContent = "OK";
 
     label.appendChild(field);
@@ -605,9 +612,15 @@ function open_table_picker(
   const label = document.createElement("label");
   label.textContent = "Choose the table to analyze";
   const select = document.createElement("select");
-  select.className = "sheetwrite-ribbon-field";
   for (const table of tables) select.add(new Option(table.name, table.id));
-  label.appendChild(select);
+  // The select primitive: a box around the native select and its chevron.
+  const box = document.createElement("span");
+  box.className = "sheetwrite-select";
+  const chevron = document.createElement("span");
+  chevron.className = "sheetwrite-chevron";
+  chevron.setAttribute("aria-hidden", "true");
+  box.append(select, chevron);
+  label.appendChild(box);
 
   const error = document.createElement("p");
   error.className = "sheetwrite-ribbon-form-error";
@@ -616,7 +629,8 @@ function open_table_picker(
   error.textContent = "Add a table first: a dashboard pivot reads a table.";
   const save = document.createElement("button");
   save.type = "submit";
-  save.className = "sheetwrite-ribbon-form-button";
+  save.className = "sheetwrite-button";
+  save.dataset.variant = "primary";
   save.textContent = "OK";
   save.disabled = tables.length === 0;
   form.append(label, error, save);
@@ -670,8 +684,10 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     legend.textContent = `Choose where to place the ${spec.label}`;
     const choice = (text: string, checked: boolean): HTMLInputElement => {
       const label = document.createElement("label");
+      label.className = "sheetwrite-choice";
       const radio = document.createElement("input");
       radio.type = "radio";
+      radio.className = "sheetwrite-radio";
       radio.name = group;
       radio.checked = checked;
       label.append(radio, text);
@@ -685,7 +701,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     const location = document.createElement("label");
     location.textContent = "Location";
     const field = document.createElement("input");
-    field.className = "sheetwrite-ribbon-field";
+    field.className = "sheetwrite-input";
     field.disabled = true;
     field.autocomplete = "off";
     field.spellcheck = false;

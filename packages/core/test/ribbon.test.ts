@@ -373,7 +373,7 @@ it("keeps a form open when it moves focus to show an error or wrap Tab", async (
     press(link);
     const form = host.querySelector<HTMLFormElement>(".sheetwrite-ribbon-popup");
     const field = form?.querySelector("input");
-    const ok = form?.querySelector<HTMLButtonElement>(".sheetwrite-ribbon-form-button");
+    const ok = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (!form || !field || !ok) throw new Error("the link form did not open");
 
     field.value = "javascript:alert(1)";
@@ -680,9 +680,9 @@ it("replaces a glyph in every ribbon control that shows it, by glyph name", asyn
   // Edit commands are disabled until a cell is selected, as in the other menu tests.
   select(0, 0);
   press(control("Format"));
-  const menu_item = [...host.querySelectorAll<HTMLElement>(".sheetwrite-ribbon-menu-item")].find(
-    (item) => item.textContent?.includes("Hide Rows"),
-  );
+  const menu_item = [
+    ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
+  ].find((item) => item.textContent?.includes("Hide Rows"));
   expect(menu_item?.querySelector(".sheetwrite-ribbon-icon")?.textContent).toBe("HR");
   open_tab("Data");
   const hide_rows = control("Hide Rows");
@@ -697,9 +697,9 @@ it("offers Excel's cell dialogs in the Cells menus", async () => {
     // Home › Cells; the Insert tab shares the name "Insert".
     press(control(menu, ".sheetwrite-ribbon-group-body"));
     const label = `${menu} Cells…`;
-    return [...host.querySelectorAll<HTMLElement>(".sheetwrite-ribbon-menu-item")].some(
-      (candidate) => candidate.textContent?.includes(label),
-    );
+    return [
+      ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
+    ].some((candidate) => candidate.textContent?.includes(label));
   });
   expect(offered).toEqual([true, true, true]);
 });
