@@ -11,8 +11,8 @@
 
   margin: var(--sw-space-8) 0;
   padding: var(--sw-space-5) var(--sw-space-6) var(--sw-space-4);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font-size: var(--sw-text-small);
@@ -95,7 +95,7 @@
   gap: var(--sw-space-2) var(--sw-space-6);
   margin: 0;
   padding: var(--sw-space-4) 0;
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 .version-bars__measure strong {
@@ -179,7 +179,7 @@
   gap: var(--sw-space-1);
   margin-top: var(--sw-space-2) !important;
   padding: 0.0625rem var(--sw-space-2);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-surface-2);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);

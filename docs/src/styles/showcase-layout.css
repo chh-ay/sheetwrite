@@ -8,7 +8,7 @@
   /* The page frame, which the site header shares: up to 120rem, wide enough
      for a working grid, not so wide that it fills thousands of pixels with
      empty rows. */
-  --sw-frame-max: 120rem;
+  --sw-frame-max: var(--sw-showcase-frame-max);
 
   min-height: 100vh;
   /* Clip, not hide: the demo-card rule that shares this class sets
@@ -59,7 +59,7 @@
    width; more wrap to a new row rather than squeeze or run off the page. */
 .sw-showcase__facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--sw-fact-min)), 1fr));
   gap: var(--sw-space-2);
   margin: 0;
 }
@@ -68,8 +68,8 @@
   display: grid;
   gap: var(--sw-space-1);
   padding: var(--sw-space-3) var(--sw-space-4);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
 
@@ -104,8 +104,8 @@
   .sw-showcase__facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    border: var(--sw-border-width) solid var(--sw-border);
-    border-radius: var(--sw-radius-md);
+    border: var(--sw-hairline) solid var(--sw-border);
+    border-radius: var(--sw-radius);
     background: var(--sw-surface-1);
   }
 
@@ -120,7 +120,7 @@
   }
 
   .sw-showcase__fact + .sw-showcase__fact {
-    border-top: var(--sw-border-width) solid var(--sw-border);
+    border-top: var(--sw-hairline) solid var(--sw-border);
   }
 
   .sw-showcase__fact dd {
@@ -140,8 +140,8 @@
   /* Clip, not hide: hidden would make the demo a scroll container, and the
      try bar could not stick under the site header on phones. */
   overflow: clip;
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   box-shadow: var(--sw-shadow-md);
 }
@@ -153,8 +153,8 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sw-space-4);
   padding: var(--sw-space-5);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 
@@ -168,7 +168,7 @@
 
 .sw-showcase__control-group + .sw-showcase__control-group {
   padding-top: var(--sw-space-4);
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-showcase__control-title {
@@ -222,8 +222,8 @@
   margin: 0;
   --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-6));
   padding: var(--sw-art-bleed);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 
@@ -293,8 +293,8 @@
   gap: var(--sw-space-3);
   align-content: start;
   padding: var(--sw-space-5);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   font-size: var(--sw-text-small);
 }
@@ -317,12 +317,12 @@
   display: grid;
   gap: var(--sw-space-0-5);
   padding: var(--sw-space-2);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   transition: background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-showcase__call + .sw-showcase__call {
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-showcase__call:hover,
@@ -365,9 +365,9 @@ a.sw-showcase__call-name:hover {
 }
 
 .sw-showcase__code-body[data-folded]:not(:has(> .sw-showcase__code-more[open])) pre {
-  max-height: 26rem;
+  max-height: var(--sw-code-fold-height);
   overflow: hidden;
-  mask-image: linear-gradient(#000 80%, transparent);
+  mask-image: linear-gradient(var(--sw-mask-opaque) 80%, transparent);
 }
 
 .sw-showcase__code-more > summary {
@@ -454,7 +454,7 @@ a.sw-showcase__call-name:hover {
    in columns (as many as fit at a readable width), divided by rules. */
 @media (min-width: 52rem) {
   .sw-showcase__controls {
-    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(var(--sw-control-group-min), 1fr));
     gap: var(--sw-space-5) var(--sw-space-8);
   }
 
@@ -477,7 +477,11 @@ a.sw-showcase__call-name:hover {
    under the site header, less the window bar and the try bar, so the whole
    demo fits on screen at once; never so short that it shows a strip of rows. */
 .sw-showcase__grid {
-  height: clamp(24rem, calc(100svh - var(--sw-header-height) - 9rem), 60rem);
+  height: clamp(
+    var(--sw-showcase-grid-min),
+    100svh - var(--sw-header-height) - var(--sw-showcase-chrome-height),
+    var(--sw-showcase-grid-max)
+  );
   min-width: 0;
 }
 
@@ -489,7 +493,7 @@ a.sw-showcase__call-name:hover {
 
   display: flex;
   min-height: var(--sw-control-height);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
 
 /* ---- Try it bar ----------------------------------------------------------- */
@@ -502,7 +506,7 @@ a.sw-showcase__call-name:hover {
   gap: var(--sw-space-2) var(--sw-space-4);
   align-items: center;
   padding: var(--sw-space-2) var(--sw-space-4);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-1);
 }
 
@@ -549,16 +553,18 @@ a.sw-showcase__call-name:hover {
   min-width: 0;
 }
 
+/* The step number: a tile one line of the step's text tall, with the inner
+   radius, so it reads as an icon beside the label. */
 .sw-showcase__try-step::before {
   display: grid;
   flex: none;
-  width: var(--sw-icon-lg);
-  height: var(--sw-icon-lg);
+  width: var(--sw-icon-size);
+  height: var(--sw-icon-size);
   place-items: center;
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius-inner);
   color: var(--sw-accent-strong);
   background: var(--sw-accent-soft);
-  font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);
+  font: var(--sw-weight-bold) var(--sw-text-caption) / var(--sw-leading-control) var(--sw-font-mono);
   content: counter(showcase-try);
 }
 
@@ -573,7 +579,7 @@ a.sw-showcase__call-name:hover {
 
 .sw-showcase__try-result {
   padding: var(--sw-space-0-5) var(--sw-space-1-5);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   color: var(--sw-fg-strong);
   background: var(--sw-surface-2);
   font: var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
@@ -600,8 +606,8 @@ a.sw-showcase__call-name:hover {
    screen readers only. */
 .sw-showcase__try .sw-select__label {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--sw-hairline);
+  height: var(--sw-hairline);
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -611,7 +617,7 @@ a.sw-showcase__call-name:hover {
    would pass the demo's clipped top edge. The grid under it is taller than
    the list, and the page scrolls to show a list below the viewport. */
 .sw-showcase__try .sw-select__list[data-placement="above"] {
-  top: calc(100% + 4px);
+  top: calc(100% + var(--sw-inset));
   bottom: auto;
 }
 
@@ -620,36 +626,30 @@ a.sw-showcase__call-name:hover {
 .sw-showcase__try-form {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-2);
+  gap: var(--sw-gap);
   align-items: center;
   min-width: 0;
 }
 
+/* A field: the control box, mono text, the field edge. */
 .sw-showcase__try-form input {
-  flex: 1 1 10rem;
-  max-width: 14rem;
+  flex: 1 1 var(--sw-try-field-min);
+  max-width: var(--sw-try-field-max);
   min-width: 0;
-  min-height: var(--sw-control-height);
-  padding: 0 var(--sw-space-3);
-  border: var(--sw-border-width) solid var(--sw-field-edge);
-  border-radius: var(--sw-radius-md);
+  border-color: var(--sw-field-edge);
   background: var(--sw-surface-0);
   color: var(--sw-fg-strong);
-  font: var(--sw-text-small) / 1 var(--sw-font-mono);
+  font-family: var(--sw-font-mono);
+  font-weight: var(--sw-weight-regular);
 }
 
 .sw-showcase__try-form input:hover:not(:disabled) {
   border-color: var(--sw-accent);
 }
 
-.sw-showcase__try-form input:focus-visible {
-  outline: var(--sw-focus-ring-width) solid var(--sw-accent);
-  outline-offset: var(--sw-space-0-5);
-}
-
-/* Every showcase control outside the grid's own chrome is at least a 32 px
-   target for a mouse or trackpad, and 44 px on a touch screen of any width
-   (tablets and touch laptops in the desktop layout too). */
+/* Every showcase control outside the grid's own chrome takes the control
+   floor: 32 px for a mouse or trackpad, 44 px on a touch screen of any
+   width (tablets and touch laptops in the desktop layout too). */
 .sw-showcase__stage
   :is(
     .sw-button,
@@ -658,20 +658,7 @@ a.sw-showcase__call-name:hover {
     select,
     input:not([type="checkbox"], [type="radio"], [type="hidden"])
   ):not([class*="sheetwrite"] *) {
-  min-height: 2rem;
-}
-
-@media (pointer: coarse) {
-  .sw-showcase__stage
-    :is(
-      .sw-button,
-      .sw-demo-radio-item,
-      .sw-select__trigger,
-      select,
-      input:not([type="checkbox"], [type="radio"], [type="hidden"])
-    ):not([class*="sheetwrite"] *) {
-    min-height: 2.75rem;
-  }
+  min-height: var(--sw-control-min);
 }
 
 /* Phones: a bar is one row that scrolls sideways, the extra control last,
@@ -697,7 +684,7 @@ a.sw-showcase__call-name:hover {
   .sw-showcase__try:not(:has(.sw-select)) {
     position: sticky;
     top: var(--sw-header-height);
-    z-index: 3;
+    z-index: var(--sw-z-sticky);
     flex-wrap: nowrap;
     overflow-x: auto;
     overscroll-behavior-x: contain;
@@ -744,7 +731,7 @@ a.sw-showcase__call-name:hover {
   gap: var(--sw-space-3);
   justify-content: space-between;
   padding: var(--sw-space-1-5) 0;
-  border-bottom: var(--sw-border-width) dashed var(--sw-border);
+  border-bottom: var(--sw-hairline) dashed var(--sw-border);
 }
 
 .sw-showcase__readout > div:last-child {
@@ -772,9 +759,9 @@ a.sw-showcase__call-name:hover {
   gap: var(--sw-space-2) var(--sw-space-4);
   align-items: center;
   justify-content: space-between;
-  min-height: var(--sw-control-height-lg);
+  min-height: var(--sw-target-coarse);
   padding: var(--sw-space-2) var(--sw-space-4);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-2);
 }
 
@@ -824,8 +811,8 @@ a.sw-showcase__call-name:hover {
   align-content: start;
   justify-items: start;
   padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-4) var(--sw-space-12);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
   color: var(--sw-fg);
   background: var(--sw-surface-0);
   font-size: var(--sw-text-small);
@@ -841,7 +828,7 @@ a.sw-showcase__call-name:hover {
   width: var(--sw-icon-lg);
   height: var(--sw-icon-lg);
   place-items: center;
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   color: var(--sw-accent-strong);
   background: var(--sw-accent-soft);
   font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);
@@ -873,7 +860,7 @@ a.sw-showcase__call-name:hover {
   gap: var(--sw-space-2) var(--sw-space-5);
   align-items: center;
   padding-top: var(--sw-space-4);
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-showcase__control-group:has(> .sw-showcase__control-body > .sw-showcase__keys)
@@ -908,9 +895,9 @@ a.sw-showcase__call-name:hover {
 
 .sw-showcase kbd {
   padding: var(--sw-space-0-5) var(--sw-space-1-5);
-  border: var(--sw-border-width) solid var(--sw-border-strong);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
   border-bottom-width: var(--sw-space-0-5);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   color: var(--sw-fg-strong);
   background: var(--sw-surface-1);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);

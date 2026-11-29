@@ -91,6 +91,16 @@ try {
     staleErrors += 1;
   });
   assert.ok(stale.mounted.host.querySelector("[data-lifecycle-fallback]"));
+  // Without a fallback the built-in skeleton covers the host while WASM loads.
+  const bare = await mountAdapter({
+    workbook,
+    wasmSource: staleSource.promise as AdapterConformanceProps["wasmSource"],
+  });
+  assert.ok(
+    bare.host.querySelector(".sheetwrite-fallback > .sheetwrite-skeleton"),
+    "a mount without a fallback did not show the built-in skeleton",
+  );
+  await bare.unmount();
   await stale.mounted.unmount();
   staleSource.resolve(new Uint8Array([0]).buffer);
   await Bun.sleep(SETTLE_MS);

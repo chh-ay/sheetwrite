@@ -30,6 +30,7 @@ function siteGridTheme(parent: HTMLElement = document.body): Partial<Theme> {
     gridLine: token("--sw-border"),
     headerBg: token("--sw-surface-2"),
     headerFg: token("--sw-accent-strong"),
+    accent: token("--sw-accent-strong"),
     selection: mix("--sw-accent", 14),
     selectionBorder: token("--sw-accent"),
     searchMatch: mix("--sw-warning", 25),

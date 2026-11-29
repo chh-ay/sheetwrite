@@ -655,7 +655,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
     ],
   ],
-  // The File tab: import and options, and closing a panel or dialog.
+  // The File tab: import and options.
   [
     ["importXlsx", [DOCUMENT, DOCUMENT_FOLD, "M2 12h10m-3-3 3 3-3 3", "M9 18h6"]],
     ["settings", [gear(8, 9, 6.6), "M14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0Z"]],
@@ -664,8 +664,6 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "keyboardShortcuts",
       [frame(2.5, 6, 19, 12), bold("M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01"), "M7.5 14h9"],
     ],
-    // Close: Delete's cross, alone and larger.
-    ["close", ["m6.5 6.5 11 11m0-11-11 11"]],
   ],
   // Sheets: the tab menu. Tabs hang from the sheet's edge, as in the tab bar.
   [
@@ -705,5 +703,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "pasteVisibleRows",
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
     ],
+  ],
+  // Find and Replace: the bar's buttons. Previous and Next are the arrows the
+  // matches step by; Find All lists them; Replace carries the top line of
+  // text down to the bottom one; Close is Delete's cross, drawn large.
+  [
+    ["findPrevious", ["M12 19.5v-15m-3 3 3-3 3 3"]],
+    ["findNext", ["M12 4.5v15m-3-3 3 3 3-3"]],
+    ["findAll", [bold("M5 7h.01M5 12h.01M5 17h.01"), "M9 7h10.5M9 12h10.5M9 17h10.5"]],
+    ["replace", ["M3 6h9.5", "M3 18h9.5", "M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"]],
+    ["close", ["m6 6 12 12M18 6 6 18"]],
   ],
 ];

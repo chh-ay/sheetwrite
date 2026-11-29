@@ -1,6 +1,9 @@
+import { fadeOutCover } from "./cover.js";
 import { SheetwriteError } from "./errors.js";
-import { initSheetwrite, isSheetwriteReady } from "./grid.js";
+import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
 import { Scope, ScopeSlot } from "./scope.js";
+
+export { type GridSkeletonOptions, gridSkeletonStyle } from "./skeleton.js";
 
 export {
   isSheetwriteError,
@@ -131,6 +134,8 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+  /** Fires when the rows the grid shows start or stop waiting on the datasource. */
+  onLoadingChange?: (event: GridEvents["loading-change"]) => void;
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: (event: GridEvents["export-error"]) => void;
   /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */
@@ -271,7 +276,11 @@ export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
 export interface GridPublicationAdapter {
   /** Resolves only after the imperative handle is visible to consumers. */
   publish(grid: Grid | null): void | Promise<void>;
-  /** Called when WASM initialization starts, succeeds or fails. */
+  /**
+   * Called when WASM initialization starts or fails, and with `"ready"` once
+   * the grid's first frame is painted and the host's `.sheetwrite-fallback`
+   * cover has faded. Adapters show their cover until then.
+   */
   setInitializationState(state: "loading" | "ready" | "error"): void;
   /**
    * Receives asynchronous construction or consumer failures unchanged.
@@ -312,9 +321,9 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   let initialization = new ScopeSlot(lifetime);
 
   /**
-   * Publishes the initialization state. While the engine loads, the host shows
-   * the adapter's fallback, so it carries `aria-busy` until the grid is ready
-   * or initialization fails.
+   * Publishes the initialization state. While the engine loads, and until the
+   * grid's first frame is painted, the host shows the adapter's cover, so it
+   * carries `aria-busy` until then or until initialization fails.
    */
   function set_initialization_state(state: "loading" | "ready" | "error"): void {
     if (state === "loading") host?.setAttribute("aria-busy", "true");
@@ -373,11 +382,29 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     function ready(): void {
       if (attachment.closed || owned !== created) return;
       try {
-        set_initialization_state("ready");
         handlers.onReady?.({ grid: created.grid, generation: current_generation, reason });
       } catch (error) {
         failed(error);
+        return;
       }
+      // The host's cover stays until the grid's first frame is on screen, so
+      // a slow renderer start never shows an empty box.
+      whenFirstFramePainted(created.grid, uncover);
+    }
+    /** Fades the cover off the painted grid, then lets the framework remove it. */
+    function uncover(): void {
+      if (attachment.closed || owned !== created) return;
+      const show_grid = (): void => {
+        if (attachment.closed || owned !== created) return;
+        try {
+          set_initialization_state("ready");
+        } catch (error) {
+          publication.reportConsumerFailure(error);
+        }
+      };
+      const cover = host?.querySelector<HTMLElement>(":scope > .sheetwrite-fallback");
+      if (cover) fadeOutCover(cover, show_grid);
+      else show_grid();
     }
     try {
       const pending = publication.publish(created.grid);

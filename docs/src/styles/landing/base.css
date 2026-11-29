@@ -52,7 +52,7 @@
   min-height: 2.75rem;
   padding: 0 var(--sw-space-5);
   border: 1px solid var(--sw-accent-strong);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-accent-strong);
   color: var(--sw-accent-ink);
   font: var(--sw-weight-semibold) var(--sw-text-body) / 1 var(--sw-font-body);

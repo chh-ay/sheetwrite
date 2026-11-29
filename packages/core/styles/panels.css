@@ -847,3 +847,12 @@ button.sheetwrite-panel-card {
     display: none;
   }
 }
+
+/* Bars where a loading panel's fields will be (open_lazy_panel). */
+.sheetwrite-panel-skeleton {
+  height: calc(var(--sheetwrite-control-height) * 6);
+  background: repeating-linear-gradient(
+    var(--sheetwrite-skeleton) 0 var(--sheetwrite-chip-min),
+    transparent 0 calc(var(--sheetwrite-chip-min) + var(--sheetwrite-space-4))
+  );
+}

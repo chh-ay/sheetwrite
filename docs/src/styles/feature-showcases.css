@@ -63,7 +63,7 @@
   gap: var(--sw-space-2);
   align-items: baseline;
   padding: var(--sw-space-1-5) 0;
-  border-bottom: var(--sw-border-width) dashed var(--sw-border);
+  border-bottom: var(--sw-hairline) dashed var(--sw-border);
 }
 
 .sw-feature-changes code {
@@ -102,15 +102,15 @@
 .sw-feature-input input {
   min-height: var(--sw-control-height);
   padding: 0 var(--sw-space-3);
-  border: var(--sw-border-width) solid var(--sw-field-edge);
-  border-radius: var(--sw-radius-md);
+  border: var(--sw-hairline) solid var(--sw-field-edge);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-0);
   color: var(--sw-fg-strong);
   font: var(--sw-text-small) / 1 var(--sw-font-mono);
 }
 
 .sw-feature-input input:focus-visible {
-  outline: var(--sw-focus-ring-width) solid var(--sw-accent);
+  outline: var(--sw-focus-width) solid var(--sw-accent);
   outline-offset: var(--sw-space-0-5);
 }
 
@@ -143,7 +143,7 @@
 .sw-feature-runs__bar {
   display: block;
   height: var(--sw-space-2);
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   background: var(--sw-border-strong);
 }
 
@@ -190,7 +190,7 @@
 
 /* Rows of the side-panel lists answer the pointer like the readout rows. */
 :is(.sw-feature-changes, .sw-feature-runs) > li {
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   transition: background var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
