@@ -1,41 +1,54 @@
 /* @sheetwrite/core/styles/find.css: the find and replace bar (Ctrl/Cmd+F).
    Its controls are the shared primitives (primitives.css): a popover, a field
-   with the match count as its addon, ghost icon buttons, outlined buttons, a
-   vertical separator, selects, checks and rows. This file only lays them out.
-   Every value derives from the tokens (tokens.css), so a host restyles the bar
-   through the token inputs or its own rule on `.sheetwrite-find`. */
+   with the match count as its addon, ghost icon buttons and toggles, outlined
+   buttons, selects, checks and rows. This file only lays them out, on one
+   rhythm: py between rows, the surface inset between controls. Every value
+   derives from the tokens (tokens.css), so a host restyles the bar through
+   the token inputs or its own rule on `.sheetwrite-find`. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite-find {
   --sheetwrite-find-ready: 1;
 }
 
-/* Two rows of one field and its buttons. The bar's padding is the gap between
-   its controls, and its radius is theirs plus that padding: concentric. */
+/* One grid: the search and replace fields share the first column, so they
+   have one width and one left edge, and their buttons share the second. The
+   options and results span both. The bar's radius is its controls' plus its
+   padding: concentric. */
 .sheetwrite-find {
   position: absolute;
   inset-block-start: var(--sheetwrite-space-3);
   inset-inline-end: var(--sheetwrite-space-3);
   z-index: var(--sheetwrite-z-menu);
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--sheetwrite-space-2);
+  display: grid;
+  grid-template-columns: minmax(0, var(--sheetwrite-width-sm)) auto;
+  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-1);
+  align-items: center;
+  max-inline-size: calc(100% - 2 * var(--sheetwrite-space-3));
   padding: var(--sheetwrite-space-2);
   border-radius: calc(var(--sheetwrite-radius) + var(--sheetwrite-space-2));
   font: var(--sheetwrite-widget-font);
 }
 
+.sheetwrite-find[hidden] {
+  display: none;
+}
+
 .sheetwrite-find-row,
 .sheetwrite-find-replace-row {
+  display: contents;
+}
+
+.sheetwrite-find-replace-row[hidden],
+.sheetwrite-find-options[hidden],
+.sheetwrite-find-results[hidden] {
+  display: none;
+}
+
+.sheetwrite-find-actions {
   display: flex;
   align-items: center;
   gap: var(--sheetwrite-space-1);
-}
-
-/* Both fields are one measure wide, so their ends line up. */
-.sheetwrite-find-field,
-.sheetwrite-find-replace-input {
-  inline-size: var(--sheetwrite-width-sm);
 }
 
 /* "12 of 340" keeps one width while the numbers change. */
@@ -48,74 +61,102 @@
   display: none;
 }
 
-/* The icon buttons read quieter than the text until pointed at. */
-.sheetwrite-find-row > .sheetwrite-icon-button {
+/* The icon buttons read quieter than the text until pointed at; a toggle
+   that is on takes the accent over the primitive's selected fill. */
+.sheetwrite-find-actions > .sheetwrite-icon-button {
   color: var(--sheetwrite-color-muted);
 }
 
-.sheetwrite-find-row > .sheetwrite-icon-button:hover {
+.sheetwrite-find-actions > .sheetwrite-icon-button:hover,
+.sheetwrite-find-actions > .sheetwrite-icon-button[aria-expanded="true"] {
   color: var(--sheetwrite-color-ink);
 }
 
-/* Excel's Options: Within, Search and Look in, then the two match checks. */
-.sheetwrite-find-options {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  gap: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
-  align-items: center;
-  padding-inline: var(--sheetwrite-space-1);
+.sheetwrite-find-actions > .sheetwrite-icon-button[aria-expanded="true"] {
+  border-color: var(--sheetwrite-color-accent);
 }
 
-.sheetwrite-find-options[hidden],
-.sheetwrite-find-results[hidden] {
-  display: none;
+/* Close stands apart from the search's own buttons by one gap more. */
+.sheetwrite-find-close {
+  margin-inline-start: var(--sheetwrite-space-1);
+}
+
+/* Excel's Options: each label beside its select, the selects one width, then
+   the two checks on one row. */
+.sheetwrite-find-options {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  align-items: center;
 }
 
 .sheetwrite-find-option {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sheetwrite-space-1);
   white-space: nowrap;
 }
 
-.sheetwrite-find-check {
-  grid-column: span 3;
+.sheetwrite-find-checks {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sheetwrite-space-4);
 }
 
-/* Find All: a header, the virtual list of matches and the "12 cells found"
-   status. Rows are dense; src/find-bar.ts measures one to place the rest. */
+/* Find All and the Replace all preview: a table whose header sticks to the
+   top of its list, the "12 cells found" status under it. Rows are dense;
+   src/find-bar.ts measures one to place the rest. */
 .sheetwrite-find-results {
+  --sheetwrite-find-columns: 1fr calc(2 * var(--sheetwrite-control-height)) 1.4fr 1.4fr;
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: var(--sheetwrite-space-1);
 }
 
-.sheetwrite-find-result {
+.sheetwrite-find-results[data-columns="3"] {
+  --sheetwrite-find-columns: 1fr calc(2 * var(--sheetwrite-control-height)) 2.8fr;
+}
+
+/* Rows and the header share one column template, so values sit under their
+   headings. The header keeps the rows' font: the columns derive from it. */
+.sheetwrite-find-result,
+.sheetwrite-find-results-head {
   display: grid;
-  grid-template-columns: 1fr calc(2 * var(--sheetwrite-control-height)) 1.4fr 1.4fr;
+  grid-template-columns: var(--sheetwrite-find-columns);
   gap: var(--sheetwrite-gap);
+}
+
+.sheetwrite-find-result {
   inset-inline: 0;
   cursor: pointer;
 }
 
-.sheetwrite-find-result > span {
+.sheetwrite-find-result > span,
+.sheetwrite-find-results-head > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The header lines its columns up with the rows' text. */
+/* The header: the rows' inset and padding, so its columns sit over theirs. */
 .sheetwrite-find-results-head {
-  padding-inline: var(--sheetwrite-space-3);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--sheetwrite-z-overlay);
+  margin-inline: var(--sheetwrite-inset);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
   color: var(--sheetwrite-color-muted);
-  font-weight: 500;
+  font-weight: 600;
+  cursor: default;
 }
 
-/* Eight dense rows before it scrolls (the list is a dense scope, so its rows
-   and this height follow the dense target). The rows sit in a spacer inset
-   from the list's border, so their corners are concentric with the list's. */
+/* Eight dense rows under the header before it scrolls (the list is a dense
+   scope). The rows sit in a spacer inset from the list's border, so their
+   corners are concentric with the list's. */
 .sheetwrite-find-results-list {
-  max-block-size: calc(8 * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  max-block-size: calc(9 * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
 }
 
 .sheetwrite-find-results-rows {
@@ -129,12 +170,11 @@
 }
 
 .sheetwrite-find-results-status {
-  padding-inline: var(--sheetwrite-space-1);
   color: var(--sheetwrite-color-muted);
   font-size: var(--sheetwrite-text-sm);
 }
 
-/* Replace all's preview sits under the replace field, its summary first. */
+/* Replace all's summary comes first, over its list. */
 .sheetwrite-find-preview .sheetwrite-find-results-status {
   order: -1;
 }

@@ -704,4 +704,14 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
     ],
   ],
+  // Find and Replace: the bar's buttons. Previous and Next are the arrows the
+  // matches step by; Find All lists them; Replace carries the top line of
+  // text down to the bottom one; Close is Delete's cross, drawn large.
+  [
+    ["findPrevious", ["M12 19.5v-15m-3 3 3-3 3 3"]],
+    ["findNext", ["M12 4.5v15m-3-3 3 3 3-3"]],
+    ["findAll", [bold("M5 7h.01M5 12h.01M5 17h.01"), "M9 7h10.5M9 12h10.5M9 17h10.5"]],
+    ["replace", ["M3 6h9.5", "M3 18h9.5", "M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"]],
+    ["close", ["m6 6 12 12M18 6 6 18"]],
+  ],
 ];
