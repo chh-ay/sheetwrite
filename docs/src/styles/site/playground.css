@@ -17,8 +17,8 @@
 .sw-playground {
   margin-block: var(--sw-space-6);
   overflow: hidden;
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 
@@ -27,13 +27,13 @@
 .sw-playground__bar {
   display: flex;
   min-height: calc(
-    var(--sw-control-height) - var(--sw-space-2) + 2 * var(--sw-space-2) + var(--sw-border-width)
+    var(--sw-control-height) - var(--sw-space-2) + 2 * var(--sw-space-2) + var(--sw-hairline)
   );
   box-sizing: border-box;
   align-items: center;
   gap: var(--sw-space-2);
   padding: var(--sw-space-2) var(--sw-space-3) var(--sw-space-2) var(--sw-space-5);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-2);
 }
 
@@ -61,11 +61,11 @@
 /* The editor's bottom edge; on the editor, so it spans the panel whatever the hint's width. */
 .sw-playground__editor,
 .sw-playground__pending {
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-playground__editor:focus-within {
-  box-shadow: inset 0 0 0 var(--sw-focus-ring-width) var(--sw-focus-ring);
+  box-shadow: inset 0 0 0 var(--sw-focus-width) var(--sw-focus-color);
 }
 
 .sw-playground__editor > pre,
@@ -141,7 +141,7 @@
   align-items: flex-start;
   gap: var(--sw-space-3);
   padding: var(--sw-space-3) var(--sw-space-5);
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-danger-soft);
   color: var(--sw-fg-strong);
 }
@@ -163,7 +163,7 @@
 
 .sw-playground__result {
   padding: var(--sw-space-3) var(--sw-space-5) var(--sw-space-5);
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 /* The status has a fixed box beside the label, so its text can change from
@@ -210,7 +210,7 @@
   padding: var(--sw-space-2) var(--sw-space-4);
   overflow: auto;
   list-style: none;
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-code-bg);
   font: var(--sw-text-code) / var(--sw-leading-code) var(--sw-font-mono);
 }
@@ -224,7 +224,7 @@
 }
 
 .sw-playground .sw-playground__console > li + li {
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-playground .sw-playground__console > li[data-level="warn"] {

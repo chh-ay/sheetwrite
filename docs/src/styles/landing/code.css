@@ -35,7 +35,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-xl);
+  border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 94%, transparent);
 }
 
@@ -49,7 +49,7 @@
 .sw-code-tabs__list button {
   padding: var(--sw-space-2) var(--sw-space-4);
   border: 1px solid transparent;
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: transparent;
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
@@ -97,7 +97,7 @@
   width: 100%;
   overflow: hidden;
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   border-collapse: separate;
   border-spacing: 0;
   background: color-mix(in srgb, var(--sw-surface-1) 94%, transparent);
@@ -160,7 +160,7 @@
   gap: var(--sw-space-2);
   padding: var(--sw-space-6);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xl);
+  border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
 }
 
@@ -191,8 +191,8 @@
 .sw-lp-engines__code {
   margin: auto 0 0;
   padding: var(--sw-space-2) var(--sw-space-3);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius);
   background: var(--sw-code-bg);
   color: var(--sw-code-fg);
   font: var(--sw-text-small) / var(--sw-leading-code) var(--sw-font-mono);
@@ -221,7 +221,7 @@
   margin-top: var(--sw-space-5);
   padding: var(--sw-space-5) var(--sw-space-6);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xl);
+  border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
 }
 

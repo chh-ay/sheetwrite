@@ -6,7 +6,7 @@
   grid-template-columns: 10rem minmax(0, 1fr);
   gap: var(--sw-space-8);
   padding: var(--sw-space-8) 0;
-  border-top: var(--sw-border-width) solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-update__meta {

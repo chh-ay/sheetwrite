@@ -14,12 +14,12 @@
       .sw-link-arrow,
       input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])
     ):not([class*="sheetwrite"], [class*="sheetwrite"] *) {
-    min-height: 2.75rem;
+    min-height: var(--sw-target-coarse);
   }
 
   :is(.sw-showcase, .sw-showcase-page)
     :is(.sw-button, .sw-icon-button, button):not([class*="sheetwrite"], [class*="sheetwrite"] *) {
-    min-width: 2.75rem;
+    min-width: var(--sw-target-coarse);
   }
 
   /* A checkbox or switch is pressed through its label. */
@@ -30,7 +30,7 @@
     ) {
     display: inline-flex;
     align-items: center;
-    min-height: 2.75rem;
+    min-height: var(--sw-target-coarse);
   }
 
   :is(.sw-showcase, .sw-showcase-page)
@@ -41,19 +41,19 @@
 
   :is(.sw-showcase, .sw-showcase-page)
     .sw-icon-button:not([class*="sheetwrite"], [class*="sheetwrite"] *) {
-    min-height: 2.75rem;
+    min-height: var(--sw-target-coarse);
   }
 
   /* Fixed-size icon buttons and links that act as controls. */
   :is(.sw-showcase, .sw-showcase-page) .sw-lab-copy {
-    width: 2.75rem;
-    height: 2.75rem;
+    width: var(--sw-target-coarse);
+    height: var(--sw-target-coarse);
   }
 
   :is(.sw-showcase, .sw-showcase-page)
     :is(.sw-vw-proofs a, .sw-rwb-workflow__link, .sw-rwb-workflow__import) {
     display: inline-flex;
     align-items: center;
-    min-height: 2.75rem;
+    min-height: var(--sw-target-coarse);
   }
 }

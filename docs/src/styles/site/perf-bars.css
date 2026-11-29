@@ -16,7 +16,7 @@
   margin: var(--sw-space-8) 0;
   padding: var(--sw-space-5) var(--sw-space-6) var(--sw-space-4);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font-size: var(--sw-text-small);
@@ -85,7 +85,7 @@
   display: inline-flex;
   padding: 3px;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-surface-2);
 }
 
@@ -102,7 +102,7 @@
   align-items: center;
   gap: var(--sw-space-1-5);
   padding: var(--sw-space-1-5) var(--sw-space-4);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   font-weight: 600;
@@ -128,8 +128,8 @@
 
 /* The site's focus ring, on the label the hidden radio stands behind. */
 .machine-switch input:focus-visible + label {
-  outline: var(--sw-focus-ring-width) solid var(--sw-focus-ring);
-  outline-offset: var(--sw-focus-ring-offset);
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }
 
 /* ---- Machine groups ---- */
@@ -273,7 +273,7 @@
 
 /* The row under the pointer lifts slightly, so its label, bars and values read as one line. */
 .perf-bars__row:hover {
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
 }
 
@@ -311,7 +311,7 @@
   gap: var(--sw-space-1-5);
   padding: 0.125rem var(--sw-space-3) 0.125rem var(--sw-space-2);
   border: 1px solid currentcolor;
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   font-size: var(--sw-text-caption);
   line-height: 1.4;
 }
@@ -359,7 +359,7 @@
   position: relative;
   grid-area: track;
   height: var(--perf-track);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background:
     repeating-linear-gradient(
       to right,
@@ -372,7 +372,7 @@
 .perf-bars__fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: var(--perf-base);
   transform-origin: left;
   animation: perf-bars-grow 480ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -392,7 +392,7 @@
   position: absolute;
   inset-block: 0;
   min-width: 2px;
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: color-mix(in srgb, var(--perf-base) 28%, transparent);
 }
 
@@ -480,7 +480,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sw-space-1);
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
   color: var(--sw-accent);
   font-size: var(--sw-text-caption);
   font-weight: 600;

@@ -14,20 +14,24 @@
     font-weight: var(--sw-weight-semibold);
   }
 
+  /* The control box (components.css), drawn here because this sheet sits in
+     a cascade layer; the chevron is the trailing edge child. */
   .sw-demo-select__trigger {
     display: flex;
-    min-width: 8rem;
-    min-height: 2.15rem;
-    gap: var(--sw-space-2);
+    min-width: var(--sw-select-min-width);
+    min-height: var(--sw-control-height);
+    box-sizing: border-box;
+    gap: var(--sw-gap);
     align-items: center;
     justify-content: space-between;
-    padding: var(--sw-space-1-5) var(--sw-space-2);
-    border: 1px solid var(--sw-border);
-    border-radius: var(--sw-radius-sm);
+    padding: calc(var(--sw-py) - var(--sw-hairline))
+      calc(var(--sw-px) + var(--sw-edge-label) - var(--sw-hairline));
+    border: var(--sw-hairline) solid var(--sw-border);
+    border-radius: var(--sw-radius);
     outline: 0;
     background: var(--sw-surface-1);
     color: var(--sw-fg);
-    font: var(--sw-weight-medium) var(--sw-text-small) var(--font-sans);
+    font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--font-sans);
     cursor: pointer;
   }
 
@@ -38,13 +42,14 @@
   }
 
   .sw-demo-select__trigger:focus-visible {
-    outline-offset: calc(-1 * var(--sw-focus-ring-width));
+    outline-offset: calc(-1 * var(--sw-focus-width));
   }
 
   .sw-demo-select__icon {
     display: flex;
+    margin-inline-end: calc(var(--sw-edge-icon) - var(--sw-edge-label));
     color: var(--sw-fg-muted);
-    transition: transform 120ms ease;
+    transition: transform var(--sw-motion-fast) var(--sw-motion-standard);
   }
 
   .sw-demo-select__trigger[data-popup-open] .sw-demo-select__icon {
@@ -52,23 +57,24 @@
   }
 
   .sw-demo-select__positioner {
-    z-index: 100;
+    z-index: var(--sw-z-popover);
     outline: 0;
   }
 
+  /* A menu: rows one inset in, its radius the rows' plus that inset. */
   .sw-demo-select__popup {
     min-width: var(--anchor-width);
     overflow: hidden;
-    border: 1px solid var(--sw-border-strong);
-    border-radius: var(--sw-radius-md);
+    border: var(--sw-hairline) solid var(--sw-border-strong);
+    border-radius: var(--sw-radius-surface);
     outline: 0;
     background: var(--sw-surface-2);
     color: var(--sw-fg);
     box-shadow: var(--sw-shadow-lg);
     transform-origin: var(--transform-origin);
     transition:
-      opacity 100ms ease,
-      transform 100ms ease;
+      opacity var(--sw-motion-fast) var(--sw-motion-standard),
+      transform var(--sw-motion-fast) var(--sw-motion-standard);
   }
 
   .sw-demo-select__popup[data-starting-style],
@@ -78,22 +84,22 @@
   }
 
   .sw-demo-select__list {
-    max-height: min(20rem, var(--available-height));
-    padding: var(--sw-space-1);
+    max-height: min(var(--sw-list-max-height), var(--available-height));
+    padding: var(--sw-inset);
     overflow-y: auto;
   }
 
   .sw-demo-select__item {
     display: grid;
-    min-height: 2.25rem;
-    grid-template-columns: 1rem minmax(0, 1fr);
-    gap: var(--sw-space-2);
+    min-height: var(--sw-control-height);
+    grid-template-columns: var(--sw-icon-size) minmax(0, 1fr);
+    gap: var(--sw-gap);
     align-items: center;
-    padding: var(--sw-space-1-5) var(--sw-space-2);
-    border-radius: var(--sw-radius-sm);
+    padding: var(--sw-py) calc(var(--sw-px) + var(--sw-edge-icon));
+    border-radius: var(--sw-radius);
     outline: 0;
     color: var(--sw-fg);
-    font: var(--sw-weight-medium) var(--sw-text-small) var(--font-sans);
+    font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--font-sans);
     /* "Mid-market" and "Self-serve" stay whole; the popup grows instead. */
     white-space: nowrap;
     cursor: default;
