@@ -50,7 +50,7 @@ type Release = PublishedRelease | UnreleasedRelease;
 const RELEASES: readonly Release[] = [
   {
     version: "0.7.2",
-    date: "2026-11-30",
+    date: "2026-11-29",
     summary:
       "One design system for every control, redesigned dialogs, and skeletons on slow devices.",
     figure: {
