@@ -56,7 +56,11 @@ const RELEASES: readonly Release[] = [
       headline: ["Side panels", ["One layout, resizable,", "full width on phones"]],
       tiles: [
         ["1 layout", "Side panels", ["Header, sections and cards,", "in both themes"]],
-        ["In words", "Version History", ["Settings named in words,", "values in their format"]],
+        [
+          "Plain words",
+          "Version History",
+          ["Settings by name, values", "in the cell's number format"],
+        ],
         ["280–720 px", "Resizable panels", ["Drag the inner edge,", "or use the keyboard"]],
         ["Full width", "Panels on phones", ["A panel covers a grid", "narrower than 600 px"]],
       ],
