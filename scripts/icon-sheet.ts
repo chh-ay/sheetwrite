@@ -171,7 +171,8 @@ function offset(cells: number): number {
 }
 
 function icons_css(placed: Placed[]): string {
-  const size = "var(--sheetwrite-icon-size, 16px)";
+  // One line of the text around the icon, as tokens.css sizes every icon.
+  const size = "var(--sheetwrite-icon-size, 1lh)";
   // The sheet URL is relative to this file, so bundlers emit icons.svg as an asset.
   const sheet = 'var(--sheetwrite-icon-sheet, url("./icons.svg"))';
   const mask_size = `calc(${size} * ${CAPACITY * SCALE}) calc(${size} * ${CAPACITY * SCALE})`;

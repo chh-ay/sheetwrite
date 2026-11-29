@@ -235,9 +235,7 @@ test("the Data tab's large Sort labels break between whole phrases @portability"
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   await ribbon.getByRole("tab", { name: "Data", exact: true }).click();
   for (const name of ["Sort A to Z", "Sort Z to A"]) {
-    const label = ribbon
-      .getByRole("button", { name, exact: true })
-      .locator(".sheetwrite-ribbon-label");
+    const label = ribbon.getByRole("button", { name, exact: true }).locator(".sheetwrite-label");
     // The label's text, line by line, from where each character is drawn.
     const lines = await label.evaluate((element) => {
       const text = element.firstChild;
@@ -300,7 +298,7 @@ test("on a narrow phone the tabs scroll beside the layout buttons, and the full 
           group_button.getAttribute("aria-label") ??
           group_button.parentElement?.getAttribute("aria-label") ??
           "";
-        const label = group_button.querySelector(".sheetwrite-ribbon-label")?.firstChild;
+        const label = group_button.querySelector(".sheetwrite-label")?.firstChild;
         const range = document.createRange();
         const tops = new Set<number>();
         const text = label?.textContent ?? "";

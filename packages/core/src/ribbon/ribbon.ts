@@ -4,7 +4,6 @@
 // built-in chrome and the composable shell mount the same class. Owners place
 // the element; the ribbon never positions itself.
 
-import { iconNode } from "../icons/resolve.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -19,7 +18,11 @@ import {
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
 import {
+  buttonLabel,
+  chevron,
+  iconSlot,
   renderControl,
+  ribbonButton,
   twoLineLabel,
   type RibbonCommandStates,
   type RibbonContext,
@@ -31,20 +34,15 @@ import {
   type RibbonFitGroup,
   type RibbonFitStep,
 } from "./ribbon-fit.js";
-import {
-  assertRibbonConfig,
-  RIBBON_COMPACT_PANEL_HEIGHT,
-  RIBBON_PANEL_HEIGHT,
-  RIBBON_TAB_ROW_HEIGHT,
-  ribbonIsCompact,
-} from "./ribbon-metrics.js";
+import { assertRibbonConfig, ribbonIsCompact } from "./ribbon-metrics.js";
 import { RIBBON_TABS } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
 
 export interface RibbonMountOptions extends RibbonConfig {
   /**
    * Called when the ribbon's height changes: after it is minimized to its tab
-   * row or expanded again, and after it switches between full and compact.
+   * row or expanded again, after it switches between full and compact, and
+   * when its text size or density changes it.
    */
   readonly onHeightChange: (height: number) => void;
   /** Where keyboard focus goes back to; defaults to focusing the host. */
@@ -103,6 +101,8 @@ export class Ribbon {
   private compact = false;
   private fit_frame = 0;
   private fitted_width = -1;
+  /** The height last passed to `onHeightChange`. */
+  private reported_height = -1;
 
   constructor(host: HTMLElement, grid: Grid, options: RibbonMountOptions) {
     ribbon_serial += 1;
@@ -123,70 +123,58 @@ export class Ribbon {
     });
 
     this.element = document.createElement("div");
-    this.element.className = "sheetwrite-ribbon";
+    // A dense token scope: every control inside derives from its inputs.
+    this.element.className = "sheetwrite-scope sheetwrite-ribbon";
+    this.element.dataset.size = "sm";
     this.element.setAttribute("role", "region");
     this.element.setAttribute("aria-label", "Ribbon");
 
     // The tab row holds the tablist and, beside it, the layout buttons: a
     // tablist may own only tabs, or screen readers miscount the tabs.
     const tab_row = document.createElement("div");
-    tab_row.className = "sheetwrite-ribbon-tabs";
+    // A token scope of its own: it sets the header colours as inputs.
+    tab_row.className = "sheetwrite-scope sheetwrite-ribbon-tabs";
     this.tab_list = document.createElement("div");
     this.tab_list.className = "sheetwrite-ribbon-tablist";
     this.tab_list.setAttribute("role", "tablist");
     this.tab_list.setAttribute("aria-label", "Ribbon tabs");
     this.tab_specs.forEach((tab, index) => this.tab_list.appendChild(this.create_tab(tab, index)));
 
-    this.more_tabs_button = document.createElement("button");
-    this.more_tabs_button.type = "button";
-    this.more_tabs_button.className = "sheetwrite-ribbon-more-tabs";
+    this.more_tabs_button = ribbonButton("sheetwrite-ribbon-more-tabs");
     this.more_tabs_button.title = "More tabs";
     this.more_tabs_button.setAttribute("aria-label", "More tabs");
     this.more_tabs_button.setAttribute("aria-haspopup", "menu");
     this.more_tabs_button.setAttribute("aria-expanded", "false");
     this.more_tabs_button.hidden = true;
-    const more_caret = document.createElement("span");
-    more_caret.className = "sheetwrite-ribbon-caret";
-    more_caret.setAttribute("aria-hidden", "true");
-    this.more_tabs_button.appendChild(more_caret);
-    this.more_tabs_button.addEventListener("mousedown", (event) => event.preventDefault());
+    this.more_tabs_button.appendChild(chevron());
     this.more_tabs_button.addEventListener("click", (event) =>
       this.open_more_tabs(event.detail === 0),
     );
 
-    this.mode_button = document.createElement("button");
-    this.mode_button.type = "button";
-    this.mode_button.className = "sheetwrite-ribbon-mode";
-    this.mode_button.textContent = "Compact";
+    this.mode_button = ribbonButton("sheetwrite-ribbon-mode");
+    this.mode_button.append(buttonLabel("Compact"));
     this.mode_button.setAttribute("aria-label", "Compact ribbon");
     this.mode_button.title = "Switch between the full and compact ribbon";
-    this.mode_button.addEventListener("mousedown", (event) => event.preventDefault());
     this.mode_button.addEventListener("click", () => {
       this.mode = this.compact ? "full" : "compact";
       this.fit();
     });
 
-    this.minimize_button = document.createElement("button");
-    this.minimize_button.type = "button";
-    this.minimize_button.className = "sheetwrite-ribbon-minimize";
-    this.minimize_button.addEventListener("mousedown", (event) => event.preventDefault());
+    // A chevron alone, so the button is a concentric square; it points up
+    // while the panel shows.
+    this.minimize_button = ribbonButton("sheetwrite-ribbon-minimize");
+    this.minimize_button.appendChild(chevron());
     this.minimize_button.addEventListener("click", () => this.set_minimized(!this.minimized));
 
     // A one-row ribbon has no room for File › Options, so a gear opens the
     // Keyboard shortcuts panel there.
     if (options.flags?.keyboardSettings) {
-      const settings = document.createElement("button");
-      settings.type = "button";
-      settings.className = "sheetwrite-ribbon-settings";
+      const settings = ribbonButton("sheetwrite-ribbon-settings");
       settings.dataset.command = "keyboardShortcuts";
       settings.title = "Settings: keyboard shortcuts";
       settings.setAttribute("aria-label", "Keyboard shortcuts");
       // An icon never stands alone: the gear shows its name beside it.
-      const name = document.createElement("span");
-      name.className = "sheetwrite-ribbon-settings-label";
-      name.textContent = "Shortcuts";
-      settings.append(iconNode("settings", options.icons), name);
-      settings.addEventListener("mousedown", (event) => event.preventDefault());
+      settings.append(iconSlot("settings", options.icons), buttonLabel("Shortcuts"));
       settings.addEventListener("click", () => grid.openKeyboardSettings());
       this.settings_button = settings;
     }
@@ -213,10 +201,14 @@ export class Ribbon {
     );
     // Some commands depend on the document, such as Edit Links on its links.
     this.lifetime.add(grid.on("change", () => this.update_availability()));
-    // Absent in some test environments. The ribbon then fits its groups only
-    // when it changes itself (a tab picked, the layout switched), not on resize.
+    // Absent in some test environments. The ribbon then fits its groups and
+    // reports its height only when it changes itself (a tab picked, the layout
+    // switched), not on resize.
     if (typeof ResizeObserver === "function") {
-      const resize_observer = new ResizeObserver(() => this.schedule_fit());
+      const resize_observer = new ResizeObserver(() => {
+        this.report_height();
+        this.schedule_fit();
+      });
       resize_observer.observe(this.element);
       this.lifetime.add(() => resize_observer.disconnect());
     }
@@ -228,10 +220,12 @@ export class Ribbon {
     this.select_tab(this.opening_tab(), false);
   }
 
-  /** Height the owner reserves above the grid. */
+  /**
+   * Height the owner reserves above the grid: the ribbon's own box, which
+   * ribbon.css sizes from the chrome's control height.
+   */
   get height(): number {
-    const panel_height = this.compact ? RIBBON_COMPACT_PANEL_HEIGHT : RIBBON_PANEL_HEIGHT;
-    return RIBBON_TAB_ROW_HEIGHT + (this.minimized ? 0 : panel_height);
+    return this.element.getBoundingClientRect().height;
   }
 
   destroy(): void {
@@ -239,13 +233,10 @@ export class Ribbon {
   }
 
   private create_tab(spec: RibbonTabSpec, index: number): HTMLButtonElement {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = "sheetwrite-ribbon-tab";
+    const tab = ribbonButton("sheetwrite-ribbon-tab");
     tab.id = `sheetwrite-ribbon-${this.id}-tab-${index}`;
-    tab.textContent = spec.label;
+    tab.append(buttonLabel(spec.label));
     tab.setAttribute("role", "tab");
-    tab.addEventListener("mousedown", (event) => event.preventDefault());
     tab.addEventListener("click", () => {
       if (this.minimized) this.set_minimized(false);
       this.select_tab(index, false);
@@ -307,23 +298,13 @@ export class Ribbon {
       if (group !== undefined) reduce_order.push({ id, shrinks: group.spec.layout === "flow" });
     }
 
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className =
-      "sheetwrite-ribbon-button sheetwrite-ribbon-group-button sheetwrite-ribbon-more-groups";
-    more.dataset.large = "";
+    const more = ribbonButton();
+    more.classList.add("sheetwrite-ribbon-group-button", "sheetwrite-ribbon-more-groups");
     more.setAttribute("aria-label", "More groups");
     more.setAttribute("aria-haspopup", "true");
     more.setAttribute("aria-expanded", "false");
     more.hidden = true;
-    const more_text = document.createElement("span");
-    more_text.className = "sheetwrite-ribbon-label";
-    more_text.textContent = "More";
-    const more_caret = document.createElement("span");
-    more_caret.className = "sheetwrite-ribbon-caret";
-    more_caret.setAttribute("aria-hidden", "true");
-    more.append(more_text, more_caret);
-    more.addEventListener("mousedown", (event) => event.preventDefault());
+    more.append(buttonLabel("More"), chevron());
     element.appendChild(more);
 
     const panel = { element, groups, controls, fitSteps: ribbonFitSteps(reduce_order), more };
@@ -361,26 +342,19 @@ export class Ribbon {
     }
 
     // Shown only while collapsed: opens the whole group in a popup.
-    const collapsed = document.createElement("button");
-    collapsed.type = "button";
-    collapsed.className = "sheetwrite-ribbon-button sheetwrite-ribbon-group-button";
+    const collapsed = ribbonButton();
+    collapsed.classList.add("sheetwrite-ribbon-group-button");
     collapsed.dataset.large = "";
     // The shown name may break over two lines; the accessible name stays whole.
     collapsed.setAttribute("aria-label", spec.label);
     collapsed.setAttribute("aria-haspopup", "true");
     collapsed.setAttribute("aria-expanded", "false");
-    const glyph = document.createElement("span");
-    glyph.className = "sheetwrite-ribbon-icon";
-    glyph.appendChild(iconNode(spec.icon, this.options.icons));
-    const text = document.createElement("span");
-    text.className = "sheetwrite-ribbon-label";
     // At most two lines in the full ribbon; the compact ribbon shows one.
-    text.textContent = twoLineLabel(spec.label);
-    const caret = document.createElement("span");
-    caret.className = "sheetwrite-ribbon-caret";
-    caret.setAttribute("aria-hidden", "true");
-    collapsed.append(glyph, text, caret);
-    collapsed.addEventListener("mousedown", (event) => event.preventDefault());
+    collapsed.append(
+      iconSlot(spec.icon, this.options.icons),
+      buttonLabel(twoLineLabel(spec.label)),
+      chevron(),
+    );
     collapsed.addEventListener("click", (event) =>
       this.open_collapsed(collapsed, body, spec, event.detail === 0),
     );
@@ -489,7 +463,7 @@ export class Ribbon {
     this.element.dataset.minimized = String(minimized);
     this.update_minimize_button();
     this.select_tab(this.active_tab, false);
-    this.options.onHeightChange(this.height);
+    this.report_height();
   }
 
   private update_minimize_button(): void {
@@ -564,8 +538,15 @@ export class Ribbon {
     this.popup.closeAll(false);
     this.compact = compact;
     this.fitted_width = -1;
-    this.options.onHeightChange(this.height);
+    this.report_height();
     this.schedule_fit();
+  }
+
+  private report_height(): void {
+    const height = this.height;
+    if (height === this.reported_height) return;
+    this.reported_height = height;
+    this.options.onHeightChange(height);
   }
 
   private fit(): void {
@@ -630,7 +611,7 @@ export class Ribbon {
       section.setAttribute("role", "group");
       section.setAttribute("aria-label", group.spec.label);
       const heading = document.createElement("div");
-      heading.className = "sheetwrite-ribbon-more-heading";
+      heading.className = "sheetwrite-heading";
       heading.setAttribute("aria-hidden", "true");
       heading.textContent = group.spec.label;
       section.append(heading, group.body);

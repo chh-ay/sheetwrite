@@ -85,8 +85,8 @@ export interface RibbonFocus {
 export interface RibbonComboSpec extends CommandIdentity {
   readonly kind: "combo";
   readonly label: string;
-  /** Width in CSS pixels; Excel sizes each box to its longest common value. */
-  readonly width: number;
+  /** Width of the text in characters; Excel sizes each box to its longest common value. */
+  readonly chars: number;
   readonly availability: RibbonAvailability;
   readonly options: readonly string[];
   /** Render each option in its own typeface, as Excel's font list does. */

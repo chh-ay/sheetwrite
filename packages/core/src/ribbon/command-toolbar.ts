@@ -24,8 +24,10 @@ import {
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
 import {
+  chevron,
   isDisabled,
   renderControl,
+  ribbonButton,
   type RibbonCommandStates,
   type RibbonContext,
   type RibbonControlView,
@@ -170,9 +172,7 @@ function render_custom(
 ): RibbonControlView {
   const { item, onClick: on_click, spec } = entry;
   const label = item.title ?? (spec !== undefined && "label" in spec ? spec.label : "");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "sheetwrite-ribbon-button";
+  const button = ribbonButton();
   button.dataset.command = item.action ?? spec?.id ?? "custom";
   if (label !== "") {
     button.title = label;
@@ -180,13 +180,12 @@ function render_custom(
   }
 
   const glyph = document.createElement("span");
-  glyph.className = "sheetwrite-ribbon-icon";
+  glyph.className = "sheetwrite-icon-slot";
   if (item.icon !== undefined) glyph.appendChild(iconContentNode(item.icon));
   else if (spec !== undefined && "icon" in spec)
     glyph.appendChild(iconNode(spec.icon, context.icons));
   button.appendChild(glyph);
 
-  button.addEventListener("mousedown", (event) => event.preventDefault());
   button.addEventListener("click", () =>
     context.run(`custom:${label || spec?.id || "item"}`, () => on_click(context.grid), button),
   );
@@ -205,7 +204,7 @@ function render_custom(
 
 function separator(): HTMLElement {
   const divider = document.createElement("span");
-  divider.className = "sheetwrite-command-toolbar-separator";
+  divider.className = "sheetwrite-separator";
   divider.setAttribute("role", "separator");
   divider.setAttribute("aria-orientation", "vertical");
   return divider;
@@ -244,7 +243,9 @@ export class CommandToolbar {
     });
 
     this.element = document.createElement("div");
-    this.element.className = `sheetwrite-command-toolbar ${options.className}`;
+    // A dense token scope: every control inside derives from its inputs.
+    this.element.className = `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`;
+    this.element.dataset.size = "sm";
     this.element.setAttribute("role", "toolbar");
     this.element.setAttribute("aria-label", options.label);
 
@@ -255,19 +256,13 @@ export class CommandToolbar {
     for (const entry of entries) this.row.appendChild(this.render_entry(entry));
     this.overflow_start = this.items.length;
 
-    this.more = document.createElement("button");
-    this.more.type = "button";
-    this.more.className = "sheetwrite-ribbon-button sheetwrite-command-toolbar-more";
+    this.more = ribbonButton("sheetwrite-ribbon-button sheetwrite-command-toolbar-more");
     this.more.title = "More commands";
     this.more.setAttribute("aria-label", "More commands");
     this.more.setAttribute("aria-haspopup", "true");
     this.more.setAttribute("aria-expanded", "false");
     this.more.hidden = true;
-    const caret = document.createElement("span");
-    caret.className = "sheetwrite-ribbon-caret";
-    caret.setAttribute("aria-hidden", "true");
-    this.more.appendChild(caret);
-    this.more.addEventListener("mousedown", (event) => event.preventDefault());
+    this.more.appendChild(chevron());
     this.more.addEventListener("click", (event) => this.open_overflow(event.detail === 0));
 
     this.element.append(this.row, this.more);

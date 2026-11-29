@@ -111,12 +111,9 @@
     --sheetwrite-menu-hover: color-mix(in srgb, var(--sw-accent) 10%, var(--sw-surface-2));
     --sheetwrite-menu-shadow: var(--sw-shadow-lg);
     --sheetwrite-find-shadow: var(--sw-shadow-lg);
-    --sheetwrite-tab-font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
     --sheetwrite-tab-bg: var(--sw-surface-2);
     --sheetwrite-tab-fg: var(--sw-fg-muted);
     --sheetwrite-tab-border: var(--sw-border);
-    --sheetwrite-tab-hover-bg: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-2));
-    --sheetwrite-tab-active-bg: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-1));
     --sheetwrite-tab-active-fg: var(--sw-accent-strong);
 
     display: grid;
@@ -592,7 +589,7 @@
 }
 
 .sw-si-workbench .sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
-  background: var(--sheetwrite-tab-hover-bg);
+  background: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-2));
   color: var(--sw-fg-strong);
 }
 
@@ -602,7 +599,7 @@
 }
 
 .sw-si-workbench .sheetwrite-tab-active {
-  background: var(--sheetwrite-tab-active-bg);
+  background: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-1));
   color: var(--sheetwrite-tab-active-fg);
   box-shadow: none;
 }
