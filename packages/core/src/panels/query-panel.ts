@@ -16,12 +16,15 @@ import {
   panelActions,
   panelButton as button,
   panelCard,
+  panelCheckbox,
+  panelControl,
   panelField,
   panelList,
   panelMeta,
   panelNote as note,
   panelSection,
   panelStatus,
+  panelSubmit,
   panelTextInput as text_input,
   rejectionMessage,
   selectOf,
@@ -108,9 +111,8 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
       const source_id = panelField("Source name", text_input(), "query-source-id");
       const locator = panelField("Web address", text_input(), "query-locator");
       const locator_hint = note("Use a public address. Don't put a password or key in it.");
-      const columns_area = document.createElement("textarea");
+      const columns_area = panelControl(document.createElement("textarea"));
       columns_area.rows = 4;
-      columns_area.className = "sheetwrite-panel-control";
       columns_area.dataset.focusKey = "query-columns";
       columns_area.placeholder = "Region: text\nTotal: number";
       const columns_label = document.createElement("label");
@@ -128,22 +130,15 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
       const steps_label = note("Steps run in order. Name columns as they are before each step.");
       const add_step = button("Add step", () => append_step("filter", ""), "query-add-step");
 
-      const load = document.createElement("input");
-      load.type = "checkbox";
-      load.checked = true;
-      load.dataset.focusKey = "query-load";
-      const load_label = document.createElement("label");
-      load_label.className = "sheetwrite-panel-check";
-      load_label.append(load, "Load to a table");
+      const { element: load_label, box: load } = panelCheckbox(
+        "Load to a table",
+        true,
+        "query-load",
+      );
       const table_name = panelField("Table name", text_input(), "query-table-name");
       const anchor = panelField("Top-left cell", text_input("A1"), "query-anchor");
 
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.dataset.variant = "primary";
-      save.textContent = "Save";
-      save.dataset.focusKey = "query-save";
+      const save = panelSubmit("Save", "query-save");
       const form_error = note();
       form_error.setAttribute("role", "alert");
       form.append(
@@ -192,10 +187,10 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
           STEP_KINDS.map(([value, label]) => [value, label] as const),
           step_kind,
         );
-        kind_select.className = "sheetwrite-panel-control";
+        panelControl(kind_select);
         kind_select.setAttribute("aria-label", "Step kind");
         const input = text_input(text);
-        input.className = "sheetwrite-panel-control";
+        panelControl(input);
         input.setAttribute("aria-label", "Step");
         const hint = (): void => {
           input.placeholder = STEP_KINDS.find(([value]) => value === kind_select.value)?.[2] ?? "";

@@ -22,7 +22,7 @@ export function dialogSelect(
   value: string,
 ): HTMLSelectElement {
   const element = document.createElement("select");
-  element.className = "sheetwrite-dialog-control";
+  element.className = "sheetwrite-dialog-control sheetwrite-select";
   for (const [option_value, label] of options) {
     const option = document.createElement("option");
     option.value = option_value;
@@ -40,7 +40,7 @@ export function dialogTextBox(
   multiline = false,
 ): HTMLInputElement | HTMLTextAreaElement {
   const element = document.createElement(multiline ? "textarea" : "input");
-  element.className = "sheetwrite-dialog-control";
+  element.className = `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`;
   element.maxLength = maxLength;
   element.value = value;
   return element;
@@ -52,9 +52,10 @@ export function dialogCheckbox(
   checked: boolean,
 ): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
   const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-choice";
+  wrapper.className = "sheetwrite-dialog-choice sheetwrite-choice";
   const input = document.createElement("input");
   input.type = "checkbox";
+  input.className = "sheetwrite-check";
   input.checked = checked;
   wrapper.append(input, label);
   return { wrapper, input };
@@ -74,15 +75,16 @@ export function dialogRadios(
   group.className = "sheetwrite-dialog-choices";
   if (legend !== null) {
     const title = document.createElement("legend");
-    title.className = "sheetwrite-dialog-heading";
+    title.className = "sheetwrite-dialog-heading sheetwrite-heading";
     title.textContent = legend;
     group.append(title);
   }
   const inputs = options.map(([option_value, label]) => {
     const wrapper = document.createElement("label");
-    wrapper.className = "sheetwrite-dialog-choice";
+    wrapper.className = "sheetwrite-dialog-choice sheetwrite-choice";
     const input = document.createElement("input");
     input.type = "radio";
+    input.className = "sheetwrite-radio";
     input.name = name;
     input.value = option_value;
     input.checked = option_value === value;
@@ -118,7 +120,7 @@ export interface DialogTabs {
  */
 export function dialogTabs(id: string, label: string): DialogTabs {
   const list = document.createElement("div");
-  list.className = "sheetwrite-dialog-tabs";
+  list.className = "sheetwrite-dialog-tabs sheetwrite-segmented";
   list.setAttribute("role", "tablist");
   list.setAttribute("aria-label", label);
   const tabs: HTMLButtonElement[] = [];
@@ -140,7 +142,7 @@ export function dialogTabs(id: string, label: string): DialogTabs {
     const tab = document.createElement("button");
     tab.type = "button";
     tab.id = `${id}-tab-${index}`;
-    tab.className = "sheetwrite-dialog-tab";
+    tab.className = "sheetwrite-dialog-tab sheetwrite-segment";
     tab.setAttribute("role", "tab");
     tab.textContent = text;
     const panel = document.createElement("div");

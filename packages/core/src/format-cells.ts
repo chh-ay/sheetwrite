@@ -150,7 +150,7 @@ export function formatCellsDialog(
   decimals.type = "number";
   decimals.min = "0";
   decimals.max = String(MAX_DECIMALS);
-  decimals.className = "sheetwrite-dialog-control";
+  decimals.className = "sheetwrite-dialog-control sheetwrite-input";
   decimals.value = String(start_parts.decimals);
   const thousands = checkbox("Use 1000 Separator (,)", start_parts.thousands);
   const negative = select(
@@ -176,7 +176,7 @@ export function formatCellsDialog(
   );
   const custom = document.createElement("input");
   custom.type = "text";
-  custom.className = "sheetwrite-dialog-control";
+  custom.className = "sheetwrite-dialog-control sheetwrite-input";
   custom.maxLength = 255;
   custom.value = start_code;
   const custom_error = document.createElement("span");
@@ -340,7 +340,7 @@ export function formatCellsDialog(
   const automatic_color = checkbox("Automatic color", style.color === undefined);
   const color = document.createElement("input");
   color.type = "color";
-  color.className = "sheetwrite-dialog-control";
+  color.className = "sheetwrite-dialog-control sheetwrite-control";
   color.value = color_input_value(style.color);
   color.disabled = style.color === undefined;
   automatic_color.input.addEventListener("change", () => {
@@ -352,7 +352,7 @@ export function formatCellsDialog(
   const effects = document.createElement("fieldset");
   effects.className = "sheetwrite-dialog-choices";
   const effects_legend = document.createElement("legend");
-  effects_legend.className = "sheetwrite-dialog-heading";
+  effects_legend.className = "sheetwrite-dialog-heading sheetwrite-heading";
   effects_legend.textContent = "Font style";
   effects.append(
     effects_legend,
@@ -397,7 +397,7 @@ export function formatCellsDialog(
     start_fill,
   );
   const fill_color = document.createElement("input");
-  fill_color.className = "sheetwrite-dialog-control";
+  fill_color.className = "sheetwrite-dialog-control sheetwrite-control";
   fill_color.type = "color";
   fill_color.value = color_input_value(style.backgroundColor ?? "#ffffff");
   fill_color.setAttribute("aria-label", "Background color");

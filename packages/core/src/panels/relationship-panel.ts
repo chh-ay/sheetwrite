@@ -18,6 +18,7 @@ import {
   panelMeta,
   panelNote,
   panelSection,
+  panelSubmit,
   rejectionMessage,
   selectOf,
 } from "./panel-dom.js";
@@ -86,12 +87,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
       const from_column = panelField("Key column", selectOf([], ""), "from-column");
       const to_table = panelField("Lookup table", selectOf([], ""), "to-table");
       const to_column = panelField("Key column", selectOf([], ""), "to-column");
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.dataset.variant = "primary";
-      save.textContent = "Save";
-      save.dataset.focusKey = "save-relationship";
+      const save = panelSubmit("Save", "save-relationship");
       let editing: string | undefined;
 
       const tables = (): WorkbookTable[] =>

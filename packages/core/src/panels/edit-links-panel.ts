@@ -17,6 +17,7 @@ import {
   panelMeta,
   panelNote,
   panelStatus,
+  panelSubmit,
   panelTextInput,
   rebuildPanel,
 } from "./panel-dom.js";
@@ -74,12 +75,7 @@ export function editLinksPanel(grid: Grid): GridPanel {
             panelTextInput(link.target),
             `source-target-${key}`,
           );
-          const save = document.createElement("button");
-          save.type = "submit";
-          save.className = "sheetwrite-panel-control";
-          save.dataset.variant = "primary";
-          save.textContent = "Change Source";
-          save.dataset.focusKey = `source-save-${key}`;
+          const save = panelSubmit("Change Source", `source-save-${key}`);
           form.append(
             book.element,
             target.element,

@@ -131,7 +131,7 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
   title.className = "sheetwrite-dialog-title";
   title.textContent = "Move or Copy";
   const list = document.createElement("select");
-  list.className = "sheetwrite-dialog-control";
+  list.className = "sheetwrite-dialog-control sheetwrite-select";
   list.size = 6;
   sheets.forEach((candidate, index) => {
     if ((candidate.visibility ?? "visible") === "visible") {
@@ -155,9 +155,13 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
     if (to === from) tabs.closeMenu(true);
     else tabs.performLifecycle(sheet.id, () => grid.moveSheet(sheet.id, to), true);
   };
-  const ok_button = create_button("sheetwrite-dialog-button sheetwrite-dialog-default", "OK");
+  const ok_button = create_button(
+    "sheetwrite-dialog-button sheetwrite-dialog-default sheetwrite-button",
+    "OK",
+  );
+  ok_button.dataset.variant = "primary";
   ok_button.addEventListener("click", ok);
-  const cancel = create_button("sheetwrite-dialog-button", "Cancel");
+  const cancel = create_button("sheetwrite-dialog-button sheetwrite-button", "Cancel");
   cancel.addEventListener("click", () => tabs.closeMenu(true));
   const buttons = document.createElement("div");
   buttons.className = "sheetwrite-dialog-buttons";
