@@ -131,6 +131,8 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+  /** Fires when the rows the grid shows start or stop waiting on the datasource. */
+  onLoadingChange?: (event: GridEvents["loading-change"]) => void;
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: (event: GridEvents["export-error"]) => void;
   /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */

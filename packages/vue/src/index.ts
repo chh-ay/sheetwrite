@@ -153,6 +153,8 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
   "renderer-fallback": GridEvents["renderer-fallback"];
   /** A datasource request failed. */
   "datasource-error": GridEvents["datasource-error"];
+  /** The rows the grid shows started or stopped waiting on the datasource. */
+  "loading-change": GridEvents["loading-change"];
   /** A built-in XLSX export action failed. */
   "export-error": GridEvents["export-error"];
   /** The user changed keys in the Keyboard shortcuts panel. */
@@ -239,6 +241,7 @@ const grid_emits = {
   "mutation-rejected": (_event: GridEvents["mutation-rejected"]) => true,
   "renderer-fallback": (_event: GridEvents["renderer-fallback"]) => true,
   "datasource-error": (_event: GridEvents["datasource-error"]) => true,
+  "loading-change": (_event: GridEvents["loading-change"]) => true,
   "export-error": (_event: GridEvents["export-error"]) => true,
   "key-bindings-change": (_event: GridEvents["key-bindings-change"]) => true,
   ready: (_event: GridReadyEvent) => true,
@@ -289,6 +292,7 @@ const SheetwriteGridComponent = defineComponent({
       onMutationRejected: (event) => emit("mutation-rejected", event),
       onRendererFallback: (event) => emit("renderer-fallback", event),
       onDatasourceError: (event) => emit("datasource-error", event),
+      onLoadingChange: (event) => emit("loading-change", event),
       onExportError: (event) => emit("export-error", event),
       onKeyBindingsChange: (event) => emit("key-bindings-change", event),
       onReady(event) {

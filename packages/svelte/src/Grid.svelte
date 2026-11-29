@@ -47,6 +47,7 @@ let {
   onMutationRejected: on_mutation_rejected,
   onRendererFallback: on_renderer_fallback,
   onDatasourceError: on_datasource_error,
+  onLoadingChange: on_loading_change,
   onExportError: on_export_error,
   onKeyBindingsChange: on_key_bindings_change,
   onReady: on_ready,
@@ -89,6 +90,8 @@ const handlers: GridAdapterEventHandlers = {
     on_renderer_fallback?.(event),
   onDatasourceError: (event: Parameters<NonNullable<typeof on_datasource_error>>[0]) =>
     on_datasource_error?.(event),
+  onLoadingChange: (event: Parameters<NonNullable<typeof on_loading_change>>[0]) =>
+    on_loading_change?.(event),
   onExportError: (event: Parameters<NonNullable<typeof on_export_error>>[0]) =>
     on_export_error?.(event),
   onKeyBindingsChange: (event: Parameters<NonNullable<typeof on_key_bindings_change>>[0]) =>
