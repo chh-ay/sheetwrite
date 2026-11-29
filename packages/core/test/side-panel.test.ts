@@ -345,7 +345,18 @@ it("resizes the panel from its handle within a range that follows the grid's wid
   const { grid, host, size } = await setup().finally(() => {
     globalThis.ResizeObserver = native_observer;
   });
-  const notes = { title: "Notes", render: () => () => {} };
+  // The panel renders and takes focus at its width: in a host still shrunk to
+  // its content, the focus would scroll the panel's body.
+  const widths_at_render: string[] = [];
+  const notes = {
+    title: "Notes",
+    render: () => {
+      widths_at_render.push(
+        host.querySelector<HTMLElement>(".sheetwrite-panel-host")?.style.width ?? "",
+      );
+      return () => {};
+    },
+  };
   const handle = (): Element | null => host.querySelector('.sheetwrite-panel [role="separator"]');
   const width = () => [
     host.querySelector<HTMLElement>(".sheetwrite-panel-host")?.style.width,
@@ -365,6 +376,7 @@ it("resizes the panel from its handle within a range that follows the grid's wid
   };
   grid.openPanel(notes);
   expect(width()).toEqual(["320px", "320"]);
+  expect(widths_at_render).toEqual(["320px"]);
 
   // The handle is on the panel's left edge: Left widens, Right narrows.
   press_on_handle("ArrowLeft");

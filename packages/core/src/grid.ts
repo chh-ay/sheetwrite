@@ -4180,18 +4180,20 @@ export class GridImpl implements Grid {
     this.open_side_panel = panel;
 
     const is_open = panel !== null;
-    // The panel focuses its first control while it mounts; a hidden host refuses focus.
+    // The panel focuses its first control while it mounts; a hidden host
+    // refuses focus. The host takes its width first: a focus in a host still
+    // shrunk to its content would scroll the body and leave it scrolled.
     this.panel_host.hidden = !is_open;
+    if (is_open !== was_open) {
+      this.place_panel();
+      this.sync_sizer();
+      this.render();
+    }
     if (panel) {
       const scope = this.side_panels.next();
       scope.add(
         mountSidePanel(this.panel_host, panel, this.panel_width, () => this.openPanel(null)),
       );
-    }
-    if (is_open !== was_open) {
-      this.place_panel();
-      this.sync_sizer();
-      this.render();
     }
     // Escape and the close button leave focus in a removed panel; give it back to the grid.
     if (!is_open && had_focus) this.host.focus();
