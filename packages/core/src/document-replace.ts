@@ -13,6 +13,8 @@ import { loadWorkbook } from "./workbook-io.js";
 /** Internal replacement seam. The grid keeps its session fields private. */
 export interface DocumentReplacementHost {
   readonly grid: Grid;
+  /** The grid's host, where a long replacement shows its status. */
+  readonly element: HTMLElement;
   readonly store: SheetwriteStore | null;
   cancelOperations(): void;
   readonly windows: ReadWindowController;
@@ -33,6 +35,7 @@ export async function replaceDocument(
     once: true,
     signal: run.signal,
   });
+  const hide_status = show_busy_status(host.element);
 
   try {
     signal?.throwIfAborted();
@@ -60,8 +63,31 @@ export async function replaceDocument(
     host.grid.setPresenceOverlays(null);
     host.grid.trimMemory();
   } finally {
+    hide_status();
     run.close();
   }
+}
+
+/**
+ * Says "Opening workbook…" in a polite status while a large workbook is read
+ * and calculated, as Excel's status bar says "Calculating…". CSS shows it
+ * only when the work outlasts a moment (`.sheetwrite-busy-status`), even
+ * while the work keeps the main thread busy. The host is `aria-busy` until
+ * the work settles, unless something else already holds it.
+ */
+function show_busy_status(element: HTMLElement): () => void {
+  const status = document.createElement("div");
+  status.className = "sheetwrite-action-status sheetwrite-busy-status";
+  status.setAttribute("role", "status");
+  status.textContent = "Opening workbook…";
+  element.appendChild(status);
+  const marks_busy = !element.hasAttribute("aria-busy");
+  if (marks_busy) element.setAttribute("aria-busy", "true");
+
+  return () => {
+    status.remove();
+    if (marks_busy) element.removeAttribute("aria-busy");
+  };
 }
 
 function assert_replacement_allowed(host: DocumentReplacementHost): void {

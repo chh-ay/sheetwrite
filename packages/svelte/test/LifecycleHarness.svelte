@@ -5,7 +5,7 @@
   import SheetwriteGrid from "../src/Grid.svelte";
 
   type HarnessProps = Omit<SheetwriteGridProps, "fallback" | "grid"> & {
-    fallbackLabel: string;
+    fallbackLabel?: string;
   };
 
   let { initialProps: initial_props }: { initialProps: HarnessProps } = $props();
@@ -43,4 +43,9 @@
   <span data-lifecycle-fallback>{current_props.fallbackLabel}</span>
 {/snippet}
 
-<SheetwriteGrid {...grid_props} bind:grid={getGrid, set_grid} {fallback} onReady={handle_ready} />
+<SheetwriteGrid
+  {...grid_props}
+  bind:grid={getGrid, set_grid}
+  fallback={current_props.fallbackLabel === undefined ? undefined : fallback}
+  onReady={handle_ready}
+/>

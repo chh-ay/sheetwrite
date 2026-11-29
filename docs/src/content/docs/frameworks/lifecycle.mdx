@@ -154,6 +154,8 @@ Use `event.commitReason` for audit context, not to reconstruct the transaction. 
 
 Framework components surface initialization errors instead of rendering a dead grid. React uses `fallback` and `onInitializationError`; Vue and Svelte support fallback content or slots plus their error callback/event.
 
+While the engine loads, and until the grid paints its first frame, the components cover the host with the `fallback` or, without one, a built-in skeleton of the grid; `skeleton={false}` shows nothing instead. The cover then fades out. After a failed start only your `fallback` shows.
+
 A page starts the WASM runtime only once, and every adapter uses that runtime. When several adapters pass a `wasmSource` at the same time, the first one is used. Until the start succeeds, a changed `wasmSource` or a remount tries again. After the runtime is ready, its source stays the same until the page reloads.
 
 ## Server rendering

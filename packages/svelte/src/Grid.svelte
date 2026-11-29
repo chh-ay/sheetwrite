@@ -6,6 +6,7 @@ import {
   type GridAdapterEventHandlers,
   type GridPublicationAdapter,
   gridSizeStyle,
+  gridSkeletonStyle,
 } from "@sheetwrite/core/adapter";
 import { untrack } from "svelte";
 import type { SheetwriteGridProps as Props } from "./props.js";
@@ -35,6 +36,7 @@ let {
   fill,
   rowBridge: row_bridge,
   fallback,
+  skeleton = true,
   onGridChange: on_grid_change,
   onRowDelta: on_row_delta,
   onSelectionChange: on_selection_change,
@@ -56,7 +58,11 @@ let {
 }: Props = $props();
 
 let host: HTMLDivElement;
-let loading = $state(!isSheetwriteReady());
+// On a page whose WASM is already initialized there is nothing to wait for:
+// the grid paints in the same task, so the cover never shows.
+let initialization_state = $state<"loading" | "ready" | "error">(
+  isSheetwriteReady() ? "ready" : "loading",
+);
 
 function forward_command_state_change(
   event: Parameters<NonNullable<typeof on_command_state_change>>[0],
@@ -103,7 +109,7 @@ const lifetime = createAdapterGridController(handlers, {
     grid = next_grid ?? undefined;
   },
   setInitializationState(state) {
-    loading = state !== "ready";
+    initialization_state = state;
   },
   reportConsumerFailure(thrown) {
     reportError(thrown);
@@ -136,6 +142,14 @@ $effect(() => {
 $effect(() => () => untrack(() => lifetime.unmount()));
 
 let sizing = $derived(gridSizeStyle({ height, fill }));
+// The built-in skeleton, sized from the grid's options, when no fallback replaces it.
+let skeleton_style = $derived(
+  fallback || !skeleton || initialization_state === "error"
+    ? null
+    : Object.entries(gridSkeletonStyle({ workbook, theme, config, presentation }))
+        .map(([name, value]) => `${name}:${value}`)
+        .join(";"),
+);
 </script>
 
 <div
@@ -146,5 +160,13 @@ let sizing = $derived(gridSizeStyle({ height, fill }));
   style:height={sizing.height}
   style:min-height={sizing.minHeight}
 >
-  {#if loading && fallback}{@render fallback()}{/if}
+  {#if initialization_state !== "ready" && (fallback || skeleton_style !== null)}
+    <div class="sheetwrite-fallback">
+      {#if fallback}{@render fallback()}{:else}<div
+          class="sheetwrite-skeleton"
+          aria-hidden="true"
+          style={skeleton_style}
+        ></div>{/if}
+    </div>
+  {/if}
 </div>

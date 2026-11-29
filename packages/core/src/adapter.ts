@@ -1,6 +1,9 @@
+import { fadeOutCover } from "./cover.js";
 import { SheetwriteError } from "./errors.js";
-import { initSheetwrite, isSheetwriteReady } from "./grid.js";
+import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
 import { Scope, ScopeSlot } from "./scope.js";
+
+export { type GridSkeletonOptions, gridSkeletonStyle } from "./skeleton.js";
 
 export {
   isSheetwriteError,
@@ -271,7 +274,11 @@ export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
 export interface GridPublicationAdapter {
   /** Resolves only after the imperative handle is visible to consumers. */
   publish(grid: Grid | null): void | Promise<void>;
-  /** Called when WASM initialization starts, succeeds or fails. */
+  /**
+   * Called when WASM initialization starts or fails, and with `"ready"` once
+   * the grid's first frame is painted and the host's `.sheetwrite-fallback`
+   * cover has faded. Adapters show their cover until then.
+   */
   setInitializationState(state: "loading" | "ready" | "error"): void;
   /**
    * Receives asynchronous construction or consumer failures unchanged.
@@ -362,11 +369,29 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     function ready(): void {
       if (attachment.closed || owned !== created) return;
       try {
-        publication.setInitializationState("ready");
         handlers.onReady?.({ grid: created.grid, generation: current_generation, reason });
       } catch (error) {
         failed(error);
+        return;
       }
+      // The host's cover stays until the grid's first frame is on screen, so
+      // a slow renderer start never shows an empty box.
+      whenFirstFramePainted(created.grid, uncover);
+    }
+    /** Fades the cover off the painted grid, then lets the framework remove it. */
+    function uncover(): void {
+      if (attachment.closed || owned !== created) return;
+      const show_grid = (): void => {
+        if (attachment.closed || owned !== created) return;
+        try {
+          publication.setInitializationState("ready");
+        } catch (error) {
+          publication.reportConsumerFailure(error);
+        }
+      };
+      const cover = host?.querySelector<HTMLElement>(":scope > .sheetwrite-fallback");
+      if (cover) fadeOutCover(cover, show_grid);
+      else show_grid();
     }
     try {
       const pending = publication.publish(created.grid);
