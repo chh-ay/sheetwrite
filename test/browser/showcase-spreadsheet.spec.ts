@@ -1003,7 +1003,7 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     "Merging cells only keeps the upper-left value and discards other values. This value will be discarded:",
   );
   await expect(warning.getByRole("listitem")).toHaveText(["B6: m2"]);
-  const ok = warning.getByRole("button", { name: "Merge" });
+  const ok = warning.getByRole("button", { name: "Merge", exact: true });
   const cancel = warning.getByRole("button", { name: "Cancel" });
   await expect(ok).toBeFocused();
   await page.keyboard.press("Tab");
