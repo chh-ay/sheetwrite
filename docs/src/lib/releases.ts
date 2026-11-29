@@ -49,6 +49,25 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.7.2",
+    date: "2026-11-29",
+    summary:
+      "One design system for every control, redesigned dialogs, and skeletons on slow devices.",
+    figure: {
+      headline: ["One design system", ["Every control from a few", "CSS tokens, with an accent"]],
+      tiles: [
+        [
+          "1 layout",
+          "Dialogs",
+          ["Scrim, header and one primary", "button; new Keyboard shortcuts"],
+        ],
+        ["Icons", "Find & Replace", ["Match count in the field,", "Find all in a table"]],
+        ["94 s → 2 s", "Skeletons", ["Blank time of a 1 MB XLSX", "import at 6× CPU slowdown"]],
+        ["py · px · accent", "CSS tokens", ["A few inputs size and", "colour every control"]],
+      ],
+    },
+  },
+  {
     version: "0.7.1",
     date: "2026-11-29",
     summary: "Redesigned side panels, Version History in plain words, and resizable panels.",
