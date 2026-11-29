@@ -242,6 +242,9 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["borderLeft", [guide(BOX), guide(CROSS), "M4 4v16"]],
     ["borderRight", [guide(BOX), guide(CROSS), "M20 4v16"]],
     ["borderNone", [guide(BOX), guide(CROSS)]],
+    ["borderInside", [guide(BOX), CROSS]],
+    ["borderInsideHorizontal", [guide(BOX), guide("M12 4v16"), "M4 12h16"]],
+    ["borderInsideVertical", [guide(BOX), guide("M4 12h16"), "M12 4v16"]],
   ],
   // Number formats, links, notes and export.
   [

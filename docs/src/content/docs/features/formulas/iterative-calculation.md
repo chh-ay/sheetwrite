@@ -6,13 +6,13 @@ description: "Calculate circular references as Excel does: turn on iterative cal
 Enable iterative calculation to let a circular formula run until its value settles.
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Settle a circular counter"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=MIN(A1+1,3)" } },
   ],
 });
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [{ op: "setCalculation",
     calculation: { iterate: true, maxIterations: 100, maxChange: 0.001 } }],
 });
@@ -52,13 +52,13 @@ const grid = createGrid(host, {
   data: { rowCount: 1, columns: { result: [null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=MIN(A1+1,3)" } },
   ],
 });
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [{ op: "setCalculation",
     calculation: { iterate: true, maxIterations: 100, maxChange: 0.001 } }],
 });
@@ -68,7 +68,8 @@ grid.store.applyTransaction({
 
 A circular reference is a formula that reads its own result, directly or
 through other formulas. By default, Sheetwrite shows `#CYCLE!` in each cell of
-the cycle. Excel has the same default. Turn on iterative calculation to
+the cycle. Excel also has iteration off by default, but it shows 0 and a
+circular-reference warning instead. Turn on iterative calculation to
 calculate the cycle again and again until its values settle.
 
 ## Turn it on
