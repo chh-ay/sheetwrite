@@ -235,11 +235,14 @@ function Landing() {
               Open source · MIT · v{corePackage.version}
               <span class="sw-lp-eyebrow__extra"> · Rust/WASM engine</span>
             </p>
-            <h1 id="landing-title">The spreadsheet engine for your web app.</h1>
+            <h1 id="landing-title">
+              <span class="sw-visually-hidden">Sheetwrite: </span>The spreadsheet engine for your
+              web app.
+            </h1>
             <p class="sw-lp-hero__lede">
-              A real calculation engine and a canvas Grid in your page, with the ribbon, charts and
-              pivot tables of a spreadsheet app. Your application keeps the data, the UI, and the
-              server.
+              Sheetwrite puts a real calculation engine and a canvas Grid in your page, with the
+              ribbon, charts and pivot tables of a spreadsheet app. Your application keeps the data,
+              the UI, and the server.
             </p>
           </div>
           <div class="sw-lp-hero__start">
