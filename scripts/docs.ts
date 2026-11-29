@@ -45,6 +45,7 @@ import {
   contentPathForRoute,
   markdownDocuments,
   readReadmes,
+  signatureExcerptIssues,
   siteLinkIssues,
   trackerReferenceIssues,
   unhighlightedFenceIssues,
@@ -558,6 +559,7 @@ async function check_docs(
       .map((file) => `/${posix(relative(public_root, file.path))}`),
   );
   failures.push(...(await validateMarkdown(documents, manifest, generated_public_files)));
+  failures.push(...signatureExcerptIssues(documents, manifest));
   failures.push(...(await unresolvedCssTokens(join(repositoryRoot, "docs/src"))));
   failures.push(...adapterContractIssues(manifest));
 

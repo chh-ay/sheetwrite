@@ -7,7 +7,7 @@ The Keyboard shortcuts panel lets the user change the keys of the grid's built-i
 
 Shortcuts are a user preference, not part of the workbook. The grid applies each change at once and emits `key-bindings-change`; you store the bindings and pass them back through `config.keyboard.bindings`.
 
-```ts prelude="core" partial="requires the grid from Full setup" title="Turn the panel on and keep the user's keys"
+```ts prelude="core" partial="requires the grid from Full setup below" title="Turn the panel on and keep the user's keys"
 const saved = localStorage.getItem("sheetwrite-keys");
 grid.setConfig({
   keyboardSettings: true,
@@ -17,6 +17,44 @@ grid.on("key-bindings-change", ({ bindings }) => {
   localStorage.setItem("sheetwrite-keys", JSON.stringify(bindings));
 });
 ```
+
+<details>
+<summary>Full setup</summary>
+
+```ts compile title="Grid with the Keyboard shortcuts panel"
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import "@sheetwrite/core/styles.css";
+
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+
+const workbook: Workbook = {
+  activeSheet: "sheet1",
+  sheets: [{ id: "sheet1", name: "Sheet1", rowCount: 100, columns: [{ key: "a", header: "A", type: "text", width: 120 }] }],
+};
+
+await initSheetwrite();
+const grid = createGrid(host, { workbook, config: { ribbon: true } });
+
+const saved = localStorage.getItem("sheetwrite-keys");
+grid.setConfig({
+  ribbon: true,
+  keyboardSettings: true,
+  keyboard: { bindings: saved ? JSON.parse(saved) : {} },
+});
+const stop = grid.on("key-bindings-change", ({ bindings }) => {
+  localStorage.setItem("sheetwrite-keys", JSON.stringify(bindings));
+});
+
+// Tear down when the page goes away.
+window.addEventListener("pagehide", () => {
+  stop();
+  grid.destroy();
+});
+```
+
+</details>
 
 `bindings` holds only the commands whose keys differ from Excel's defaults, so it is `{}` after Reset all. Its shape is the one `config.keyboard.bindings` takes, and the grid checks it for conflicts as it does any host binding.
 
@@ -133,10 +171,10 @@ The adapters pass the event on as `onKeyBindingsChange` (React and Svelte) and `
 
 ## Accessibility
 
-- **The dialog:** a modal labelled "Keyboard shortcuts". Tab and Shift+Tab stay inside it, and the search box has focus when it opens.
+- **The dialog:** a modal labeled "Keyboard shortcuts". Tab and Shift+Tab stay inside it, and the search box has focus when it opens.
 - **Recording:** the key being recorded is a button with focus. The status line announces "Recording keys for Bold. Press the new keys, or Escape to cancel."
   - Escape stops recording, and a second Escape closes the dialog.
   - Tab stops recording and moves on, so the keyboard is never trapped.
-- **Conflicts:** the conflict choices are a labelled group, and the first choice takes focus.
+- **Conflicts:** the conflict choices are a labeled group, and the first choice takes focus.
 - **Status line:** results, refusals and undo are announced there.
 - **Closing:** focus returns to the element that opened the panel.

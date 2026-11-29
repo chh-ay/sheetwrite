@@ -5,9 +5,8 @@ description: Configure the built-in right-click menu, build your own menu, and d
 
 `GridConfig.contextMenu` turns the built-in right-click menu on or off, or replaces its rows with a static list or a context-aware factory.
 
-```ts prelude="core" partial="requires an initialized grid and the config from the partial setup below" title="Install a context-aware menu"
-declare const config: GridConfig;
-grid.setConfig(config);
+```ts prelude="core" partial="requires the grid and contextMenu from Full setup below" title="Install a context-aware menu"
+grid.setConfig({ contextMenu });
 // Right-click a cell, then choose Inspect cell to log its stored value.
 ```
 
@@ -17,7 +16,7 @@ grid.setConfig(config);
 | --- |
 
 <div class="sw-mini-menu" aria-label="Context menu preview">
-  <div><span>Copy value</span><kbd>Ctrl+C</kbd></div>
+  <div><span><span class="sheetwrite-icon" data-icon="copy" aria-hidden="true"></span> Copy value</span><kbd>Ctrl+C</kbd></div>
   <hr />
   <div><span>Inspect cell</span></div>
   <div><span>Download CSV</span></div>
@@ -28,27 +27,45 @@ grid.setConfig(config);
 </div>
 
 <details>
-<summary>Configuration example (requires an initialized grid)</summary>
+<summary>Full setup</summary>
 
-This configuration excerpt needs an initialized grid. For the result above, use a sheet with `"Ada"` in A1, then pass `config` to `createGrid` or call `grid.setConfig(config)`.
+```ts compile title="Context-aware bundled menu"
+import { createGrid, initSheetwrite, type ContextMenuItems, type Workbook } from "@sheetwrite/core";
+import "@sheetwrite/core/styles.css";
 
-```ts prelude="core" partial="requires an initialized Grid host" title="Context-aware bundled menu"
-const config = {
-  contextMenu: (context) => [
-    { id: "copy", action: "copy", label: "Copy value", shortcut: "copy" },
-    { action: "separator" },
-    {
-      id: "inspect",
-      label: "Inspect cell",
-      visible: context.cell !== null,
-      disabled: ({ cell }) => cell === null,
-      onClick(grid, cell) {
-        if (cell !== null) console.log(grid.store.getCell(cell));
-      },
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "320px";
+
+const workbook: Workbook = {
+  activeSheet: "people",
+  sheets: [{ id: "people", name: "People", rowCount: 1, columns: [{ key: "name", header: "Name", type: "text", width: 160 }] }],
+};
+
+const contextMenu: ContextMenuItems = (context) => [
+  { id: "copy", action: "copy", label: "Copy value", shortcut: "copy" },
+  { action: "separator" },
+  {
+    id: "inspect",
+    label: "Inspect cell",
+    visible: context.cell !== null,
+    disabled: ({ cell }) => cell === null,
+    onClick(grid, cell) {
+      if (cell !== null) console.log(grid.store.getCell(cell));
     },
-    { action: "exportCsv", label: "Download CSV" },
-  ],
-} satisfies GridConfig;
+  },
+  { action: "exportCsv", label: "Download CSV" },
+];
+
+await initSheetwrite();
+const grid = createGrid(host, {
+  workbook,
+  data: { rowCount: 1, columns: { name: ["Ada"] } },
+  config: { contextMenu },
+});
+
+// Tear down when the page goes away.
+window.addEventListener("pagehide", () => grid.destroy());
 ```
 
 </details>
@@ -95,12 +112,12 @@ The built-in action names are:
 The default menu has these groups, in this order:
 
 - Cut, Copy, the Paste Options row (Paste, Values, Formulas, Transpose, Formatting, Paste Link, and Paste into visible rows only after a paste over hidden rows), and **Paste Special…**
-- Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and Clear contents.
+- Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and **Clear Contents**.
 - Row and Column submenus: hide, show all and auto-fit. The Column submenu also sorts in place and sorts the view.
 - A Filter submenu: filter by the selected cell's value, reapply, and clear the column's filter.
 - A Merge submenu, **Format Cells…** and **Pick From Drop-down List…**
 - PivotTable Fields, in a pivot table only.
-- New note, or Edit note and Delete note on a cell that has a note.
+- **New Note**, or **Edit Note** and **Delete Note** on a cell that has a note.
 
 `exportCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
 
@@ -139,8 +156,6 @@ grid.highlightCells(null);
 - Choose a distinct overlay color, so users can tell it from selection and cell formatting.
 - Use `grid.styleRange` when a fill must be saved and undoable.
 
-The Vanilla workbench offers **Clear highlight** in its context menu. Right-click the highlighted cell to toggle it off, or right-click another cell and choose **Clear highlight**. Both actions write to the host event log.
-
 ## Styles
 
 The menu needs `@sheetwrite/core/styles/context-menu.css`, and `@sheetwrite/core/styles/icons.css` for its built-in icons. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
@@ -154,5 +169,5 @@ The menu needs `@sheetwrite/core/styles/context-menu.css`, and `@sheetwrite/core
 ## See also
 
 - [Toolbar and ribbon → Feature flags](/docs/features/grid/toolbar-and-ribbon/#feature-flags)
-- [Styling → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling) for the bundled menu CSS hooks
+- [Styles and themes → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling) for the bundled menu CSS hooks
 - Generated [`ContextMenuContext`](/docs/api/core/context-menu-context/), [`ContextMenuItems`](/docs/api/core/context-menu-items/), [`ContextMenuItem`](/docs/api/core/context-menu-item/), and [`Grid.getCellAtPoint`](/docs/api/core/grid/#grid-get-cell-at-point) contracts

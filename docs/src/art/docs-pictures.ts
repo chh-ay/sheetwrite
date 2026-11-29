@@ -290,7 +290,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "formula-help",
         size: "panel",
-        alt: "A SUMIFS formula being typed in the formula bar above the Regions sheet, and the argument guide below it showing the signature with the current argument, rangeAndCriteria, in bold.",
+        alt: "A SUMIFS formula being typed in the formula bar above the Regions sheet, and the argument guide below it showing SUMIFS(sum_range, criteria_range1, criteria1, [criteria_range2, criteria2], …) with the current argument in bold.",
         caption:
           "Formula help in the formula bar: the argument guide follows the argument being typed.",
       },

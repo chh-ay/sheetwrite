@@ -15,6 +15,7 @@ import {
 } from "./docs-api.js";
 import {
   parseFences,
+  signatureExcerptIssues,
   trackerReferenceIssues,
   unhighlightedFenceIssues,
   unresolvedSiteLinks,
@@ -479,6 +480,42 @@ describe("documentation content", () => {
       "docs/src/content/docs/a.md:5 code fence with no language renders unhighlighted",
       "docs/src/content/docs/a.md:9 code fence with language text renders unhighlighted",
       "docs/src/content/docs/a.md:13 code fence with language rust renders unhighlighted",
+    ]);
+  });
+
+  it("checks a signatures fence against every member of the exported interface", () => {
+    const manifest: PublicApiManifest = {
+      formatVersion: 2,
+      packages: [
+        {
+          name: "@sheetwrite/core",
+          entryPoints: [
+            entry_point(".", [
+              api_export(
+                "Grid",
+                "interface",
+                "export interface Grid { sortBy( col: number, ascending?: boolean, ): ApplyTransactionResult; undo(): void; refresh(): void; }",
+              ),
+            ]),
+          ],
+        },
+      ],
+    };
+    const content = [
+      '```ts signatures="@sheetwrite/core#Grid"',
+      "interface Grid {",
+      "  // History",
+      "  undo(): void;",
+      "  sortBy(col: number, ascending?: boolean): void;",
+      "}",
+      "```",
+    ].join("\n");
+    const path = resolve(import.meta.dir, "../docs/src/content/docs/a.md");
+
+    expect(signatureExcerptIssues([{ path, content }], manifest)).toEqual([
+      "docs/src/content/docs/a.md:1 Grid has no member `sortBy(col: number, ascending?: boolean): void;`",
+      "docs/src/content/docs/a.md:1 Grid excerpt misses `sortBy(col: number, ascending?: boolean): ApplyTransactionResult;`",
+      "docs/src/content/docs/a.md:1 Grid excerpt misses `refresh(): void;`",
     ]);
   });
 });
