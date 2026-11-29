@@ -4,6 +4,7 @@
 // `grid.setPivot`, so it is one undo step and the output updates at once.
 
 import { scanColumnValues } from "../data-window-reads.js";
+import { selectBox } from "../dialog-fields.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { patchSheetId } from "../store/ranges.js";
@@ -672,7 +673,7 @@ function area_section(
         const choice = AGGREGATION_LABELS.find(([key]) => key === select.value)?.[0];
         if (choice !== undefined) actions.commit(setAggregation(pivot, index, choice));
       });
-      item.appendChild(select);
+      item.appendChild(selectBox(select));
     } else if (area === "rows" || area === "columns") {
       const select = panelControl(
         selectOf(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
@@ -682,7 +683,7 @@ function area_section(
       select.addEventListener("change", () =>
         actions.commit(setSortOrder(pivot, area, field, select.value === "descending")),
       );
-      item.appendChild(select);
+      item.appendChild(selectBox(select));
     } else if (area === "filters") {
       item.appendChild(filter_values(pivot, index, field, header(field), actions));
     }
@@ -812,6 +813,6 @@ function number_format_form(
     );
   });
 
-  form.append(select, code, ok, cancel);
+  form.append(selectBox(select), code, ok, cancel);
   return form;
 }

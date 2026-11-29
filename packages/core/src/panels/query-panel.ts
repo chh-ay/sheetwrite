@@ -3,6 +3,7 @@
 // goes through the session's `define`, which checks the plan in the query
 // engine first, and refresh goes through the session's host fetch callback.
 
+import { selectBox } from "../dialog-fields.js";
 import {
   onQueryCommandsChange,
   queryCommandsOf,
@@ -210,7 +211,7 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
           input.focus();
         };
         item.append(
-          kind_select,
+          selectBox(kind_select),
           input,
           panelActions(
             button("Move up", () => move(-1)),

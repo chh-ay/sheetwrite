@@ -1,6 +1,7 @@
 // DOM helpers shared by the side panels, and the message a panel shows when
 // the grid rejects a change.
 
+import { selectBox } from "../dialog-fields.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
 const NOT_APPLIED = "The grid did not accept this change.";
@@ -46,7 +47,7 @@ export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
   error.className = "sheetwrite-panel-error";
   error.id = error_id;
   error.hidden = true;
-  element.append(text, control, error);
+  element.append(text, control instanceof HTMLSelectElement ? selectBox(control) : control, error);
 
   return {
     element,
@@ -155,20 +156,22 @@ export function panelSection(title: string): HTMLElement {
 
 /**
  * Give `control` the shared control primitive its element calls for (button,
- * select, text area, checkbox or input) and the panel's layout class.
+ * text area, checkbox or input) and the panel's layout class. A select's
+ * primitive is the box around it: place {@link selectBox} of it, as
+ * {@link panelField} does.
  */
 export function panelControl<T extends HTMLElement>(control: T): T {
+  control.classList.add("sheetwrite-panel-control");
+  if (control instanceof HTMLSelectElement) return control;
   const primitive =
     control instanceof HTMLButtonElement
       ? "sheetwrite-button"
-      : control instanceof HTMLSelectElement
-        ? "sheetwrite-select"
-        : control instanceof HTMLTextAreaElement
-          ? "sheetwrite-textarea"
-          : control instanceof HTMLInputElement && control.type === "checkbox"
-            ? "sheetwrite-check"
-            : "sheetwrite-input";
-  control.classList.add("sheetwrite-panel-control", primitive);
+      : control instanceof HTMLTextAreaElement
+        ? "sheetwrite-textarea"
+        : control instanceof HTMLInputElement && control.type === "checkbox"
+          ? "sheetwrite-check"
+          : "sheetwrite-input";
+  control.classList.add(primitive);
   return control;
 }
 

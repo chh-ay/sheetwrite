@@ -617,8 +617,3 @@
   display: grid;
   gap: var(--sheetwrite-space-3);
 }
-
-/* A list box shows its rows; the select primitive sizes a one-line select. */
-select.sheetwrite-dialog-control[size] {
-  height: auto;
-}
