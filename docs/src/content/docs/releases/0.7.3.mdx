@@ -1,0 +1,138 @@
+---
+title: Sheetwrite 0.7.3
+description: Fixes for two 0.7.2 regressions in the formula bar and Format Cells, a usable layout on phones, a glyph and Excel's name for every menu command, Excel's alerts, and the upgrade checklist for Sheetwrite 0.7.3.
+---
+
+Sheetwrite 0.7.3 fixes problems found after 0.7.2. Two of them were regressions in 0.7.2: the
+formula bar and name box outside the shell, and the Format Cells tabs other than Number. It also
+makes the ribbon, find bar, sheet tabs and AutoFilter usable on phones. It has no API changes.
+Some menu labels now use Excel's names; the [upgrade checklist](#upgrade-checklist) lists them.
+All ten packages release as 0.7.3.
+
+## Highlights
+
+- **The formula bar and name box outside the shell.** They keep their one-line size again.
+- **Format Cells as Excel lays it out.** The Alignment, Font, Border and Fill tabs keep their
+  settings at the top, follow Excel's layout and preview on the selected cells at once.
+- **Phones.** The ribbon's More popup, the find bar, the sheet tabs, the status bar and the
+  AutoFilter dropdown fit a phone screen, and touch controls are at least 44 px tall.
+- **Menus.** Every menu command has its own glyph and Excel's name.
+- **Excel's alerts.** Sorting mismatched merged cells and deleting a sheet with data now ask or
+  explain, as Excel does.
+
+## Changes
+
+### Fixes for two 0.7.2 regressions
+
+**Formula bar and name box.** In 0.7.2, the name box and formula bar grew taller than one line
+when a host mounted them outside the shell. They keep their one-line size again. See
+[Ribbon outside the grid](/docs/features/grid/toolbar-and-ribbon/#ribbon-outside-the-grid).
+
+**Format Cells.** In 0.7.2, the Alignment, Font, Border and Fill tabs spread their settings down
+the dialog. Every tab now keeps its rows at the top and follows Excel's layout:
+
+- **Alignment** groups its settings under Text alignment and Text control.
+- **Font** has Excel's Font, Font style and Size lists, an Underline box, a Color button that
+  opens the palette (with Automatic), Effects and a Preview.
+- **Border** has the None, Outline and Inside presets, a button for each edge and for the lines
+  between cells around a preview, and a line Style and Color.
+- **Fill** shows the theme and standard colours, No Color, More Colors… and a Sample.
+
+Choosing a category, font, style or colour previews on the selected cells at once. See
+[the Format Cells dialog](/docs/features/formatting/number-formats/#keys-and-the-format-cells-dialog).
+
+### Phones
+
+- The ribbon's More popup stays inside the screen. It wraps its rows and scrolls, so every
+  command, such as Font Color, can be reached.
+- On a narrow grid, the find bar has two rows: the search field at full width with the match
+  count inside it, and the buttons below. The replace field goes under the search field when
+  shown.
+- The sheet tab scroll arrows no longer cover a tab's label or the active tab's ⋯ options
+  button. When the tabs overflow, the strip scrolls the active tab back into view, and the sheet
+  menu opens where its button ends up.
+- The status bar's selection summary keeps its padding, ends in an ellipsis when it is cut, and
+  shows the whole line as a tooltip.
+- The AutoFilter dropdown fits the screen with OK and Cancel in view. Its value list is only as
+  tall as its rows, up to nine, and scrolls beyond them.
+- On touch screens, dialog tabs, selects, text fields and the in-cell editor are at least 44 px
+  tall. On desktop, ribbon split arrows are at least 24 px wide, and the font, size and number
+  format boxes at least 24 px tall.
+- The name box and `goToCell` accept any column up to XFD, as Excel does. Before, a column past
+  the sheet's own was refused when the grid was too narrow to draw it, as on a phone; the grid
+  now widens to reach it.
+
+See [Touch](/docs/features/grid/touch/) and
+[Narrow widths](/docs/features/grid/toolbar-and-ribbon/#narrow-widths).
+
+### Menus
+
+Every command in the sheet tab menu, the ribbon's menus, the context menu and the AutoFilter
+dropdown has its own glyph, so labels line up. `config.icons` overrides now apply in the
+AutoFilter dropdown too. See
+[Commands by tab and their glyphs](/docs/features/grid/toolbar-and-ribbon/#commands-by-tab-and-their-glyphs).
+
+Menu commands take Excel's names. For example, the sheet tab menu's Remove is now Delete, the
+context menu says Clear Contents, Format Cells…, New Note and Show Field List (it was PivotTable
+Fields), and the ribbon's Delete menu says Delete Sheet Rows and Delete Sheet Columns.
+
+The sheet tab menu and the Unhide list use the menu colours. Before, themes whose header text is
+the accent colour showed every row of these menus in the accent colour.
+
+### Dialogs and alerts
+
+- Sorting a range whose merged cells are not all the same size shows Excel's alert, "To do
+  this, all the merged cells need to be the same size.", instead of doing nothing.
+- Deleting a sheet that holds data asks "Sheetwrite will permanently delete this sheet. Do you
+  want to continue?" first. An empty sheet is still deleted at once.
+- Move or Copy opens in the shared dialog layout, with a "Before sheet:" list and "Create a
+  copy".
+- Keyboard shortcuts shows "No command matches …" instead of an empty table when nothing
+  matches.
+- Dialogs are centred in the window again on a page with a classic scroll bar. In 0.7.2 they sat
+  half the scroll bar's width to one side.
+- The Sort dialog's buttons are Excel's Add Level and Delete Level.
+
+See [Sort cells in place](/docs/features/data/data-operations/#sort-cells-in-place) and
+[Keyboard shortcuts](/docs/features/grid/keyboard-shortcuts/).
+
+### Docs
+
+An audit of the docs fixed examples and stale facts across the getting-started, feature,
+reference and showcase pages, so every example runs as written. The
+[compatibility results](/docs/reference/compatibility-results/) page is checked again for 0.7.2:
+each entry cites a test or fixture, or says it is unverified. New checks keep it that way:
+`docs:check` compiles the showcase snippets, compares the Grid methods signature block with the
+API, and flags stale compatibility claims. The API doc comments describe more types in plain
+words.
+
+## Upgrade checklist
+
+<ol class="sw-upgrade">
+<li class="sw-upgrade__step" data-impact="required">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">Everyone</span><span class="sw-upgrade__impact">Required</span></p>
+<p class="sw-upgrade__title">Update every package together</p>
+<p>Install 0.7.3 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. There are no API changes.</p>
+<p class="sw-upgrade__packages"><code>core</code><code>wasm</code><code>formulas</code><code>formula-assist</code><code>queries</code><code>xlsx</code><code>charts</code><code>react</code><code>vue</code><code>svelte</code></p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If your code or tests find menu items by label</span><span class="sw-upgrade__impact">Check</span></p>
+<p class="sw-upgrade__title">Use Excel's menu names</p>
+<p>The sheet tab menu's Remove is now Delete, with the accessible name "Delete &lt;sheet&gt; sheet", and Tab Color… is Tab Color. The context menu uses Excel's names, such as Clear Contents, Format Cells…, Pick From Drop-down List…, New Note, Edit Note, Delete Note, Merge Cells, Unmerge Cells, AutoFit Row Height, Reapply and Show Field List (was PivotTable Fields). Its built-in actions' default labels are title case, such as Delete Sheet Rows and Hide Rows. The Sort dialog's buttons are Add Level and Delete Level. The context menu's CSS hooks are unchanged.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you replace glyphs with <code>config.icons</code></span><span class="sw-upgrade__impact">Optional</span></p>
+<p class="sw-upgrade__title">Cover the new glyphs</p>
+<p>The command icon sheet gains <code>renameSheet</code>, <code>hideSheet</code>, <code>unhideSheet</code>, <code>deleteSheet</code>, <code>insertColumns</code>, <code>deleteColumns</code>, <code>autoFitRowHeight</code>, <code>autoFitColumnWidth</code>, <code>freezeTopRow</code>, <code>freezeFirstColumn</code>, <code>unfreezePanes</code>, <code>clearContents</code>, <code>deleteNote</code>, <code>borderInside</code>, <code>borderInsideHorizontal</code> and <code>borderInsideVertical</code>. If you replace the whole set, add these too. Overrides of <code>sortAsc</code>, <code>sortDesc</code> and <code>clearFilter</code> now also apply in the AutoFilter dropdown.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you set the deprecated tab variables</span><span class="sw-upgrade__impact">Plan</span></p>
+<p class="sw-upgrade__title">Move off the three tab variables before 0.8.0</p>
+<p><code>--sheetwrite-tab-font</code>, <code>--sheetwrite-tab-hover-bg</code> and <code>--sheetwrite-tab-active-bg</code> still work in 0.7.3 and are removed in 0.8.0. See the <a href="/docs/releases/0.7.2/#deprecations">0.7.2 deprecations</a>.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you upgrade from 0.7.1 or earlier</span><span class="sw-upgrade__impact">Also do</span></p>
+<p class="sw-upgrade__title">Complete the earlier steps first</p>
+<p>Read the <a href="/docs/releases/0.7.2/#upgrade-checklist">0.7.2 checklist</a>, and from 0.6.x the <a href="/docs/start/upgrade-to-0-7-0/">0.7.0 upgrade guide</a>.</p>
+</li>
+</ol>
