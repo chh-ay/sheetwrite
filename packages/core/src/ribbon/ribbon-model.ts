@@ -166,16 +166,16 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset][] = [
 
 const INSERT_ITEMS: readonly RibbonMenuItem[] = [
   item("Insert Cells…", (grid) => grid.actions.insertCells({ ask: true }), "insertCells"),
-  item("Insert Rows Above", (grid) => grid.actions.insertRowAbove()),
-  item("Insert Rows Below", (grid) => grid.actions.insertRowBelow()),
-  item("Insert Columns Left", (grid) => grid.actions.insertColumnLeft()),
-  item("Insert Columns Right", (grid) => grid.actions.insertColumnRight()),
+  item("Insert Rows Above", (grid) => grid.actions.insertRowAbove(), "insert"),
+  item("Insert Rows Below", (grid) => grid.actions.insertRowBelow(), "insert"),
+  item("Insert Columns Left", (grid) => grid.actions.insertColumnLeft(), "insertColumns"),
+  item("Insert Columns Right", (grid) => grid.actions.insertColumnRight(), "insertColumns"),
 ];
 
 const DELETE_ITEMS: readonly RibbonMenuItem[] = [
   item("Delete Cells…", (grid) => grid.actions.deleteCells({ ask: true }), "deleteCells"),
-  item("Delete Rows", (grid) => grid.actions.deleteRow()),
-  item("Delete Columns", (grid) => grid.actions.deleteColumn()),
+  item("Delete Sheet Rows", (grid) => grid.actions.deleteRow(), "delete"),
+  item("Delete Sheet Columns", (grid) => grid.actions.deleteColumn(), "deleteColumns"),
 ];
 
 const VISIBILITY_ITEMS: readonly RibbonMenuItem[] = [
@@ -697,8 +697,12 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             availability: "edit",
             large: true,
             items: [
-              item("AutoFit Row Height", (grid) => grid.actions.autoFitRows()),
-              item("AutoFit Column Width", (grid) => grid.actions.autoFitColumns()),
+              item("AutoFit Row Height", (grid) => grid.actions.autoFitRows(), "autoFitRowHeight"),
+              item(
+                "AutoFit Column Width",
+                (grid) => grid.actions.autoFitColumns(),
+                "autoFitColumnWidth",
+              ),
               ...VISIBILITY_ITEMS,
               item("Format Cells…", (grid) => grid.actions.formatCells(), "formatCells"),
             ],
@@ -722,7 +726,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             items: [
               item("Clear All", (grid) => grid.actions.clearAll(), "clear"),
               item("Clear Formats", (grid) => grid.actions.clearFormat(), "clearFormat"),
-              item("Clear Contents", (grid) => grid.actions.clearContents()),
+              item("Clear Contents", (grid) => grid.actions.clearContents(), "clearContents"),
             ],
           },
           {
@@ -1071,10 +1075,10 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             availability: "view",
             large: true,
             items: [
-              item("Freeze Panes", (grid) => grid.actions.freezePanes()),
-              item("Freeze Top Row", (grid) => grid.setFrozen(1, 0)),
-              item("Freeze First Column", (grid) => grid.setFrozen(0, 1)),
-              item("Unfreeze Panes", (grid) => grid.setFrozen(0, 0)),
+              item("Freeze Panes", (grid) => grid.actions.freezePanes(), "freeze"),
+              item("Freeze Top Row", (grid) => grid.setFrozen(1, 0), "freezeTopRow"),
+              item("Freeze First Column", (grid) => grid.setFrozen(0, 1), "freezeFirstColumn"),
+              item("Unfreeze Panes", (grid) => grid.setFrozen(0, 0), "unfreezePanes"),
             ],
           },
         ],

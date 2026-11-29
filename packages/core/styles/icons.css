@@ -261,6 +261,10 @@
   --sheetwrite-icon-x: -12;
   --sheetwrite-icon-y: -6;
 }
+.sheetwrite-icon[data-icon="deleteNote"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -6;
+}
 .sheetwrite-icon[data-icon="insert"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -7.5;
@@ -315,6 +319,14 @@
 }
 .sheetwrite-icon[data-icon="autoFillOptions"] {
   --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -7.5;
+}
+.sheetwrite-icon[data-icon="insertColumns"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -7.5;
+}
+.sheetwrite-icon[data-icon="deleteColumns"] {
+  --sheetwrite-icon-x: -22.5;
   --sheetwrite-icon-y: -7.5;
 }
 .sheetwrite-icon[data-icon="sortAsc"] {
@@ -489,6 +501,22 @@
   --sheetwrite-icon-x: -3;
   --sheetwrite-icon-y: -18;
 }
+.sheetwrite-icon[data-icon="renameSheet"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="hideSheet"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="unhideSheet"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="deleteSheet"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -18;
+}
 .sheetwrite-icon[data-icon="pasteVisibleRows"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -19.5;
@@ -512,4 +540,28 @@
 .sheetwrite-icon[data-icon="close"] {
   --sheetwrite-icon-x: -6;
   --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="autoFitRowHeight"] {
+  --sheetwrite-icon-x: 0;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="autoFitColumnWidth"] {
+  --sheetwrite-icon-x: -1.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="freezeTopRow"] {
+  --sheetwrite-icon-x: -3;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="freezeFirstColumn"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="unfreezePanes"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="clearContents"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -22.5;
 }

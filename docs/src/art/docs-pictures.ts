@@ -145,7 +145,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "context-menu",
         size: "panel",
-        alt: "The right-click menu open over a Region cell of the Orders sheet: Cut and Copy, the Paste Options and Paste Special, Insert, Delete and Clear contents, the Row, Column, Filter and Merge submenus, Format cells, Pick from drop-down list, and New note.",
+        alt: "The right-click menu open over a Region cell of the Orders sheet: Cut and Copy, the Paste Options and Paste Special, Insert, Delete and Clear Contents, the Row, Column, Filter and Merge submenus, Format Cells, Pick From Drop-down List, and New Note.",
         caption: "Right-clicking a cell opens the bundled menu at the pointer.",
       },
     },
