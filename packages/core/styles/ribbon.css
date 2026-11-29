@@ -325,6 +325,12 @@
   align-items: flex-start;
 }
 
+/* A popup is never wider than the viewport (ribbon-popup.ts), so on a phone
+   a folded group's rows wrap rather than run past its edge. */
+.sheetwrite-ribbon-more-section .sheetwrite-ribbon-row {
+  flex-wrap: wrap;
+}
+
 /* A folded group shows only its button, which already names the group, as in
    Excel's narrow ribbon. The button takes the caption's height too. */
 .sheetwrite-ribbon-group[data-size="collapsed"] > .sheetwrite-ribbon-group-label {
@@ -523,12 +529,10 @@
   border-radius: 0 0 var(--sheetwrite-radius) var(--sheetwrite-radius);
 }
 
-/* A split arrow is half the control wide (the pill). On touch screens that
-   is still at least the dense target (WCAG 2.5.8), like a chip. */
-@media (pointer: coarse) {
-  .sheetwrite-split > .sheetwrite-ribbon-split-arrow {
-    min-width: max(var(--sheetwrite-pill), var(--sheetwrite-chip-min));
-  }
+/* A split arrow is half the control wide (the pill), and at least the dense
+   target (WCAG 2.5.8), like a chip. */
+.sheetwrite-split > .sheetwrite-ribbon-split-arrow {
+  min-width: max(var(--sheetwrite-pill), var(--sheetwrite-chip-min));
 }
 
 /* The colour a colour button applies, as a bar under its icon. */

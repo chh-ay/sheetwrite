@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures.js";
+import { expect, nextFrames, test } from "./fixtures.js";
 
 interface Target {
   readonly name: string;
@@ -80,6 +80,20 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   await expect(ribbon.getByRole("button", { name: /^Sort/ }).first()).toBeVisible();
 });
 
+test("on a desktop the ribbon's split arrows are 24 px wide and its font, size and number boxes 24 px tall", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+  const arrows = await targets(page, ".sheetwrite-ribbon .sheetwrite-ribbon-split-arrow");
+  const boxes = await targets(page, ".sheetwrite-ribbon input[role=combobox]");
+  expect(arrows.length).toBeGreaterThan(0);
+  expect(boxes.map((target) => target.name)).toEqual(["Font", "Font Size", "Number Format"]);
+  expect(arrows.filter((target) => target.width < 24)).toEqual([]);
+  expect(boxes.filter((target) => target.height < 24)).toEqual([]);
+});
+
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -125,6 +139,108 @@ test.describe("on a touch screen", () => {
       return add !== null && hit !== null && hit !== undefined && add.contains(hit);
     });
     expect(add_on_top).toBe(true);
+  });
+
+  test("the ribbon's More popup stays on the screen, and Font Color opens from it", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await page
+      .getByRole("region", { name: "Ribbon" })
+      .getByRole("button", { name: "More groups" })
+      .click();
+    const more = page.getByRole("group", { name: "More groups" });
+    await expect(more).toBeVisible();
+    // Not clicked by force: a button off the screen cannot be tapped.
+    await more.getByRole("button", { name: "Font Color options" }).click({ timeout: 5_000 });
+    const palette = page.locator('.sheetwrite-ribbon-popup[aria-label="Font Color"]');
+    await expect(palette).toBeVisible();
+    const screen = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    }));
+    for (const popup of [more, palette]) {
+      const box = await popup.boundingBox();
+      if (box === null) throw new Error("An open ribbon popup has no box");
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(screen.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
+    }
+  });
+
+  test("the find bar keeps a usable field with its count inside, and dialog tabs, selects, fields and the cell editor reach 44 px", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const grid = page.getByRole("group", { name: "Spreadsheet grid" });
+    await grid.focus();
+    await grid.press("ControlOrMeta+f");
+    const search = page.locator(".sheetwrite-find-input");
+    await search.fill("a");
+    await search.press("Enter");
+    await expect(page.locator(".sheetwrite-find-count")).toHaveText(/ of /);
+    const find = await page.evaluate(() => {
+      const bar = document.querySelector(".sheetwrite-find")?.getBoundingClientRect();
+      const field = document.querySelector(".sheetwrite-find-field")?.getBoundingClientRect();
+      const count = document.querySelector(".sheetwrite-find-count")?.getBoundingClientRect();
+      if (!bar || !field || !count) return null;
+      return { bar: bar.width, field: field.width, countOut: count.right - field.right };
+    });
+    if (find === null) throw new Error("The find bar has no field or count");
+    // About half the bar, or 160 px when that is less.
+    expect(find.field).toBeGreaterThanOrEqual(Math.min(160, find.bar / 2));
+    expect(find.countOut).toBeLessThanOrEqual(0);
+    const find_targets = await targets(
+      page,
+      ".sheetwrite-find-input, .sheetwrite-find-actions > *",
+    );
+    expect(find_targets.filter((target) => target.height < 44)).toEqual([]);
+    expect(overlapping(find_targets)).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await grid.focus();
+    await grid.press("ControlOrMeta+1");
+    const format_cells = page.getByRole("dialog", { name: "Format Cells" });
+    await format_cells.getByRole("tab", { name: "Alignment" }).click();
+    const dialog_targets = await targets(page, "[role=dialog] [role=tab], [role=dialog] select");
+    expect(dialog_targets.some((target) => target.name === "Alignment")).toBe(true);
+    expect(dialog_targets.filter((target) => target.height < 44)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(format_cells).toBeHidden();
+
+    await grid.press("F2");
+    await nextFrames(page);
+    const editor = await targets(page, ".sheetwrite-editor");
+    expect(editor).toHaveLength(1);
+    expect(editor.filter((target) => target.height < 44)).toEqual([]);
+    await page.keyboard.press("Escape");
+  });
+
+  test("the AutoFilter dropdown stays on the screen with OK in view", async ({ page }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const grid = page.getByRole("group", { name: "Spreadsheet grid" });
+    await grid.focus();
+    await grid.press("ControlOrMeta+Shift+L");
+    const button = page.locator(".sheetwrite-autofilter-button").first();
+    await expect(button).toBeVisible();
+    await button.scrollIntoViewIfNeeded();
+    await nextFrames(page);
+    const box = await button.boundingBox();
+    if (box === null) throw new Error("No filter button for the first column");
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    const dropdown = page.getByRole("dialog", { name: "Filter Date" });
+    await expect(dropdown).toBeVisible();
+    const height = await page.evaluate(() => document.documentElement.clientHeight);
+    for (const part of [dropdown, dropdown.getByRole("button", { name: /^OK/ })]) {
+      const shown = await part.boundingBox();
+      if (shown === null) throw new Error("The open dropdown has no box");
+      expect(shown.y).toBeGreaterThanOrEqual(0);
+      expect(shown.y + shown.height).toBeLessThanOrEqual(height);
+    }
   });
 
   test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {

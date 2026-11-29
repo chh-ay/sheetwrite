@@ -14,16 +14,19 @@
 /* One grid: the search and replace fields share the first column, so they
    have one width and one left edge, and their buttons share the second. The
    options and results span both. The bar's radius is its controls' plus its
-   padding: concentric. */
+   padding: concentric. When the bar is narrower than its content, as on a
+   phone, the buttons keep their room first and wrap into more rows, and the
+   fields narrow, to four controls' width at the least (about half the bar). */
 .sheetwrite-find {
   position: absolute;
   inset-block-start: var(--sheetwrite-space-3);
   inset-inline-end: var(--sheetwrite-space-3);
   z-index: var(--sheetwrite-z-menu);
   display: grid;
-  grid-template-columns: minmax(0, var(--sheetwrite-width-sm)) auto;
+  grid-template-columns: minmax(calc(4 * var(--sheetwrite-control-height)), 1fr) auto;
   gap: var(--sheetwrite-space-2) var(--sheetwrite-space-1);
-  align-items: center;
+  /* The field stays beside the first row of buttons when they wrap. */
+  align-items: start;
   max-inline-size: calc(100% - 2 * var(--sheetwrite-space-3));
   padding: var(--sheetwrite-space-2);
   border-radius: calc(var(--sheetwrite-radius) + var(--sheetwrite-space-2));
@@ -39,6 +42,12 @@
   display: contents;
 }
 
+.sheetwrite-find-field,
+.sheetwrite-find-replace-input {
+  inline-size: var(--sheetwrite-width-sm);
+  max-inline-size: 100%;
+}
+
 .sheetwrite-find-replace-row[hidden],
 .sheetwrite-find-options[hidden],
 .sheetwrite-find-results[hidden] {
@@ -47,6 +56,8 @@
 
 .sheetwrite-find-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--sheetwrite-space-1);
 }

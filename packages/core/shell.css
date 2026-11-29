@@ -114,7 +114,7 @@
   overflow: hidden;
   white-space: nowrap;
   color: var(--sheetwrite-color-muted);
-  padding-inline-start: var(--sheetwrite-space-3);
+  padding-inline: var(--sheetwrite-space-3);
 }
 
 .sheetwrite-shell-mode {
@@ -122,14 +122,18 @@
   margin-inline-end: var(--sheetwrite-space-3);
 }
 
+/* A block, so the last part left after selection-status.ts drops the others
+   ends in an ellipsis instead of being cut; the status's title holds the
+   whole line. */
 .sheetwrite-shell-status-parts {
-  display: flex;
+  display: block;
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sheetwrite-shell-status-part {
-  flex: none;
+  display: inline;
 }
 
 .sheetwrite-shell-status-parts[hidden],

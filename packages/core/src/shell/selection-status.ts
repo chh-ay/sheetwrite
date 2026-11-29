@@ -189,10 +189,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   let fit_frame = 0;
   const fit = (): void => {
     fit_frame = 0;
-    // The line may narrow to its cell mode and no further, so the tab strip
-    // beside it narrows and scrolls before the mode is cut.
+    // The line may narrow to its cell mode and its end padding, and no
+    // further, so the tab strip beside it narrows and scrolls before the mode
+    // is cut.
     const mode_right = mode.getBoundingClientRect().right;
-    output.style.minWidth = `${Math.ceil(mode_right - output.getBoundingClientRect().left)}px`;
+    const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
+    output.style.minWidth = `${Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding)}px`;
     for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
     for (const element of drop_order) {
       if (parts.scrollWidth <= parts.clientWidth) break;
@@ -232,6 +234,9 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     set_part(geometry_part, geometry);
     const line = values.filter(Boolean).join(STATUS_SEPARATOR);
     text.textContent = line;
+    // The drawn line drops parts and can end in an ellipsis; the tooltip keeps it whole.
+    if (line === "") output.removeAttribute("title");
+    else output.title = line;
     parts.hidden = line === "";
     text.hidden = line === "";
     if (line !== "") schedule_fit();

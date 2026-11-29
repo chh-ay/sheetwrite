@@ -158,6 +158,28 @@ test("cut tab text fades out before an arrow, only at an edge that hides tabs", 
   expect(await fades(page)).toEqual({ start: false, end: false });
 });
 
+test("on a phone the scroll arrows and + cover the tabs scrolled under them", async ({ page }) => {
+  const many = Array.from({ length: 14 }, (_, index) => `Region ${index + 1}`);
+  await open(page, 390, many);
+  const strip = page.locator(".sheetwrite-shell-tabs");
+  const previous = strip.getByRole("button", { name: "Show earlier sheets" });
+  const next = strip.getByRole("button", { name: "Show later sheets" });
+  // Scrolled into the middle, so tabs pass under both ends.
+  for (let press = 0; press < 4; press++) await next.click();
+  await page.mouse.move(0, 0);
+  await nextFrames(page);
+  await expect(previous).toHaveAttribute("aria-disabled", "false");
+  await expect(next).toHaveAttribute("aria-disabled", "false");
+  const covers = [previous, strip.locator(".sheetwrite-tab-end")];
+  // What each one draws must not change when the tabs under it are hidden.
+  const with_tabs = await Promise.all(covers.map((cover) => cover.screenshot()));
+  await strip.locator(".sheetwrite-tablist").evaluate((list) => {
+    list.style.visibility = "hidden";
+  });
+  const without_tabs = await Promise.all(covers.map((cover) => cover.screenshot()));
+  expect(with_tabs.map((shot, index) => without_tabs[index]?.equals(shot))).toEqual([true, true]);
+});
+
 test("the list of all sheets stays inside the page and shows that it scrolls", async ({ page }) => {
   // Twenty sheets: more than the list shows before it scrolls, and too many to fit at 1440 px.
   const many = Array.from({ length: 17 }, (_, index) => `Region ${index + 1}`);
