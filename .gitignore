@@ -14,6 +14,7 @@ test/bundler-fixtures/**/next-env.d.ts
 
 # Rust / WASM
 target/
+packages/wasm/target-analysis/
 packages/wasm/pkg/
 packages/wasm/pkg-history/
 packages/formulas/pkg/

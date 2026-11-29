@@ -128,6 +128,7 @@ function source_files(directory: string): string[] {
         "pkg",
         "pkg-history",
         "target",
+        "target-analysis",
         "out",
         "build",
         "coverage",

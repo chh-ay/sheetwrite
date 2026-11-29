@@ -189,7 +189,7 @@ them:
 ```bash
 cd packages/wasm
 wasm-pack build --target web --out-dir pkg    # default engine
-CARGO_TARGET_DIR=target/analysis wasm-pack build --target web --out-dir ../formulas/pkg -- --features analysis
+CARGO_TARGET_DIR=target-analysis wasm-pack build --target web --out-dir ../formulas/pkg -- --features analysis
 bun ../../scripts/wasm-compare.ts --relocations --module calc::parser=calc <before>.wasm <after>.wasm
 ```
 
