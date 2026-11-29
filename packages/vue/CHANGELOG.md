@@ -1,5 +1,16 @@
 # @sheetwrite/vue
 
+## 0.7.2
+
+### Patch Changes
+
+- [#1388](https://github.com/chh-ay/sheetwrite/pull/1388) [`a15f59c`](https://github.com/chh-ay/sheetwrite/commit/a15f59c52701816fe6bf77764d08c53b2b484421) Thanks [@chh-ay](https://github.com/chh-ay)! - Report loading changes and show placeholders in dense mode. The new `loading-change` grid event, `{ sheet, waiting }`, fires when the rows the grid shows start or stop waiting on `getRows`; React forwards it as `onLoadingChange`, Vue as `@loading-change` and Svelte as `onLoadingChange`. In dense datasource storage, an empty cell whose rows have not arrived now paints the same static loading bar as paged storage and reads as "Loading" to screen readers; `getCell`, copy and export still return it as empty.
+
+- [#1392](https://github.com/chh-ay/sheetwrite/pull/1392) [`6853a49`](https://github.com/chh-ay/sheetwrite/commit/6853a49213584cf2171deb36ee98db43123365c1) Thanks [@chh-ay](https://github.com/chh-ay)! - Cover slow devices from the first byte to the first frame. The adapters' `fallback` now stays over the host until the grid's first frame is painted, including a worker renderer's first frame, and then fades out (at once under `prefers-reduced-motion`), so a slow device never shows an empty box between the engine loading and the grid painting. Without a `fallback`, the adapters show a built-in skeleton: static DOM and CSS with the column header bar, the row header strip, faint grid lines at the grid's own sizes, and the toolbar and sheet tab bands when they are on; `skeleton={false}` turns it off. A vanilla page calls `renderGridSkeleton(host, options)` before `initSheetwrite`, and `createGrid` removes the skeleton after its first frame. An opt-in shimmer is CSS only (`--sheetwrite-skeleton-shimmer: sheetwrite-shimmer`). A chart shows a static chart shape until the charts chunk draws it, a lazily loaded panel shows a skeleton body until its code arrives, and opening a large workbook shows a quiet "Opening workbook…" status while the host is `aria-busy`.
+
+- [#1384](https://github.com/chh-ay/sheetwrite/pull/1384) [`e7fb5ff`](https://github.com/chh-ay/sheetwrite/commit/e7fb5ff6985cf0c3a934d859ddbaa94a7d1a70b0) Thanks [@chh-ay](https://github.com/chh-ay)! - Show loading states without animating the canvas. A cell whose page has not loaded in paged datasource storage, and a formula that reads one, now paints a static bar in the new `--sheetwrite-skeleton` colour (the text colour at 12 % over the cell) instead of the `#LOADING!` text; `getCell`, copy and export still return `#LOADING!`. The grid's `role="grid"` element carries `aria-busy="true"` while the rows it shows wait on `getRows`, and reads a loading cell as "Loading". The React, Vue and Svelte hosts carry `aria-busy="true"` while the WASM runtime initializes.
+- Updated dependencies: @sheetwrite/core@0.7.2
+
 ## 0.7.1
 
 ### Patch Changes
