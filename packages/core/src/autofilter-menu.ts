@@ -5,12 +5,14 @@
 // first time a dropdown opens.
 
 import { serialToDate } from "./date-serial.js";
+import { iconNode } from "./icons/resolve.js";
 import { popupPosition } from "./menu-surface.js";
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
-import { checkStylePart } from "./style-parts.js";
+import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellScalar } from "./types/cell.js";
 import type { ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/document.js";
+import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -258,6 +260,8 @@ export class AutoFilterMenu {
   constructor(
     private readonly host: HTMLElement,
     theme: Theme,
+    /** The host's glyph overrides (`config.icons`), read each time the dropdown opens. */
+    private readonly icons?: () => IconOverrides | undefined,
   ) {
     seedWidgetTheme(host, theme);
   }
@@ -285,15 +289,31 @@ export class AutoFilterMenu {
     const main = document.createElement("div");
     main.className = "sheetwrite-autofilter-main";
     const [ascending, descending] = SORT_LABELS[request.kind];
-    const sort_up = this.command(ascending, () => this.run(() => request.sort(true)));
-    const sort_down = this.command(descending, () => this.run(() => request.sort(false)));
+    const icons = this.icons?.();
+    const sort_up = this.top_command(
+      ascending,
+      () => this.run(() => request.sort(true)),
+      iconNode("sortAsc", icons),
+    );
+    const sort_down = this.top_command(
+      descending,
+      () => this.run(() => request.sort(false)),
+      iconNode("sortDesc", icons),
+    );
     sort_up.disabled = sort_down.disabled = !request.canSort;
-    const clear = this.command(`Clear Filter From "${request.header}"`, () =>
-      this.run(() => request.apply(null)),
+    const clear = this.top_command(
+      `Clear Filter From "${request.header}"`,
+      () => this.run(() => request.apply(null)),
+      iconNode("clearFilter", icons),
     );
     clear.disabled = request.filter === undefined;
 
-    const preset_button = this.command(FILTERS_LABEL[request.kind], () => this.toggle_presets());
+    // Excel draws no glyph on Number, Text or Date Filters, nor on its conditions.
+    const preset_button = this.top_command(
+      FILTERS_LABEL[request.kind],
+      () => this.toggle_presets(),
+      null,
+    );
     preset_button.setAttribute("aria-haspopup", "menu");
     preset_button.setAttribute("aria-expanded", "false");
     const presets = document.createElement("div");
@@ -408,6 +428,7 @@ export class AutoFilterMenu {
 
     this.host.appendChild(root);
     checkStylePart(root, "context-menu", "The filter dropdown");
+    checkIconStyles(root, "The filter dropdown");
     this.refilter();
     const size = root.getBoundingClientRect();
     const position = popupPosition(request.anchor, size, { side: "below", gap: 2 });
@@ -454,6 +475,20 @@ export class AutoFilterMenu {
     label.textContent = text;
     button.appendChild(label);
     button.addEventListener("click", run);
+    return button;
+  }
+
+  /**
+   * A row of the dropdown's top menu, with its glyph. A row without one
+   * keeps the icon column, so its label lines up with the others.
+   */
+  private top_command(text: string, run: () => void, icon: Node | null): HTMLButtonElement {
+    const button = this.command(text, run);
+    const slot = document.createElement("span");
+    slot.className = "sheetwrite-icon-slot";
+    slot.setAttribute("aria-hidden", "true");
+    if (icon !== null) slot.append(icon);
+    button.prepend(slot);
     return button;
   }
 
