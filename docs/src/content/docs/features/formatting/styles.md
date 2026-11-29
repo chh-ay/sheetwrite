@@ -240,6 +240,8 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 
 `headerHeight` and `rowHeaderWidth` have no CSS variable. Set them with the `theme` option. An explicit `--sheetwrite-*` value on the `.sheetwrite` element itself wins over both dark selectors (the same element wins over an ancestor).
 
+`--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colours. Use it for host skeletons shown before the grid mounts.
+
 ### Widget and context-menu styling
 
 The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read widget variables. The grid sets the theme ones on its host element from the resolved theme; when unset, the others derive in the stylesheet from those, so the widgets follow the light and dark themes:
