@@ -8,9 +8,11 @@ import {
   AT_START,
   CARD_ART_NAMES,
   DOCS_PICTURE_PLACEMENTS,
+  type PicturePlacement,
   REPLACED_DIAGRAMS,
 } from "../art/docs-pictures.js";
 import { FIGURES_STYLESHEET, framedShot } from "./content-components.js";
+import { RELEASES, releaseHref } from "./releases.js";
 
 interface HastNode {
   type: string;
@@ -107,9 +109,20 @@ function insertion_index(children: readonly HastNode[], after: string): number {
   return anchor < 0 ? -1 : anchor + 1;
 }
 
+/** A page's placements: the table's, and a release post's summary from the release registry. */
+function page_placements(address: string): readonly PicturePlacement[] {
+  const table = DOCS_PICTURE_PLACEMENTS[address] ?? [];
+  const release = RELEASES.find((entry) => releaseHref(entry.version) === address);
+  if (release === undefined) return table;
+  return [
+    ...table,
+    { after: release.figure.after ?? AFTER_LEAD, picture: `release-${release.version}` },
+  ];
+}
+
 /** Inserts each placed diagram or screenshot at the top, after its heading, or after the lead paragraph. */
 function place_pictures(tree: HastNode, address: string): Placed {
-  const placements = DOCS_PICTURE_PLACEMENTS[address] ?? [];
+  const placements = page_placements(address);
   const children = tree.children ?? [];
   for (const placement of placements) {
     const { after } = placement;

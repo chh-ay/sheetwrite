@@ -377,15 +377,8 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/performance/memory/": [
     { after: "release-retained-engine-memory", picture: "engine-memory-release" },
   ],
+  // Each release post's summary is placed from lib/releases.ts by rehype-docs-pictures.
   "/docs/releases/": [{ after: AFTER_LEAD, picture: "releases" }],
-  "/docs/releases/0.5.0/": [{ after: AFTER_LEAD, picture: "release-0.5.0" }],
-  "/docs/releases/0.5.1/": [{ after: AFTER_LEAD, picture: "release-0.5.1" }],
-  "/docs/releases/0.5.2/": [{ after: AFTER_LEAD, picture: "release-0.5.2" }],
-  "/docs/releases/0.5.3/": [{ after: AFTER_LEAD, picture: "release-0.5.3" }],
-  "/docs/releases/0.5.4/": [{ after: AFTER_LEAD, picture: "release-0.5.4" }],
-  "/docs/releases/0.6.0/": [{ after: AFTER_LEAD, picture: "release-0.6.0" }],
-  "/docs/releases/0.6.1/": [{ after: AFTER_LEAD, picture: "release-0.6.1" }],
-  "/docs/releases/0.7.0/": [{ after: "highlights", picture: "release-0.7.0" }],
   "/docs/features/formatting/": [
     { after: AT_START, picture: "formatting-section" },
     {
@@ -585,11 +578,18 @@ export const SECTION_HEADER_ART: Readonly<Record<string, string>> = {
   "/docs/performance/": "performance",
 };
 
+/**
+ * The Releases index and every release post show a release figure. This is
+ * `RELEASES_HREF`, kept here so the release registry stays out of page bundles.
+ */
+const RELEASES_PREFIX = "/docs/releases/";
+
 /** Whether a page shows any art, so its head links the art stylesheet; screenshots aren't art. */
 export function pageHasArt(href: string): boolean {
   return (
     (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement) ||
     href in SECTION_HEADER_ART ||
+    href.startsWith(RELEASES_PREFIX) ||
     href === "/docs/start/choose-an-engine/"
   );
 }
