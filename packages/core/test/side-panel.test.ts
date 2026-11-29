@@ -45,7 +45,11 @@ async function setup(read_only = false) {
   };
   const store = new SheetwriteStore(workbook);
   const host = document.createElement("div");
-  Object.defineProperties(host, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
+  const size = { width: 900 };
+  Object.defineProperties(host, {
+    clientWidth: { get: () => size.width },
+    clientHeight: { value: 500 },
+  });
   document.body.appendChild(host);
   const grid = new GridImpl(host, { workbook, readOnly: false, config: { ribbon: true } }, store);
   grids.push(grid);
@@ -107,6 +111,7 @@ async function setup(read_only = false) {
   return {
     grid,
     host,
+    size,
     chartOps: chart_ops,
     control,
     openTab: open_tab,
@@ -323,6 +328,82 @@ it("keeps a draft on the first Escape and closes on the second", async () => {
   expect(panel()).not.toBeNull();
   key(title, "Escape");
   expect(panel()).toBeNull();
+});
+
+it("resizes the panel from its handle within a range that follows the grid's width", async () => {
+  // The grid hears of its host's new width from a ResizeObserver; keep the one watching the host.
+  const resized: Array<() => void> = [];
+  const native_observer = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class implements ResizeObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element): void {
+      if (target.parentElement === document.body) resized.push(() => this.callback([], this));
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+  const { grid, host, size } = await setup().finally(() => {
+    globalThis.ResizeObserver = native_observer;
+  });
+  // The panel renders and takes focus at its width: in a host still shrunk to
+  // its content, the focus would scroll the panel's body.
+  const widths_at_render: string[] = [];
+  const notes = {
+    title: "Notes",
+    render: () => {
+      widths_at_render.push(
+        host.querySelector<HTMLElement>(".sheetwrite-panel-host")?.style.width ?? "",
+      );
+      return () => {};
+    },
+  };
+  const handle = (): Element | null => host.querySelector('.sheetwrite-panel [role="separator"]');
+  const width = () => [
+    host.querySelector<HTMLElement>(".sheetwrite-panel-host")?.style.width,
+    handle()?.getAttribute("aria-valuenow"),
+  ];
+  const press_on_handle = (name: string, shift_key = false): void => {
+    const target = handle();
+    if (target === null) throw new Error("no panel resize handle");
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: name,
+        shiftKey: shift_key,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  grid.openPanel(notes);
+  expect(width()).toEqual(["320px", "320"]);
+  expect(widths_at_render).toEqual(["320px"]);
+
+  // The handle is on the panel's left edge: Left widens, Right narrows.
+  press_on_handle("ArrowLeft");
+  expect(width()).toEqual(["336px", "336"]);
+  press_on_handle("ArrowRight", true);
+  expect(width()).toEqual(["280px", "280"]);
+  // The 900 px grid would keep 160 px of cells, but no panel is wider than 720 px.
+  press_on_handle("End");
+  press_on_handle("ArrowLeft");
+  expect(width()).toEqual(["720px", "720"]);
+  press_on_handle("Home");
+  press_on_handle("ArrowRight");
+  expect(width()).toEqual(["280px", "280"]);
+  press_on_handle("ArrowLeft");
+
+  grid.openPanel(null);
+  grid.openPanel(notes);
+  expect(width()).toEqual(["296px", "296"]);
+
+  // A 700 px grid keeps 160 px of cells: the handle's range follows it.
+  size.width = 700;
+  for (const notify of resized) notify();
+  expect([...width(), handle()?.getAttribute("aria-valuemax")]).toEqual(["296px", "296", "540"]);
+  // Below 600 px the panel covers the whole grid, and the handle hides.
+  size.width = 500;
+  for (const notify of resized) notify();
+  expect([width()[0], handle()?.hasAttribute("hidden")]).toEqual(["100%", true]);
 });
 
 it("disables Insert › Chart without a selection and on a read-only grid", async () => {

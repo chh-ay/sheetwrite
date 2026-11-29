@@ -103,7 +103,7 @@ import { insertSheet, runSheetKey } from "./sheet-commands.js";
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import { changesSheetTabs, SheetTabs } from "./sheet-tabs.js";
-import { mountSidePanel } from "./side-panel.js";
+import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody } from "./store/autofilter.js";
@@ -245,8 +245,6 @@ const DEFAULT_COL_WIDTH = 100;
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
 const FLASH_RANGES = 256;
-/** Width of the side panel, in CSS pixels; the cells give up this much room while it is open. */
-const PANEL_WIDTH = 320;
 const GRID_COMMANDS: readonly GridCommandName[] = [
   "bold",
   "italic",
@@ -751,6 +749,8 @@ export class GridImpl implements Grid {
   private readonly dispose_store: () => void;
   private readonly object_layer: ObjectLayer;
   private readonly panel_host: HTMLDivElement;
+  /** The side panel's width, kept for every panel this grid opens. */
+  private readonly panel_width: PanelWidth;
   /** The cell selection last emitted, to tell a real move from a re-emit. */
   private last_selection_key = "";
 
@@ -1101,11 +1101,21 @@ export class GridImpl implements Grid {
     this.scroller.appendChild(this.sizer);
     this.viewport_el.appendChild(this.scroller);
 
-    // The side panel docks on the right edge, between the ribbon and the tab bar.
+    // The side panel docks on the right edge, between the ribbon and the tab
+    // bar. On a narrow grid it covers the cells, so it stacks above their
+    // overlays (selection, editor, objects: up to 7) and below menus (1000).
     this.panel_host = document.createElement("div");
     this.panel_host.className = "sheetwrite-panel-host";
     this.panel_host.hidden = true;
-    this.panel_host.style.cssText = `position:absolute;right:0;width:${PANEL_WIDTH}px;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.panel_host.style.cssText = `position:absolute;z-index:8;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.panel_width = new PanelWidth(
+      () => this.host.clientWidth,
+      () => {
+        this.place_panel();
+        this.sync_sizer();
+        this.render();
+      },
+    );
     host.appendChild(this.panel_host);
 
     this.renderer = this.create_renderer(opts, this.viewport_el);
@@ -4170,19 +4180,34 @@ export class GridImpl implements Grid {
     this.open_side_panel = panel;
 
     const is_open = panel !== null;
-    // The panel focuses its first control while it mounts; a hidden host refuses focus.
+    // The panel focuses its first control while it mounts; a hidden host
+    // refuses focus. The host takes its width first: a focus in a host still
+    // shrunk to its content would scroll the body and leave it scrolled.
     this.panel_host.hidden = !is_open;
-    if (panel) {
-      const scope = this.side_panels.next();
-      scope.add(mountSidePanel(this.panel_host, panel, () => this.openPanel(null)));
-    }
     if (is_open !== was_open) {
-      this.viewport_el.style.right = is_open ? `${PANEL_WIDTH}px` : "0px";
+      this.place_panel();
       this.sync_sizer();
       this.render();
     }
+    if (panel) {
+      const scope = this.side_panels.next();
+      scope.add(
+        mountSidePanel(this.panel_host, panel, this.panel_width, () => this.openPanel(null)),
+      );
+    }
     // Escape and the close button leave focus in a removed panel; give it back to the grid.
     if (!is_open && had_focus) this.host.focus();
+  }
+
+  /**
+   * Dock the open panel at its width and give the cells the rest. On a grid
+   * too narrow to share, the panel covers it and the cells keep their width.
+   */
+  private place_panel(): void {
+    const covers = !this.panel_host.hidden && this.panel_width.covers;
+    const width = this.panel_host.hidden || covers ? 0 : this.panel_width.value;
+    this.panel_host.style.width = covers ? "100%" : `${width}px`;
+    this.viewport_el.style.right = `${width}px`;
   }
 
   setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void {
@@ -5188,6 +5213,9 @@ export class GridImpl implements Grid {
   }
 
   private on_resize(): void {
+    // A narrower grid can lower the panel's widest width, or make it cover the grid.
+    this.place_panel();
+    this.panel_width.resized();
     this.read_windows.noteViewportMoved();
     this.sync_sizer();
     this.render();
