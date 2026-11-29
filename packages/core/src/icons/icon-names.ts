@@ -114,6 +114,11 @@ export const ICON_NAMES = [
   "moveCopySheet",
   "tabColor",
   "pasteVisibleRows",
+  "findPrevious",
+  "findNext",
+  "findAll",
+  "replace",
+  "close",
 ] as const;
 
 /** The name of one glyph on the command icon sheet; the key of `IconOverrides`. */

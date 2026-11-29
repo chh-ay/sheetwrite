@@ -1,8 +1,11 @@
 import { colToA1 } from "./a1.js";
 import { actionFeedbackFor } from "./action-feedback.js";
+import type { IconName } from "./icons/icon-names.js";
+import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";
 import type {
   Grid,
+  IconOverrides,
   ReplaceChange,
   ReplacePreview,
   SearchOptions,
@@ -11,8 +14,6 @@ import type {
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
-/** Height of one Find All result row; `.sheetwrite-find-result` in find.css uses the same. */
-const RESULT_ROW_HEIGHT = 24;
 /** Rows drawn beyond the list's visible height, so a fast scroll shows no gap. */
 const RESULT_OVERSCAN = 4;
 /** How long typing must pause before the Replace all preview is planned again. */
@@ -51,18 +52,24 @@ function unique_id(part: string): string {
 }
 
 /**
- * A list of cells under the find bar: a header, a virtual list and a status
- * line. Only the rows in view are in the DOM, so thousands of matches list
- * without building thousands of rows. A click on a row, or Up, Down, Home
- * and End in the list, calls `onSelect` with the row's index.
+ * A table of cells under the find bar: a sticky header, a virtual list and a
+ * status line. Only the rows in view are in the DOM, so thousands of matches
+ * list without building thousands of rows. A click on a row, or Up, Down,
+ * Home and End in the list, calls `onSelect` with the row's index.
  */
 class CellList {
   readonly el = document.createElement("div");
+  private readonly head = document.createElement("div");
   private readonly list = document.createElement("div");
   private readonly spacer = document.createElement("div");
   private readonly status = document.createElement("span");
+  private readonly headers: readonly string[];
   private row_count = 0;
   private active = -1;
+  /** How many of the leading columns show. */
+  private columns: number;
+  /** A result row's height, measured from a rendered row the first time the list shows. */
+  private row_height = 0;
   private row_text: (index: number) => readonly string[] = () => [];
 
   constructor(
@@ -71,27 +78,27 @@ class CellList {
     headers: readonly string[],
     onSelect: (index: number) => void,
   ) {
+    this.headers = headers;
+    this.columns = headers.length;
     this.el.className = `sheetwrite-find-results ${className}`;
     this.el.hidden = true;
 
-    const head = document.createElement("div");
-    head.className = "sheetwrite-find-result sheetwrite-find-results-head";
-    head.setAttribute("aria-hidden", "true");
-    for (const text of headers) {
-      const cell = document.createElement("span");
-      cell.textContent = text;
-      head.appendChild(cell);
-    }
+    // The header scrolls with the list, so its columns line up with the rows'.
+    this.head.className = "sheetwrite-find-results-head";
+    this.head.setAttribute("aria-hidden", "true");
 
     const list = this.list;
-    list.className = "sheetwrite-find-results-list";
+    list.className = "sheetwrite-surface sheetwrite-scope sheetwrite-find-results-list";
+    list.dataset.size = "sm";
     list.id = unique_id("list");
     list.tabIndex = 0;
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", label);
     list.style.position = "relative";
     list.style.overflowY = "auto";
-    list.appendChild(this.spacer);
+    // Rows sit in the spacer, which find.css insets so their corners are concentric with the list's.
+    this.spacer.className = "sheetwrite-find-results-rows";
+    list.append(this.head, this.spacer);
     list.addEventListener("scroll", () => {
       this.render();
     });
@@ -122,51 +129,97 @@ class CellList {
 
     this.status.className = "sheetwrite-find-results-status";
     this.status.setAttribute("aria-live", "polite");
-    this.el.append(head, list, this.status);
+    this.el.append(list, this.status);
+    this.show_columns(this.columns);
   }
 
-  /** List `rowCount` rows, with row `active` (or none, -1) highlighted and scrolled into view. */
+  /**
+   * List `rowCount` rows, with row `active` (or none, -1) highlighted and
+   * scrolled into view. Only the first `columns` columns show.
+   */
   show(
     rowCount: number,
     active: number,
     status: string,
     rowText: (index: number) => readonly string[],
+    columns = this.headers.length,
   ): void {
     this.row_count = rowCount;
     this.active = active;
     this.row_text = rowText;
     this.status.textContent = status;
-    this.spacer.style.height = `${rowCount * RESULT_ROW_HEIGHT}px`;
+    if (columns !== this.columns) this.show_columns(columns);
+    const row_height = this.measure_row_height();
+    this.spacer.style.height = `${rowCount * row_height}px`;
 
     const list = this.list;
-    const top = active * RESULT_ROW_HEIGHT;
-    if (active >= 0 && top < list.scrollTop) list.scrollTop = top;
-    else if (active >= 0 && top + RESULT_ROW_HEIGHT > list.scrollTop + list.clientHeight)
-      list.scrollTop = top + RESULT_ROW_HEIGHT - list.clientHeight;
+    const inset = this.spacer.offsetTop;
+    const top = inset + active * row_height;
+    // The sticky header covers the top of the view, so a row above its foot is out of view.
+    const view_top = list.scrollTop + this.head.offsetHeight;
+    if (active >= 0 && top < view_top) list.scrollTop = top - this.head.offsetHeight;
+    else if (active >= 0 && top + row_height > list.scrollTop + list.clientHeight)
+      list.scrollTop = top + row_height - list.clientHeight;
     this.render();
+  }
+
+  private show_columns(columns: number): void {
+    this.columns = columns;
+    this.el.dataset.columns = String(columns);
+    this.head.replaceChildren(
+      ...this.headers.slice(0, columns).map((text) => {
+        const cell = document.createElement("span");
+        cell.textContent = text;
+        return cell;
+      }),
+    );
+  }
+
+  /**
+   * The height find.css gives a result row, which follows the density and
+   * font tokens. Measured once, from a row drawn in the shown list. Without
+   * layout (a DOM that does not lay out) a row measures 0: then 1 px keeps
+   * the arithmetic finite, so only the overscan rows draw, and the next call
+   * measures again.
+   */
+  private measure_row_height(): number {
+    if (this.row_height > 0) return this.row_height;
+    const probe = this.create_row();
+    this.spacer.appendChild(probe);
+    this.row_height = probe.offsetHeight;
+    probe.remove();
+    return Math.max(1, this.row_height);
+  }
+
+  private create_row(): HTMLDivElement {
+    const row = document.createElement("div");
+    row.className = "sheetwrite-row sheetwrite-find-result";
+    return row;
   }
 
   /** Draw the rows the list's scroll position shows. */
   private render(): void {
     const list = this.list;
-    const first = Math.max(0, Math.floor(list.scrollTop / RESULT_ROW_HEIGHT) - RESULT_OVERSCAN);
+    const row_height = this.measure_row_height();
+    const rows_top = Math.max(0, list.scrollTop - this.spacer.offsetTop);
+    const first = Math.max(0, Math.floor(rows_top / row_height) - RESULT_OVERSCAN);
     const end = Math.min(
       this.row_count,
-      Math.ceil((list.scrollTop + list.clientHeight) / RESULT_ROW_HEIGHT) + RESULT_OVERSCAN,
+      Math.ceil((rows_top + list.clientHeight) / row_height) + RESULT_OVERSCAN,
     );
     const rows: HTMLDivElement[] = [];
     for (let index = first; index < end; index++) {
-      const row = document.createElement("div");
-      row.className = "sheetwrite-find-result";
+      const row = this.create_row();
       row.id = `${list.id}-${index}`;
       row.dataset.index = String(index);
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(index === this.active));
       row.style.position = "absolute";
-      row.style.top = `${index * RESULT_ROW_HEIGHT}px`;
-      for (const text of this.row_text(index)) {
+      row.style.top = `${index * row_height}px`;
+      for (const text of this.row_text(index).slice(0, this.columns)) {
         const span = document.createElement("span");
         span.textContent = text;
+        // A value cut short by its column shows whole in the tooltip.
         span.title = text;
         row.appendChild(span);
       }
@@ -184,6 +237,8 @@ interface FindBarElements {
   readonly el: HTMLDivElement;
   readonly input: HTMLInputElement;
   readonly count: HTMLSpanElement;
+  readonly replaceRow: HTMLDivElement | null;
+  readonly replaceToggle: HTMLButtonElement | null;
   readonly replaceInput: HTMLInputElement | null;
   readonly optionsToggle: HTMLButtonElement;
   readonly options: HTMLDivElement;
@@ -194,23 +249,32 @@ interface FindBarElements {
 /** A control the Windows dialog reaches with Alt and a letter. */
 type AccessKeyAction = () => void;
 
+/** The Formula column of Find All, and the result it was decided for. */
+interface FormulaColumn {
+  readonly result: SearchResult;
+  readonly shown: boolean;
+}
+
 /**
- * Google-Sheets-style floating find/replace box pinned to the top-right of the
- * grid host. Rows: find (query + counter + nav + Find All + Options), replace
- * (replacement + Replace/All), Excel's Options (Within, Search, Look in, Match
- * case, Match entire cell contents) and the Find All results. The DOM is
- * built on the first `open`, so a grid that never searches pays nothing for
- * it; after that `open`/`close` only toggle visibility and focus. Typing
- * searches; Enter/Shift+Enter cycle matches; Enter in the replace field
- * replaces the active match; Esc closes. Alt and the underlined letter of
- * Excel's dialog reach its controls. The replace row is omitted entirely on a
- * read-only grid. When `config.find === false` the whole widget (find and
- * replace) is never constructed.
+ * Floating find/replace box pinned to the top-right of the grid host, with
+ * what Excel's Find and Replace dialog holds. Rows: search (the query with its
+ * match count, Previous, Next, Find All, the Replace and Options toggles and
+ * Close), replace (the replacement, Replace and Replace all), Excel's Options
+ * (Within, Search, Look in, Match case, Match entire cell contents) and the
+ * Find All results. The DOM is built on the first `open`, so a grid that
+ * never searches pays nothing for it; after that `open`/`close` only toggle
+ * visibility and focus. Typing searches; Enter/Shift+Enter cycle matches;
+ * Enter in the replace field replaces the active match; Esc closes. Alt and
+ * the underlined letter of Excel's dialog reach its controls. The replace row
+ * and its toggle are omitted entirely on a read-only grid. When
+ * `config.find === false` the whole widget (find and replace) is never
+ * constructed.
  */
 export class FindBar {
   private readonly host: HTMLElement;
   private readonly grid: Grid;
   private readonly read_only: boolean;
+  private readonly icons: IconOverrides | undefined;
   private elements: FindBarElements | null = null;
   private _open = false;
   private options: SearchOptions = {};
@@ -219,21 +283,30 @@ export class FindBar {
   /** The planned preview that waits for typing to pause. */
   private preview_timer: ReturnType<typeof setTimeout> | undefined;
   private result: SearchResult = { query: "", matches: [], active: -1 };
+  private formula_column: FormulaColumn | null = null;
   private unsubscribe: (() => void) | null = null;
 
-  constructor(host: HTMLElement, theme: Theme, grid: Grid, readOnly = false) {
+  constructor(
+    host: HTMLElement,
+    theme: Theme,
+    grid: Grid,
+    readOnly = false,
+    icons?: IconOverrides,
+  ) {
     this.host = host;
     this.grid = grid;
     this.read_only = readOnly;
+    this.icons = icons;
 
     seedWidgetTheme(host, theme);
   }
 
-  /** Show the bar. `replace: true` focuses the replace field (Ctrl/Cmd+H). */
+  /** Show the bar. `replace: true` shows the replace row and focuses its field (Ctrl/Cmd+H). */
   open(opts: { replace?: boolean } = {}): void {
     const elements = this.elements ?? this.build();
-    elements.el.style.display = "flex";
+    elements.el.hidden = false;
     this._open = true;
+    if (opts.replace) this.show_replace(true);
 
     const field = opts.replace && elements.replaceInput ? elements.replaceInput : elements.input;
     field.focus();
@@ -245,7 +318,7 @@ export class FindBar {
   close(): void {
     clearTimeout(this.preview_timer);
     if (this.elements) {
-      this.elements.el.style.display = "none";
+      this.elements.el.hidden = true;
       this.elements.findAll.el.hidden = true;
       if (this.elements.preview) this.elements.preview.el.hidden = true;
     }
@@ -274,75 +347,57 @@ export class FindBar {
 
   private build(): FindBarElements {
     const el = document.createElement("div");
-    el.className = "sheetwrite-find";
-    // Anchoring + visibility are behavior; everything cosmetic lives in styles.css.
-    el.style.position = "absolute";
-    el.style.top = "10px";
-    el.style.right = "10px";
-    el.style.display = "none";
+    el.className = "sheetwrite-popover sheetwrite-find";
+    el.setAttribute("role", "search");
+    // Visibility is behavior; the place and every cosmetic live in find.css.
+    el.hidden = true;
 
     const find_row = this.row("sheetwrite-find-row");
 
-    // The match count sits inside the field, on the right, as in Google Sheets.
+    // The match count sits inside the field, at its end, as in Google Sheets.
     const field = document.createElement("span");
-    field.className = "sheetwrite-find-field";
+    field.className = "sheetwrite-field sheetwrite-find-field";
 
     const input = document.createElement("input");
-    input.className = "sheetwrite-find-input";
+    input.className = "sheetwrite-field-input sheetwrite-find-input";
     input.placeholder = "Find in sheet";
     input.setAttribute("aria-label", "Find in sheet");
 
     const count = document.createElement("span");
-    count.className = "sheetwrite-find-count";
+    count.className = "sheetwrite-field-addon sheetwrite-find-count";
     count.setAttribute("aria-live", "polite");
     field.append(input, count);
 
-    const prev = this.button(
-      "sheetwrite-find-prev",
-      "sheetwrite-find-icon-btn",
-      "↑",
-      "Previous",
-      () => {
-        this.grid.findPrev();
-      },
-    );
-    const next = this.button(
-      "sheetwrite-find-next",
-      "sheetwrite-find-icon-btn",
-      "↓",
-      "Next",
-      () => {
-        this.grid.findNext();
-      },
-    );
-    const find_all_button = this.button(
-      "sheetwrite-find-all",
-      "sheetwrite-find-icon-btn",
-      "≡",
-      "Find all",
-      () => {
-        this.show_find_all();
-      },
-    );
-    const options_toggle = this.button(
+    const prev = this.icon_button("sheetwrite-find-prev", "findPrevious", "Previous (Shift+Enter)");
+    prev.addEventListener("click", () => {
+      this.grid.findPrev();
+    });
+    const next = this.icon_button("sheetwrite-find-next", "findNext", "Next (Enter)");
+    next.addEventListener("click", () => {
+      this.grid.findNext();
+    });
+    const find_all_button = this.icon_button("sheetwrite-find-all", "findAll", "Find all");
+    find_all_button.addEventListener("click", () => {
+      this.show_find_all();
+    });
+    const replace_toggle = this.read_only
+      ? null
+      : this.icon_button("sheetwrite-find-replace-toggle", "replace", "Replace");
+    replace_toggle?.addEventListener("click", () => {
+      this.show_replace(this.elements?.replaceRow?.hidden === true);
+    });
+    const options_toggle = this.icon_button(
       "sheetwrite-find-options-toggle",
-      "sheetwrite-find-icon-btn",
-      "⋯",
+      "settings",
       "Options",
-      () => {
-        this.toggle_options();
-      },
     );
-    options_toggle.setAttribute("aria-expanded", "false");
-    const close = this.button(
-      "sheetwrite-find-close",
-      "sheetwrite-find-icon-btn",
-      "✕",
-      "Close",
-      () => {
-        this.close();
-      },
-    );
+    options_toggle.addEventListener("click", () => {
+      this.toggle_options();
+    });
+    const close = this.icon_button("sheetwrite-find-close", "close", "Close (Esc)");
+    close.addEventListener("click", () => {
+      this.close();
+    });
 
     input.addEventListener("input", () => {
       this.search();
@@ -358,7 +413,12 @@ export class FindBar {
       }
     });
 
-    find_row.append(field, prev, next, find_all_button, options_toggle, close);
+    // Moving through matches, then the bar's own toggles, then Close.
+    const actions = this.row("sheetwrite-find-actions");
+    actions.append(prev, next, find_all_button);
+    if (replace_toggle) actions.append(replace_toggle);
+    actions.append(options_toggle, close);
+    find_row.append(field, actions);
     el.appendChild(find_row);
 
     const replace = this.read_only ? null : this.build_replace_row(el);
@@ -381,9 +441,9 @@ export class FindBar {
           },
         )
       : null;
-    if (preview) {
-      el.append(preview.el);
-      replace?.input.addEventListener("input", () => {
+    if (replace && preview) {
+      replace.row.after(preview.el);
+      replace.input.addEventListener("input", () => {
         this.schedule_preview();
       });
       el.addEventListener("focusin", () => {
@@ -401,6 +461,8 @@ export class FindBar {
       el,
       input,
       count,
+      replaceRow: replace?.row ?? null,
+      replaceToggle: replace_toggle,
       replaceInput: replace?.input ?? null,
       optionsToggle: options_toggle,
       options: options.panel,
@@ -409,6 +471,10 @@ export class FindBar {
     };
     options.panel.id = unique_id("options");
     options_toggle.setAttribute("aria-controls", options.panel.id);
+    if (replace && replace_toggle) {
+      replace.row.id = unique_id("replace");
+      replace_toggle.setAttribute("aria-controls", replace.row.id);
+    }
 
     // Excel's Find and Replace dialog: Alt and the underlined letter.
     const access_keys: Record<string, AccessKeyAction> = {
@@ -422,7 +488,10 @@ export class FindBar {
       c: () => this.focus_option(options.matchCase, true),
       o: () => this.focus_option(options.wholeCell, true),
       ...(replace && {
-        e: () => replace.input.focus(),
+        e: () => {
+          this.show_replace(true);
+          replace.input.focus();
+        },
         r: () => replace.replaceButton.click(),
         a: () => replace.allButton.click(),
       }),
@@ -449,37 +518,27 @@ export class FindBar {
     return this.elements;
   }
 
+  /** The replace row, hidden until Ctrl/Cmd+H or the Replace toggle shows it. */
   private build_replace_row(el: HTMLDivElement): {
+    row: HTMLDivElement;
     input: HTMLInputElement;
     replaceButton: HTMLButtonElement;
     allButton: HTMLButtonElement;
   } {
     const replace_row = this.row("sheetwrite-find-replace-row");
+    replace_row.hidden = true;
 
     const replace_input = document.createElement("input");
-    replace_input.className = "sheetwrite-find-replace-input";
+    replace_input.className = "sheetwrite-input sheetwrite-find-replace-input";
     replace_input.placeholder = "Replace with";
     replace_input.setAttribute("aria-label", "Replace with");
 
-    const replace_button = this.button(
-      "sheetwrite-find-replace",
-      "sheetwrite-find-text-btn",
-      "Replace",
-      "Replace",
-      () => {
-        this.grid.replaceCurrent(replace_input.value);
-      },
-    );
-
-    const all_button = this.button(
-      "sheetwrite-find-replace-all",
-      "sheetwrite-find-text-btn",
-      "Replace all",
-      "Replace all",
-      () => {
-        this.grid.replaceAll(replace_input.value);
-      },
-    );
+    const replace_button = this.text_button("sheetwrite-find-replace", "Replace", () => {
+      this.grid.replaceCurrent(replace_input.value);
+    });
+    const all_button = this.text_button("sheetwrite-find-replace-all", "Replace all", () => {
+      this.grid.replaceAll(replace_input.value);
+    });
 
     replace_input.addEventListener("keydown", (e) => {
       if (this.handle_field_shortcut(e)) return;
@@ -491,12 +550,31 @@ export class FindBar {
       }
     });
 
-    replace_row.append(replace_input, replace_button, all_button);
+    const actions = this.row("sheetwrite-find-actions");
+    actions.append(replace_button, all_button);
+    replace_row.append(replace_input, actions);
     el.appendChild(replace_row);
-    return { input: replace_input, replaceButton: replace_button, allButton: all_button };
+    return {
+      row: replace_row,
+      input: replace_input,
+      replaceButton: replace_button,
+      allButton: all_button,
+    };
   }
 
-  /** Excel's Options: Within, Search and Look in, Match case, Match entire cell contents. */
+  /** Show or hide the replace row, and its preview with it. */
+  private show_replace(shown: boolean): void {
+    const elements = this.elements;
+    if (!elements?.replaceRow || !elements.replaceToggle) return;
+    elements.replaceRow.hidden = !shown;
+    elements.replaceToggle.setAttribute("aria-expanded", String(shown));
+    if (!shown && elements.preview) elements.preview.el.hidden = true;
+  }
+
+  /**
+   * Excel's Options: Within, Search and Look in as labelled selects on one
+   * grid, then Match case and Match entire cell contents on one row.
+   */
   private build_options(): {
     panel: HTMLDivElement;
     within: HTMLSelectElement;
@@ -509,21 +587,23 @@ export class FindBar {
     panel.className = "sheetwrite-find-options";
     panel.hidden = true;
 
-    const within = this.select(panel, "Within:", "H", [
+    const within = this.select(panel, "Within", "H", [
       ["sheet", "Sheet"],
       ["workbook", "Workbook"],
     ]);
-    const search_by = this.select(panel, "Search:", "S", [
+    const search_by = this.select(panel, "Search", "S", [
       ["rows", "By Rows"],
       ["columns", "By Columns"],
     ]);
-    const look_in = this.select(panel, "Look in:", "L", [
+    const look_in = this.select(panel, "Look in", "L", [
       ["formulas", "Formulas"],
       ["values", "Values"],
       ["notes", "Notes"],
     ]);
-    const match_case = this.checkbox(panel, "Match case", "C");
-    const whole_cell = this.checkbox(panel, "Match entire cell contents", "O");
+    const checks = this.row("sheetwrite-find-checks");
+    const match_case = this.checkbox(checks, "Match case", "C");
+    const whole_cell = this.checkbox(checks, "Match entire cell contents", "O");
+    panel.appendChild(checks);
 
     const apply = (): void => {
       this.options = {
@@ -591,10 +671,23 @@ export class FindBar {
     this.schedule_preview();
   }
 
+  /**
+   * Whether Find All shows its Formula column: only when a match holds a
+   * formula. Decided once per search result, not on every redraw.
+   */
+  private formula_column_shown(): boolean {
+    if (this.formula_column?.result === this.result) return this.formula_column.shown;
+    const store = this.grid.store;
+    const shown = this.result.matches.some((addr) => (store.getFormula(addr) ?? "") !== "");
+    this.formula_column = { result: this.result, shown };
+    return shown;
+  }
+
   private render_find_all(): void {
     const { matches, active } = this.result;
     const store = this.grid.store;
     const names = new Map(store.getWorkbook().sheets.map((sheet) => [sheet.id, sheet.name]));
+    const columns = this.formula_column_shown() ? 4 : 3;
     this.elements?.findAll.show(
       matches.length,
       active,
@@ -610,6 +703,7 @@ export class FindBar {
           store.getFormula(addr) ?? "",
         ];
       },
+      columns,
     );
   }
 
@@ -637,7 +731,8 @@ export class FindBar {
     const engaged =
       replace_input.value !== "" ||
       (focused instanceof Node && (focused === replace_input || preview.el.contains(focused)));
-    preview.el.hidden = !this.result.query || !engaged;
+    preview.el.hidden =
+      !this.result.query || !engaged || this.elements?.replaceRow?.hidden === true;
     if (preview.el.hidden) return;
 
     const planned = this.grid.previewReplaceAll(replace_input.value);
@@ -698,16 +793,15 @@ export class FindBar {
     return row;
   }
 
-  /** A labelled select in the options panel; `access_key` is Excel's Alt letter. */
+  /** A label and its select, two cells of the options grid; `access_key` is Excel's Alt letter. */
   private select(
     panel: HTMLDivElement,
     text: string,
     access_key: string,
     choices: readonly (readonly [value: string, label: string])[],
   ): HTMLSelectElement {
-    const label = document.createElement("label");
-    label.className = "sheetwrite-find-option";
     const select = document.createElement("select");
+    select.id = unique_id("option");
     select.setAttribute("aria-keyshortcuts", `Alt+${access_key}`);
     for (const [value, name] of choices) {
       const option = document.createElement("option");
@@ -715,53 +809,67 @@ export class FindBar {
       option.textContent = name;
       select.appendChild(option);
     }
-    label.append(text, select);
-    panel.appendChild(label);
+    const label = document.createElement("label");
+    label.className = "sheetwrite-find-option";
+    label.htmlFor = select.id;
+    label.textContent = text;
+    // The select primitive wraps the native select and draws its chevron.
+    const box = document.createElement("span");
+    box.className = "sheetwrite-select";
+    const chevron = document.createElement("span");
+    chevron.className = "sheetwrite-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    box.append(select, chevron);
+    panel.append(label, box);
     return select;
   }
 
   /** A labelled checkbox in the options panel; `access_key` is Excel's Alt letter. */
-  private checkbox(panel: HTMLDivElement, text: string, access_key: string): HTMLInputElement {
+  private checkbox(row: HTMLDivElement, text: string, access_key: string): HTMLInputElement {
     const label = document.createElement("label");
-    label.className = "sheetwrite-find-option sheetwrite-find-check";
+    label.className = "sheetwrite-choice sheetwrite-find-check";
     const box = document.createElement("input");
     box.type = "checkbox";
+    box.className = "sheetwrite-check";
     box.setAttribute("aria-keyshortcuts", `Alt+${access_key}`);
     label.append(box, text);
-    panel.appendChild(label);
+    row.appendChild(label);
     return box;
   }
 
   /**
-   * A flat button that does not take the focus (mousedown is suppressed). `type_class`
-   * selects the icon (square nav/close) vs. text (Replace / Replace all)
-   * sizing rule; `class_name` is the per-button hook. `title` is also the
-   * accessible name, so ↑, ↓ and ✕ are announced as Previous, Next and Close.
-   * All cosmetics live in styles.css.
+   * A ghost icon button that does not take the focus (mousedown is
+   * suppressed). `title` is its tooltip and its accessible name. A toggle
+   * reports its state with aria-expanded, which the primitive draws as on.
    */
-  private button(
-    class_name: string,
-    type_class: string,
-    label: string,
-    title: string,
-    on_click: () => void,
-  ): HTMLButtonElement {
+  private icon_button(class_name: string, icon: IconName, title: string): HTMLButtonElement {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `sheetwrite-find-btn ${type_class} ${class_name}`;
-    btn.textContent = label;
+    btn.className = `sheetwrite-icon-button ${class_name}`;
+    btn.dataset.variant = "ghost";
     btn.title = title;
     btn.setAttribute("aria-label", title);
-
+    const slot = document.createElement("span");
+    slot.className = "sheetwrite-icon-slot";
+    slot.appendChild(iconNode(icon, this.icons));
+    btn.appendChild(slot);
     // A press does not take the focus, so it stays where the user was typing.
     btn.addEventListener("mousedown", (e) => e.preventDefault());
+    return btn;
+  }
+
+  /** An outlined text button that keeps the focus where it is and reports a slow command. */
+  private text_button(class_name: string, label: string, on_click: () => void): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `sheetwrite-button ${class_name}`;
+    btn.textContent = label;
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
     btn.addEventListener("click", () => {
-      const feedback =
-        type_class === "sheetwrite-find-text-btn" ? actionFeedbackFor(this.grid) : undefined;
+      const feedback = actionFeedbackFor(this.grid);
       if (feedback) void feedback.run(`find:${class_name}`, on_click, btn);
       else on_click();
     });
-
     return btn;
   }
 }

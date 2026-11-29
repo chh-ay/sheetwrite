@@ -3321,7 +3321,13 @@ export class GridImpl implements Grid {
       ({ FindBar: FindBarClass }) => {
         if (build.closed) return;
         if (!this.find_bar) {
-          const find_bar = new FindBarClass(this.host, this.base_theme, this, this.read_only);
+          const find_bar = new FindBarClass(
+            this.host,
+            this.base_theme,
+            this,
+            this.read_only,
+            this.config?.icons,
+          );
           this.find_bar = find_bar;
           build.add(() => {
             find_bar.destroy();

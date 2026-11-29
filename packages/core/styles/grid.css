@@ -24,13 +24,7 @@
   bottom: var(--sheetwrite-space-4);
   z-index: var(--sheetwrite-z-status);
   max-width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-4)));
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-bg);
-  color: var(--sheetwrite-fg);
   font: var(--sheetwrite-font);
-  box-shadow: var(--sheetwrite-shadow-sm);
 }
 
 .sheetwrite-action-status[hidden] {
@@ -42,7 +36,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--sheetwrite-selection-border);
+  color: var(--sheetwrite-color-accent);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -249,19 +243,17 @@
 .sheetwrite-note,
 .sheetwrite-note-editor {
   z-index: var(--sheetwrite-z-float);
-  box-sizing: border-box;
   width: max-content;
   max-width: var(--sheetwrite-width-sm);
   margin: 0;
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-left: var(--sheetwrite-tone-width) solid
-    var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
   font: var(--sheetwrite-widget-font);
   box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
+}
+
+/* A host may give notes their own edge colour. */
+.sheetwrite-note[data-tone],
+.sheetwrite-note-editor[data-tone] {
+  border-inline-start-color: var(--sheetwrite-note-accent, var(--sheetwrite-color-warning));
 }
 
 .sheetwrite-note {
@@ -275,11 +267,11 @@
   width: var(--sheetwrite-width-sm);
   height: calc(var(--sheetwrite-width-sm) / 2);
   resize: both;
-  outline: none;
 }
 
 .sheetwrite-note-editor:focus-visible {
-  border-color: var(--sheetwrite-selection-border);
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
 }
 
 @media (forced-colors: active) {
@@ -299,14 +291,9 @@
   z-index: var(--sheetwrite-z-cells);
   display: grid;
   gap: var(--sheetwrite-space-1);
-  box-sizing: border-box;
   width: max-content;
   max-width: var(--sheetwrite-width-sm);
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
   background: var(--sheetwrite-input-message-bg, var(--sheetwrite-color-surface));
-  color: var(--sheetwrite-color-ink);
   font: var(--sheetwrite-widget-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
