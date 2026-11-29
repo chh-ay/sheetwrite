@@ -4,7 +4,7 @@ description: Store formula sources, use references and local names, and handle s
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add a range"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
       value: { kind: "formula", src: "=SUM(A1:A3)" } },
@@ -49,7 +49,7 @@ const grid = createGrid(host, {
   data: { rowCount: 3, columns: { a: [2, 4, 6], result: [null, null, null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
       value: { kind: "formula", src: "=SUM(A1:A3)" } },
@@ -70,7 +70,7 @@ See the generated [formula function contract](/docs/reference/formula-functions/
 A formula is a `CellValue` with `kind: "formula"`. The leading `=` is optional at the storage API, although UI input conventionally includes it.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     {
       op: "set",
@@ -107,7 +107,7 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
 | `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. |
+| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
@@ -154,7 +154,7 @@ In the grid, **Data › Queries & Connections › Edit Links** lists each link w
 Named ranges are document operations and snapshot metadata:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
-store.applyTransaction({
+grid.applyTransaction({
   patches: [
     {
       op: "setNamedRange",
@@ -239,7 +239,7 @@ Dates are numbers: whole days since the spreadsheet epoch, with a fractional day
 - `DATE` treats 1900 as a leap year for this serial boundary and normalizes month/day overflow; `DATE(2024,13,1)` is 2025-01-01
 - `DATEVALUE` is locale-neutral: it accepts the documented ISO `yyyy-mm-dd` form and fixed slash-delimited numeric forms; it never consults the host locale
 
-Basic `TEXT` date patterns are `yyyy-mm-dd`, `yyyy/mm/dd`, `mm/dd/yyyy`, `dd/mm/yyyy`, `m/d/yyyy`, `yyyy-mm-dd hh:mm`, `yyyy-mm-dd hh:mm:ss`, `hh:mm`, and `hh:mm:ss`.
+`TEXT` takes the same format codes as cell number formats, such as `yyyy-mm-dd` or `hh:mm:ss`; see [Number formats](/docs/features/formatting/number-formats/).
 
 Text evaluation is host-locale neutral. Function argument separators stay commas; `VALUE` uses `.` decimal and `,` grouping, and `NUMBERVALUE(text, [decimal_separator], [group_separator])` uses those same defaults unless the separators are supplied explicitly. Case conversion uses Unicode mappings, not browser locale. `LEN`, `LEFT`, `RIGHT`, and `MID` count Unicode scalar values rather than UTF-16 code units. Generated text is capped at 16 MiB and bounded searches at 4,000,000 steps; excess work returns `#NUM!`.
 

@@ -148,6 +148,7 @@ A pivot of this range with Month as rows (`rows: [0]`), Region as columns
 
 | Month | Americas | EMEA | Total |
 | --- | ---: | ---: | ---: |
+| | Sum of Revenue | Sum of Revenue | Sum of Revenue |
 | 2026-01 | 120 | 80 | 200 |
 | 2026-02 | 140 | 60 | 200 |
 | Total | 260 | 140 | 400 |
@@ -205,7 +206,7 @@ reads plain data and never reads engine structures.
   `unavailable`.
 
 The store has the same methods. The full engine calculates pivots. Select it
-as shown in [Analysis formulas](/docs/features/formulas/analysis-formulas/). With the
+as shown in [Select the engine](/docs/features/formulas/analysis-formulas/#select-the-engine). With the
 default engine, the document keeps, saves, undoes and synchronizes the same
 definitions. It shows values saved by Excel without recalculating the pivot.
 `getPivotResult` reports `saved` for those values, or `unavailable` when no
@@ -244,7 +245,7 @@ Undo restores the exact definition from before the edit.
 
 ### Differences from Excel
 
-These Excel behaviors are not verified against Excel yet:
+Row and column deletes treat pivots differently from Excel:
 
 - Excel refuses a delete that cuts through part of a PivotTable. Sheetwrite
   accepts it and draws the output again at the new position.
