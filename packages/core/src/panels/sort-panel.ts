@@ -149,7 +149,10 @@ export function sortPanel(grid: Grid): GridPanel {
           });
           remove.setAttribute("aria-label", `Delete sort level ${index + 1}`);
           remove.disabled = levels.length === 1;
-          row.append(column.element, order.element, panelActions(remove));
+          const fields = document.createElement("div");
+          fields.className = "sheetwrite-panel-row";
+          fields.append(column.element, order.element);
+          row.append(fields, panelActions(remove));
           rows.append(row);
         });
       };

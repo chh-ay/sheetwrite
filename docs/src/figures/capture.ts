@@ -638,7 +638,7 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   "data-model": {
     parts: [
       PANEL_HEADER,
-      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-note",
+      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-card >> nth=0",
     ],
     steps: async (page) => {
       await page
@@ -646,7 +646,9 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
         .evaluate((tables) => ((tables as HTMLElement).style.display = "none"));
       await settle(page);
     },
-    hide: [".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> button"],
+    hide: [
+      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-actions",
+    ],
     across: PANEL,
   },
   // The panel's title, the range and its header row choice.
