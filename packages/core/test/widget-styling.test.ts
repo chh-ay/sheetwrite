@@ -127,6 +127,18 @@ describe("built-in widget styling", () => {
     inject_style(".sheetwrite-find { --sheetwrite-widget-bg: #abcabc; }");
     expect(getComputedStyle(find_el).background).toBe("#abcabc");
   });
+
+  // Text on the accent is whichever theme colour contrasts more with it, so
+  // a dark theme that keeps the light green accent still gets readable text.
+  it.each([
+    ["a dark theme", { bg: "#101828", fg: "#e6edf3", accent: "#00744f" }, "#e6edf3"],
+    ["a light theme", { bg: "#ffffff", fg: "#111111", accent: "#00744f" }, "#ffffff"],
+    ["a bright accent", { bg: "#0b0b0c", fg: "#e7e7e7", accent: "#3edc9b" }, "#0b0b0c"],
+  ])("seeds the text on the accent for %s", async (_, colors, expected) => {
+    const { host, grid } = await make_grid();
+    grid.setTheme(colors);
+    expect(host.style.getPropertyValue("--sheetwrite-widget-on-accent")).toBe(expected);
+  });
 });
 
 describe("stylesheet parts", () => {
