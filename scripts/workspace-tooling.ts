@@ -68,7 +68,9 @@ const cargo_release_node = (id: string, cwd: string, ...extra: string[]): Comman
  * command must stay equal to the one its wasm-pack build runs, or that build
  * compiles again (slower, but the output is the same). The full engine
  * (`@sheetwrite/formulas`) builds into its own target directory, so it does not
- * wait for the lock of the default engine's.
+ * wait for the lock of the default engine's. That directory sits beside the
+ * default engine's, not inside it: on a fresh checkout both builds create
+ * their directory at once, and cargo fails when one is inside the other.
  */
 export const RUST_BUILD_NODES: readonly CommandNode[] = [
   cargo_release_node("cargo:@sheetwrite/wasm", "packages/wasm"),
@@ -79,7 +81,7 @@ export const RUST_BUILD_NODES: readonly CommandNode[] = [
     "--features",
     "analysis",
     "--target-dir",
-    "target/analysis",
+    "target-analysis",
   ),
   cargo_release_node("cargo:@sheetwrite/queries", "packages/queries/engine"),
 ];

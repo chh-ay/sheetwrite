@@ -4,6 +4,7 @@ node_modules
 **/dist
 **/.tanstack
 **/target
+packages/wasm/target-analysis
 packages/wasm/pkg
 test-results/
 bench/results/candidates

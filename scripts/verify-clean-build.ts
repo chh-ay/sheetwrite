@@ -19,6 +19,7 @@ interface PackageManifest {
 const GENERATED_OUTPUTS = [
   "packages/wasm/pkg",
   "packages/wasm/target",
+  "packages/wasm/target-analysis",
   "packages/wasm/pkg-history",
   "packages/wasm/history/target",
   "packages/formulas/pkg",
