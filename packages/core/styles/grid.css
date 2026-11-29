@@ -340,12 +340,13 @@
   color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #333333));
 }
 
-/* The side panels (panels.css) and the dialogs share one set of tokens: a
-   spacing scale, one control height, 32 px (44 px on touch screens), and
-   colours derived from the widget tokens, so both themes and host overrides
-   apply. */
+/* The side panels (panels.css), the dialogs and the sheet tab's Move or Copy
+   popover (tabs.css) share one set of tokens: a spacing scale, one control
+   height, 32 px (44 px on touch screens), and colours derived from the
+   widget tokens, so both themes and host overrides apply. */
 .sheetwrite-panel,
-.sheetwrite-dialog {
+.sheetwrite-dialog,
+.sheetwrite-tab-dialog {
   --sheetwrite-panel-space-1: 4px;
   --sheetwrite-panel-space-2: 8px;
   --sheetwrite-panel-space-3: 12px;
@@ -386,7 +387,8 @@
 
 @media (pointer: coarse) {
   .sheetwrite-panel,
-  .sheetwrite-dialog {
+  .sheetwrite-dialog,
+  .sheetwrite-tab-dialog {
     --sheetwrite-panel-target: 44px;
   }
 }
@@ -457,12 +459,12 @@
   flex-direction: column;
 }
 
-.sheetwrite-dialog :focus-visible {
+:is(.sheetwrite-dialog, .sheetwrite-tab-dialog) :focus-visible {
   outline: 2px solid var(--sheetwrite-panel-accent);
   outline-offset: 1px;
 }
 
-.sheetwrite-dialog [hidden] {
+:is(.sheetwrite-dialog, .sheetwrite-tab-dialog) [hidden] {
   display: none;
 }
 
@@ -672,6 +674,20 @@
   border: 1px solid var(--sheetwrite-panel-line);
   border-radius: var(--sheetwrite-panel-radius);
   background: var(--sheetwrite-panel-raised);
+}
+
+/* Lines a message lists, such as the cells a merge would clear. */
+.sheetwrite-dialog-list {
+  display: grid;
+  gap: 2px;
+  max-height: 160px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  overflow: auto;
+}
+
+.sheetwrite-dialog-list ::marker {
+  color: var(--sheetwrite-panel-muted);
 }
 
 /* Paste Special (src/paste-special.ts): Paste and Operation in two columns
