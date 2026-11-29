@@ -3,7 +3,6 @@
 // menu does (Escape, a press outside, or focus leaving them). They load on
 // first use.
 
-import { dialogCheckbox, dialogField } from "./dialog-fields.js";
 import type { SheetTabCommand, SheetTabs } from "./sheet-tabs.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
@@ -110,14 +109,12 @@ function create_option(text: string, value: number): HTMLOptionElement {
 /**
  * Excel's Move or Copy dialog: the sheet to put the tab before, or the end,
  * and whether to create a copy instead of moving the sheet. The copy is
- * activated. It opens over the tab, in place of the menu, with the parts and
- * classes of the grid's dialogs.
+ * activated.
  */
 function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
   const sheets = grid.store.getWorkbook().sheets;
   const dialog = document.createElement("div");
-  dialog.className =
-    "sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog sheetwrite-popover";
+  dialog.className = "sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog";
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-label", `Move or copy ${sheet.name} sheet`);
   // WebKit does not focus a pressed button or checkbox, so a press would move
@@ -128,12 +125,13 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
     }
   });
 
-  const title = document.createElement("h2");
-  title.className = "sheetwrite-dialog-title";
-  title.textContent = "Move or Copy";
+  const list_label = document.createElement("span");
+  list_label.className = "sheetwrite-tab-dialog-label";
+  list_label.textContent = "Before sheet:";
+  list_label.setAttribute("aria-hidden", "true");
   const list = document.createElement("select");
-  list.className = "sheetwrite-dialog-control sheetwrite-select";
   list.size = 6;
+  list.setAttribute("aria-label", "Before sheet");
   sheets.forEach((candidate, index) => {
     if ((candidate.visibility ?? "visible") === "visible") {
       list.appendChild(create_option(candidate.name, index));
@@ -141,11 +139,17 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
   });
   list.appendChild(create_option("(move to end)", sheets.length));
   list.selectedIndex = 0;
-  const copy = dialogCheckbox("Create a copy", false);
+
+  const copy_label = document.createElement("label");
+  copy_label.className = "sheetwrite-tab-dialog-check";
+  const copy = document.createElement("input");
+  copy.type = "checkbox";
+  copy.setAttribute("aria-label", "Create a copy");
+  copy_label.append(copy, " Create a copy");
 
   const ok = (): void => {
     const before = Number(list.value);
-    if (copy.input.checked) {
+    if (copy.checked) {
       const result = grid.copySheet(sheet.id, { index: before });
       if (result.status === "applied") grid.setActiveSheet(result.sheet);
       tabs.performLifecycle(sheet.id, () => result);
@@ -156,16 +160,12 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
     if (to === from) tabs.closeMenu(true);
     else tabs.performLifecycle(sheet.id, () => grid.moveSheet(sheet.id, to), true);
   };
-  const ok_button = create_button(
-    "sheetwrite-dialog-button sheetwrite-dialog-default sheetwrite-button",
-    "OK",
-  );
-  ok_button.dataset.variant = "primary";
+  const ok_button = create_button("sheetwrite-tab-dialog-button", "OK");
   ok_button.addEventListener("click", ok);
-  const cancel = create_button("sheetwrite-dialog-button sheetwrite-button", "Cancel");
+  const cancel = create_button("sheetwrite-tab-dialog-button", "Cancel");
   cancel.addEventListener("click", () => tabs.closeMenu(true));
   const buttons = document.createElement("div");
-  buttons.className = "sheetwrite-dialog-buttons";
+  buttons.className = "sheetwrite-tab-dialog-buttons";
   buttons.append(ok_button, cancel);
 
   list.addEventListener("keydown", (event) => {
@@ -174,6 +174,6 @@ function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTM
     event.stopPropagation();
     ok();
   });
-  dialog.append(title, dialogField("Before sheet:", list), copy.wrapper, buttons);
+  dialog.append(list_label, list, copy_label, buttons);
   return dialog;
 }

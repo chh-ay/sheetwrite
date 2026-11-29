@@ -219,11 +219,11 @@ describe("the sheet menu", () => {
   it("copies or moves the sheet from the Move or Copy dialog", async () => {
     const move_or_copy = async (name: string, before: string, copy: boolean): Promise<void> => {
       const dialog = (await choose(`Move or copy ${name} sheet`))!;
-      const list = dialog.querySelector<HTMLSelectElement>(".sheetwrite-dialog-field select")!;
+      const list = dialog.querySelector<HTMLSelectElement>('select[aria-label="Before sheet"]')!;
       // The hidden sheet is not offered.
       expect([...list.options].map((option) => option.text)).not.toContain("Old");
       list.value = [...list.options].find((option) => option.text === before)!.value;
-      dialog.querySelector<HTMLInputElement>(".sheetwrite-dialog-choice input")!.checked = copy;
+      dialog.querySelector<HTMLInputElement>('input[aria-label="Create a copy"]')!.checked = copy;
       [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK")!.click();
       expect(host.querySelector(".sheetwrite-tab-panel")).toBeNull();
     };
