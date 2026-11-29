@@ -655,10 +655,16 @@ export class SheetTabs {
 
       if (this.on_rename) {
         menu.appendChild(
-          this.create_menu_item("Rename", `Rename ${sheet.name} sheet`, "F2", () => {
-            this.clear_menu_state();
-            this.start_rename(sheet.id);
-          }),
+          this.create_menu_item(
+            "Rename",
+            `Rename ${sheet.name} sheet`,
+            "F2",
+            () => {
+              this.clear_menu_state();
+              this.start_rename(sheet.id);
+            },
+            { icon: "renameSheet" },
+          ),
         );
       }
 
@@ -673,7 +679,7 @@ export class SheetTabs {
             { icon: "moveCopySheet" },
           ),
           this.create_menu_item(
-            "Tab Color…",
+            "Tab Color",
             `Tab color for ${sheet.name} sheet`,
             "",
             () => on_command("tabColor", sheet.id),
@@ -685,11 +691,17 @@ export class SheetTabs {
       const on_hide = this.on_hide;
       if (on_hide) {
         menu.appendChild(
-          this.create_menu_item("Hide", `Hide ${sheet.name} sheet`, "Control+Shift+H", () => {
-            this.clear_menu_state();
-            this.focused_id = sheet.id;
-            this.performLifecycle(sheet.id, () => on_hide(sheet.id), true);
-          }),
+          this.create_menu_item(
+            "Hide",
+            `Hide ${sheet.name} sheet`,
+            "Control+Shift+H",
+            () => {
+              this.clear_menu_state();
+              this.focused_id = sheet.id;
+              this.performLifecycle(sheet.id, () => on_hide(sheet.id), true);
+            },
+            { icon: "hideSheet" },
+          ),
         );
       }
 
@@ -697,15 +709,15 @@ export class SheetTabs {
       if (on_remove && visible_count > 1) {
         menu.appendChild(
           this.create_menu_item(
-            "Remove",
-            `Remove ${sheet.name} sheet`,
+            "Delete",
+            `Delete ${sheet.name} sheet`,
             "Delete",
             () => {
               this.clear_menu_state();
               this.focused_id = sheet.id;
               this.performLifecycle(sheet.id, () => on_remove(sheet.id), true);
             },
-            { destructive: true },
+            { destructive: true, icon: "deleteSheet" },
           ),
         );
       }
@@ -716,26 +728,22 @@ export class SheetTabs {
     return options;
   }
 
-  /**
-   * One row of the sheet menu. Every row keeps the icon column, so labels line
-   * up with or without a glyph from the command icon sheet.
-   */
+  /** One row of the sheet menu: its glyph from the command icon sheet, then its text. */
   private create_menu_item(
     text: string,
     label: string,
     shortcut: string,
     action: () => void,
-    { destructive = false, icon }: { destructive?: boolean; icon?: IconName } = {},
+    { destructive = false, icon }: { destructive?: boolean; icon: IconName },
   ): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = destructive
       ? "sheetwrite-row sheetwrite-tab-menu-item sheetwrite-tab-menu-item-destructive"
       : "sheetwrite-row sheetwrite-tab-menu-item";
-    // An empty slot keeps the icon column, so labels line up.
     const icon_slot = document.createElement("span");
     icon_slot.className = "sheetwrite-icon-slot";
-    if (icon) icon_slot.append(iconNode(icon, this.icons?.()));
+    icon_slot.append(iconNode(icon, this.icons?.()));
     button.append(icon_slot, label_span(text));
     button.tabIndex = -1;
     button.setAttribute("role", "menuitem");
@@ -773,7 +781,10 @@ export class SheetTabs {
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = "sheetwrite-button";
-    trigger.append(label_span("Unhide…"));
+    const icon_slot = document.createElement("span");
+    icon_slot.className = "sheetwrite-icon-slot";
+    icon_slot.append(iconNode("unhideSheet", this.icons?.()));
+    trigger.append(icon_slot, label_span("Unhide…"));
     trigger.setAttribute("aria-label", "Unhide sheet");
     trigger.setAttribute("aria-keyshortcuts", "Control+Shift+U");
     trigger.setAttribute("aria-expanded", "false");

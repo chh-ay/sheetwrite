@@ -309,6 +309,17 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "exportXlsx",
       [DOCUMENT, DOCUMENT_FOLD, tint("M8 11h7v7H8Z"), "M8 11h7v7H8ZM11.5 11v7M8 14.5h7"],
     ],
+    // Delete Note: a narrower note beside Delete's cross.
+    [
+      "deleteNote",
+      [
+        tint("M10 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H15Z"),
+        "M4.5 4h9A1.5 1.5 0 0 1 15 5.5V15l-5 5H4.5A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4Z",
+        "M10 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H15",
+        "M6 8.5h6M6 12h3.5",
+        "m16.5 9.5 5 5m0-5-5 5",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [
@@ -416,6 +427,26 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         guide("M4 8.5v11h9v-11M4 14h9"),
         bold("M13 8.5h.01"),
         "m15.5 16 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    // Insert and Delete for columns: Insert's and Delete's rows stood upright,
+    // so Insert Columns and Delete Columns differ from the row commands.
+    [
+      "insertColumns",
+      [
+        guide("M3 4v16M14 4v16"),
+        tint("M6.5 4h4v16h-4Z"),
+        "M6.5 4v16M10.5 4v16",
+        "M19 9.5v5M16.5 12h5",
+      ],
+    ],
+    [
+      "deleteColumns",
+      [
+        guide("M3 4v16M14 4v16"),
+        tint("M6.5 4h4v16h-4Z"),
+        "M6.5 4v16M10.5 4v16",
+        "m16.5 9.5 5 5m0-5-5 5",
       ],
     ],
   ],
@@ -694,6 +725,36 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M4 14h16",
       ],
     ],
+    // Rename: a tab with its name, and Format Cells' pencil.
+    [
+      "renameSheet",
+      [
+        TAB_EDGE,
+        tab(3.5, 11, 15),
+        "M6.5 9.5h5",
+        "M18.5 12.5a1.77 1.77 0 0 1 2.5 2.5l-5.5 5.5-3.5 1 1-3.5Z",
+      ],
+    ],
+    // Hide and Unhide: the tab goes up into the sheet's edge, dotted, or comes
+    // back down out of it, as Hide Rows' and Unhide Rows' arrows close and open.
+    [
+      "hideSheet",
+      [
+        TAB_EDGE,
+        tint(`${tab(3.5, 9, 17)}Z`),
+        guide(tab(3.5, 9, 17)),
+        "M17 19V9m-2.5 2.5 2.5-2.5 2.5 2.5",
+      ],
+    ],
+    [
+      "unhideSheet",
+      [TAB_EDGE, tint(`${tab(3.5, 9, 17)}Z`), tab(3.5, 9, 17), "M17 9v10m-2.5-2.5 2.5 2.5 2.5-2.5"],
+    ],
+    // Delete: Insert's tab with Delete's cross.
+    [
+      "deleteSheet",
+      [TAB_EDGE, tint(`${tab(4, 9.5, 17)}Z`), tab(4, 9.5, 17), "m16 9.5 5 5m0-5-5 5"],
+    ],
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between
@@ -713,5 +774,28 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["findAll", [bold("M5 7h.01M5 12h.01M5 17h.01"), "M9 7h10.5M9 12h10.5M9 17h10.5"]],
     ["replace", ["M3 6h9.5", "M3 18h9.5", "M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"]],
     ["close", ["m6 6 12 12M18 6 6 18"]],
+  ],
+  // Cells and panes, continued (the rows and columns row is full). This is
+  // the sheet's last row: later glyphs take free cells in their family's row.
+  [
+    // AutoFit: the edges close in on the text they fit.
+    ["autoFitRowHeight", ["M4 5.5h16M4 18.5h16", "M8.5 16 12 8l3.5 8M9.6 13.5h4.8"]],
+    ["autoFitColumnWidth", ["M6 4v16M18 4v16", "M8.5 16 12 8l3.5 8M9.6 13.5h4.8"]],
+    // Freeze Panes' options: Freeze's sheet with only the top row or the
+    // first column frozen, and Unfreeze with its edges back to plain lines.
+    ["freezeTopRow", [guide("M3 3h18v18H3Z"), tint("M3 3h18v5.5H3Z"), bold("M3 8.5h18")]],
+    ["freezeFirstColumn", [guide("M3 3h18v18H3Z"), tint("M3 3h5.5v18H3Z"), bold("M8.5 3v18")]],
+    ["unfreezePanes", [guide("M3 3h18v18H3Z"), "M3 8.5h18M8.5 8.5V21"]],
+    // Clear Contents: an eraser over the text it removes, dotted; Clear All
+    // is the eraser alone.
+    [
+      "clearContents",
+      [
+        guide("M3 5h12M3 9h12M3 13h5"),
+        tint("M14 21l-3.5-3.5 1.75-1.75 3.5 3.5Z"),
+        "M14 21l-3.5-3.5 7-7 3.5 3.5Z",
+        "m12.25 15.75 3.5 3.5",
+      ],
+    ],
   ],
 ];

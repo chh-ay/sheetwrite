@@ -1,3 +1,4 @@
+import { reviewedResults } from "@docs/generated/compatibility-summary.json";
 import { formatBytes } from "@docs/lib/format.js";
 import { For, onCleanup, onMount, Show } from "solid-js";
 
@@ -111,8 +112,11 @@ function FormulaModel() {
         Change the lease model's inputs and read its formula results
       </summary>
       <p class="sw-si-model__evidence" data-testid="interop-model-evidence">
-        The local engine evaluates the model now; the compatibility results below are the checked
-        record from other spreadsheet apps.
+        The local engine evaluates the model now; the compatibility results below compare Sheetwrite
+        with cited expected values
+        {reviewedResults === 0
+          ? ", and no other app's results are recorded yet."
+          : ` and ${reviewedResults.toLocaleString("en-US")} recorded results from other spreadsheet apps.`}
       </p>
       <fieldset class="sw-si-model__controls">
         <legend class="sw-visually-hidden">Analytical model inputs</legend>
@@ -257,7 +261,7 @@ function ExchangeActions() {
         icon="download"
         label={actionPending() ? "Exporting XLSX…" : "Download as .xlsx"}
         onClick={() => run((current) => current.handleDownload())}
-        result="Opens in Excel, Google Sheets and LibreOffice"
+        result="Written as a standard .xlsx file"
         testId="interop-download"
       />
       <ShowcaseAction

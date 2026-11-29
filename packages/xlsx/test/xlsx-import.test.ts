@@ -12,6 +12,7 @@ import {
 } from "@sheetwrite/core";
 
 import { xlsxAddon } from "../src/index.js";
+import manifest from "./fixtures/manifest.json" with { type: "json" };
 import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
 import {
   block,
@@ -168,6 +169,17 @@ describe("independent XLSX corpus", () => {
       formula("=Inputs!B2+Inputs!B3"),
     ]);
   });
+
+  // The compatibility page publishes each file's recorded warnings as its result.
+  it.each(manifest.positive.map((entry) => [entry.file, entry.expectedWarnings] as const))(
+    "imports %s with exactly the warnings its manifest records",
+    async (file, expected) => {
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      await fromXlsxWorkbook(await fixture(file), { onWarning: on_warning });
+      const codes: string[] = warnings.map(({ code }) => code);
+      expect(codes).toEqual(expected.map((warning) => (warning.split(":")[0] ?? warning).trim()));
+    },
+  );
 });
 
 describe("table XLSX interchange", () => {

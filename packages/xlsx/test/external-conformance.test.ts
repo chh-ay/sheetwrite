@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { type CellValue, type WorkbookSnapshot, XlsxResourceError } from "@sheetwrite/core";
 import { strToU8, unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
+import caseMapping from "./fixtures/external-case-mapping.json" with { type: "json" };
 import {
   BASE_STYLES_BODY,
   PACKAGE_REL,
@@ -26,6 +28,7 @@ import {
   valuesOf,
 } from "./workbook-fixtures.js";
 
+const TEST_DIRECTORY = new URL("./", import.meta.url);
 const literal = (value: string | number | null): CellValue => ({ kind: "literal", value });
 const one_sheet = (body: string, options: Omit<RawXlsxOptions, "sheets"> = {}) =>
   rawXlsx({ ...options, sheets: [{ xml: worksheet(body) }] });
@@ -518,5 +521,36 @@ describe("column types of an imported sheet", () => {
       ["general", undefined],
     ]);
     expect(valuesOf(imported)).toEqual([literal("007"), literal(5)]);
+  });
+});
+
+describe("external case mapping", () => {
+  // The mapping carries the upstream attribution of the ported vectors, so each
+  // test it names must still run, and a case without one must say it was dropped.
+  it("names only tests that exist", () => {
+    const sources = readdirSync(TEST_DIRECTORY)
+      .filter((name) => name.endsWith(".test.ts"))
+      .map((name) => readFileSync(new URL(name, TEST_DIRECTORY), "utf8"));
+    const exists = (name: string) => {
+      const at = name.indexOf(" > ");
+      const suite = JSON.stringify(name.slice(0, at));
+      const title = JSON.stringify(name.slice(at + 3));
+      return sources.some(
+        (source) => source.includes(`describe(${suite}`) && source.includes(title),
+      );
+    };
+
+    const named = [
+      ...caseMapping.cases.flatMap((entry) =>
+        entry.testName === undefined ? [] : [entry.testName],
+      ),
+      ...caseMapping.localOnlyTests,
+    ];
+    expect(named.filter((name) => !exists(name))).toEqual([]);
+    expect(
+      caseMapping.cases.filter(
+        (entry) => entry.testName === undefined && entry.status !== "dropped",
+      ),
+    ).toEqual([]);
   });
 });
