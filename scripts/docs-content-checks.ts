@@ -356,6 +356,7 @@ const SNIPPET_COMPILER_OPTIONS = {
     // Subpaths whose `exports` target differs from the file name; the wildcard below
     // would resolve `history` to the internal undo module.
     "@sheetwrite/core/history": ["../packages/core/dist/history-archive.d.ts"],
+    "@sheetwrite/core/browser": ["../packages/core/dist/indexeddb.d.ts"],
     "@sheetwrite/core/browser/history": ["../packages/core/dist/history-indexeddb.d.ts"],
     "@sheetwrite/core/*": ["../packages/core/dist/*"],
     "@sheetwrite/queries": ["../packages/queries/dist/index.d.ts"],

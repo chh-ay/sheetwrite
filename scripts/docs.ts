@@ -567,7 +567,18 @@ async function check_docs(
       .filter((file) => file.path.startsWith(`${public_root}${sep}`))
       .map((file) => `/${posix(relative(public_root, file.path))}`),
   );
-  failures.push(...(await validateMarkdown(documents, manifest, generated_public_files)));
+  // Showcase snippets are not site pages, but their fences are checked like one:
+  // each TypeScript snippet is a `compile` fence, so it builds as written.
+  const showcase_snippets = await markdownDocuments(
+    join(repositoryRoot, "docs/src/showcases/snippets"),
+  );
+  failures.push(
+    ...(await validateMarkdown(
+      [...documents, ...showcase_snippets],
+      manifest,
+      generated_public_files,
+    )),
+  );
   failures.push(...(await unresolvedCssTokens(join(repositoryRoot, "docs/src"))));
   failures.push(...adapterContractIssues(manifest));
 

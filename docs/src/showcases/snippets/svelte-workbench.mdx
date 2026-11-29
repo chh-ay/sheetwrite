@@ -3,6 +3,7 @@
   import "@sheetwrite/core/styles.css";
   import { onDestroy } from "svelte";
   import { SyncCoordinator, type Grid } from "@sheetwrite/core";
+  import type { GridReadyEvent } from "@sheetwrite/core/adapter";
   import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
   import { server } from "./dispatch-server";
 
@@ -18,6 +19,10 @@
     sync.subscribe(server);
   }
 
+  function onReady({ grid }: GridReadyEvent) {
+    void connect(grid);
+  }
+
   // Offline, edits queue on the device; back online, they drain in order.
   async function setOnline(online: boolean) {
     sync?.setOnline(online);
@@ -30,6 +35,6 @@
 
 <button type="button" onclick={() => setOnline(false)}>Go offline</button>
 <div style="height: 480px">
-  <SheetwriteGrid {workbook} {data} presentation="data-grid" fill onReady={(event) => connect(event.grid)} />
+  <SheetwriteGrid {workbook} {data} presentation="data-grid" fill {onReady} />
 </div>
 ```
