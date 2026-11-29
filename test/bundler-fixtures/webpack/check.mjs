@@ -43,8 +43,9 @@ const PANEL_MARKER = "sheetwrite-panel-section";
 // Text that only the Sort panel renders. The Sort panel is a chunk of its own,
 // apart from the other side panels, so it loads only when it opens.
 const SORT_PANEL_MARKER = "My data has headers";
-// The Queries & Connections panel is its own chunk too; its section title survives minifiers.
-const QUERY_PANEL_MARKER = "Kept from the file";
+// The Queries & Connections panel is its own chunk too; its Add step focus
+// key is a DOM name that survives minifiers and copy changes.
+const QUERY_PANEL_MARKER = "query-add-step";
 // The Edit Links panel is its own chunk; its empty-state text survives minifiers.
 const EDIT_LINKS_PANEL_MARKER = "This workbook has no links to other workbooks.";
 // A row of the generated table that functions/registry.ts loads on demand.
