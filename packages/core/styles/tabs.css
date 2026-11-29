@@ -505,16 +505,15 @@
 }
 
 /* Move or Copy: a popover from the sheet tab, built from the dialogs' parts
-   (grid.css) on the dialogs' colours, which its controls inherit. Its button
-   row is no footer bar. */
+   (grid.css), which its controls inherit. Its button row is no footer bar. */
 .sheetwrite-tab-dialog {
-  display: grid;
-  gap: var(--sheetwrite-panel-space-3);
-  min-width: min(18rem, calc(100vw - 32px));
-  padding: var(--sheetwrite-panel-space-4);
-  background: var(--sheetwrite-panel-bg);
-  color: var(--sheetwrite-panel-fg);
   box-sizing: border-box;
+  display: grid;
+  gap: var(--sheetwrite-space-3);
+  min-width: min(var(--sheetwrite-width-sm), calc(100vw - 2 * var(--sheetwrite-space-8)));
+  padding: var(--sheetwrite-space-4);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
 }
 
 .sheetwrite-tab-dialog .sheetwrite-dialog-buttons {

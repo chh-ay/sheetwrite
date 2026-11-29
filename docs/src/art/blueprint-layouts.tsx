@@ -294,6 +294,7 @@ function tiles_layout(
   tiles: readonly FigureStep[],
   width: number,
   wanted: number,
+  short_row_first: boolean,
 ): BlueprintLayout {
   const gap = SPACING.tile;
   const room = width;
@@ -301,39 +302,52 @@ function tiles_layout(
   const need = Math.max(...tiles.map(nodeWidth));
   const columns = Math.max(1, Math.min(wanted, Math.floor((room + gap) / (need + gap))));
   const w = Math.max(need, (room - (columns - 1) * gap) / columns);
-  const rows: FigureStep[][] = [];
-  tiles.forEach((tile, index) => {
-    const row = Math.floor(index / columns);
-    (rows[row] ??= []).push(tile);
-  });
+  const grid_width = columns * w + (columns - 1) * gap;
+  // The short row, when the tiles don't fill the last one, moves to the top.
+  const short_row = short_row_first ? tiles.length % columns : 0;
+  const rows: FigureStep[][] = short_row > 0 ? [tiles.slice(0, short_row)] : [];
+  for (let start = short_row; start < tiles.length; start += columns) {
+    rows.push(tiles.slice(start, start + columns));
+  }
   const nodes: BlueprintNode[] = [];
   let y = 0;
-  rows.forEach((row, row_index) => {
+  rows.forEach((row) => {
     const h = Math.max(...row.map((tile) => nodeHeight(tile)));
+    // A short top row's tiles widen to fill it; a short last row keeps the column width.
+    const tile_width =
+      short_row > 0 && row.length === short_row
+        ? (grid_width - (row.length - 1) * gap) / row.length
+        : w;
     row.forEach((tile, column) =>
-      nodes.push(box(`t${row_index * columns + column}`, tile, column * (w + gap), y, w, h)),
+      nodes.push(box(`t${nodes.length}`, tile, column * (tile_width + gap), y, tile_width, h)),
     );
     y += h + gap;
   });
   return { nodes, edges: [] };
 }
 
-/** Tiles: groups side by side, `columns` across wide and `narrowColumns` on phones, with no connectors. */
+/**
+ * Tiles: groups side by side, `columns` across wide and `narrowColumns` on
+ * phones, with no connectors. With `shortRowFirst`, a row the tiles don't
+ * fill comes first, its tiles widened to the full row, instead of last.
+ */
 export function TileFigure(
   props: Readonly<{
     text: BlueprintText;
     tiles: readonly FigureStep[];
     columns: number;
     narrowColumns?: number;
+    shortRowFirst?: boolean;
     note?: string;
   }>,
 ): JSX.Element {
+  const short_row_first = props.shortRowFirst ?? false;
   return (
     <BlueprintDiagram
-      narrow={tiles_layout(props.tiles, NARROW, props.narrowColumns ?? 1)}
+      narrow={tiles_layout(props.tiles, NARROW, props.narrowColumns ?? 1, short_row_first)}
       note={props.note}
       text={props.text}
-      wide={tiles_layout(props.tiles, WIDE, props.columns)}
+      wide={tiles_layout(props.tiles, WIDE, props.columns, short_row_first)}
     />
   );
 }
