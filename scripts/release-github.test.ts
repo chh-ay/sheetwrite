@@ -83,7 +83,12 @@ async function changelog_for(name: string): Promise<string> {
   return changelogs[name] ?? changelog(name, { "Patch Changes": [provenance, dependency_update] });
 }
 
-const expected_notes = `## All packages
+const all_names =
+  "`@sheetwrite/core`, `@sheetwrite/wasm`, `@sheetwrite/formulas`, `@sheetwrite/xlsx`, `@sheetwrite/queries`, `@sheetwrite/charts`, `@sheetwrite/formula-assist`, `@sheetwrite/react`, `@sheetwrite/vue` and `@sheetwrite/svelte`";
+
+const expected_notes = `All ten packages are released together at 0.5.4: ${all_names}. Update them together.
+
+## All packages
 
 ### Patch Changes
 
@@ -209,7 +214,9 @@ describe("version GitHub release", () => {
     const payload = Buffer.from(
       JSON.stringify({
         predicate: {
-          buildDefinition: { resolvedDependencies: [{ digest: { gitCommit: sha } }] },
+          buildDefinition: {
+            resolvedDependencies: [{ digest: { gitCommit: sha } }],
+          },
         },
       }),
     ).toString("base64");
@@ -285,6 +292,22 @@ describe("version GitHub release", () => {
     ]);
   });
 
+  it("names every released package when only core has changes", async () => {
+    const state = new RepositoryState();
+    const read_changelog = async (name: string) =>
+      name === "@sheetwrite/core"
+        ? changelog(name, { "Minor Changes": [pivots] })
+        : changelog(name, { "Patch Changes": [dependency_update] });
+
+    await release(state, sha, all_packages, read_changelog);
+
+    const [command] = state.releaseCommands("create");
+    const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
+    expect(notes).toStartWith(
+      `All ten packages are released together at 0.5.4: ${all_names}. Only \`@sheetwrite/core\` has user-facing changes; the others move with it so their versions stay in step. Update them together.\n\n## @sheetwrite/core\n\n`,
+    );
+  });
+
   it("links each package CHANGELOG when the notes pass GitHub's body limit", async () => {
     const state = new RepositoryState();
     const long_entry = entry(180, "alice", "A long change.".padEnd(GITHUB_RELEASE_BODY_LIMIT, "."));
@@ -298,7 +321,9 @@ describe("version GitHub release", () => {
     const [command] = state.releaseCommands("create");
     const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
     expect(notes.length).toBeLessThanOrEqual(GITHUB_RELEASE_BODY_LIMIT);
-    expect(notes).toStartWith("## Package changelogs\n\n");
+    expect(notes).toStartWith(
+      `All ten packages are released together at 0.5.4: ${all_names}. Update them together.\n\n## Package changelogs\n\n`,
+    );
     expect(notes).not.toContain("A long change.");
     for (const name of PUBLISHABLE_PACKAGE_ORDER) {
       expect(notes).toContain(`- [\`${name}\`](${changelogUrl(name, version)})`);
@@ -367,7 +392,10 @@ describe("version GitHub release", () => {
   it("keeps every publishable package in one changeset version group", async () => {
     const config = JSON.parse(
       await readFile(resolve(import.meta.dir, "../.changeset/config.json"), "utf8"),
-    ) as { readonly fixed: readonly (readonly string[])[]; readonly changelog: unknown };
+    ) as {
+      readonly fixed: readonly (readonly string[])[];
+      readonly changelog: unknown;
+    };
 
     // One GitHub release names one version, so the packages cannot drift apart.
     expect(config.fixed.map((group) => [...group].sort())).toEqual([
@@ -378,7 +406,9 @@ describe("version GitHub release", () => {
     const { default: github } = await import("@changesets/changelog-github");
     // The wrapper is plain JavaScript without declarations, so it takes the wrapped type.
     const wrapper_path = "../.changeset/changelog.js";
-    const { default: changelog } = (await import(wrapper_path)) as { default: typeof github };
+    const { default: changelog } = (await import(wrapper_path)) as {
+      default: typeof github;
+    };
     expect(changelog.getReleaseLine).toBe(github.getReleaseLine);
     expect(await changelog.getDependencyReleaseLine([], [], null)).toBe("");
   });
