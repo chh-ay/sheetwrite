@@ -1,5 +1,14 @@
 # @sheetwrite/core
 
+## 0.7.1
+
+### Patch Changes
+
+- [#1370](https://github.com/chh-ay/sheetwrite/pull/1370) [`2f1ff31`](https://github.com/chh-ay/sheetwrite/commit/2f1ff3112a0cb9ff3b80657d988bc8b45702c521) Thanks [@chh-ay](https://github.com/chh-ay)! - Make the side panels readable and plain. Version History lays out its versions, restore options and changes in titled sections with cards, names changed sheet settings in words ("frozen columns", "sort", "conditional formatting") instead of property names, and shows values in the cell's number format, or with the locale's grouping (45,000 → 39,100). Queries & Connections, Data Model, Measures, Name Manager, Edit Links, Sort, Insert KPI Card and Insert Slicers use the same sections, cards and button rows, and their messages no longer mention engines, callbacks or XLSX parts.
+
+- [#1371](https://github.com/chh-ay/sheetwrite/pull/1371) [`931c58e`](https://github.com/chh-ay/sheetwrite/commit/931c58e7ae1040afc51310cc29595e88670ef702) Thanks [@chh-ay](https://github.com/chh-ay)! - The side panels share one layout in both themes: a header, sections with titles, labels above their controls, button rows, and lists of cards with subtle borders, all with even spacing. Controls are 32 px tall, 44 px on touch screens. The body scrolls without cutting off a control at its edge, and long text wraps. Drag the panel's inner edge, or focus it and press the arrow keys, Home or End, to resize the panel between 280 and 720 px; the grid keeps the width for every panel it opens. On a grid narrower than 600 px, such as on a phone, a panel covers the whole grid instead. The name box and the formula bar are 32 px tall, 44 px on touch screens.
+- Updated dependencies: @sheetwrite/wasm@0.7.1
+
 ## 0.7.0
 
 ### Minor Changes
