@@ -12,6 +12,10 @@ The package boundary selects a browser loader with no Node imports or a Node loa
 
 `@sheetwrite/wasm/wasm` remains the explicit raw-asset escape hatch for unsupported or custom bundlers; ordinary consumers should use zero-argument initialization.
 
+## New in 0.7.2
+
+- **Plain-value engine calls.** `setSparseCells`, `setBlockCells` and `setColumnBlockCells` write cells with one string per cell, and `formulasToXlsx`, `formulasFromXlsx` and `arrayFormulaIndices` take a list of formulas. They build the packed buffers the raw `CellStore` methods and formula functions take, which stay as the low-level transport; `packTexts` builds the text buffer for code that calls the raw methods. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/choose-an-engine/#call-the-engine-directly).
+
 ## New in 0.7.0
 
 - **Functions.** Both engines add 30 math functions, `LOOKUP`, `TRIMRANGE`, the `A` statistics such as `AVERAGEA`, and the information functions. Formulas can refer to other workbooks, such as `[Budget.xlsx]Annual!C10`, and to defined-name formulas. See [Excel function coverage](https://www.sheetwrite.dev/docs/reference/excel-function-coverage/).
