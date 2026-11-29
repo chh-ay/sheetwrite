@@ -4,8 +4,9 @@
 // module only builds what goes inside it. The panel is not modal: the sheet
 // stays usable while it is open.
 
+import { iconNode } from "./icons/resolve.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
-import type { GridPanel } from "./types/grid.js";
+import type { GridPanel, IconOverrides } from "./types/grid.js";
 
 /** Controls that take keyboard focus when the panel opens. */
 const FOCUSABLE =
@@ -155,14 +156,16 @@ function resize_handle(
  * Build the panel inside `host` and render its body. Unless the panel asks
  * not to (`focus: false`), focus moves to the first control in the body, or to
  * the close button when the body has none. Escape inside the panel and the
- * close button call `close`, which closes it through the grid. Returns a
- * disposer that runs the body's cleanup and removes the DOM.
+ * close button call `close`, which closes it through the grid. `icons` are
+ * the host's overrides for the close glyph. Returns a disposer that runs the
+ * body's cleanup and removes the DOM.
  */
 export function mountSidePanel(
   host: HTMLElement,
   content: GridPanel,
   width: PanelWidth,
   close: () => void,
+  icons: IconOverrides | undefined,
 ): () => void {
   panel_serial += 1;
   const panel_id = `sheetwrite-panel-${panel_serial}`;
@@ -187,12 +190,11 @@ export function mountSidePanel(
   close_button.title = "Close";
   close_button.setAttribute("aria-label", `Close ${content.title}`);
   close_button.addEventListener("click", () => close());
-  // A drawn ×, so the close button needs no glyph from the icon sheet.
-  const cross = document.createElement("span");
-  cross.className = "sheetwrite-icon-slot";
-  cross.setAttribute("aria-hidden", "true");
-  cross.textContent = "×";
-  close_button.append(cross);
+  const glyph = document.createElement("span");
+  glyph.className = "sheetwrite-icon-slot";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.append(iconNode("close", icons));
+  close_button.append(glyph);
   header.append(title, close_button);
 
   const body = document.createElement("div");

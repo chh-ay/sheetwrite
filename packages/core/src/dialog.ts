@@ -5,7 +5,9 @@
  * it.
  */
 
+import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";
+import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -27,9 +29,9 @@ interface DialogOptions {
   /** `alertdialog` for a warning the user must answer; `dialog` otherwise. */
   readonly role?: "dialog" | "alertdialog";
   /**
-   * `small` (the default) fits a message, up to 440 px; `medium` is 560 px
-   * wide; `large` is 760 px wide and tall, its body filling the rest, and
-   * fills a phone's screen.
+   * `small` (the default) fits a message; `medium` is wider; `large` is wider
+   * and tall, its body filling the rest, and fills a phone's screen. The
+   * widths are the --sheetwrite-width-* tokens.
    */
   readonly size?: "small" | "medium" | "large";
   /** A message, which also describes the dialog, or the dialog's content. */
@@ -64,6 +66,8 @@ export interface DialogHost {
   returnFocus(): void;
   /** Keep `close`, which the grid calls when another dialog opens or the grid is destroyed. */
   adopt(close: () => void): void;
+  /** The host's icon overrides (`config.icons`), for the close button's glyph. */
+  icons(): IconOverrides | undefined;
 }
 
 const FOCUSABLE = "button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
@@ -110,12 +114,11 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   close_button.dataset.variant = "ghost";
   close_button.title = "Close";
   close_button.setAttribute("aria-label", `Close ${options.title}`);
-  // A drawn ×, so the close button needs no glyph from the icon sheet.
-  const cross = document.createElement("span");
-  cross.className = "sheetwrite-icon-slot";
-  cross.setAttribute("aria-hidden", "true");
-  cross.textContent = "×";
-  close_button.append(cross);
+  const glyph = document.createElement("span");
+  glyph.className = "sheetwrite-icon-slot";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.append(iconNode("close", grid.icons()));
+  close_button.append(glyph);
   header.append(title, close_button);
 
   const body = document.createElement("div");

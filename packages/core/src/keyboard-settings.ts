@@ -126,6 +126,8 @@ class KeyboardSettingsPanel {
   private readonly message: HTMLParagraphElement;
   private readonly undo_button: HTMLButtonElement;
   private readonly file: HTMLInputElement;
+  /** The third column's name, shown once a row differs from Excel's default. */
+  private readonly default_label = element("span", "sheetwrite-keys-hidden-label", "Excel default");
 
   constructor(host: KeyboardSettingsHost) {
     this.host = host;
@@ -196,19 +198,17 @@ class KeyboardSettingsPanel {
     head.setAttribute("role", "rowgroup");
     const head_row = element("tr", "");
     head_row.setAttribute("role", "row");
-    for (const [text, hidden] of [
-      ["Command", false],
-      ["Keys", false],
-      ["Excel default", false],
-      ["Reset", true],
-    ] as const) {
-      // The Reset column's cell stays in the sticky header row; only its name is hidden.
-      const cell = element("th", "", hidden ? "" : text);
-      if (hidden) cell.append(element("span", "sheetwrite-keys-hidden-label", text));
+    for (const text of ["Command", "Keys"]) {
+      const cell = table_part("th", "", "columnheader", text);
       cell.scope = "col";
-      cell.setAttribute("role", "columnheader");
       head_row.append(cell);
     }
+    // The third column shows Excel's default and Reset on changed rows only;
+    // while no row is changed its name is for screen readers alone.
+    const default_header = table_part("th", "", "columnheader");
+    default_header.scope = "col";
+    default_header.append(this.default_label);
+    head_row.append(default_header);
     head.append(head_row);
     this.rows = element("tbody", "");
     this.rows.setAttribute("role", "rowgroup");
@@ -283,7 +283,7 @@ class KeyboardSettingsPanel {
       const header = table_part("tr", "sheetwrite-keys-group", "row");
       const title = table_part("th", "", "rowheader", group.label);
       title.scope = "rowgroup";
-      title.colSpan = 4;
+      title.colSpan = 3;
       header.append(title);
       rows.push(header);
       let group_shown = 0;
@@ -315,7 +315,7 @@ class KeyboardSettingsPanel {
             ? "No command has changed keys."
             : `No command matches “${this.query.trim()}”.`,
       );
-      cell.colSpan = 4;
+      cell.colSpan = 3;
       empty.append(cell);
       rows.push(empty);
     }
@@ -323,6 +323,7 @@ class KeyboardSettingsPanel {
     const total =
       shown === COMMAND_COUNT ? `${shown} commands` : `${shown} of ${COMMAND_COUNT} commands`;
     this.count.textContent = `${total}, ${changed} changed`;
+    this.default_label.className = changed === 0 ? "sheetwrite-keys-hidden-label" : "";
   }
 
   private render_row(action: KeyboardAction, label: string, changed: boolean): HTMLTableRowElement {
@@ -376,25 +377,26 @@ class KeyboardSettingsPanel {
     if (unreachable !== null)
       keys_cell.append(element("p", "sheetwrite-keys-warning", unreachable));
 
-    const defaults = table_part(
-      "td",
-      "sheetwrite-keys-default",
-      "cell",
-      defaultKeys(action).map(keysLabel).join(", ") || "None",
-    );
-    defaults.dataset.default = "";
-
-    const reset = table_part("td", "sheetwrite-keys-reset", "cell");
+    // Excel's default and Reset show only where the keys differ from it, so
+    // an unchanged list does not repeat every binding twice.
+    const defaults = table_part("td", "sheetwrite-keys-default", "cell");
     if (!editable) {
-      reset.textContent = "Set by your app";
+      defaults.textContent = "Set by your app";
     } else if (changed) {
+      const text = element(
+        "span",
+        "",
+        `Excel: ${defaultKeys(action).map(keysLabel).join(", ") || "None"}`,
+      );
+      text.dataset.default = "";
       const reset_button = button("sheetwrite-button", "Reset", `Reset ${label}`);
+      reset_button.dataset.variant = "ghost";
       reset_button.dataset.focus = `${action}:reset`;
       reset_button.addEventListener("click", () => this.reset_action(action));
-      reset.append(reset_button);
+      defaults.append(text, reset_button);
     }
 
-    row.append(name, keys_cell, defaults, reset);
+    row.append(name, keys_cell, defaults);
     return row;
   }
 

@@ -110,6 +110,7 @@ export const ICON_NAMES = [
   "importXlsx",
   "settings",
   "keyboardShortcuts",
+  "close",
   "insertSheet",
   "moveCopySheet",
   "tabColor",

@@ -1223,23 +1223,27 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   expect(await page.evaluate(() => window.__keyBindingEvents)).toEqual([
     { bold: ["Mod+Alt+K", "Mod+2"] },
   ]);
-  // A binding's remove button stays folded away until its row has the
-  // pointer or the focus; Tab from the binding reaches it, and it opens.
-  const remove_width = () =>
-    panel
-      .getByRole("button", { name: /^Remove .* from Bold$/ })
-      .first()
-      .evaluate((element) => element.getBoundingClientRect().width);
+  // A binding's remove button and the row's Add keys stay hidden until the
+  // row has the pointer or the focus; Tab from the binding reaches them, and
+  // they show.
+  const remove = panel.getByRole("button", { name: /^Remove .* from Bold$/ }).first();
+  const add = panel.getByRole("button", { name: "Add keys for Bold" });
+  const remove_width = () => remove.evaluate((element) => element.getBoundingClientRect().width);
+  const add_opacity = () => add.evaluate((element) => getComputedStyle(element).opacity);
   await page.mouse.move(0, 0);
   await search.focus();
-  expect(await remove_width()).toBe(0);
+  expect([await remove_width(), await add_opacity()]).toEqual([0, "0"]);
   await panel
     .getByRole("button", { name: /^Change .* for Bold$/ })
     .first()
     .focus();
   await page.keyboard.press("Tab");
-  await expect(panel.getByRole("button", { name: /^Remove .* from Bold$/ }).first()).toBeFocused();
+  await expect(remove).toBeFocused();
   expect(await remove_width()).toBeGreaterThan(0);
+  // Bold's second binding, its remove button, then Add keys.
+  for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
+  await expect(add).toBeFocused();
+  expect(await add_opacity()).toBe("1");
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(grid).toBeFocused();

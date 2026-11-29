@@ -413,11 +413,6 @@
   flex: none;
 }
 
-/* The drawn × is a text glyph: one step up the scale fills its 1lh slot. */
-:is(.sheetwrite-dialog-close, .sheetwrite-panel-close) > .sheetwrite-icon-slot {
-  font-size: var(--sheetwrite-text-xl);
-}
-
 .sheetwrite-dialog-body {
   display: grid;
   flex: 1 1 auto;
