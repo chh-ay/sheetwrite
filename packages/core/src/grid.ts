@@ -239,6 +239,8 @@ export function measureMaxElementHeight(
 }
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
+/** Excel's column limit, A to XFD: the columns a spreadsheet's cell can be in. */
+const MAX_SHEET_COLUMNS = 16_384;
 /** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
 export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
@@ -5147,7 +5149,7 @@ export class GridImpl implements Grid {
       return false;
     }
     if (addr.sheet !== this.active_sheet) this.setActiveSheet(addr.sheet);
-    if (addr.sheet !== this.active_sheet || !this.sheet().columns[addr.col]) return false;
+    if (addr.sheet !== this.active_sheet || !this.reach_column(addr.col)) return false;
 
     const row = this.to_view_row(addr.row);
     if (row !== null) {
@@ -5163,6 +5165,22 @@ export class GridImpl implements Grid {
     this.emit_selection();
     const near = this.nearest_shown_row(addr.row, 1) ?? this.nearest_shown_row(addr.row, -1);
     if (near !== null) this.scrollToCell({ sheet: addr.sheet, row: near, col: addr.col });
+    this.schedule_render();
+    return true;
+  }
+
+  /**
+   * Whether column `col` of the active sheet exists, widening a spreadsheet
+   * to reach it: any column up to Excel's XFD can hold a cell, also one the
+   * grid is too narrow to draw. A data grid's columns come from its data.
+   */
+  private reach_column(col: number): boolean {
+    if (this.sheet().columns[col]) return true;
+    if (this.presentation === "data-grid" || col >= MAX_SHEET_COLUMNS) return false;
+    this.virtual_column_targets.set(this.active_sheet, col + 1);
+    this.active_sheet_cache = null;
+    this.rebuild_column_index();
+    this.apply_layout();
     this.schedule_render();
     return true;
   }

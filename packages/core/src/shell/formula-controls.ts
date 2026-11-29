@@ -121,13 +121,15 @@ export function createNameBox(
     }
     shown.sort((a, b) => a - b);
 
-    // The cells the grid shows and edits: the sheet's columns and the empty
-    // ones past them that fill the grid's width.
+    // Any column up to XFD, as in Excel: going to the range's last column
+    // widens the grid to it when the grid is too narrow to draw it.
     const first = shown[0];
+    const first_sheet_row = first === undefined ? null : grid.sheetRowOf(first);
     if (
       first === undefined ||
-      grid.getCellInput(first, left) === null ||
-      grid.getCellInput(first, right) === null
+      first_sheet_row === null ||
+      (grid.getCellInput(first, right) === null &&
+        !grid.goToCell({ sheet: sheet_id, row: first_sheet_row, col: right }))
     ) {
       input.setAttribute("aria-invalid", "true");
       return;

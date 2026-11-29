@@ -218,15 +218,22 @@ describe("createNameBox", () => {
     });
   });
 
-  it("takes a cell right of the sheet's columns that the grid shows", () => {
+  it("takes any column up to XFD, as Excel does, also one the grid is too narrow to draw", () => {
     const { grid, input, enter } = mount_name_box();
     // The sheet has columns A to C; the test host's width shows empty columns up to I.
     enter("H2");
     expect(input.hasAttribute("aria-invalid")).toBe(false);
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 1, col: 7 } });
 
-    enter("J2");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
+    enter("ZZ9");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 8, col: 701 } });
+    enter("B2:AAB3");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(grid.getSelection()).toEqual({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 703 } },
+    });
   });
 
   it("shows and reads the sheet's row numbers under a filter, as Excel does", () => {
@@ -301,7 +308,7 @@ describe("createNameBox", () => {
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
     const before = grid.getSelection();
 
-    for (const bad of ["", "5B", "A0", "ZZ9", "A999", "A1:", "A1:A999"]) {
+    for (const bad of ["", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999"]) {
       enter(bad);
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(grid.getSelection()).toEqual(before);

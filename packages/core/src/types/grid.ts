@@ -1307,8 +1307,10 @@ export interface Grid {
    * it, Up and Down move to the nearest row that shows, and Left and Right
    * stay on its row. Typing, F2 and Backspace edit it in the spreadsheet
    * shell's formula bar; a grid without a formula bar does nothing on them,
-   * as the cell has no place on screen for its editor. Returns false,
-   * changing nothing, for a cell outside the sheet.
+   * as the cell has no place on screen for its editor. A spreadsheet accepts
+   * any column up to Excel's XFD and widens to it, however narrow the grid;
+   * a data grid only its own columns. Returns false, changing nothing, for a
+   * cell outside the sheet.
    */
   goToCell(addr: CellAddress): boolean;
   /**
