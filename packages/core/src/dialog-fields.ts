@@ -1,0 +1,176 @@
+/**
+ * The controls dialogs share: a labelled field, a select, a text box, a
+ * checkbox, a radio group, and the tabs of Format Cells and Data Validation.
+ * They carry the classes the dialog layout in `grid.css` styles, so every
+ * dialog lines up the same way. They load with the dialogs that use them.
+ */
+
+/** A label over its control. */
+export function dialogField(label: string, control: HTMLElement): HTMLLabelElement {
+  const wrapper = document.createElement("label");
+  wrapper.className = "sheetwrite-dialog-field";
+  const text = document.createElement("span");
+  text.className = "sheetwrite-dialog-label";
+  text.textContent = label;
+  wrapper.append(text, control);
+  return wrapper;
+}
+
+/** A `<select>` with `[value, label]` options. */
+export function dialogSelect(
+  options: readonly (readonly [string, string])[],
+  value: string,
+): HTMLSelectElement {
+  const element = document.createElement("select");
+  element.className = "sheetwrite-dialog-control";
+  for (const [option_value, label] of options) {
+    const option = document.createElement("option");
+    option.value = option_value;
+    option.textContent = label;
+    element.append(option);
+  }
+  element.value = value;
+  return element;
+}
+
+/** A one-line text box, or a multi-line one. */
+export function dialogTextBox(
+  value: string,
+  maxLength: number,
+  multiline = false,
+): HTMLInputElement | HTMLTextAreaElement {
+  const element = document.createElement(multiline ? "textarea" : "input");
+  element.className = "sheetwrite-dialog-control";
+  element.maxLength = maxLength;
+  element.value = value;
+  return element;
+}
+
+/** A checkbox whose whole row is its label. */
+export function dialogCheckbox(
+  label: string | Node,
+  checked: boolean,
+): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
+  const wrapper = document.createElement("label");
+  wrapper.className = "sheetwrite-dialog-choice";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  wrapper.append(input, label);
+  return { wrapper, input };
+}
+
+/**
+ * A group of radio buttons under `legend`; `value()` is the checked one's
+ * value. Without a legend, the caller names the group (`aria-labelledby`).
+ */
+export function dialogRadios(
+  name: string,
+  legend: string | null,
+  options: readonly (readonly [string, string | Node])[],
+  value: string,
+): { group: HTMLFieldSetElement; inputs: HTMLInputElement[]; value: () => string } {
+  const group = document.createElement("fieldset");
+  group.className = "sheetwrite-dialog-choices";
+  if (legend !== null) {
+    const title = document.createElement("legend");
+    title.className = "sheetwrite-dialog-legend";
+    title.textContent = legend;
+    group.append(title);
+  }
+  const inputs = options.map(([option_value, label]) => {
+    const wrapper = document.createElement("label");
+    wrapper.className = "sheetwrite-dialog-choice";
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = name;
+    input.value = option_value;
+    input.checked = option_value === value;
+    wrapper.append(input, label);
+    group.append(wrapper);
+    return input;
+  });
+  return {
+    group,
+    inputs,
+    value: () => inputs.find((input) => input.checked)?.value ?? value,
+  };
+}
+
+/** What {@link dialogTabs} returns. */
+export interface DialogTabs {
+  /** The tab list, to place above the panels. */
+  readonly list: HTMLElement;
+  /** One panel per tab, in order. */
+  readonly panels: readonly HTMLElement[];
+  /** Add a tab and return its panel. */
+  add(label: string): HTMLElement;
+  /** Show the panel of tab `index`, and focus its tab with `focus`. */
+  show(index: number, focus?: boolean): void;
+  /** The tab buttons, in order. */
+  readonly tabs: readonly HTMLButtonElement[];
+}
+
+/**
+ * Tabs over panels, by the ARIA tabs pattern: Left and Right arrows move
+ * between the tabs (wrapping), Home and End go to the first and last, and Tab
+ * enters the shown panel. `id` prefixes the elements' IDs.
+ */
+export function dialogTabs(id: string, label: string): DialogTabs {
+  const list = document.createElement("div");
+  list.className = "sheetwrite-dialog-tabs";
+  list.setAttribute("role", "tablist");
+  list.setAttribute("aria-label", label);
+  const tabs: HTMLButtonElement[] = [];
+  const panels: HTMLElement[] = [];
+
+  const show = (index: number, focus = false): void => {
+    for (const [at, tab] of tabs.entries()) {
+      const selected = at === index;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      const panel = panels[at];
+      if (panel) panel.hidden = !selected;
+    }
+    if (focus) tabs[index]?.focus();
+  };
+
+  const add = (text: string): HTMLElement => {
+    const index = tabs.length;
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = `${id}-tab-${index}`;
+    tab.className = "sheetwrite-dialog-tab";
+    tab.setAttribute("role", "tab");
+    tab.textContent = text;
+    const panel = document.createElement("div");
+    panel.id = `${id}-panel-${index}`;
+    panel.className = "sheetwrite-dialog-section";
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    tab.setAttribute("aria-controls", panel.id);
+    tab.addEventListener("click", () => show(index));
+    tabs.push(tab);
+    panels.push(panel);
+    list.append(tab);
+    return panel;
+  };
+
+  list.addEventListener("keydown", (event) => {
+    const current = tabs.findIndex((tab) => tab === event.target);
+    if (current < 0) return;
+    const last = tabs.length - 1;
+    const moves: Readonly<Record<string, number>> = {
+      ArrowRight: current === last ? 0 : current + 1,
+      ArrowLeft: current === 0 ? last : current - 1,
+      Home: 0,
+      End: last,
+    };
+    const next = moves[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    show(next, true);
+  });
+
+  return { list, panels, tabs, add, show };
+}

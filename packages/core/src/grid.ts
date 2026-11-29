@@ -71,7 +71,7 @@ import {
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
-import { mergeSelection } from "./merge-command.js";
+import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import { type NoteCell, NotePopover } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
@@ -3411,10 +3411,12 @@ export class GridImpl implements Grid {
    * otherwise it merges now.
    */
   private merge_cells(center: boolean, options?: { ask?: boolean }): void {
-    const warn = (message: string): Promise<boolean> =>
+    const warn = ({ message, details }: MergeWarning): Promise<boolean> =>
       this.open_dialog(
         import("./dialog.js"),
-        (dialogs, host) => dialogs.confirmDialog(host, { title: "Merge Cells", message }).result,
+        (dialogs, host) =>
+          dialogs.confirmDialog(host, { title: "Merge Cells", message, details, ok: "Merge" })
+            .result,
       ).then((ok) => ok === true);
     mergeSelection(this.style_deps, center, options?.ask ? warn : undefined);
   }

@@ -287,8 +287,9 @@ function choice_group(
   keys: Map<string, HTMLInputElement>,
 ): { group: HTMLFieldSetElement; radios: HTMLInputElement[] } {
   const group = document.createElement("fieldset");
-  group.className = "sheetwrite-paste-special-group";
+  group.className = "sheetwrite-dialog-choices sheetwrite-paste-special-group";
   const legend = document.createElement("legend");
+  legend.className = "sheetwrite-dialog-legend";
   legend.textContent = legend_text;
   group.append(legend);
   const radios: HTMLInputElement[] = [];
@@ -333,7 +334,7 @@ export async function pasteSpecialDialog(
     keys,
   );
   const checks = document.createElement("div");
-  checks.className = "sheetwrite-paste-special-checks";
+  checks.className = "sheetwrite-dialog-row sheetwrite-paste-special-checks";
   const checkbox = (text: string, key: string): HTMLInputElement => {
     const label = document.createElement("label");
     label.className = "sheetwrite-dialog-choice";
@@ -359,9 +360,10 @@ export async function pasteSpecialDialog(
 
   const dialog = openDialog(host, {
     title: "Paste Special",
+    size: "medium",
     body: form,
     buttons: [
-      { label: "Paste Link", value: "link" },
+      { label: "Paste Link", value: "link", start: true },
       { label: "OK", value: "ok", default: true },
       { label: "Cancel", value: "cancel" },
     ],
@@ -369,8 +371,9 @@ export async function pasteSpecialDialog(
     initialFocus: first,
   });
   dialog.element.classList.add("sheetwrite-paste-special-dialog");
-  const buttons = dialog.element.querySelectorAll<HTMLButtonElement>(".sheetwrite-dialog-button");
-  const link = buttons[0];
+  const link = [
+    ...dialog.element.querySelectorAll<HTMLButtonElement>(".sheetwrite-dialog-button"),
+  ].find((button) => button.textContent === "Paste Link");
   if (link) link.accessKey = "l";
 
   const chosen = (radios: HTMLInputElement[]): string =>

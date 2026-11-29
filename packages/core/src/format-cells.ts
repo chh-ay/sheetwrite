@@ -4,6 +4,13 @@
  * the dialog shell it uses.
  */
 
+import {
+  dialogCheckbox as checkbox,
+  dialogField as field,
+  dialogRadios,
+  dialogSelect as select,
+  dialogTabs,
+} from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import {
   DATE_TYPES,
@@ -61,67 +68,10 @@ const CATEGORIES: readonly NumberCategory[] = [
   "Custom",
 ];
 
-/** Label text for a control, and the wrapper that holds both. */
-function field(label: string, control: HTMLElement): HTMLLabelElement {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-field";
-  const text = document.createElement("span");
-  text.textContent = label;
-  wrapper.append(text, control);
-  return wrapper;
-}
-
-function select(options: readonly (readonly [string, string])[], value: string): HTMLSelectElement {
-  const element = document.createElement("select");
-  element.className = "sheetwrite-dialog-control";
-  for (const [option_value, label] of options) {
-    const option = document.createElement("option");
-    option.value = option_value;
-    option.textContent = label;
-    element.append(option);
-  }
-  element.value = value;
-  return element;
-}
-
-function checkbox(
-  label: string,
-  checked: boolean,
-): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-choice";
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.checked = checked;
-  wrapper.append(input, label);
-  return { wrapper, input };
-}
-
-function radios(
-  name: string,
-  options: readonly (readonly [string, string])[],
-  value: string,
-): { group: HTMLFieldSetElement; value: () => string; inputs: HTMLInputElement[] } {
-  const group = document.createElement("fieldset");
-  group.className = "sheetwrite-dialog-choices";
-  const inputs = options.map(([option_value, label]) => {
-    const wrapper = document.createElement("label");
-    wrapper.className = "sheetwrite-dialog-choice";
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.name = name;
-    input.value = option_value;
-    input.checked = option_value === value;
-    wrapper.append(input, label);
-    group.append(wrapper);
-    return input;
-  });
-  return {
-    group,
-    inputs,
-    value: () => inputs.find((input) => input.checked)?.value ?? value,
-  };
-}
+/** The value the Negative numbers choices show, as Excel's list does. */
+const NEGATIVE_EXAMPLE = -1234.1;
+/** March 14 2026, 1:30:55 PM: the date and time the types show for a cell without a number. */
+const EXAMPLE_DATE_TIME = 46095.5631365741;
 
 /** `#rgb` or `#rrggbb` as the `#rrggbb` a color input takes; black otherwise. */
 function color_input_value(color: string | undefined): string {
@@ -187,73 +137,15 @@ export function formatCellsDialog(
   const { style } = input;
   const body = document.createElement("div");
   body.className = "sheetwrite-format-cells";
+  const tabs = dialogTabs(id, "Format Cells");
 
-  const tab_list = document.createElement("div");
-  tab_list.setAttribute("role", "tablist");
-  tab_list.setAttribute("aria-label", "Format Cells");
-  tab_list.className = "sheetwrite-format-cells-tabs";
-  const tabs: HTMLButtonElement[] = [];
-  const panels: HTMLDivElement[] = [];
-  const add_tab = (label: string): HTMLDivElement => {
-    const index = tabs.length;
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.id = `${id}-tab-${index}`;
-    tab.className = "sheetwrite-format-cells-tab";
-    tab.setAttribute("role", "tab");
-    tab.textContent = label;
-    const panel = document.createElement("div");
-    panel.id = `${id}-panel-${index}`;
-    panel.className = "sheetwrite-format-cells-panel";
-    panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", tab.id);
-    tab.setAttribute("aria-controls", panel.id);
-    tab.addEventListener("click", () => show_tab(index));
-    tabs.push(tab);
-    panels.push(panel);
-    tab_list.append(tab);
-    return panel;
-  };
-  const show_tab = (index: number, focus = false): void => {
-    for (const [at, tab] of tabs.entries()) {
-      const selected = at === index;
-      tab.setAttribute("aria-selected", String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      panels[at]!.hidden = !selected;
-    }
-    if (focus) tabs[index]?.focus();
-  };
-  tab_list.addEventListener("keydown", (event) => {
-    const current = tabs.findIndex((tab) => tab === event.target);
-    if (current < 0) return;
-    const last = tabs.length - 1;
-    const next =
-      event.key === "ArrowRight"
-        ? current === last
-          ? 0
-          : current + 1
-        : event.key === "ArrowLeft"
-          ? current === 0
-            ? last
-            : current - 1
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? last
-              : -1;
-    if (next < 0) return;
-    event.preventDefault();
-    show_tab(next, true);
-  });
-
-  const number_panel = add_tab("Number");
+  const number_panel = tabs.add("Number");
   const start_parts = numberFormatParts(style.numberFormat);
   const start_code = numberFormatCode(start_parts);
   const category = select(
     CATEGORIES.map((name) => [name, name] as const),
     start_parts.category,
   );
-  category.size = CATEGORIES.length;
   const decimals = document.createElement("input");
   decimals.type = "number";
   decimals.min = "0";
@@ -268,12 +160,14 @@ export function formatCellsDialog(
     ],
     start_parts.parentheses ? "parentheses" : "minus",
   );
+  // Excel lists each date and time type as a value in it: the cell's own, or its example.
+  const example = typeof input.sample === "number" ? input.sample : EXAMPLE_DATE_TIME;
   const date_type = select(
-    DATE_TYPES.map((code) => [code, code] as const),
+    DATE_TYPES.map((code) => [code, formatNumber(example, code)] as const),
     start_parts.category === "Date" ? start_parts.code : DATE_TYPES[0]!,
   );
   const time_type = select(
-    TIME_TYPES.map((code) => [code, code] as const),
+    TIME_TYPES.map((code) => [code, formatNumber(example, code)] as const),
     start_parts.category === "Time" ? start_parts.code : TIME_TYPES[0]!,
   );
   const fraction_type = select(
@@ -285,8 +179,13 @@ export function formatCellsDialog(
   custom.className = "sheetwrite-dialog-control";
   custom.maxLength = 255;
   custom.value = start_code;
+  const custom_error = document.createElement("span");
+  custom_error.id = `${id}-custom-error`;
+  custom_error.className = "sheetwrite-dialog-error";
+  custom_error.textContent = "Enter a format code.";
+  custom_error.hidden = true;
   const sample = document.createElement("output");
-  sample.className = "sheetwrite-format-cells-sample";
+  sample.className = "sheetwrite-dialog-preview sheetwrite-format-cells-sample";
   sample.setAttribute("aria-live", "polite");
   const decimals_field = field("Decimal places", decimals);
   const negative_field = field("Negative numbers", negative);
@@ -294,6 +193,7 @@ export function formatCellsDialog(
   const time_field = field("Type", time_type);
   const fraction_field = field("Type", fraction_type);
   const custom_field = field("Type", custom);
+  custom_field.append(custom_error);
   const parts = (): NumberFormatParts => {
     const name = category.value as NumberCategory;
     const count = Math.min(MAX_DECIMALS, Math.max(0, Math.trunc(Number(decimals.value) || 0)));
@@ -327,8 +227,17 @@ export function formatCellsDialog(
     time_field.hidden = name !== "Time";
     fraction_field.hidden = name !== "Fraction";
     custom_field.hidden = name !== "Custom";
+    // The negative choices show -1234.10 in the format each would make, as Excel's list does.
+    for (const option of negative.options) {
+      const code = numberFormatCode({ ...parts(), parentheses: option.value === "parentheses" });
+      option.textContent = formatNumber(NEGATIVE_EXAMPLE, code);
+    }
     const code = numberFormatCode(parts());
-    custom.setAttribute("aria-invalid", String(name === "Custom" && code === ""));
+    const missing = name === "Custom" && code === "";
+    custom.setAttribute("aria-invalid", String(missing));
+    if (missing) custom.setAttribute("aria-describedby", custom_error.id);
+    else custom.removeAttribute("aria-describedby");
+    custom_error.hidden = !missing;
     let shown = "";
     if (input.sample !== null && input.sample !== "" && code !== "") {
       try {
@@ -362,9 +271,11 @@ export function formatCellsDialog(
     control.addEventListener("input", refresh_number);
     control.addEventListener("change", refresh_number);
   }
+  const category_row = document.createElement("div");
+  category_row.className = "sheetwrite-dialog-row";
+  category_row.append(field("Category", category), field("Sample", sample));
   number_panel.append(
-    field("Category", category),
-    field("Sample", sample),
+    category_row,
     decimals_field,
     thousands.wrapper,
     negative_field,
@@ -375,7 +286,7 @@ export function formatCellsDialog(
   );
   refresh_number();
 
-  const alignment_panel = add_tab("Alignment");
+  const alignment_panel = tabs.add("Alignment");
   const start_align = style.align ?? "general";
   const start_vertical = style.verticalAlign ?? "middle";
   const horizontal = select(
@@ -396,13 +307,12 @@ export function formatCellsDialog(
     start_vertical,
   );
   const wrap = checkbox("Wrap text", style.wrap === true);
-  alignment_panel.append(
-    field("Horizontal", horizontal),
-    field("Vertical", vertical),
-    wrap.wrapper,
-  );
+  const alignment_row = document.createElement("div");
+  alignment_row.className = "sheetwrite-dialog-row";
+  alignment_row.append(field("Horizontal", horizontal), field("Vertical", vertical));
+  alignment_panel.append(alignment_row, wrap.wrapper);
 
-  const font_panel = add_tab("Font");
+  const font_panel = tabs.add("Font");
   const theme_font = fontShorthandParts(input.font);
   const start_family = style.fontFamily ?? "";
   const family = select(
@@ -430,25 +340,36 @@ export function formatCellsDialog(
   const automatic_color = checkbox("Automatic color", style.color === undefined);
   const color = document.createElement("input");
   color.type = "color";
+  color.className = "sheetwrite-dialog-control";
   color.value = color_input_value(style.color);
   color.disabled = style.color === undefined;
   automatic_color.input.addEventListener("change", () => {
     color.disabled = automatic_color.input.checked;
   });
-  font_panel.append(
-    field("Font", family),
-    field("Size", size),
+  const font_row = document.createElement("div");
+  font_row.className = "sheetwrite-dialog-row";
+  font_row.append(field("Font", family), field("Size", size));
+  const effects = document.createElement("fieldset");
+  effects.className = "sheetwrite-dialog-choices";
+  const effects_legend = document.createElement("legend");
+  effects_legend.className = "sheetwrite-dialog-legend";
+  effects_legend.textContent = "Font style";
+  effects.append(
+    effects_legend,
     bold.wrapper,
     italic.wrapper,
     underline.wrapper,
     strikethrough.wrapper,
-    automatic_color.wrapper,
-    field("Color", color),
   );
+  const color_row = document.createElement("div");
+  color_row.className = "sheetwrite-dialog-row";
+  color_row.append(automatic_color.wrapper, field("Color", color));
+  font_panel.append(font_row, effects, color_row);
 
-  const border_panel = add_tab("Border");
-  const border = radios(
+  const border_panel = tabs.add("Border");
+  const border = dialogRadios(
     `${id}-border`,
+    "Presets",
     [
       ["keep", "No change"],
       ["none", "None"],
@@ -462,21 +383,21 @@ export function formatCellsDialog(
     ],
     "keep",
   );
-  border.group.setAttribute("aria-label", "Presets");
   border_panel.append(border.group);
 
-  const fill_panel = add_tab("Fill");
+  const fill_panel = tabs.add("Fill");
   const start_fill = style.backgroundColor === undefined ? "none" : "color";
-  const fill = radios(
+  const fill = dialogRadios(
     `${id}-fill`,
+    "Background Color",
     [
-      ["none", "No fill"],
+      ["none", "No Color"],
       ["color", "Color"],
     ],
     start_fill,
   );
-  fill.group.setAttribute("aria-label", "Background");
   const fill_color = document.createElement("input");
+  fill_color.className = "sheetwrite-dialog-control";
   fill_color.type = "color";
   fill_color.value = color_input_value(style.backgroundColor ?? "#ffffff");
   fill_color.setAttribute("aria-label", "Background color");
@@ -485,8 +406,8 @@ export function formatCellsDialog(
   });
   fill_panel.append(fill.group, fill_color);
 
-  body.append(tab_list, ...panels);
-  show_tab(0);
+  body.append(tabs.list, ...tabs.panels);
+  tabs.show(0);
   // Each setting the user changes previews at once, as OK would apply it.
   const notify = (): void => input.onChange?.(change());
   body.addEventListener("input", notify);
@@ -530,16 +451,17 @@ export function formatCellsDialog(
 
   const dialog = openDialog(grid, {
     title: "Format Cells",
+    size: "large",
     body,
     buttons: [
       { label: "OK", value: "ok", default: true },
       { label: "Cancel", value: "cancel" },
     ],
     cancel: "cancel",
-    initialFocus: tabs[0],
+    initialFocus: tabs.tabs[0],
     accept: () => {
       if (category.value !== "Custom" || custom.value.trim() !== "") return true;
-      show_tab(0);
+      tabs.show(0);
       custom.focus();
       return false;
     },
