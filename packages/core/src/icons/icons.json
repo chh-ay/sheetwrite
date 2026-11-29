@@ -185,6 +185,18 @@
       "column": 8,
       "row": 3
     },
+    "borderInside": {
+      "column": 9,
+      "row": 3
+    },
+    "borderInsideHorizontal": {
+      "column": 10,
+      "row": 3
+    },
+    "borderInsideVertical": {
+      "column": 11,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4

@@ -73,7 +73,7 @@ For `pointerType: "touch"` the policy is:
 
 ## Mouse and pen
 
-Mouse and pen behave classically: any drag from a cell extends the selection, and hovering a resize boundary shows the resize cursor.
+Mouse and pen work as on a desktop: a drag from a cell extends the selection, and hovering a resize boundary shows the resize cursor.
 
 ## Options
 
@@ -83,7 +83,7 @@ Touch has no options of its own. The gestures above follow the same settings as 
 
 - A `pointercancel` (for example, when the browser reclaims the gesture) abandons the drag without committing.
 - The scroller sets `touch-action: pan-x pan-y`. This keeps native panning, but disables double-tap zoom so that captured drags keep receiving `pointermove`.
-- Long-press to open the context menu on touch is deferred. When it is added, it must cancel on move to respect the native-scroll rule.
+- A long press on a cell does not open the context menu.
 
 ## See also
 

@@ -1,6 +1,6 @@
 ---
 title: Custom editors
-description: Replace the stock cell editor with a host-supplied editor for a column.
+description: Replace the stock cell editor with your own editor for a column.
 ---
 
 Set `Column.editor` to a key in `GridOptions.editors`, and Sheetwrite mounts your editor over the active cell.
@@ -72,17 +72,17 @@ When the user edits a cell in a column with `editor: "status"`, a select list op
 
 ## Editor contract
 
-One retained wrapper and one `CellEditorInstance` exist per active edit:
+Each edit gets one editor instance (`CellEditorInstance`) inside one wrapper element that the grid keeps until the edit ends:
 
 | Hook / value | Guarantee |
 | --- | --- |
 | `mount(host, context)` | Runs once. The host is positioned over the active cell. |
-| `context.address` / `viewAddress` | Canonical data-row and current displayed-row snapshots. They are readonly; mutating a JavaScript object received by the editor cannot retarget the edit. |
+| `context.address` / `viewAddress` | The cell's address in the data (`address`) and where it shows now, after any sort or filter (`viewAddress`). Both are read-only copies; changing them does not move the edit. |
 | `context.value` / `text` / `initialInput` | Resolved scalar, formatted text, and optional typed character. |
 | `context.label` | Accessible name derived from the semantic or positional header plus the row number. |
 | `context.signal` | Aborted before the editor's `cancel()` or `destroy()` hook on cancel, commit, reset, or unmount. |
-| `context.commit()` / `cancel()` | Optional editor-driven completion using the canonical path. A non-string commit from untyped JavaScript cancels safely. |
-| `update(context)` | External value, theme, zoom, view permutation, or geometry-sensitive state changed without replacing ownership. |
+| `context.commit()` / `cancel()` | Let the editor finish the edit itself, the same way Enter or Escape does. A commit with a value that is not a string, from untyped JavaScript, cancels instead. |
+| `update(context)` | Something outside the editor changed: the value, theme, zoom, sort or filter order, or the cell's size. The same editor instance stays. |
 | `reposition(rect)` | The active cell moved or resized. |
 | `commit()` | May return input synchronously or asynchronously; duplicate completion is ignored. |
 | `cancel()` | Notification before a host-requested cancellation; the signal is already aborted. |
@@ -206,5 +206,5 @@ An asynchronous commit stays bound to the data row captured at `mount`. This hol
 ## See also
 
 - [Grid options and presentation](/docs/features/grid/options-and-presentation/)
-- [Interaction → Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing)
+- [Editing and clipboard → Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing)
 - Generated [`CellEditor`](/docs/api/core/cell-editor/), [`CellEditorContext`](/docs/api/core/cell-editor-context/) and [`CellEditorInstance`](/docs/api/core/cell-editor-instance/) contracts

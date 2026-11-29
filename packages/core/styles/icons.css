@@ -213,6 +213,18 @@
   --sheetwrite-icon-x: -12;
   --sheetwrite-icon-y: -4.5;
 }
+.sheetwrite-icon[data-icon="borderInside"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -4.5;
+}
+.sheetwrite-icon[data-icon="borderInsideHorizontal"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -4.5;
+}
+.sheetwrite-icon[data-icon="borderInsideVertical"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -4.5;
+}
 .sheetwrite-icon[data-icon="currency"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -6;
