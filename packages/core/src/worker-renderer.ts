@@ -139,6 +139,8 @@ export class WorkerRenderer implements Renderer {
     private readonly workerUrl?: string | URL,
     private readonly options: WorkerRendererOptions = {},
     private readonly onFailure?: (error: SheetwriteError) => void,
+    /** Called when the worker reports its first painted frame. */
+    private readonly on_first_frame?: () => void,
   ) {}
 
   mount(host: HTMLElement, theme: Theme): void {
@@ -420,6 +422,7 @@ export class WorkerRenderer implements Renderer {
       case "painted":
         this.frame_generation++;
         if (this.canvas) this.canvas.dataset.workerFrame = String(this.frame_generation);
+        if (this.frame_generation === 1) this.on_first_frame?.();
         break;
       default:
         // A worker from another release (a stale `workerUrl` copy) can send

@@ -22,9 +22,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button,
-input {
-  font: inherit;
+/* In the reset's layer, so a control's own font (the control box in
+   components.css has no specificity) outranks it. */
+@layer base {
+  button,
+  input {
+    font: inherit;
+  }
 }
 
 button,
@@ -55,8 +59,8 @@ a {
   }
 
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: var(--sw-scrollbar-size);
+    height: var(--sw-scrollbar-size);
   }
 
   ::-webkit-scrollbar-track {
@@ -64,8 +68,8 @@ a {
   }
 
   ::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: var(--sw-radius-pill);
+    border: calc(2 * var(--sw-hairline)) solid transparent;
+    border-radius: var(--sw-radius-round);
     background: var(--sw-scrollbar-thumb);
     background-clip: padding-box;
   }
@@ -84,8 +88,8 @@ a {
    only the canvas grid host is exempt because its cell selection is the focus
    affordance. Forced-colors mode keeps the outline in the system colour. */
 :focus-visible {
-  outline: var(--sw-focus-ring-width) solid var(--sw-focus-ring);
-  outline-offset: var(--sw-focus-ring-offset);
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }
 
 .sheetwrite:focus-visible {
@@ -93,31 +97,30 @@ a {
 }
 
 .expressive-code pre:focus-visible {
-  outline-offset: calc(-1 * var(--sw-focus-ring-width));
+  outline-offset: calc(-1 * var(--sw-focus-width));
 }
 
 /* Text links get a rounded ring shape so the ring never reads as a bare rectangle. */
 .sw-prose a:focus-visible,
 .sw-document__footer a:focus-visible {
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
 }
 
 .sw-visually-hidden {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--sw-hairline);
+  height: var(--sw-hairline);
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 
+/* A primary button parked off screen until it takes focus. */
 .sw-skip-link {
   position: fixed;
-  top: 0.65rem;
-  left: 0.65rem;
-  z-index: 2000;
-  border-radius: var(--sw-radius-md);
-  padding: var(--sw-space-2) var(--sw-space-4);
+  top: var(--sw-space-3);
+  left: var(--sw-space-3);
+  z-index: var(--sw-z-skip);
   color: var(--sw-accent-ink);
   background: var(--sw-accent);
   font-weight: var(--sw-weight-bold);
@@ -129,30 +132,18 @@ a {
 }
 
 .sw-search-button {
-  display: flex;
   width: 100%;
-  height: 2.35rem;
-  align-items: center;
-  gap: var(--sw-space-3);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
-  padding-inline: var(--sw-space-3);
+  justify-content: flex-start;
+  border-color: var(--sw-border);
   color: var(--sw-fg-muted);
   background: var(--sw-surface-0);
+  font-weight: var(--sw-weight-regular);
   text-align: left;
-  cursor: pointer;
 }
 
 .sw-search-button:hover {
   border-color: var(--sw-border-strong);
   background: var(--sw-surface-2);
-}
-
-/* The global 2px ring hugging the full-width pill reads as a broken border;
-   an accent border with a soft halo matches the input inside the dialog. */
-.sw-search-button:focus-visible {
-  border-color: var(--sw-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-accent) 45%, transparent);
 }
 
 /* The label shortens with an ellipsis before it can break into two lines. */
@@ -165,27 +156,32 @@ a {
   white-space: nowrap;
 }
 
-/* Fixed width, so the label switching from ⌘K to Ctrl K after hydration
+/* A key chip set into the field's end: it sits one inset from the field's
+   edges on every side, with the inner radius, so the two stay concentric.
+   Fixed width, so the label switching from ⌘K to Ctrl K after hydration
    moves nothing around it. */
 .sw-search-button kbd {
+  --sw-edge: calc(var(--sw-inset) - var(--sw-px));
   flex: none;
-  width: 3.75rem;
+  width: var(--sw-kbd-width);
   text-align: center;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
-  padding: 0 var(--sw-space-1-5);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-inner);
   color: var(--sw-fg-muted);
   background: var(--sw-surface-1);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.55 var(--sw-font-mono);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-control)
+    var(--sw-font-mono);
 }
 
+/* A modal: the large radius, and every row inside sits two paddings in, so
+   its control radius stays concentric with the dialog's. */
 .sw-search-dialog {
-  width: min(43rem, calc(100vw - 2rem));
+  width: min(var(--sw-dialog-width), 100vw - 2 * var(--sw-space-4));
   /* The global margin reset removes the UA's dialog centering; restore it
      as a top-centered command palette. */
   margin: clamp(var(--sw-space-8), 12vh, var(--sw-space-section)) auto auto;
-  max-height: min(42rem, calc(100vh - 4rem));
-  border: 1px solid var(--sw-border-strong);
+  max-height: min(var(--sw-dialog-height), 100vh - 2 * var(--sw-space-8));
+  border: var(--sw-hairline) solid var(--sw-border-strong);
   border-radius: var(--sw-radius-lg);
   padding: 0;
   color: var(--sw-fg);
@@ -195,7 +191,7 @@ a {
 
 .sw-search-dialog::backdrop {
   background: var(--sw-backdrop);
-  backdrop-filter: blur(5px);
+  backdrop-filter: blur(var(--sw-blur-backdrop));
 }
 
 /* The dialog is the focus context; a ring hugging the borderless input
@@ -207,9 +203,9 @@ a {
 .sw-search-dialog form {
   display: flex;
   align-items: center;
-  gap: var(--sw-space-3);
-  padding: var(--sw-space-3);
-  border-bottom: 1px solid var(--sw-border);
+  gap: var(--sw-gap);
+  padding: calc(2 * var(--sw-py));
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-search-dialog label {
@@ -217,7 +213,7 @@ a {
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: var(--sw-space-3);
+  gap: var(--sw-gap);
 }
 
 .sw-search-dialog input {
@@ -230,21 +226,22 @@ a {
   font-size: var(--sw-text-body);
 }
 
+/* Esc: a dense control. */
 .sw-search-dialog form > button {
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-sm);
-  padding: var(--sw-space-1) var(--sw-space-2);
+  --sw-target-fine: var(--sw-target-dense);
+  border-color: var(--sw-border);
   color: var(--sw-fg-muted);
   background: var(--sw-surface-2);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) var(--sw-font-mono);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-control)
+    var(--sw-font-mono);
 }
 
 .sw-search-results {
   display: grid;
-  gap: var(--sw-space-1);
+  gap: var(--sw-inset);
   overflow: auto;
-  max-height: 32rem;
-  padding: var(--sw-space-3);
+  max-height: var(--sw-dialog-list-height);
+  padding: calc(2 * var(--sw-py));
 }
 
 .sw-search-status {
@@ -252,11 +249,12 @@ a {
   color: var(--sw-fg-muted);
 }
 
+/* A row: control padding and radius, so it is concentric in the dialog. */
 .sw-search-results a {
   display: grid;
-  gap: var(--sw-space-1);
-  border-radius: var(--sw-radius-md);
-  padding: var(--sw-space-3);
+  gap: var(--sw-inset);
+  border-radius: var(--sw-radius);
+  padding: var(--sw-py) var(--sw-px);
   color: var(--sw-fg);
   text-decoration: none;
 }
@@ -286,12 +284,13 @@ a {
 .sw-search-results a strong code {
   overflow: hidden;
   flex: 0 1 auto;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-inner);
   padding: var(--sw-space-0-5) var(--sw-space-1-5);
   color: var(--sw-fg-muted);
   background: var(--sw-surface-2);
-  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / 1.5 var(--sw-font-mono);
+  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-control)
+    var(--sw-font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -300,7 +299,7 @@ a {
 .sw-search-results a span mark {
   color: var(--sw-accent-strong);
   background: color-mix(in srgb, var(--sw-accent) 14%, transparent);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
 }
 
 .sw-prose {
@@ -339,7 +338,7 @@ a {
 
 .sw-prose p,
 .sw-prose li {
-  max-width: 47rem;
+  max-width: var(--sw-measure-prose);
 }
 
 .sw-prose p {
@@ -374,16 +373,16 @@ a {
   color: var(--sw-accent-strong);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--sw-accent) 45%, transparent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
+  text-decoration-thickness: var(--sw-hairline);
+  text-underline-offset: var(--sw-underline-offset);
   transition:
-    text-decoration-color 140ms ease,
-    text-decoration-thickness 140ms ease;
+    text-decoration-color var(--sw-motion-fast) var(--sw-motion-standard),
+    text-decoration-thickness var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-prose a:hover {
   text-decoration-color: currentColor;
-  text-decoration-thickness: 2px;
+  text-decoration-thickness: calc(2 * var(--sw-hairline));
 }
 
 .sw-prose strong {
@@ -394,13 +393,16 @@ a {
 /* Inline code is a quiet tint, not a boxed chip: dense API prose has many of
    them, and borders turn a sentence into a row of buttons. */
 .sw-prose :not(pre) > code {
-  border-radius: var(--sw-radius-sm);
-  padding: 0.12em 0.36em;
+  --sw-py: 0.12em;
+  --sw-px: 0.36em;
+  /* The radius policy on the chip's own half height (no control floor). */
+  border-radius: calc((var(--sw-py) + var(--sw-lh) / 2) * var(--sw-radius-policy));
+  padding: var(--sw-py) var(--sw-px);
   color: var(--sw-fg-strong);
   background: color-mix(in srgb, var(--sw-fg) 7%, transparent);
   /* Slightly smaller than the text around it, but never under 12 px: inside
      small labels and table headers, 0.86em alone gives 10–11 px. */
-  font: max(0.86em, var(--sw-text-eyebrow)) var(--sw-font-mono);
+  font: max(var(--sw-code-inline-size), var(--sw-text-eyebrow)) var(--sw-font-mono);
   /* A long identifier breaks inside the chip instead of widening the page. */
   overflow-wrap: anywhere;
 }
@@ -425,13 +427,13 @@ a {
   overflow-x: auto;
   background:
     linear-gradient(to right, var(--sw-table-cover, var(--sw-surface-1)) 40%, transparent) left /
-      2rem 100% no-repeat local,
+      var(--sw-scroll-cover) 100% no-repeat local,
     linear-gradient(to left, var(--sw-table-cover, var(--sw-surface-1)) 40%, transparent) right /
-      2rem 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, var(--sw-shadow-edge), transparent) left / 0.8rem 100%
-      no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, var(--sw-shadow-edge), transparent) right / 0.8rem
-      100% no-repeat scroll;
+      var(--sw-scroll-cover) 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--sw-shadow-edge), transparent) left /
+      var(--sw-scroll-shadow) 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--sw-shadow-edge), transparent) right /
+      var(--sw-scroll-shadow) 100% no-repeat scroll;
   --sw-shadow-edge: color-mix(in srgb, var(--sw-fg-strong) 22%, transparent);
 }
 
@@ -441,8 +443,8 @@ a {
   margin: var(--sw-space-6) 0 var(--sw-space-8);
   border-spacing: 0;
   border-collapse: separate;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   font-size: var(--sw-text-small);
   line-height: 1.6;
 }
@@ -465,7 +467,7 @@ a {
 .sw-prose th,
 .sw-prose td {
   padding: var(--sw-space-3) var(--sw-space-3);
-  border-bottom: 1px solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   text-align: left;
   vertical-align: top;
 }
@@ -515,7 +517,7 @@ a {
 }
 
 .sw-prose tbody tr {
-  transition: background-color 120ms ease;
+  transition: background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-prose tbody tr:hover {
@@ -528,8 +530,8 @@ a {
 
 .sw-prose blockquote {
   margin: var(--sw-space-8) 0;
-  border-left: 3px solid var(--sw-accent);
-  border-radius: 0 0.5rem 0.5rem 0;
+  border-left: calc(3 * var(--sw-hairline)) solid var(--sw-accent);
+  border-radius: 0 var(--sw-radius-surface) var(--sw-radius-surface) 0;
   padding: var(--sw-space-3) var(--sw-space-4);
   color: var(--sw-fg);
   background: color-mix(in srgb, var(--sw-accent) 7%, transparent);
@@ -543,15 +545,16 @@ a {
   margin-bottom: 0;
 }
 
-/* The copy control appears with the pointer or keyboard focus, so a page of
-   examples does not carry a column of icons. Touch screens always show it. */
+/* The copy control: an icon button, square at the control height. It
+   appears with the pointer or keyboard focus, so a page of examples does not
+   carry a column of icons. Touch screens always show it. */
 .sw-prose .expressive-code .copy button {
-  width: 2rem;
-  height: 2rem;
+  width: var(--sw-control-height);
+  height: var(--sw-control-height);
   opacity: 0;
   transition:
-    opacity 140ms ease,
-    background-color 140ms ease;
+    opacity var(--sw-motion-fast) var(--sw-motion-standard),
+    background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-prose .expressive-code .frame:hover .copy button,
@@ -570,11 +573,11 @@ a {
   }
 }
 
-/* Every copy button draws the site's copy icon at the icon size, in a square
-   with the small radius, like the package command's (content-blocks.css).
+/* Every copy button draws the site's copy icon at the icon size, centred,
+   with the control radius, like the package command's (content-blocks.css).
    `.frame` outranks Expressive Code's own `.expressive-code .copy` rules. */
 .expressive-code .frame .copy button {
-  border-radius: var(--sw-radius-sm);
+  border-radius: var(--sw-radius);
 }
 
 .expressive-code .frame .copy button::after {
@@ -588,8 +591,8 @@ a {
 
 .sw-tabs {
   margin: var(--sw-space-6) 0 var(--sw-space-10);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 
@@ -608,7 +611,7 @@ a {
   gap: var(--sw-space-6);
   margin-top: var(--sw-space-20);
   padding-top: var(--sw-space-6);
-  border-top: 1px solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-eyebrow);
 }
@@ -630,19 +633,19 @@ a {
 
 .sw-prose .expressive-code figure.frame {
   overflow: hidden;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   box-shadow: none;
 }
 
 /* The code sits one step below the page surface in both themes, and the title
    strip shares that surface so the frame reads as one object. */
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header {
-  min-height: 2.4rem;
+  min-height: var(--sw-control-height);
   align-items: center;
   justify-content: flex-start;
   padding-inline: var(--sw-space-4);
-  border-bottom: 1px solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-0);
 }
 
@@ -662,7 +665,7 @@ a {
   background: transparent;
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.2 var(--sw-font-body);
-  letter-spacing: 0.01em;
+  letter-spacing: var(--sw-tracking-code);
 }
 
 .sw-prose .expressive-code pre {
@@ -683,14 +686,14 @@ a {
   .sw-prose .expressive-code .frame pre {
     overflow-x: auto;
     background:
-      linear-gradient(to right, var(--sw-surface-0) 40%, transparent) left / 2rem 100% no-repeat
-        local,
-      linear-gradient(to left, var(--sw-surface-0) 40%, transparent) right / 2rem 100% no-repeat
-        local,
-      radial-gradient(farthest-side at 0 50%, var(--sw-shadow-edge), transparent) left / 0.8rem 100%
-        no-repeat scroll,
-      radial-gradient(farthest-side at 100% 50%, var(--sw-shadow-edge), transparent) right / 0.8rem
-        100% no-repeat scroll,
+      linear-gradient(to right, var(--sw-surface-0) 40%, transparent) left / var(--sw-scroll-cover)
+        100% no-repeat local,
+      linear-gradient(to left, var(--sw-surface-0) 40%, transparent) right / var(--sw-scroll-cover)
+        100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, var(--sw-shadow-edge), transparent) left /
+        var(--sw-scroll-shadow) 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--sw-shadow-edge), transparent) right /
+        var(--sw-scroll-shadow) 100% no-repeat scroll,
       var(--sw-surface-0);
     --sw-shadow-edge: color-mix(in srgb, var(--sw-fg-strong) 22%, transparent);
   }
@@ -723,8 +726,8 @@ a {
 
   .sw-prose .sw-table-frame--stack thead {
     position: absolute;
-    width: 1px;
-    height: 1px;
+    width: var(--sw-hairline);
+    height: var(--sw-hairline);
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
@@ -732,7 +735,7 @@ a {
 
   .sw-prose .sw-table-frame--stack tr {
     padding-block: var(--sw-space-3);
-    border-bottom: 1px solid var(--sw-border);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
   }
 
   .sw-prose .sw-table-frame--stack td {
@@ -757,7 +760,7 @@ a {
 
 @media (max-width: 48rem) {
   .sw-architecture__step > div {
-    grid-template-columns: 2rem 1fr;
+    grid-template-columns: var(--sw-space-8) 1fr;
   }
 
   .sw-architecture__step p {

@@ -12,6 +12,7 @@ import {
   type GridPublicationAdapter,
   type GridSizeProps,
   gridSizeStyle,
+  gridSkeletonStyle,
   type RowBridge,
   type RowBridgeHandler,
   type RowBridgeId,
@@ -58,6 +59,7 @@ type GridAdapterEventHandlerName =
   | "onMutationRejected"
   | "onRendererFallback"
   | "onDatasourceError"
+  | "onLoadingChange"
   | "onExportError"
   | "onKeyBindingsChange"
   | "onReady"
@@ -89,6 +91,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onRendererFallback?: GridAdapterEventHandlers["onRendererFallback"];
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: GridAdapterEventHandlers["onDatasourceError"];
+  /** Fires when the rows the grid shows start or stop waiting on the datasource. */
+  onLoadingChange?: GridAdapterEventHandlers["onLoadingChange"];
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: GridAdapterEventHandlers["onExportError"];
   /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */
@@ -99,8 +103,14 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   className?: string;
   /** Host styles merged before adapter sizing styles. */
   style?: CSSProperties;
-  /** Content shown while WASM is loading or after initialization fails. */
+  /**
+   * Content that covers the host while WASM loads and until the grid's first
+   * frame is painted, then fades out; also shown when initialization fails.
+   * Without it the adapter shows the built-in skeleton.
+   */
   fallback?: ReactNode;
+  /** `false` shows nothing instead of the built-in skeleton while the grid loads. */
+  skeleton?: boolean;
   /** Host height in CSS pixels for numbers or any CSS length string. */
   height?: number | string;
   /** Fills the parent's available width and height, taking precedence over `height`. */
@@ -113,6 +123,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       className: class_name,
       style,
       fallback,
+      skeleton,
       wasmSource: wasm_source,
       onInitializationError: on_initialization_error,
       onGridChange: on_grid_change,
@@ -127,6 +138,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       onMutationRejected: on_mutation_rejected,
       onRendererFallback: on_renderer_fallback,
       onDatasourceError: on_datasource_error,
+      onLoadingChange: on_loading_change,
       onExportError: on_export_error,
       onKeyBindingsChange: on_key_bindings_change,
       onReady: on_ready,
@@ -162,14 +174,17 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
     const [initialization_state, set_initialization_state] = useState<
       "loading" | "ready" | "error"
     >("loading");
-    // On a page whose WASM is already initialized there is nothing to wait for and
-    // initialization cannot fail, so the fallback never shows. The server has no WASM,
-    // so hydration starts from the server's fallback and then removes it.
-    const is_ready_at_render = useSyncExternalStore(
+    // On a page whose WASM was already initialized when this grid mounted there
+    // is nothing to wait for: the grid paints in the same task, so the cover
+    // never shows. The server has no WASM, so hydration starts from the
+    // server's cover, and the grid's first frame removes it.
+    const is_ready_now = useSyncExternalStore(
       subscribe_to_readiness,
       isSheetwriteReady,
       () => false,
     );
+    const [is_ready_at_mount] = useState(isSheetwriteReady);
+    const covered = initialization_state !== "ready" && !(is_ready_at_mount && is_ready_now);
 
     const handlers = useRef<GridAdapterEventHandlers | null>(null);
     use_commit_layout_effect(() => {
@@ -186,6 +201,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
         onMutationRejected: on_mutation_rejected,
         onRendererFallback: on_renderer_fallback,
         onDatasourceError: on_datasource_error,
+        onLoadingChange: on_loading_change,
         onExportError: on_export_error,
         onKeyBindingsChange: on_key_bindings_change,
         onReady: on_ready,
@@ -208,6 +224,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       on_mutation_rejected,
       on_renderer_fallback,
       on_datasource_error,
+      on_loading_change,
       on_export_error,
       on_key_bindings_change,
       on_ready,
@@ -248,6 +265,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
           onMutationRejected: (event) => handlers.current?.onMutationRejected?.(event),
           onRendererFallback: (event) => handlers.current?.onRendererFallback?.(event),
           onDatasourceError: (event) => handlers.current?.onDatasourceError?.(event),
+          onLoadingChange: (event) => handlers.current?.onLoadingChange?.(event),
           onExportError: (event) => handlers.current?.onExportError?.(event),
           onKeyBindingsChange: (event) => handlers.current?.onKeyBindingsChange?.(event),
           onReady: (event) => handlers.current?.onReady?.(event),
@@ -291,9 +309,21 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
     const host_class_name = class_name ? `sheetwrite ${class_name}` : "sheetwrite";
     const sizing = gridSizeStyle({ height, fill });
     const host_style = { ...style, ...sizing };
+    // The cover is the host's fallback, or the built-in skeleton sized from the
+    // grid's options; a failed initialization shows only a host's fallback.
+    const cover = !covered
+      ? null
+      : (fallback ??
+        (skeleton === false || initialization_state === "error" ? null : (
+          <div
+            className="sheetwrite-skeleton"
+            aria-hidden="true"
+            style={gridSkeletonStyle({ workbook, theme, config, presentation }) as CSSProperties}
+          />
+        )));
     return (
       <div {...host_attributes} ref={host_ref} className={host_class_name} style={host_style}>
-        {initialization_state === "ready" || is_ready_at_render ? null : fallback}
+        {cover === null ? null : <div className="sheetwrite-fallback">{cover}</div>}
       </div>
     );
   },

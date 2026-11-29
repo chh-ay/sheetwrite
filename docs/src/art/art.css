@@ -110,8 +110,8 @@
   --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-5));
   margin: var(--sw-space-6) 0;
   padding: var(--sw-art-bleed);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 
@@ -137,8 +137,8 @@
     grid-column: 2;
     grid-row: 1 / span 4;
     overflow: clip;
-    border: var(--sw-border-width) solid var(--sw-border);
-    border-radius: var(--sw-radius-lg);
+    border: var(--sw-hairline) solid var(--sw-border);
+    border-radius: var(--sw-radius-surface);
   }
 
   .sw-section-art > .sw-art {
@@ -155,7 +155,7 @@
    preloads; only code lines use the mono face. Every label carries a halo in
    the canvas colour, so it reads over the dots and the lines. */
 .sw-art-diagram__canvas {
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background:
     radial-gradient(circle at 1px 1px, var(--sw-border) 1px, transparent 1.5px) 0 0 / 16px 16px,
     var(--sw-surface-0);

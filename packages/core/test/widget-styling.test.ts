@@ -122,10 +122,11 @@ describe("built-in widget styling", () => {
     const find_el = await elementAdded(host, ".sheetwrite-find", HTMLDivElement);
     const toolbar_el = host.querySelector(".sheetwrite-toolbar")!;
 
-    expect(getComputedStyle(find_el).background).toBe(THEME.bg);
+    // The bar is a popover primitive, which paints background-color.
+    expect(getComputedStyle(find_el).backgroundColor).toBe(THEME.bg);
     expect(getComputedStyle(toolbar_el).background).toBe(THEME.headerBg);
     inject_style(".sheetwrite-find { --sheetwrite-widget-bg: #abcabc; }");
-    expect(getComputedStyle(find_el).background).toBe("#abcabc");
+    expect(getComputedStyle(find_el).backgroundColor).toBe("#abcabc");
   });
 });
 

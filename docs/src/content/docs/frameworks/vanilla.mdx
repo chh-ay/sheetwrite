@@ -56,6 +56,29 @@ export async function mountSheetwrite(
 removes the listener. The cleanup function in the example removes the listener
 and then destroys the Grid.
 
+## Show a skeleton while it loads
+
+On a slow device, downloading and compiling the engine and reading a workbook
+can take seconds. Call `renderGridSkeleton` before `initSheetwrite`, with the
+options you will give the grid. It draws the grid's header bars, row strip,
+grid lines, toolbar and tabs in static HTML and CSS at the grid's own sizes.
+`createGrid` keeps it over the host until its first frame is painted, then
+fades it out (at once under reduced motion) and removes it.
+
+```ts prelude="framework" partial="requires host-owned workbook data" title="Skeleton first"
+import { createGrid, initSheetwrite, renderGridSkeleton, type Workbook } from "@sheetwrite/core";
+
+export async function mountWithSkeleton(host: HTMLElement, workbook: Workbook) {
+  const options = { workbook, config: { toolbar: true } };
+  renderGridSkeleton(host, options);
+  await initSheetwrite();
+  return createGrid(host, options);
+}
+```
+
+The shimmer, your own loading markup and the datasource placeholders are in
+[Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons).
+
 ## Data and rendering
 
 A datasource-backed Grid can use dense storage or allocation-lazy paged storage.

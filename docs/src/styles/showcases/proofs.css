@@ -139,7 +139,7 @@
   left: 0.05rem;
   width: 0.32rem;
   height: 0.32rem;
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: currentcolor;
   content: "";
   opacity: 0.75;
@@ -195,7 +195,7 @@
   gap: var(--sw-space-1-5);
   padding: var(--sw-space-3);
   border: 1px solid color-mix(in srgb, var(--sw-accent) 35%, var(--sw-border));
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: color-mix(in srgb, var(--sw-accent) 7%, var(--sw-surface-1));
   font-size: var(--sw-text-small);
   line-height: 1.5;
@@ -247,7 +247,7 @@
   min-height: var(--sw-control-height);
   padding-inline: var(--sw-space-3);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font-size: var(--sw-text-small);
@@ -262,7 +262,7 @@
 
 .sw-proofs-switch input {
   position: absolute;
-  inset: calc(-1 * var(--sw-border-width));
+  inset: calc(-1 * var(--sw-hairline));
   margin: 0;
   appearance: none;
   cursor: inherit;
@@ -273,7 +273,7 @@
   display: inline-block;
   width: calc(var(--sw-space-4) * 2 + var(--sw-space-1));
   height: calc(var(--sw-space-4) + var(--sw-space-1));
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-border-strong);
   transition: background var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
@@ -283,7 +283,7 @@
   width: calc(var(--sw-space-4) - var(--sw-space-1));
   height: calc(var(--sw-space-4) - var(--sw-space-1));
   margin: var(--sw-space-1);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-surface-0);
   transition: transform var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
@@ -343,7 +343,7 @@
   padding: var(--sw-space-3);
   border: 1px solid var(--sw-border);
   border-top: 2px solid var(--sw-proofs-grid-accent, var(--sw-border-strong));
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
 
@@ -373,7 +373,7 @@
 
 .sw-clb__connection {
   padding: var(--sw-space-0-5) var(--sw-space-2);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
 }
 
@@ -395,7 +395,7 @@
 .sw-clb__grid {
   height: clamp(20rem, calc(100dvh - 22rem), 34rem);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
 }
 
 .sw-clb__client-action {
@@ -464,7 +464,7 @@
 .sw-dbx__diagnostics,
 .sw-clb__advanced {
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
 
@@ -548,7 +548,7 @@
   height: 6rem;
   overflow: hidden;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
 }
 
 /* The proof Grid mounts only when the drill runs. */
@@ -560,7 +560,7 @@
   margin: 0;
   padding: var(--sw-space-2) var(--sw-space-3);
   border: 1px solid color-mix(in srgb, var(--sw-warning) 40%, var(--sw-border));
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: color-mix(in srgb, var(--sw-warning) 9%, var(--sw-surface-1));
   font-size: var(--sw-text-caption);
   line-height: 1.5;
@@ -607,7 +607,7 @@
   height: 1.15rem;
   place-items: center;
   padding-inline: var(--sw-space-1);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: color-mix(in srgb, var(--sw-warning) 22%, transparent);
   color: var(--sw-warning);
   font: var(--sw-weight-semibold) var(--sw-text-caption) var(--sw-font-mono);
@@ -663,7 +663,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 

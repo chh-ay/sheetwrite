@@ -5,7 +5,7 @@
   --sw-stage-fg: var(--sw-fg-strong);
   --sw-stage-muted: var(--sw-fg-muted);
   --sw-stage-border: var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
 }
 .sw-workbench-stage
   :is(.sw-vw-gridstage__header, .sw-rwb-commandbar, .sw-vuewb-controlbar, .sw-svw-chrome) {
@@ -45,7 +45,7 @@
   height: 2rem;
   padding: 0 var(--sw-space-3);
   border: 1px solid var(--sw-accent);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-accent);
   color: var(--sw-accent-ink);
   font: var(--sw-weight-semibold) var(--sw-text-small) var(--sw-font-body);
@@ -122,8 +122,8 @@
   align-content: start;
   margin: 0;
   padding: var(--sw-space-5);
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-body);

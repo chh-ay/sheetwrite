@@ -1715,7 +1715,7 @@ export class OverlayPainter {
     let card = this.input_message;
     if (!card) {
       card = document.createElement("div");
-      card.className = "sheetwrite-input-message";
+      card.className = "sheetwrite-card sheetwrite-input-message";
       card.setAttribute("aria-hidden", "true");
       card.style.position = "absolute";
       card.style.pointerEvents = "none";

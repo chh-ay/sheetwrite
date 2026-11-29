@@ -68,7 +68,8 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 
 export interface AdapterConformanceProps
   extends GridOptions, GridAdapterEventHandlers, SheetwriteInitializationProps {
-  fallbackLabel: string;
+  /** The fallback's text; without it the adapter shows its built-in skeleton. */
+  fallbackLabel?: string;
 }
 
 export interface MountedAdapter {

@@ -268,7 +268,7 @@ export class ObjectLayer {
 
   private mount(chart: ChartDefinition, sheet: SheetId): ObjectEntry {
     const frame = document.createElement("div");
-    frame.className = "sheetwrite-object";
+    frame.className = "sheetwrite-ring sheetwrite-object";
     frame.tabIndex = -1;
     // A group, not an image: the renderer's SVG is the image and carries the
     // series description. Children of an image are hidden from screen readers.
@@ -746,7 +746,7 @@ function write_style(
 }
 
 function show_selected(entry: ObjectEntry, is_selected: boolean): void {
-  entry.frame.classList.toggle("sheetwrite-object-selected", is_selected);
+  entry.frame.toggleAttribute("data-selected", is_selected);
   entry.frame.setAttribute("aria-current", String(is_selected));
   entry.frame.tabIndex = is_selected ? 0 : -1;
 }

@@ -452,6 +452,26 @@
     "pasteVisibleRows": {
       "column": 0,
       "row": 13
+    },
+    "findPrevious": {
+      "column": 0,
+      "row": 14
+    },
+    "findNext": {
+      "column": 1,
+      "row": 14
+    },
+    "findAll": {
+      "column": 2,
+      "row": 14
+    },
+    "replace": {
+      "column": 3,
+      "row": 14
+    },
+    "close": {
+      "column": 4,
+      "row": 14
     }
   }
 }
