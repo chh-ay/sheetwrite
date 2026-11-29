@@ -99,7 +99,12 @@ import type { Ribbon } from "./ribbon/ribbon.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
-import { insertSheet, runSheetKey } from "./sheet-commands.js";
+import {
+  insertSheet,
+  registerSheetTabActions,
+  runSheetKey,
+  type SheetTabActions,
+} from "./sheet-commands.js";
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import { changesSheetTabs, SheetTabs } from "./sheet-tabs.js";
@@ -245,6 +250,9 @@ export const DEFAULT_COL_WIDTH = 100;
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
 const FLASH_RANGES = 256;
+/** Excel's question before it deletes a sheet that holds data, with Sheetwrite's name. */
+const DELETE_SHEET_MESSAGE =
+  "Sheetwrite will permanently delete this sheet. Do you want to continue?";
 const GRID_COMMANDS: readonly GridCommandName[] = [
   "bold",
   "italic",
@@ -1122,6 +1130,8 @@ export class GridImpl implements Grid {
       },
       icons: () => this.config?.icons,
     };
+    // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
+    registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
 
     this.actions = this.build_actions();
 
@@ -1975,17 +1985,15 @@ export class GridImpl implements Grid {
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
+    const tab_actions = this.sheet_tab_actions(() => this.sheet_tabs);
     this.sheet_tabs = new SheetTabs(bar, {
       onActivate: (id) => this.setActiveSheet(id),
       focusSheet: () => this.host.focus({ preventScroll: true }),
       onAdd: (index) => insertSheet(this, index),
-      onRemove: (id) => this.removeSheet(id),
+      onRemove: (id) => tab_actions.remove(id),
       onRename: (id, name) => this.renameSheet(id, name),
       onMove: (id, to_index) => this.moveSheet(id, to_index),
-      onCommand: (command, id) =>
-        this.load_command(import("./sheet-tab-panels.js"), ({ openTabPanel: open_tab_panel }) => {
-          if (this.sheet_tabs) open_tab_panel(this, this.sheet_tabs, command, id);
-        }),
+      onCommand: (command, id) => tab_actions.command(command, id),
       onHide: (id) => this.setSheetVisibility(id, "hidden"),
       onUnhide: (id) => this.setSheetVisibility(id, "visible"),
       readOnly: this.read_only,
@@ -3485,6 +3493,7 @@ export class GridImpl implements Grid {
         return view_row === null ? null : this.cell_client_rect(view_row, col);
       },
       adopt: (dispose) => this.auto_filter_builds.current().add(dispose),
+      alert: (title, message) => this.alert(title, message),
     };
     return this.auto_filter_host;
   }
@@ -3579,12 +3588,7 @@ export class GridImpl implements Grid {
       rect: () => this.active_selection_rect(),
       bounds: () => [this.geometry.rowCount, this.first_col(), this.last_col()],
       commit: (patches) => this.document.commit(patches, "structure").status === "applied",
-      alert: (title, message) => {
-        void this.open_dialog(import("./dialog.js"), async (dialogs, host) => {
-          await dialogs.alertDialog(host, { title, message });
-          return null;
-        });
-      },
+      alert: (title, message) => this.alert(title, message),
       // The dialogs' lazy imports stay in this module, with the grid's others.
       insertDeleteDialog: (insert, wide) =>
         this.open_dialog(
@@ -3601,6 +3605,66 @@ export class GridImpl implements Grid {
         ),
     };
     return this.cell_commands_host;
+  }
+
+  /** Tell the user `message` in an alert dialog with OK, as Excel's message boxes do. */
+  private alert(title: string, message: string): void {
+    void this.open_dialog(import("./dialog.js"), async (dialogs, host) => {
+      await dialogs.alertDialog(host, { title, message });
+      return null;
+    });
+  }
+
+  /**
+   * The Remove and the menu commands of a sheet tab bar, `tabs()`: the
+   * grid's own or the spreadsheet shell's. As in Excel, Remove deletes a sheet
+   * that holds data only after the user answers Delete to "… will permanently
+   * delete this sheet", and an empty sheet at once. Move or Copy is a modal
+   * dialog, so the menu closes under it.
+   */
+  private sheet_tab_actions(tabs: () => SheetTabs | null): SheetTabActions {
+    return {
+      remove: (id) => {
+        if (!this.sheet_has_data(id)) return this.removeSheet(id);
+        void this.open_dialog(
+          import("./dialog.js"),
+          (dialogs, host) =>
+            dialogs.confirmDialog(host, {
+              title: "Delete Sheet",
+              message: DELETE_SHEET_MESSAGE,
+              ok: "Delete",
+            }).result,
+        ).then((confirmed) => {
+          if (confirmed === true) tabs()?.performLifecycle(id, () => this.removeSheet(id));
+        });
+        return { status: "noop", epoch: this.store_epoch, reason: "empty", sheet: id };
+      },
+      command: (command, id) => {
+        const bar = tabs();
+        if (!bar) return;
+        if (command === "tabColor") {
+          this.load_command(import("./sheet-tab-panels.js"), (panels) =>
+            panels.openTabColor(this, bar, id),
+          );
+          return;
+        }
+        bar.closeMenu(false);
+        void this.open_dialog(import("./sheet-tab-panels.js"), (panels, host) =>
+          panels.moveCopyDialog(host, this, bar, id),
+        );
+      },
+    };
+  }
+
+  /** Whether sheet `id` holds a value or formula; a store without an engine is assumed to. */
+  private sheet_has_data(id: SheetId): boolean {
+    const engine = storeEngine(this.store);
+    if (!engine) return true;
+    return engine
+      .captureSheetCells(id)
+      .some(
+        ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
+      );
   }
 
   /**
@@ -4537,8 +4601,11 @@ export class GridImpl implements Grid {
       merge: (options) => this.merge_cells(false, options),
       unmerge: () => this.style_actions.unmergeSelection(),
       sort: (ascending) => {
-        const f = this.selection.focusCell;
-        if (f) this.sortBy(f.col, ascending);
+        const focus = this.selection.focusCell;
+        if (!focus) return;
+        // Excel tells why a sort it refuses, such as one over merged cells of different sizes, did nothing.
+        const result = this.sortBy(focus.col, ascending);
+        if (result.status === "rejected") this.alert("Sort", result.issues[0]?.message ?? "");
       },
       sortView: (ascending) => {
         const f = this.selection.focusCell;

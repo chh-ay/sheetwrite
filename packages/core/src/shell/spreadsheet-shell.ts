@@ -9,7 +9,7 @@ import { createGridController, type GridController } from "../grid-controller.js
 import { DEFAULT_THEME } from "../grid.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
-import { insertSheet } from "../sheet-commands.js";
+import { insertSheet, sheetTabActions } from "../sheet-commands.js";
 import { changesSheetTabs, SheetTabs } from "../sheet-tabs.js";
 import type { Selection, SheetId } from "../types/coordinates.js";
 import type {
@@ -290,18 +290,15 @@ export function createSpreadsheetShell(
     tab_host.className = "sheetwrite-shell-tabs";
     bottom_row.prepend(tab_host);
     tabs_resized?.observe(tab_host);
+    const tab_actions = sheetTabActions(grid, () => tabs);
     tabs = new SheetTabs(tab_host, {
       onActivate: (id) => grid.setActiveSheet(id),
       focusSheet: focus_grid,
       onAdd: (index) => insertSheet(grid, index),
-      onRemove: (id) => grid.removeSheet(id),
+      onRemove: (id) => tab_actions.remove(id),
       onRename: (id, name) => grid.renameSheet(id, name),
       onMove: (id, to_index) => grid.moveSheet(id, to_index),
-      // The same chunk Grid loads for its own tab bar.
-      onCommand: (command, id) =>
-        void import("../sheet-tab-panels.js").then(({ openTabPanel: open_tab_panel }) => {
-          if (tabs) open_tab_panel(grid, tabs, command, id);
-        }),
+      onCommand: (command, id) => tab_actions.command(command, id),
       onHide: (id) => grid.setSheetVisibility(id, "hidden"),
       onUnhide: (id) => grid.setSheetVisibility(id, "visible"),
       icons: () => chrome.icons,

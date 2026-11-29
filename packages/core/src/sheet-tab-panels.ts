@@ -1,28 +1,22 @@
-// The panels a sheet tab's menu opens: Excel's Move or Copy dialog and its
-// Tab Color palette. They show in place of the menu's items and close as the
-// menu does (Escape, a press outside, or focus leaving them). They load on
+// What a sheet tab's menu opens: Excel's Tab Color palette, which shows in
+// place of the menu's items and closes as the menu does (Escape, a press
+// outside, or focus leaving it), and Excel's Move or Copy dialog. They load on
 // first use.
 
-import type { SheetTabCommand, SheetTabs } from "./sheet-tabs.js";
+import { dialogCheckbox, dialogListbox } from "./dialog-fields.js";
+import { type DialogHost, openDialog } from "./dialog.js";
+import type { SheetTabs } from "./sheet-tabs.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
 
-/** Show the Move or Copy dialog or the Tab Color palette of sheet `id` in its open menu. */
-export function openTabPanel(
-  grid: Grid,
-  tabs: SheetTabs,
-  command: SheetTabCommand,
-  id: SheetId,
-): void {
+/** Show the Tab Color palette of sheet `id` in its open menu. */
+export function openTabColor(grid: Grid, tabs: SheetTabs, id: SheetId): void {
   const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === id);
   if (!sheet) return;
-  const panel =
-    command === "tabColor"
-      ? create_tab_color_palette(grid, tabs, sheet)
-      : create_move_copy_dialog(grid, tabs, sheet);
-  tabs.showPanel(id, panel);
-  panel.querySelector<HTMLElement>("select, button")?.focus();
+  const palette = create_tab_color_palette(grid, tabs, sheet);
+  tabs.showPanel(id, palette);
+  palette.querySelector<HTMLElement>("button")?.focus();
 }
 
 /** Excel's standard tab colors, in the order of its Tab Color palette. */
@@ -108,86 +102,63 @@ function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HT
   return palette;
 }
 
-function create_option(text: string, value: number): HTMLOptionElement {
-  const option = document.createElement("option");
-  option.textContent = text;
-  option.value = String(value);
-  return option;
-}
+let dialog_count = 0;
 
 /**
- * Excel's Move or Copy dialog: the sheet to put the tab before, or the end,
- * and whether to create a copy instead of moving the sheet. The copy is
- * activated.
+ * Excel's Move or Copy dialog for sheet `id`: "Before sheet:" lists the
+ * visible sheets and "(move to end)", and "Create a copy" copies the sheet
+ * instead of moving it. The copy is activated. The workbook is the only book,
+ * so Excel's "To book" has no place here. Resolves once the dialog closes.
  */
-function create_move_copy_dialog(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
+export async function moveCopyDialog(
+  dialogs: DialogHost,
+  grid: Grid,
+  tabs: SheetTabs,
+  id: SheetId,
+): Promise<null> {
   const sheets = grid.store.getWorkbook().sheets;
-  const dialog = document.createElement("div");
-  dialog.className =
-    "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-dialog";
-  dialog.setAttribute("role", "dialog");
-  dialog.setAttribute("aria-label", `Move or copy ${sheet.name} sheet`);
-  // WebKit does not focus a pressed button or checkbox, so a press would move
-  // focus out and close the dialog first; the list takes its presses.
-  dialog.addEventListener("mousedown", (event) => {
-    if (!(event.target instanceof Element && event.target.closest("select"))) {
-      event.preventDefault();
-    }
-  });
-
-  const list_label = document.createElement("span");
-  list_label.className = "sheetwrite-heading";
-  list_label.textContent = "Before sheet:";
-  list_label.setAttribute("aria-hidden", "true");
-  const list = document.createElement("select");
-  // A list box, not a dropdown: a flat surface whose options are rows.
-  list.className = "sheetwrite-surface sheetwrite-tab-dialog-list";
-  list.size = 6;
-  list.setAttribute("aria-label", "Before sheet");
-  sheets.forEach((candidate, index) => {
+  if (!sheets.some((candidate) => candidate.id === id)) return null;
+  const choices: (readonly [string, string])[] = [];
+  for (const [index, candidate] of sheets.entries()) {
     if ((candidate.visibility ?? "visible") === "visible") {
-      list.appendChild(create_option(candidate.name, index));
+      choices.push([String(index), candidate.name]);
     }
-  });
-  list.appendChild(create_option("(move to end)", sheets.length));
-  list.selectedIndex = 0;
+  }
+  choices.push([String(sheets.length), "(move to end)"]);
+  const before = dialogListbox(
+    `sheetwrite-move-copy-${++dialog_count}`,
+    "Before sheet:",
+    choices,
+    choices[0]?.[0] ?? String(sheets.length),
+    // The choice is read on OK.
+    () => {},
+  );
+  const copy = dialogCheckbox("Create a copy", false);
+  const body = document.createElement("div");
+  body.className = "sheetwrite-dialog-section";
+  body.append(before.element, copy.wrapper);
 
-  const copy_label = document.createElement("label");
-  copy_label.className = "sheetwrite-choice";
-  const copy = document.createElement("input");
-  copy.type = "checkbox";
-  copy.className = "sheetwrite-check";
-  copy.setAttribute("aria-label", "Create a copy");
-  copy_label.append(copy, "Create a copy");
+  const answer = await openDialog(dialogs, {
+    title: "Move or Copy",
+    body,
+    buttons: [
+      { label: "OK", value: "ok", default: true },
+      { label: "Cancel", value: "cancel" },
+    ],
+    cancel: "cancel",
+    initialFocus: before.list,
+  }).result;
+  if (answer !== "ok") return null;
 
-  const ok = (): void => {
-    const before = Number(list.value);
-    if (copy.checked) {
-      const result = grid.copySheet(sheet.id, { index: before });
-      if (result.status === "applied") grid.setActiveSheet(result.sheet);
-      tabs.performLifecycle(sheet.id, () => result);
-      return;
-    }
-    const from = sheets.findIndex((candidate) => candidate.id === sheet.id);
-    const to = from < before ? before - 1 : before;
-    if (to === from) tabs.closeMenu(true);
-    else tabs.performLifecycle(sheet.id, () => grid.moveSheet(sheet.id, to), true);
-  };
-  const ok_button = create_button("sheetwrite-button", "OK");
-  ok_button.dataset.variant = "primary";
-  ok_button.addEventListener("click", ok);
-  const cancel = create_button("sheetwrite-button", "Cancel");
-  cancel.addEventListener("click", () => tabs.closeMenu(true));
-  const buttons = document.createElement("div");
-  buttons.className = "sheetwrite-tab-dialog-buttons";
-  buttons.append(ok_button, cancel);
-
-  list.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    event.stopPropagation();
-    ok();
-  });
-  dialog.append(list_label, list, copy_label, buttons);
-  return dialog;
+  const target = Number(before.value());
+  if (copy.input.checked) {
+    const result = grid.copySheet(id, { index: target });
+    if (result.status === "applied") grid.setActiveSheet(result.sheet);
+    tabs.performLifecycle(id, () => result);
+    return null;
+  }
+  const from = grid.store.getWorkbook().sheets.findIndex((candidate) => candidate.id === id);
+  const to = from < target ? target - 1 : target;
+  if (to !== from) tabs.performLifecycle(id, () => grid.moveSheet(id, to));
+  return null;
 }

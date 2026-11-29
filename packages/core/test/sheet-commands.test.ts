@@ -4,7 +4,7 @@ import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellValue, Grid, Sheet, SheetId, Workbook } from "../src/types.js";
-import { mountHost, sheet } from "./fixtures.js";
+import { answerDialog, elementAdded, mountHost, sheet } from "./fixtures.js";
 
 // Excel's sheet commands: Insert, Tab Color, Move or Copy, and the keys that
 // switch sheets.
@@ -218,14 +218,21 @@ describe("the sheet menu", () => {
 
   it("copies or moves the sheet from the Move or Copy dialog", async () => {
     const move_or_copy = async (name: string, before: string, copy: boolean): Promise<void> => {
-      const dialog = (await choose(`Move or copy ${name} sheet`))!;
-      const list = dialog.querySelector<HTMLSelectElement>('select[aria-label="Before sheet"]')!;
+      await choose(`Move or copy ${name} sheet`);
+      const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+      // The sheet menu closes under the modal dialog.
+      expect(host.querySelector(".sheetwrite-tab-menu")).toBeNull();
+      const options = [...dialog.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
       // The hidden sheet is not offered.
-      expect([...list.options].map((option) => option.text)).not.toContain("Old");
-      list.value = [...list.options].find((option) => option.text === before)!.value;
-      dialog.querySelector<HTMLInputElement>('input[aria-label="Create a copy"]')!.checked = copy;
-      [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK")!.click();
-      expect(host.querySelector(".sheetwrite-tab-panel")).toBeNull();
+      expect(options.map((option) => option.textContent)).not.toContain("Old");
+      const option = options.find((candidate) => candidate.textContent === before);
+      if (!option) throw new Error(`expected a ${before} option`);
+      option.click();
+      const create_copy = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      if (!create_copy) throw new Error("expected the Create a copy checkbox");
+      create_copy.checked = copy;
+      await answerDialog(host, "OK");
+      expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
     };
 
     // The copy goes before the chosen sheet and is activated.
@@ -237,5 +244,33 @@ describe("the sheet menu", () => {
     expect(names()).toEqual(["Sales", "Costs", "Old", "Notes", "Sales (2)"]);
     await move_or_copy("Sales (2)", "Sales", false);
     expect(names()).toEqual(["Sales (2)", "Sales", "Costs", "Old", "Notes"]);
+  });
+
+  /** Microsoft Support: Excel asks before it deletes a sheet that holds data. */
+  it("asks before removing a sheet with data, and removes an empty sheet at once", async () => {
+    const remove = (id: SheetId): void => {
+      const tab = host.querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${id}"]`);
+      if (!tab) throw new Error(`expected the tab of ${id}`);
+      tab.focus();
+      tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    };
+    set("a", 0, { kind: "literal", value: 5 });
+
+    remove("a");
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    expect(dialog.querySelector(".sheetwrite-dialog-message")?.textContent).toBe(
+      "Sheetwrite will permanently delete this sheet. Do you want to continue?",
+    );
+    await answerDialog(host, "Cancel");
+    expect(names()).toEqual(["Sales", "Costs", "Old", "Notes"]);
+
+    remove("a");
+    await answerDialog(host, "Delete");
+    expect(names()).toEqual(["Costs", "Old", "Notes"]);
+
+    remove("b");
+    expect(names()).toEqual(["Old", "Notes"]);
+    expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
   });
 });

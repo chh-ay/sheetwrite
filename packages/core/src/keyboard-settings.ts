@@ -120,6 +120,10 @@ class KeyboardSettingsPanel {
   private readonly search: HTMLInputElement;
   private readonly count: HTMLSpanElement;
   private readonly rows: HTMLTableSectionElement;
+  /** The table's surface, hidden while no command shows. */
+  private readonly scroll: HTMLDivElement;
+  /** Why no command shows, in place of an empty table. */
+  private readonly empty: HTMLParagraphElement;
   private readonly prompt: HTMLDivElement;
   private readonly prompt_text: HTMLParagraphElement;
   private readonly prompt_buttons: HTMLDivElement;
@@ -187,7 +191,8 @@ class KeyboardSettingsPanel {
     this.prompt_buttons = element("div", "sheetwrite-keys-conflict-buttons");
     this.prompt.append(this.prompt_text, this.prompt_buttons);
 
-    const scroll = element("div", "sheetwrite-surface sheetwrite-keys-scroll");
+    this.scroll = element("div", "sheetwrite-surface sheetwrite-keys-scroll");
+    this.empty = element("p", "sheetwrite-keys-empty");
     // Explicit table roles: on a phone the rows stack as grids, and a table
     // laid out that way loses its native semantics in some browsers.
     const table = element("table", "sheetwrite-keys-table");
@@ -213,7 +218,7 @@ class KeyboardSettingsPanel {
     this.rows = element("tbody", "");
     this.rows.setAttribute("role", "rowgroup");
     table.append(head, this.rows);
-    scroll.append(table);
+    this.scroll.append(table);
 
     const toast = element("div", "sheetwrite-keys-toast");
     this.message = element("p", "sheetwrite-keys-message");
@@ -231,7 +236,7 @@ class KeyboardSettingsPanel {
     this.file.hidden = true;
     this.file.addEventListener("change", () => void this.import_file());
 
-    this.body.append(toolbar, hint, this.prompt, scroll, toast, this.file);
+    this.body.append(toolbar, hint, this.prompt, this.empty, this.scroll, toast, this.file);
     this.body.addEventListener("keydown", this.on_keydown);
     this.body.addEventListener("focusout", this.on_focusout);
     this.render();
@@ -303,22 +308,16 @@ class KeyboardSettingsPanel {
       header.hidden = group_shown === 0;
       shown += group_shown;
     }
-    if (shown === 0) {
-      const empty = table_part("tr", "sheetwrite-keys-empty", "row");
-      const cell = table_part(
-        "td",
-        "",
-        "cell",
-        this.pressed !== null
+    this.empty.hidden = shown !== 0;
+    this.scroll.hidden = shown === 0;
+    this.empty.textContent =
+      shown !== 0
+        ? ""
+        : this.pressed !== null
           ? `No command uses ${keysLabel(this.pressed)}.`
           : this.changed_only && this.query.trim() === ""
             ? "No command has changed keys."
-            : `No command matches “${this.query.trim()}”.`,
-      );
-      cell.colSpan = 3;
-      empty.append(cell);
-      rows.push(empty);
-    }
+            : `No command matches “${this.query.trim()}”.`;
     this.rows.replaceChildren(...rows);
     const total =
       shown === COMMAND_COUNT ? `${shown} commands` : `${shown} of ${COMMAND_COUNT} commands`;

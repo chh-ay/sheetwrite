@@ -77,10 +77,13 @@
 /* The value list draws only the rows in view (src/autofilter-menu.ts). Each
    row's place is its index times the row height, below the list's inset;
    the script sets the index, the row count and the rows in view. The rows
-   are inset on every side, so their radius is concentric with the list's. */
+   are inset on every side, so their radius is concentric with the list's.
+   The list is as tall as its rows, up to the rows in view, and scrolls
+   beyond them. */
 .sheetwrite-autofilter-list {
   position: relative;
-  height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-control-height));
+  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-control-height));
   padding-block: var(--sheetwrite-inset);
   overflow-y: auto;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);

@@ -511,11 +511,12 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-none,
 .sheetwrite-keys-add,
 .sheetwrite-keys-table thead th,
-.sheetwrite-keys-empty td {
+.sheetwrite-keys-empty {
   color: var(--sheetwrite-color-muted);
 }
 
-.sheetwrite-keys-hint {
+.sheetwrite-keys-hint,
+.sheetwrite-keys-empty {
   margin: 0;
   font-size: var(--sheetwrite-text-sm);
 }
