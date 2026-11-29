@@ -31,36 +31,37 @@
    everything inside it. Units are font-relative (em, lh, cap), so a token
    resolves against the font of the element that uses it. */
 
-:where(
-  .sheetwrite,
-  .sheetwrite-shell,
-  .sheetwrite-scope,
-  .sheetwrite-control,
-  .sheetwrite-button,
-  .sheetwrite-icon-button,
-  .sheetwrite-input,
-  .sheetwrite-textarea,
-  .sheetwrite-select,
-  .sheetwrite-field,
-  .sheetwrite-check,
-  .sheetwrite-radio,
-  .sheetwrite-switch,
-  .sheetwrite-choice,
-  .sheetwrite-segmented,
-  .sheetwrite-segment,
-  .sheetwrite-chip,
-  .sheetwrite-kbd,
-  .sheetwrite-swatch,
-  .sheetwrite-surface,
-  .sheetwrite-popover,
-  .sheetwrite-menu,
-  .sheetwrite-tooltip,
-  .sheetwrite-card,
-  .sheetwrite-toast,
-  .sheetwrite-modal,
-  .sheetwrite-scrim,
-  .sheetwrite-row
-) {
+/* The icon size is a registered length: a primitive declares it as 1lh, and
+   it is computed there and inherited in px, so an icon slot with its own line
+   height still draws the control's icon. 16px is the sheet's own size. */
+@property --sheetwrite-icon-size {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+
+.sheetwrite,
+.sheetwrite-shell,
+.sheetwrite-scope,
+.sheetwrite-control,
+.sheetwrite-button,
+.sheetwrite-icon-button,
+.sheetwrite-input,
+.sheetwrite-textarea,
+.sheetwrite-select,
+.sheetwrite-field,
+.sheetwrite-segmented,
+.sheetwrite-segment,
+.sheetwrite-chip,
+.sheetwrite-kbd,
+.sheetwrite-surface,
+.sheetwrite-popover,
+.sheetwrite-menu,
+.sheetwrite-tooltip,
+.sheetwrite-card,
+.sheetwrite-toast,
+.sheetwrite-modal,
+.sheetwrite-row {
   /* Type: a geometric scale around the base size. Steps are for font-size,
      where 1em is the inherited size. */
   --sheetwrite-text-md: var(--sheetwrite-font-size, 1em);
@@ -85,7 +86,9 @@
   /* Control box: one line of text plus py above and below, never below the
      pointer's minimum target. The pill is half of it; the radius is the
      policy's fraction of the pill, so it never exceeds a true pill. */
-  --sheetwrite-control-min: var(--sheetwrite-target-fine, 32px);
+  --sheetwrite-control-min: var(--sheetwrite-target, var(--sheetwrite-target-fine, 32px));
+  /* Chips and key chips are not controls, but stay a WCAG 2.5.8 target. */
+  --sheetwrite-chip-min: var(--sheetwrite-target-dense, 24px);
   --sheetwrite-control-height: max(
     var(--sheetwrite-control-min),
     calc(2 * var(--sheetwrite-space-2) + 1lh)
@@ -102,28 +105,24 @@
     calc(var(--sheetwrite-space-3) - (1lh - 1cap) / 2)
   );
 
-  /* The edge pattern (primitives.css). An icon (1lh: primitives set
-     --sheetwrite-icon-size there, not here, so icons elsewhere keep theirs)
-     at an edge moves out until its inset from the side equals its inset from
-     the top: concentric. A label at a rounded end moves in by the area the
-     curve removes, r·(1 − π/4), scaled by r/pill (the policy), so a square
-     end moves 0. 0.2146 is 1 − π/4; CSS's pi constant needs Chrome 120. */
-  --sheetwrite-edge-icon: calc(var(--sheetwrite-pill) - 0.5lh - var(--sheetwrite-space-3));
-  --sheetwrite-edge-label: calc(
-    var(--sheetwrite-radius) * 0.2146 * var(--sheetwrite-radius-policy, 0.375)
-  );
-
   /* Check, radio and switch: between the cap height and the line. */
   --sheetwrite-check-size: calc((1cap + 1lh) / 2);
 
-  /* Lines. The hairline is the one length constant: a 1 CSS px rule. */
+  /* Lines: a 1 CSS px hairline, a 2px rule for focus rings, the editor and
+     selection edges, and a 3px tone edge. Plain lengths, not calc() of the
+     hairline: src/editor-textarea.ts reads the editor's border width back. */
   --sheetwrite-hairline: 1px;
-  --sheetwrite-focus-width: calc(2 * var(--sheetwrite-hairline));
+  --sheetwrite-focus-width: 2px;
   --sheetwrite-focus-offset: var(--sheetwrite-hairline);
-  --sheetwrite-tone-width: calc(3 * var(--sheetwrite-hairline));
+  --sheetwrite-tone-width: 3px;
 
-  /* Object and resize handles: a floor that stays grabbable. */
-  --sheetwrite-handle: max(8px, calc(var(--sheetwrite-space-2) * 1.25));
+  /* Object and resize handles: a quarter of the control minimum, so they
+     grow on touch screens, and never under 8px. */
+  --sheetwrite-handle: max(
+    8px,
+    calc(var(--sheetwrite-control-min) / 4),
+    calc(var(--sheetwrite-space-2) * 1.25)
+  );
 
   /* Base colours. */
   --sheetwrite-color-surface: var(
@@ -147,26 +146,27 @@
   --sheetwrite-color-success: var(--sheetwrite-success, #1a7f37);
 
   /* Derived colours: ink mixed over the surface, so any theme or host
-     colour propagates. The canvas paints with the same Theme colours. */
-  --sheetwrite-color-raised: color-mix(
-    in srgb,
-    var(--sheetwrite-color-ink) 4%,
-    var(--sheetwrite-color-surface)
+     colour propagates. The documented widget variables a host may already
+     set (--sheetwrite-menu-hover, --sheetwrite-widget-selection, -muted,
+     -muted-bg and -error) win over the mix; the grid seeds menu-hover and
+     widget-selection from its Theme (src/widget-theme.ts), so a selected row
+     matches the canvas selection. */
+  --sheetwrite-color-raised: var(
+    --sheetwrite-widget-muted-bg,
+    color-mix(in srgb, var(--sheetwrite-color-ink) 4%, var(--sheetwrite-color-surface))
   );
-  --sheetwrite-color-hover: color-mix(
-    in srgb,
-    var(--sheetwrite-color-ink) 8%,
-    var(--sheetwrite-color-surface)
+  --sheetwrite-color-hover: var(
+    --sheetwrite-menu-hover,
+    color-mix(in srgb, var(--sheetwrite-color-ink) 8%, var(--sheetwrite-color-surface))
   );
   --sheetwrite-color-active: color-mix(
     in srgb,
     var(--sheetwrite-color-ink) 14%,
     var(--sheetwrite-color-surface)
   );
-  --sheetwrite-color-selected: color-mix(
-    in srgb,
-    var(--sheetwrite-color-accent) 16%,
-    var(--sheetwrite-color-surface)
+  --sheetwrite-color-selected: var(
+    --sheetwrite-widget-selection,
+    color-mix(in srgb, var(--sheetwrite-color-accent) 16%, var(--sheetwrite-color-surface))
   );
   /* 50% ink keeps 3:1 against the surface (WCAG 1.4.11), 62% keeps 4.5:1. */
   --sheetwrite-color-edge: color-mix(
@@ -179,10 +179,9 @@
     var(--sheetwrite-color-ink) 70%,
     var(--sheetwrite-color-surface)
   );
-  --sheetwrite-color-muted: color-mix(
-    in srgb,
-    var(--sheetwrite-color-ink) 62%,
-    var(--sheetwrite-color-surface)
+  --sheetwrite-color-muted: var(
+    --sheetwrite-widget-muted,
+    color-mix(in srgb, var(--sheetwrite-color-ink) 62%, var(--sheetwrite-color-surface))
   );
   --sheetwrite-color-on-accent: var(--sheetwrite-color-surface);
   --sheetwrite-color-accent-hover: color-mix(
@@ -195,10 +194,9 @@
     var(--sheetwrite-color-accent) 74%,
     var(--sheetwrite-color-ink)
   );
-  --sheetwrite-color-danger-ink: color-mix(
-    in srgb,
-    var(--sheetwrite-color-danger) 80%,
-    var(--sheetwrite-color-ink)
+  --sheetwrite-color-danger-ink: var(
+    --sheetwrite-widget-error,
+    color-mix(in srgb, var(--sheetwrite-color-danger) 80%, var(--sheetwrite-color-ink))
   );
   --sheetwrite-color-danger-hover: color-mix(
     in srgb,
@@ -212,7 +210,7 @@
     var(--sheetwrite-bg, #ffffff)
   );
   --sheetwrite-focus-color: var(--sheetwrite-color-accent);
-  --sheetwrite-disabled-opacity: 0.5;
+  --sheetwrite-disabled-opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
 
   /* Elevation. Shadows stay black in both themes; their offsets follow the
      space scale. */
@@ -245,9 +243,9 @@
   --sheetwrite-duration-base: 200ms;
   --sheetwrite-ease: cubic-bezier(0.2, 0, 0, 1);
 
-  /* The in-cell editor's text inset when the grid sets none: the canvas
-     painter's cell padding at zoom 1 (cellPadding in src). */
-  --sheetwrite-cell-pad-default: 6px;
+  /* The cell's text inset: the canvas painter's cell padding at zoom 1
+     (cellPadding in src). The editor sets its own when the zoom changes it. */
+  --sheetwrite-cell-pad: 6px;
 
   /* Widths of popups and cards, in em so they follow the text. */
   --sheetwrite-width-sm: 18em;
@@ -281,48 +279,19 @@
   --sheetwrite-header-fg: #e8c98a;
 }
 
-/* One token switches every control to the touch minimum. */
+/* One token switches every control to the touch minimum: --sheetwrite-target
+   outranks the fine and dense targets wherever it is set. */
 @media (pointer: coarse) {
-  :where(
-    .sheetwrite,
-    .sheetwrite-shell,
-    .sheetwrite-scope,
-    .sheetwrite-control,
-    .sheetwrite-button,
-    .sheetwrite-icon-button,
-    .sheetwrite-input,
-    .sheetwrite-textarea,
-    .sheetwrite-select,
-    .sheetwrite-field,
-    .sheetwrite-check,
-    .sheetwrite-radio,
-    .sheetwrite-switch,
-    .sheetwrite-choice,
-    .sheetwrite-segmented,
-    .sheetwrite-segment,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-swatch,
-    .sheetwrite-surface,
-    .sheetwrite-popover,
-    .sheetwrite-menu,
-    .sheetwrite-tooltip,
-    .sheetwrite-card,
-    .sheetwrite-toast,
-    .sheetwrite-modal,
-    .sheetwrite-scrim,
-    .sheetwrite-row
-  ) {
-    --sheetwrite-control-min: var(--sheetwrite-target-coarse, 44px);
-    --sheetwrite-handle: max(
-      calc(var(--sheetwrite-target-coarse, 44px) / 2),
-      calc(var(--sheetwrite-space-2) * 1.25)
-    );
+  .sheetwrite,
+  .sheetwrite-shell,
+  .sheetwrite-scope {
+    --sheetwrite-target: var(--sheetwrite-target-coarse, 44px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.sheetwrite, .sheetwrite-shell) {
+  .sheetwrite,
+  .sheetwrite-shell {
     --sheetwrite-duration-fast: 0s;
     --sheetwrite-duration-base: 0s;
   }
@@ -335,7 +304,7 @@
 }
 
 /* Check marks for .sheetwrite-check, drawn as masks in currentColor. */
-:where(.sheetwrite-check) {
+.sheetwrite-check {
   --sheetwrite-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --sheetwrite-check-mixed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
 }

@@ -2,18 +2,23 @@
 // consume the warning this probe observes.
 import { spyOn } from "bun:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import { elementAdded, makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
+import {
+  elementAdded,
+  inlineCssImports,
+  makeColumnarData,
+  makeWorkbook,
+  mountHost,
+} from "./fixtures.js";
 
 await initSheetwrite();
 const restore = installCanvasTestStubs();
 const warn = spyOn(console, "warn").mockImplementation(() => undefined);
 const style = document.createElement("style");
-style.textContent = readFileSync(new URL("../styles/grid.css", import.meta.url), "utf8");
+style.textContent = inlineCssImports(new URL("../styles/grid.css", import.meta.url));
 document.head.appendChild(style);
 try {
   for (let grids = 0; grids < 2; grids += 1) {

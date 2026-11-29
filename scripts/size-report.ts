@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import { optionValue } from "../bench/src/cli-options.js";
@@ -299,8 +299,9 @@ export function addPackageSizeMetrics(
 
 /**
  * Core's stylesheets as an app loads them: `styles.css` with the parts it
- * imports (all of them, in order), each part on its own, the icon sheet that
- * icons.css loads, and shell.css.
+ * imports (all of them, in order), each part on its own with the files it
+ * imports (grid.css brings tokens.css and primitives.css), the icon sheet
+ * that icons.css loads, and shell.css.
  */
 async function core_stylesheets(): Promise<{ name: string; owner: string; bytes: Uint8Array }[]> {
   const core = join(repositoryRoot, "packages/core");
@@ -313,7 +314,7 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
     parts.map(async (part) => ({
       name: `styles.${metric_segment(part)}`,
       owner: `@sheetwrite/core/styles/${part}.css`,
-      bytes: await readFile(join(core, "styles", `${part}.css`)),
+      bytes: Buffer.from(await inline_css_imports(join(core, "styles", `${part}.css`))),
     })),
   );
   return [
@@ -334,6 +335,19 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
       bytes: await readFile(join(core, "shell.css")),
     },
   ];
+}
+
+/** A stylesheet with its relative `@import`s inlined, as a bundler serves it. */
+async function inline_css_imports(path: string): Promise<string> {
+  const css = await readFile(path, "utf8");
+  const imports = [...css.matchAll(/@import "(\.\/[a-z/-]+\.css)";/g)];
+  const inlined = await Promise.all(
+    imports.map((match) => inline_css_imports(join(dirname(path), match[1] ?? ""))),
+  );
+  return imports.reduce(
+    (result, match, index) => result.replace(match[0], inlined[index] ?? ""),
+    css,
+  );
 }
 
 async function build_size_report(

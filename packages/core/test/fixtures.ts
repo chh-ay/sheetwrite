@@ -22,12 +22,13 @@ import {
 
 /** styles.css with its parts, and the files they import, inlined, as served by a bundler. */
 export function coreStyles(): string {
-  return inline_css_imports(new URL("../styles.css", import.meta.url));
+  return inlineCssImports(new URL("../styles.css", import.meta.url));
 }
 
-function inline_css_imports(url: URL): string {
+/** A stylesheet with its relative `@import`s inlined, as a bundler serves it. */
+export function inlineCssImports(url: URL): string {
   return readFileSync(url, "utf8").replace(/@import "(\.\/[a-z/-]+\.css)";/g, (_, path: string) =>
-    inline_css_imports(new URL(path, url)),
+    inlineCssImports(new URL(path, url)),
   );
 }
 

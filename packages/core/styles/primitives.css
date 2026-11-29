@@ -35,7 +35,9 @@
   vertical-align: middle;
 }
 
-/* An icon inside a primitive is one line tall. */
+/* An icon inside a primitive is one line tall, rounded to whole CSS pixels
+   where round() exists: the icon sheet crops each glyph on a pixel grid, so a
+   fractional size blurs it and lets its neighbour bleed in. */
 .sheetwrite-control,
 .sheetwrite-button,
 .sheetwrite-icon-button,
@@ -45,6 +47,19 @@
 .sheetwrite-kbd,
 .sheetwrite-row {
   --sheetwrite-icon-size: 1lh;
+}
+
+@supports (width: round(1lh, 1px)) {
+  .sheetwrite-control,
+  .sheetwrite-button,
+  .sheetwrite-icon-button,
+  .sheetwrite-field,
+  .sheetwrite-segment,
+  .sheetwrite-chip,
+  .sheetwrite-kbd,
+  .sheetwrite-row {
+    --sheetwrite-icon-size: round(1lh, var(--sheetwrite-hairline));
+  }
 }
 
 /* Dense: the fine-pointer minimum drops to the dense target. It sets the
@@ -151,134 +166,53 @@
   min-width: var(--sheetwrite-pill);
 }
 
-/* Edge children: an icon or chevron pulls out to sit concentric, text pushes
-   in by the curve's lost area. Whichever child is first or last applies its
-   own edge, so icon-left, icon-right, text-only and icon-only need no
-   variant. */
+/* Edge children: an icon pulls out until it is concentric, text pushes in by
+   the area the curve removes. Whichever direct child of a button, field,
+   segment, chip, key chip or row is first or last applies its own edge, so
+   icon-left, icon-right, text-only and icon-only need no variant. Outside
+   those parents the edges are 0. */
+.sheetwrite-button,
+.sheetwrite-field,
+.sheetwrite-segment,
+.sheetwrite-chip,
+.sheetwrite-kbd,
+.sheetwrite-row {
+  --sheetwrite-edge-icon: calc(
+    var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2 - var(--sheetwrite-space-3)
+  );
+  --sheetwrite-edge-label: calc(
+    var(--sheetwrite-radius) * 0.2146 * var(--sheetwrite-radius-policy, 0.375)
+  );
+}
+
 .sheetwrite-icon-slot,
 .sheetwrite-chevron,
 .sheetwrite-check {
-  --sheetwrite-edge: var(--sheetwrite-edge-icon);
+  --sheetwrite-edge: var(--sheetwrite-edge-icon, 0px);
 }
 
 .sheetwrite-label,
 .sheetwrite-row-hint,
 .sheetwrite-field-input,
 .sheetwrite-field-addon {
-  --sheetwrite-edge: var(--sheetwrite-edge-label);
+  --sheetwrite-edge: var(--sheetwrite-edge-label, 0px);
 }
 
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-icon-slot:first-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-chevron:first-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-check:first-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-label:first-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-field-input:first-child {
+.sheetwrite-icon-slot:first-child,
+.sheetwrite-chevron:first-child,
+.sheetwrite-check:first-child,
+.sheetwrite-label:first-child,
+.sheetwrite-field-input:first-child {
   margin-inline-start: var(--sheetwrite-edge);
 }
 
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-icon-slot:last-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-chevron:last-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-check:last-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-label:last-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-row-hint:last-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-field-input:last-child,
-:is(
-    .sheetwrite-button,
-    .sheetwrite-field,
-    .sheetwrite-row,
-    .sheetwrite-chip,
-    .sheetwrite-kbd,
-    .sheetwrite-segment
-  )
-  > .sheetwrite-field-addon:last-child {
+.sheetwrite-icon-slot:last-child,
+.sheetwrite-chevron:last-child,
+.sheetwrite-check:last-child,
+.sheetwrite-label:last-child,
+.sheetwrite-row-hint:last-child,
+.sheetwrite-field-input:last-child,
+.sheetwrite-field-addon:last-child {
   margin-inline-end: var(--sheetwrite-edge);
 }
 
@@ -298,7 +232,6 @@
   background: none;
   color: inherit;
   font: inherit;
-  line-height: 1;
 }
 
 .sheetwrite-icon-slot > svg {
@@ -438,6 +371,7 @@
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
   border-radius: calc(var(--sheetwrite-check-size) / 2 * var(--sheetwrite-radius-policy, 0.375));
   background-color: var(--sheetwrite-color-surface);
+  font: inherit;
   line-height: var(--sheetwrite-line-height);
   vertical-align: middle;
   cursor: pointer;
@@ -571,14 +505,19 @@
   box-shadow: var(--sheetwrite-shadow-sm);
 }
 
-/* Chips and tags are pills; a key chip keeps the radius policy, as a key. */
+/* Chips and tags are pills; a key chip keeps the radius policy, as a key.
+   Both stay at least the dense target (WCAG 2.5.8) tall and wide. */
 .sheetwrite-chip,
 .sheetwrite-kbd {
-  --sheetwrite-pill: calc(var(--sheetwrite-space-1) + 0.5lh);
+  --sheetwrite-pill: max(
+    calc(var(--sheetwrite-chip-min) / 2),
+    calc(var(--sheetwrite-space-1) + 0.5lh)
+  );
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: var(--sheetwrite-space-1);
+  min-width: calc(2 * var(--sheetwrite-pill));
   min-height: calc(2 * var(--sheetwrite-pill));
   padding: 0 var(--sheetwrite-space-3);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
@@ -594,9 +533,22 @@
   --sheetwrite-radius-policy: 1;
   border-radius: var(--sheetwrite-pill);
 }
+button.sheetwrite-chip {
+  cursor: pointer;
+}
+
+button.sheetwrite-chip:hover {
+  background-color: var(--sheetwrite-color-hover);
+}
+
+.sheetwrite-chip[aria-pressed="true"],
+.sheetwrite-chip[aria-checked="true"],
+.sheetwrite-chip[aria-selected="true"] {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-selected);
+}
 
 .sheetwrite-kbd {
-  min-width: calc(2 * var(--sheetwrite-pill));
   padding: 0 var(--sheetwrite-space-2);
   border-color: var(--sheetwrite-color-edge);
   border-radius: var(--sheetwrite-radius);
@@ -624,6 +576,7 @@
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   border-radius: calc(var(--sheetwrite-radius) / 2);
   background: var(--sheetwrite-swatch, transparent);
+  font: inherit;
   line-height: var(--sheetwrite-line-height);
   cursor: pointer;
 }
@@ -654,7 +607,10 @@
 }
 
 .sheetwrite-popover,
-.sheetwrite-menu,
+.sheetwrite-menu {
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
+}
+
 .sheetwrite-toast {
   box-shadow: var(--sheetwrite-shadow-md);
 }
@@ -746,7 +702,9 @@
   flex: 1 1 auto;
 }
 
+/* Roving focus moves DOM focus to a row; it looks like the pointer's row. */
 .sheetwrite-row:hover,
+.sheetwrite-row:focus,
 .sheetwrite-row[data-active],
 .sheetwrite-row[aria-expanded="true"] {
   background-color: var(--sheetwrite-color-hover);
@@ -834,6 +792,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-switch:disabled,
 .sheetwrite-switch[aria-disabled="true"],
 .sheetwrite-choice:has(> :disabled),
+.sheetwrite-row:disabled,
 .sheetwrite-row[aria-disabled="true"],
 .sheetwrite-swatch:disabled {
   opacity: var(--sheetwrite-disabled-opacity);
@@ -846,6 +805,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-icon-button[aria-disabled="true"],
 .sheetwrite-segment:disabled,
 .sheetwrite-segment[aria-disabled="true"],
+.sheetwrite-row:disabled,
 .sheetwrite-row[aria-disabled="true"] {
   background-color: transparent;
 }
@@ -908,8 +868,14 @@ tr.sheetwrite-row > th {
     background-color: Highlight;
   }
 
+  /* Forced colours drop backgrounds, so the active and selected rows draw
+     the ring inside instead. */
+  .sheetwrite-row:focus,
+  .sheetwrite-row[data-active],
+  .sheetwrite-row[aria-expanded="true"],
   .sheetwrite-row[aria-selected="true"],
   .sheetwrite-segment[aria-selected="true"] {
-    outline: var(--sheetwrite-hairline) solid Highlight;
+    outline: var(--sheetwrite-focus-width) solid Highlight;
+    outline-offset: calc(-1 * var(--sheetwrite-focus-width));
   }
 }

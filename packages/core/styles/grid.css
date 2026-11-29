@@ -69,10 +69,7 @@
   background: var(--sheetwrite-bg);
   /* The text sits as far from the gridlines as the cell paints it: the
      cell padding, which scales with the zoom, less this border. */
-  padding: 0
-    calc(
-      var(--sheetwrite-cell-pad, var(--sheetwrite-cell-pad-default)) - var(--sheetwrite-focus-width)
-    );
+  padding: 0 calc(var(--sheetwrite-cell-pad) - var(--sheetwrite-focus-width));
   box-sizing: border-box;
   z-index: var(--sheetwrite-z-editor);
   /* A long line scrolls with the caret, as Excel's in-cell editor does,
@@ -98,7 +95,7 @@
   box-sizing: border-box;
   min-width: 0;
   margin: 0;
-  padding: 0 calc(var(--sheetwrite-cell-pad-default) - var(--sheetwrite-focus-width));
+  padding: 0 calc(var(--sheetwrite-cell-pad) - var(--sheetwrite-focus-width));
   border: var(--sheetwrite-focus-width) solid var(--sheetwrite-selection-border);
   color: var(--sheetwrite-fg);
   background: var(--sheetwrite-bg);
@@ -390,7 +387,7 @@
   flex-direction: column;
 }
 
-:is(.sheetwrite-dialog, .sheetwrite-tab-dialog) [hidden] {
+.sheetwrite-dialog [hidden] {
   display: none;
 }
 
