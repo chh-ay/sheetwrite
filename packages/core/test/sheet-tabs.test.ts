@@ -323,7 +323,7 @@ describe("SheetTabs", () => {
     host.querySelector<HTMLButtonElement>('[aria-label="Options for Sales sheet"]')!.click();
     host.querySelector<HTMLButtonElement>('[aria-label="Hide Sales sheet"]')!.click();
     host.querySelector<HTMLButtonElement>('[aria-label="Options for Sales sheet"]')!.click();
-    host.querySelector<HTMLButtonElement>('[aria-label="Remove Sales sheet"]')!.click();
+    host.querySelector<HTMLButtonElement>('[aria-label="Delete Sales sheet"]')!.click();
     host.querySelector<HTMLButtonElement>('[aria-label="Add sheet"]')!.click();
     const unhide = host.querySelector<HTMLElement>('[aria-label="Unhide sheet"]')!;
     const hidden_choices = host.querySelector<HTMLElement>(

@@ -568,7 +568,8 @@ export type ToolbarIcon = string | Node | (() => Node);
 /**
  * Per-glyph icon overrides, keyed by the names on the command icon sheet
  * (`ICON_NAMES`). One override applies wherever the glyph shows: the flat
- * toolbar, the ribbon and ribbon menus, the context menu and the sheet tab menu. Strings render
+ * toolbar, the ribbon and ribbon menus, the context menu, the sheet tab menu
+ * and Unhide button, and the AutoFilter dropdown. Strings render
  * as plain text; DOM nodes and node factories support SVG or HTML icons. To
  * replace every glyph at once, set the `--sheetwrite-icon-sheet` CSS property
  * to a sheet drawn on the layout in `@sheetwrite/core/icons.json`.
