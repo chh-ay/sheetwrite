@@ -95,12 +95,12 @@ The built-in action names are:
 The default menu has these groups, in this order:
 
 - Cut, Copy, the Paste Options row (Paste, Values, Formulas, Transpose, Formatting, Paste Link, and Paste into visible rows only after a paste over hidden rows), and **Paste Special…**
-- Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and Clear contents.
-- Row and Column submenus: hide, show all and auto-fit. The Column submenu also sorts in place and sorts the view.
+- Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and Clear Contents.
+- Row and Column submenus: Hide, Unhide and AutoFit Row Height or AutoFit Column Width. The Column submenu also sorts in place and sorts the view.
 - A Filter submenu: filter by the selected cell's value, reapply, and clear the column's filter.
 - A Merge submenu, **Format Cells…** and **Pick From Drop-down List…**
-- PivotTable Fields, in a pivot table only.
-- New note, or Edit note and Delete note on a cell that has a note.
+- Show Field List, which opens the PivotTable Fields panel, in a pivot table only.
+- New Note, or Edit Note and Delete Note on a cell that has a note.
 
 `exportCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
 
