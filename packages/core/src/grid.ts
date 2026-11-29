@@ -1070,6 +1070,7 @@ export class GridImpl implements Grid {
       adopt: (close) => {
         this.dialogs.next().add(close);
       },
+      icons: () => this.config?.icons,
     };
 
     this.actions = this.build_actions();
@@ -4196,7 +4197,13 @@ export class GridImpl implements Grid {
     if (panel) {
       const scope = this.side_panels.next();
       scope.add(
-        mountSidePanel(this.panel_host, panel, this.panel_width, () => this.openPanel(null)),
+        mountSidePanel(
+          this.panel_host,
+          panel,
+          this.panel_width,
+          () => this.openPanel(null),
+          this.config?.icons,
+        ),
       );
     }
     // Escape and the close button leave focus in a removed panel; give it back to the grid.

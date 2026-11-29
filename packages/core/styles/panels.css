@@ -503,7 +503,6 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-hint,
 .sheetwrite-keys-count,
 .sheetwrite-keys-default,
-.sheetwrite-keys-reset,
 .sheetwrite-keys-none,
 .sheetwrite-keys-add,
 .sheetwrite-keys-table thead th,
@@ -555,7 +554,12 @@ button.sheetwrite-panel-card {
 }
 
 .sheetwrite-keys-table thead th:nth-child(3) {
-  width: 24%;
+  width: 26%;
+}
+
+/* A changed row's Excel default, then its Reset. */
+.sheetwrite-keys-default > .sheetwrite-button {
+  margin-inline-start: var(--sheetwrite-space-2);
 }
 
 .sheetwrite-keys-table thead + tbody > tr:first-child > * {
@@ -623,12 +627,19 @@ button.sheetwrite-panel-card {
   inset: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-control-height)) / 2);
 }
 
+/* With a pointer that hovers, a row's Add keys and remove buttons show while
+   the row has the pointer or the focus, so an unchanged list stays quiet;
+   Tab still reaches them, and touch screens always show them. */
 @media (hover: hover) {
   .sheetwrite-keys-table tr:not(:hover, :focus-within) .sheetwrite-keys-remove {
     width: 0;
     margin-inline: calc(-1 * var(--sheetwrite-space-1)) var(--sheetwrite-edge-label);
     overflow: hidden;
     pointer-events: none;
+  }
+
+  .sheetwrite-keys-table tr:not(:hover, :focus-within) .sheetwrite-keys-add {
+    opacity: 0;
   }
 }
 
@@ -714,10 +725,6 @@ button.sheetwrite-panel-card {
     background: var(--sheetwrite-color-raised);
   }
 
-  .sheetwrite-keys-reset {
-    grid-area: 1 / 2;
-  }
-
   .sheetwrite-keys-current,
   .sheetwrite-keys-default {
     grid-column: 1 / -1;
@@ -727,7 +734,7 @@ button.sheetwrite-panel-card {
     font-size: var(--sheetwrite-text-sm);
   }
 
-  .sheetwrite-keys-default::before {
-    content: "Excel default: ";
+  .sheetwrite-keys-default:empty {
+    display: none;
   }
 }
