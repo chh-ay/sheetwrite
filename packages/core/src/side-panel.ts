@@ -169,7 +169,7 @@ export function mountSidePanel(
   const title_id = `${panel_id}-title`;
 
   const panel = document.createElement("section");
-  panel.className = "sheetwrite-panel";
+  panel.className = "sheetwrite-panel sheetwrite-surface";
   panel.id = panel_id;
   panel.setAttribute("role", "complementary");
   panel.setAttribute("aria-labelledby", title_id);
@@ -182,10 +182,17 @@ export function mountSidePanel(
   title.textContent = content.title;
   const close_button = document.createElement("button");
   close_button.type = "button";
-  close_button.className = "sheetwrite-panel-close";
+  close_button.className = "sheetwrite-panel-close sheetwrite-icon-button";
+  close_button.dataset.variant = "ghost";
   close_button.title = "Close";
   close_button.setAttribute("aria-label", `Close ${content.title}`);
   close_button.addEventListener("click", () => close());
+  // A drawn ×, so the close button needs no glyph from the icon sheet.
+  const cross = document.createElement("span");
+  cross.className = "sheetwrite-icon-slot";
+  cross.setAttribute("aria-hidden", "true");
+  cross.textContent = "×";
+  close_button.append(cross);
   header.append(title, close_button);
 
   const body = document.createElement("div");

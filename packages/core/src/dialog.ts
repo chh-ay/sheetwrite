@@ -88,7 +88,7 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
 
   // The dialog stays in the grid root, so it inherits the widget variables.
   const element = document.createElement("dialog");
-  element.className = "sheetwrite-dialog";
+  element.className = "sheetwrite-dialog sheetwrite-modal";
   element.dataset.size = options.size ?? "small";
   element.setAttribute("role", options.role ?? "dialog");
   element.setAttribute("aria-modal", "true");
@@ -106,9 +106,16 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   title.textContent = options.title;
   const close_button = document.createElement("button");
   close_button.type = "button";
-  close_button.className = "sheetwrite-dialog-close";
+  close_button.className = "sheetwrite-dialog-close sheetwrite-icon-button";
+  close_button.dataset.variant = "ghost";
   close_button.title = "Close";
   close_button.setAttribute("aria-label", `Close ${options.title}`);
+  // A drawn ×, so the close button needs no glyph from the icon sheet.
+  const cross = document.createElement("span");
+  cross.className = "sheetwrite-icon-slot";
+  cross.setAttribute("aria-hidden", "true");
+  cross.textContent = "×";
+  close_button.append(cross);
   header.append(title, close_button);
 
   const body = document.createElement("div");
@@ -140,10 +147,11 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   for (const spec of options.buttons) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "sheetwrite-dialog-button";
+    button.className = "sheetwrite-dialog-button sheetwrite-button";
     button.textContent = spec.label;
     if (spec.default) {
       button.classList.add("sheetwrite-dialog-default");
+      button.dataset.variant = "primary";
       default_button = button;
     }
     if (spec.start) button.dataset.start = "";
