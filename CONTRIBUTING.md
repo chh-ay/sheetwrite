@@ -174,29 +174,6 @@ draws it, and compare the new glyph with its row neighbours. Put that contact
 sheet, before and after, in the pull request body. A glyph that looks right at
 3× can still blur or crowd at 16 px.
 
-## Showcase screenshots
-
-Each card on the showcase gallery (`/showcases/`) shows a screenshot of its
-live example. `docs/src/figures/capture.ts` takes them from the built site and
-commits them as AVIF files in `docs/public/figures/shots/showcase-*`, light and
-dark, at 1× and 2×. Never edit them by hand. When a change moves what a
-showcase shows, take its screenshot again in the same pull request:
-
-```sh
-bun run build
-bun run --cwd docs build
-bun run --cwd docs figures showcases          # every card
-bun run --cwd docs figures showcase-analysis  # one card
-```
-
-The script serves `docs/dist/client`, opens each example at a fixed window size
-and scale in both themes, waits for the example's ready signal, and frames
-the view that `SHOWCASE_SHOTS` names for it. It needs Playwright's Chromium and
-`avifenc` (libavif). No check compares the files with the site: another
-machine draws text a few pixels differently, so a fresh capture never matches
-byte for byte. Look at the cards at 390 and 1440 px, in light and dark, before
-you push.
-
 ## Documentation deployment
 
 CI builds the docs with the package outputs from the same run. It packages
