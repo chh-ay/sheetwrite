@@ -1,4 +1,23 @@
+import { contrastRatio, parseRgbColor, relativeLuminance } from "./color-contrast.js";
 import type { Theme } from "./types/render.js";
+
+/**
+ * Text on the accent (a primary button, a checked box's mark): the theme's
+ * `bg` or `fg`, whichever contrasts more with `accent`, so a light accent in
+ * a dark theme gets dark text and a dark one light text. A colour the parser
+ * cannot read keeps `bg`.
+ */
+function on_accent(theme: Theme): string {
+  const accent = parseRgbColor(theme.accent);
+  const bg = parseRgbColor(theme.bg);
+  const fg = parseRgbColor(theme.fg);
+  if (!accent || !bg || !fg) return theme.bg;
+
+  const accent_luminance = relativeLuminance(accent);
+  const on_bg = contrastRatio(relativeLuminance(bg), accent_luminance);
+  const on_fg = contrastRatio(relativeLuminance(fg), accent_luminance);
+  return on_fg > on_bg ? theme.fg : theme.bg;
+}
 
 /**
  * The UI type scale, in CSS pixels: the sizes the docs site's text tokens
@@ -37,6 +56,7 @@ const WIDGET_THEME_VARS = {
   "--sheetwrite-widget-fg": (t: Theme) => t.fg,
   "--sheetwrite-widget-border": (t: Theme) => t.gridLine,
   "--sheetwrite-widget-accent": (t: Theme) => t.accent,
+  "--sheetwrite-widget-on-accent": on_accent,
   "--sheetwrite-widget-selection": (t: Theme) => t.selection,
   "--sheetwrite-toolbar-bg": (t: Theme) => t.headerBg,
   "--sheetwrite-toolbar-fg": (t: Theme) => t.headerFg,

@@ -140,7 +140,10 @@
     --sheetwrite-widget-muted,
     color-mix(in srgb, var(--sheetwrite-color-ink) 62%, var(--sheetwrite-color-surface))
   );
-  --sheetwrite-color-on-accent: var(--sheetwrite-color-surface);
+  /* The grid seeds the theme colour that contrasts most with its accent. */
+  --sheetwrite-color-on-accent: var(--sheetwrite-widget-on-accent, var(--sheetwrite-color-surface));
+  /* The danger red is mid-dark in both themes: white keeps 4.5:1 on it. */
+  --sheetwrite-color-on-danger: #ffffff;
   --sheetwrite-color-pressed: color-mix(
     in srgb,
     var(--sheetwrite-color-accent) 16%,
