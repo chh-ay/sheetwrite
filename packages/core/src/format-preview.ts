@@ -6,8 +6,8 @@
 
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
-import type { CellBorder, CellStyle } from "./types/cell.js";
-import type { BorderPreset } from "./types/grid.js";
+import { type BorderEdits, editedBorder } from "./style-borders.js";
+import type { CellStyle } from "./types/cell.js";
 
 /** Bits for the edges of the selected rectangles a cell lies on. */
 const TOP = 1;
@@ -35,35 +35,22 @@ function edges_at(rects: readonly SelRect[], row: number, col: number): number {
 /**
  * A transform of painted windows that shows `change` on the cells of `rects`
  * (view rows), as OK applies it: the style merges into each cell's style,
- * and a border preset draws its lines in `color` on the edges it names.
+ * and the Border tab's edits change each cell's outer and inside lines.
  */
 export function formatPreview(
   rects: readonly SelRect[],
-  change: { readonly style: Partial<CellStyle>; readonly border: BorderPreset | null },
-  color: string,
+  change: { readonly style: Partial<CellStyle>; readonly borders: BorderEdits | null },
 ): PaintedWindowTransform {
-  const { border } = change;
-  const side: CellBorder = {
-    color,
-    width: border === "thickOutside" ? 2 : 1,
-    style: "solid",
-  };
-  const outside = border === "outside" || border === "thickOutside";
-
+  const { borders } = change;
   const preview_style = (base: CellStyle, edges: number): CellStyle => {
     const next: CellStyle = { ...base, ...change.style };
-    if (border === null) return next;
-    if (border === "none" || border === "all") {
-      next.border = border === "all" ? { all: side } : undefined;
-      return next;
-    }
-
-    const lines = { ...base.border };
-    if (edges & TOP && (outside || border === "top")) lines.top = side;
-    if (edges & BOTTOM && (outside || border === "bottom")) lines.bottom = side;
-    if (edges & LEFT && (outside || border === "left")) lines.left = side;
-    if (edges & RIGHT && (outside || border === "right")) lines.right = side;
-    next.border = lines;
+    if (borders === null) return next;
+    next.border = editedBorder(base.border, borders, {
+      top: (edges & TOP) !== 0,
+      bottom: (edges & BOTTOM) !== 0,
+      left: (edges & LEFT) !== 0,
+      right: (edges & RIGHT) !== 0,
+    });
     return next;
   };
 

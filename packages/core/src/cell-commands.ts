@@ -9,6 +9,7 @@
 import type { FormatCellsChange } from "./format-cells.js";
 import type { SelRect } from "./selection.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
+import { type BorderEdits, selectionBorderEditPatches } from "./style-borders.js";
 import type { CellStyle } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -276,19 +277,26 @@ function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, dow
 }
 
 /**
- * Format Cells' OK: merge `style` into the selection's styles and apply the
- * border `preset`, as one undoable step. The style operations come first, so
- * the border runs merge into the styles they leave.
+ * Format Cells' OK: merge `style` into the selection's styles, then apply
+ * the border `preset` (Ctrl+1 with a format) or the Border tab's `edits`, as
+ * one undoable step. The style operations come first, so the border runs
+ * merge into the styles they leave.
  */
 function format_selection(
   deps: StyleActionsDeps,
   style: Partial<CellStyle>,
   preset: BorderPreset | null,
+  edits: BorderEdits | null = null,
 ): void {
   const patches: DocumentOp[] = [];
   const collect = new StyleActions({ ...deps, commit: (ops) => patches.push(...ops) });
   if (Object.keys(style).length > 0) collect.applyStyle(style);
   if (preset !== null) collect.setBorders(preset);
+  if (edits !== null) {
+    const rects: SelRect[] = [];
+    deps.selection().forEachRect((rect) => rects.push(rect));
+    patches.push(...selectionBorderEditPatches(deps, rects, edits));
+  }
   if (patches.length > 0) deps.commit(patches);
 }
 
@@ -307,6 +315,6 @@ export function formatCells(
     return;
   }
   void host.formatCellsDialog().then((change) => {
-    if (change !== null) format_selection(deps, change.style, change.border);
+    if (change !== null) format_selection(deps, change.style, null, change.borders);
   });
 }

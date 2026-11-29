@@ -1251,3 +1251,37 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     .poll(() => page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getFocusCellStyle().bold))
     .toBe(true);
 });
+
+test("Format Cells keeps each tab's rows at the top: the tallest tab's height leaves its space below them @portability", async ({
+  page,
+}) => {
+  await open(page);
+  await select_range(page, 1, 1, 2, 2);
+  await page.keyboard.press("Control+Digit1");
+  const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
+  for (const name of ["Number", "Alignment", "Font", "Border", "Fill"]) {
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    // Each control's place in the panel with the shared height and with the
+    // tab's own height: the shared height must not spread the rows apart.
+    // The dialog re-centres when the panel shrinks, so places are measured
+    // from the panel's top.
+    const moved = await dialog.locator("[role=tabpanel]:not([hidden])").evaluate((panel) => {
+      const shown = panel as HTMLElement;
+      const tops = () => {
+        const top = shown.getBoundingClientRect().top;
+        return [...shown.querySelectorAll("input, select, button, [role=listbox], output")]
+          .filter((control) => control.getClientRects().length > 0)
+          .map((control) => Math.round(control.getBoundingClientRect().top - top));
+      };
+      const shared = tops();
+      const height = shown.style.minHeight;
+      shown.style.minHeight = "0px";
+      const own = tops();
+      shown.style.minHeight = height;
+      return shared.filter((top, at) => top !== own[at]).length;
+    });
+    expect(moved, `${name} tab`).toBe(0);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
