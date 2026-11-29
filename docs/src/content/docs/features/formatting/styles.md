@@ -98,6 +98,7 @@ interface Theme {
   gridLine: string;
   headerBg: string;
   headerFg: string;
+  accent: string;            // primary buttons, checked boxes, pressed toggles, focus rings
   selection: string;
   selectionBorder: string;
   rowHeight: number;
@@ -119,6 +120,7 @@ interface Theme {
 | `gridLine` | `"#eeeeee"` |
 | `headerBg` | `"#f4ede1"` |
 | `headerFg` | `"#6b4a1f"` |
+| `accent` | `"#00744f"` (the stylesheet's dark variant: `"#3edc9b"`) |
 | `selection` | `"#2563eb22"` |
 | `selectionBorder` | `"#2563eb"` |
 | `rowHeight` | `28` |
@@ -172,6 +174,7 @@ const DARK: Partial<Theme> = {
   gridLine: "#26262a",
   headerBg: "#1a160f",
   headerFg: "#e8c98a",
+  accent: "#3edc9b",
   selection: "#e8c98a22",
   selectionBorder: "#e8c98a",
 };
@@ -230,6 +233,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-grid-line` | `gridLine` |
 | `--sheetwrite-header-bg` | `headerBg` |
 | `--sheetwrite-header-fg` | `headerFg` |
+| `--sheetwrite-accent` | `accent` |
 | `--sheetwrite-selection` | `selection` |
 | `--sheetwrite-selection-border` | `selectionBorder` |
 | `--sheetwrite-row-height` | `rowHeight` (parsed as a number) |
@@ -239,6 +243,8 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-font` | `font` (a `/ line-height` segment is removed for the canvas) |
 
 `headerHeight` and `rowHeaderWidth` have no CSS variable. Set them with the `theme` option. An explicit `--sheetwrite-*` value on the `.sheetwrite` element itself wins over both dark selectors (the same element wins over an ancestor).
+
+`--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colours. Use it for host skeletons shown before the grid mounts.
 
 ### Widget and context-menu styling
 
@@ -250,7 +256,7 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-widget-bg` | Widget and dashboard card background | theme `bg` |
 | `--sheetwrite-widget-fg` | Widget text color | theme `fg` |
 | `--sheetwrite-widget-border` | Borders and separators for toolbar, find and menu chrome | theme `gridLine` |
-| `--sheetwrite-widget-accent` | Accented labels | theme `headerFg` |
+| `--sheetwrite-widget-accent` | Accents: primary buttons, checked boxes, pressed toggles, focus rings, the active ribbon tab | theme `accent` |
 | `--sheetwrite-widget-selection` | Selected rows and values | theme `selection` |
 | `--sheetwrite-toolbar-bg` | Toolbar background | theme `headerBg` |
 | `--sheetwrite-toolbar-fg` | Toolbar text | theme `headerFg` |
@@ -310,7 +316,7 @@ Every size and colour in the stylesheet comes from a few inputs in `@sheetwrite/
 | `--sheetwrite-target-coarse` | `44px` | Smallest control on a touch screen |
 | `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
 | `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
-| `--sheetwrite-accent` | the theme's `headerFg` | Checked, primary and focus colour |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus colour. It is the `accent` field of `Theme`: set it on the grid host, as `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
 | `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
 | `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
 

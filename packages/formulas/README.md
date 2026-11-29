@@ -27,6 +27,10 @@ The full engine adds these function families:
 
 The [engine choice page](https://www.sheetwrite.dev/docs/start/choose-an-engine/) describes the limits, and the [formula function contract](https://www.sheetwrite.dev/docs/reference/formula-functions/) lists every function with its build. The [analysis formulas guide](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) shows each family with examples, and the [formula analysis showcase](https://www.sheetwrite.dev/showcases/formulas/) runs thirteen panels of them live.
 
+## New in 0.7.2
+
+- **Plain-value engine calls.** `setSparseCells`, `setBlockCells` and `setColumnBlockCells` write cells with one string per cell, and `formulasToXlsx`, `formulasFromXlsx` and `arrayFormulaIndices` take a list of formulas. They build the packed buffers the raw `CellStore` methods and formula functions take, which stay as the low-level transport. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/choose-an-engine/#call-the-engine-directly).
+
 ## New in 0.7.0
 
 - **Data model, measures and dashboards.** Pivots over related tables, measures with `CALCULATE` and `ALL`, PivotCharts and KPI cards compute in the full engine. With the default engine, a dashboard item says that it needs the full engine. See [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
@@ -67,7 +71,7 @@ await load();
 const store = new CellStore();
 ```
 
-The package exports the generated engine API, `load(source?)`, and `isLoaded()`. The browser loader has no Node imports. The Node loader reads the binary next to the package. Concurrent same-source calls share initialization. Conflicting concurrent sources reject. Failed initialization can be retried. After success, a different source warns and does not replace the engine.
+The package exports the generated engine API, `load(source?)`, and `isLoaded()`, and the plain-value functions of [Call the engine directly](https://www.sheetwrite.dev/docs/start/choose-an-engine/#call-the-engine-directly). The browser loader has no Node imports. The Node loader reads the binary next to the package. Concurrent same-source calls share initialization. Conflicting concurrent sources reject. Failed initialization can be retried. After success, a different source warns and does not replace the engine.
 
 `@sheetwrite/formulas/wasm` exports the raw binary for custom asset handling. Normal apps should use zero-argument loading.
 

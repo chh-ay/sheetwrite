@@ -1,4 +1,9 @@
-import type { CellSnapshot, EngineInstance, RangeSnapshot } from "@sheetwrite/wasm";
+import {
+  type CellSnapshot,
+  type EngineInstance,
+  packTexts,
+  type RangeSnapshot,
+} from "@sheetwrite/wasm";
 
 import { type FormulaAxisEdit, remapFormulaA1Refs } from "../a1.js";
 import { parseCellLiteralInput } from "../cell-input.js";
@@ -659,57 +664,6 @@ function literal_of(value: CellScalar): CellValue {
 
 /** Shared empty style; keeps change capture from allocating a style per cell. */
 const EMPTY_STYLE: CellStyle = {};
-const TEXT_ENCODER = new TextEncoder();
-/** Worst-case UTF-8 bytes of one UTF-16 code unit. */
-const MAX_UTF8_BYTES_PER_CODE_UNIT = 3;
-/** Strings joined per `encodeInto` call, which bounds the temporary joined string. */
-const TEXT_PACK_CHUNK = 65_536;
-const NON_ASCII = /[^\0-\x7f]/;
-
-/**
- * Cell strings of one block packed into a single UTF-8 buffer.
- *
- * Text crosses into WASM once per block instead of once per cell: `bytes`
- * holds every string after the previous one and `offsets` records the byte
- * boundary of every string, so the native side slices the buffer and never
- * re-encodes. `texts` must be in the flat input order of their cells:
- * row-major for document blocks and column-major for columnar imports.
- */
-function pack_texts(texts: readonly string[]): { bytes: Uint8Array; offsets: Uint32Array } {
-  // Start of each string, plus the packed length as the final entry.
-  const offsets = new Uint32Array(texts.length + 1);
-  let bytes = new Uint8Array(0);
-  let written = 0;
-  for (let start = 0; start < texts.length; start += TEXT_PACK_CHUNK) {
-    const end = Math.min(texts.length, start + TEXT_PACK_CHUNK);
-    // One encode per chunk: ASCII strings take one byte per code unit, so the
-    // offsets follow from their lengths.
-    const joined = texts.slice(start, end).join("");
-    const ascii = !NON_ASCII.test(joined);
-    const required = written + joined.length * (ascii ? 1 : MAX_UTF8_BYTES_PER_CODE_UNIT);
-    if (required > bytes.length) {
-      const grown = new Uint8Array(Math.max(required, bytes.length * 2));
-      grown.set(bytes.subarray(0, written));
-      bytes = grown;
-    }
-
-    if (ascii) {
-      for (let index = start; index < end; index++) {
-        offsets[index] = written;
-        written += (texts[index] ?? "").length;
-      }
-      TEXT_ENCODER.encodeInto(joined, bytes.subarray(offsets[start] ?? 0, written));
-      continue;
-    }
-
-    for (let index = start; index < end; index++) {
-      offsets[index] = written;
-      written += TEXT_ENCODER.encodeInto(texts[index] ?? "", bytes.subarray(written)).written;
-    }
-  }
-  offsets[texts.length] = written;
-  return { bytes: bytes.subarray(0, written), offsets };
-}
 
 /** What `@sheetwrite/core/functions` installs on an engine; core only calls it. */
 export interface HostFunctionHooks {
@@ -2993,7 +2947,7 @@ export class StoreDataEngine {
       reference_targets[packed + 2] = target.col;
     }
 
-    const packed_text = pack_texts(texts);
+    const { textBuf: text_buf, textOffsets: text_offsets } = packTexts(texts);
     this.note_range_mutation_ffi(cell_count);
 
     return (
@@ -3005,8 +2959,8 @@ export class StoreDataEngine {
         cols,
         kinds,
         numbers,
-        packed_text.bytes,
-        packed_text.offsets,
+        text_buf,
+        text_offsets,
         wasm_styles,
         Uint32Array.from(formulas, ([offset]) => offset),
         formulas.map(([, source]) => source),
@@ -3051,7 +3005,7 @@ export class StoreDataEngine {
       }
     }
 
-    const packed_text = pack_texts(literal_texts);
+    const { textBuf: text_buf, textOffsets: text_offsets } = packTexts(literal_texts);
 
     this.note_range_mutation_ffi(cells.length);
 
@@ -3065,8 +3019,8 @@ export class StoreDataEngine {
         offsets,
         kinds,
         numbers,
-        packed_text.bytes,
-        packed_text.offsets,
+        text_buf,
+        text_offsets,
         styles,
         Uint32Array.from(formula_offsets),
         formula_sources,
@@ -5527,7 +5481,8 @@ export class StoreDataEngine {
       reference_targets[packed + 2] = target.col;
     }
 
-    const packed_text = pack_texts(texts);
+    // Column-major, as the column block takes its text.
+    const { textBuf: text_buf, textOffsets: text_offsets } = packTexts(texts);
 
     this.note_range_mutation_ffi(cell_count);
     const applied = this.wasm.setColumnBlockPacked(
@@ -5538,8 +5493,8 @@ export class StoreDataEngine {
       col_count,
       kinds,
       numbers,
-      packed_text.bytes,
-      packed_text.offsets,
+      text_buf,
+      text_offsets,
       wasm_styles,
       Uint32Array.from(formulas, ([offset]) => offset),
       formulas.map(([, source]) => source),
