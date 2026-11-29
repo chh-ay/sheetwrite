@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
  * Core's stylesheets take every colour and length from
  * `packages/core/styles/tokens.css`. This check reports a raw value in any
  * other shipped stylesheet: a colour literal, a length in an absolute or font
- * unit, a duration, or a numeric z-index. `0`, `lh`, `cap`, percentages,
+ * unit, a duration, or a numeric z-index. `0`, `lh`, `cap` and `ex` (the
+ * font's metrics, which optical corrections are made of), percentages,
  * viewport units, angles and unitless multipliers stay allowed, as do the
  * conditions of `@media`, `@container` and `@supports`, which cannot read a
  * custom property.
@@ -72,7 +73,7 @@ const NAMED_COLORS = new Set(
 const HEX_COLOR = /#[\da-f]{3,8}\b/giu;
 const COLOR_FUNCTION = /(?<![-\w])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/giu;
 const IDENTIFIER = /(?<![-\w])[a-z]+(?![-\w(])/giu;
-const LENGTH = /(?<![-\w.])(-?\d*\.?\d+)(px|em|rem|ex|ch|pt|pc|cm|mm|in|q)(?![-\w])/giu;
+const LENGTH = /(?<![-\w.])(-?\d*\.?\d+)(px|em|rem|ch|pt|pc|cm|mm|in|q)(?![-\w])/giu;
 const DURATION = /(?<![-\w.])(\d*\.?\d+)(ms|s)(?![-\w])/giu;
 const INTEGER = /^-?\d+$/u;
 const DECLARATION = /([-\w]+)\s*:\s*([^;{}]+)(?=[;}])/gu;

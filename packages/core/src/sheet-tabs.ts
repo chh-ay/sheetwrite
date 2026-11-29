@@ -1159,7 +1159,11 @@ export class SheetTabs {
       next.hidden = !overflow;
     }
     const at_start = !overflow || scroll_left <= 1;
-    const at_end = !overflow || scroll_left + client_width >= scroll_width - 1;
+    // The last tab in view, not the scroll range: tabs are fractional pixels
+    // wide (their height follows the text), and WebKit rounds scrollLeft.
+    const last_tab = this.buttons.at(-1)?.getBoundingClientRect();
+    const at_end =
+      !overflow || last_tab === undefined || last_tab.right <= this.view_edges().right + 1;
     // Cut tab text fades out before an arrow while that edge hides tabs (tabs.css).
     this.host.toggleAttribute("data-tabs-cut-start", !at_start);
     this.host.toggleAttribute("data-tabs-cut-end", !at_end);

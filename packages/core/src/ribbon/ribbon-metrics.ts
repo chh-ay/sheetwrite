@@ -24,19 +24,18 @@ export function ribbonIsCompact(
 }
 
 /**
- * An empty element with the classes of the chrome that will mount: the
- * ribbon with `config` (in the layout it takes at `width` CSS pixels), or the
- * toolbar when `config` is null. ribbon.css gives it the chrome's height and
- * look, so the owner places it where the chrome goes and swaps it out once
- * the chunk arrives.
+ * An empty stand-in for the chrome that will mount: the ribbon with `config`
+ * (in the layout it takes at `width` CSS pixels), or the toolbar when
+ * `config` is null. ribbon.css gives it the chrome's height and surface, so
+ * the owner places it where the chrome goes and swaps it out once the chunk
+ * arrives. It has none of the chrome's own classes, so none of the command
+ * chrome's CSS or names reach the grid's first chunk.
  */
 export function chromePlaceholder(config: RibbonConfig | null, width: number): HTMLDivElement {
   const placeholder = document.createElement("div");
-  placeholder.className =
-    config === null
-      ? "sheetwrite-scope sheetwrite-command-toolbar"
-      : "sheetwrite-scope sheetwrite-ribbon";
+  placeholder.className = "sheetwrite-scope sheetwrite-chrome-placeholder";
   placeholder.dataset.size = "sm";
+  placeholder.dataset.chrome = config === null ? "toolbar" : "ribbon";
   if (config !== null) {
     const compact = ribbonIsCompact(width, config.mode, config.compactWidth);
     placeholder.dataset.mode = compact ? "compact" : "full";

@@ -35,7 +35,8 @@
    toolbar's More commands list would never unfold. Their look comes from
    styles.css. */
 .sheetwrite-shell-toolbar-row > .sheetwrite-ribbon,
-.sheetwrite-shell-toolbar-row > .sheetwrite-command-toolbar {
+.sheetwrite-shell-toolbar-row > .sheetwrite-command-toolbar,
+.sheetwrite-shell-toolbar-row > .sheetwrite-chrome-placeholder {
   flex: 1 1 auto;
   min-width: 0;
 }

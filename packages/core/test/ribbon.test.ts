@@ -644,14 +644,15 @@ it("holds a compact ribbon's place before its chunk mounts, so the grid never mo
   const grid = new GridImpl(host, { workbook, config }, new SheetwriteStore(workbook));
   grids.push(grid);
 
-  // In the first frame an empty compact ribbon takes the ribbon's height from
-  // ribbon.css; the ribbon replaces it once mounted.
-  const placeholder = host.querySelector<HTMLElement>(".sheetwrite-ribbon");
+  // In the first frame an empty stand-in takes the compact ribbon's height
+  // from ribbon.css; the ribbon replaces it once mounted.
+  const placeholder = host.querySelector<HTMLElement>(".sheetwrite-chrome-placeholder");
+  expect(placeholder?.dataset.chrome).toBe("ribbon");
   expect(placeholder?.dataset.mode).toBe("compact");
   expect(placeholder?.getAttribute("aria-hidden")).toBe("true");
   await ribbon_mounted(host);
   expect(placeholder?.isConnected).toBe(false);
-  expect(host.querySelectorAll(".sheetwrite-ribbon")).toHaveLength(1);
+  expect(host.querySelector(".sheetwrite-chrome-placeholder")).toBeNull();
   expect(host.querySelector(".sheetwrite-ribbon")?.getAttribute("data-mode")).toBe("compact");
 });
 
@@ -663,9 +664,7 @@ it("holds the ribbon's place in the layout its mode and the host width pick", ()
   expect(mode({ mode: "auto" }, 767)).toBe("compact");
   expect(mode({ mode: "auto" }, 768)).toBe("full");
   expect(mode({ mode: "auto", compactWidth: 1_000 }, 900)).toBe("compact");
-  expect(chromePlaceholder(null, 300).className).toBe(
-    "sheetwrite-scope sheetwrite-command-toolbar",
-  );
+  expect(chromePlaceholder(null, 300).dataset.chrome).toBe("toolbar");
 });
 
 it("replaces a glyph in every ribbon control that shows it, by glyph name", async () => {

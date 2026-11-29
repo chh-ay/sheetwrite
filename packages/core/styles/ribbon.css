@@ -22,10 +22,11 @@
    inputs re-derive every control inside, and each height below is a sum of
    that control height, so the chrome follows its text, density and pointer.
    Before the chrome's chunk loads, the grid and the shell hold its place with
-   an empty element of these classes (ribbon-metrics.ts), which takes the
-   same heights from the min-height rules here. */
+   an empty .sheetwrite-chrome-placeholder (ribbon-metrics.ts), which takes
+   the same heights from the min-height rules here. */
 .sheetwrite-ribbon,
-.sheetwrite-command-toolbar {
+.sheetwrite-command-toolbar,
+.sheetwrite-chrome-placeholder {
   --sheetwrite-py: 0.25em;
   --sheetwrite-px: 0.375em;
   /* The tab row: a tab and the space above it. */
@@ -50,11 +51,13 @@
   user-select: none;
 }
 
-.sheetwrite-ribbon {
+.sheetwrite-ribbon,
+.sheetwrite-chrome-placeholder[data-chrome="ribbon"] {
   min-height: calc(var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-panel));
 }
 
-.sheetwrite-ribbon[data-mode="compact"] {
+.sheetwrite-ribbon[data-mode="compact"],
+.sheetwrite-chrome-placeholder[data-chrome="ribbon"][data-mode="compact"] {
   min-height: calc(var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-row));
 }
 
@@ -62,9 +65,14 @@
   min-height: var(--sheetwrite-ribbon-tab-row);
 }
 
+.sheetwrite-chrome-placeholder[data-chrome="toolbar"] {
+  min-height: var(--sheetwrite-ribbon-row);
+}
+
 /* The toolbar and the ribbon's tab row sit on the header colours, so their
    hover and pressed states mix over those. */
 .sheetwrite-command-toolbar,
+.sheetwrite-chrome-placeholder[data-chrome="toolbar"],
 .sheetwrite-ribbon-tabs {
   --sheetwrite-surface: var(--sheetwrite-toolbar-bg);
   --sheetwrite-ink: var(--sheetwrite-toolbar-fg);
@@ -133,6 +141,11 @@
   overflow: hidden;
 }
 
+/* The layout buttons keep their labels whole; the tablist gives way. */
+.sheetwrite-ribbon-tabs > .sheetwrite-button {
+  flex: none;
+}
+
 /* A tab is a button whose bottom edge meets the panel. */
 .sheetwrite-ribbon-tab {
   --sheetwrite-px: 0.75em;
@@ -188,6 +201,7 @@
   padding: var(--sheetwrite-space-2) var(--sheetwrite-space-2) 0;
   overflow-x: auto;
   overflow-y: hidden;
+  background-color: var(--sheetwrite-color-surface);
 }
 
 /* `hidden` hides panels, and the tabs, groups and commands the grid cannot
@@ -334,7 +348,8 @@
   height: calc(3 * var(--sheetwrite-control-height));
   min-width: calc(var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-3));
   max-width: calc(3 * var(--sheetwrite-control-height));
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-1);
+  /* py on every side, so the icon's inset from the top equals its inset from the sides. */
+  padding: var(--sheetwrite-space-2);
   /* Two label lines and the icon fit three rows. */
   line-height: 1.15;
   text-align: center;
@@ -461,6 +476,14 @@
   height: calc(0.75 * var(--sheetwrite-control-height));
   margin: calc(-1 * var(--sheetwrite-hairline)) 0 0;
   border-radius: 0 0 var(--sheetwrite-radius) var(--sheetwrite-radius);
+}
+
+/* A split arrow is half the control wide (the pill). On touch screens that
+   is still at least the dense target (WCAG 2.5.8), like a chip. */
+@media (pointer: coarse) {
+  .sheetwrite-split > .sheetwrite-ribbon-split-arrow {
+    min-width: max(var(--sheetwrite-pill), var(--sheetwrite-chip-min));
+  }
 }
 
 /* The colour a colour button applies, as a bar under its icon. */
