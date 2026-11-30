@@ -56,7 +56,8 @@ const RELEASES: readonly Release[] = [
     highlights: [
       "The formula bar and name box keep their one-line size outside the shell again",
       "Format Cells' Alignment, Font, Border and Fill tabs laid out as Excel's, with a live preview",
-      "A ribbon, find bar, sheet tabs and AutoFilter dropdown that fit a phone screen",
+      "A ribbon, find bar, menus, sheet tabs, AutoFilter and Format Cells that fit a phone screen",
+      "Formula assist that keeps its suggestion when you type before it has loaded",
       "A glyph and Excel's name for every menu command, and Excel's merged-sort and delete-sheet alerts",
     ],
     figure: {
@@ -71,7 +72,7 @@ const RELEASES: readonly Release[] = [
           "Format Cells",
           ["Alignment, Font, Border and", "Fill, with a live preview"],
         ],
-        ["Touch", "Phones", ["Ribbon, find bar, tabs and", "AutoFilter fit the screen"]],
+        ["Touch", "Phones", ["Ribbon, menus, find bar and", "Format Cells fit the screen"]],
         ["Excel's names", "Menus", ["A glyph for every command,", "and Excel's alerts"]],
       ],
     },

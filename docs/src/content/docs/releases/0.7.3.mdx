@@ -1,21 +1,25 @@
 ---
 title: Sheetwrite 0.7.3
-description: Fixes for two 0.7.2 regressions in the formula bar and Format Cells, a usable layout on phones, a glyph and Excel's name for every menu command, Excel's alerts, and the upgrade checklist for Sheetwrite 0.7.3.
+description: Fixes for two 0.7.2 regressions in the formula bar and Format Cells, a usable layout on phones, formula assist before it has loaded, a glyph and Excel's name for every menu command, Excel's alerts, and the upgrade checklist for Sheetwrite 0.7.3.
 ---
 
 Sheetwrite 0.7.3 fixes problems found after 0.7.2. Two of them were regressions in 0.7.2: the
 formula bar and name box outside the shell, and the Format Cells tabs other than Number. It also
-makes the ribbon, find bar, sheet tabs and AutoFilter usable on phones. It has no API changes.
-Some menu labels now use Excel's names; the [upgrade checklist](#upgrade-checklist) lists them.
-All ten packages release as 0.7.3.
+makes the ribbon, find bar, menus, sheet tabs, AutoFilter and Format Cells usable on phones, and
+keeps formula assist's suggestion when you type before it has loaded. Nothing breaks: the one API
+change is a new method, `FormulaEdit.refresh()`. Some menu labels now use Excel's names; the
+[upgrade checklist](#upgrade-checklist) lists them. All ten packages release as 0.7.3.
 
 ## Highlights
 
 - **The formula bar and name box outside the shell.** They keep their one-line size again.
 - **Format Cells as Excel lays it out.** The Alignment, Font, Border and Fill tabs keep their
   settings at the top, follow Excel's layout and preview on the selected cells at once.
-- **Phones.** The ribbon's More popup, the find bar, the sheet tabs, the status bar and the
-  AutoFilter dropdown fit a phone screen, and touch controls are at least 44 px tall.
+- **Phones.** The ribbon's More popup, the find bar, context submenus, the sheet tab menus, the
+  AutoFilter dropdown and Format Cells fit a phone screen, and touch controls are at least 44 px
+  tall.
+- **Formula assist on slow devices.** A formula typed before the add-on finished loading gets
+  its suggestion when the add-on is ready.
 - **Menus.** Every menu command has its own glyph and Excel's name.
 - **Excel's alerts.** Sorting mismatched merged cells and deleting a sheet with data now ask or
   explain, as Excel does.
@@ -41,6 +45,17 @@ the dialog. Every tab now keeps its rows at the top and follows Excel's layout:
 Choosing a category, font, style or colour previews on the selected cells at once. See
 [the Format Cells dialog](/docs/features/formatting/number-formats/#keys-and-the-format-cells-dialog).
 
+### Formula assist before it is ready
+
+A formula typed while formula assist was still loading showed no suggestion until the next key,
+which showed on slow devices. It now shows its suggestion as soon as the add-on is ready. An edit
+that started while the add-on was still counting the workbook's formulas could get no suggestion
+at all; the workbook's formulas now propose nothing until the count is done.
+
+A custom suggester whose answer changes without a key, for example because its data finished
+loading, can call the new `FormulaEdit.refresh()`, and the formula bar calls `suggest` again. See
+[Write your own suggester](/docs/features/formulas/formula-assist/#write-your-own-suggester).
+
 ### Phones
 
 - The ribbon's More popup stays inside the screen. It wraps its rows and scrolls, so every
@@ -48,6 +63,16 @@ Choosing a category, font, style or colour previews on the selected cells at onc
 - On a narrow grid, the find bar has two rows: the search field at full width with the match
   count inside it, and the buttons below. The replace field goes under the search field when
   shown.
+- On a phone-width or touch screen, a context menu submenu (Insert, Delete, Row, Column, Filter,
+  Merge) opens in the menu's place under a **‹ Back** row instead of flying out over the menu.
+  Left and Escape still go back. Desktops keep the fly-out submenus.
+- The sheet tab menu and its Tab Color palette stay under the ⋯ button and inside the screen,
+  and scroll on a short screen. The palette is only as wide as its swatches.
+- Format Cells on a touch screen under 600 px wide: the Fill palette turns so every swatch is a
+  full 44 px target, with each theme colour as a row of its shades. The Border tab puts the
+  Presets over the preview and its border buttons, with Line style and Color under them on a
+  phone and beside them on a wide screen. The dialog fills the screen and scrolls, and each tab
+  is only as tall as its content.
 - The sheet tab scroll arrows no longer cover a tab's label or the active tab's ⋯ options
   button. When the tabs overflow, the strip scrolls the active tab back into view, and the sheet
   menu opens where its button ends up.
@@ -112,8 +137,13 @@ words.
 <li class="sw-upgrade__step" data-impact="required">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">Everyone</span><span class="sw-upgrade__impact">Required</span></p>
 <p class="sw-upgrade__title">Update every package together</p>
-<p>Install 0.7.3 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. There are no API changes.</p>
+<p>Install 0.7.3 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. No API change breaks your code.</p>
 <p class="sw-upgrade__packages"><code>core</code><code>wasm</code><code>formulas</code><code>formula-assist</code><code>queries</code><code>xlsx</code><code>charts</code><code>react</code><code>vue</code><code>svelte</code></p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you write your own formula assist suggester</span><span class="sw-upgrade__impact">Optional</span></p>
+<p class="sw-upgrade__title">Call <code>FormulaEdit.refresh()</code> when your answer changes</p>
+<p>New and additive: when your suggester's answer changes without a key, for example because its data finished loading, call the edit's <code>refresh()</code>, and the formula bar asks <code>suggest</code> again. Existing suggesters work unchanged.</p>
 </li>
 <li class="sw-upgrade__step" data-impact="optional">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">If your code or tests find menu items by label</span><span class="sw-upgrade__impact">Check</span></p>
