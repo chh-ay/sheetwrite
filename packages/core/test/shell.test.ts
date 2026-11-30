@@ -11,7 +11,13 @@ import {
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, Workbook } from "../src/types.js";
-import { answerDialog, makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
+import {
+  answerDialog,
+  elementAdded,
+  makeColumnarData,
+  makeWorkbook,
+  mountHost,
+} from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -56,7 +62,7 @@ function mount_name_box(options: Parameters<typeof createNameBox>[2] = {}) {
     input.value = reference;
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
   };
-  return { grid, input, enter };
+  return { grid, host, input, enter };
 }
 
 function mount_formula_bar() {
@@ -303,15 +309,26 @@ describe("createNameBox", () => {
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: a3 });
   });
 
-  it("marks invalid or out-of-bounds references without touching the grid", () => {
-    const { grid, input, enter } = mount_name_box();
+  it("refuses invalid or out-of-bounds references with Excel's alert, without touching the grid", async () => {
+    const { grid, host, input, enter } = mount_name_box();
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
     const before = grid.getSelection();
 
-    for (const bad of ["", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999"]) {
+    for (const bad of ["5B", "A0", "XFE9", "A999", "A1:", "A1:A999", ""]) {
       enter(bad);
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(grid.getSelection()).toEqual(before);
+      if (bad === "") continue;
+
+      // The alert is read out as it opens; OK gives the name box the keys
+      // with the typed text selected, as in Excel.
+      const alert = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+      expect(alert.getAttribute("role")).toBe("alertdialog");
+      const message = document.getElementById(alert.getAttribute("aria-describedby") ?? "");
+      expect(message?.textContent).toBeTruthy();
+      await answerDialog(host, "OK");
+      expectSame(document.activeElement, input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, bad.length]);
     }
   });
 });

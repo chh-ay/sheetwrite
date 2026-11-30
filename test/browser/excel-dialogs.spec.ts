@@ -91,15 +91,20 @@ test("Keyboard shortcuts with no matching command shows one line, not an empty t
   const empty = panel.getByText("No command matches “zzqx”.");
   await expect(empty).toBeVisible();
   await expect(panel.getByRole("table", { name: "Commands and their keys" })).toBeHidden();
-  // The line sits at the top of the body, right under the hint.
-  const gap = await panel.evaluate((element) => {
+  // The panel keeps its height, and the line sits centred in the table's
+  // place under the hint, not at its top over an empty band.
+  const off_centre = await panel.evaluate((element) => {
     const hint = element.querySelector(".sheetwrite-keys-hint");
     const line = element.querySelector(".sheetwrite-keys-empty");
-    if (!hint || !line) throw new Error("no hint or empty line");
-    return line.getBoundingClientRect().top - hint.getBoundingClientRect().bottom;
+    const body = element.querySelector(".sheetwrite-keys");
+    if (!hint || !line || !body) throw new Error("no hint, empty line or panel body");
+    const words = document.createRange();
+    words.selectNodeContents(line);
+    const text = words.getBoundingClientRect();
+    const free = (hint.getBoundingClientRect().bottom + body.getBoundingClientRect().bottom) / 2;
+    return (text.top + text.bottom) / 2 - free;
   });
-  expect(gap).toBeGreaterThanOrEqual(0);
-  expect(gap).toBeLessThan(24);
+  expect(Math.abs(off_centre)).toBeLessThan(24);
 });
 
 test("the AutoFilter value list is as tall as its rows", async ({ page }) => {

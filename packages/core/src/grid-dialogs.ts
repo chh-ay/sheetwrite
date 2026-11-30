@@ -1,0 +1,14 @@
+import type { DialogHost } from "./dialog.js";
+import type { Grid } from "./types/grid.js";
+
+/** Each grid's dialog host, so chrome built outside the grid (the shell's name box) opens its dialogs. */
+const hosts = new WeakMap<Grid, DialogHost>();
+
+export function registerDialogHost(grid: Grid, host: DialogHost): void {
+  hosts.set(grid, host);
+}
+
+/** The host that opens `grid`'s dialogs; undefined for a grid that registered none. */
+export function dialogHostOf(grid: Grid): DialogHost | undefined {
+  return hosts.get(grid);
+}

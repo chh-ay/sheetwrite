@@ -12,6 +12,7 @@ import {
   sizeEditorTextarea,
 } from "../editor-textarea.js";
 import { FormulaAssist } from "../formula-assist.js";
+import { dialogHostOf } from "../grid-dialogs.js";
 import { Scope } from "../scope.js";
 import type { Range } from "../types/coordinates.js";
 import type { CellInputSnapshot, Grid } from "../types/grid.js";
@@ -36,6 +37,9 @@ export interface NameBoxOptions {
 /** `B7` or `B2:D9`, each part optionally `$`-anchored as users paste them. */
 const A1_CELL_OR_RANGE = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/;
 
+/** Excel's message when the name box cannot go to what was typed. */
+const INVALID_REFERENCE = "Reference isn't valid.";
+
 /**
  * Creates a name box that shows the focused cell and jumps to a typed cell. It
  * works like Excel's name box: it shows the focused cell's reference, and on
@@ -43,9 +47,10 @@ const A1_CELL_OR_RANGE = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\
  * accepted. References use the sheet's row numbers, as the row headers do,
  * also while a filter, hidden rows or a view sort change which rows show; a
  * typed range selects the rows of it that show, and a typed cell on a hidden
- * row becomes the active cell, as in Excel (`Grid.goToCell`). Invalid or
- * out-of-bounds references set `aria-invalid` and change nothing; Escape
- * restores the displayed reference.
+ * row becomes the active cell, as in Excel (`Grid.goToCell`). A reference it
+ * cannot go to sets `aria-invalid`, changes nothing and, as in Excel, shows
+ * "Reference isn't valid." in an alert; after OK the name box keeps the keys
+ * with its text selected. Escape restores the displayed reference.
  *
  * @param host - Element the name box is appended to.
  * @param grid - The grid the name box reads and selects in.
@@ -65,6 +70,26 @@ export function createNameBox(
 
   let committed = "";
   let dirty = false;
+  const lifetime = new Scope();
+
+  // Excel's alert, read out as it opens; OK gives the keys back to the name
+  // box with the typed text selected, so the next keys retype it.
+  const refuse = (): void => {
+    input.setAttribute("aria-invalid", "true");
+    const dialogs = dialogHostOf(grid);
+    if (dialogs === undefined || input.value.trim() === "") return;
+    const reselect = {
+      ...dialogs,
+      returnFocus: () => {
+        input.focus();
+        input.select();
+      },
+    };
+    void import("../dialog.js").then(({ alertDialog: alert_dialog }) => {
+      if (lifetime.closed) return;
+      return alert_dialog(reselect, { title: "Name Box", message: INVALID_REFERENCE });
+    });
+  };
 
   const refresh = (): void => {
     if (document.activeElement === input && dirty) return;
@@ -79,7 +104,7 @@ export function createNameBox(
   const jump = (): void => {
     const match = A1_CELL_OR_RANGE.exec(input.value.trim());
     if (!match) {
-      input.setAttribute("aria-invalid", "true");
+      refuse();
       return;
     }
 
@@ -104,7 +129,7 @@ export function createNameBox(
       dirty = false;
       if (!grid.goToCell({ sheet: sheet_id, row: start.row, col: start.col })) {
         dirty = true;
-        input.setAttribute("aria-invalid", "true");
+        refuse();
         return;
       }
       options.focusGrid?.();
@@ -131,7 +156,7 @@ export function createNameBox(
       (grid.getCellInput(first, right) === null &&
         !grid.goToCell({ sheet: sheet_id, row: first_sheet_row, col: right }))
     ) {
-      input.setAttribute("aria-invalid", "true");
+      refuse();
       return;
     }
 
@@ -179,7 +204,6 @@ export function createNameBox(
     }
   };
 
-  const lifetime = new Scope();
   input.addEventListener("keydown", on_keydown, { signal: lifetime.signal });
   lifetime.add(grid.on("selection", refresh));
   lifetime.add(grid.on("active-sheet", refresh));
