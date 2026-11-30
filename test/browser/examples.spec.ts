@@ -12,7 +12,9 @@ for (const [route, outcome] of [
     { literal: 21, formula: 42, sheetName: "Shared", restoredMutation: "durable-browser-m1" },
   ],
 ] as const) {
-  test(`${route} harness reports ready in a browser build @portability`, async ({ page }) => {
+  test(`${route} harness reports ready in a browser build @portability @fixture`, async ({
+    page,
+  }) => {
     await page.goto(route);
     const result = page.locator("#result");
     await expect

@@ -128,13 +128,13 @@ jobs:
         with:
           name: production-docs-deployment
           path: .vercel/output
-      # Every browser spec but those of the /test/ fixture pages, which only a
-      # test build has (ci.yml's Browser Smoke runs them).
+      # Every browser test but those tagged @fixture: the /test/ fixture pages
+      # exist only in a test build (ci.yml's Browser Smoke runs them), and
+      # scripts/check-fixture-specs.ts (in lint) keeps the tag on their specs.
       - name: Exercise the packaged site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
-          FIXTURE_SPECS: datasource-prefetch|examples|formulas-engine|framework-lifecycle|grid-memory|island-activation
-        run: bun run test:browser --project chromium --workers=2 "^(?!.*/($FIXTURE_SPECS)\.spec\.ts$).*\.spec\.ts$"
+        run: bun run test:browser --project chromium --workers=2 --grep-invert @fixture
 
   deploy:
     name: Deploy Production Docs

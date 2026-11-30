@@ -27,7 +27,7 @@ function field_look(page: Page, selector: string): Promise<FieldLook> {
   });
 }
 
-test("the name box and formula bar keep their one-line size outside the shell", async ({
+test("the name box and formula bar keep their one-line size outside the shell @fixture", async ({
   page,
 }) => {
   await page.goto("/test/formula-controls/");

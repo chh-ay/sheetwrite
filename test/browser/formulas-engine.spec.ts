@@ -1,7 +1,9 @@
 import { expect, test } from "./fixtures.js";
 
 for (const engine of ["default", "full"] as const) {
-  test(`a real Grid evaluates distributions with the ${engine} engine`, async ({ page }) => {
+  test(`a real Grid evaluates distributions with the ${engine} engine @fixture`, async ({
+    page,
+  }) => {
     const wasm_requests: string[] = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname.endsWith(".wasm")) wasm_requests.push(request.url());

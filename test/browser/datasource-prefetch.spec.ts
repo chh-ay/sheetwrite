@@ -8,7 +8,7 @@ declare global {
   }
 }
 
-test("logical-clock directional prefetch stays resident and bounded", async ({ page }) => {
+test("logical-clock directional prefetch stays resident and bounded @fixture", async ({ page }) => {
   await page.goto("/test/prefetch");
   await expect(page.getByTestId("prefetch-fixture")).toHaveAttribute("data-ready", "true");
 

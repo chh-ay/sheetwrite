@@ -16,7 +16,7 @@ for (const { name, role, label, keys, shown } of [
   { name: "checkbox", role: "checkbox", label: "Check", keys: "Space", shown: "checked: true" },
   { name: "text", role: "textbox", label: "Type", keys: "abc", shown: "text: abc" },
 ] as const) {
-  test(`@portability ${keys} on the ${name} fixture is the island's first input and acts once`, async ({
+  test(`@portability ${keys} on the ${name} fixture is the island's first input and acts once @fixture`, async ({
     page,
   }) => {
     const errors: string[] = [];
