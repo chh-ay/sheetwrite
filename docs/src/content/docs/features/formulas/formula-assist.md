@@ -12,7 +12,7 @@ import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 await initSheetwrite({ addons: [formulaAssistAddon()] });
 ```
 
-Grids created after `initSheetwrite` show suggestions in the spreadsheet shell's [formula bar](/docs/features/grid/editing-and-clipboard/#formula-bar): the one `createSpreadsheetShell` shows, or one you place with `createFormulaBar` from `@sheetwrite/core/shell`. A bare `createGrid` has no formula bar, so it shows no suggestions. The add-on adds nothing to the page's first load until it is installed. Its entry only registers it. The predictor is a separate chunk that starts loading when the grid mounts, so it is ready by the first formula edit. Once it is there, it counts the workbook's formulas while the page is idle.
+Grids created after `initSheetwrite` show suggestions in the spreadsheet shell's [formula bar](/docs/features/grid/editing-and-clipboard/#formula-bar): the one `createSpreadsheetShell` shows, or one you place with `createFormulaBar` from `@sheetwrite/core/shell`. A bare `createGrid` has no formula bar, so it shows no suggestions. The add-on adds nothing to the page's first load until it is installed. Its entry only registers it. The predictor is a separate chunk that starts loading when the grid mounts, so it is usually ready by the first formula edit. When you type before it arrives, the suggestion shows as soon as it does. Once it is there, it counts the workbook's formulas while the page is idle.
 
 ## What it adds to Excel
 
@@ -43,7 +43,7 @@ Predictions are deterministic. They use the workbook only: no network, no AI. Fo
 3. **The column's pattern.** The nearest formula above or below in the same column, up to 100 rows away inside the same block of filled cells, moved to the cell. A formula that several cells in a row repeat is likelier, and so is one whose inputs in the cell's own row are filled: an empty row is often a total.
 4. **The workbook's formulas.** The formulas of every visible sheet, counted by their shape: two formulas have the same shape when a fill or a paste turns one into the other. The most common shapes are moved to the cell, and one shows once it holds most of the formulas that still fit what you typed.
 
-The add-on counts the workbook's formulas while the page is idle, never during its first load, and keeps the count current as cells change. It reads visible sheets only, keeps the count in memory only, and counts at most 100,000 formula cells and 5,000 different formulas per workbook. At that limit, the count takes about 6.6 MiB of memory, measured on a 100,000-row sheet.
+The add-on counts the workbook's formulas while the page is idle, never during its first load, and keeps the count current as cells change. An edit that starts before the count is done gets no proposals from the workbook's formulas: the share of the cells counted so far can be far from the share of the whole workbook. It reads visible sheets only, keeps the count in memory only, and counts at most 100,000 formula cells and 5,000 different formulas per workbook. At that limit, the count takes about 6.6 MiB of memory, measured on a 100,000-row sheet.
 
 Each kind of proposal carries the share of such proposals that were right on a benchmark of real workbooks. A suggestion from the neighbors or the syntax shows only when it is at least 90% likely, and one from the column or the workbook only when it is at least 98% likely. It must also be 15 points ahead of the next different one. When two strong proposals disagree only further on, the part they share shows. A suggestion stays steady while you type it, so it doesn't flicker.
 
@@ -94,4 +94,4 @@ const closeSums: SheetwriteAddon = {
 await initSheetwrite({ addons: [closeSums] });
 ```
 
-`open` runs once per edit, with the cell and `reads`: formulas, values, Ctrl+Arrow edges and reference moves. `suggest` runs on every key with the text and its [`analyzeFormula`](/docs/features/formulas/formula-help/) result, and must return within a frame. `openFormulaEdit` from `@sheetwrite/core/testing` builds the same edit without a grid, for tests and benchmarks.
+`open` runs once per edit, with the cell and `reads`: formulas, values, Ctrl+Arrow edges and reference moves. `suggest` runs on every key with the text and its [`analyzeFormula`](/docs/features/formulas/formula-help/) result, and must return within a frame. A suggester whose answer changes without a key, for example because its data finished loading after the user typed, calls the edit's `refresh()`, and the formula bar calls `suggest` again. `openFormulaEdit` from `@sheetwrite/core/testing` builds the same edit without a grid, for tests and benchmarks.

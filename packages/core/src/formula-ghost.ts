@@ -11,7 +11,11 @@ import { formulaEdit, formulaSuggester } from "./formula-suggestions.js";
 import { suggestionWordEnds } from "./formula-words.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { CellAddress } from "./types/coordinates.js";
-import type { FormulaSuggestion, FormulaSuggestionSession } from "./types/formula-suggestion.js";
+import type {
+  FormulaEdit,
+  FormulaSuggestion,
+  FormulaSuggestionSession,
+} from "./types/formula-suggestion.js";
 import type { Store } from "./types/store.js";
 
 /** What the bar shows of a suggestion: its text, and the function list entry Tab takes with it. */
@@ -129,16 +133,20 @@ function is_word_key(event: KeyboardEvent): boolean {
   return event.ctrlKey !== event.altKey;
 }
 
-/** What the ghost needs from formula help: the store, the edited cell and the function list. */
+/** What the ghost needs from formula help: the store, the cell, the function list and a refresh. */
 export interface GhostDeps {
   readonly store: Store;
   cell(): Readonly<CellAddress> | null;
   functions(): readonly FormulaFunctionMetadata[];
+  /** Show help again for the field's text, which asks the session for its suggestion again. */
+  refresh(): void;
 }
 
 /** One field's suggestions: the session of the cell being edited and the ghost on screen. */
 export class FormulaGhost {
   private session: FormulaSuggestionSession | null = null;
+  /** The edit of the open session; a refresh from an edit that has ended does nothing. */
+  private edit: FormulaEdit | null = null;
   private session_cell: string | null = null;
   private shown: ShownSuggestion | null = null;
   /** The text the shown ghost follows. */
@@ -213,6 +221,7 @@ export class FormulaGhost {
   close(): void {
     this.session?.close();
     this.session = null;
+    this.edit = null;
     this.session_cell = null;
     this.shown = null;
     this.dismissed_text = null;
@@ -226,7 +235,17 @@ export class FormulaGhost {
     if (key !== this.session_cell) this.close();
     if (cell === null || suggester === null) return null;
 
-    this.session ??= suggester.open(formulaEdit(this.deps.store, cell, this.deps.functions));
+    if (this.session === null) {
+      const edit = formulaEdit(this.deps.store, cell, {
+        functions: this.deps.functions,
+        refresh: () => {
+          if (this.edit === edit) this.deps.refresh();
+        },
+      });
+      // The edit is current only once `open` returns: the bar asks the new session right after.
+      this.session = suggester.open(edit);
+      this.edit = edit;
+    }
     this.session_cell = key;
     return this.session;
   }

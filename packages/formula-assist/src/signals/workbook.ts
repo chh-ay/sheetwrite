@@ -57,7 +57,14 @@ class WorkbookFormulas implements Signal {
   }
 }
 
-/** Open the workbook-formulas signal of one edit; without counted formulas it proposes none. */
+/**
+ * Open the workbook-formulas signal of one edit. It proposes none without
+ * counted formulas, or while the count is part way: calibration measured
+ * shares of the whole workbook, and a part of it can give one formula a
+ * share confident enough to hide a better suggestion for the whole edit.
+ */
 export function openWorkbookFormulas(edit: FormulaEdit, patterns: WorkbookPatterns | null): Signal {
-  return patterns === null ? { proposals: () => [] } : new WorkbookFormulas(edit, patterns);
+  return patterns?.complete() === true
+    ? new WorkbookFormulas(edit, patterns)
+    : { proposals: () => [] };
 }

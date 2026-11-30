@@ -1,9 +1,10 @@
 // @sheetwrite/formula-assist: predicts the rest of the formula typed in the
 // formula bar and shows it as dimmed text, accepted with Tab. This entry only
 // registers the add-on; the predictor is a chunk of its own that starts
-// loading when a grid with the add-on mounts, so it is there by the first
-// formula edit, and is never part of the page's first load. Once it is there,
-// it counts the workbook's formulas when the page is idle.
+// loading when a grid with the add-on mounts, so it is usually there by the
+// first formula edit, and is never part of the page's first load. An edit
+// that starts before it arrives shows its suggestion when it does. Once it is
+// there, it counts the workbook's formulas when the page is idle.
 
 import type {
   FormulaEdit,
@@ -38,13 +39,17 @@ type Attach = (module: PredictorModule) => PredictorChunk.Predictor | null;
 
 /**
  * The session of an edit that started before the predictor loaded: it
- * suggests nothing until the chunk arrives, then forwards to the real one.
+ * suggests nothing until the chunk arrives. Then it forwards to the real one
+ * and asks the formula bar again, so the suggestion for the text already
+ * typed shows without another key.
  */
 function pending_session(edit: FormulaEdit, attach: Attach): FormulaSuggestionSession {
   let session: PredictorChunk.PredictionSession | null = null;
   let closed = false;
   load_predictor().then((module) => {
-    if (!closed) session = attach(module)?.open(edit) ?? null;
+    if (closed) return;
+    session = attach(module)?.open(edit) ?? null;
+    if (session !== null) edit.refresh();
   }, report_load_failure);
   return {
     suggest: (text, analysis) => session?.suggest(text, analysis) ?? null,
@@ -64,8 +69,8 @@ function grid_suggester(store: Store): { suggester: FormulaSuggester; dispose():
     if (!disposed) predictor ??= module.attachPredictor(store);
     return predictor;
   };
-  // An edit that opens before the chunk arrives suggests nothing until the next key, so
-  // fetch it now. A failed load is reported, and the first edit loads it again.
+  // An edit that opens before the chunk arrives suggests nothing until it does, so fetch it
+  // now. A failed load is reported, and the first edit loads it again.
   load_predictor().then(attach, report_load_failure);
   return {
     suggester: { open: (edit) => predictor?.open(edit) ?? pending_session(edit, attach) },
