@@ -374,3 +374,13 @@
 .sheetwrite-tab-swatch-none {
   grid-column: 1 / -1;
 }
+
+/* On a touch screen each swatch is a whole target, the size of a control,
+   as the Format Cells palette's swatches are (grid.css); five still fit
+   across a phone. */
+@media (pointer: coarse) {
+  .sheetwrite-tab-colors > .sheetwrite-swatch {
+    width: var(--sheetwrite-control-height);
+    height: var(--sheetwrite-control-height);
+  }
+}

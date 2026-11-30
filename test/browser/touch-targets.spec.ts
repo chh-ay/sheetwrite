@@ -309,7 +309,7 @@ test.describe("on a touch screen", () => {
     }
   });
 
-  test("the sheet tab menu and its Tab Color palette open under the ⋯ button, no wider than their rows", async ({
+  test("the sheet tab menu and its Tab Color palette open under the ⋯ button, no wider than their rows, with 44 px swatches", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
@@ -334,6 +334,7 @@ test.describe("on a touch screen", () => {
       return {
         leftOfButton: box.left - button.getBoundingClientRect().left,
         spareRight: box.right - padding - Math.max(...swatches.map((swatch) => swatch.right)),
+        smallSwatches: swatches.filter((swatch) => swatch.width < 44 || swatch.height < 44).length,
         onScreen:
           box.left >= 0 &&
           box.top >= 0 &&
@@ -346,6 +347,7 @@ test.describe("on a touch screen", () => {
     // The border only: no empty band beside the swatches.
     expect(placed.spareRight).toBeLessThanOrEqual(2);
     expect(placed.onScreen).toBe(true);
+    expect(placed.smallSwatches).toBe(0);
   });
 
   test("the showcase's try bar never covers the grid's name box as the page scrolls", async ({
