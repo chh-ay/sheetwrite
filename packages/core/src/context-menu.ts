@@ -385,9 +385,17 @@ function action_handler(
 const SUBMENU_HOVER_MS = 120;
 /** How far a submenu overlaps its parent, so the pointer crosses without a gap. */
 const SUBMENU_OVERLAP_PX = 2;
+/**
+ * Screens with no room for a submenu beside its parent: phone widths
+ * (grid.css's phone breakpoint) and touch screens, where a fly-out would
+ * cover the rows the finger just used. There a submenu drills down.
+ */
+const DRILL_DOWN_QUERY = "(max-width: 37.5em), (pointer: coarse)";
 
 interface Submenu {
   readonly element: HTMLDivElement;
+  /** The menu the submenu opened from; hidden while a drill-down submenu shows. */
+  readonly parent: HTMLDivElement;
   readonly parentRow: HTMLElement;
 }
 
@@ -403,7 +411,9 @@ interface RowBinding {
  * Floating right-click menu with nested submenus. Dynamic rows are resolved
  * for each opening; global dismiss listeners live only while the menu is open.
  * The menu takes focus when it opens, so the arrow keys move through it, and
- * gives focus back when it closes.
+ * gives focus back when it closes. On a desktop a submenu flies out beside
+ * its row; on a phone or touch screen it drills down: it takes its parent's
+ * place, under a Back row that returns to the parent.
  */
 export class ContextMenu {
   private readonly el: HTMLDivElement;
@@ -639,6 +649,11 @@ export class ContextMenu {
     else this.bind_action_row(binding, item, key, feedback);
 
     row.addEventListener("pointerenter", () => {
+      // In a drill-down, taps and keys move through the menu, not hover: a
+      // tap enters its row too, and so does the pointer left where a menu
+      // shows again after Back, which must neither move the focus nor close
+      // what the tap opened.
+      if (drills_down()) return;
       if (!is_disabled) row.focus({ preventScroll: true });
       window.clearTimeout(this.hover_timer);
       this.hover_timer = window.setTimeout(() => {
@@ -652,7 +667,31 @@ export class ContextMenu {
     return row;
   }
 
-  /** Adds the submenu arrow; a click opens `children` beside the row. */
+  /** The drill-down submenu's first row: "‹ Back", which shows its parent menu again. */
+  private render_back_row(level: number): HTMLDivElement {
+    const row = document.createElement("div");
+    row.className = "sheetwrite-row sheetwrite-context-menu-item sheetwrite-context-menu-back";
+    row.setAttribute("role", "menuitem");
+    row.tabIndex = -1;
+
+    const icon_slot = document.createElement("span");
+    icon_slot.className = "sheetwrite-icon-slot";
+    icon_slot.setAttribute("aria-hidden", "true");
+    const chevron = document.createElement("span");
+    chevron.className = "sheetwrite-chevron";
+    chevron.dataset.direction = "start";
+    icon_slot.append(chevron);
+
+    const label = document.createElement("span");
+    label.className = "sheetwrite-label";
+    label.textContent = "Back";
+    row.append(icon_slot, label);
+
+    row.addEventListener("click", () => this.back_to_parent(level));
+    return row;
+  }
+
+  /** Adds the submenu arrow; a click opens `children` (`open_submenu`). */
   private bind_submenu_row(binding: RowBinding, children: readonly ContextMenuItem[]): void {
     const { menu, row, context, isDisabled: is_disabled } = binding;
     row.setAttribute("aria-haspopup", "menu");
@@ -716,8 +755,9 @@ export class ContextMenu {
   }
 
   /**
-   * Opens `items` beside `row`, replacing any deeper submenu. Keyboard and
-   * click openings move focus to the first row; hover leaves it on the parent.
+   * Opens `items` from `row`, replacing any deeper submenu. Keyboard and
+   * click openings move focus to the first command; hover leaves it on the
+   * parent. A drill-down submenu covers its parent, which hides until Back.
    */
   private open_submenu(
     parent: HTMLDivElement,
@@ -727,19 +767,38 @@ export class ContextMenu {
     focus_first = true,
   ): void {
     const level = this.level_of(parent);
+    const is_drill_down = drills_down();
     if (this.submenus[level]?.parentRow !== row) {
       this.close_submenus_from(level);
       const element = this.create_menu_element(
         "sheetwrite-context-menu sheetwrite-context-menu-sub",
       );
       this.fill(element, items, context);
+      if (is_drill_down) {
+        const separator = document.createElement("div");
+        separator.className = "sheetwrite-separator sheetwrite-context-menu-sep";
+        separator.setAttribute("role", "separator");
+        element.prepend(this.render_back_row(level + 1), separator);
+      }
+
       element.style.display = "block";
-      this.place(element, parent, row);
+      if (is_drill_down) {
+        this.place_over(element, parent);
+        parent.style.display = "none";
+      } else {
+        this.place(element, parent, row);
+      }
+
       row.setAttribute("aria-expanded", "true");
-      this.submenus.push({ element, parentRow: row });
+      this.submenus.push({ element, parent, parentRow: row });
     }
+
     const submenu = this.submenus[level]?.element;
-    if (focus_first && submenu) this.enabled_rows(submenu)[0]?.focus({ preventScroll: true });
+    if (!focus_first || !submenu) return;
+    // The first command, not the Back row: the next press acts on the submenu.
+    const rows = this.enabled_rows(submenu);
+    const first = rows.find((candidate) => !candidate.matches(".sheetwrite-context-menu-back"));
+    (first ?? rows[0])?.focus({ preventScroll: true });
   }
 
   /** Beside the parent row, flipped to the left when the right edge would clip it. */
@@ -760,12 +819,33 @@ export class ContextMenu {
     submenu.style.top = `${top}px`;
   }
 
-  /** Closes the submenus at `level` and deeper (0 closes all of them). */
+  /**
+   * In the parent's place, at least as wide, so the drill-down reads as the
+   * same menu turning a page; kept on the screen as the menu itself is.
+   */
+  private place_over(submenu: HTMLElement, parent: HTMLElement): void {
+    const parent_rect = parent.getBoundingClientRect();
+    submenu.style.minWidth = `${parent_rect.width}px`;
+    const left = Math.max(0, Math.min(parent_rect.left, window.innerWidth - submenu.offsetWidth));
+    const top = Math.max(0, Math.min(parent_rect.top, window.innerHeight - submenu.offsetHeight));
+    submenu.style.left = `${left}px`;
+    submenu.style.top = `${top}px`;
+  }
+
+  /** Closes the submenus at `level` and deeper (0 closes all of them), showing a drilled-from parent again. */
   private close_submenus_from(level: number): void {
-    for (const sub of this.submenus.splice(level)) {
+    for (const sub of this.submenus.splice(level).reverse()) {
       sub.parentRow.setAttribute("aria-expanded", "false");
+      sub.parent.style.display = "block";
       sub.element.remove();
     }
+  }
+
+  /** Closes the submenu at `level` (1 or deeper) and focuses the row that opened it. */
+  private back_to_parent(level: number): void {
+    const parent_row = this.submenus[level - 1]?.parentRow;
+    this.close_submenus_from(level - 1);
+    parent_row?.focus({ preventScroll: true });
   }
 
   private on_menu_key(event: KeyboardEvent, menu: HTMLDivElement): void {
@@ -780,12 +860,6 @@ export class ContextMenu {
     const group_of = (row: Element | null | undefined): Element | null =>
       row?.closest(".sheetwrite-context-menu-inline") ?? null;
     const group = active instanceof HTMLElement ? group_of(active) : null;
-
-    const back_to_parent = (): void => {
-      const parent_row = this.submenus[level - 1]?.parentRow;
-      this.close_submenus_from(level - 1);
-      parent_row?.focus({ preventScroll: true });
-    };
 
     switch (event.key) {
       case "ArrowDown": {
@@ -833,11 +907,11 @@ export class ContextMenu {
       case "ArrowLeft":
         if (group) {
           if (index > 0 && group_of(rows[index - 1]) === group) focus_at(index - 1);
-        } else if (level > 0) back_to_parent();
+        } else if (level > 0) this.back_to_parent(level);
         break;
 
       case "Escape":
-        if (level > 0) back_to_parent();
+        if (level > 0) this.back_to_parent(level);
         else this.close();
         break;
 
@@ -888,4 +962,9 @@ export class ContextMenu {
     document.removeEventListener("keydown", this.on_key_down);
     window.removeEventListener("resize", this.on_dismiss);
   }
+}
+
+/** Whether a submenu drills down in place of its parent (`DRILL_DOWN_QUERY`). */
+function drills_down(): boolean {
+  return typeof matchMedia === "function" && matchMedia(DRILL_DOWN_QUERY).matches;
 }

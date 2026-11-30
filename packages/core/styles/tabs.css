@@ -363,10 +363,12 @@
   white-space: nowrap;
 }
 
+/* The palette is as wide as its swatches, not as the menu it replaces. */
 .sheetwrite-tab-colors {
   display: grid;
   grid-template-columns: repeat(5, max-content);
   gap: var(--sheetwrite-space-2);
+  min-width: 0;
 }
 
 .sheetwrite-tab-swatch-none {
