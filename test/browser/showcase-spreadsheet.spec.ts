@@ -1303,4 +1303,68 @@ test.describe("on a phone", () => {
     // Scrolled to it: the column header shows ZZ.
     await expect(page.locator('[role="columnheader"]', { hasText: /^ZZ$/ })).toHaveCount(1);
   });
+
+  test("Format Cells ends a short tab at its last row, and the Border tab is one column: Line, Presets, then the preview", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    const grid = page.getByRole("group", { name: "Spreadsheet grid" });
+    await grid.focus();
+    await grid.press("ControlOrMeta+1");
+    const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
+    const shown_panel = dialog.locator("[role=tabpanel]:not([hidden])");
+
+    // The dialog fills the screen and scrolls, so no tab takes the tallest one's height.
+    await dialog.getByRole("tab", { name: "Alignment", exact: true }).click();
+    const space_below = await shown_panel.evaluate((panel) => {
+      const last = panel.lastElementChild;
+      if (!last) throw new Error("The Alignment tab is empty");
+      return panel.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+    });
+    expect(space_below).toBeLessThan(1);
+
+    await dialog.getByRole("tab", { name: "Border", exact: true }).click();
+    const layout = await dialog.evaluate((element) => {
+      const group_box = (name: string) => {
+        const legend = [...element.querySelectorAll("legend")].find(
+          (candidate) => candidate.textContent === name,
+        );
+        const box = legend?.parentElement?.getBoundingClientRect();
+        if (!box) throw new Error(`The Border tab has no ${name} group`);
+        return box;
+      };
+      const presets = group_box("Presets");
+      const border = group_box("Border");
+      const line = group_box("Line");
+      const body = element.querySelector(".sheetwrite-dialog-body")?.getBoundingClientRect();
+      const preview = element.querySelector('[role="img"][aria-label^="Preview"]');
+      const preview_box = preview?.getBoundingClientRect();
+      if (!body || !preview_box) throw new Error("The Border tab has no preview");
+      return {
+        lineOverPresets: line.bottom <= presets.top,
+        presetsOverBorder: presets.bottom <= border.top,
+        previewFits: preview_box.left >= body.left && preview_box.right <= body.right,
+      };
+    });
+    expect(layout).toEqual({ lineOverPresets: true, presetsOverBorder: true, previewFits: true });
+    // Each border button scrolls into view clear of the OK and Cancel row.
+    for (const name of ["Top border", "Bottom border", "Left border", "Right border"]) {
+      const button = dialog.getByRole("button", { name, exact: true });
+      await button.scrollIntoViewIfNeeded();
+      await button.tap({ trial: true, timeout: 5_000 });
+    }
+    // Line's Color palette, turned for touch, is taller than either side of
+    // its button: it stays on the screen and scrolls.
+    await dialog.getByRole("button", { name: "Color Automatic", exact: true }).tap();
+    const palette = page.getByRole("radiogroup", { name: "Color", exact: true });
+    await expect(palette).toBeVisible();
+    const popup = await palette.evaluate((element) => {
+      const box = element.closest(".sheetwrite-popover")?.getBoundingClientRect();
+      if (!box) throw new Error("The Color palette is not in a popup");
+      return { top: box.top, bottom: box.bottom, screen: document.documentElement.clientHeight };
+    });
+    expect(popup.top).toBeGreaterThanOrEqual(0);
+    expect(popup.bottom).toBeLessThanOrEqual(popup.screen);
+  });
 });

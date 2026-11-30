@@ -610,13 +610,15 @@ export function formatCellsDialog(
   border_note.className = "sheetwrite-dialog-note";
   border_note.textContent =
     "Choose a line style and color, then click a preset or a border button.";
+  // Excel's layout: Line beside the Presets over the diagram; one column on a phone.
   const border_layout = document.createElement("div");
-  border_layout.className = "sheetwrite-dialog-columns";
+  border_layout.className = "sheetwrite-format-cells-borders";
   border_layout.append(
     group("Line", line_style.element, line_color.element),
     group("Presets", presets),
+    group("Border", diagram),
   );
-  border_panel.append(border_layout, group("Border", diagram), border_note);
+  border_panel.append(border_layout, border_note);
   const refresh_border = (): void => {
     const css = (line: BorderLine): string => {
       const shown = shown_line(line);
@@ -744,8 +746,9 @@ export function formatCellsDialog(
     },
   });
   dialog.element.classList.add("sheetwrite-format-cells-dialog");
-  // The tabs share the tallest one's height, so switching tabs neither jumps
-  // nor leaves a void under a short one. Measured once, now it is laid out.
+  // The tabs share the tallest one's height, so switching tabs does not move
+  // the buttons. Measured once, now it is laid out; the stylesheet drops it
+  // where the dialog fills a phone's screen and scrolls.
   const tallest = Math.max(
     ...tabs.panels.map((panel) => {
       const hidden = panel.hidden;
@@ -755,7 +758,7 @@ export function formatCellsDialog(
       return height;
     }),
   );
-  for (const panel of tabs.panels) panel.style.minHeight = `${tallest}px`;
+  body.style.setProperty("--sheetwrite-format-cells-height", `${tallest}px`);
   return {
     result: dialog.result.then((value) => (value === "ok" ? change() : null)),
     close: () => dialog.close(),

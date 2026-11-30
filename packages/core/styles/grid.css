@@ -502,6 +502,11 @@
   margin-inline-start: auto;
 }
 
+/* A short label such as OK is still a whole target wide. */
+.sheetwrite-dialog-buttons > .sheetwrite-button {
+  min-width: var(--sheetwrite-control-height);
+}
+
 /* Rows keep their own height and sit at the top: a tab panel given the
    tallest tab's height, or a field beside a taller one, leaves the space
    below its last row, never between. */
@@ -713,9 +718,19 @@
   gap: var(--sheetwrite-space-3);
 }
 
-/* Format Cells' tabs: groups apart, rows within a group close. */
+/* Format Cells' tabs: groups apart, rows within a group close. Each tab is
+   as tall as the tallest (src/format-cells.ts measures it), so switching
+   tabs does not move the buttons; on a phone the dialog fills the screen and
+   scrolls, so a short tab keeps its own height. */
 .sheetwrite-format-cells [role="tabpanel"] {
   gap: var(--sheetwrite-space-4);
+  min-height: var(--sheetwrite-format-cells-height, auto);
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells [role="tabpanel"] {
+    min-height: auto;
+  }
 }
 
 .sheetwrite-format-cells-narrow {
@@ -757,8 +772,33 @@
   white-space: nowrap;
 }
 
-/* Border: a line sample beside each Style name; the presets as captioned
-   icon buttons; Excel's diagram, its buttons beside and under the preview. */
+/* Border, as Excel's: the Line choices, and beside them the Presets over the
+   diagram, its buttons beside and under the preview; on a phone, one column
+   in that order. A line sample sits beside each Style name, and the presets
+   are captioned icon buttons. */
+.sheetwrite-format-cells-borders {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: var(--sheetwrite-space-4);
+}
+
+.sheetwrite-format-cells-borders > :first-child {
+  grid-row: 1 / span 2;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells-borders {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .sheetwrite-format-cells-borders > :first-child {
+    grid-row: auto;
+  }
+}
+
 .sheetwrite-format-cells-line {
   flex: none;
   width: calc(2 * var(--sheetwrite-control-height));
@@ -845,6 +885,20 @@
   aspect-ratio: 1;
 }
 
+/* On a phone's touch screen ten swatches across cannot each be a whole
+   target, so the palette turns: each theme colour is a row, its shades
+   across it, and the standard colours fill rows as wide. */
+@media (pointer: coarse) and (max-width: 37.5em) {
+  .sheetwrite-color-palette-grid {
+    grid-template-columns: repeat(6, var(--sheetwrite-control-height));
+  }
+
+  .sheetwrite-color-palette-grid[data-shades] {
+    grid-template-rows: repeat(10, var(--sheetwrite-control-height));
+    grid-auto-flow: column;
+  }
+}
+
 .sheetwrite-color-palette > .sheetwrite-button[aria-checked="true"] {
   border-color: var(--sheetwrite-color-accent);
   background-color: var(--sheetwrite-color-pressed);
@@ -869,4 +923,6 @@
   max-width: calc(100vw - 2 * var(--sheetwrite-space-4));
   margin: 0;
   padding: var(--sheetwrite-space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

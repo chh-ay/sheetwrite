@@ -2,6 +2,9 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, nextFrames, test } from "./fixtures.js";
 
+/** A touch screen's target, the default of --sheetwrite-target-coarse. */
+const TOUCH_TARGET = 44;
+
 interface Target {
   readonly name: string;
   readonly x: number;
@@ -222,10 +225,26 @@ test.describe("on a touch screen", () => {
     await grid.focus();
     await grid.press("ControlOrMeta+1");
     const format_cells = page.getByRole("dialog", { name: "Format Cells" });
-    await format_cells.getByRole("tab", { name: "Alignment" }).click();
-    const dialog_targets = await targets(page, "[role=dialog] [role=tab], [role=dialog] select");
-    expect(dialog_targets.some((target) => target.name === "Alignment")).toBe(true);
-    expect(dialog_targets.filter((target) => target.height < 44)).toEqual([]);
+    // Every tab's lists, buttons, presets and swatches, not only its tabs and selects.
+    const small: string[] = [];
+    for (const tab of ["Number", "Alignment", "Font", "Border", "Fill"]) {
+      await format_cells.getByRole("tab", { name: tab }).click();
+      const dialog_targets = await targets(
+        page,
+        "[role=dialog] :is([role=tab], [role=option], [role=radio], button, select)",
+      );
+      small.push(
+        ...dialog_targets
+          .filter((target) => target.height < TOUCH_TARGET || target.width < TOUCH_TARGET)
+          .map((target) => `${tab}: ${target.name} ${target.width}x${target.height}`),
+      );
+      if (tab === "Fill") {
+        const swatches = await targets(page, "[role=dialog] [role=radio]");
+        expect(swatches).not.toEqual([]);
+        expect(overlapping(swatches)).toEqual([]);
+      }
+    }
+    expect(small).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(format_cells).toBeHidden();
 
