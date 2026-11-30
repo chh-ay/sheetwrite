@@ -718,12 +718,17 @@
   gap: var(--sheetwrite-space-3);
 }
 
-/* Format Cells' tabs: groups apart, rows within a group close. Each tab is
-   as tall as the tallest (src/format-cells.ts measures it), so switching
+/* The tabs' rows sit a group apart, in Format Cells and Data Validation
+   alike. Each Format Cells tab is as tall as the tallest
+   (src/format-cells.ts measures them as the dialog opens), so switching
    tabs does not move the buttons; on a phone the dialog fills the screen and
    scrolls, so a short tab keeps its own height. */
-.sheetwrite-format-cells [role="tabpanel"] {
+.sheetwrite-format-cells [role="tabpanel"],
+.sheetwrite-data-validation [role="tabpanel"] {
   gap: var(--sheetwrite-space-4);
+}
+
+.sheetwrite-format-cells [role="tabpanel"] {
   min-height: var(--sheetwrite-format-cells-height, auto);
 }
 
@@ -858,8 +863,22 @@
   color: var(--sheetwrite-color-muted);
 }
 
+/* Fill: the palette, and the Sample beside it; on a phone, under it. */
+.sheetwrite-format-cells-fill {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sheetwrite-space-4);
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-format-cells-fill {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .sheetwrite-format-cells-fill-sample {
-  height: var(--sheetwrite-control-height);
+  height: calc(2 * var(--sheetwrite-control-height));
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   border-radius: var(--sheetwrite-radius);
 }
@@ -905,6 +924,11 @@
   box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
+/* More Colors…'s colour box is a target of its own: the pointer's. */
+.sheetwrite-color-palette input[type="color"] {
+  min-height: var(--sheetwrite-target, var(--sheetwrite-chip-min));
+}
+
 .sheetwrite-color-button {
   justify-content: flex-start;
   width: 100%;
@@ -916,13 +940,30 @@
   text-overflow: ellipsis;
 }
 
+/* A Color box's palette lies in the dialog body's scroll area, never over
+   the dialog's title or tabs: it floats under the button, inside the body
+   (src/color-palette.ts scrolls the body to show it); on a phone it sits in
+   the body's flow under the button. */
+.sheetwrite-color-field {
+  position: relative;
+}
+
 .sheetwrite-color-popover {
-  position: fixed;
-  inset: auto;
+  position: absolute;
+  inset-block-start: calc(100% + var(--sheetwrite-space-1));
+  inset-inline-start: 0;
+  z-index: var(--sheetwrite-z-popup);
   width: max-content;
-  max-width: calc(100vw - 2 * var(--sheetwrite-space-4));
   margin: 0;
   padding: var(--sheetwrite-space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-color-popover {
+    position: static;
+    width: auto;
+    box-shadow: none;
+  }
 }

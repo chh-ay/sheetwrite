@@ -1286,6 +1286,67 @@ test("Format Cells keeps each tab's rows at the top: the tallest tab's height le
   await expect(dialog).toHaveCount(0);
 });
 
+/**
+ * Open the Color palette of Format Cells' `tab` (Font or Border) and check
+ * where it lies: under its button, within the dialog's sides and its body, and
+ * off the tab strip. A palette taller than the body (a phone's, turned for
+ * touch) is scrolled up to fill most of the body instead.
+ */
+async function expect_palette_in_dialog(dialog: Locator, tab: string): Promise<void> {
+  await dialog.getByRole("tab", { name: tab, exact: true }).click();
+  const panel = dialog.getByRole("tabpanel", { name: tab, exact: true });
+  await panel.getByRole("button", { name: "Color Automatic", exact: true }).click();
+  const palette = panel.locator(".sheetwrite-color-popover");
+  await expect(palette).toBeVisible();
+  await nextFrames(dialog.page());
+  const boxes = await palette.evaluate((element) => {
+    const box = (node: Element | null | undefined) => {
+      if (!node) throw new Error("A part of Format Cells is missing");
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      return { left, top, right, bottom };
+    };
+    const frame = element.closest("[role=dialog]");
+    return {
+      palette: box(element),
+      button: box(element.closest(".sheetwrite-dialog-field")?.querySelector("button")),
+      body: box(element.closest(".sheetwrite-dialog-body")),
+      dialog: box(frame),
+      tabs: box(frame?.querySelector("[role=tablist]")),
+    };
+  });
+  const { palette: box, button, body, dialog: frame, tabs } = boxes;
+  expect(box.top).toBeGreaterThanOrEqual(button.bottom - 0.5);
+  expect(box.left).toBeGreaterThanOrEqual(frame.left - 0.5);
+  expect(box.right).toBeLessThanOrEqual(frame.right + 0.5);
+  expect(button.top).toBeGreaterThanOrEqual(body.top - 0.5);
+  // The body scrolls by whole pixels, so its end may stop under a pixel short.
+  if (box.bottom - button.top <= body.bottom - body.top) {
+    expect(box.bottom).toBeLessThanOrEqual(body.bottom + 1);
+  } else {
+    expect(box.top - body.top).toBeLessThanOrEqual((body.bottom - body.top) / 4);
+  }
+  const covers_tabs =
+    Math.min(box.right, tabs.right) - Math.max(box.left, tabs.left) > 0.5 &&
+    Math.min(box.bottom, tabs.bottom) - Math.max(box.top, tabs.top) > 0.5;
+  expect(covers_tabs, `${tab} Color covers the tabs`).toBe(false);
+
+  // Escape closes the palette, not the dialog.
+  await dialog.page().keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+  await expect(dialog).toBeVisible();
+}
+
+test("Format Cells opens the Font and Border Color palettes under their box, inside the dialog and clear of its tabs", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await select_range(page, 1, 1);
+  await page.keyboard.press("Control+Digit1");
+  const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
+  await expect_palette_in_dialog(dialog, "Font");
+  await expect_palette_in_dialog(dialog, "Border");
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -1354,17 +1415,9 @@ test.describe("on a phone", () => {
       await button.scrollIntoViewIfNeeded();
       await button.tap({ trial: true, timeout: 5_000 });
     }
-    // Line's Color palette, turned for touch, is taller than either side of
-    // its button: it stays on the screen and scrolls.
-    await dialog.getByRole("button", { name: "Color Automatic", exact: true }).tap();
-    const palette = page.getByRole("radiogroup", { name: "Color", exact: true });
-    await expect(palette).toBeVisible();
-    const popup = await palette.evaluate((element) => {
-      const box = element.closest(".sheetwrite-popover")?.getBoundingClientRect();
-      if (!box) throw new Error("The Color palette is not in a popup");
-      return { top: box.top, bottom: box.bottom, screen: document.documentElement.clientHeight };
-    });
-    expect(popup.top).toBeGreaterThanOrEqual(0);
-    expect(popup.bottom).toBeLessThanOrEqual(popup.screen);
+    // The Color palettes, turned for touch, lie in the dialog's scroll area
+    // under their box, never over its header or tabs.
+    await expect_palette_in_dialog(dialog, "Border");
+    await expect_palette_in_dialog(dialog, "Font");
   });
 });

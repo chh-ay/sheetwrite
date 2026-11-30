@@ -6,7 +6,6 @@
  * with the dialog.
  */
 
-import { fitPopup, popupPosition } from "./menu-surface.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon/ribbon-colors.js";
 
 /** Excel's names of the theme colours, column by column. */
@@ -47,9 +46,6 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
-
-/** Below the colour button, flipping above it when the window is short. */
-const PALETTE_PLACEMENT = { side: "below", gap: 4 } as const;
 
 /** Each theme swatch's colour and name, row by row. */
 const THEME_SWATCHES: ReadonlyArray<readonly [string, string]> = THEME_COLOR_ROWS.flatMap(
@@ -231,10 +227,13 @@ export interface ColorButton {
 
 /**
  * A field labelled `label` whose button shows a colour and opens a
- * {@link colorPalette} below it, as Excel's Color boxes do. The clear entry
- * shows as `clear`, its swatch painted `clearSwatch` (a CSS colour).
- * `onChange` receives each choice. Escape or a press outside closes the
- * palette and puts focus back on the button.
+ * {@link colorPalette} under it, as Excel's Color boxes do. The palette lies
+ * in the dialog body's scroll area, so it never covers the dialog's title or
+ * tabs: it floats under the button and the body scrolls to show it, and on a
+ * phone it sits in the body's flow under the button. The clear entry shows
+ * as `clear`, its swatch painted `clearSwatch` (a CSS colour). `onChange`
+ * receives each choice. Escape closes the palette and puts focus back on the
+ * button; a press outside the field, or focus moving out of it, closes it too.
  */
 export function colorButton(
   id: string,
@@ -245,7 +244,7 @@ export function colorButton(
   onChange: (value: string | null) => void,
 ): ColorButton {
   const element = document.createElement("div");
-  element.className = "sheetwrite-dialog-field";
+  element.className = "sheetwrite-dialog-field sheetwrite-color-field";
   const title = document.createElement("span");
   title.id = `${id}-label`;
   title.className = "sheetwrite-dialog-label";
@@ -271,23 +270,59 @@ export function colorButton(
   const popover = document.createElement("div");
   popover.id = `${id}-palette`;
   popover.className = "sheetwrite-popover sheetwrite-color-popover";
-  popover.setAttribute("popover", "auto");
   popover.hidden = true;
 
   const show = (color: string | null): void => {
     chip.style.setProperty("--sheetwrite-swatch", color ?? clearSwatch);
     name.textContent = color === null ? clear : colorName(color);
   };
+  const press_outside = (event: PointerEvent): void => {
+    if (!(event.target instanceof Node && element.contains(event.target))) close();
+  };
   const close = (): void => {
-    if (typeof popover.hidePopover === "function") {
-      try {
-        popover.hidePopover();
-      } catch {
-        // `hidePopover` throws when the palette is not open as a popover: nothing to hide.
-      }
-    }
     popover.hidden = true;
     button.setAttribute("aria-expanded", "false");
+    element.ownerDocument.removeEventListener("pointerdown", press_outside, true);
+  };
+  /**
+   * Fit the open palette into the dialog body that scrolls it: no taller
+   * than the body shows under the field, its end edge lined up with the
+   * field's when it would pass the body's content, and the body scrolled
+   * until the palette's bottom shows, as far as the field stays in view.
+   */
+  const place = (): void => {
+    const body = element.closest<HTMLElement>(".sheetwrite-dialog-body");
+    if (body === null) return;
+    const style = getComputedStyle(body);
+    const padding_top = Number.parseFloat(style.paddingTop) || 0;
+    const padding_end = Number.parseFloat(style.paddingRight) || 0;
+    const floating = getComputedStyle(popover).position === "absolute";
+    popover.style.left = "";
+    popover.style.maxHeight = floating
+      ? `${body.clientHeight - padding_top - popover.offsetTop}px`
+      : "";
+    const area = body.getBoundingClientRect();
+    const content_top = area.top + body.clientTop + padding_top;
+    const content_right = area.left + body.clientLeft + body.clientWidth - padding_end;
+    const box = popover.getBoundingClientRect();
+    if (floating && box.right > content_right) {
+      popover.style.left = `${element.offsetWidth - box.width}px`;
+    }
+    // Whole pixels up, as the body scrolls by whole pixels.
+    const hidden_below = Math.ceil(box.bottom - (area.top + body.clientTop + body.clientHeight));
+    if (hidden_below > 0) {
+      const field_top = element.getBoundingClientRect().top - content_top;
+      body.scrollTop += Math.min(hidden_below, Math.floor(field_top));
+    }
+  };
+  const open = (): void => {
+    popover.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    element.ownerDocument.addEventListener("pointerdown", press_outside, true);
+    place();
+    popover
+      .querySelector<HTMLElement>("[role=radio][tabindex='0']")
+      ?.focus({ preventScroll: true });
   };
   const palette = colorPalette(label, clear, value, (color, done) => {
     show(color);
@@ -300,43 +335,9 @@ export function colorButton(
   popover.append(palette.element);
   show(palette.value());
 
-  // A press on the button while the palette is open closes it first, as a
-  // press outside; the click that follows must not open it again.
-  let open_at_press = false;
-  button.addEventListener("pointerdown", () => {
-    open_at_press = !popover.hidden;
-  });
-  button.addEventListener("click", () => {
-    const was_open = !popover.hidden || open_at_press;
-    open_at_press = false;
-    if (was_open) {
-      close();
-      return;
-    }
-    popover.hidden = false;
-    if (typeof popover.showPopover === "function") {
-      popover.showPopover();
-      // Too tall for either side of the button (a phone's turned palette),
-      // it is as tall as the roomier side and scrolls.
-      popover.style.maxHeight = "";
-      const anchor = button.getBoundingClientRect();
-      const { left, top } = popupPosition(
-        anchor,
-        fitPopup(popover, anchor, PALETTE_PLACEMENT),
-        PALETTE_PLACEMENT,
-      );
-      popover.style.left = `${left}px`;
-      popover.style.top = `${top}px`;
-    }
-    button.setAttribute("aria-expanded", "true");
-    popover.querySelector<HTMLElement>("[role=radio][tabindex='0']")?.focus();
-  });
-  // A press outside or the browser's own Escape closed it: keep the state in step.
-  popover.addEventListener("toggle", (event) => {
-    if ((event as ToggleEvent).newState !== "closed" || popover.hidden) return;
-    const had_focus = popover.contains(document.activeElement);
-    close();
-    if (had_focus) button.focus();
+  button.addEventListener("click", () => (popover.hidden ? open() : close()));
+  element.addEventListener("focusout", (event) => {
+    if (event.relatedTarget instanceof Node && !element.contains(event.relatedTarget)) close();
   });
   // Escape closes the palette, not the dialog around it.
   popover.addEventListener("keydown", (event) => {
