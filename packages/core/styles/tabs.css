@@ -200,34 +200,30 @@
   display: none;
 }
 
-/* While an edge of the strip hides tabs, the cut tab text fades out before
-   that edge's arrow, then a gap of the bar's background (sheet-tabs.ts sets
-   the data attributes). */
-[data-tabs-cut-start] > .sheetwrite-tab-scroll-previous::before,
+/* While the trailing edge of the strip hides tabs, the cut tab text fades out
+   before the arrow, then a gap of the bar's background (sheet-tabs.ts sets the
+   data attribute). The leading arrow cuts no text: the tab it would cut is
+   hidden whole, as Excel shows no part of a tab there. */
 [data-tabs-cut-end] > .sheetwrite-tab-end::before {
   content: "";
   position: absolute;
   inset-block: 0;
+  inset-inline-end: 100%;
   width: calc(var(--sheetwrite-space-8) + var(--sheetwrite-space-1));
   pointer-events: none;
-}
-
-[data-tabs-cut-start] > .sheetwrite-tab-scroll-previous::before {
-  inset-inline-start: 100%;
-  background: linear-gradient(
-    to left,
-    transparent,
-    var(--sheetwrite-color-surface) var(--sheetwrite-space-8)
-  );
-}
-
-[data-tabs-cut-end] > .sheetwrite-tab-end::before {
-  inset-inline-end: 100%;
   background: linear-gradient(
     to right,
     transparent,
     var(--sheetwrite-color-surface) var(--sheetwrite-space-8)
   );
+}
+
+/* Still in the tab order and the accessibility tree: a focused tab scrolls
+   into view and shows again. */
+.sheetwrite-tab-item[data-tab-cut],
+.sheetwrite-tab-options[data-tab-cut] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* The sheet menu and the panels that replace it (Tab Color, Move or Copy). */

@@ -303,7 +303,6 @@ export class SheetTabs {
     this.host.replaceChildren();
     this.host.removeAttribute("role");
     this.host.removeAttribute("aria-label");
-    this.host.removeAttribute("data-tabs-cut-start");
     this.host.removeAttribute("data-tabs-cut-end");
     this.rendering = false;
     this.sheets = [];
@@ -1195,13 +1194,26 @@ export class SheetTabs {
       if (overflow && active_tab) this.scroll_into_view(active_tab);
     }
     const at_start = !overflow || this.host.scrollLeft <= 1;
+    const edges = this.view_edges();
+    // As in Excel, no tab shows in part beside the leading arrow: the one it
+    // cuts is hidden whole (tabs.css), with the ⋯ button when it is the active tab.
+    const cut_edge = at_start ? Number.NEGATIVE_INFINITY : edges.left;
+    const active_tab = this.button_for(this.active_id);
+    let active_cut = false;
+    for (const tab of this.buttons) {
+      const box = tab.getBoundingClientRect();
+      const cut = box.left < cut_edge - 1 && box.right > cut_edge + 1;
+      tab.parentElement?.toggleAttribute("data-tab-cut", cut);
+      if (tab === active_tab) active_cut = cut;
+    }
+    this.host
+      .querySelector(".sheetwrite-tabstrip > .sheetwrite-tab-options")
+      ?.toggleAttribute("data-tab-cut", active_cut);
     // The last tab in view, not the scroll range: tabs are fractional pixels
     // wide (their height follows the text), and WebKit rounds scrollLeft.
     const last_tab = this.buttons.at(-1)?.getBoundingClientRect();
-    const at_end =
-      !overflow || last_tab === undefined || last_tab.right <= this.view_edges().right + 1;
-    // Cut tab text fades out before an arrow while that edge hides tabs (tabs.css).
-    this.host.toggleAttribute("data-tabs-cut-start", !at_start);
+    const at_end = !overflow || last_tab === undefined || last_tab.right <= edges.right + 1;
+    // Cut tab text fades out before the trailing arrow while that edge hides tabs (tabs.css).
     this.host.toggleAttribute("data-tabs-cut-end", !at_end);
     if (!overflow) return;
     previous.setAttribute("aria-disabled", String(at_start));

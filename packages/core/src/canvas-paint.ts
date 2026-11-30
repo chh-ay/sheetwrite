@@ -16,6 +16,13 @@ import type { VisibleWindowView } from "./types/store.js";
 /** Space between a cell's text and its left and right gridlines, in CSS pixels at zoom 1. */
 const CELL_PAD = 6;
 
+/**
+ * The widest a glyph is taken to be, in ems (wide emoji are about 1.2). A text
+ * run shorter than its length times this cannot spill out of its cell, so it
+ * is not measured to find the gridlines it crosses.
+ */
+const WIDEST_GLYPH_EM = 1.25;
+
 /** The error value of a cell whose page has not loaded, or of a formula that reads one. */
 export const LOADING_VALUE = "#LOADING!";
 /** The loading placeholder's share of the cell width. */
@@ -538,6 +545,14 @@ function paint_text_decoration(
   }
 }
 
+/** Where a cell's single-line text spills into its neighbours, in canvas px. */
+interface TextSpan {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+}
+
 /**
  * Per-frame guard state: `ctx.font`/`ctx.fillStyle` writes are surprisingly
  * costly on canvas backends, so paint routines assign only when the string
@@ -554,6 +569,8 @@ interface PaintState {
   cellTextOnFill: Map<string, string>;
   /** Automatic text colour per explicit header fill, for this frame's theme. */
   headerTextOnFill: Map<string, string>;
+  /** Text that spills across column edges this frame; no gridline is drawn under it. */
+  textSpans: TextSpan[];
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -858,6 +875,7 @@ export function paintFrame(
     fontCache: new Map(),
     cellTextOnFill: new Map(),
     headerTextOnFill: new Map(),
+    textSpans: [],
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -1042,13 +1060,16 @@ export function paintFrame(
 
   ctx.fillStyle = theme.gridLine;
   state.lastFill = theme.gridLine;
+  // Where a vertical gridline is not drawn: through a merged block, and, as in
+  // Excel, under text that spills across it. Reused for every line of the frame.
+  const gaps: { start: number; end: number }[] = [];
   const append_vertical_gridline = (c: number, line_x: number): void => {
     if (line_x < g || line_x > width) return;
+    gaps.length = 0;
     const merges_by_row =
       merge_index === undefined
         ? undefined
         : vertical_merge_gaps(merge_index, c, view.rows.start, view.rows.end - 1);
-    let cursor_y = 0;
     if (merges_by_row) {
       for (const merge of merges_by_row) {
         if (merge.c0 >= c || c > merge.c1) continue;
@@ -1058,17 +1079,31 @@ export function paintFrame(
             ? row_tops[merge_index]!
             : merge.r0 * row_height;
         const merge_top = header_height + merge_content_top - scroll_top;
-        const gap_start = Math.max(0, merge_top);
-        const gap_end = Math.min(
-          height,
-          merge_top +
+        gaps.push({
+          start: merge_top,
+          end:
+            merge_top +
             merge_row_span_height(merge, view.rows.start, n_rows, row_heights, row_height),
-        );
-        if (gap_end <= cursor_y || gap_start >= height) continue;
-        if (gap_start > cursor_y) ctx.fillRect(line_x - 0.5, cursor_y, 1, gap_start - cursor_y);
-
-        cursor_y = Math.max(cursor_y, gap_end);
+        });
       }
+    }
+
+    const column_edge = line_x + 0.5;
+    for (const span of state.textSpans) {
+      if (span.left < column_edge && column_edge < span.right) {
+        gaps.push({ start: span.top, end: span.bottom });
+      }
+    }
+    if (gaps.length > 1) gaps.sort((earlier, later) => earlier.start - later.start);
+
+    let cursor_y = 0;
+    for (const gap of gaps) {
+      const gap_start = Math.max(0, gap.start);
+      const gap_end = Math.min(height, gap.end);
+      if (gap_end <= cursor_y || gap_start >= height) continue;
+      if (gap_start > cursor_y) ctx.fillRect(line_x - 0.5, cursor_y, 1, gap_start - cursor_y);
+
+      cursor_y = Math.max(cursor_y, gap_end);
     }
 
     if (cursor_y < height) ctx.fillRect(line_x - 0.5, cursor_y, 1, height - cursor_y);
@@ -1359,6 +1394,21 @@ function paint_cell(
     if (text_right !== undefined) text_clip_w = Math.min(text_clip_w, text_right - text_clip_x);
     clip_cell(ctx, text_clip_x, y, text_clip_w, h);
     fill_aligned_text(ctx, text, align, x, text_w, cy, pad);
+    // Record where the run spills past its cell, so no gridline is drawn
+    // through it. A run too short to leave its cell is not measured.
+    const may_spill = text_clip_x < x || text_clip_x + text_clip_w > x + w;
+    if (!numeric && may_spill && text.length * font_px * WIDEST_GLYPH_EM > available_text_width) {
+      const run_width = ctx.measureText(text).width;
+      const run_left =
+        align === "right"
+          ? x + text_w - pad - run_width
+          : align === "center"
+            ? x + (text_w - run_width) / 2
+            : x + pad;
+      const left = Math.max(text_clip_x, run_left);
+      const right = Math.min(text_clip_x + text_clip_w, run_left + run_width);
+      if (left < x || right > x + w) state.textSpans.push({ top: y, bottom: y + h, left, right });
+    }
     if (effective.underline || effective.strikethrough) {
       paint_text_decoration(ctx, effective, text, align, x, text_w, cy, font_px, pad);
     }

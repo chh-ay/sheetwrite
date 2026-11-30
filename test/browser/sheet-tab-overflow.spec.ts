@@ -140,7 +140,26 @@ function fades(page: Page): Promise<{ start: boolean; end: boolean }> {
   });
 }
 
-test("cut tab text fades out before an arrow, only at an edge that hides tabs", async ({
+/** The labels of tabs that still show in part beside the leading arrow, which cuts them. */
+function shown_cut_at_start(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const strip = document.querySelector(".sheetwrite-shell-tabs");
+    const previous = strip?.querySelector(".sheetwrite-tab-scroll-previous");
+    if (!strip || !(previous instanceof HTMLElement) || previous.hidden) return [];
+    const edge = previous.getBoundingClientRect().right;
+    return [...strip.querySelectorAll<HTMLElement>(".sheetwrite-tab")]
+      .filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        const item = tab.closest(".sheetwrite-tab-item") ?? tab;
+        return (
+          box.left < edge - 1 && box.right > edge + 1 && getComputedStyle(item).opacity !== "0"
+        );
+      })
+      .map((tab) => tab.textContent ?? "");
+  });
+}
+
+test("a tab the leading arrow cuts is hidden, and cut tab text fades out before the trailing one", async ({
   page,
 }) => {
   await open(page, 834, SHEETS);
@@ -151,8 +170,23 @@ test("cut tab text fades out before an arrow, only at an edge that hides tabs", 
   for (let press = 0; press < SHEETS.length && !(await tab_in_view(page, "History")); press++) {
     await next.click();
     await nextFrames(page);
+    expect(await shown_cut_at_start(page)).toEqual([]);
   }
-  expect(await fades(page)).toEqual({ start: true, end: false });
+  expect(await fades(page)).toEqual({ start: false, end: false });
+
+  // On a phone, as in Excel, no sliver of a tab shows beside the leading arrow at any step.
+  const many = Array.from({ length: 14 }, (_, index) => `Region ${index + 1}`);
+  await open(page, 390, many);
+  const phone_next = page
+    .locator(".sheetwrite-shell-tabs")
+    .getByRole("button", { name: "Show later sheets" });
+  const tab_count = await page.locator(".sheetwrite-shell-tabs .sheetwrite-tab").count();
+  for (let press = 1; press < tab_count; press++) {
+    if ((await phone_next.getAttribute("aria-disabled")) === "true") break;
+    await phone_next.click();
+    await nextFrames(page);
+    expect(await shown_cut_at_start(page), `after ${press} presses`).toEqual([]);
+  }
 
   await open(page, 1_440, []);
   expect(await fades(page)).toEqual({ start: false, end: false });

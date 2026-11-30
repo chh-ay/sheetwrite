@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { GridImpl, initSheetwrite } from "../src/grid.js";
+import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
   CellPaintContext,
@@ -246,7 +246,7 @@ describe("retained DOM cell renderer overlay", () => {
     grid.destroy();
   });
 
-  it("keeps the 32-actor by 8-range limit bounded to rail or range markers", () => {
+  it("keeps the 32-actor by 8-range limit to labels and markers below the column headers", () => {
     const { workbook, data } = fixture();
     const { grid, host } = mount(workbook, data);
     const overlays: PresenceOverlay[] = Array.from({ length: 32 }, (_, index) => ({
@@ -272,7 +272,8 @@ describe("retained DOM cell renderer overlay", () => {
     expect(first_label.getAttribute("aria-label")).toContain("actor-0");
     for (const label of labels) {
       expect(px(label.style.left)).toBeGreaterThanOrEqual(0);
-      expect(px(label.style.top)).toBeGreaterThanOrEqual(0);
+      // A remote selection's name never covers the column headers.
+      expect(px(label.style.top)).toBeGreaterThanOrEqual(DEFAULT_THEME.headerHeight);
       expect(px(label.style.left) + px(label.style.width)).toBeLessThanOrEqual(360);
       expect(px(label.style.top) + px(label.style.height)).toBeLessThanOrEqual(168);
     }

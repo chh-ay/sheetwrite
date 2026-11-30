@@ -141,6 +141,11 @@ adds a total row by default.
 | South | 1520 | 750 | 450 | 2720 |
 | Total | 2560 | 3750 | 1050 | 7360 |
 
+As in Excel, a cell of the result that holds no label shows nothing: the corner
+above the row labels when the source has no field headers, and the lower-level
+labels of a total row. It holds empty text (`""`), not the 0 an empty spilled
+element shows.
+
 The optional arguments control headers, totals, and sort order. `PERCENTOF` as
 the function gives each group's share, and a `LAMBDA` can be the function:
 

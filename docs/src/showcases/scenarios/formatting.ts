@@ -158,11 +158,8 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
                     colOffset: 3,
                     value: { kind: "formula", src: `=C${row + 1}-B${row + 1}` } as const,
                   },
-                  cell(row, 4, note, {
-                    wrap: true,
-                    verticalAlign: index % 2 ? "bottom" : "top",
-                    italic: index === 6,
-                  }),
+                  // Top-aligned, so wrapped notes of different lengths start level.
+                  cell(row, 4, note, { wrap: true, verticalAlign: "top", italic: index === 6 }),
                 ];
               }),
               ...FORMAT_OPTIONS.flatMap((format, index) => [

@@ -1,4 +1,9 @@
-import { filterButtonRect, intersectingMerges, prepareMergeIndex } from "./canvas-paint.js";
+import {
+  filterButtonRect,
+  fontFor,
+  intersectingMerges,
+  prepareMergeIndex,
+} from "./canvas-paint.js";
 import { contrastRatio, relativeLuminance } from "./color-contrast.js";
 import type { EditRect } from "./editor.js";
 import type { FillTip } from "./fill-controller.js";
@@ -13,8 +18,19 @@ import type { Theme } from "./types/render.js";
 import { hasInputMessage, hasListDropdown } from "./validation-rule.js";
 
 const PRESENCE_LABEL_HEIGHT = 18;
+const PRESENCE_LABEL_MIN_WIDTH = 28;
 const PRESENCE_LABEL_MAX_WIDTH = 160;
 const PRESENCE_LABEL_MAX_CHARS = 80;
+/** The name label's text size, and its padding and border on each side, in CSS px. */
+const PRESENCE_LABEL_FONT_PX = 11;
+const PRESENCE_LABEL_PADDING = 6;
+const PRESENCE_LABEL_BORDER = 1;
+/** Space between a remote selection's edge and its name label. */
+const PRESENCE_LABEL_GAP = 2;
+/** How far apart the spots tried for a label are when its preferred one is taken. */
+const PRESENCE_LABEL_SCAN_STEP = 4;
+/** An average glyph's width in ems, for the label width where no canvas can measure it. */
+const AVERAGE_GLYPH_EM = 0.6;
 const PRESENCE_MARKER_SIZE = 8;
 const NOTE_INDICATOR_SIZE = 8;
 const NOTE_INDICATOR_COLOR = "#f59e0b";
@@ -962,50 +978,39 @@ export class OverlayPainter {
     const segment_left = Number.parseFloat(segment.style.left);
     const segment_top = Number.parseFloat(segment.style.top);
     const segment_width = Number.parseFloat(segment.style.width);
+    const segment_height = Number.parseFloat(segment.style.height);
     const min_left = theme.rowHeaderWidth;
     const min_top = theme.headerHeight;
-    const available_width = Math.max(0, client_w - min_left);
+    const font = fontFor(theme, { bold: true, fontSize: PRESENCE_LABEL_FONT_PX });
     const label_width = Math.min(
       PRESENCE_LABEL_MAX_WIDTH,
-      available_width,
-      Math.max(28, Math.ceil(presence.label.length * 6.6) + 14),
+      Math.max(0, client_w - min_left),
+      this.presence_label_width(presence.label, font),
     );
     const max_label_left = Math.max(min_left, client_w - label_width);
     const preferred_left = Math.min(Math.max(segment_left, min_left), max_label_left);
-    const label_top = segment_top - PRESENCE_LABEL_HEIGHT - 2;
-    if (label_width >= 28 && label_top >= 0 && label_top + PRESENCE_LABEL_HEIGHT <= min_top) {
-      if (
-        this.reserve_presence_label(preferred_left, label_top, label_width, PRESENCE_LABEL_HEIGHT)
-      ) {
-        this.acquire_presence_label(
-          presence,
-          theme,
-          "chip",
+    // The name sits just above the selection, over the row before it; on the
+    // first row in view, just below it. It never covers the column headers.
+    const label_tops = [
+      segment_top - PRESENCE_LABEL_HEIGHT - PRESENCE_LABEL_GAP,
+      segment_top + segment_height + PRESENCE_LABEL_GAP,
+    ];
+    if (label_width >= PRESENCE_LABEL_MIN_WIDTH) {
+      for (const label_top of label_tops) {
+        if (label_top < min_top || label_top + PRESENCE_LABEL_HEIGHT > client_h) continue;
+        const label_left = this.reserve_label_left(
           preferred_left,
+          min_left,
+          max_label_left,
           label_top,
           label_width,
-          PRESENCE_LABEL_HEIGHT,
         );
-        return true;
-      }
-
-      for (let candidate_left = min_left; candidate_left <= max_label_left; candidate_left += 4) {
-        if (
-          !this.reserve_presence_label(
-            candidate_left,
-            label_top,
-            label_width,
-            PRESENCE_LABEL_HEIGHT,
-          )
-        ) {
-          continue;
-        }
-
+        if (label_left === null) continue;
         this.acquire_presence_label(
           presence,
-          theme,
+          font,
           "chip",
-          candidate_left,
+          label_left,
           label_top,
           label_width,
           PRESENCE_LABEL_HEIGHT,
@@ -1014,10 +1019,10 @@ export class OverlayPainter {
       }
     }
 
-    const marker_top = Math.min(
-      Math.max(segment_top + 1, min_top),
-      Math.max(min_top, client_h - PRESENCE_MARKER_SIZE),
-    );
+    // No room for the name: a marker inside the selection, named by its tooltip,
+    // in the first free spot from its top-right corner, row by row.
+    const first_marker_top = Math.max(segment_top + 1, min_top);
+    const last_marker_top = Math.min(segment_top + segment_height, client_h) - PRESENCE_MARKER_SIZE;
     const marker_min_left = Math.min(
       Math.max(segment_left + 2, min_left),
       Math.max(min_left, client_w - PRESENCE_MARKER_SIZE),
@@ -1027,65 +1032,69 @@ export class OverlayPainter {
       Math.max(min_left, client_w - PRESENCE_MARKER_SIZE),
     );
     for (
-      let marker_left = marker_max_left;
-      marker_left >= marker_min_left;
-      marker_left -= PRESENCE_MARKER_SIZE
+      let marker_top = first_marker_top;
+      marker_top <= last_marker_top;
+      marker_top += PRESENCE_MARKER_SIZE
     ) {
-      if (
-        !this.reserve_presence_label(
+      for (
+        let marker_left = marker_max_left;
+        marker_left >= marker_min_left;
+        marker_left -= PRESENCE_MARKER_SIZE
+      ) {
+        if (
+          !this.reserve_presence_label(
+            marker_left,
+            marker_top,
+            PRESENCE_MARKER_SIZE,
+            PRESENCE_MARKER_SIZE,
+          )
+        ) {
+          continue;
+        }
+
+        this.acquire_presence_label(
+          presence,
+          font,
+          "marker",
           marker_left,
           marker_top,
           PRESENCE_MARKER_SIZE,
           PRESENCE_MARKER_SIZE,
-        )
-      ) {
-        continue;
+        );
+        return true;
       }
-
-      this.acquire_presence_label(
-        presence,
-        theme,
-        "marker",
-        marker_left,
-        marker_top,
-        PRESENCE_MARKER_SIZE,
-        PRESENCE_MARKER_SIZE,
-      );
-      return true;
-    }
-
-    if (theme.headerHeight < PRESENCE_MARKER_SIZE) return false;
-    const rail_marker_top = Math.max(0, (theme.headerHeight - PRESENCE_MARKER_SIZE) / 2);
-    const max_rail_marker_left = Math.max(min_left, client_w - PRESENCE_MARKER_SIZE);
-    for (
-      let marker_left = min_left;
-      marker_left <= max_rail_marker_left;
-      marker_left += PRESENCE_MARKER_SIZE
-    ) {
-      if (
-        !this.reserve_presence_label(
-          marker_left,
-          rail_marker_top,
-          PRESENCE_MARKER_SIZE,
-          PRESENCE_MARKER_SIZE,
-        )
-      ) {
-        continue;
-      }
-
-      this.acquire_presence_label(
-        presence,
-        theme,
-        "marker",
-        marker_left,
-        rail_marker_top,
-        PRESENCE_MARKER_SIZE,
-        PRESENCE_MARKER_SIZE,
-      );
-      return true;
     }
 
     return false;
+  }
+
+  /** The name label's width: its text measured in `font`, with its padding and border. */
+  private presence_label_width(text: string, font: string): number {
+    const context = this.get_presence_color_context();
+    let text_width = text.length * PRESENCE_LABEL_FONT_PX * AVERAGE_GLYPH_EM;
+    if (context) {
+      context.font = font;
+      text_width = context.measureText(text).width;
+    }
+    return Math.ceil(text_width) + 2 * (PRESENCE_LABEL_PADDING + PRESENCE_LABEL_BORDER);
+  }
+
+  /**
+   * Reserves a spot for a label `width` wide at `top`: `preferred` when it is
+   * free, else the leftmost free one. Null when every spot is taken.
+   */
+  private reserve_label_left(
+    preferred: number,
+    min_left: number,
+    max_left: number,
+    top: number,
+    width: number,
+  ): number | null {
+    if (this.reserve_presence_label(preferred, top, width, PRESENCE_LABEL_HEIGHT)) return preferred;
+    for (let left = min_left; left <= max_left; left += PRESENCE_LABEL_SCAN_STEP) {
+      if (this.reserve_presence_label(left, top, width, PRESENCE_LABEL_HEIGHT)) return left;
+    }
+    return null;
   }
 
   private reserve_presence_label(
@@ -1118,7 +1127,7 @@ export class OverlayPainter {
 
   private acquire_presence_label(
     presence: NormalizedPresenceOverlay,
-    theme: Theme,
+    font: string,
     kind: "chip" | "marker",
     left: number,
     top: number,
@@ -1151,13 +1160,14 @@ export class OverlayPainter {
     label.style.width = `${width}px`;
     label.style.height = `${height}px`;
     label.style.background = presence.color.css;
-    label.style.border = `1px solid ${presence.border}`;
+    label.style.border = `${PRESENCE_LABEL_BORDER}px solid ${presence.border}`;
     label.style.borderRadius = kind === "chip" ? "4px" : "999px";
     label.style.color = presence.foreground;
-    label.style.font = `600 11px ${theme.font}`;
-    label.style.lineHeight = kind === "chip" ? "16px" : "0";
+    label.style.font = font;
+    label.style.lineHeight =
+      kind === "chip" ? `${PRESENCE_LABEL_HEIGHT - 2 * PRESENCE_LABEL_BORDER}px` : "0";
     label.style.overflow = "hidden";
-    label.style.padding = kind === "chip" ? "0 6px" : "0";
+    label.style.padding = kind === "chip" ? `0 ${PRESENCE_LABEL_PADDING}px` : "0";
     label.style.textOverflow = "ellipsis";
     label.style.whiteSpace = "nowrap";
   }
