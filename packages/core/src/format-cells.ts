@@ -663,8 +663,12 @@ export function formatCellsDialog(
   const fill_sample = document.createElement("div");
   fill_sample.className = "sheetwrite-format-cells-fill-sample";
   fill_sample.setAttribute("role", "img");
-  // Excel's Fill tab: Background Color, its palette and More Colors…, and the Sample.
-  fill_panel.append(group("Background Color", fill.element), field("Sample", fill_sample));
+  // Excel's Fill tab: Background Color, its palette and More Colors…, and
+  // beside them the Sample, so the tab is no taller than the Number tab.
+  const fill_layout = document.createElement("div");
+  fill_layout.className = "sheetwrite-format-cells-fill";
+  fill_layout.append(group("Background Color", fill.element), field("Sample", fill_sample));
+  fill_panel.append(fill_layout);
   const refresh_fill = (): void => {
     const color = fill.value();
     fill_sample.style.backgroundColor = color ?? "";

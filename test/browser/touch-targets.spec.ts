@@ -225,19 +225,31 @@ test.describe("on a touch screen", () => {
     await grid.focus();
     await grid.press("ControlOrMeta+1");
     const format_cells = page.getByRole("dialog", { name: "Format Cells" });
-    // Every tab's lists, buttons, presets and swatches, not only its tabs and selects.
+    // Every tab's lists, buttons, presets, swatches and fields, not only its
+    // tabs and selects, and the Font and Border colour pickers open.
     const small: string[] = [];
-    for (const tab of ["Number", "Alignment", "Font", "Border", "Fill"]) {
-      await format_cells.getByRole("tab", { name: tab }).click();
+    const scan = async (state: string): Promise<void> => {
       const dialog_targets = await targets(
         page,
-        "[role=dialog] :is([role=tab], [role=option], [role=radio], button, select)",
+        "[role=dialog] :is([role=tab], [role=option], [role=radio], button, select, input:not([type=checkbox]))",
       );
       small.push(
         ...dialog_targets
           .filter((target) => target.height < TOUCH_TARGET || target.width < TOUCH_TARGET)
-          .map((target) => `${tab}: ${target.name} ${target.width}x${target.height}`),
+          .map((target) => `${state}: ${target.name} ${target.width}x${target.height}`),
       );
+    };
+    for (const tab of ["Number", "Alignment", "Font", "Border", "Fill"]) {
+      const panel = format_cells.getByRole("tabpanel", { name: tab });
+      await format_cells.getByRole("tab", { name: tab }).click();
+      await scan(tab);
+      if (tab === "Font" || tab === "Border") {
+        await panel.locator(".sheetwrite-color-button").click();
+        await expect(panel.locator(".sheetwrite-color-popover")).toBeVisible();
+        await scan(`${tab} Color`);
+        await page.keyboard.press("Escape");
+        await expect(panel.locator(".sheetwrite-color-popover")).toBeHidden();
+      }
       if (tab === "Fill") {
         const swatches = await targets(page, "[role=dialog] [role=radio]");
         expect(swatches).not.toEqual([]);

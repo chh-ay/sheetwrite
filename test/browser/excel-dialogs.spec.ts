@@ -74,6 +74,23 @@ test("a dialog is centred in the window, whatever the page's scroll bar", async 
   expect(Math.abs(off_centre)).toBeLessThan(1);
 });
 
+test("Data Validation spaces the rows of its tabs as Format Cells does", async ({ page }) => {
+  await open(page);
+  const row_gap = (name: string) =>
+    page
+      .getByRole("dialog", { name })
+      .locator("[role=tabpanel]:not([hidden])")
+      .evaluate((panel) => getComputedStyle(panel).rowGap);
+  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());
+  const format_cells = await row_gap("Format Cells");
+  await page
+    .getByRole("dialog", { name: "Format Cells" })
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.dataValidation());
+  expect(await row_gap("Data Validation")).toBe(format_cells);
+});
+
 test("Keyboard shortcuts with no matching command shows one line, not an empty table", async ({
   page,
 }) => {
