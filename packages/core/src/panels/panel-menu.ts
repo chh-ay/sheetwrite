@@ -38,6 +38,10 @@ export function menuButton(
   button.setAttribute("aria-haspopup", "menu");
   button.setAttribute("aria-expanded", "false");
   button.dataset.focusKey = focusKey;
+  const chevron = document.createElement("span");
+  chevron.className = "sheetwrite-chevron";
+  chevron.setAttribute("aria-hidden", "true");
+  button.appendChild(chevron);
   wrapper.appendChild(button);
 
   let menu: HTMLElement | null = null;

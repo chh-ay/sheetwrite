@@ -394,7 +394,8 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
 
     const container = document.createElement("div");
     container.className = "sheetwrite-dashboard-grid";
-    container.style.gridAutoRows = `${DASHBOARD_ROW_HEIGHT}px`;
+    // A slicer whose values wrap past its box grows its rows, so none is cut off.
+    container.style.gridAutoRows = `minmax(${DASHBOARD_ROW_HEIGHT}px, auto)`;
     if (views.length === 0) {
       const empty = document.createElement("p");
       empty.className = "sheetwrite-dashboard-empty";

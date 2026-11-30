@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "./fixtures.js";
 
 test("a slicer filters the dashboard and each change is one undo step", async ({ page }) => {
@@ -28,4 +30,76 @@ test("a slicer filters the dashboard and each change is one undo step", async ({
   await expect(item("product-pivot")).toBeVisible();
   await controls.getByRole("button", { name: "Undo" }).click();
   await expect(item("product-pivot")).toHaveCount(0);
+});
+
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } as const;
+
+/** Each slicer value chip's rectangle against the parts of its item that clip it. */
+function slicer_chips(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".sheetwrite-dashboard-slicer-value")].map(
+      (chip) => {
+        const item = chip.closest(".sheetwrite-dashboard-item")!.getBoundingClientRect();
+        const body = chip.closest(".sheetwrite-dashboard-item-body")!.getBoundingClientRect();
+        const box = chip.getBoundingClientRect();
+        const bottom = Math.min(item.bottom, body.bottom);
+        const visible = box.top >= body.top - 0.5 && box.bottom <= bottom + 0.5;
+        return { value: chip.textContent, visible: visible && box.right <= item.right + 0.5 };
+      },
+    ),
+  );
+}
+
+async function expect_every_chip_visible(page: Page): Promise<void> {
+  await expect(page.locator(".sheetwrite-dashboard-slicer-value").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  const chips = await slicer_chips(page);
+  expect(chips.length).toBeGreaterThan(0);
+  expect(chips.filter((chip) => !chip.visible)).toEqual([]);
+}
+
+test("every slicer value shows in a slicer 300 px wide", async ({ page }) => {
+  await page.goto("/showcases/dashboards/");
+  const grid = page.getByTestId("dashboard-grid").locator(".sheetwrite-dashboard-grid");
+  await expect(grid).toBeVisible({ timeout: 30_000 });
+  // Narrow the grid so a slicer three columns wide is 300 px.
+  await grid.evaluate((element) => {
+    const gap = Number.parseFloat(getComputedStyle(element).columnGap) || 0;
+    element.style.width = `${(300 - 2 * gap) * 4 + 11 * gap}px`;
+  });
+  await expect
+    .poll(() =>
+      page
+        .locator(".sheetwrite-dashboard-item:has(.sheetwrite-dashboard-slicer)")
+        .first()
+        .evaluate((item) => Math.round(item.getBoundingClientRect().width)),
+    )
+    .toBe(300);
+  await expect_every_chip_visible(page);
+  // The values continue on Clear's line rather than starting a line under it.
+  const slicer = page
+    .locator(".sheetwrite-dashboard-item-body:has(> .sheetwrite-dashboard-slicer)")
+    .first();
+  const middle = (selector: string) =>
+    slicer
+      .locator(selector)
+      .first()
+      .evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+  expect(await middle(".sheetwrite-dashboard-slicer-value")).toBeCloseTo(
+    await middle(".sheetwrite-dashboard-slicer-clear"),
+    0,
+  );
+});
+
+test.describe("on a phone", () => {
+  test.use(PHONE);
+
+  test("every slicer value shows", async ({ page }) => {
+    await page.goto("/showcases/dashboards/");
+    await expect_every_chip_visible(page);
+  });
 });

@@ -68,10 +68,14 @@
   white-space: nowrap;
 }
 
+/* Rows are at least DASHBOARD_ROW_HEIGHT and grow to fit a slicer's values.
+   Other bodies scroll or draw inside their box, so their content adds no
+   height to the rows they span. */
 .sheetwrite-dashboard-item-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  contain: size;
   padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
 }
 
@@ -131,20 +135,19 @@
 }
 
 /* A slicer's body: Clear, then its values, on one wrapping line, so a short
-   slicer card holds both without scrolling. */
+   slicer card holds both without scrolling. The value group lays out no box
+   of its own, so its chips continue beside Clear and wrap beneath it. */
 .sheetwrite-dashboard-item-body:has(> .sheetwrite-dashboard-slicer) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   align-content: flex-start;
   gap: var(--sheetwrite-space-1);
+  contain: none;
 }
 
 .sheetwrite-dashboard-slicer {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  gap: var(--sheetwrite-space-1);
+  display: contents;
 }
 
 .sheetwrite-dashboard-status:empty {
