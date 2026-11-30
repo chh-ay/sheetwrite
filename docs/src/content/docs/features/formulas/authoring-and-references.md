@@ -193,6 +193,14 @@ The full ribbon, compact ribbon, and toolbar share these commands. The panel
 loads on first use. Each save or delete is one undo step and uses the same
 document operations as collaboration.
 
+The shell's name box works with names as Excel's does. Type a defined name and
+press Enter to select the range it refers to, on its sheet: a name scoped to the
+active sheet comes before a workbook name, and a table name selects the table's
+data rows. Type a new name to define it as a workbook name for the selection,
+as one undo step that Name Manager lists. Text that is neither a reference nor
+a valid name, a reference past the sheet, or a name that holds no single range
+(such as `Rate` below) shows Excel's "Reference isn't valid." in an alert.
+
 A definition holds either `range` or `formula`, never both. Plain named formulas
 work in both engines: constants, calculated values, ranges, relative references,
 and sheet-scoped names. Relative references are based on A1: a name defined as
