@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/charts",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "type": "module",
   "description": "Optional live chart views for Sheetwrite.",
   "license": "MIT",

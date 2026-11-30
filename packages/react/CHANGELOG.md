@@ -1,5 +1,12 @@
 # @sheetwrite/react
 
+## 0.7.3
+
+### Patch Changes
+
+- [#1401](https://github.com/chh-ay/sheetwrite/pull/1401) [`3d2c3e1`](https://github.com/chh-ay/sheetwrite/commit/3d2c3e19b8e70347706089a7487dc1829198247d) Thanks [@chh-ay](https://github.com/chh-ay)! - Doc comments now call Keyboard shortcuts a dialog, list every ribbon tab, describe `ValidationPolicy`, `ChartRange`, `ChartSeries`, `ChartView` and `Theme.accent` in plain words, and add the stylesheet import to the React examples.
+- Updated dependencies: @sheetwrite/core@0.7.3
+
 ## 0.7.2
 
 ### Patch Changes

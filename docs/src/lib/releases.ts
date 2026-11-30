@@ -49,6 +49,35 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.7.3",
+    date: "2026-11-30",
+    summary:
+      "Fixes for two 0.7.2 regressions, a usable phone layout, and Excel's menu names and alerts.",
+    highlights: [
+      "The formula bar and name box keep their one-line size outside the shell again",
+      "Format Cells' Alignment, Font, Border and Fill tabs laid out as Excel's, with a live preview",
+      "A ribbon, find bar, menus, sheet tabs, AutoFilter and Format Cells that fit a phone screen",
+      "Formula assist that keeps its suggestion when you type before it has loaded",
+      "A glyph and Excel's name for every menu command, and Excel's merged-sort and delete-sheet alerts",
+    ],
+    figure: {
+      headline: [
+        "Fixes and phones",
+        ["Two 0.7.2 regressions fixed,", "and a layout that fits phones"],
+      ],
+      tiles: [
+        ["Fixed", "Formula bar", ["One line again when mounted", "outside the shell"]],
+        [
+          "Excel's layout",
+          "Format Cells",
+          ["Alignment, Font, Border and", "Fill, with a live preview"],
+        ],
+        ["Touch", "Phones", ["Ribbon, menus, find bar and", "Format Cells fit the screen"]],
+        ["Excel's names", "Menus", ["A glyph for every command,", "and Excel's alerts"]],
+      ],
+    },
+  },
+  {
     version: "0.7.2",
     date: "2026-11-29",
     summary:
