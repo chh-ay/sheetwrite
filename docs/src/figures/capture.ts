@@ -615,8 +615,9 @@ const SECTION_CROPS: Readonly<
   "formula-bar": { tablet: { x: 0, y: 0 }, phone: { x: 100, y: 66 } },
   // The formula bar and columns A to E in the view sort; then Product, Units and Revenue.
   "grid-methods": { tablet: { x: 12, y: 66 }, phone: { x: 248, y: 100 } },
-  // The Sort panel beside the sheet; then the panel from its range to the Sort button.
-  sort: { tablet: { x: 640, y: 158 }, phone: { x: 880, y: 192 } },
+  // The Sort panel beside the sheet; then the panel from "My data has headers"
+  // to the Sort button.
+  sort: { tablet: { x: 640, y: 158 }, phone: { x: 880, y: 280 } },
 };
 
 /**
@@ -626,11 +627,39 @@ const SECTION_CROPS: Readonly<
 const PANEL = ".sheetwrite-panel-host";
 const PANEL_HEADER = ".sheetwrite-panel-header";
 /**
- * The Format Cells card's dialog width: its fields then fill the card at 1×,
- * 376 px (the card's 400 px less its two 12 px margins) inside the dialog's
- * 16 px padding and 1 px border on each side.
+ * The Format Cells card's dialog width: wide enough that Category stays beside
+ * the Sample, narrow enough that the two fill the card at about 0.75×.
  */
-const FORMAT_CELLS_CARD_DIALOG_WIDTH = 410;
+const FORMAT_CELLS_CARD_DIALOG_WIDTH = 520;
+/** The Format Cells card's Category rows: General to Accounting, with Currency selected. */
+const FORMAT_CELLS_CARD_CATEGORIES = 4;
+/**
+ * The width the Paste Special, Data Validation and Keyboard shortcuts cards lay their dialog out
+ * at: the dialog's rows stay on one line and fill the card at about 0.8×.
+ */
+const NARROW_CARD_DIALOG_WIDTH = 480;
+
+/** Lays out the dialog holding `inside` at the narrow card width. */
+async function narrow_dialog(page: Page, inside: string) {
+  await page.locator(inside).evaluate((element, width) => {
+    const dialog = element.closest<HTMLElement>("[role=dialog]");
+    if (dialog === null) throw new Error("The card's part is not in a dialog");
+    dialog.style.width = `${width}px`;
+  }, NARROW_CARD_DIALOG_WIDTH);
+  await settle(page);
+}
+
+/**
+ * Takes the first panel card's command buttons out of the layout: since 0.7.2
+ * they wrap onto rows of their own, and the card would no longer fit its frame
+ * at a readable size.
+ */
+async function drop_first_card_actions(page: Page) {
+  await page
+    .locator(".sheetwrite-panel-card >> nth=0 >> .sheetwrite-panel-actions")
+    .evaluate((actions) => ((actions as HTMLElement).style.display = "none"));
+  await settle(page);
+}
 const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   // The panel's title and the relationship from Orders to Regions with its key
   // check. The Tables list above it is taken out of the layout, and the
@@ -656,13 +685,19 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
     parts: [PANEL_HEADER, ".sheetwrite-panel-body .sheetwrite-panel-check >> nth=0"],
     across: PANEL,
   },
-  // The panel's title, Update All, and the linked workbook with its location and status.
+  // The panel's title, Update All, and the linked workbook with its location
+  // and status, without the link's commands.
   "edit-links": {
     parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"],
+    steps: drop_first_card_actions,
     across: PANEL,
   },
-  // The panel's title, Refresh All, and the first saved query with its commands.
-  queries: { parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"], across: PANEL },
+  // The panel's title, Refresh All, and the first saved query, without its commands.
+  queries: {
+    parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"],
+    steps: drop_first_card_actions,
+    across: PANEL,
+  },
   // The panel's title, Save a version, and the saved Quarter plan.
   "version-history": { parts: [PANEL_HEADER, "button[data-version] >> nth=0"], across: PANEL },
   // The formula bar and the argument guide under it, laid out narrower so the
@@ -687,21 +722,24 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   },
   // The cut cells' moving border and the cell beside them the paste moves them to.
   "cut-paste": { parts: [], cells: { top: 0, left: 2, bottom: 5, right: 5 } },
-  // Each dialog's tabs or first group.
+  // Each dialog's tabs or first group, on a dialog narrowed so its rows fit
+  // the card at a readable size.
   "paste-special": {
-    parts: [".sheetwrite-dialog-title", ".sheetwrite-paste-special-group >> nth=0"],
+    parts: [".sheetwrite-paste-special-group >> nth=0"],
+    steps: (page) => narrow_dialog(page, ".sheetwrite-paste-special-group >> nth=0"),
   },
   "data-validation": {
     parts: [
       ".sheetwrite-data-validation .sheetwrite-dialog-tabs",
       ".sheetwrite-dialog-choice:has-text('In-cell dropdown')",
     ],
+    steps: (page) => narrow_dialog(page, ".sheetwrite-data-validation .sheetwrite-dialog-tabs"),
   },
-  // The Number tab's Category and the Sample of the selected cell in that
-  // category. The dialog is laid out as wide as the card, so they show at
-  // full size.
+  // The Number tab's Category beside the Sample of the selected cell and the
+  // category's settings. The dialog is laid out as wide as the card, and the
+  // Category list keeps its first rows, so they show at a readable size.
   "format-cells": {
-    parts: [".sheetwrite-format-cells [role=tabpanel] >> nth=0 >> .sheetwrite-dialog-row"],
+    parts: [".sheetwrite-format-cells [role=tabpanel] >> nth=0 >> .sheetwrite-dialog-columns"],
     steps: async (page) => {
       await page
         .locator(".sheetwrite-format-cells-dialog")
@@ -709,17 +747,31 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
           (dialog, width) => ((dialog as HTMLElement).style.width = `${width}px`),
           FORMAT_CELLS_CARD_DIALOG_WIDTH,
         );
+      await page
+        .locator(".sheetwrite-format-cells [role=tabpanel] >> nth=0 >> [role=listbox] >> nth=0")
+        .evaluate((list, shown) => {
+          for (const option of [...list.querySelectorAll<HTMLElement>("[role=option]")].slice(
+            shown,
+          ))
+            option.style.display = "none";
+        }, FORMAT_CELLS_CARD_CATEGORIES);
       await settle(page);
     },
-    stage: "sectionTablet",
+    stage: "app",
   },
-  // The search box that takes keys, and the Copy and Cut commands with their keys.
+  // The search box that takes keys, and the Copy and Cut commands with their
+  // keys, across the table's whole bordered box on a narrowed dialog. The hint under the
+  // search box is taken out of the layout, so the card fits at a readable size.
   "keyboard-shortcuts": {
-    parts: [
-      ".sheetwrite-keys-search",
-      ".sheetwrite-keys-table tr[data-action='cut'] .sheetwrite-keys-add",
-    ],
-    hide: [".sheetwrite-keys-filter", ".sheetwrite-keys-count", ".sheetwrite-keys-hint"],
+    parts: [".sheetwrite-keys-search", ".sheetwrite-keys-table tr[data-action='cut']"],
+    hide: [".sheetwrite-keys-filter", ".sheetwrite-keys-count"],
+    steps: async (page) => {
+      await page
+        .locator(".sheetwrite-keys-hint")
+        .evaluate((hint) => ((hint as HTMLElement).style.display = "none"));
+      await narrow_dialog(page, ".sheetwrite-keys-search");
+    },
+    across: ".sheetwrite-keys-scroll",
   },
   // The cell editor with the rest of Americas selected, among the Region entries it matches.
   autocomplete: { parts: [], cells: { top: 0, left: 0, bottom: 4, right: 2 } },
