@@ -2,11 +2,15 @@
 // data, so the rules are tested without a DOM.
 
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
+import { scanColumnValues, scanRowValues } from "../data-window-reads.js";
+import { numberFormatDateKind } from "../general-entry.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartAnchor, ChartDefinition, ChartKind, ChartSeries } from "../types/chart.js";
 import type { Range, Selection, SheetId } from "../types/coordinates.js";
+import type { Sheet } from "../types/document.js";
 import type { PivotValueField } from "../types/pivot.js";
+import type { Store } from "../types/store.js";
 import { AGGREGATION_LABELS } from "./pivot-model.js";
 
 /** Size of a new chart in CSS pixels; Excel's default chart is 5 by 3 inches. */
@@ -66,54 +70,85 @@ export function nextChartId(charts: readonly ChartDefinition[]): string {
 }
 
 /**
- * A chart of `range` (column by default), one series per column, as Excel
- * builds it from a selection:
- * - the first column holds categories when its cells below the first row are
- *   text (empty cells allowed) and the range has more than one column;
- * - the first row holds series names when its cells are all text and the range
- *   has more than one row. The corner cell above the categories is ignored.
+ * What a source cell is to chart inference: blank, a label (text, or a number
+ * shown as a date) or a value (any other number, or a logical).
+ */
+export type ChartSourceCell = "blank" | "label" | "value";
+
+/**
+ * A chart of `range` (column by default), split into labels and values as
+ * Excel splits a selection when it inserts a chart:
+ * - the leading columns whose cells below the first row are labels (blank
+ *   cells allowed) are label columns, and the first row is a label row when
+ *   its cells right of them are all labels. Numbers under a text header, such
+ *   as years, stay a series. A blank top-left cell makes the first row and
+ *   the first column labels whatever they hold. At least one column of values
+ *   stays.
+ * - The rest are the values. Excel puts their longer side on the category
+ *   axis: with more rows than columns each column is a series, named by its
+ *   cell in the label row, over the categories in the label columns (one
+ *   level per column); otherwise each row is a series, named by its cells in
+ *   the label columns, over the categories in the label row.
  * The chart sits to the right of the range, at the default size. Pie and
  * doughnut charts keep every series, and the renderer draws the first.
  */
 export function chartFromRange(
   range: Range,
-  read: (row: number, col: number) => CellScalar,
+  read: (row: number, col: number) => ChartSourceCell,
   id: string,
   columnCount: number,
   kind: ChartKind = "column",
 ): ChartDefinition {
   const { start, end } = range;
+  const has_rows = end.row > start.row;
+  const blank_corner = has_rows && end.col > start.col && read(start.row, start.col) === "blank";
 
-  let category_text = false;
-  let category_other = false;
   // A chart reads at most MAX_CHART_POINTS cells per series, so the scan of a
-  // whole-column selection stops there too.
+  // whole-column selection stops there too. A one-row range has only its corner.
+  const first_scanned = has_rows ? start.row + 1 : start.row;
   const last_scanned = Math.min(end.row, start.row + MAX_CHART_POINTS);
-  for (let row = start.row + 1; row <= last_scanned; row++) {
-    const value = read(row, start.col);
-    if (typeof value === "string") category_text = true;
-    else if (value !== null) category_other = true;
-  }
-  const has_categories = end.col > start.col && category_text && !category_other;
+  const is_label_column = (col: number): boolean => {
+    let has_label = false;
+    for (let row = first_scanned; row <= last_scanned; row++) {
+      const cell = read(row, col);
+      if (cell === "value") return false;
+      if (cell === "label") has_label = true;
+    }
+    return has_label;
+  };
+  let first_value_col = blank_corner ? start.col + 1 : start.col;
+  while (first_value_col < end.col && is_label_column(first_value_col)) first_value_col += 1;
+  const has_label_columns = first_value_col > start.col;
 
-  const first_series_col = has_categories ? start.col + 1 : start.col;
-  let header_text = end.row > start.row;
-  for (let col = first_series_col; col <= end.col && header_text; col++) {
-    header_text = typeof read(start.row, col) === "string";
+  let label_row = has_rows;
+  for (let col = first_value_col; col <= end.col && label_row && !blank_corner; col++) {
+    label_row = read(start.row, col) === "label";
   }
-  const first_value_row = header_text ? start.row + 1 : start.row;
+  const first_value_row = label_row ? start.row + 1 : start.row;
 
-  const column = (col: number, from_row: number, to_row: number): Range => ({
+  const cells = (from_row: number, from_col: number, to_row: number, to_col: number): Range => ({
     sheet: range.sheet,
-    start: { row: from_row, col },
-    end: { row: to_row, col },
+    start: { row: from_row, col: from_col },
+    end: { row: to_row, col: to_col },
   });
+  const last_label_col = first_value_col - 1;
   const series: ChartSeries[] = [];
-  for (let col = first_series_col; col <= end.col; col++) {
-    const entry: ChartSeries = { values: column(col, first_value_row, end.row) };
-    if (header_text) entry.nameRange = column(col, start.row, start.row);
-    if (has_categories) entry.categories = column(start.col, first_value_row, end.row);
-    series.push(entry);
+  if (end.row - first_value_row > end.col - first_value_col) {
+    for (let col = first_value_col; col <= end.col; col++) {
+      const entry: ChartSeries = { values: cells(first_value_row, col, end.row, col) };
+      if (label_row) entry.nameRange = cells(start.row, col, start.row, col);
+      if (has_label_columns) {
+        entry.categories = cells(first_value_row, start.col, end.row, last_label_col);
+      }
+      series.push(entry);
+    }
+  } else {
+    for (let row = first_value_row; row <= end.row; row++) {
+      const entry: ChartSeries = { values: cells(row, first_value_col, row, end.col) };
+      if (has_label_columns) entry.nameRange = cells(row, start.col, row, last_label_col);
+      if (label_row) entry.categories = cells(start.row, first_value_col, start.row, end.col);
+      series.push(entry);
+    }
   }
 
   const anchor: ChartAnchor = {
@@ -125,6 +160,62 @@ export function chartFromRange(
     height: DEFAULT_CHART_HEIGHT,
   };
   return { id, kind, anchor, series };
+}
+
+/**
+ * Reader over the cells that {@link chartFromRange} inspects: the first row,
+ * and each column it asks for up to `MAX_CHART_POINTS` rows below that row,
+ * each read in bulk once. A number is a label when it shows as a date: its
+ * column is a date column, or its format (the cell's own, else its column's,
+ * the precedence the grid paints with) shows a date.
+ */
+export function chartSourceReader(
+  store: Store,
+  sheet: Pick<Sheet, "id" | "columns">,
+  range: Range,
+): (row: number, col: number) => ChartSourceCell {
+  const { start, end } = range;
+  const kind_of = (
+    value: CellScalar,
+    own_format: string | undefined,
+    col: number,
+  ): ChartSourceCell => {
+    if (value === null || value === "") return "blank";
+    if (typeof value === "string") return "label";
+    if (typeof value === "boolean") return "value";
+    const column = sheet.columns[col];
+    const format = own_format ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+    return column?.type === "date" || numberFormatDateKind(format) === "date" ? "label" : "value";
+  };
+
+  const header: ChartSourceCell[] = [];
+  const header_span = { sheet: sheet.id, row: start.row, startCol: start.col, endCol: end.col };
+  scanRowValues(store, header_span, (value, own_format) => {
+    header.push(kind_of(value, own_format, start.col + header.length));
+    return true;
+  });
+
+  const first_row = start.row + 1;
+  const last_row = Math.min(end.row, start.row + MAX_CHART_POINTS);
+  const columns = new Map<number, ChartSourceCell[]>();
+  const column_of = (col: number): ChartSourceCell[] => {
+    const read = columns.get(col);
+    if (read !== undefined) return read;
+
+    const cells: ChartSourceCell[] = [];
+    const span = { sheet: sheet.id, col, startRow: first_row, endRow: last_row };
+    scanColumnValues(store, span, (value, own_format) => {
+      cells.push(kind_of(value, own_format, col));
+      return true;
+    });
+    columns.set(col, cells);
+    return cells;
+  };
+
+  return (row, col) =>
+    row === start.row
+      ? (header[col - start.col] ?? "blank")
+      : (column_of(col)[row - first_row] ?? "blank");
 }
 
 /**

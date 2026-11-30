@@ -6,20 +6,18 @@
 // Version History panels are chunks of their own (`open_lazy_panel`).
 // Everything goes through the public Grid API.
 
-import { MAX_CHART_POINTS } from "../chart-definition.js";
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
-import { readRowValues, scanColumnValues } from "../data-window-reads.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
-import type { CellScalar } from "../types/cell.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
-import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
+import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import {
   chartFromRange,
+  chartSourceReader,
   DEFAULT_CHART_HEIGHT,
   DEFAULT_CHART_WIDTH,
   nextChartId,
@@ -294,7 +292,7 @@ export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
 
   const chart = chartFromRange(
     range,
-    chart_source_reader(grid, range),
+    chartSourceReader(grid.store, owner, range),
     nextChartId(grid.getCharts(range.sheet)),
     owner.columns.length,
     kind,
@@ -389,37 +387,6 @@ function insert_worksheet_pivot_chart(grid: Grid, kind: ChartKind): boolean {
   grid.selectChart(id, sheet);
   openChartPanel(grid, { sheet, id });
   return true;
-}
-
-/**
- * Reader over the cells that chart inference inspects: the first row and the
- * first column up to `MAX_CHART_POINTS` rows below it, each read in bulk.
- */
-function chart_source_reader(grid: Grid, range: Range): (row: number, col: number) => CellScalar {
-  const { sheet, start, end } = range;
-  const header = readRowValues(grid.store, {
-    sheet,
-    row: start.row,
-    startCol: start.col,
-    endCol: end.col,
-  });
-
-  const categories: CellScalar[] = [];
-  const category_span = {
-    sheet,
-    col: start.col,
-    startRow: start.row + 1,
-    endRow: Math.min(end.row, start.row + MAX_CHART_POINTS),
-  };
-  scanColumnValues(grid.store, category_span, (value) => {
-    categories.push(value);
-    return true;
-  });
-
-  return (row, col) =>
-    row === start.row
-      ? (header[col - start.col] ?? null)
-      : (categories[row - category_span.startRow] ?? null);
 }
 
 /** Where Insert › PivotTable puts the new pivot. */

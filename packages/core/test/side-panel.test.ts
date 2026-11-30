@@ -41,7 +41,7 @@ async function setup(read_only = false) {
   }));
   const workbook: Workbook = {
     activeSheet: "s1",
-    sheets: [{ id: "s1", name: "Sheet1", rowCount: 10, columns }],
+    sheets: [{ id: "s1", name: "Sheet1", rowCount: 20, columns }],
   };
   const store = new SheetwriteStore(workbook);
   const host = document.createElement("div");
@@ -228,6 +228,86 @@ it("lists the seven chart kinds under Insert › Chart and inserts the picked ki
   expect(grid.getCharts("s1")).toEqual([]);
 });
 
+it("splits the selection into categories and series as Excel does", async () => {
+  // Each case writes its cells from A1, selects them and inserts a chart.
+  const inserted = async (cells: readonly (readonly CellScalar[])[], dates = false) => {
+    const { grid, host, selectRange: select_range } = await setup();
+    const patches = cells.flatMap((row, r) =>
+      row.map((value, col): DocumentOp => ({
+        op: "set",
+        addr: { sheet: "s1", row: r, col },
+        value: { kind: "literal", value },
+        ...(dates && col === 0 && r > 0 ? { style: { numberFormat: "yyyy-mm-dd" } } : {}),
+      })),
+    );
+    expect(grid.applyTransaction({ patches }).status).toBe("applied");
+    select_range(0, 0, cells.length - 1, (cells[0]?.length ?? 1) - 1);
+    expect((await loadPanels(grid)).insertChart(grid)).toBe(true);
+
+    const inputs = host.querySelectorAll<HTMLInputElement>(".sheetwrite-panel-series input");
+    return {
+      series: grid.getCharts("s1")[0]?.series,
+      fields: [...inputs].map((input) => input.value),
+    };
+  };
+  const column_series = (col: number, last: number, categories: boolean) => ({
+    nameRange: range(0, col, 0, col),
+    values: range(1, col, last, col),
+    ...(categories ? { categories: range(1, 0, last, 0) } : {}),
+  });
+  const days = Array.from({ length: 11 }, (_, index) => 46023 + index);
+
+  // Leading columns of dates or text under a header hold the categories, one level each.
+  const dated = await inserted(
+    [["Date", "Units", "Revenue"], ...days.map((day, index) => [day, index, index * 10])],
+    true,
+  );
+  expect(dated.series).toEqual([column_series(1, 11, true), column_series(2, 11, true)]);
+  expect(dated.fields).toEqual(["=B1", "B2:B12", "A2:A12", "=C1", "C2:C12", "A2:A12"]);
+  const named = await inserted([
+    ["Store", "Units", "Revenue"],
+    ...days.map((_, index) => [`Store ${index}`, index, index * 10]),
+  ]);
+  expect(named.series).toEqual([column_series(1, 11, true), column_series(2, 11, true)]);
+  const levels = await inserted([
+    ["Region", "Store", "Units"],
+    ["East", "North", 1],
+    ["East", "South", 2],
+    ["West", "North", 3],
+  ]);
+  expect(levels.series).toEqual([
+    { nameRange: range(0, 2, 0, 2), values: range(1, 2, 3, 2), categories: range(1, 0, 3, 1) },
+  ]);
+
+  // Numbers under a text header are a series; under a blank corner, categories.
+  const numbers = await inserted([
+    ["Year", "Units", "Revenue"],
+    ...days.map((_, index) => [2015 + index, index, index * 10]),
+  ]);
+  expect(numbers.series).toEqual([0, 1, 2].map((col) => column_series(col, 11, false)));
+  const blank_corner = await inserted([
+    [null, "Units"],
+    [2024, 5],
+    [2025, 7],
+    [2026, 9],
+  ]);
+  expect(blank_corner.series).toEqual([column_series(1, 3, true)]);
+
+  // More columns than rows: each row is a series, named by its first cell.
+  const by_row = await inserted([
+    ["Region", "Q1", "Q2", "Q3", "Q4"],
+    ["North", 1, 2, 3, 4],
+    ["South", 5, 6, 7, 8],
+  ]);
+  expect(by_row.series).toEqual(
+    [1, 2].map((row) => ({
+      nameRange: range(row, 0, row, 0),
+      values: range(row, 1, row, 4),
+      categories: range(0, 1, 0, 4),
+    })),
+  );
+});
+
 it("commits each chart kind, title and legend change as one setChart", async () => {
   const { grid, chartOps: chart_ops, host, field, key, press } = await inserted_chart();
   chart_ops.length = 0;
@@ -276,7 +356,8 @@ it("validates series ranges as A1 text and shows the error inline", async () => 
   chart_ops.length = 0;
   const values = host.querySelectorAll<HTMLInputElement>(".sheetwrite-panel-series input")[1];
   if (values === undefined) throw new Error("no series Values field");
-  expect(values.value).toBe("B2:B3");
+  // The data is two rows by two columns: as in Excel, each row is a series.
+  expect(values.value).toBe("B2:C2");
 
   values.focus();
   values.value = "B2:B";
@@ -295,7 +376,7 @@ it("validates series ranges as A1 text and shows the error inline", async () => 
   // Undo comes from elsewhere: the field shows the restored range.
   values.blur();
   grid.undo();
-  expect(values.value).toBe("B2:B3");
+  expect(values.value).toBe("B2:C2");
 });
 
 it("inserts nothing when the grid is destroyed while the panel chunk loads", async () => {

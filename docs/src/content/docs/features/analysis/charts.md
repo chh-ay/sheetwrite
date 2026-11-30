@@ -175,10 +175,20 @@ through every row.
 ## Insert and edit in the grid
 
 Grids with the ribbon have **Insert › Charts › Chart**. Its face makes a column chart
-from the selection, and its menu makes any of the seven kinds. A text first row
-gives the series names, and a text first column gives the categories. The chart
-panel opens beside the grid, where you change the kind, the ranges and the
-titles. Each change is one undo step.
+from the selection, and its menu makes any of the seven kinds. The selection is
+split as Excel splits it:
+
+- The leading columns and the first row are labels when they hold text or
+  dates; several label columns are levels of the categories. Numbers under a
+  text header, such as years, are values; leave the top-left cell blank to make
+  them labels.
+- The longer side of the values is the category axis. With more rows than
+  columns, each column is a series named by its first-row label, over the
+  categories in the first column; otherwise each row is a series named by its
+  first-column label, over the categories in the first row.
+
+The chart panel opens beside the grid, where you change the kind, the ranges and
+the titles. Each change is one undo step.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
 and **Delete chart**.
