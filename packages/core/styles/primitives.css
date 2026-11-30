@@ -359,8 +359,9 @@
 
 /* A chevron: the icon sheet's filterArrow glyph (cell 12, 9) in
    currentColor, drawn so the glyph is one cap height wide (it spans 9 of
-   its cell's 24 units). It points down, or to the inline end with
-   data-direction="end" (submenus). */
+   its cell's 24 units). It points down, to the inline end with
+   data-direction="end" (submenus), or to the inline start with
+   data-direction="start" (a drill-down submenu's Back row). */
 .sheetwrite-chevron {
   --sheetwrite-chevron-cell: calc(1cap * 24 / 9);
   position: relative;
@@ -393,6 +394,14 @@
 
 .sheetwrite-chevron[data-direction="end"]:dir(rtl)::before {
   rotate: 90deg;
+}
+
+.sheetwrite-chevron[data-direction="start"]::before {
+  rotate: 90deg;
+}
+
+.sheetwrite-chevron[data-direction="start"]:dir(rtl)::before {
+  rotate: -90deg;
 }
 
 /* Text fields. */
