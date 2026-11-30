@@ -36,7 +36,7 @@ async function cached_strings(page: Page): Promise<number> {
   return Number(await page.locator(STRINGS).getAttribute("data-entries"));
 }
 // Chromium only: the heap is read through the Chromium DevTools protocol.
-test("trimMemory lowers retained heap and keeps the document and the visible grid", async ({
+test("trimMemory lowers retained heap and keeps the document and the visible grid @fixture", async ({
   page,
 }) => {
   test.setTimeout(180_000);
