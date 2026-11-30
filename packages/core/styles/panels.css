@@ -441,9 +441,9 @@ button.sheetwrite-panel-card {
   position: relative;
 }
 
-/* A drawn chevron, so the menu button needs no glyph from the icon sheet. */
-.sheetwrite-panel-menu-button::before {
-  content: "\25be";
+/* The menu button's chevron is small and muted, as on ribbon and menu arrows. */
+.sheetwrite-panel-menu-button > .sheetwrite-chevron {
+  color: var(--sheetwrite-color-muted);
 }
 
 /* The menu primitive draws the list and its rows; it opens under its button. */
