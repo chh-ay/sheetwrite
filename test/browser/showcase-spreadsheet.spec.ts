@@ -1304,7 +1304,7 @@ test.describe("on a phone", () => {
     await expect(page.locator('[role="columnheader"]', { hasText: /^ZZ$/ })).toHaveCount(1);
   });
 
-  test("Format Cells ends a short tab at its last row, and the Border tab is one column: Presets, the preview, then Line", async ({
+  test("Format Cells ends a short tab at its last row, and the Border tab is one column: Line, Presets, then the preview", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
@@ -1342,12 +1342,12 @@ test.describe("on a phone", () => {
       const preview_box = preview?.getBoundingClientRect();
       if (!body || !preview_box) throw new Error("The Border tab has no preview");
       return {
+        lineOverPresets: line.bottom <= presets.top,
         presetsOverBorder: presets.bottom <= border.top,
-        borderOverLine: border.bottom <= line.top,
         previewFits: preview_box.left >= body.left && preview_box.right <= body.right,
       };
     });
-    expect(layout).toEqual({ presetsOverBorder: true, borderOverLine: true, previewFits: true });
+    expect(layout).toEqual({ lineOverPresets: true, presetsOverBorder: true, previewFits: true });
     // Each border button scrolls into view clear of the OK and Cancel row.
     for (const name of ["Top border", "Bottom border", "Left border", "Right border"]) {
       const button = dialog.getByRole("button", { name, exact: true });

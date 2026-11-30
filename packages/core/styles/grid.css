@@ -772,21 +772,20 @@
   white-space: nowrap;
 }
 
-/* Border: the Presets over Excel's diagram, its buttons beside and under the
-   preview, and the Line choices beside both; on a phone, one column in that
-   order. A line sample sits beside each Style name, and the presets are
-   captioned icon buttons. */
+/* Border, as Excel's: the Line choices, and beside them the Presets over the
+   diagram, its buttons beside and under the preview; on a phone, one column
+   in that order. A line sample sits beside each Style name, and the presets
+   are captioned icon buttons. */
 .sheetwrite-format-cells-borders {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto 1fr;
   align-items: start;
   gap: var(--sheetwrite-space-4);
 }
 
-.sheetwrite-format-cells-borders > :last-child {
+.sheetwrite-format-cells-borders > :first-child {
   grid-row: 1 / span 2;
-  grid-column: 2;
 }
 
 @media (max-width: 37.5em) {
@@ -795,9 +794,8 @@
     grid-template-rows: none;
   }
 
-  .sheetwrite-format-cells-borders > :last-child {
+  .sheetwrite-format-cells-borders > :first-child {
     grid-row: auto;
-    grid-column: auto;
   }
 }
 

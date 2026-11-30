@@ -610,13 +610,13 @@ export function formatCellsDialog(
   border_note.className = "sheetwrite-dialog-note";
   border_note.textContent =
     "Choose a line style and color, then click a preset or a border button.";
-  // Presets over the diagram, the Line choices beside them; one column on a phone.
+  // Excel's layout: Line beside the Presets over the diagram; one column on a phone.
   const border_layout = document.createElement("div");
   border_layout.className = "sheetwrite-format-cells-borders";
   border_layout.append(
+    group("Line", line_style.element, line_color.element),
     group("Presets", presets),
     group("Border", diagram),
-    group("Line", line_style.element, line_color.element),
   );
   border_panel.append(border_layout, border_note);
   const refresh_border = (): void => {
