@@ -132,7 +132,7 @@ function fades(page: Page): Promise<{ start: boolean; end: boolean }> {
   return page.evaluate(() => {
     const strip = document.querySelector(".sheetwrite-shell-tabs");
     const drawn = (element: Element | null | undefined) =>
-      element ? getComputedStyle(element, "::before").content !== "none" : false;
+      element ? getComputedStyle(element, "::before").backgroundImage.includes("gradient") : false;
     return {
       start: drawn(strip?.querySelector(".sheetwrite-tab-scroll-previous")),
       end: drawn(strip?.querySelector(".sheetwrite-tab-end")),
@@ -140,26 +140,33 @@ function fades(page: Page): Promise<{ start: boolean; end: boolean }> {
   });
 }
 
-/** The labels of tabs that still show in part beside the leading arrow, which cuts them. */
+/**
+ * The labels of inactive tabs that still show in part beside the leading
+ * arrow, which cuts them, past the cover the arrow draws over the rest. The
+ * active tab is left out: one wider than the strip shows its end, where its ⋯
+ * button is.
+ */
 function shown_cut_at_start(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const strip = document.querySelector(".sheetwrite-shell-tabs");
     const previous = strip?.querySelector(".sheetwrite-tab-scroll-previous");
     if (!strip || !(previous instanceof HTMLElement) || previous.hidden) return [];
     const edge = previous.getBoundingClientRect().right;
-    return [...strip.querySelectorAll<HTMLElement>(".sheetwrite-tab")]
+    const cover = getComputedStyle(previous, "::before");
+    const covered_to =
+      cover.content !== "none" && cover.backgroundImage === "none"
+        ? edge + Number.parseFloat(cover.width)
+        : edge;
+    return [...strip.querySelectorAll<HTMLElement>(".sheetwrite-tab:not(.sheetwrite-tab-active)")]
       .filter((tab) => {
         const box = tab.getBoundingClientRect();
-        const item = tab.closest(".sheetwrite-tab-item") ?? tab;
-        return (
-          box.left < edge - 1 && box.right > edge + 1 && getComputedStyle(item).opacity !== "0"
-        );
+        return box.left < edge - 1 && box.right > covered_to + 1;
       })
       .map((tab) => tab.textContent ?? "");
   });
 }
 
-test("a tab the leading arrow cuts is hidden, and cut tab text fades out before the trailing one", async ({
+test("no part of an inactive tab shows beside the leading arrow, and cut tab text fades out before the trailing one", async ({
   page,
 }) => {
   await open(page, 834, SHEETS);
