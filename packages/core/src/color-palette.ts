@@ -6,7 +6,7 @@
  * with the dialog.
  */
 
-import { popupPosition } from "./menu-surface.js";
+import { fitPopup, popupPosition } from "./menu-surface.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon/ribbon-colors.js";
 
 /** Excel's names of the theme colours, column by column. */
@@ -40,8 +40,13 @@ const STANDARD_NAMES = [
   "Purple",
 ];
 
-/** Swatches in a row, as Excel's palette. */
-const COLUMNS = 10;
+/** Each arrow key's step across and down the screen. */
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 /** Below the colour button, flipping above it when the window is short. */
 const PALETTE_PLACEMENT = { side: "below", gap: 4 } as const;
@@ -73,6 +78,35 @@ export function hexColor(color: string | undefined): string {
 export function colorName(color: string): string {
   const hex = hexColor(color);
   return [...THEME_SWATCHES, ...STANDARD_SWATCHES].find(([swatch]) => swatch === hex)?.[1] ?? hex;
+}
+
+/**
+ * The entry an arrow moves to from `from`, as the palette is laid out (a
+ * phone shows each theme colour's shades across one row): the nearest one
+ * the arrow points at, in the nearest row or column; across, only in the
+ * same row. `undefined` at the palette's edge.
+ */
+function neighbour<Entry extends Element>(
+  entries: readonly Entry[],
+  from: Entry,
+  [dx, dy]: readonly [number, number],
+): Entry | undefined {
+  const start = from.getBoundingClientRect();
+  let best: Entry | undefined;
+  let best_along = Infinity;
+  let best_off = Infinity;
+  for (const entry of entries) {
+    const box = entry.getBoundingClientRect();
+    const along = dx * (box.left - start.left) + dy * (box.top - start.top);
+    const off = dx === 0 ? Math.abs(box.left - start.left) : Math.abs(box.top - start.top);
+    if (along < 1 || (dx !== 0 && off >= start.height / 2)) continue;
+    if (along < best_along - 0.5 || (along <= best_along + 0.5 && off < best_off)) {
+      best = entry;
+      best_along = along;
+      best_off = off;
+    }
+  }
+  return best;
 }
 
 /** What {@link colorPalette} returns. */
@@ -128,6 +162,8 @@ export function colorPalette(
     title.textContent = heading;
     const grid = document.createElement("div");
     grid.className = "sheetwrite-color-palette-grid";
+    // A theme colour's shades sit under it; a phone turns them into its row.
+    if (swatches === THEME_SWATCHES) grid.dataset.shades = "";
     for (const [color, name] of swatches) {
       const button = entry(color, name);
       entries.push(button);
@@ -169,24 +205,17 @@ export function colorPalette(
     if (button) choose(button.dataset.color || null, true);
   });
   element.addEventListener("keydown", (event) => {
-    const at = entries.findIndex((button) => button === event.target);
-    if (at < 0) return;
-    // Index 0 is the clear entry above the grid; swatch `at` sits in row (at - 1) / COLUMNS.
-    const last = entries.length - 1;
-    const moves: Readonly<Record<string, number>> = {
-      ArrowLeft: Math.max(0, at - 1),
-      ArrowRight: Math.min(last, at + 1),
-      ArrowUp: at <= COLUMNS ? 0 : at - COLUMNS,
-      ArrowDown: at === 0 ? 1 : Math.min(last, at + COLUMNS),
-      Home: 0,
-      End: last,
-    };
-    const next = moves[event.key];
+    const from = entries.find((button) => button === event.target);
+    if (from === undefined) return;
+    const arrow = ARROWS[event.key];
+    let next: HTMLButtonElement | undefined;
+    if (arrow) next = neighbour(entries, from, arrow) ?? from;
+    else if (event.key === "Home") next = entries[0];
+    else if (event.key === "End") next = entries.at(-1);
     if (next === undefined) return;
     event.preventDefault();
-    const button = entries[next]!;
-    button.focus();
-    choose(button.dataset.color || null, false);
+    next.focus();
+    choose(next.dataset.color || null, false);
   });
   more_input.addEventListener("input", () => choose(more_input.value, false));
   more_input.addEventListener("change", () => choose(more_input.value, true));
@@ -287,9 +316,13 @@ export function colorButton(
     popover.hidden = false;
     if (typeof popover.showPopover === "function") {
       popover.showPopover();
+      // Too tall for either side of the button (a phone's turned palette),
+      // it is as tall as the roomier side and scrolls.
+      popover.style.maxHeight = "";
+      const anchor = button.getBoundingClientRect();
       const { left, top } = popupPosition(
-        button.getBoundingClientRect(),
-        popover.getBoundingClientRect(),
+        anchor,
+        fitPopup(popover, anchor, PALETTE_PLACEMENT),
         PALETTE_PLACEMENT,
       );
       popover.style.left = `${left}px`;

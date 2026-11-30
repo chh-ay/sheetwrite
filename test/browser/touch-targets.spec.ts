@@ -2,6 +2,9 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, nextFrames, test } from "./fixtures.js";
 
+/** A touch screen's target, the default of --sheetwrite-target-coarse. */
+const TOUCH_TARGET = 44;
+
 interface Target {
   readonly name: string;
   readonly x: number;
@@ -222,10 +225,26 @@ test.describe("on a touch screen", () => {
     await grid.focus();
     await grid.press("ControlOrMeta+1");
     const format_cells = page.getByRole("dialog", { name: "Format Cells" });
-    await format_cells.getByRole("tab", { name: "Alignment" }).click();
-    const dialog_targets = await targets(page, "[role=dialog] [role=tab], [role=dialog] select");
-    expect(dialog_targets.some((target) => target.name === "Alignment")).toBe(true);
-    expect(dialog_targets.filter((target) => target.height < 44)).toEqual([]);
+    // Every tab's lists, buttons, presets and swatches, not only its tabs and selects.
+    const small: string[] = [];
+    for (const tab of ["Number", "Alignment", "Font", "Border", "Fill"]) {
+      await format_cells.getByRole("tab", { name: tab }).click();
+      const dialog_targets = await targets(
+        page,
+        "[role=dialog] :is([role=tab], [role=option], [role=radio], button, select)",
+      );
+      small.push(
+        ...dialog_targets
+          .filter((target) => target.height < TOUCH_TARGET || target.width < TOUCH_TARGET)
+          .map((target) => `${tab}: ${target.name} ${target.width}x${target.height}`),
+      );
+      if (tab === "Fill") {
+        const swatches = await targets(page, "[role=dialog] [role=radio]");
+        expect(swatches).not.toEqual([]);
+        expect(overlapping(swatches)).toEqual([]);
+      }
+    }
+    expect(small).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(format_cells).toBeHidden();
 
@@ -259,6 +278,95 @@ test.describe("on a touch screen", () => {
       expect(shown.y).toBeGreaterThanOrEqual(0);
       expect(shown.y + shown.height).toBeLessThanOrEqual(height);
     }
+  });
+
+  test("a context submenu opens in the menu's place under a Back row, and Back, Left and Escape return", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const scroller = page.locator(".sheetwrite-scroller").first();
+    await scroller.scrollIntoViewIfNeeded();
+    const box = await scroller.boundingBox();
+    if (box === null) throw new Error("Missing grid scroller");
+    await page.mouse.click(box.x + 120, box.y + 120, { button: "right" });
+    const menu = page.locator(".sheetwrite-context-menu:not(.sheetwrite-context-menu-sub)");
+    const submenu = page.locator(".sheetwrite-context-menu-sub");
+    const insert = menu.getByRole("menuitem", { name: "Insert", exact: true });
+    const back = submenu.getByRole("menuitem", { name: "Back", exact: true });
+
+    // A fly-out would cover Insert, Delete and Clear Contents: the submenu
+    // takes the menu's place instead, with Back as its first row.
+    await insert.tap();
+    await expect(back).toBeVisible();
+    await expect(menu).toBeHidden();
+    await expect(submenu.getByRole("menuitem").first()).toHaveText("Back");
+    await expect(submenu.getByRole("menuitem", { name: "Cells…" })).toBeFocused();
+    const screen = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    }));
+    const shown = await submenu.boundingBox();
+    if (shown === null) throw new Error("The open submenu has no box");
+    expect(shown.x).toBeGreaterThanOrEqual(0);
+    expect(shown.y).toBeGreaterThanOrEqual(0);
+    expect(shown.x + shown.width).toBeLessThanOrEqual(screen.width);
+    expect(shown.y + shown.height).toBeLessThanOrEqual(screen.height);
+
+    await back.tap();
+    await expect(submenu).toHaveCount(0);
+    await expect(insert).toBeFocused();
+
+    // The keys work as on a desktop: Right opens, Left and Escape go back.
+    for (const key of ["ArrowLeft", "Escape"]) {
+      await page.keyboard.press("ArrowRight");
+      await expect(back).toBeVisible();
+      await expect(menu).toBeHidden();
+      await page.keyboard.press(key);
+      await expect(submenu).toHaveCount(0);
+      await expect(insert).toBeFocused();
+    }
+  });
+
+  test("the sheet tab menu and its Tab Color palette open under the ⋯ button, no wider than their rows, with 44 px swatches", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const trigger = page.locator(".sheetwrite-tab-options-button").first();
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.tap();
+    const menu = page.getByRole("menu", { name: / sheet options$/ });
+    await expect(menu).toBeVisible();
+    await menu.getByRole("menuitem", { name: /^Tab color for / }).tap();
+    const palette = page.getByRole("menu", { name: "Tab color", exact: true });
+    await expect(palette).toBeVisible();
+
+    const placed = await palette.evaluate((surface) => {
+      const button = document.querySelector(".sheetwrite-tab-options-button");
+      const swatches = [...surface.querySelectorAll("button")].map((swatch) =>
+        swatch.getBoundingClientRect(),
+      );
+      if (!button || swatches.length === 0) return null;
+      const box = surface.getBoundingClientRect();
+      const padding = Number.parseFloat(getComputedStyle(surface).paddingRight);
+      return {
+        leftOfButton: box.left - button.getBoundingClientRect().left,
+        spareRight: box.right - padding - Math.max(...swatches.map((swatch) => swatch.right)),
+        smallSwatches: swatches.filter((swatch) => swatch.width < 44 || swatch.height < 44).length,
+        onScreen:
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= document.documentElement.clientWidth &&
+          box.bottom <= document.documentElement.clientHeight,
+      };
+    });
+    if (placed === null) throw new Error("No ⋯ button or swatches");
+    expect(Math.abs(placed.leftOfButton)).toBeLessThan(1);
+    // The border only: no empty band beside the swatches.
+    expect(placed.spareRight).toBeLessThanOrEqual(2);
+    expect(placed.onScreen).toBe(true);
+    expect(placed.smallSwatches).toBe(0);
   });
 
   test("the showcase's try bar never covers the grid's name box as the page scrolls", async ({

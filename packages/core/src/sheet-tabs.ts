@@ -1,6 +1,6 @@
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
-import { type PopupPlacement, popupPosition } from "./menu-surface.js";
+import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -364,6 +364,7 @@ export class SheetTabs {
     tablist.setAttribute("aria-label", this.label);
     let rename_input: HTMLInputElement | null = null;
     let active_options: HTMLElement | null = null;
+    let active_menu: HTMLElement | null = null;
     this.rendering = true;
     this.buttons = [];
     this.button_ids = [];
@@ -387,7 +388,8 @@ export class SheetTabs {
         item.appendChild(this.create_tab(sheet, active, workbook_index));
         if (active && !this.read_only && this.has_sheet_options(visible.length)) {
           item.classList.add("sheetwrite-tab-item-with-options");
-          active_options = this.create_options(sheet, visible.length);
+          active_options = this.create_options(sheet);
+          active_menu = this.create_menu(sheet, visible.length);
         }
       }
       tablist.appendChild(item);
@@ -405,6 +407,9 @@ export class SheetTabs {
     end.appendChild(this.create_scroll_arrow("next"));
     if (!this.read_only && this.on_add) end.appendChild(this.create_add_button(this.on_add));
     fragment.appendChild(end);
+    // The menu is the bar's child, not the ⋯ button's: it is fixed to the
+    // viewport under the button (`position_menu`), far wider than the button.
+    if (active_menu) fragment.appendChild(active_menu);
 
     if (!this.read_only && this.on_unhide && hidden.length > 0) {
       fragment.appendChild(this.create_unhide_menu(hidden, this.on_unhide));
@@ -602,7 +607,7 @@ export class SheetTabs {
     );
   }
 
-  private create_options(sheet: SheetTabRecord, visible_count: number): HTMLElement {
+  private create_options(sheet: SheetTabRecord): HTMLElement {
     const options = document.createElement("span");
     options.className = "sheetwrite-tab-options";
     options.dataset.sheetId = sheet.id;
@@ -627,107 +632,108 @@ export class SheetTabs {
     });
 
     options.appendChild(trigger);
+    return options;
+  }
 
-    if (this.menu_panel) {
-      options.appendChild(this.menu_panel);
-    } else if (this.menu_sheet_id === sheet.id) {
-      const menu = document.createElement("div");
-      menu.id = this.menu_id;
-      menu.className = "sheetwrite-menu sheetwrite-tab-menu";
-      menu.setAttribute("role", "menu");
-      menu.setAttribute("aria-label", `${sheet.name} sheet options`);
-      // WebKit does not focus a pressed button, so a press would move focus out
-      // of the menu and close it before the click; keep focus where it is.
-      menu.addEventListener("mousedown", (event) => event.preventDefault());
+  /** The open menu of sheet `sheet`, or the panel shown in its place; null while closed. */
+  private create_menu(sheet: SheetTabRecord, visible_count: number): HTMLElement | null {
+    if (this.menu_panel) return this.menu_panel;
+    if (this.menu_sheet_id !== sheet.id) return null;
 
-      const on_add = this.on_add;
-      if (on_add) {
-        // Excel's Insert adds a sheet before this one.
-        const index = this.sheets.indexOf(sheet);
-        menu.appendChild(
-          this.create_menu_item(
-            "Insert",
-            `Insert a sheet before ${sheet.name}`,
-            "",
-            () => this.performLifecycle(sheet.id, () => on_add(index)),
-            { icon: "insertSheet" },
-          ),
-        );
-      }
+    const menu = document.createElement("div");
+    menu.id = this.menu_id;
+    menu.className = "sheetwrite-menu sheetwrite-tab-menu";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", `${sheet.name} sheet options`);
+    // WebKit does not focus a pressed button, so a press would move focus out
+    // of the menu and close it before the click; keep focus where it is.
+    menu.addEventListener("mousedown", (event) => event.preventDefault());
 
-      if (this.on_rename) {
-        menu.appendChild(
-          this.create_menu_item(
-            "Rename",
-            `Rename ${sheet.name} sheet`,
-            "F2",
-            () => {
-              this.clear_menu_state();
-              this.start_rename(sheet.id);
-            },
-            { icon: "renameSheet" },
-          ),
-        );
-      }
-
-      const on_command = this.on_command;
-      if (on_command) {
-        menu.append(
-          this.create_menu_item(
-            "Move or Copy…",
-            `Move or copy ${sheet.name} sheet`,
-            "",
-            () => on_command("moveCopy", sheet.id),
-            { icon: "moveCopySheet" },
-          ),
-          this.create_menu_item(
-            "Tab Color",
-            `Tab color for ${sheet.name} sheet`,
-            "",
-            () => on_command("tabColor", sheet.id),
-            { icon: "tabColor" },
-          ),
-        );
-      }
-
-      const on_hide = this.on_hide;
-      if (on_hide) {
-        menu.appendChild(
-          this.create_menu_item(
-            "Hide",
-            `Hide ${sheet.name} sheet`,
-            "Control+Shift+H",
-            () => {
-              this.clear_menu_state();
-              this.focused_id = sheet.id;
-              this.performLifecycle(sheet.id, () => on_hide(sheet.id), true);
-            },
-            { icon: "hideSheet" },
-          ),
-        );
-      }
-
-      const on_remove = this.on_remove;
-      if (on_remove && visible_count > 1) {
-        menu.appendChild(
-          this.create_menu_item(
-            "Delete",
-            `Delete ${sheet.name} sheet`,
-            "Delete",
-            () => {
-              this.clear_menu_state();
-              this.focused_id = sheet.id;
-              this.performLifecycle(sheet.id, () => on_remove(sheet.id), true);
-            },
-            { destructive: true, icon: "deleteSheet" },
-          ),
-        );
-      }
-
-      options.appendChild(menu);
+    const on_add = this.on_add;
+    if (on_add) {
+      // Excel's Insert adds a sheet before this one.
+      const index = this.sheets.indexOf(sheet);
+      menu.appendChild(
+        this.create_menu_item(
+          "Insert",
+          `Insert a sheet before ${sheet.name}`,
+          "",
+          () => this.performLifecycle(sheet.id, () => on_add(index)),
+          { icon: "insertSheet" },
+        ),
+      );
     }
 
-    return options;
+    if (this.on_rename) {
+      menu.appendChild(
+        this.create_menu_item(
+          "Rename",
+          `Rename ${sheet.name} sheet`,
+          "F2",
+          () => {
+            this.clear_menu_state();
+            this.start_rename(sheet.id);
+          },
+          { icon: "renameSheet" },
+        ),
+      );
+    }
+
+    const on_command = this.on_command;
+    if (on_command) {
+      menu.append(
+        this.create_menu_item(
+          "Move or Copy…",
+          `Move or copy ${sheet.name} sheet`,
+          "",
+          () => on_command("moveCopy", sheet.id),
+          { icon: "moveCopySheet" },
+        ),
+        this.create_menu_item(
+          "Tab Color",
+          `Tab color for ${sheet.name} sheet`,
+          "",
+          () => on_command("tabColor", sheet.id),
+          { icon: "tabColor" },
+        ),
+      );
+    }
+
+    const on_hide = this.on_hide;
+    if (on_hide) {
+      menu.appendChild(
+        this.create_menu_item(
+          "Hide",
+          `Hide ${sheet.name} sheet`,
+          "Control+Shift+H",
+          () => {
+            this.clear_menu_state();
+            this.focused_id = sheet.id;
+            this.performLifecycle(sheet.id, () => on_hide(sheet.id), true);
+          },
+          { icon: "hideSheet" },
+        ),
+      );
+    }
+
+    const on_remove = this.on_remove;
+    if (on_remove && visible_count > 1) {
+      menu.appendChild(
+        this.create_menu_item(
+          "Delete",
+          `Delete ${sheet.name} sheet`,
+          "Delete",
+          () => {
+            this.clear_menu_state();
+            this.focused_id = sheet.id;
+            this.performLifecycle(sheet.id, () => on_remove(sheet.id), true);
+          },
+          { destructive: true, icon: "deleteSheet" },
+        ),
+      );
+    }
+
+    return menu;
   }
 
   /** One row of the sheet menu: its glyph from the command icon sheet, then its text. */
@@ -980,15 +986,28 @@ export class SheetTabs {
     items[target_index]!.focus();
   }
 
+  /**
+   * Under the ⋯ button, left-aligned with it, flipped above when there is
+   * no room below, and inside the viewport; on a short screen the menu
+   * scrolls (`fitPopup`).
+   */
   private position_menu(menu: HTMLElement): void {
     const trigger = this.host.querySelector<HTMLButtonElement>(".sheetwrite-tab-options-button");
     if (!trigger) return;
     const trigger_rect = trigger.getBoundingClientRect();
     this.menu_anchor = { left: trigger_rect.left, top: trigger_rect.top };
-    const { left, top } = popupPosition(trigger_rect, menu.getBoundingClientRect(), MENU_PLACEMENT);
+    const size = fitPopup(menu, trigger_rect, MENU_PLACEMENT);
+    const { left, top } = popupPosition(trigger_rect, size, MENU_PLACEMENT);
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     checkIconStyles(menu, "The sheet tab menu");
+  }
+
+  /** Whether `node` is in the ⋯ button or in the menu or panel it opened. */
+  private owns_menu_node(node: Node): boolean {
+    return [".sheetwrite-tab-options", TAB_MENU_SELECTOR].some(
+      (selector) => this.host.querySelector(selector)?.contains(node) === true,
+    );
   }
 
   private add_menu_dismiss_listeners(): void {
@@ -1008,8 +1027,7 @@ export class SheetTabs {
   private readonly on_outside_interaction = (event: Event): void => {
     const target = event.target;
     if (!(target instanceof Node)) return;
-    const options = this.host.querySelector<HTMLElement>(".sheetwrite-tab-options");
-    if (!options?.contains(target)) this.closeMenu(false);
+    if (!this.owns_menu_node(target)) this.closeMenu(false);
   };
 
   /**
@@ -1034,8 +1052,7 @@ export class SheetTabs {
   private readonly on_focus_out = (event: FocusEvent): void => {
     if (this.rendering || !this.menu_sheet_id) return;
     const next = event.relatedTarget;
-    const options = this.host.querySelector<HTMLElement>(".sheetwrite-tab-options");
-    if (!(next instanceof Node) || !options?.contains(next)) this.closeMenu(false);
+    if (!(next instanceof Node) || !this.owns_menu_node(next)) this.closeMenu(false);
   };
 
   performLifecycle(

@@ -76,6 +76,8 @@ A right-click on a cell shows three rows: **Copy value**, **Inspect cell** and *
 
 On a right-click, Sheetwrite prevents the browser menu, hit-tests the pointer, and selects the resolved cell. Then it evaluates each item's `visible` and `disabled` policy.
 
+On a desktop, a submenu opens beside the row that opened it. On a phone-width screen (up to 600 px at the default font size) or a touch screen, it opens in the menu's place instead, under a **‹ Back** row that returns to the menu. The keys are the same on both: Right or Enter opens a submenu, and Left or Escape goes back.
+
 ## Menu items
 
 `ContextMenuItems` is either a `readonly ContextMenuItem[]` or a factory evaluated for each `ContextMenuContext`.

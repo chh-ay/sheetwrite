@@ -26,9 +26,10 @@
   color: var(--sheetwrite-color-muted);
 }
 
-/* A shortcut keeps clear of a long label: the gap plus two py. */
+/* A shortcut or submenu arrow keeps clear of a long label: the gap plus two
+   py. The Back row's arrow sits in the icon column instead. */
 .sheetwrite-context-menu .sheetwrite-row-hint,
-.sheetwrite-context-menu .sheetwrite-chevron {
+.sheetwrite-context-menu-item > .sheetwrite-chevron {
   margin-inline-start: var(--sheetwrite-space-4);
 }
 
