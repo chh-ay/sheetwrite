@@ -615,8 +615,9 @@ const SECTION_CROPS: Readonly<
   "formula-bar": { tablet: { x: 0, y: 0 }, phone: { x: 100, y: 66 } },
   // The formula bar and columns A to E in the view sort; then Product, Units and Revenue.
   "grid-methods": { tablet: { x: 12, y: 66 }, phone: { x: 248, y: 100 } },
-  // The Sort panel beside the sheet; then the panel from its range to the Sort button.
-  sort: { tablet: { x: 640, y: 158 }, phone: { x: 880, y: 192 } },
+  // The Sort panel beside the sheet; then the panel from "My data has headers"
+  // to the Sort button.
+  sort: { tablet: { x: 640, y: 158 }, phone: { x: 880, y: 280 } },
 };
 
 /**
@@ -633,7 +634,7 @@ const FORMAT_CELLS_CARD_DIALOG_WIDTH = 520;
 /** The Format Cells card's Category rows: General to Accounting, with Currency selected. */
 const FORMAT_CELLS_CARD_CATEGORIES = 4;
 /**
- * The width the Paste Special and Data Validation cards lay their dialog out
+ * The width the Paste Special, Data Validation and Keyboard shortcuts cards lay their dialog out
  * at: the dialog's rows stay on one line and fill the card at about 0.8×.
  */
 const NARROW_CARD_DIALOG_WIDTH = 480;
@@ -758,13 +759,19 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
     },
     stage: "app",
   },
-  // The search box that takes keys, and the Copy and Cut commands with their keys.
+  // The search box that takes keys, and the Copy and Cut commands with their
+  // keys, across the table's whole bordered box on a narrowed dialog. The hint under the
+  // search box is taken out of the layout, so the card fits at a readable size.
   "keyboard-shortcuts": {
-    parts: [
-      ".sheetwrite-keys-search",
-      ".sheetwrite-keys-table tr[data-action='cut'] .sheetwrite-keys-add",
-    ],
-    hide: [".sheetwrite-keys-filter", ".sheetwrite-keys-count", ".sheetwrite-keys-hint"],
+    parts: [".sheetwrite-keys-search", ".sheetwrite-keys-table tr[data-action='cut']"],
+    hide: [".sheetwrite-keys-filter", ".sheetwrite-keys-count"],
+    steps: async (page) => {
+      await page
+        .locator(".sheetwrite-keys-hint")
+        .evaluate((hint) => ((hint as HTMLElement).style.display = "none"));
+      await narrow_dialog(page, ".sheetwrite-keys-search");
+    },
+    across: ".sheetwrite-keys-scroll",
   },
   // The cell editor with the rest of Americas selected, among the Region entries it matches.
   autocomplete: { parts: [], cells: { top: 0, left: 0, bottom: 4, right: 2 } },
