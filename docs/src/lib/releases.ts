@@ -49,6 +49,27 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.7.4",
+    date: "2026-11-30",
+    summary:
+      "Excel's chart split and name box, colour pickers inside Format Cells, and dashboard slicers that show every value.",
+    highlights: [
+      "Insert › Chart splits the selection as Excel does: leading date or text columns are the categories",
+      'A name box that goes to defined names and tables, defines new names and says "Reference isn\'t valid."',
+      "Format Cells colour pickers that open inside the dialog",
+      "Dashboard slicers that show every value, and PIVOTBY and GROUPBY blanks as in Excel",
+    ],
+    figure: {
+      headline: ["Excel's behaviour", ["Charts and the name box", "work as Excel's do"]],
+      tiles: [
+        ["Categories", "Charts", ["Leading date or text columns", "label the categories"]],
+        ["Names", "Name box", ["Go to and define names,", "Excel's invalid-reference alert"]],
+        ["Inside", "Format Cells", ["Colour pickers open under", "the Color box, in the dialog"]],
+        ["Every value", "Slicers", ["Values beside Clear,", "no row cut off"]],
+      ],
+    },
+  },
+  {
     version: "0.7.3",
     date: "2026-11-30",
     summary:
