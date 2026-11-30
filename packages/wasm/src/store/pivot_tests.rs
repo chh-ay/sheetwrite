@@ -888,8 +888,15 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
         } else {
             row + 2
         };
+        // A label PIVOTBY leaves empty is empty text, since a spilled blank
+        // would show 0; the pivot leaves the cell blank. Both show nothing.
         let formula_labels: Vec<_> = (0..depth)
-            .map(|col| store.get_cell(formula_sheet, formula_row, col).string())
+            .map(|col| {
+                store
+                    .get_cell(formula_sheet, formula_row, col)
+                    .string()
+                    .filter(|text| !text.is_empty())
+            })
             .collect();
         let pivot_labels: Vec<_> = (0..pivot_label_cols)
             .map(|col| store.get_cell(output, row + 2, col).string())

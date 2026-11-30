@@ -305,6 +305,8 @@ export class SheetTabs {
     this.host.removeAttribute("aria-label");
     this.host.removeAttribute("data-tabs-cut-start");
     this.host.removeAttribute("data-tabs-cut-end");
+    this.host.removeAttribute("data-tabs-cover-start");
+    this.host.style.removeProperty("--sheetwrite-tab-cover-width");
     this.rendering = false;
     this.sheets = [];
     this.buttons = [];
@@ -1195,13 +1197,30 @@ export class SheetTabs {
       if (overflow && active_tab) this.scroll_into_view(active_tab);
     }
     const at_start = !overflow || this.host.scrollLeft <= 1;
+    const edges = this.view_edges();
+    // As in Excel, no part of an inactive tab shows beside the leading arrow:
+    // the arrow's cover (tabs.css) runs over what the arrow leaves of the tab
+    // it cuts, which stays painted beneath. The active tab is never covered:
+    // one wider than the strip shows its end, where its ⋯ button is, and its
+    // label's start fades under the arrow.
+    const cut_edge = at_start ? Number.NEGATIVE_INFINITY : edges.left;
+    const active_tab = this.button_for(this.active_id);
+    let active_cut = false;
+    let cover_width = 0;
+    for (const tab of this.buttons) {
+      const box = tab.getBoundingClientRect();
+      if (box.left >= cut_edge - 1 || box.right <= cut_edge + 1) continue;
+      if (tab === active_tab) active_cut = true;
+      else cover_width = Math.max(cover_width, box.right - cut_edge);
+    }
+    this.host.toggleAttribute("data-tabs-cut-start", active_cut);
+    this.host.toggleAttribute("data-tabs-cover-start", cover_width > 0);
+    this.host.style.setProperty("--sheetwrite-tab-cover-width", `${Math.ceil(cover_width)}px`);
     // The last tab in view, not the scroll range: tabs are fractional pixels
     // wide (their height follows the text), and WebKit rounds scrollLeft.
     const last_tab = this.buttons.at(-1)?.getBoundingClientRect();
-    const at_end =
-      !overflow || last_tab === undefined || last_tab.right <= this.view_edges().right + 1;
-    // Cut tab text fades out before an arrow while that edge hides tabs (tabs.css).
-    this.host.toggleAttribute("data-tabs-cut-start", !at_start);
+    const at_end = !overflow || last_tab === undefined || last_tab.right <= edges.right + 1;
+    // Cut tab text fades out before the trailing arrow while that edge hides tabs (tabs.css).
     this.host.toggleAttribute("data-tabs-cut-end", !at_end);
     if (!overflow) return;
     previous.setAttribute("aria-disabled", String(at_start));

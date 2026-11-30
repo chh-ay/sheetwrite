@@ -816,7 +816,10 @@ pub(crate) fn evaluate_matrix(
             }
         }
     }
-    let mut output = vec![Value::Blank; cells];
+    // Cells no label or value fills (the corner above the row labels, and the
+    // labels a total row leaves empty) are empty text. Excel shows them empty,
+    // where a spilled blank would be the cell value 0.
+    let mut output = vec![Value::text(""); cells];
     if show_headers {
         for (column, header) in output.iter_mut().take(rows.width).enumerate() {
             *header = if has_headers {
@@ -837,7 +840,7 @@ pub(crate) fn evaluate_matrix(
                         if field == columns.groups[group].fields.len() {
                             Value::text(TOTAL_LABEL)
                         } else {
-                            Value::Blank
+                            Value::text("")
                         }
                     });
                 for column in 0..values.cols {
@@ -875,7 +878,7 @@ pub(crate) fn evaluate_matrix(
                 if field == group.fields.len() {
                     Value::text(TOTAL_LABEL)
                 } else {
-                    Value::Blank
+                    Value::text("")
                 }
             });
         }
@@ -947,8 +950,10 @@ mod tests {
             70_000,
             "=PIVOTBY(A1:B70000,D1:D70000,C1:C70000,PERCENTOF,0,2,,1,,,2)",
         );
-        // The corner above the row labels is blank, not #NUM!.
-        assert_eq!(store.get_cell(sheet, 0, 5).string(), None);
+        // As in Excel, the corner above the row labels and the empty labels of a
+        // total row show nothing: not #NUM!, nor the 0 a spilled blank would show.
+        assert_eq!(store.get_cell(sheet, 0, 5).string().as_deref(), Some(""));
+        assert_eq!(store.get_cell(sheet, 111, 6).string().as_deref(), Some(""));
         assert_eq!(store.get_cell(sheet, 0, 7).string().as_deref(), Some("Q1"));
         assert_eq!(
             store.get_cell(sheet, 0, 11).string().as_deref(),

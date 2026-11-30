@@ -244,6 +244,14 @@ test.describe("collaboration proof", () => {
     await expect(
       page.locator('[data-testid="clb-b-grid"] [data-sheetwrite-presence="actor-ana"]').first(),
     ).toBeVisible({ timeout: 10_000 });
+    // Her name reads in full beside her cells, not cut to an ellipsis.
+    const label = page.locator(
+      '[data-testid="clb-b-grid"] [data-sheetwrite-presence-label="actor-ana"]',
+    );
+    await expect(label).toHaveAttribute("data-presence-kind", "chip");
+    expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
   });
 
   test("converges after a storm of edits, disconnects, and reordered broadcasts", async ({

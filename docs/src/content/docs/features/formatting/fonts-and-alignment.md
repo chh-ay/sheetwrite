@@ -183,7 +183,7 @@ Fonts on import: only fonts other than the workbook default become a cell `fontF
 
 - `wrap` applies to text, not to numbers. A number in General that does not fit its cell first takes fewer decimals, then scientific notation; see [Number formats](/docs/features/formatting/number-formats/). A number that still does not fit, or one in another format, paints as `#` characters.
 - A wrapped block that is taller than its cell starts at the top of the cell.
-- Text that does not wrap can spill past its cell: left-aligned text to the right, right-aligned text to the left, and centered text to both sides. Numbers never spill.
+- Text that does not wrap can spill past its cell: left-aligned text to the right, right-aligned text to the left, and centered text to both sides. It spills only into empty cells and, as in Excel, no gridline is drawn through it. Numbers never spill.
 - Native boolean values are centered unless `CellStyle.align` overrides it.
 - A font that the browser does not have falls back to the theme font.
 

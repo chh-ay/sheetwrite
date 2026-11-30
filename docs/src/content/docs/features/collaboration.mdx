@@ -434,7 +434,8 @@ Two ordering rules keep recovery from losing work:
 - expires according to local heartbeat receipt time;
 - is bounded by actor and range limits;
 - clamps ranges to valid visible grid geometry and hides other-sheet or filtered selections;
-- reuses the grid overlay element pool rather than mutating canvas cells; and
+- reuses the grid overlay element pool rather than mutating canvas cells;
+- outlines each remote selection and names it in a label just above it, or just below it on the first row in view, never over the column headers; when no label fits, a small marker inside the selection takes its place; and
 - supports privacy controls for display name, selections, inbound presence, and actor filtering.
 
 Presence is advisory UI state. Do not use it for authorization, locking, or conflict prevention.

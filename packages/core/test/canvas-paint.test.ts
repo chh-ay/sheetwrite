@@ -268,6 +268,18 @@ it("lets text spill through empty cells but stops before occupied neighbours", (
   (view.values as string[]).splice(0, 3, "Long label", "", "occupied");
   const ctx = render(view, make_layout(text_columns([20, 24, 30])), UNIFORM_VIEWPORT);
   expect(ctx.clipRects).toContainEqual({ x: 0, y: HEADER_HEIGHT, w: 44, h: ROW_HEIGHT });
+  // As in Excel, no gridline crosses the spilled text; the occupied cell keeps its own.
+  const grid_line = make_theme().gridLine;
+  const crosses_first_row = (boundary: number): boolean =>
+    ctx.fillRects.some(
+      (rect) =>
+        rect.fillStyle === grid_line &&
+        rect.w === 1 &&
+        rect.x === boundary - 1 &&
+        rect.y < HEADER_HEIGHT + ROW_HEIGHT &&
+        rect.y + rect.h > HEADER_HEIGHT,
+    );
+  expect([crosses_first_row(20), crosses_first_row(44)]).toEqual([false, true]);
 });
 
 it("lays out header text before the filter button for every alignment, as Excel does", () => {
