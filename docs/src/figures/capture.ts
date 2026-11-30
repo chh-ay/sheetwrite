@@ -827,10 +827,12 @@ const SHOTS: readonly Shot[] = [
 
 /** A stage tall enough to show a phone dashboard's items without scrolling. */
 const STAGE_HEIGHT_FOR_CROP = 1000;
-/** The dashboard view's padding around its items. */
-const DASHBOARD_MARGIN = 12;
 
-/** The box around the named dashboard items (every item by default), with the dashboard's margin. */
+/**
+ * The box around the named dashboard items (every item by default), with the
+ * dashboard view's own padding around them. The padding is read from the page:
+ * since 0.7.2 it follows the spacing tokens (13 px at the stage's font size).
+ */
 async function items_box(page: Page, titles?: readonly string[]) {
   const boxes = await page
     .locator(".sheetwrite-dashboard-item")
@@ -850,11 +852,20 @@ async function items_box(page: Page, titles?: readonly string[]) {
   if (boxes.length !== (titles?.length ?? boxes.length) || boxes.length === 0) {
     throw new Error(`The dashboard has no items titled ${titles?.join(", ")}`);
   }
-  const left = Math.min(...boxes.map((box) => box.left)) - DASHBOARD_MARGIN;
-  const top = Math.min(...boxes.map((box) => box.top)) - DASHBOARD_MARGIN;
-  const right = Math.max(...boxes.map((box) => box.right)) + DASHBOARD_MARGIN;
-  const bottom = Math.max(...boxes.map((box) => box.bottom)) + DASHBOARD_MARGIN;
-  return { x: left, y: top, width: Math.round(right - left), height: Math.round(bottom - top) };
+  const margin = await page
+    .locator(".sheetwrite-dashboard")
+    .evaluate((dashboard) => Number.parseFloat(getComputedStyle(dashboard).paddingTop));
+  const left = Math.min(...boxes.map((box) => box.left)) - margin;
+  const top = Math.min(...boxes.map((box) => box.top)) - margin;
+  const right = Math.max(...boxes.map((box) => box.right)) + margin;
+  const bottom = Math.max(...boxes.map((box) => box.bottom)) + margin;
+  return {
+    x: left,
+    y: top,
+    width: Math.round(right - left),
+    height: Math.round(bottom - top),
+    margin,
+  };
 }
 
 async function hide_other_items(page: Page, titles: readonly string[]) {
@@ -1187,14 +1198,21 @@ async function capture(shot: Shot, origin: string, scratch: string) {
         await shot.steps?.(page);
         const png = join(scratch, `${shot.name}-${theme}-${scale}x.png`);
         if (shot.crop === "items") {
-          const clip = await items_box(page, shot.cropItems);
+          const { margin, ...items } = await items_box(page, shot.cropItems);
           // The crop's margin reaches into the neighbouring items; hide them, so
           // it shows the dashboard's background as an all-items crop does.
           if (shot.cropItems !== undefined) await hide_other_items(page, shot.cropItems);
           const expected = SHOT_SIZES[shot.size];
-          if (clip.width !== expected.width || clip.height !== expected.height) {
-            throw new Error(`${shot.name} crops to ${clip.width}×${clip.height}, not its size`);
+          // Rows grow to their content, so the items can come out a few pixels
+          // off the shot's height. Short: the crop runs on into the dashboard's
+          // background below them. Tall, for some of the items: the margin above
+          // them, over hidden items, gives up the difference.
+          const overflow = items.height - expected.height;
+          const spare = shot.cropItems === undefined ? 0 : margin / 2;
+          if (items.width !== expected.width || overflow > spare) {
+            throw new Error(`${shot.name} crops to ${items.width}×${items.height}, not its size`);
           }
+          const clip = { ...items, y: items.y + Math.max(overflow, 0), height: expected.height };
           await page.screenshot({ path: png, clip, animations: "disabled" });
         } else if (is_card_crop(shot.crop)) {
           await capture_card(browser, page, shot, shot.crop, scale, png);
