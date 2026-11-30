@@ -199,13 +199,18 @@ function column_index(name: string): number {
   return index - 1;
 }
 
+/** The cell ranges of one series, as A1 references. */
+interface SeriesRanges {
+  readonly categories?: string;
+  readonly values?: string;
+}
+
 interface ChartSummary {
   /** Kind, title, pivot, ranges and whether labels have levels. */
   readonly shape: string;
   /** The labels and values cached in the chart, as Excel draws them. */
   readonly drawn: string;
-  readonly categories?: string;
-  readonly values?: string;
+  readonly series: readonly SeriesRanges[];
 }
 
 const drawn_text = (levels: readonly string[], values: readonly string[]) =>
@@ -226,18 +231,20 @@ function chart_summary(chart_space: XmlNode | undefined): ChartSummary {
     `noMultiLvlLbl ${childOf(descendants(plot, "catAx")[0], "noMultiLvlLbl")?.attributes.val ?? "absent"}`,
   ];
   const drawn: string[] = [];
-  let categories: string | undefined;
-  let values: string | undefined;
+  const ranges: SeriesRanges[] = [];
   for (const series of descendants(plot, "ser")) {
     const cat = childOf(series, "cat");
     const multi = childOf(cat, "multiLvlStrRef");
     const single = childOf(cat, "strRef") ?? childOf(cat, "numRef");
-    categories = textOf(childOf(multi ?? single, "f")) || undefined;
-    values = textOf(childOf(childOf(childOf(series, "val"), "numRef"), "f")) || undefined;
+    const categories = textOf(childOf(multi ?? single, "f")) || undefined;
+    const values = textOf(childOf(childOf(childOf(series, "val"), "numRef"), "f")) || undefined;
+    const name = textOf(childOf(childOf(childOf(series, "tx"), "strRef"), "f")) || "no range";
     shape.push(
+      `name ${name}`,
       `categories ${categories ?? "no range"} ${multi ? "multi-level" : "one level"}`,
       `values ${values ?? "no range"}`,
     );
+    ranges.push({ ...(categories ? { categories } : {}), ...(values ? { values } : {}) });
     const levels = multi
       ? childrenOf(childOf(multi, "multiLvlStrCache"), "lvl").map(points)
       : [
@@ -249,34 +256,30 @@ function chart_summary(chart_space: XmlNode | undefined): ChartSummary {
     if (levels.some(Boolean) || cached_values.length > 0)
       drawn.push(drawn_text(levels, cached_values));
   }
-  return {
-    shape: shape.join("; "),
-    drawn: drawn.join("; "),
-    ...(categories ? { categories } : {}),
-    ...(values ? { values } : {}),
-  };
+  return { shape: shape.join("; "), drawn: drawn.join("; "), series: ranges };
 }
 
 /**
- * What a chart over cells draws, from Sheetwrite's cells: Excel caches the
- * innermost level (the last column) first, and a blank cell continues the
- * label above it.
+ * What a chart over cells draws, from Sheetwrite's cells, series by series:
+ * Excel caches the innermost level (the last column) first, and a blank cell
+ * continues the label above it. A one-row category range is one level.
  */
 function drawn_from_cells(pkg: XlsxPackage, summary: ChartSummary): string {
-  if (!summary.categories || !summary.values) return "nothing";
-  const rows = range_values(pkg, summary.categories);
-  const width = rows[0]?.length ?? 0;
-  const levels = Array.from({ length: width }, (_, level) =>
-    rows
-      .map((row, index) => [index, row[width - 1 - level] ?? ""] as const)
-      .filter(([, label]) => label !== "")
-      .map(([index, label]) => `${index}:${label}`)
-      .join(" "),
-  );
-  return drawn_text(
-    levels,
-    range_values(pkg, summary.values).map((row) => row[0] ?? ""),
-  );
+  const drawn = summary.series.map(({ categories, values }) => {
+    if (!values) return "nothing";
+    const read = categories ? range_values(pkg, categories) : [];
+    const rows = read.length === 1 ? (read[0] ?? []).map((label) => [label]) : read;
+    const width = rows[0]?.length ?? 0;
+    const levels = Array.from({ length: width }, (_, level) =>
+      rows
+        .map((row, index) => [index, row[width - 1 - level] ?? ""] as const)
+        .filter(([, label]) => label !== "")
+        .map(([index, label]) => `${index}:${label}`)
+        .join(" "),
+    );
+    return drawn_text(levels, range_values(pkg, values).flat());
+  });
+  return drawn.join("; ") || "nothing";
 }
 
 /**
@@ -379,6 +382,7 @@ const structure: Readonly<Record<string, (sheet: string) => void>> = {
     charts(sheet);
   },
   "15 Chart levels": charts,
+  "20 Chart from range": charts,
 };
 
 // ---------------------------------------------------------------- Report

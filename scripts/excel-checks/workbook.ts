@@ -31,6 +31,7 @@ import type {
   WorkbookTable,
 } from "../../packages/core/dist/index.js";
 import { detectFillSeries, type FillOptions } from "../../packages/core/src/fill-series.js";
+import { chartFromRange, chartSourceReader } from "../../packages/core/src/panels/chart-model.js";
 import type * as Formulas from "../../packages/formulas/loader.js";
 
 type Core = typeof import("../../packages/core/dist/index.js");
@@ -1171,6 +1172,108 @@ function chart_levels_check(after_steps: boolean): BuiltCheck {
   };
 }
 
+/** 2026-01-01 as an Excel date serial: the first day of check 20's dates. */
+const FIRST_DAY = 46_023;
+const DAYS = 11;
+const FIRST_YEAR = 2022;
+const YEARS = 4;
+const UNIT_PRICE = 12;
+/** Region and store of each row of check 20's second range: two levels of categories. */
+const STORES = [
+  ["East", "North"],
+  ["East", "South"],
+  ["West", "North"],
+  ["West", "South"],
+] as const;
+
+/**
+ * Check 20: the categories, series names and values Insert › Chart takes from
+ * a selection. Excel's charts are compared with the charts Sheetwrite inserts
+ * over the same cells, which the written file holds only after the steps.
+ */
+function chart_split_check(after_steps: boolean): BuiltCheck {
+  const sheet = new CheckSheet("c20", "20 Chart from range");
+  const sales = (label: (index: number) => Input, count: number): Input[][] =>
+    Array.from({ length: count }, (_, index) => [
+      label(index),
+      index + 1,
+      (index + 1) * UNIT_PRICE,
+    ]);
+  const blocks: { readonly col: number; readonly rows: readonly (readonly Input[])[] }[] = [
+    { col: 0, rows: [["Date", "Units", "Revenue"], ...sales(() => null, DAYS)] },
+    {
+      col: 4,
+      rows: [
+        ["Region", "Store", "Units", "Revenue"],
+        ...STORES.map(([region, store], index) => [
+          region,
+          store,
+          index + 1,
+          (index + 1) * UNIT_PRICE,
+        ]),
+      ],
+    },
+    {
+      col: 9,
+      rows: [["Year", "Units", "Revenue"], ...sales((index) => FIRST_YEAR + index, YEARS)],
+    },
+    {
+      col: 13,
+      rows: [
+        [null, "Units"],
+        ...sales((index) => FIRST_YEAR + index, YEARS).map((row) => row.slice(0, 2)),
+      ],
+    },
+    {
+      col: 16,
+      rows: [
+        ["Region", "Q1", "Q2", "Q3", "Q4"],
+        ["North", 1, 2, 3, 4],
+        ["South", 5, 6, 7, 8],
+      ],
+    },
+  ];
+  for (const { col, rows } of blocks) sheet.grid(INPUT_ROW, col, rows);
+  for (let day = 0; day < DAYS; day++) {
+    sheet.put(INPUT_ROW + 1 + day, 0, FIRST_DAY + day, { numberFormat: DATE_FORMAT });
+  }
+
+  const selections = blocks.map(({ col, rows }) =>
+    range(sheet.id, INPUT_ROW, col, INPUT_ROW + rows.length - 1, col + (rows[0]?.length ?? 1) - 1),
+  );
+  sheet.intro(
+    "Check 20 (#1420): categories and series of an inserted chart",
+    "Excel splits each selection into categories, series names and values. The script compares the charts Excel saves with the charts Sheetwrite inserts over the same cells.",
+    selections.map(
+      ({ start, end }) =>
+        `Select ${a1(start.row, start.col)}:${a1(end.row, end.col)}. Select Insert › Charts › Column › Clustered Column.`,
+    ),
+  );
+
+  const steps: SheetwriteSteps = (grid) => {
+    const source = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet.id);
+    if (!source) throw new Error(`${sheet.name} is missing from the workbook`);
+    sheet.charts = selections.map((selection, index) =>
+      chartFromRange(
+        selection,
+        chartSourceReader(grid.store, source, selection),
+        `split-${index + 1}`,
+        source.columns.length,
+      ),
+    );
+  };
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "20. Categories and series of an inserted chart",
+      issues: "#1420",
+      seconds: 60,
+    },
+    sheet,
+    ...(after_steps ? { steps } : {}),
+  };
+}
+
 // ---------------------------------------------------------------- Formulas
 
 /** Check 9: TEXT with a percent code past the largest number. */
@@ -1632,6 +1735,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
       measures_model_check(),
       dashboard_check(),
       chart_levels_check(after_steps),
+      chart_split_check(after_steps),
       number_format_check(),
       paste_special_check(),
       auto_fill_check(),
@@ -1752,10 +1856,11 @@ export interface ExcelChecksWorkbook {
 }
 
 /**
- * Build the workbook. With `afterSteps`, check 15's rename is already made,
- * so the script can compare the charts Excel saves with the charts Sheetwrite
- * writes for the same cells. Check 13's edit stays out: the pivots of checks
- * 12 and 14 are plain values in Excel and do not follow it.
+ * Build the workbook. With `afterSteps`, check 15's rename is already made
+ * and check 20 holds the charts Sheetwrite inserts, so the script can compare
+ * the charts Excel saves with the charts Sheetwrite writes for the same cells.
+ * Check 13's edit stays out: the pivots of checks 12 and 14 are plain values
+ * in Excel and do not follow it.
  */
 export async function excelChecksWorkbook(
   sheetwrite: Sheetwrite,
