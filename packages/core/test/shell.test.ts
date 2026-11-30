@@ -10,8 +10,14 @@ import {
 } from "../src/shell.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { Grid, Workbook } from "../src/types.js";
-import { answerDialog, makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
+import type { Grid, Selection, Workbook } from "../src/types.js";
+import {
+  answerDialog,
+  elementAdded,
+  makeColumnarData,
+  makeWorkbook,
+  mountHost,
+} from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -56,7 +62,7 @@ function mount_name_box(options: Parameters<typeof createNameBox>[2] = {}) {
     input.value = reference;
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
   };
-  return { grid, input, enter };
+  return { grid, host, input, enter };
 }
 
 function mount_formula_bar() {
@@ -303,16 +309,90 @@ describe("createNameBox", () => {
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: a3 });
   });
 
-  it("marks invalid or out-of-bounds references without touching the grid", () => {
-    const { grid, input, enter } = mount_name_box();
-    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
-    const before = grid.getSelection();
+  it("goes to names, defines new ones and refuses the rest with Excel's alert", async () => {
+    const { grid, host, input, enter } = mount_name_box();
+    const range = (top: number, left: number, bottom: number, right: number) => ({
+      sheet: "s1",
+      start: { row: top, col: left },
+      end: { row: bottom, col: right },
+    });
+    grid.applyTransaction({
+      patches: [
+        { op: "setNamedRange", namedRange: { name: "Region", range: range(1, 1, 3, 2) } },
+        // Name Manager writes a name as a formula.
+        {
+          op: "setNamedRange",
+          namedRange: { name: "Totals", scope: "s1", formula: "='Sheet 1'!$A$5:$B$6" },
+        },
+        { op: "setNamedRange", namedRange: { name: "Rate", formula: "=0.07" } },
+        {
+          op: "addTable",
+          table: {
+            id: "t1",
+            name: "Orders",
+            range: range(9, 0, 12, 1),
+            columns: [
+              { id: "name", name: "Name" },
+              { id: "amount", name: "Amount" },
+            ],
+            headerRow: true,
+            totalsRow: false,
+          },
+        },
+      ],
+    });
+    const start = { kind: "range" as const, range: range(6, 0, 7, 1) };
 
-    for (const bad of ["", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999"]) {
-      enter(bad);
+    // What each entry does, from A7:B8: the selection it goes to, the name
+    // it defines for A7:B8, or the alert.
+    const cases: [typed: string, outcome: "defines" | "refuses" | Selection][] = [
+      ["Region", { kind: "range", range: range(1, 1, 3, 2) }],
+      ["totals", { kind: "range", range: range(4, 0, 5, 1) }],
+      ["Orders", { kind: "range", range: range(10, 0, 12, 1) }],
+      ["Budget", "defines"],
+      ...["Rate", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999", "1abc", "two words"].map(
+        (typed): [string, "refuses"] => [typed, "refuses"],
+      ),
+    ];
+    for (const [typed, outcome] of cases) {
+      grid.setSelection(start);
+      enter(typed);
+      if (outcome === "defines") {
+        expect(grid.getSelection()).toEqual(start);
+        const names = grid.store.getWorkbook().namedRanges ?? [];
+        expect(names.find((definition) => definition.name === typed)).toEqual({
+          name: typed,
+          range: start.range,
+        });
+        // One undoable change.
+        grid.undo();
+        const after_undo = grid.store.getWorkbook().namedRanges ?? [];
+        expect(after_undo.some((definition) => definition.name === typed)).toBe(false);
+        continue;
+      }
+      if (outcome !== "refuses") {
+        expect(input.hasAttribute("aria-invalid")).toBe(false);
+        expect(grid.getSelection()).toEqual(outcome);
+        continue;
+      }
+
       expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(grid.getSelection()).toEqual(before);
+      expect(grid.getSelection()).toEqual(start);
+      // The alert is read out as it opens; OK gives the name box the keys
+      // with the typed text selected, as in Excel.
+      const alert = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+      expect(alert.getAttribute("role")).toBe("alertdialog");
+      const message = document.getElementById(alert.getAttribute("aria-describedby") ?? "");
+      expect(message?.textContent).toBeTruthy();
+      await answerDialog(host, "OK");
+      expectSame(document.activeElement, input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, typed.length]);
     }
+
+    // An empty name box only marks itself, as Excel does nothing.
+    enter("");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
   });
 });
 

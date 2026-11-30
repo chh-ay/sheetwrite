@@ -471,8 +471,10 @@ button.sheetwrite-panel-card {
 /* The Keyboard shortcuts panel (src/keyboard-settings.ts): a large dialog
    with a searchable table of commands, their keys and Excel's default. It
    keeps the large dialog's full height, so filtering the list does not
-   resize it; the table fills it and scrolls under its sticky header. On a
-   phone the dialog fills the screen and each row stacks. */
+   resize it or move the search field; the table fills it and scrolls under
+   its sticky header, and with no command to show the line saying so sits
+   centred in the table's place. On a phone the dialog fills the screen and
+   each row stacks. */
 .sheetwrite-keyboard-settings[data-size="large"] {
   height: var(--sheetwrite-dialog-height);
 }
@@ -519,6 +521,13 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-empty {
   margin: 0;
   font-size: var(--sheetwrite-text-sm);
+}
+
+.sheetwrite-keys-empty {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  text-align: center;
 }
 
 /* The table's surface: it takes the dialog's free height and scrolls. */
