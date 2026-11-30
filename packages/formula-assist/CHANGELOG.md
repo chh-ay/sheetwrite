@@ -1,5 +1,14 @@
 # @sheetwrite/formula-assist
 
+## 0.7.3
+
+### Patch Changes
+
+- [#1422](https://github.com/chh-ay/sheetwrite/pull/1422) [`054fddf`](https://github.com/chh-ay/sheetwrite/commit/054fddf4b94da7686ebb25016c516d992e6a638f) Thanks [@chh-ay](https://github.com/chh-ay)! - Formula assist no longer loses a suggestion when you type before it has finished loading. A formula typed while the predictor was still loading showed nothing until the next key; it now shows its suggestion when the predictor arrives. An edit that started while the add-on was still counting the workbook's formulas could get no suggestion at all, because the formulas counted so far outweighed the neighboring cells; the workbook's formulas now propose nothing until the count is done. A suggester whose answer changes without a key calls the new `FormulaEdit.refresh()`, and the formula bar asks `suggest` again.
+
+- [#1401](https://github.com/chh-ay/sheetwrite/pull/1401) [`3d2c3e1`](https://github.com/chh-ay/sheetwrite/commit/3d2c3e19b8e70347706089a7487dc1829198247d) Thanks [@chh-ay](https://github.com/chh-ay)! - Doc comments now call Keyboard shortcuts a dialog, list every ribbon tab, describe `ValidationPolicy`, `ChartRange`, `ChartSeries`, `ChartView` and `Theme.accent` in plain words, and add the stylesheet import to the React examples.
+- Updated dependencies: @sheetwrite/core@0.7.3
+
 ## 0.7.2
 
 ### Patch Changes
