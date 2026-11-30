@@ -417,6 +417,7 @@ export class FormulaHelp {
         store: this.deps.store,
         cell: this.deps.cell,
         functions: () => this.functions,
+        refresh: () => this.update(),
       });
       const status = document.createElement("div");
       status.className = "sheetwrite-formula-ghost-status";
