@@ -1347,31 +1347,69 @@ test("Format Cells opens the Font and Border Color palettes under their box, ins
   await expect_palette_in_dialog(dialog, "Border");
 });
 
+/**
+ * Select Date, Units and Revenue (A1:A12, E1:E12, G1:G12) in the name box and
+ * choose Insert › Chart, by touch on a phone, where Insert and Chart may sit
+ * behind More tabs and More groups.
+ */
+async function insert_sales_chart(page: Page, touch = false): Promise<void> {
+  await select(page, "A1:A12,E1:E12,G1:G12");
+  const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  const insert = ribbon.getByRole("tab", { name: "Insert", exact: true });
+  if (await insert.isVisible()) await press(insert);
+  else {
+    await press(ribbon.getByRole("button", { name: "More tabs" }));
+    await press(page.getByRole("menuitem", { name: "Insert", exact: true }));
+  }
+  const chart = page.getByRole("button", { name: "Chart", exact: true }).locator("visible=true");
+  if ((await chart.count()) === 0) await press(ribbon.getByRole("button", { name: "More groups" }));
+  await press(chart.first());
+  await expect(page.locator(".sheetwrite-panel")).toBeVisible();
+}
+
+/**
+ * Expect the new chart whole inside the cells on screen and left of `right`.
+ * Excel never puts a new chart off screen. The grid measures its cells in
+ * whole pixels, so allow one pixel.
+ */
+async function expect_chart_in_cells(page: Page, right = Number.POSITIVE_INFINITY): Promise<void> {
+  const chart = await settled_box(page, page.locator("[data-chart-id]").first());
+  const cells = await settled_box(page, page.locator(".sheetwrite-scroller").first());
+  if (!chart || !cells) throw new Error("The chart and the cells must have boxes");
+  expect(chart.x).toBeGreaterThanOrEqual(cells.x);
+  expect(chart.y).toBeGreaterThanOrEqual(cells.y);
+  expect(chart.x + chart.width).toBeLessThanOrEqual(Math.min(cells.x + cells.width, right) + 1);
+  expect(chart.y + chart.height).toBeLessThanOrEqual(cells.y + cells.height + 1);
+}
+
 test("Insert › Chart over Date, Units and Revenue puts the chart in view beside its docked panel", async ({
   page,
 }) => {
   await open(page, 1_440, 900);
-  await select(page, "A1:A12,E1:E12,G1:G12");
-  const ribbon = page.getByRole("region", { name: "Ribbon" });
-  await ribbon.getByRole("tab", { name: "Insert", exact: true }).click();
-  await ribbon.getByRole("button", { name: "Chart", exact: true }).click();
-  await expect(page.locator(".sheetwrite-panel")).toBeVisible();
-
-  const chart = await settled_box(page, page.locator("[data-chart-id]").first());
-  const cells = await settled_box(page, page.locator(".sheetwrite-scroller").first());
+  await insert_sales_chart(page);
   const panel = await settled_box(page, page.locator(".sheetwrite-panel-host").first());
-  if (!chart || !cells || !panel)
-    throw new Error("The chart, the cells and the panel must have boxes");
-  // Excel never puts a new chart off screen: it shows whole, left of the panel.
-  // The grid measures its cells in whole pixels, so allow one pixel.
-  expect(chart.x).toBeGreaterThanOrEqual(cells.x);
-  expect(chart.y).toBeGreaterThanOrEqual(cells.y);
-  expect(chart.x + chart.width).toBeLessThanOrEqual(Math.min(cells.x + cells.width, panel.x) + 1);
-  expect(chart.y + chart.height).toBeLessThanOrEqual(cells.y + cells.height + 1);
+  if (!panel) throw new Error("The panel must have a box");
+  await expect_chart_in_cells(page, panel.x);
 });
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("Insert › Chart sizes the chart to the cells on screen, wholly in view once its panel closes", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await insert_sales_chart(page, true);
+    // On a phone the panel covers the grid.
+    await page
+      .locator(".sheetwrite-panel-host")
+      .getByRole("button", { name: /^Close/ })
+      .tap();
+    await expect(page.locator(".sheetwrite-panel")).toBeHidden();
+    await expect_chart_in_cells(page);
+  });
 
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
     await page.goto("/showcases/spreadsheet/");

@@ -17,6 +17,8 @@ import { AGGREGATION_LABELS } from "./pivot-model.js";
 /** Size of a new chart in CSS pixels; Excel's default chart is 5 by 3 inches. */
 export const DEFAULT_CHART_WIDTH = 480;
 export const DEFAULT_CHART_HEIGHT = 288;
+/** The narrowest a new chart shrinks to fit the cells in view, in CSS pixels at its default proportions. */
+const MIN_FITTED_CHART_WIDTH = 160;
 
 /** The sheet facts a selection resolves against. */
 interface SheetSize {
@@ -222,7 +224,9 @@ interface SheetBox {
  * room: to its right, its left, below it or above it, each pushed inside the
  * view. The first of those that covers neither the source nor the active
  * cell wins, then the first that leaves the active cell clear, then the place
- * on the right. A chart larger than the view starts at the view's top-left.
+ * on the right. A chart larger than the view, such as the default size on a
+ * phone, shrinks to fit it at the same proportions, but no narrower than
+ * 160 px, and starts at the view's top-left when even that does not fit.
  * Rows are view rows; cells that are not laid out keep `anchor`.
  */
 export function chartAnchorInView(
@@ -231,15 +235,21 @@ export function chartAnchorInView(
   active: Pick<CellAddress, "row" | "col"> | null,
   cells: VisibleCells,
 ): ChartAnchor {
-  const { width, height } = anchor;
   const { left, top, right, bottom } = cells;
+  if (right <= left || bottom <= top) return anchor;
+  const scale = Math.max(
+    Math.min(1, (right - left) / anchor.width, (bottom - top) / anchor.height),
+    Math.min(1, MIN_FITTED_CHART_WIDTH / anchor.width),
+  );
+  const width = Math.floor(anchor.width * scale);
+  const height = Math.floor(anchor.height * scale);
   const is_whole = (corner: ChartCorner) =>
     corner.x >= left && corner.y >= top && corner.x + width <= right && corner.y + height <= bottom;
   const at_anchor = {
     x: cells.columnLeft(anchor.col) + anchor.offsetX,
     y: cells.rowTop(anchor.row) + anchor.offsetY,
   };
-  if (right <= left || bottom <= top || is_whole(at_anchor)) return anchor;
+  if (scale === 1 && is_whole(at_anchor)) return anchor;
 
   const source_box: SheetBox = {
     left: Math.min(...source.map((range) => cells.columnLeft(range.start.col))),
@@ -285,6 +295,8 @@ export function chartAnchorInView(
     col,
     offsetX: place.x - cells.columnLeft(col),
     offsetY: place.y - cells.rowTop(row),
+    width,
+    height,
   };
 }
 

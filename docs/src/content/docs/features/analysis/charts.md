@@ -195,7 +195,9 @@ split as Excel splits it:
 The chart goes to the right of the selection when it fits there on screen.
 Otherwise it moves inside the cells in view, beside the selection where there
 is room and clear of the active cell where it can be, so a new chart never
-lands off screen. The chart panel opens beside the grid, where you change the
+lands off screen. Where the cells in view are smaller than the chart, as on a
+phone, the new chart shrinks to fit them at the same proportions, down to
+160 pixels wide. The chart panel opens beside the grid, where you change the
 kind, the ranges and the titles. Each change is one undo step.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
