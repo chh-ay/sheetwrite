@@ -10,12 +10,30 @@ use super::*;
 /// aggregates, lazy branches and arity rules give Excel's results. AND, OR
 /// and XOR skip the text in `C1` and the empty `C2:C3`, and with no logical
 /// value left they are `#VALUE!`, as their Microsoft Support pages say.
+/// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
+/// and COUNTA pages say; the counting functions that read cells do too.
 #[allow(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(
-        &[&["1", "10", "x"], &["2", "20"], &["3", "30"]],
         &[
+            &["1", "10", "x", "4"],
+            &["2", "20", "", "=NA()"],
+            &["3", "30", "", "8"],
+            &["", "", "", "=1/0"],
+        ],
+        &[
+            ("=COUNT(D1:D4)", "2"),
+            ("=COUNTA(D1:D4)", "4"),
+            ("=COUNT(D2)", "0"),
+            ("=COUNTA(D2)", "1"),
+            ("=COUNT(D1:D4,NA(),5)", "3"),
+            ("=COUNTA(D1:D4,1/0)", "5"),
+            ("=COUNTBLANK(D1:D5)", "1"),
+            ("=SUBTOTAL(2,D1:D4)", "2"),
+            ("=SUBTOTAL(3,D1:D4)", "4"),
+            ("=SUBTOTAL(102,D1:D4)", "2"),
+            ("=SUBTOTAL(103,D1:D4)", "4"),
             ("=ROUND(\"x\",2)", "#VALUE!"),
             ("=ROUND(1,\"x\")", "#VALUE!"),
             ("=ROUND(1,400)", "#NUM!"),

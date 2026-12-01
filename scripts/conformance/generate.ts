@@ -326,7 +326,9 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: "ISERROR(ARABIC(C1))",
     "range-array": "ISERROR(ARABIC(C1:C2))",
   },
-  COUNTA: { mixed: "COUNTA(C1,2,3)=3" },
+  // The COUNT page: error values are not counted. The COUNTA page: they are.
+  COUNT: { error: "COUNT(1/0,2,3)=2" },
+  COUNTA: { mixed: "COUNTA(C1,2,3)=3", error: "COUNTA(1/0,2,3)=3" },
   COUNTBLANK: { empty: "COUNTBLANK(C1)=1", mixed: "COUNTBLANK(C1)=0" },
   // The SUMPRODUCT page: a non-numeric entry, such as the text in C1, is 0.
   SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=0" },

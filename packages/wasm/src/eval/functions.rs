@@ -36,14 +36,22 @@ pub(super) struct FuncAccumulator {
     values: Vec<FuncValue>,
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
+    counts_errors: bool,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl FuncAccumulator {
+    const fn new(counts_errors: bool) -> Self {
         Self {
             values: Vec::new(),
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
+            counts_errors,
         }
     }
 }
@@ -64,6 +72,22 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
+    /// The accumulator for a call of `func`. COUNT, COUNTA and COUNTBLANK
+    /// keep error values as values to skip or count, as their Microsoft
+    /// Support pages say; every other function's call stops at the first
+    /// error.
+    pub(super) const fn for_func(func: Func) -> Self {
+        Self::new(matches!(
+            func,
+            Func::Count | Func::CountA | Func::CountBlank
+        ))
+    }
+
+    /// Whether an error argument or cell is a value to count, not the result.
+    pub(super) const fn counts_errors(&self) -> bool {
+        self.counts_errors
+    }
+
     pub(super) fn reserve(&mut self, additional: usize) -> Result<(), FormulaError> {
         if self.values.len().saturating_add(additional) > RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
@@ -482,6 +506,13 @@ impl ReductionFold {
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
         })
+    }
+
+    /// Whether an error in a range is a value to count, not the result: COUNT
+    /// skips errors and COUNTA counts them, as their Microsoft Support pages
+    /// say. Every other reduction returns the first error it reads.
+    pub(super) const fn counts_errors(&self) -> bool {
+        matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
     }
 
     pub(super) fn push(&mut self, value: &Value) -> Result<(), FormulaError> {

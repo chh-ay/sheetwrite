@@ -11,3 +11,5 @@ Formulas coerce values as Excel does in more places:
 - ADDRESS runs once for each cell of a range: `=ADDRESS(A1:A2,2)` spills `$B$1` and `$B$2`.
 - NUMBERVALUE of empty text, and VALUE of an empty cell, are 0; TEXT formats an empty cell as 0; WEEKNUM of serial 0 or an empty cell is 0. These returned errors or empty text.
 - SUMPRODUCT counts text in a one-cell reference as 0, and LARGE, SMALL, PERCENTILE.INC and QUARTILE.INC skip it, as they do in a range.
+- COUNT skips error values and COUNTA counts them, in a range and as an argument, as Microsoft's COUNT and COUNTA pages say: over `{4, #N/A, 8, #DIV/0!}` COUNT is 2 and COUNTA is 4, where both returned `#N/A`. COUNTBLANK and SUBTOTAL's COUNT and COUNTA (2, 3, 102, 103) read errors the same way.
+- `=PI(1/0)`, `=TRUE(1)` and `=NA(1)` return `#VALUE!` without evaluating the argument, as `=TODAY(1)` does.

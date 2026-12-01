@@ -193,7 +193,11 @@ impl CellStore {
             }
         }
         let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            while let Some(value) = reader.next(pass)? {
+            while let Some(value) = if fold.counts_errors() {
+                reader.next_allow_errors(pass)?
+            } else {
+                reader.next(pass)?
+            } {
                 fold.push(&value)?;
             }
             return Ok(false);
@@ -232,16 +236,16 @@ impl CellStore {
                     }
                     kind @ (KIND_STRING | KIND_BOOL) => {
                         let value = literal_cell_value(&self.strings, kind, payloads[index]);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
                     _ => {
                         literal_only = false;
                         let value = reader.dense_value_at(row, col, pass);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
