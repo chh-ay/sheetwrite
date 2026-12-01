@@ -1347,6 +1347,29 @@ test("Format Cells opens the Font and Border Color palettes under their box, ins
   await expect_palette_in_dialog(dialog, "Border");
 });
 
+test("Insert › Chart over Date, Units and Revenue puts the chart in view beside its docked panel", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await select(page, "A1:A12,E1:E12,G1:G12");
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert", exact: true }).click();
+  await ribbon.getByRole("button", { name: "Chart", exact: true }).click();
+  await expect(page.locator(".sheetwrite-panel")).toBeVisible();
+
+  const chart = await settled_box(page, page.locator("[data-chart-id]").first());
+  const cells = await settled_box(page, page.locator(".sheetwrite-scroller").first());
+  const panel = await settled_box(page, page.locator(".sheetwrite-panel-host").first());
+  if (!chart || !cells || !panel)
+    throw new Error("The chart, the cells and the panel must have boxes");
+  // Excel never puts a new chart off screen: it shows whole, left of the panel.
+  // The grid measures its cells in whole pixels, so allow one pixel.
+  expect(chart.x).toBeGreaterThanOrEqual(cells.x);
+  expect(chart.y).toBeGreaterThanOrEqual(cells.y);
+  expect(chart.x + chart.width).toBeLessThanOrEqual(Math.min(cells.x + cells.width, panel.x) + 1);
+  expect(chart.y + chart.height).toBeLessThanOrEqual(cells.y + cells.height + 1);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

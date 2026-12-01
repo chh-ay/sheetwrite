@@ -4,7 +4,8 @@
 // This module is the panel chunk: panel-loader.ts loads it on first use and
 // attaches it once per grid. The Sort, Queries & Connections, Edit Links and
 // Version History panels are chunks of their own (`open_lazy_panel`).
-// Everything goes through the public Grid API.
+// Everything goes through the public Grid API, and Insert › Chart also reads
+// the cells in view (visible-cells.ts).
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
@@ -15,7 +16,9 @@ import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
+import { visibleCellsOf } from "../visible-cells.js";
 import {
+  chartAnchorInView,
   chartFromRange,
   chartSourceReader,
   DEFAULT_CHART_HEIGHT,
@@ -283,8 +286,10 @@ export function followChart(grid: Grid, ref: ChartRef | null): void {
 /**
  * Insert › Chart: a chart of the selection, every range of a multi-range
  * selection included (a column chart unless the ribbon menu picked another
- * kind), in one undo step. The chart is selected and its panel opens.
- * Returns false when nothing was inserted.
+ * kind), in one undo step. The chart goes beside the selection, inside the
+ * cells in view once its panel docks (see {@link chartAnchorInView}). The
+ * chart is selected and its panel opens. Returns false when nothing was
+ * inserted.
  */
 export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
   const sheets = grid.store.getWorkbook().sheets;
@@ -301,6 +306,17 @@ export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
     owner.columns.length,
     kind,
   );
+  const cells = visibleCellsOf(grid);
+  if (cells !== undefined && sheet === grid.getActiveSheet()) {
+    const focus = grid.getActiveSheetCell();
+    const active = focus && { row: grid.viewRowOf(focus.row) ?? focus.row, col: focus.col };
+    // The Chart panel opening below takes its width from the cells.
+    const in_view = { ...cells, right: cells.right - cells.panelWidth };
+    const placed = chartAnchorInView(chart.anchor, source, active, in_view);
+    if (placed !== chart.anchor) {
+      chart.anchor = { ...placed, row: grid.sheetRowOf(placed.row) ?? placed.row };
+    }
+  }
   if (grid.setChart(chart, sheet).status !== "applied") return false;
 
   grid.selectChart(chart.id, sheet);

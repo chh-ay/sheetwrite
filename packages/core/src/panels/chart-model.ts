@@ -7,10 +7,11 @@ import { numberFormatDateKind } from "../general-entry.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartAnchor, ChartDefinition, ChartKind, ChartSeries } from "../types/chart.js";
-import type { Range, Selection, SheetId } from "../types/coordinates.js";
+import type { CellAddress, Range, Selection, SheetId } from "../types/coordinates.js";
 import type { Sheet } from "../types/document.js";
 import type { PivotValueField } from "../types/pivot.js";
 import type { Store } from "../types/store.js";
+import type { VisibleCells } from "../visible-cells.js";
 import { AGGREGATION_LABELS } from "./pivot-model.js";
 
 /** Size of a new chart in CSS pixels; Excel's default chart is 5 by 3 inches. */
@@ -198,6 +199,93 @@ export function chartFromRange(
     height: DEFAULT_CHART_HEIGHT,
   };
   return { id, kind, anchor, series };
+}
+
+/** A chart's top-left corner, in CSS pixels at zoom 1 from the sheet's first cell. */
+interface ChartCorner {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A box on the sheet, in the same pixels as {@link ChartCorner}; `right` and `bottom` are exclusive. */
+interface SheetBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * Where a new chart goes so that it shows, as Excel puts a new chart in the
+ * window and never off screen. It stays at `anchor` when it shows whole
+ * there. Otherwise it moves into `cells`, beside the source where there is
+ * room: to its right, its left, below it or above it, each pushed inside the
+ * view. The first of those that covers neither the source nor the active
+ * cell wins, then the first that leaves the active cell clear, then the place
+ * on the right. A chart larger than the view starts at the view's top-left.
+ * Rows are view rows; cells that are not laid out keep `anchor`.
+ */
+export function chartAnchorInView(
+  anchor: ChartAnchor,
+  source: ChartSource,
+  active: Pick<CellAddress, "row" | "col"> | null,
+  cells: VisibleCells,
+): ChartAnchor {
+  const { width, height } = anchor;
+  const { left, top, right, bottom } = cells;
+  const is_whole = (corner: ChartCorner) =>
+    corner.x >= left && corner.y >= top && corner.x + width <= right && corner.y + height <= bottom;
+  const at_anchor = {
+    x: cells.columnLeft(anchor.col) + anchor.offsetX,
+    y: cells.rowTop(anchor.row) + anchor.offsetY,
+  };
+  if (right <= left || bottom <= top || is_whole(at_anchor)) return anchor;
+
+  const source_box: SheetBox = {
+    left: Math.min(...source.map((range) => cells.columnLeft(range.start.col))),
+    top: Math.min(...source.map((range) => cells.rowTop(range.start.row))),
+    right: Math.max(...source.map((range) => cells.columnRight(range.end.col))),
+    bottom: Math.max(...source.map((range) => cells.rowBottom(range.end.row))),
+  };
+  const active_box: SheetBox | null =
+    active === null
+      ? null
+      : {
+          left: cells.columnLeft(active.col),
+          top: cells.rowTop(active.row),
+          right: cells.columnRight(active.col),
+          bottom: cells.rowBottom(active.row),
+        };
+  const covers = (corner: ChartCorner, box: SheetBox | null) =>
+    box !== null &&
+    corner.x < box.right &&
+    corner.x + width > box.left &&
+    corner.y < box.bottom &&
+    corner.y + height > box.top;
+  const in_view = (x: number, y: number): ChartCorner => ({
+    x: Math.max(left, Math.min(x, right - width)),
+    y: Math.max(top, Math.min(y, bottom - height)),
+  });
+  const places: [ChartCorner, ...ChartCorner[]] = [
+    in_view(source_box.right, source_box.top),
+    in_view(source_box.left - width, source_box.top),
+    in_view(source_box.left, source_box.bottom),
+    in_view(source_box.left, source_box.top - height),
+  ];
+  const [beside] = places;
+  const place =
+    places.find((corner) => !covers(corner, source_box) && !covers(corner, active_box)) ??
+    places.find((corner) => !covers(corner, active_box)) ??
+    beside;
+  const col = cells.columnAt(place.x);
+  const row = cells.rowAt(place.y);
+  return {
+    ...anchor,
+    row,
+    col,
+    offsetX: place.x - cells.columnLeft(col),
+    offsetY: place.y - cells.rowTop(row),
+  };
 }
 
 /** The series of one table, by the rules of {@link chartFromRange}; positions count along the table. */

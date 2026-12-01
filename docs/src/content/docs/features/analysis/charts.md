@@ -192,8 +192,11 @@ split as Excel splits it:
   this way, and Date gives the categories, and Units and Revenue the series.
   Ranges that do not line up are split one by one, each giving its own series.
 
-The chart panel opens beside the grid, where you change the kind, the ranges and
-the titles. Each change is one undo step.
+The chart goes to the right of the selection when it fits there on screen.
+Otherwise it moves inside the cells in view, beside the selection where there
+is room and clear of the active cell where it can be, so a new chart never
+lands off screen. The chart panel opens beside the grid, where you change the
+kind, the ranges and the titles. Each change is one undo step.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
 and **Delete chart**.
