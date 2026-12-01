@@ -225,6 +225,7 @@ fn unary_parts(ast: &Ast) -> Option<(UnaryOp, &Ast)> {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -268,6 +269,7 @@ fn binary_parts(ast: &Ast) -> Option<BinaryParts<'_>> {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)

@@ -2316,6 +2316,18 @@ impl PivotCache {
         })
     }
 
+    /// The axis depth of output data row `row` of `layout`, counted below the
+    /// header rows: 0 for the grand total, `n` for a group of the `n`th row
+    /// field. A compact layout shows every row field's labels in one column,
+    /// so this names the field a label belongs to. `None` past the last row.
+    pub(crate) fn row_depth(&self, layout: &PivotLayout, row: usize) -> Option<u32> {
+        let group = *layout.row_groups.get(row)?;
+        self.row_axis
+            .groups
+            .get(group as usize)
+            .map(|entry| entry.depth)
+    }
+
     /// The value of the output cell at row-major `offset` of `layout`.
     pub(crate) fn cell(&self, layout: &PivotLayout, offset: usize) -> Value {
         #[cfg(test)]
