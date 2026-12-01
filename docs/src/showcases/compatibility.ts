@@ -243,14 +243,19 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     path: "packages/xlsx/test/ooxml-fidelity.test.ts",
     producer: SHEETWRITE_PRODUCER,
     license: "MIT; original vectors derived from ECMA-376 5th edition",
-    provenance: "Original raw OOXML packages for names, validation, links, and AutoFilter.",
+    provenance:
+      "Original raw OOXML packages for names, slicer and timeline parts, validation, links, and AutoFilter.",
     expected: [
       "defined-name formulas",
+      "#N/A slicer and timeline names",
       "every Data Validation type",
       "external link saved values",
       "worksheet AutoFilter",
     ],
-    expectedWarnings: ["exact validation-loss and external-formula warnings"],
+    expectedWarnings: [
+      "exact validation-loss and external-formula warnings",
+      "unsupported-feature for dropped slicer and timeline parts and refused names",
+    ],
   },
   {
     id: "workbook-table-vectors",
@@ -932,15 +937,20 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "unsupported",
     resultMode: "unsupported",
     semantics:
-      "Parts outside the read features above and the retained kinds that the preservation tests check, such as Excel's own slicers, timelines, and threaded comments, are not read into a Sheetwrite object.",
+      "Excel's own slicers and timelines are not read into a Sheetwrite object: import drops each slicer cache, slicer, timeline cache, and timeline part with a warning, and keeps the #N/A defined names Excel writes for them, so formulas that use those names return #N/A. Other parts outside the read features above and the retained kinds that the preservation tests check, such as threaded comments, are not read either.",
     divergence:
-      "No test imports a workbook with these parts, so this page claims no warning and no preservation for them.",
+      "Excel keeps its slicers and timelines working; Sheetwrite drops them, so an export has none. No test imports threaded comments, so this page claims no warning and no preservation for them.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
-    evidence: ["packages/xlsx/test/preservation.test.ts", "packages/xlsx/src/preservation.ts"],
-    fixtureIds: ["excel-preservation-corpus"],
-    importBehavior: "Not read; no checked result.",
+    evidence: [
+      "packages/xlsx/test/ooxml-fidelity.test.ts",
+      "packages/xlsx/test/preservation.test.ts",
+      "packages/xlsx/src/preservation.ts",
+    ],
+    fixtureIds: ["ooxml-fidelity-vectors", "excel-preservation-corpus"],
+    importBehavior:
+      "Slicer and timeline parts are dropped with one unsupported-feature warning each; their names import as names that hold #N/A. Other unread parts have no checked result.",
     exportBehavior: "Sheetwrite does not fabricate these application parts.",
-    warningCode: null,
+    warningCode: "unsupported-feature",
     lastVerifiedProtocolVersion: 3,
   },
   {

@@ -844,6 +844,8 @@ interface WritePlan {
   readonly source: WriteSource;
   readonly headers: (CellValue | undefined)[];
   readonly fields: FieldStats[];
+  /** The own number format of each field's first data cell, which Excel's cache field records. */
+  readonly formats: (string | undefined)[];
 }
 
 function new_plan(
@@ -862,6 +864,7 @@ function new_plan(
     pivot,
     source,
     headers: [],
+    formats: [],
     fields: with_fields
       ? Array.from({ length: source.width }, (_, field) => new FieldStats(itemized.has(field)))
       : [],
@@ -894,12 +897,14 @@ function scan_sources(plans: readonly WritePlan[], context: XlsxCodecContext): v
       for (const cell of block.cells) {
         const row = block.startRow + cell.rowOffset;
         const col = block.startCol + cell.colOffset;
-        for (const { source, headers, fields } of touching) {
+        for (const { source, headers, fields, formats } of touching) {
           const field = col - source.firstCol;
           if (field < 0 || field >= source.width) continue;
           if (row === source.headerRow) headers[field] = cell.value;
-          else if (row >= source.firstRow && row <= source.lastRow)
+          else if (row >= source.firstRow && row <= source.lastRow) {
             fields[field]?.noteCell(cell.value);
+            if (row === source.firstRow) formats[field] = cell.style?.numberFormat;
+          }
         }
       }
     }
@@ -959,9 +964,20 @@ function shared_item_xml(value: CellScalar): string {
   return `<n v="${value}"/>`;
 }
 
+/**
+ * The number format of source field `field`: its first data cell's, else its
+ * column's. Excel records it on the cache field and shows the field's pivot
+ * labels in it, so a date field lists dates.
+ */
+function field_number_format(plan: WritePlan, field: number): string | undefined {
+  const column = plan.source.sheet.columns[plan.source.firstCol + field];
+  return plan.formats[field] ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+}
+
 function cache_definition_xml(
   plan: WritePlan,
   names: readonly string[],
+  styles: StylesRegistry,
   context: XlsxCodecContext,
 ): Uint8Array {
   const xml = new XmlBuffer(context);
@@ -977,7 +993,9 @@ function cache_definition_xml(
   xml.append(`<cacheFields count="${names.length}">`);
   for (const [field, name] of names.entries()) {
     const stats = plan.fields[field];
-    xml.append(`<cacheField name="${escapeXml(encodeXstring(name))}" numFmtId="0">`);
+    const format = field_number_format(plan, field);
+    const format_id = format === undefined ? 0 : styles.numberFormatId(format);
+    xml.append(`<cacheField name="${escapeXml(encodeXstring(name))}" numFmtId="${format_id}">`);
     if (stats?.items) {
       xml.append(`<sharedItems${stats.attributes()} count="${stats.items.length}">`);
       for (const value of stats.items) xml.append(shared_item_xml(value));
@@ -1352,7 +1370,7 @@ export function preparePivots(
     }
     if (!saved || saved_rect) native_ids.add(plan.pivot.id);
     parts.push(
-      { name: cache_part, data: cache_definition_xml(plan, names, context) },
+      { name: cache_part, data: cache_definition_xml(plan, names, styles, context) },
       { name: table_part, data: pivot_table_xml(plan, cache_id, saved_rect, styles, context) },
       {
         name: `xl/pivotTables/_rels/pivotTable${table_number}.xml.rels`,

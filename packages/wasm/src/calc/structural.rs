@@ -194,6 +194,7 @@ fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)

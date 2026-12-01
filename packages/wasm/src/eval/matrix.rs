@@ -189,6 +189,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -247,6 +248,7 @@ pub(super) fn argument_range(arg: &Ast, names: NameScope<'_>) -> Option<CellRang
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
@@ -347,6 +349,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
@@ -388,6 +391,7 @@ pub(crate) fn intersection_range(
                 Ast::Num(_)
                 | Ast::Str(_)
                 | Ast::Bool(_)
+                | Ast::Error(_)
                 | Ast::Missing
                 | Ast::Name(_)
                 | Ast::DefinedName(..)
