@@ -209,6 +209,7 @@ fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
         Ast::Neg(inner, _) => -number_literal(inner)?,
         Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)
@@ -242,6 +243,7 @@ const fn number_literal(ast: &Ast) -> Option<f64> {
         Ast::Num(number) => Some(*number),
         Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)

@@ -73,8 +73,9 @@ const MALFORMED: readonly [string, Uint8Array, XlsxWorkbookOptions, RegExp][] = 
   ],
   [
     "two defined names that differ only in case",
+    // Constants, so the names differ only in case: no sheet they read is missing.
     numbers_xlsx(
-      '<definedNames><definedName name="total">Sheet1!$A$1</definedName><definedName name="TOTAL">Sheet1!$A$2</definedName></definedNames>',
+      '<definedNames><definedName name="total">1</definedName><definedName name="TOTAL">2</definedName></definedNames>',
     ),
     {},
     /imported invalid workbook snapshot: Named range names must be unique within their scope/,

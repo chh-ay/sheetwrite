@@ -110,7 +110,7 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
 /// cell is not one, because a function reads it as a one-cell range.
 pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
     match expression {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Name(_) => true,
+        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_) | Ast::Name(_) => true,
         Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) => {
             scalar_operand(expression, names)
         }
@@ -141,6 +141,7 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Name(_)
         | Ast::Cell(..)
         | Ast::AbsCell(..)
