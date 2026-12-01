@@ -31,6 +31,7 @@ import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
 import { attachDashboardView, type DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
+import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog.js";
 import { DocumentController } from "./document-controller.js";
 import {
@@ -246,8 +247,6 @@ export function measureMaxElementHeight(
 }
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
-/** Excel's column limit, A to XFD: the columns a spreadsheet's cell can be in. */
-const MAX_SHEET_COLUMNS = 16_384;
 /** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
 export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
@@ -5252,14 +5251,19 @@ export class GridImpl implements Grid {
       !target ||
       !Number.isInteger(addr.row) ||
       addr.row < 0 ||
-      addr.row >= target.rowCount ||
       !Number.isInteger(addr.col) ||
       addr.col < 0
     ) {
       return false;
     }
     if (addr.sheet !== this.active_sheet) this.setActiveSheet(addr.sheet);
-    if (addr.sheet !== this.active_sheet || !this.reach_column(addr.col)) return false;
+    if (
+      addr.sheet !== this.active_sheet ||
+      !this.reach_column(addr.col) ||
+      !this.reach_row(addr.row)
+    ) {
+      return false;
+    }
 
     const row = this.to_view_row(addr.row);
     if (row !== null) {
@@ -5286,13 +5290,32 @@ export class GridImpl implements Grid {
    */
   private reach_column(col: number): boolean {
     if (this.sheet().columns[col]) return true;
-    if (this.presentation === "data-grid" || col >= MAX_SHEET_COLUMNS) return false;
+    if (this.presentation === "data-grid" || col >= EXCEL_COLUMNS) return false;
     this.virtual_column_targets.set(this.active_sheet, col + 1);
     this.active_sheet_cache = null;
     this.rebuild_column_index();
     this.apply_layout();
     this.schedule_render();
     return true;
+  }
+
+  /**
+   * Whether sheet row `row` of the active sheet exists, adding rows to a
+   * spreadsheet to reach it, as Excel's sheet always has 1,048,576 rows. As
+   * for a paste past the last row, the added rows are one undoable change,
+   * and the store's row limit or a read-only grid can refuse them. A data
+   * grid's rows come from its data.
+   */
+  private reach_row(row: number): boolean {
+    const count = this.sheet().rowCount;
+    if (row < count) return true;
+    if (this.presentation === "data-grid" || row >= EXCEL_ROWS) return false;
+    const outcome = this.document.commit(
+      [{ op: "addRows", sheet: this.active_sheet, at: count, count: row + 1 - count }],
+      "structure",
+    );
+    this.report_rejected_insert(outcome);
+    return outcome.status === "applied";
   }
 
   getActiveSheetCell(): CellAddress | null {

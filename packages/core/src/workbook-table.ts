@@ -1,5 +1,6 @@
 import { colToA1, labelToCol } from "./a1.js";
 import { sanitizeCellStyle } from "./cell-style-fields.js";
+import { isExcelCellReference } from "./defined-name.js";
 import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
 import { rangesIntersect } from "./store/ranges.js";
@@ -53,8 +54,6 @@ export type WorkbookTableNameValidationResult =
   | { ok: false; code: WorkbookTableNameIssueCode };
 
 const TABLE_NAME = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
-const A1_REFERENCE = /^[A-Za-z]{1,3}[1-9][0-9]*$/;
-const R1C1_REFERENCE = /^R[1-9][0-9]*C[1-9][0-9]*$/i;
 const UNSUPPORTED_FEATURES: Readonly<Record<WorkbookTableUnsupportedFeature, true>> = Object.freeze(
   {
     "auto-filter": true,
@@ -93,7 +92,7 @@ export function validateWorkbookTableName(
   if (name.length === 0) return { ok: false, code: "empty" };
   if (name.length > maxLength) return { ok: false, code: "too-long" };
   if (!TABLE_NAME.test(name)) return { ok: false, code: "invalid-characters" };
-  if (A1_REFERENCE.test(name) || R1C1_REFERENCE.test(name)) {
+  if (isExcelCellReference(name)) {
     return { ok: false, code: "cell-reference" };
   }
   const key = workbookTableNameKey(name);

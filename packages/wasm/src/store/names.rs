@@ -1774,12 +1774,10 @@ impl CellStore {
 impl CellStore {
     /// The scope of a new defined name `name`: `None` for the workbook (a
     /// negative `scope`), else the live sheet handle. `None` overall when
-    /// the name is not formula-safe, a table has it, or the sheet is gone.
+    /// the name is not one Excel accepts ([`is_excel_name`]), a table has
+    /// it, or the sheet is gone.
     fn defined_name_scope(&self, name: &str, scope: i32) -> Option<Option<u32>> {
-        if name.is_empty()
-            || !matches!(parse(name), Ok(Ast::Name(_)))
-            || self.bindings.tables.named(name).is_some()
-        {
+        if !is_excel_name(name) || self.bindings.tables.named(name).is_some() {
             return None;
         }
         let Ok(sheet_scope) = u32::try_from(scope) else {
@@ -1830,4 +1828,50 @@ impl CellStore {
                 true
             });
     }
+}
+
+/// The longest name Excel accepts, in characters.
+const MAX_NAME_CHARS: usize = 255;
+
+/// Whether Excel accepts `name` as a defined name: text the parser reads as
+/// a name, so not a cell within `XFD1048576`, of at most 255 characters,
+/// without `$`, and not an R1C1 reference (`R2C3`, `RC`, `R`, `C`), which
+/// the parser reads as a name. `Sales2026` and `XFE1` are names.
+fn is_excel_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= MAX_NAME_CHARS
+        && !name.contains('$')
+        && !is_r1c1_reference(name)
+        && matches!(parse(name), Ok(Ast::Name(_)))
+}
+
+/// Whether `text` is an R1C1 reference within the sheet: `R` with an
+/// optional row from 1 to 1,048,576, then `C` with an optional column from 1
+/// to 16,384, either part optional but not both.
+fn is_r1c1_reference(text: &str) -> bool {
+    let (row_part, col_part) = match text.find(['C', 'c']) {
+        Some(at) => text.split_at(at),
+        None => (text, ""),
+    };
+    let row_ok = row_part.is_empty() || r1c1_axis(row_part, 'R', SHEET_ROWS);
+    let col_ok = col_part.is_empty() || r1c1_axis(col_part, 'C', SHEET_COLS);
+    !text.is_empty() && row_ok && col_ok
+}
+
+/// Whether `part` is `letter` (either case) alone or followed by an index
+/// from 1 to `count`.
+fn r1c1_axis(part: &str, letter: char, count: u32) -> bool {
+    let mut chars = part.chars();
+    if !chars
+        .next()
+        .is_some_and(|first| first.eq_ignore_ascii_case(&letter))
+    {
+        return false;
+    }
+    let index = chars.as_str();
+    index.is_empty()
+        || (index.bytes().all(|byte| byte.is_ascii_digit())
+            && index
+                .parse::<u32>()
+                .is_ok_and(|value| (1..=count).contains(&value)))
 }

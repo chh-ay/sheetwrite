@@ -21,6 +21,7 @@ import {
   validateMeasureShape,
   validateRelationshipShape,
 } from "./data-model.js";
+import { isExcelName } from "./defined-name.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -2259,14 +2260,9 @@ function validate_named_range_shape(
   const named_range = record_at(entry, path, errors);
   if (!named_range) return;
   const name = require_string(named_range, "name", path, errors, true);
-  if (
-    name !== undefined &&
-    (name !== name.normalize("NFC") ||
-      !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) ||
-      /^[A-Za-z]+\d+$/.test(name) ||
-      /^(TRUE|FALSE)$/i.test(name))
-  ) {
-    invalid(errors, `${path}.name`, "Named range name must be formula-safe");
+  // Excel's rule (`isExcelName`), in NFC as names are compared.
+  if (name !== undefined && (name !== name.normalize("NFC") || !isExcelName(name))) {
+    invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
   optional_string(named_range, "scope", path, errors);
 

@@ -237,7 +237,7 @@ describe("createNameBox", () => {
     expect(input.value).toBe("A1");
   });
 
-  it("takes any column up to XFD, as Excel does, also one the grid is too narrow to draw", () => {
+  it("takes any cell up to XFD1048576, as Excel does, also past the sheet's rows and drawn columns", () => {
     const { grid, input, enter } = mount_name_box();
     // The sheet has columns A to C; the test host's width shows empty columns up to I.
     enter("H2");
@@ -253,6 +253,38 @@ describe("createNameBox", () => {
       kind: "range",
       range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 703 } },
     });
+
+    // The sheet has 20 rows; Excel's always has 1,048,576, so the rows grow to reach the cell.
+    enter("A999");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 998, col: 0 } });
+    expect(input.value).toBe("A999");
+    enter("B2:C1200");
+    expect(grid.getSelection()).toEqual({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1199, col: 2 } },
+    });
+    expect(grid.store.getWorkbook().sheets[0]?.rowCount).toBe(1200);
+  });
+
+  it("takes R1C1 references, as Excel's name box does in either reference style", () => {
+    const { grid, input, enter } = mount_name_box();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 4, col: 2 } });
+    const c5 = { sheet: "s1", row: 4, col: 2 };
+
+    enter("R2C3");
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 1, col: 2 } });
+    expect(input.value).toBe("C2");
+    enter("r[2]c[-1]");
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 3, col: 1 } });
+
+    // R and C alone select the active cell's row and column.
+    grid.setSelection({ kind: "cell", addr: c5 });
+    enter("R");
+    expect(grid.getSelection()).toEqual({ kind: "row", sheet: "s1", row: 4, active: c5 });
+    enter("C");
+    expect(grid.getSelection()).toEqual({ kind: "column", sheet: "s1", col: 2, active: c5 });
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
   });
 
   it("shows and reads the sheet's row numbers under a filter, as Excel does", () => {
@@ -365,9 +397,13 @@ describe("createNameBox", () => {
       ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
       ["Orders", [{ kind: "range", range: range(10, 0, 12, 1) }, "A11"]],
       ["Budget", "defines"],
-      ...["Rate", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999", "1abc", "two words"].map(
-        (typed): [string, "refuses"] => [typed, "refuses"],
-      ),
+      // Not cell references: SALES and XFE are past column XFD.
+      ["Sales2026", "defines"],
+      ["XFE9", "defines"],
+      ...["Rate", "5B", "A1:", "1abc", "two words", "R[-9]C"].map((typed): [string, "refuses"] => [
+        typed,
+        "refuses",
+      ]),
     ];
     for (const [typed, outcome] of cases) {
       grid.setSelection(start);
