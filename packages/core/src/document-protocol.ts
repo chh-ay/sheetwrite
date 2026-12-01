@@ -1,3 +1,4 @@
+import { cellErrorCode } from "./cell-error.js";
 import {
   isCellFontFamily,
   isCellNumberFormat,
@@ -1287,7 +1288,14 @@ function validate_cell_value_shape(
     validate_address(ownValue(cell_value, "target"), `${path}.target`, errors);
     return;
   }
-  invalid(errors, `${path}.kind`, "Cell value kind must be literal, formula, or ref");
+  if (kind === "error") {
+    const error = ownValue(cell_value, "error");
+    if (typeof error !== "string" || cellErrorCode(error) !== error) {
+      invalid(errors, `${path}.error`, "Cell errors must be typed error constants such as #N/A");
+    }
+    return;
+  }
+  invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, formula, or ref");
 }
 
 function validate_column_shape(
@@ -2134,7 +2142,9 @@ function is_valid_walked_cell(
   const valid =
     kind === "literal"
       ? scalar(read(value, "value"))
-      : kind === "formula" && typeof read(value, "src") === "string";
+      : kind === "error"
+        ? cellErrorCode(String(read(value, "error"))) === read(value, "error")
+        : kind === "formula" && typeof read(value, "src") === "string";
   if (!valid) return false;
 
   const style = read(entry, "style");
@@ -2456,6 +2466,37 @@ export function validateDocumentOperationShape(
           }
 
           validate_address(entry[1], `${entry_path}[1]`, errors);
+        });
+      }
+
+      const block_errors = ownValue(block, "errors");
+      if (block_errors !== undefined) {
+        const entries = array_at(block_errors, `${block_path}.errors`, errors);
+        entries?.forEach((entry, index) => {
+          const entry_path = `${block_path}.errors[${index}]`;
+          if (!Array.isArray(entry) || entry.length !== 2) {
+            invalid(errors, entry_path, "Block errors must be [offset, error] tuples");
+            return;
+          }
+
+          if (
+            !non_negative_integer(entry[0]) ||
+            (cell_count !== undefined && entry[0] >= cell_count)
+          ) {
+            invalid(errors, `${entry_path}[0]`, "Error offset is outside the block");
+          }
+
+          if (typeof entry[0] === "number") {
+            if (source_offsets.has(entry[0])) {
+              invalid(errors, `${entry_path}[0]`, "Block source offsets must be unique");
+            }
+
+            source_offsets.add(entry[0]);
+          }
+
+          if (typeof entry[1] !== "string" || cellErrorCode(entry[1]) !== entry[1]) {
+            invalid(errors, `${entry_path}[1]`, "Block error must be a typed error constant");
+          }
         });
       }
 

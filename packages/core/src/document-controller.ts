@@ -30,6 +30,7 @@ import {
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import {
@@ -1295,21 +1296,14 @@ export class DocumentController {
       snapshot.dispose();
     }
 
-    const formulas = new Map(block.formulas);
-    const references = new Map(block.refs);
-    return block.values.map((value, offset) => {
-      const formula = formulas.get(offset);
-      const reference = references.get(offset);
+    const sources = packedSources(block);
+    return block.values.map((_, offset) => {
       const style_id = block.styleIds?.[offset];
 
       return {
         rowOffset: Math.floor(offset / block.colCount),
         colOffset: offset % block.colCount,
-        value: formula
-          ? { kind: "formula", src: formula }
-          : reference
-            ? { kind: "ref", target: reference }
-            : { kind: "literal", value },
+        value: packedCellValue(block, sources, offset),
         style: style_id === undefined ? undefined : block.styleTable?.[style_id],
       };
     });

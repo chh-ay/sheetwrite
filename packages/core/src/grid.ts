@@ -3252,6 +3252,7 @@ export class GridImpl implements Grid {
     // The text the cell editor opens with, so the formula bar reads it back the same.
     const text =
       formula ??
+      stored.error ??
       cellEditText(
         stored.resolved,
         column.type,

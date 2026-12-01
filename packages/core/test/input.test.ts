@@ -285,6 +285,21 @@ describe("pointer input: touch policy", () => {
       ]);
     });
 
+    // A typed #N/A is an error value in Excel, and a fill copies it as one. The
+    // editor opens it as typed, not as text behind an apostrophe.
+    it("fills a typed error constant down as the error, and edits it as typed", () => {
+      const { grid, store, scroller, workbook } = make_grid();
+      store.applyTransaction({
+        patches: [{ op: "set", addr: at(1), value: { kind: "error", error: "#N/A" } }],
+      });
+      grid.setSelection({ kind: "cell", addr: at(1) });
+
+      fill_drag({ scroller, workbook }, [1, 1], [3, 1]);
+
+      expect([2, 3].map((row) => store.getCell(at(row)).error)).toEqual(["#N/A", "#N/A"]);
+      expect(grid.getCellInput(1, 1)?.text).toBe("#N/A");
+    });
+
     // Excel draws only the dashed outline and the tip while the handle drags,
     // never the new values over the cells' own.
     it("shows the value the last new cell will get in a tip, and none in the cells, while the fill handle drags", () => {

@@ -501,6 +501,47 @@ describe("SheetwriteStore", () => {
     }
   });
 
+  // Excel stores a typed #N/A as an error value; text that reads #N/A stays text.
+  it("keeps a typed error constant an error value through formulas, blocks and snapshots", () => {
+    const store = new SheetwriteStore(makeWorkbook(4));
+    try {
+      expect(
+        store.applyTransaction({
+          patches: [
+            { op: "set", addr: addr(0, 1), value: { kind: "error", error: "#N/A" } },
+            set_literal(addr(1, 1), "#N/A"),
+            {
+              op: "setBlock",
+              range: { sheet: "s1", start: { row: 2, col: 1 }, end: { row: 2, col: 1 } },
+              block: { rowCount: 1, colCount: 1, values: ["#DIV/0!"], errors: [[0, "#DIV/0!"]] },
+            },
+            set_formula(addr(0, 2), "=ISNA(B1)"),
+            set_formula(addr(1, 2), "=ISNA(B2)"),
+            set_formula(addr(2, 2), "=ERROR.TYPE(B3)"),
+          ],
+        }).status,
+      ).toBe("applied");
+      expect(store.getCell(addr(0, 1))).toMatchObject({ resolved: "#N/A", error: "#N/A" });
+      expect(store.getCell(addr(1, 1)).error).toBeUndefined();
+      expect([0, 1, 2].map((row) => store.getCell(addr(row, 2)).resolved)).toEqual([true, false, 2]);
+
+      const snapshot = store.exportSnapshot();
+      expect(validateWorkbookSnapshot(snapshot).ok).toBe(true);
+      const restored = SheetwriteStore.fromSnapshot(JSON.parse(JSON.stringify(snapshot)));
+      try {
+        expect([0, 1, 2].map((row) => restored.getCell(addr(row, 1)).error)).toEqual([
+          "#N/A",
+          undefined,
+          "#DIV/0!",
+        ]);
+      } finally {
+        restored.dispose();
+      }
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("resolves scoped named ranges and recalculates volatile formulas from one instant", () => {
     const columns = Array.from({ length: 4 }, (_, col) => ({
       key: `c${col}`,

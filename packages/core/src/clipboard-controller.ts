@@ -1,4 +1,5 @@
 import { cellA1, shiftA1Refs } from "./a1.js";
+import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
 import {
@@ -31,7 +32,13 @@ import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-copy.js";
 import { rangeContains, rangesIntersect } from "./store/ranges.js";
-import type { CellHyperlink, CellScalar, CellStyle, CellValue } from "./types/cell.js";
+import type {
+  CellErrorCode,
+  CellHyperlink,
+  CellScalar,
+  CellStyle,
+  CellValue,
+} from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
   CommitReason,
@@ -41,7 +48,7 @@ import type {
   Sheet,
 } from "./types/document.js";
 import type { ClipboardOutcome, PasteSpecialOptions } from "./types/grid.js";
-import type { Store } from "./types/store.js";
+import type { ResolvedCell, Store } from "./types/store.js";
 import type { ApplyTransactionResult, ChangeEvent } from "./types/transaction.js";
 import { utf8ByteLength } from "./utf8.js";
 import {
@@ -387,7 +394,7 @@ function external_cell_write(cell: CellWrite, type: Sheet["columns"][number]["ty
   if (value.kind === "formula") source = value.src;
   else if (value.kind === "ref") {
     source = `=${value.target.sheet}!${cellA1(value.target.row, value.target.col)}`;
-  } else if (typeof value.value === "string") {
+  } else if (value.kind === "literal" && typeof value.value === "string") {
     source = value.value;
   } else {
     return { value, style: cell.style };
@@ -557,6 +564,7 @@ function parse_clipboard_value(value: unknown): CellValue | null {
   const candidate = value as {
     kind?: unknown;
     value?: unknown;
+    error?: unknown;
     src?: unknown;
     target?: { sheet?: unknown; row?: unknown; col?: unknown };
   };
@@ -569,6 +577,11 @@ function parse_clipboard_value(value: unknown): CellValue | null {
       typeof literal === "boolean"
       ? { kind: "literal", value: literal }
       : null;
+  }
+
+  if (candidate.kind === "error") {
+    const error = typeof candidate.error === "string" ? cellErrorCode(candidate.error) : null;
+    return error === candidate.error && error !== null ? { kind: "error", error } : null;
   }
 
   if (candidate.kind === "formula") {
@@ -750,6 +763,11 @@ function parse_clipboard_html(html: string, values_only: boolean): CellWrite[][]
     grid.push(values);
   }
   return grid.length > 0 ? grid : null;
+}
+
+/** A copied cell pasted as a value: what it shows, a typed error staying an error. */
+function value_of_copy(cell: { readonly value: CellValue; readonly resolved?: CellScalar }): CellValue {
+  return cell.value.kind === "error" ? cell.value : { kind: "literal", value: cell.resolved ?? null };
 }
 
 /** Re-anchor a copied value's relative A1 refs by (d_row, d_col); literals pass through. */
@@ -1424,7 +1442,7 @@ export class ClipboardController {
       (r, c, _target_col, repeat): CellWrite | null => {
         const cell = snapshot.cells[r]?.[c];
         if (cell === undefined) return null;
-        if (values_only) return { value: { kind: "literal", value: cell.resolved } };
+        if (values_only) return { value: value_of_copy(cell) };
         // Each repeated copy of a copied block shifts by its own offset, as in Excel.
         return {
           value: shift_value(cell.value, delta_row + repeat.row, delta_col + repeat.col),
@@ -1568,7 +1586,8 @@ export class ClipboardController {
     const sheet = this.deps.sheet();
     const external = (write: CellWrite, target_col: number): ClipboardCell => {
       const { value, style } = external_cell_write(write, pasted_column_type(sheet, target_col));
-      return { value, resolved: value.kind === "literal" ? value.value : null, style: style ?? {} };
+      const resolved = value.kind === "literal" ? value.value : value.kind === "error" ? value.error : null;
+      return { value, resolved, style: style ?? {} };
     };
     const rows: readonly (readonly unknown[])[] =
       payload.kind === "text"
@@ -1705,7 +1724,7 @@ export class ClipboardController {
       (row) => snapshot.cells[row]!.length,
       (row, col, target_col): CellWrite => {
         const cell = snapshot.cells[row]![col]!;
-        if (values_only) return { value: { kind: "literal", value: cell.resolved } };
+        if (values_only) return { value: value_of_copy(cell) };
         return external_cell_write(cell, pasted_column_type(sheet, target_col));
       },
     );
@@ -1929,6 +1948,7 @@ export class ClipboardController {
       const values: CellScalar[] = new Array(available_rows * width);
       const formulas: Array<[number, string]> = [];
       const refs: Array<[number, { sheet: SheetId; row: number; col: number }]> = [];
+      const errors: Array<[number, CellErrorCode]> = [];
       const style_table: CellStyle[] = [];
       const style_lookup = new Map<string, number>();
       // Most cells share a style object (none, or one per pasted format), so
@@ -1959,6 +1979,9 @@ export class ClipboardController {
           } else if (write.value.kind === "ref") {
             values[offset] = null;
             refs.push([offset, { ...write.value.target }]);
+          } else if (write.value.kind === "error") {
+            values[offset] = write.value.error;
+            errors.push([offset, write.value.error]);
           } else {
             values[offset] = write.value.value;
           }
@@ -1991,6 +2014,7 @@ export class ClipboardController {
           values,
           formulas: formulas.length > 0 ? formulas : undefined,
           refs: refs.length > 0 ? refs : undefined,
+          errors: errors.length > 0 ? errors : undefined,
           styleTable: style_table,
           styleIds: style_ids,
         };
@@ -2156,7 +2180,9 @@ export class ClipboardController {
           ? { kind: "literal", value: null }
           : ref !== null
             ? { kind: "ref", target: ref }
-            : { kind: "literal", value: cell.resolved };
+            : cell.error !== undefined
+              ? { kind: "error", error: cell.error }
+              : { kind: "literal", value: cell.resolved };
     const at = { row: addr.row, col: addr.col };
     const source: Range = { sheet: addr.sheet, start: at, end: at };
     const sheet = this.deps.sheet();
@@ -2267,6 +2293,7 @@ export class ClipboardController {
     const bulk_refs = bulk
       ? new Map(bulk.refs.map((entry) => [entry.offset, entry.target] as const))
       : null;
+    const bulk_errors = new Map(bulk?.errors?.map((entry) => [entry.offset, entry.error] as const));
     const cells: ClipboardCell[][] = [];
     const values: CellScalar[][] = [];
     const first_data_row = data_row_at(0);
@@ -2329,12 +2356,13 @@ export class ClipboardController {
         const offset = row_index * selected_columns.length + col_index;
         const addr = { sheet: active_sheet, row: data_row_at(row_index), col: c };
         const bulk_resolved = bulk?.values[offset];
-        const cell =
+        const cell: ResolvedCell =
           bulk === undefined
             ? this.deps.store.getCell(addr)
             : {
                 resolved: bulk_resolved === undefined ? null : bulk_resolved,
                 style: bulk.styles[bulk.styleIds[offset] ?? 0] ?? {},
+                error: bulk_errors.get(offset),
               };
 
         const formula =
@@ -2345,6 +2373,7 @@ export class ClipboardController {
           bulk === undefined
             ? this.deps.store.getRefTarget(addr)
             : (bulk_refs?.get(offset) ?? null);
+        const error = cell.error;
         const value: CellValue =
           formula !== null
             ? { kind: "formula", src: formula }
@@ -2352,7 +2381,9 @@ export class ClipboardController {
               ? { kind: "literal", value: null }
               : ref !== null
                 ? { kind: "ref", target: ref }
-                : { kind: "literal", value: cell.resolved };
+                : error !== undefined
+                  ? { kind: "error", error }
+                  : { kind: "literal", value: cell.resolved };
         cell_line.push({ value, resolved: cell.resolved, style: cell.style });
         value_line.push(cell.resolved);
       }

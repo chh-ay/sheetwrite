@@ -6,8 +6,8 @@ import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import { compareScalars, sourceDataRange } from "../panels/pivot-model.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
-import { PIVOT_ERRORS } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
+import { ERROR_SENTINELS } from "../store/wire-tags.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -68,7 +68,7 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
       if (kind === 1) return number;
       if (kind === 2) return texts[text++] ?? "";
       if (kind === 3) return number !== 0;
-      if (kind === 4) return PIVOT_ERRORS[number] ?? "#VALUE!";
+      if (kind === 4) return ERROR_SENTINELS[number] ?? "#VALUE!";
       return null;
     });
     return { cells, rows, cols, headerRows: header_rows, labelCols: label_cols };
