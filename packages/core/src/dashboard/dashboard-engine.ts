@@ -5,6 +5,7 @@
 import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import { compareScalars, sourceDataRange } from "../panels/pivot-model.js";
+import type { PivotLabelLayout } from "../pivot-labels.js";
 import { PIVOT_ERRORS } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
@@ -77,6 +78,23 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
 }
 
 /**
+ * The number format of each label of the pivot at `index` on `sheet`, by
+ * output row and column of `layout`; null when its row and column fields are
+ * General. Excel shows pivot labels in their source field's number format.
+ */
+export function pivotLabelFormatsOf(
+  store: Store,
+  sheet: SheetId,
+  index: number,
+  layout: PivotLabelLayout & { readonly rows: number },
+): ((row: number, col: number) => string | undefined) | null {
+  const owner = store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
+  const pivot = owner?.pivots?.[index];
+  if (pivot === undefined) return null;
+  return storeEngine(store)?.pivotLabelFormats(sheet, index, pivot, layout) ?? null;
+}
+
+/**
  * The view of a chart over a pivot. On a dashboard it reads the hidden pivot
  * of its chart item; on a worksheet, the chart's copy of the pivot. Callers
  * pass it to `setPivotChartViews` after `applyPivotViews`.
@@ -91,7 +109,13 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
       ? null
       : pivotOutputOf(store, owner, hiddenPivotIndex(store, owner, reader));
   const pivot = sheet?.pivots?.find((candidate) => candidate.id === chart.pivot);
-  return pivotChartView(chart, output, pivot?.values.map((value) => value.numberFormat) ?? []);
+  const axis_formats = pivot ? (storeEngine(store)?.pivotAxisFormats(pivot) ?? null) : null;
+  return pivotChartView(
+    chart,
+    output,
+    pivot?.values.map((value) => value.numberFormat) ?? [],
+    axis_formats,
+  );
 }
 
 /**

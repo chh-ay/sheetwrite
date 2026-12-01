@@ -1,9 +1,17 @@
 import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../conditional-format.js";
+import {
+  type PivotAxisFormats,
+  type PivotLabelLayout,
+  pivotAxisFormats,
+  pivotLabelFormat,
+  pivotNeedsRowDepths,
+} from "../pivot-labels.js";
 import type { StyleDictionary } from "../style-dictionary.js";
 import type { CellScalar, CellStyle, ConditionalFormatRule } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
+import type { PivotDefinition } from "../types/pivot.js";
 import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
 import { utf8ByteLength } from "../utf8.js";
 import { pivotStatusAt } from "./pivot-status.js";
@@ -895,32 +903,104 @@ export class StoreWindowReader {
   }
 
   /**
-   * The number format of each value field over its value cells, as Excel
-   * applies Value Field Settings › Number Format. Value fields repeat across
-   * each column group, so a data column's field is its offset modulo the
-   * number of value fields. Header rows and label columns keep their style.
+   * Number formats over the pivots of `sheet`. Each value field's format
+   * covers its value cells, as Excel applies Value Field Settings › Number
+   * Format; value fields repeat across each column group, so a data column's
+   * field is its offset modulo the number of value fields. Each row and
+   * column field's source format covers its labels, as Excel shows them.
    */
   private merge_pivot_formats(window: StyleOverlayWindow, sheet: SheetId): void {
     const pivots = this.sheets.sheetMeta(sheet).pivots ?? [];
-    const formatted = pivots.some((pivot) => pivot.values.some((value) => value.numberFormat));
-    if (!formatted || !this.wasm.pivotStatus) return;
+    if (pivots.length === 0 || !this.wasm.pivotStatus) return;
 
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
     const merged = new Map<string, number>();
+    const with_format = (base: CellStyle | undefined, number_format: string): CellStyle => ({
+      ...base,
+      numberFormat: number_format,
+    });
     pivots.forEach((pivot, index) => {
       const record = pivotStatusAt(status, index);
+      if (!record || record.error !== 0 || record.rows === 0) return;
+      const last = [record.row + record.rows - 1, record.col + record.cols - 1] as const;
+      const shown = window_data_rows(window, record.row, last[0]);
+      if (shown === null) return;
+
       const formats = pivot.values.map((value) => value.numberFormat);
-      if (!record || record.error !== 0) return;
       const first_col = record.col + record.labelCols;
+      if (formats.some(Boolean)) {
+        overlay_rect(
+          window,
+          merged,
+          [record.row + record.headerRows, first_col],
+          last,
+          (_row, col) => formats[(col - first_col) % formats.length],
+          with_format,
+        );
+      }
+
+      const output_rows = { start: shown.first - record.row, end: shown.last - record.row + 1 };
+      const label_at = this.pivotLabelFormats(sheet, index, pivot, record, output_rows);
+      if (label_at === null) return;
       overlay_rect(
         window,
         merged,
-        [record.row + record.headerRows, first_col],
-        [record.row + record.rows - 1, record.col + record.cols - 1],
-        (col) => formats[(col - first_col) % formats.length],
-        (base, number_format) => ({ ...base, numberFormat: number_format }),
+        [record.row, record.col],
+        last,
+        (row, col) => label_at(row - record.row, col - record.col),
+        with_format,
       );
     });
+  }
+
+  /**
+   * The number format of each label of pivot `index` on `sheet`, by output
+   * row and column, in output rows `rows`; null when every row and column
+   * field of `pivot` is General. One engine call reads the row depths of
+   * those rows when compact rows share their label column.
+   */
+  pivotLabelFormats(
+    sheet: SheetId,
+    index: number,
+    pivot: PivotDefinition,
+    layout: PivotLabelLayout,
+    rows: { start: number; end: number },
+  ): ((row: number, col: number) => string | undefined) | null {
+    const formats = this.axisFormatsOf(pivot);
+    if (formats === null) return null;
+
+    const first = Math.max(0, rows.start - layout.headerRows);
+    const depths =
+      pivotNeedsRowDepths(pivot) && this.wasm.pivotRowDepths
+        ? this.wasm.pivotRowDepths(
+            this.sheets.handleOf(sheet),
+            index,
+            first,
+            Math.max(first, rows.end - layout.headerRows),
+          )
+        : undefined;
+    return (row, col) =>
+      pivotLabelFormat(
+        pivot,
+        formats,
+        layout,
+        [row, col],
+        (data_row) => depths?.[data_row - first],
+      );
+  }
+
+  /** The source number format of each row and column field of `pivot`; see `pivotAxisFormats`. */
+  axisFormatsOf(pivot: PivotDefinition): PivotAxisFormats | null {
+    return pivotAxisFormats(pivot, this.sheets.workbook.sheets, (owner, row, col) =>
+      this.own_number_format(owner, row, col),
+    );
+  }
+
+  /** The number format of a cell's own style, without its column's. */
+  private own_number_format(sheet: SheetId, row: number, col: number): string | undefined {
+    if (this.sheets.find(sheet) === undefined) return undefined;
+    const [id = 0] = this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), row, col, row, col);
+    return this.styles.get(id).numberFormat;
   }
 
   private merge_hyperlink_styles(window: StyleOverlayWindow, sheet: SheetId): void {
@@ -1011,16 +1091,38 @@ interface StyleOverlayWindow {
 }
 
 /**
+ * The window's rows: the first and last data rows it shows inside
+ * `[first, last]`, or null when it shows none.
+ */
+function window_data_rows(
+  window: StyleOverlayWindow,
+  first: number,
+  last: number,
+): { first: number; last: number } | null {
+  const { rows, order } = window;
+  let low = Infinity;
+  let high = -1;
+  for (let view_row = rows.start; view_row < rows.end; view_row++) {
+    const data_row = order?.[view_row] ?? view_row;
+    if (data_row < first || data_row > last) continue;
+    low = Math.min(low, data_row);
+    high = Math.max(high, data_row);
+  }
+  return high < 0 ? null : { first: low, last: high };
+}
+
+/**
  * Restyle the window cells inside the data rectangle `[first, last]` (row,
- * column). `key_at` names the overlay of a column, or undefined to skip it;
- * each base style and key becomes one merged style, shared through `merged`.
+ * column). `key_at` names the overlay of a cell by its data row and column,
+ * or undefined to skip it; each base style and key becomes one merged style,
+ * shared through `merged`.
  */
 function overlay_rect(
   window: StyleOverlayWindow,
   merged: Map<string, number>,
   first: readonly [row: number, col: number],
   last: readonly [row: number, col: number],
-  key_at: (col: number) => string | undefined,
+  key_at: (row: number, col: number) => string | undefined,
   style_for: (base: CellStyle | undefined, key: string) => CellStyle,
 ): void {
   const { rows, cols, order, styleIds: style_ids, styles } = window;
@@ -1031,7 +1133,7 @@ function overlay_rect(
     if (data_row < first[0] || data_row > last[0]) continue;
     for (let col_index = 0; col_index < cols.length; col_index++) {
       const col = cols[col_index] ?? -1;
-      const key = col < first[1] || col > last[1] ? undefined : key_at(col);
+      const key = col < first[1] || col > last[1] ? undefined : key_at(data_row, col);
       if (key === undefined) continue;
       const offset = row_index * cols.length + col_index;
       const base = style_ids[offset] ?? 0;

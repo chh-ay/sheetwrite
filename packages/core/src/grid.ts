@@ -1371,9 +1371,6 @@ export class GridImpl implements Grid {
       fillHandleScreen: (content_top, scroll_left) =>
         this.interactions.fillHandleScreen(content_top, scroll_left),
       fillTip: () => this.interactions.fillTip,
-      fillValuesArea: () => this.interactions.fillValuesArea,
-      fillValueAt: (row, col) => this.interactions.fillValueAt(row, col),
-      rowAtOffset: (content_y) => this.geometry.rowAtOffset(content_y),
       autoFillTarget: () => this.interactions.autoFillTarget,
       openAutoFillOptions: (client_x, client_y) => {
         this.interactions.openAutoFillOptions(client_x, client_y);

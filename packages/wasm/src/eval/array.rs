@@ -40,6 +40,7 @@ pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -185,6 +186,7 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Cell(..)
         | Ast::AbsCell(..)
@@ -917,6 +919,7 @@ impl CellStore {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::DefinedName(..)

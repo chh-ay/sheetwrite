@@ -19,6 +19,7 @@ import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 
 import artStylesheet from "../art/art.css?url";
+import stylesheet from "../styles/showcases/data-model.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
@@ -34,6 +35,7 @@ export const Route = createFileRoute("/showcases/data-model")({
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
+      { rel: "stylesheet", href: stylesheet },
     ],
   }),
   component: DataModelShowcase,

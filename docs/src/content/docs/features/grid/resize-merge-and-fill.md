@@ -103,9 +103,7 @@ Hold Ctrl (Option on a Mac) while you release to swap counting and copying: one 
 
 Rows hidden by hand (Hide Rows or a collapsed group) between the rows a fill covers fill too, and a series counts through them, as in Excel; the fill handle, Ctrl/Cmd + D and Ctrl/Cmd + R over a range all do this. With one cell selected, Ctrl/Cmd + D and Ctrl/Cmd + R copy only the cell before it. Rows a filter hides are not filled (see below).
 
-While you drag, a tip beside the pointer shows the value the last cell will get, as in Excel, with Ctrl counted as you move. A cell that will get a formula shows no tip.
-
-Every new cell on screen also shows the value it will get, as faint text in the cell, so you see the whole series and catch a wrong pattern (a copy instead of a series, a step of 2) before you release. A cell that will get a formula shows nothing until it is written. Only the cells on screen are drawn, so a fill of 10,000 cells costs about half a millisecond per pointer move in Chromium. Esc ends the drag without filling, as in Excel.
+While you drag, as in Excel, a dashed outline shows the cells the fill will cover and a tip beside the pointer shows the value the last cell will get, with Ctrl counted as you move; the cells keep showing their own values until you release. A cell that will get a formula shows no tip. Esc ends the drag without filling.
 
 After a drag or a double-click on the fill handle, the **Auto Fill Options** button shows at the bottom-right corner of the filled cells. Its menu redoes the fill another way, as one undo step:
 

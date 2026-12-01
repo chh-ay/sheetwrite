@@ -254,6 +254,15 @@ test.describe("on a touch screen", () => {
         await panel.locator(".sheetwrite-color-button").click();
         await expect(panel.locator(".sheetwrite-color-popover")).toBeVisible();
         await scan(`${tab} Color`);
+        // The palette lies in the dialog's flow and scrolls with it: a swipe
+        // over the swatches brings Standard Colors and More Colors… up.
+        const body = format_cells.locator(".sheetwrite-dialog-body");
+        const top = await body.evaluate((element) => element.scrollTop);
+        const swatches = await panel.locator(".sheetwrite-color-popover").boundingBox();
+        if (swatches === null) throw new Error(`The ${tab} Color palette has no box`);
+        await page.mouse.move(swatches.x + swatches.width / 2, Math.min(swatches.y + 200, 600));
+        await page.mouse.wheel(0, 200);
+        await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(top);
         await page.keyboard.press("Escape");
         await expect(panel.locator(".sheetwrite-color-popover")).toBeHidden();
       }
