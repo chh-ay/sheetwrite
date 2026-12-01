@@ -1315,6 +1315,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   // because each of its commands is available only there.
   {
     label: "Table Design",
+    shortLabel: "Table",
     reduceOrder: ["tableStyles", "tableStyleOptions", "properties"],
     groups: [
       {

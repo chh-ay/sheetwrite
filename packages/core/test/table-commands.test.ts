@@ -167,6 +167,19 @@ function pick_style(trigger: HTMLElement, style: string): void {
   item.click();
 }
 
+/** Table Design's Table Style Options checkbox labelled `label`. */
+function option_box(host: HTMLElement, label: string): HTMLInputElement {
+  const box = [...host.querySelectorAll<HTMLLabelElement>(".sheetwrite-ribbon-check")].find(
+    (candidate) => candidate.textContent === label,
+  );
+  const input = box?.querySelector("input");
+  if (!input) throw new Error(`no ${label} box`);
+  return input;
+}
+
+/** Excel's table filter buttons, as XLSX import keeps them. */
+const FILTER = { name: "autoFilter", attributes: {}, text: "", children: [] };
+
 /** Let the ribbon read the state after a change. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 3; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -307,20 +320,12 @@ describe("Table Design", () => {
     expect(design()?.hidden).toBe(false);
     open_tab(host, "Table Design");
 
-    const check = (label: string) => {
-      const box = [...host.querySelectorAll<HTMLLabelElement>(".sheetwrite-ribbon-check")].find(
-        (candidate) => candidate.textContent === label,
-      );
-      const input = box?.querySelector("input");
-      if (!input) throw new Error(`no ${label} box`);
-      return input;
-    };
-    expect(check("Banded Rows").checked).toBe(true);
-    check("Banded Columns").click();
+    expect(option_box(host, "Banded Rows").checked).toBe(true);
+    option_box(host, "Banded Columns").click();
     expect(table()?.style).toMatchObject({ name: "TableStyleMedium2", showColumnStripes: true });
 
     // Total Row: Excel's "Total" and a SUBTOTAL of the last column, in a new row under the data.
-    check("Total Row").click();
+    option_box(host, "Total Row").click();
     await settle();
     expect(table()).toMatchObject({ totalsRow: true, range: { end: { row: 3, col: 1 } } });
     expect(store.getFormula({ sheet: "s1", row: 3, col: 1 })).toBe("=SUBTOTAL(109,Sales[Sales])");
@@ -333,5 +338,56 @@ describe("Table Design", () => {
     name.value = "Regions";
     name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(table()?.name).toBe("Regions");
+  });
+
+  it("Header Row: off leaves the names with the table; on puts them in the free row above, and is refused over a value there", async () => {
+    const { grid, host, store } = mount([{ ...SALES_TABLE, autoFilter: FILTER }]);
+    const table = () => store.getWorkbook().sheets[0]?.tables?.[0];
+    const cell = (row: number, col: number) => store.getCell({ sheet: "s1", row, col }).resolved;
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
+    await import("../src/ribbon/ribbon.js");
+    await settle();
+    open_tab(host, "Table Design");
+
+    // Off: the header cells empty, the range starts at the data, and AutoFilter goes, as in Excel.
+    option_box(host, "Header Row").click();
+    await settle();
+    expect(table()).toMatchObject({ headerRow: false, range: { start: { row: 1 } } });
+    expect(table()?.autoFilter).toBeUndefined();
+    expect(cell(0, 0)).toBeNull();
+
+    // On, with A1:B1 free: the names come back there.
+    option_box(host, "Header Row").click();
+    await settle();
+    expect(table()).toMatchObject({
+      headerRow: true,
+      range: { start: { row: 0 }, end: { row: 2 } },
+    });
+    expect([cell(0, 0), cell(0, 1), cell(1, 0)]).toEqual(["Region", "Sales", "North"]);
+
+    // On, with a value above the data: a table's cells never shift in part, so Excel's message refuses it.
+    option_box(host, "Header Row").click();
+    await settle();
+    grid.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "s1", row: 0, col: 0 },
+          value: { kind: "literal", value: "Q1" },
+        },
+      ],
+    });
+    option_box(host, "Header Row").click();
+    const alert = await elementAdded(
+      host,
+      '.sheetwrite-dialog[role="alertdialog"]',
+      HTMLDialogElement,
+    );
+    expect(alert.textContent).toContain("attempting to shift cells in a table");
+    expect(table()).toMatchObject({
+      headerRow: false,
+      range: { start: { row: 1 }, end: { row: 2 } },
+    });
+    expect([cell(0, 0), cell(1, 0)]).toEqual(["Q1", "North"]);
   });
 });

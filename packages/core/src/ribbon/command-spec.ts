@@ -215,6 +215,11 @@ export type RibbonGroupSpec =
 
 export interface RibbonTabSpec {
   readonly label: string;
+  /**
+   * The name a tab row too narrow for `label` shows while the tab is
+   * selected, as Excel's phone apps name Table Design "Table".
+   */
+  readonly shortLabel?: string;
   /** The tab the ribbon opens on while it shows, as Excel opens on Home; else the first tab shown. */
   readonly opensFirst?: true;
   readonly groups: readonly RibbonGroupSpec[];

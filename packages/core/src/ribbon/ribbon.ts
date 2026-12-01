@@ -236,6 +236,12 @@ export class Ribbon {
     const tab = ribbonButton("sheetwrite-ribbon-tab");
     tab.id = `sheetwrite-ribbon-${this.id}-tab-${index}`;
     tab.append(buttonLabel(spec.label));
+    if (spec.shortLabel !== undefined) {
+      // The row may show the short name; the tab keeps its full name for assistive tech.
+      tab.dataset.label = spec.label;
+      tab.dataset.short = spec.shortLabel;
+      tab.setAttribute("aria-label", spec.label);
+    }
     tab.setAttribute("role", "tab");
     tab.addEventListener("click", () => {
       if (this.minimized) this.set_minimized(false);
@@ -484,11 +490,21 @@ export class Ribbon {
 
   /**
    * Move the tabs that do not fit, last first, into the More tabs menu, so no
-   * tab label is cut off. The selected tab always stays in the row.
+   * tab label is cut off. The selected tab always stays in the row; when it
+   * still doesn't fit alone, it shows its short name (Table for Table Design),
+   * as Excel does on a phone.
    */
   private fit_tabs(): void {
     const list = this.tab_list;
-    for (const tab of this.tabs) delete tab.dataset.overflow;
+    const name = (tab: HTMLButtonElement, label: string | undefined): void => {
+      const text = tab.querySelector(".sheetwrite-label");
+      if (text !== null && label !== undefined && text.textContent !== label)
+        text.textContent = label;
+    };
+    for (const tab of this.tabs) {
+      delete tab.dataset.overflow;
+      name(tab, tab.dataset.label);
+    }
     // Both widths round to whole pixels, so fractional tab widths can differ by one.
     const overflows = (): boolean => list.scrollWidth > list.clientWidth + 1;
     this.more_tabs_button.hidden = !overflows();
@@ -496,6 +512,8 @@ export class Ribbon {
       const tab = this.tabs[index];
       if (tab !== undefined && index !== this.active_tab && !tab.hidden) tab.dataset.overflow = "";
     }
+    const active = this.tabs[this.active_tab];
+    if (active !== undefined && overflows()) name(active, active.dataset.short);
   }
 
   /** List the tabs that did not fit; picking one selects it, which brings it into the row. */

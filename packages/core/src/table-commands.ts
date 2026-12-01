@@ -16,7 +16,7 @@ import { rangesIntersect } from "./store/ranges.js";
 import { DEFAULT_TABLE_STYLE } from "./table-styles.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
-import type { WorkbookTable, WorkbookTableColumn } from "./types/table.js";
+import type { WorkbookTable, WorkbookTableColumn, WorkbookTablePatch } from "./types/table.js";
 
 /** What the commands read and change in the grid that runs them. */
 export interface TableCommandsHost {
@@ -35,6 +35,8 @@ const NOT_CREATED = "The table couldn't be created.";
 const NOT_CHANGED = "The table couldn't be changed.";
 const RESIZE_RULE =
   "The headers must remain in the same row and the resulting table range must overlap the original table range.";
+const SHIFT_TABLE =
+  "This operation is not allowed. The operation is attempting to shift cells in a table on your worksheet.";
 /** Longest reference the range box takes. */
 const MAX_REFERENCE = 255;
 /** SUBTOTAL's sum and count of the shown rows, as Excel's total row writes them. */
@@ -319,7 +321,7 @@ export async function createTableCommand(
   if (!cells.commit(operations)) cells.alert(TITLE, NOT_CREATED);
 }
 
-function update(table: WorkbookTable, patch: Partial<WorkbookTable>): DocumentOp {
+function update(table: WorkbookTable, patch: WorkbookTablePatch): DocumentOp {
   return { op: "updateTable", sheet: table.range.sheet, tableId: table.id, patch };
 }
 
@@ -373,9 +375,10 @@ function clear_row(table: WorkbookTable, row: number): DocumentOp {
 }
 
 /**
- * Table Design › Header Row: off, the header row leaves the table and its
- * cells are emptied; on, the names come back in the row above the data,
- * which shifts down first when that row isn't free, as in Excel.
+ * Table Design › Header Row: off, the header row leaves the table, its cells
+ * are emptied and the table's filter buttons go, as Excel turns AutoFilter off
+ * with it; the column names stay with the table. On, the names come back in
+ * the row above the data, which must be free.
  */
 function header_row(
   host: CellCommandsHost,
@@ -390,23 +393,21 @@ function header_row(
       update(table, {
         headerRow: false,
         range: { ...range, start: { ...range.start, row: range.start.row + 1 } },
+        autoFilter: null,
       }),
     ];
   }
-  // Free cells above take the header; otherwise the table moves down a row under it.
+  // The header needs the free row above the data: a table's cells never shift
+  // in part, so cells there refuse it with Excel's message.
   const above = range.start.row - 1;
-  const free = row_free(host, range, above);
-  const room = free ? [] : row_room(host, range, range.start.row);
-  if (typeof room === "string") return room;
-  const header = free ? above : range.start.row;
-  const end = free ? range.end : { ...range.end, row: range.end.row + 1 };
+  if (!row_free(host, range, above)) return SHIFT_TABLE;
   const names: DocumentOp[] = table.columns.map((column, index) => ({
     op: "set",
-    addr: { sheet: range.sheet, row: header, col: range.start.col + index },
+    addr: { sheet: range.sheet, row: above, col: range.start.col + index },
     value: { kind: "literal", value: column.name },
   }));
-  const moved = { ...range, start: { ...range.start, row: header }, end };
-  return [...room, ...names, update(table, { headerRow: true, range: moved })];
+  const grown = { ...range, start: { ...range.start, row: above } };
+  return [...names, update(table, { headerRow: true, range: grown })];
 }
 
 /**

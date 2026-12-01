@@ -40,8 +40,8 @@ While the active cell is in a table, the ribbon shows Excel's **Table Design** t
 | --- | --- | --- |
 | Properties | Table Name | Renames the table; formulas that refer to it follow. Excel's messages refuse a name that isn't valid or is taken. |
 | Properties | Resize Table | Excel's dialog: the header row stays in its row and the new range overlaps the old one. Columns that stay keep their names. |
-| Table Style Options | Header Row | Off, the header row leaves the table and its cells are emptied; on, the names come back above the data. |
-| Table Style Options | Total Row | A row under the data with "Total" and a `SUBTOTAL` of the last column, as Excel writes it. |
+| Table Style Options | Header Row | Off, the header row leaves the table, its cells are emptied and the filter buttons go, as Excel turns AutoFilter off with it; the column names stay. On, the names come back in the row above the data. A value in that row refuses it with Excel's message, because a table's cells never shift in part. |
+| Table Style Options | Total Row | A row under the data with "Total" and a `SUBTOTAL` of the last column, as Excel writes it. Cells under the table shift down to make room. |
 | Table Style Options | Banded Rows, Banded Columns, First Column, Last Column | The style's parts, saved with the table. |
 | Table Style Options | Filter Button | Whether Excel shows the table's filter buttons, saved and written to XLSX. The grid doesn't draw them on the header: its [AutoFilter](/docs/features/data/autofilter/) is one per sheet, and a table's own filter rules are kept for Excel, not applied. |
 | Table Styles | Quick Styles | The same gallery as Format as Table. |
