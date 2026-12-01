@@ -103,7 +103,9 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         if (button.closest(".sheetwrite-ribbon-row") !== null) continue;
         if (button.closest('.sheetwrite-ribbon-group[aria-label="Zoom"]') !== null) continue;
         // A large split button's face is its icon: the arrow half under it shows the label.
-        const arrow = button.parentElement?.querySelector(":scope > .sheetwrite-ribbon-split-arrow");
+        const arrow = button.parentElement?.querySelector(
+          ":scope > .sheetwrite-ribbon-split-arrow",
+        );
         if (arrow != null && arrow !== button && has_text(arrow)) continue;
         found.push(`${where} shows an icon without its label`);
       }

@@ -543,8 +543,8 @@
 }
 
 /* A large split button, as in Excel: the face shows the icon, and the arrow
-   half under it shows the label and caret, so it is at least the pointer's
-   target tall (WCAG 2.5.8). Anywhere else the face keeps its label and the
+   half under it shows the label over the caret, where a large button shows
+   its label, so it is at least the pointer's target tall (WCAG 2.5.8). Anywhere else the face keeps its label and the
    arrow is the caret alone. The joint runs across. */
 .sheetwrite-ribbon-split-arrow > .sheetwrite-label {
   display: none;
@@ -576,9 +576,10 @@
       *
   )
   > .sheetwrite-ribbon-button {
-  flex: 1 1 auto;
+  flex: none;
   height: auto;
   min-height: 0;
+  padding-block-end: 0;
   border-radius: var(--sheetwrite-radius) var(--sheetwrite-radius) 0 0;
 }
 
@@ -608,8 +609,9 @@
       *
   )
   > .sheetwrite-ribbon-split-arrow {
-  flex-wrap: wrap;
-  align-content: center;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
   width: auto;
   height: auto;
   min-height: var(--sheetwrite-target, var(--sheetwrite-chip-min));

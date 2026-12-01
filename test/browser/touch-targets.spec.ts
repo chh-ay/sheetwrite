@@ -83,7 +83,7 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   await expect(ribbon.getByRole("button", { name: /^Sort/ }).first()).toBeVisible();
 });
 
-test("on a desktop the ribbon's split arrows are 24 px wide and its font, size and number boxes 24 px tall", async ({
+test("on a desktop the ribbon's split arrows and its font, size and number boxes and their list buttons are at least 24 px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
@@ -91,9 +91,11 @@ test("on a desktop the ribbon's split arrows are 24 px wide and its font, size a
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
   const arrows = await targets(page, ".sheetwrite-ribbon .sheetwrite-ribbon-split-arrow");
   const boxes = await targets(page, ".sheetwrite-ribbon input[role=combobox]");
+  const lists = await targets(page, ".sheetwrite-ribbon-combo > .sheetwrite-icon-slot");
   expect(arrows.length).toBeGreaterThan(0);
   expect(boxes.map((target) => target.name)).toEqual(["Font", "Font Size", "Number Format"]);
-  expect(arrows.filter((target) => target.width < 24)).toEqual([]);
+  expect(lists).toHaveLength(3);
+  expect(too_small([...arrows, ...lists])).toEqual([]);
   expect(boxes.filter((target) => target.height < 24)).toEqual([]);
 });
 
@@ -120,7 +122,7 @@ test.describe("on a touch screen", () => {
     }
     const paste = await targets(page, '[aria-label="Paste options"]');
     expect(paste).toHaveLength(1);
-    expect(too_small(paste)).toEqual([]);
+    expect(paste.filter((target) => target.width < 44 || target.height < 44)).toEqual([]);
 
     // The active tab's options button sits in the tab's own right padding.
     const sheet_tabs = await targets(
