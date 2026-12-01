@@ -920,7 +920,13 @@ function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): Ribbon
       context.run(spec.id, () => spec.apply(context.grid, value));
       context.focusGrid();
     });
-    context.popup.open(trigger, surface, { role: "menu", label: spec.label, focus: keyboard });
+    // In a collapsed group on a phone, the gallery takes the group's place, with Back.
+    context.popup.open(trigger, surface, {
+      role: "menu",
+      label: spec.label,
+      focus: keyboard,
+      drillIn: true,
+    });
   };
   trigger.addEventListener("click", (event) => open(from_keyboard(event)));
   trigger.addEventListener("keydown", (event) => {

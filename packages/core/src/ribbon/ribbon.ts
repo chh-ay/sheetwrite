@@ -242,6 +242,8 @@ export class Ribbon {
       tab.dataset.short = spec.shortLabel;
       tab.setAttribute("aria-label", spec.label);
     }
+    // A contextual tab (contextual-tabs.ts) names itself in the accent colour, as Excel's do.
+    if (spec.contextual !== undefined) tab.dataset.contextual = "";
     tab.setAttribute("role", "tab");
     tab.addEventListener("click", () => {
       if (this.minimized) this.set_minimized(false);

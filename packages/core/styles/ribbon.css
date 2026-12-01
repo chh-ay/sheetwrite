@@ -190,6 +190,12 @@
   display: none;
 }
 
+/* A contextual tab (Table Design) names itself in the accent colour, as
+   Excel marks the tabs that come with the selected object. */
+.sheetwrite-ribbon-tab[data-contextual] {
+  color: var(--sheetwrite-color-accent);
+}
+
 /* The selected tab takes the panel's colours and an accent rule along its
    bottom edge, as if the panel continued up into it. */
 .sheetwrite-ribbon-tab[aria-selected="true"] {

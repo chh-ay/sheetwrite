@@ -3,7 +3,7 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
-import { fitPopup, type PopupPlacement, popupPosition } from "../menu-surface.js";
+import { drillsDown, fitPopup, type PopupPlacement, popupPosition } from "../menu-surface.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
@@ -24,6 +24,12 @@ export interface PopupOptions {
   readonly focus: boolean;
   /** Runs after the popup closes, e.g. to move a borrowed group body back. */
   readonly onClose?: () => void;
+  /**
+   * On a phone or touch screen (`drillsDown`), a popup opened from inside
+   * another takes its place, with Back first, as the context menu's submenus
+   * do, instead of stacking over it.
+   */
+  readonly drillIn?: boolean;
 }
 
 interface OpenPopup {
@@ -35,6 +41,8 @@ interface OpenPopup {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
   readonly onClose: (() => void) | undefined;
+  /** The parent a drill-in popup covers; it shows again when this one closes. */
+  readonly covers: HTMLElement | undefined;
 }
 
 /** Whether the trigger left the position its popup was placed against. */
@@ -97,6 +105,8 @@ export class RibbonPopup {
     let parents = this.stack.length;
     while (parents > 0 && !this.stack[parents - 1]?.surface.contains(trigger)) parents -= 1;
     this.close_above(parents, false);
+    const parent = parents > 0 ? this.stack[parents - 1]?.surface : undefined;
+    const covers = options.drillIn === true && drillsDown() ? parent : undefined;
 
     popup_serial += 1;
     surface.id = `sheetwrite-ribbon-popup-${popup_serial}`;
@@ -108,6 +118,7 @@ export class RibbonPopup {
     surface.addEventListener("keydown", this.on_keydown);
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", surface.id);
+    if (covers !== undefined) surface.prepend(this.back_row(trigger, covers));
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
@@ -119,11 +130,40 @@ export class RibbonPopup {
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       onClose: options.onClose,
+      covers,
     });
-    this.place(anchor, surface);
+    if (covers === undefined) this.place(anchor, surface);
+    else this.place_over(covers, surface);
 
     const first = options.focus ? surface.querySelector<HTMLElement>(NAVIGABLE) : null;
     if (first !== null) focusInSurface(surface, first);
+  }
+
+  /** A drill-in popup's first row: Back, which shows the popup it covers again. */
+  private back_row(trigger: HTMLElement, covers: HTMLElement): HTMLButtonElement {
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "sheetwrite-row sheetwrite-ribbon-back";
+    back.setAttribute("aria-label", `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`);
+    const label = document.createElement("span");
+    label.className = "sheetwrite-label";
+    label.textContent = "‹ Back";
+    back.append(label);
+    back.addEventListener("click", () => this.closeFrom(trigger, true));
+    return back;
+  }
+
+  /**
+   * In the place of the popup it covers, at least as wide, which hides until
+   * Back. It keeps its box, so the trigger inside it keeps its place too.
+   */
+  private place_over(covers: HTMLElement, surface: HTMLElement): void {
+    const box = covers.getBoundingClientRect();
+    surface.style.position = "fixed";
+    surface.style.left = covers.style.left;
+    surface.style.top = covers.style.top;
+    surface.style.minWidth = `${box.width}px`;
+    covers.style.visibility = "hidden";
   }
 
   /** Close the popup `trigger` opened, and any popups opened from inside it. */
@@ -157,6 +197,7 @@ export class RibbonPopup {
       popup.surface.remove();
       popup.trigger.setAttribute("aria-expanded", "false");
       popup.trigger.removeAttribute("aria-controls");
+      popup.covers?.style.removeProperty("visibility");
       popup.onClose?.();
       focus_target = popup.trigger;
     }
