@@ -385,6 +385,19 @@ export interface GridActions {
    * read-only grid.
    */
   dataValidation(): void;
+  /**
+   * Open Excel's Create Table dialog (Insert › Table, Ctrl+T or Ctrl+L). It
+   * starts on the selected range, or the current region around the active
+   * cell, with "My table has headers" checked when the first row looks like
+   * headers. OK makes the range a workbook table named Table1, Table2 and so
+   * on, with Excel's default style, as one undoable step: header cells become
+   * the column names, merged cells in the range are unmerged, and without
+   * headers a header row of Column1, Column2… is inserted above the data. A
+   * range that overlaps another table is refused with Excel's message. The
+   * dialog's code loads the first time it opens. Does nothing on a read-only
+   * grid.
+   */
+  createTable(): void;
   /** Hide the given zero-based rows, or the focus cell's row when none are given. */
   hideRows(rows?: readonly number[]): void;
   /** Show the given zero-based rows again, or every hidden row when none are given. */
@@ -467,6 +480,30 @@ export interface GridActions {
    */
   deleteNote(): void;
   /**
+   * Excel's Previous Note: select the note before the active cell, in sheet
+   * order and then by rows, wrapping from the first note to the last, and
+   * open its editor; a read-only grid shows the note. Hidden sheets are
+   * skipped. Does nothing in a workbook without notes.
+   */
+  previousNote(): void;
+  /** Excel's Next Note: as {@link GridActions.previousNote}, forwards. */
+  nextNote(): void;
+  /**
+   * Excel's Show/Hide Note: keep the focus cell's note on screen beside its
+   * cell, or stop keeping it there, as one undoable step. The note's
+   * `visible` is saved in the workbook and in XLSX, as Excel saves it. Does
+   * nothing on a cell without a note or on a read-only grid. Its command
+   * state is `showHideNote`.
+   */
+  showHideNote(): void;
+  /**
+   * Excel's Show All Notes: show every note beside its cell, on every sheet,
+   * or only the notes shown with {@link GridActions.showHideNote}. Like
+   * Excel's, it is a display setting for the session, not saved in the
+   * workbook. Its command state is `showAllNotes`.
+   */
+  showAllNotes(): void;
+  /**
    * Open a list of the column's entries under the focus cell, as Alt+Down does.
    * This is Excel's Pick From Drop-down List: the text entries of the column
    * above and below the cell, sorted. Does nothing when there are none, or on a
@@ -513,6 +550,8 @@ export type ToolbarActionName =
   | "versionHistory"
   | "saveVersion"
   | "newDashboard"
+  | "showHideNote"
+  | "showAllNotes"
   | "undo"
   | "redo"
   | "separator";
@@ -544,6 +583,12 @@ export interface SelectionSummary {
   readonly count: number;
   /** Cells that hold a number (dates are numbers too). */
   readonly numericCount: number;
+  /**
+   * Cells that hold a formula's error value, such as `#DIV/0!`. While any is
+   * selected, Excel's status bar shows only the counts, with no Sum,
+   * Average, Min or Max.
+   */
+  readonly errorCount: number;
   readonly sum: number;
   /** Mean of the numeric cells; null when there are none. */
   readonly average: number | null;
@@ -667,6 +712,7 @@ export type ContextMenuActionName =
   | "exportXlsx"
   | "editNote"
   | "deleteNote"
+  | "showHideNote"
   | "pivotFields"
   | "insertCells"
   | "deleteCells"
@@ -740,7 +786,8 @@ export type KeyboardAction =
   | "unhideColumns"
   | "insertCells"
   | "deleteCells"
-  | "formatCells";
+  | "formatCells"
+  | "createTable";
 
 /** Overrides replace all default keys for an action; null disables that action's keys. */
 export interface KeyboardOptions {
@@ -1774,7 +1821,10 @@ export interface Grid {
    * whole transaction (`"atomic"`) or only itself (`"partial"`).
    */
   setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
-  /** Set the plain-text note on `addr`; null or an empty string removes it. */
+  /**
+   * Set the plain-text note on `addr`; null or an empty string removes it. A
+   * note keeps its visibility (`CellNote.visible`); a new note is hidden.
+   */
   setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
   /** The note on `addr`, or null. */
   getNote(addr: CellAddress): string | null;

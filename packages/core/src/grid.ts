@@ -74,11 +74,12 @@ import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
-import { type NoteCell, NotePopover } from "./note-popover.js";
+import { type NoteCell, type NotedCell, NotePopover } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import { ObjectLayer } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import { attachPanelTriggers, showPivotFields, showSortPanel } from "./panels/panel-loader.js";
+import type { PivotFieldButton } from "./pivot-buttons.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
   type PaintedCells,
@@ -158,6 +159,7 @@ import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
   AutoFilter,
+  CellNote,
   ColumnFilter,
   DataValidationRule,
   DocumentOp,
@@ -195,7 +197,7 @@ import type {
   SheetLifecycleResult,
 } from "./types/grid.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
-import type { CellRenderer, Renderer, Theme } from "./types/render.js";
+import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 import type {
   ApplyTransactionResult,
@@ -286,6 +288,8 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "versionHistory",
   "saveVersion",
   "newDashboard",
+  "showHideNote",
+  "showAllNotes",
   "undo",
   "redo",
 ];
@@ -1229,7 +1233,23 @@ export class GridImpl implements Grid {
         else runCellCommand(this.cell_commands(), command);
       },
       openAutoFilter: (col) =>
-        this.with_auto_filter_menu((filters, host) => filters.openAutoFilterMenu(host, col)),
+        this.with_filter_menu(
+          () => import("./autofilter-actions.js"),
+          (filters, host) => filters.openAutoFilterMenu(host, col),
+        ),
+      pivotButtonAt: (row, col) => {
+        const data_row = this.to_data_row(row);
+        return (
+          this.pivot_field_buttons().find(
+            (button) => button.row === data_row && button.col === col,
+          ) ?? null
+        );
+      },
+      openPivotDropdown: (button) =>
+        this.with_filter_menu(
+          () => import("./pivot-dropdown.js"),
+          (pivots, host) => pivots.openPivotDropdown(host, button),
+        ),
       holdKey: (key) => this.command_loads > 0 && this.held_keys.push(key) > 0,
       autoComplete: () => this.config?.autoComplete !== false,
       store: this.store,
@@ -1324,9 +1344,25 @@ export class GridImpl implements Grid {
         const cell = this.interactions.cellAtPointer(client_x, client_y);
         return cell ? this.note_cell(cell.row, cell.col) : null;
       },
-      noteAt: (address) => this.getNote(address),
+      noteAt: (address) => this.note_at(address),
       cellRect: (cell) => this.cell_client_rect(cell.row, cell.col),
-      editorLabel: (cell) => `Note for ${this.column_header(cell.col)}, row ${cell.row + 1}`,
+      shownNotes: (all) => this.shown_notes(all),
+      cellsRect: () => {
+        const box = this.scroller.getBoundingClientRect();
+        const left = box.left + this.scroller.clientLeft;
+        const top = box.top + this.scroller.clientTop;
+        return {
+          left: left + this.theme.rowHeaderWidth,
+          top: top + this.theme.headerHeight,
+          right: left + this.scroller.clientWidth,
+          bottom: top + this.scroller.clientHeight,
+        };
+      },
+      // A1 references and the row headers count sheet rows, not view rows.
+      editorLabel: ({ address }) =>
+        this.presentation === "spreadsheet"
+          ? `Note for ${cellA1(address.row, address.col)}`
+          : `Note for ${this.column_header(address.col)}, row ${address.row + 1}`,
       commit: (address, text) => this.setNote(address, text),
       returnFocus: () => this.host.focus(),
     });
@@ -1363,6 +1399,7 @@ export class GridImpl implements Grid {
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
+      pivotButtons: () => this.pivot_field_buttons(),
       scheduleRender: () => this.schedule_render(),
     });
 
@@ -1442,13 +1479,18 @@ export class GridImpl implements Grid {
         const { autoFilter: auto_filter, filters } = this.sheet();
         return auto_filter && (filters?.length ?? 0) > 0 ? autoFilterBody(auto_filter) : undefined;
       },
-      // Header text ends before the filter buttons, as in Excel.
-      filterHeader: () => {
+      // Header text ends before the filter buttons of an AutoFilter and of a
+      // pivot's fields, as in Excel.
+      filterHeaders: () => {
+        const spans: FilterHeaderSpan[] = [];
         const range = this.sheet().autoFilter?.range;
         const row = range ? this.to_view_row(range.start.row) : null;
-        return range && row !== null
-          ? { row, start: range.start.col, end: range.end.col }
-          : undefined;
+        if (range && row !== null) spans.push({ row, start: range.start.col, end: range.end.col });
+        for (const button of this.pivot_field_buttons()) {
+          const view_row = this.to_view_row(button.row);
+          if (view_row !== null) spans.push({ row: view_row, start: button.col, end: button.col });
+        }
+        return spans.length > 0 ? spans : undefined;
       },
       renderer: () => this.renderer,
       domOverlay: this.dom_overlay,
@@ -2504,6 +2546,66 @@ export class GridImpl implements Grid {
     };
   }
 
+  /**
+   * The active sheet's notes shown with Show/Hide Note, or with `all` every
+   * note, on rows and columns that show, at their view cells.
+   */
+  private shown_notes(all: boolean): NotedCell[] {
+    const sheet = this.sheet();
+    const noted: NotedCell[] = [];
+    for (const note of sheet.notes ?? []) {
+      if (!all && note.visible !== true) continue;
+      const row = this.to_view_row(note.addr.row);
+      if (row === null || sheet.columns[note.addr.col]?.visible === false) continue;
+      noted.push({ cell: this.note_cell(row, note.addr.col), text: note.text });
+    }
+    return noted;
+  }
+
+  /**
+   * Previous Note and Next Note: select the note before or after the active
+   * cell, in the workbook's sheet order and each sheet's reading order (by
+   * rows, as Find searches), wrapping at the ends; hidden sheets are skipped.
+   * As in Excel, its editor opens; a read-only grid shows the note instead.
+   */
+  private step_note(direction: 1 | -1): void {
+    const sheets = this.store.getWorkbook().sheets;
+    const here = this.getActiveSheetCell();
+    const current = {
+      sheet_index: sheets.findIndex((sheet) => sheet.id === this.active_sheet),
+      row: here?.row ?? -1,
+      col: here?.col ?? -1,
+    };
+    const compare = (a: typeof current, b: typeof current): number =>
+      a.sheet_index - b.sheet_index || a.row - b.row || a.col - b.col;
+
+    const notes = sheets
+      .flatMap((sheet, sheet_index) =>
+        (sheet.visibility ?? "visible") === "visible"
+          ? (sheet.notes ?? []).map(({ addr }) => ({ sheet_index, ...addr }))
+          : [],
+      )
+      .sort(compare);
+    // The sorted notes after the active cell, and from it on; an index of -1
+    // (none) falls through to the wrap.
+    const after = notes.findIndex((note) => compare(note, current) > 0);
+    const from = notes.findIndex((note) => compare(note, current) >= 0);
+    const target =
+      direction === 1
+        ? (notes[after] ?? notes[0])
+        : (notes[(from === -1 ? notes.length : from) - 1] ?? notes.at(-1));
+    if (!target) return;
+
+    const address = { sheet: target.sheet, row: target.row, col: target.col };
+    if (!this.goToCell(address)) return;
+    const row = this.to_view_row(address.row);
+    if (row === null) return;
+
+    const cell = this.note_cell(row, address.col);
+    if (this.read_only) this.notes.showCard(cell);
+    else this.notes.edit(cell);
+  }
+
   beginEdit(row: number, col: number, initial?: string, selectAll = false): void {
     this.interactions.beginEdit(row, col, initial, selectAll);
   }
@@ -3541,16 +3643,25 @@ export class GridImpl implements Grid {
     return this.auto_filter_host;
   }
 
-  /** Run `run` with the AutoFilter dropdown's code, which loads on first use, as the find bar's does. */
-  private with_auto_filter_menu(
-    run: (filters: typeof import("./autofilter-actions.js"), host: AutoFilterHost) => void,
+  /** Excel's field buttons in the headers of the active sheet's pivots. */
+  private pivot_field_buttons(): PivotFieldButton[] {
+    return storeEngine(this.store)?.pivotFieldButtons(this.active_sheet) ?? [];
+  }
+
+  /**
+   * Run `run` with the code of the AutoFilter dropdown or of a pivot field's
+   * dropdown, which share one menu and load on first use, as the find bar's does.
+   */
+  private with_filter_menu<Module>(
+    load: () => Promise<Module>,
+    run: (module: Module, host: AutoFilterHost) => void,
   ): void {
     if (this.lifetime.closed) return;
     const build = this.auto_filter_builds.current();
     this.load_command(
-      import("./autofilter-actions.js"),
-      (filters) => {
-        if (!build.closed) run(filters, this.auto_filter());
+      load(),
+      (module) => {
+        if (!build.closed) run(module, this.auto_filter());
       },
       (error: unknown) => {
         if (build.closed) return;
@@ -3621,6 +3732,14 @@ export class GridImpl implements Grid {
         void data_validation_command({ dialogs: this.dialog_host, style: this.style_deps });
       },
     );
+  }
+
+  /** Insert › Table; the command and its dialog load the first time it opens. */
+  private create_table(): void {
+    this.load_command(import("./create-table.js"), ({ createTableCommand: create_table }) => {
+      if (this.lifetime.closed) return;
+      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() });
+    });
   }
 
   /** What the commands of `cell-commands.ts` use; built on first use. */
@@ -4453,10 +4572,14 @@ export class GridImpl implements Grid {
   }
 
   getNote(addr: CellAddress): string | null {
+    return this.note_at(addr)?.text ?? null;
+  }
+
+  private note_at(addr: CellAddress): CellNote | null {
     return (
       this.sheet_by_id(addr.sheet)?.notes?.find(
         (note) => note.addr.row === addr.row && note.addr.col === addr.col,
-      )?.text ?? null
+      ) ?? null
     );
   }
 
@@ -4695,6 +4818,7 @@ export class GridImpl implements Grid {
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),
       dataValidation: () => this.data_validation(),
+      createTable: () => this.create_table(),
       hideRows: (rows) => {
         const span = this.selected_rows();
         const targets =
@@ -4786,6 +4910,32 @@ export class GridImpl implements Grid {
 
         const { address } = this.note_cell(focus.row, focus.col);
         if (this.getNote(address) !== null) this.setNote(address, null);
+      },
+      previousNote: () => this.step_note(-1),
+      nextNote: () => this.step_note(1),
+      showHideNote: () => {
+        const focus = this.selection.focusCell;
+        if (this.read_only || !focus) return;
+
+        const { address } = this.note_cell(focus.row, focus.col);
+        const note = this.note_at(address);
+        if (note === null) return;
+        // Saved in the workbook, as Excel saves a note's visibility.
+        this.document.commit(
+          [
+            {
+              op: "setNote",
+              addr: { ...address },
+              text: note.text,
+              visible: note.visible !== true,
+            },
+          ],
+          "api",
+        );
+      },
+      showAllNotes: () => {
+        this.notes.toggleAllShown();
+        this.emit_command_state_change();
       },
       pickFromList: () => {
         const focus = this.selection.focusCell;
@@ -4945,6 +5095,18 @@ export class GridImpl implements Grid {
         disabled: this.read_only || isDashboard(this.sheet()),
         activity: this.sheet().autoFilter ? "active" : "inactive",
       };
+    }
+    if (command === "showHideNote") {
+      const focus = this.selection.focusCell;
+      const note = focus ? this.note_at(this.note_cell(focus.row, focus.col).address) : null;
+      // As in Excel, Show/Hide Note greys out on a cell without a note.
+      return {
+        disabled: this.read_only || note === null,
+        activity: note?.visible === true ? "active" : "inactive",
+      };
+    }
+    if (command === "showAllNotes") {
+      return { disabled: false, activity: this.notes.allShown ? "active" : "inactive" };
     }
     if (command === "importXlsx") {
       return {
