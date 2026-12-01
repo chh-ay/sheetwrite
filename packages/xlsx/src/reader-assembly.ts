@@ -284,6 +284,7 @@ export function buildWorkbookSheets(
     const native_notes = source.notes.map((note) => ({
       addr: { sheet: id, row: note.row, col: note.col },
       text: note.text,
+      ...(note.visible ? { visible: true } : {}),
     }));
     const notes = source.hasComments ? native_notes : (structuredClone(meta?.notes) ?? []);
     const hyperlinks = snapshot_hyperlinks(source, meta, id, order, sheet_ids, context);

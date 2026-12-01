@@ -287,8 +287,8 @@ it("lays out header text before the filter button for every alignment, as Excel 
   const style_ids = Uint32Array.from({ length: 12 }, (_, cell) => (cell < 2 ? cell + 1 : 0));
   const view = make_view(style_ids, [{}, { align: "right" }, { align: "center" }], [0, 1, 2, 3]);
   (view.values as string[]).splice(0, 4, "Revenue", "Units", "Region of sale", "");
-  const filter_header = { row: 0, start: 0, end: 3 };
-  const ctx = render(view, layout, { ...UNIFORM_VIEWPORT, filterHeader: filter_header });
+  const filter_headers = [{ row: 0, start: 0, end: 3 }];
+  const ctx = render(view, layout, { ...UNIFORM_VIEWPORT, filterHeaders: filter_headers });
 
   // Each 100 px cell's 16 px button sits 6 px from the right gridline, at
   // 78 px, and its text box ends 6 px before it, at 72 px.

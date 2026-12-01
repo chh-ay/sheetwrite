@@ -10,22 +10,25 @@ export const DEFAULT_XLSX_RESOURCE_LIMITS: Readonly<XlsxResourceLimits> = Object
   // Bound caller input and the single returned byte array.
   maxInputBytes: 32 * 1024 * 1024,
   maxOutputBytes: 128 * 1024 * 1024,
-  // Bound archive fan-out and decompression, including zip-bomb ratios.
+  // Bound archive fan-out and decompression, including zip-bomb ratios. One
+  // worksheet of `maxCells` numbers is about 170 MiB of XML.
   maxArchiveEntries: 1_024,
-  maxEntryUncompressedBytes: 64 * 1024 * 1024,
-  maxTotalUncompressedBytes: 256 * 1024 * 1024,
+  maxEntryUncompressedBytes: 256 * 1024 * 1024,
+  maxTotalUncompressedBytes: 512 * 1024 * 1024,
   maxPreservedBytes: 64 * 1024 * 1024,
   maxCompressionRatio: 100,
   // SpreadsheetML worksheet compatibility dimensions.
   maxSheets: 256,
   maxRowsPerSheet: 1_048_576,
   maxColumnsPerSheet: 16_384,
-  // Bound aggregate conversion collections.
-  maxCells: 1_000_000,
+  // Bound aggregate conversion collections. Four whole columns at Excel's row
+  // limit; importing that many numbers into a store peaks at about 1.6 GB.
+  maxCells: 4_194_304,
   maxMerges: 100_000,
   maxSharedStrings: 1_000_000,
   maxStyles: 65_536,
-  // Bound each hand-parsed XML part independently.
+  // Bound each hand-parsed XML part independently. A worksheet's rows are
+  // released once read, so only the elements held at once count.
   maxXmlElements: 2_000_000,
   maxXmlDepth: 64,
   maxXmlAttributesPerElement: 128,

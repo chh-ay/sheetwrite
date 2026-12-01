@@ -380,10 +380,15 @@ function note_key(note: CellNote): string {
   return `${note.addr.row}:${note.addr.col}`;
 }
 
+/** Whether `other` is `note` with the same text, shown or hidden alike. */
+function same_note(note: CellNote, other: CellNote | undefined): boolean {
+  return other?.text === note.text && (other.visible === true) === (note.visible === true);
+}
+
 /**
  * Note changes inside `rect`. `clear` removes each current note that the
- * version does not have with the same text. `set` writes each historical note
- * that the current notes do not have with the same text.
+ * version does not have with the same text and visibility. `set` writes each
+ * historical note that the current notes do not have alike.
  */
 function note_operations(
   sheet: SheetId,
@@ -396,7 +401,7 @@ function note_operations(
 
   const clear: DocumentOp[] = [];
   for (const note of current.filter(inside)) {
-    if (kept.get(note_key(note))?.text !== note.text) {
+    if (!same_note(note, kept.get(note_key(note)))) {
       clear.push({ op: "setNote", addr: { ...note.addr, sheet }, text: null });
     }
   }
@@ -404,8 +409,13 @@ function note_operations(
   const set: DocumentOp[] = [];
   const current_by_key = new Map(current.filter(inside).map((note) => [note_key(note), note]));
   for (const note of kept.values()) {
-    if (current_by_key.get(note_key(note))?.text !== note.text) {
-      set.push({ op: "setNote", addr: { ...note.addr, sheet }, text: note.text });
+    if (!same_note(note, current_by_key.get(note_key(note)))) {
+      set.push({
+        op: "setNote",
+        addr: { ...note.addr, sheet },
+        text: note.text,
+        visible: note.visible === true,
+      });
     }
   }
 
