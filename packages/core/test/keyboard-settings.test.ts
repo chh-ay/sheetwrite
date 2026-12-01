@@ -177,35 +177,51 @@ describe("opening the panel", () => {
 });
 
 describe("Excel's defaults on each platform", () => {
-  // Firefox reserves none of the defaults, so any warning comes from a default
-  // the operating system keeps, such as Ctrl with the Windows or Super key.
   const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0";
   const FIREFOX_WINDOWS =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0";
+  const WEBKIT_LINUX =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
+  const row = (panel: HTMLElement, action: string): HTMLElement => {
+    const found = panel.querySelector<HTMLElement>(`tr[data-action="${action}"]`);
+    if (found === null) throw new Error(`no ${action} row`);
+    return found;
+  };
+  const chips = (element: HTMLElement, selector = ""): string =>
+    [...element.querySelectorAll(`.sheetwrite-keys-chip${selector} .sheetwrite-keys-change`)]
+      .map((chip) => chip.textContent)
+      .join(", ");
+
+  // Pressed in each browser on Linux: Chromium and Firefox keep Ctrl+T and
+  // pass Ctrl+L to the page; WebKitGTK keeps both. Safari keeps ⌘T.
   it.each([
-    ["Linux x86_64", FIREFOX_LINUX, "Ctrl+Alt+V", null],
-    ["Win32", FIREFOX_WINDOWS, "Ctrl+Alt+V", null],
-    // Excel for Mac's Ctrl+Cmd+V opens Paste Special too, on macOS only.
-    ["MacIntel", SAFARI_MAC, "⌘⌥V, ⌃⌘V", "pasteSpecial"],
+    ["Linux x86_64", CHROME_LINUX, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+T"],
+    ["Linux x86_64", FIREFOX_LINUX, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+T"],
+    ["Linux x86_64", WEBKIT_LINUX, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+L, Ctrl+T"],
+    ["Win32", FIREFOX_WINDOWS, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+T"],
+    // Excel for Mac's Ctrl+Cmd+V opens Paste Special too, and Ctrl+T Create Table, on macOS only.
+    ["MacIntel", SAFARI_MAC, "⌘⌥V, ⌃⌘V", "pasteSpecial", "⌃T, ⌘T", "⌘T"],
   ] as const)(
-    "gives %s only Paste Special keys the page receives",
-    async (platform, agent, label, ctrl_cmd_v) => {
+    "gives %s (%s) the keys the page receives, and marks the ones it never does",
+    async (platform, agent, label, ctrl_cmd_v, table_keys, unavailable) => {
       set_navigator(platform, agent);
       const { grid, host } = setup();
       const panel = await open(grid, host);
 
-      const paste_special = panel.querySelector<HTMLElement>('tr[data-action="pasteSpecial"]')!;
-      expect(
-        [...paste_special.querySelectorAll(".sheetwrite-keys-change")]
-          .map((chip) => chip.textContent)
-          .join(", "),
-      ).toBe(label);
-      // Firefox reserves no default; Safari keeps ⌘⇧3 for Date.
-      const warned = platform === "MacIntel" ? paste_special : panel;
-      expectSame(warned.querySelector(".sheetwrite-keys-warning"), null);
+      const paste_special = row(panel, "pasteSpecial");
+      expect(chips(paste_special)).toBe(label);
+      expectSame(paste_special.querySelector(".sheetwrite-keys-warning"), null);
       const event = new KeyboardEvent("keydown", { key: "v", ctrlKey: true, metaKey: true });
       expect(new Keymap().action(event)).toBe(ctrl_cmd_v);
+
+      // Create Table keeps Excel's keys; the ones the browser keeps are struck through and explained.
+      const table = row(panel, "createTable");
+      expect(chips(table)).toBe(table_keys);
+      expect(chips(table, "[data-unavailable]")).toBe(unavailable);
+      expect(table.querySelectorAll(".sheetwrite-keys-warning")).toHaveLength(
+        unavailable.split(", ").length,
+      );
     },
   );
 });

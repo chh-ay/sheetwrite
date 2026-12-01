@@ -30,25 +30,46 @@ export interface SpillOutput {
   readonly values: readonly CellScalar[];
 }
 
+/** A formula cell's current value, as core computes it for an export. */
+export interface FormulaValue {
+  readonly row: number;
+  readonly col: number;
+  readonly value: CellScalar;
+}
+
 /** Columns per row in a `SheetDynamicArrays` key; above any sheet's column count. */
 const SPILL_KEY_COLUMNS = 2 ** 24;
 
-/** The key of the cell at `row`, `col` in `SheetDynamicArrays.spills`. */
+/** The key of the cell at `row`, `col` in `SheetDynamicArrays.spills` and `.values`. */
 export function spillKey(row: number, col: number): number {
   return row * SPILL_KEY_COLUMNS + col;
 }
 
-/** A worksheet's dynamic arrays while its cells are written. */
+/** A worksheet's formula results while its cells are written. */
 export interface SheetDynamicArrays {
   /** The installed spills, by `spillKey` of their formula cell. */
   readonly spills: ReadonlyMap<number, SpillOutput>;
+  /** Each formula cell's current value, by `spillKey`; written as its cached `<v>`. */
+  readonly values: ReadonlyMap<number, CellScalar>;
   /** Set once a cell is written as a dynamic array. */
   written: boolean;
 }
 
-/** The `t` attribute and `<v>` element of a formula's cached value, as Excel writes them. */
+/** Sheetwrite's circular-reference error, which Excel shows as 0 with a warning. */
+const CYCLE_ERROR = "#CYCLE!";
+/** A value still loading from a datasource page; it has no result to cache yet. */
+const LOADING_ERROR = "#LOADING!";
+
+/**
+ * The `t` attribute and `<v>` element of a formula's cached value, as Excel
+ * writes them. A circular reference is cached as Excel shows it, 0 with no
+ * error; a loading value is left uncached, and Excel calculates it on load.
+ */
 function cached_value(value: CellScalar | undefined): { type: string; element: string } {
-  if (value === undefined || value === null) return { type: "", element: "" };
+  if (value === undefined || value === null || value === LOADING_ERROR) {
+    return { type: "", element: "" };
+  }
+  if (value === CYCLE_ERROR) return { type: "", element: "<v>0</v>" };
   if (typeof value === "number") return { type: "", element: `<v>${value}</v>` };
   if (typeof value === "boolean") return { type: ' t="b"', element: `<v>${value ? 1 : 0}</v>` };
   if (Object.hasOwn(ERROR_VALUES, value)) return { type: ' t="e"', element: `<v>${value}</v>` };
@@ -66,8 +87,9 @@ function cell_reference(row: number, col: number): string {
 /**
  * A cell, written as Excel stores it. A formula whose result is an array, or
  * that `arrays` lists as an installed spill, is written as a dynamic array:
- * `cm` names the dynamic-array metadata and `<f>` covers the spill. Only an
- * installed spill has a cached value; Excel calculates the rest on load.
+ * `cm` names the dynamic-array metadata and `<f>` covers the spill. A formula
+ * carries its current value as the cached `<v>`, as Excel writes it, so
+ * previews and readers that don't calculate show it.
  */
 export function cellXml(
   snapshot: WorkbookSnapshot,
@@ -106,20 +128,20 @@ export function cellXml(
       formula = context.externalFormula?.(formula) ?? formula;
     }
     const text = escapeXml(encodeXstring(formula));
-    const spill =
-      value.kind === "formula" ? arrays.spills.get(spillKey(cell.row, cell.col)) : undefined;
+    const key = spillKey(cell.row, cell.col);
+    const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
+    const cached = cached_value(spill === undefined ? arrays.values.get(key) : spill.values[0]);
     if (
       spill === undefined &&
       (value.kind !== "formula" || context.arrayFormulas?.has(value.src) !== true)
     ) {
-      return `<c r="${reference}"${style_attribute}><f>${text}</f></c>`;
+      return `<c r="${reference}"${style_attribute}${cached.type}><f>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;
     const area =
       spill && (spill.rows > 1 || spill.cols > 1)
         ? `${reference}:${cellA1(spill.row + spill.rows - 1, spill.col + spill.cols - 1)}`
         : reference;
-    const cached = cached_value(spill?.values[0]);
     return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
   }
   if (value.value === null) return `<c r="${reference}"${style_attribute}/>`;

@@ -98,6 +98,12 @@ export class RibbonPopup {
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
+    // Fixed before it is attached: a surface in the page's flow, even for one
+    // layout, makes the browser's scroll anchoring scroll the page, which
+    // moves the trigger and closes the popup.
+    surface.style.position = "fixed";
+    surface.style.left = "0px";
+    surface.style.top = "0px";
     this.host.appendChild(surface);
     this.stack.push({
       surface,
@@ -159,9 +165,6 @@ export class RibbonPopup {
    * (ribbon.css), and scrolls when it is too tall for either side (`fitPopup`).
    */
   private place(anchor: DOMRect, surface: HTMLElement): void {
-    surface.style.position = "fixed";
-    surface.style.left = "0px";
-    surface.style.top = "0px";
     const origin = fitPopup(surface, anchor, POPUP_PLACEMENT);
     const { left, top } = popupPosition(anchor, origin, POPUP_PLACEMENT);
     surface.style.left = `${left - origin.left}px`;

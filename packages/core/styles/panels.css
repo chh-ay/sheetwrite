@@ -763,6 +763,13 @@ button.sheetwrite-panel-card {
   color: var(--sheetwrite-color-ink);
 }
 
+/* Keys the browser keeps never reach the page: struck through, with the
+   reason under the keys. */
+.sheetwrite-keys-chip[data-unavailable] .sheetwrite-label {
+  color: var(--sheetwrite-color-muted);
+  text-decoration: line-through;
+}
+
 .sheetwrite-keys-warning {
   margin: var(--sheetwrite-space-1) 0 0;
   color: var(--sheetwrite-color-danger-ink);

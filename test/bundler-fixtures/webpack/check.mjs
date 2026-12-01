@@ -31,6 +31,17 @@ const lazy_chunks = public_files.filter((path) => /(?:^|\/)worker-[^/]*\.js$/.te
 if (wasm.length !== 1) throw new Error(`Expected one webpack WASM asset, got ${wasm.length}`);
 if (!public_files.includes("main.js")) throw new Error("webpack emitted no initial main.js");
 
+// The Worker chunk is the one webpack starts for `new Worker(new URL(...))`.
+// Stats mark it as what makes it a worker: an entry chunk, which carries its
+// own runtime, that the page does not load initially. main.js is the one
+// initial entry; every other lazy chunk loads with `import()`, which the
+// markers below tell apart.
+const stats = JSON.parse(await readFile(resolve(root, "stats.json"), "utf8"));
+const workers = stats.chunks
+  .filter((chunk) => chunk.entry && !chunk.initial)
+  .flatMap((chunk) => chunk.files)
+  .filter((file) => file.endsWith(".js"));
+
 // `chunkFilename` names every lazy chunk `worker-*`, so tell the opt-in chrome
 // (the ribbon, the toolbar and the command model they share), the side panels,
 // the find bar and the built-in function table apart by content. All must stay out of
@@ -67,6 +78,9 @@ const DATA_VALIDATION_MARKER = "sheetwrite-data-validation";
 // Paste Special's choices and dialog load on first use; their class names
 // survive minifiers. Webpack may copy the dialog shell into the chunk.
 const PASTE_SPECIAL_MARKER = "sheetwrite-paste-special";
+// Insert › Table's command and its Create Table dialog load on first use; the
+// dialog's prompt survives minifiers. Webpack may copy the dialog shell into it.
+const CREATE_TABLE_MARKER = "Where is the data for your table?";
 // The Keyboard shortcuts panel loads on first use; its dialog class survives
 // minifiers. Like Format Cells, its chunk may hold a copy of the dialog shell.
 const KEYBOARD_SETTINGS_MARKER = "sheetwrite-keyboard-settings";
@@ -94,9 +108,6 @@ const REPLACEMENT_MARKER = "Disconnect collaboration before import";
 // webpack may give it a chunk of its own. Its formatter cache key survives
 // minifiers.
 const NUMBER_FORMAT_MARKER = "fixed:";
-// The dropdown, which the dialogs, panels, Find and the AutoFilter share;
-// webpack may give it a chunk of its own. Its list's class survives minifiers.
-const DROPDOWN_MARKER = "sheetwrite-dropdown";
 const chrome_chunks = [];
 const panel_chunks = [];
 const sort_panel_chunks = [];
@@ -107,19 +118,21 @@ const find_chunks = [];
 const auto_filter_chunks = [];
 const format_cells_chunks = [];
 const data_validation_chunks = [];
+const create_table_chunks = [];
 const keyboard_settings_chunks = [];
 const paste_special_chunks = [];
 const dialog_chunks = [];
 const sheet_tab_panel_chunks = [];
 const dashboard_chunks = [];
-const workers = [];
+// Lazy chunks no marker names, such as a command's own module; main.js stays free of them.
+const other_lazy_chunks = [];
 const addon_registry_chunks = [];
 const addon_seam_chunks = [];
 const document_chunks = [];
 const number_format_chunks = [];
-const dropdown_chunks = [];
 const chrome_code = [];
 for (const file of lazy_chunks) {
+  if (workers.includes(file)) continue;
   const code = await readFile(resolve(root, file), "utf8");
   if (code.includes(QUERY_PANEL_MARKER)) query_panel_chunks.push(file);
   else if (code.includes(EDIT_LINKS_PANEL_MARKER)) edit_links_panel_chunks.push(file);
@@ -138,6 +151,7 @@ for (const file of lazy_chunks) {
     chrome_code.push(code);
   } else if (code.includes(FIND_MARKER)) find_chunks.push(file);
   else if (code.includes(DATA_VALIDATION_MARKER)) data_validation_chunks.push(file);
+  else if (code.includes(CREATE_TABLE_MARKER)) create_table_chunks.push(file);
   else if (code.includes(FORMAT_CELLS_MARKER)) format_cells_chunks.push(file);
   else if (code.includes(KEYBOARD_SETTINGS_MARKER)) keyboard_settings_chunks.push(file);
   else if (code.includes(PASTE_SPECIAL_MARKER)) paste_special_chunks.push(file);
@@ -149,8 +163,7 @@ for (const file of lazy_chunks) {
   )
     document_chunks.push(file);
   else if (code.includes(NUMBER_FORMAT_MARKER)) number_format_chunks.push(file);
-  else if (code.includes(DROPDOWN_MARKER)) dropdown_chunks.push(file);
-  else workers.push(file);
+  else other_lazy_chunks.push(file);
 }
 if (workers.length !== 1)
   throw new Error(`Expected one webpack Worker chunk, got ${workers.length}`);
@@ -160,9 +173,6 @@ for (const marker of [RIBBON_MARKER, TOOLBAR_MARKER]) {
 }
 if (panel_chunks.length !== 1)
   throw new Error(`Expected one lazy webpack panel chunk, got ${panel_chunks.length}`);
-if (dropdown_chunks.length > 1) {
-  throw new Error(`Expected at most one webpack dropdown chunk, got ${dropdown_chunks.length}`);
-}
 if (number_format_chunks.length > 1) {
   throw new Error(
     `Expected at most one webpack number format chunk, got ${number_format_chunks.length}`,
@@ -188,6 +198,11 @@ if (format_cells_chunks.length !== 1)
 if (data_validation_chunks.length !== 1) {
   throw new Error(
     `Expected one lazy webpack Data Validation chunk, got ${data_validation_chunks.length}`,
+  );
+}
+if (create_table_chunks.length !== 1) {
+  throw new Error(
+    `Expected one lazy webpack Create Table chunk, got ${create_table_chunks.length}`,
   );
 }
 if (keyboard_settings_chunks.length !== 1)
@@ -258,6 +273,9 @@ if (main_code.includes(DATA_VALIDATION_MARKER)) {
 if (main_code.includes(SHEET_TAB_PANELS_MARKER)) {
   throw new Error("The sheet tab panels are in webpack's main.js; they must load lazily");
 }
+if (main_code.includes(CREATE_TABLE_MARKER)) {
+  throw new Error("Create Table is in webpack's main.js; it must load lazily");
+}
 if (main_code.includes(FUNCTION_TABLE_MARKER)) {
   throw new Error("The built-in function table is in webpack's main.js; it must load lazily");
 }
@@ -309,16 +327,17 @@ const assets = public_files.map((file) => {
       auto_filter_chunks,
       format_cells_chunks,
       data_validation_chunks,
+      create_table_chunks,
       keyboard_settings_chunks,
       paste_special_chunks,
       dialog_chunks,
       sheet_tab_panel_chunks,
       document_chunks,
       number_format_chunks,
-      dropdown_chunks,
       dashboard_chunks,
       addon_registry_chunks,
       addon_seam_chunks,
+      other_lazy_chunks,
     ].some((chunks) => chunks.includes(file))
   ) {
     // The function table loads from the panels and formula help, and the add-on registry from
