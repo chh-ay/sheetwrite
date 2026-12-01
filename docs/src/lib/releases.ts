@@ -50,7 +50,7 @@ type Release = PublishedRelease | UnreleasedRelease;
 const RELEASES: readonly Release[] = [
   {
     version: "0.7.4",
-    date: "2026-11-30",
+    date: "2026-12-01",
     summary:
       "Excel's chart split and name box, colour pickers inside Format Cells, and dashboard slicers that show every value.",
     highlights: [
