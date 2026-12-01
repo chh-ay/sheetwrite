@@ -183,6 +183,9 @@ fn typed_error_constants_are_errors_to_every_reader() {
     assert_eq!(shown(&store, sheet, 1, 0), "#N/A");
     assert_eq!(shown(&store, sheet, 4, 0), "");
     assert_eq!(formula_text(&store, sheet, 1, 0), "");
+    // The cell read keeps the typed error's kind, so the host can tell it
+    // from text; a formula's error still reads as text.
+    assert_eq!(store.get_cell(sheet, 1, 0).kind(), crate::types::KIND_ERROR);
     // A packed block names an error by its slot, as the entry's number.
     let kinds = [crate::types::KIND_ERROR; 2];
     assert_eq!(

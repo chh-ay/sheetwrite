@@ -988,7 +988,13 @@ impl CellStore {
         };
         if let Some(error) = shown_error {
             return CellOut {
-                kind: KIND_STRING,
+                // A typed error keeps its kind, so the host can tell it from
+                // text and from a formula's error result.
+                kind: if source_kind == KIND_ERROR {
+                    KIND_ERROR
+                } else {
+                    KIND_STRING
+                },
                 num: 0.0,
                 string: Some(error.sentinel().to_owned()),
                 style: s.cells.style_at(index),
@@ -1868,7 +1874,8 @@ impl CellOut {
 #[wasm_bindgen]
 impl CellOut {
     /// The kind of the value (`KIND_*`). Errors and cells still loading are
-    /// text, with their sentinel in `string`.
+    /// text, with their sentinel in `string`, except a typed error constant,
+    /// whose kind is `KIND_ERROR`, also with its sentinel in `string`.
     #[wasm_bindgen(getter, js_name = kind)]
     #[must_use]
     pub fn kind(&self) -> u8 {
