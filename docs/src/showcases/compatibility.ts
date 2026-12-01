@@ -717,7 +717,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Stable table and column identities, body/header/totals/current-row structured references, structural rewrites, table AutoFilter and sort state, calculated-column formulas, and totals-row functions and formulas round-trip.",
     divergence:
-      "A query table is written back as a query table with its kept queryTable part, so Excel can refresh it from the kept connections; Sheetwrite does not refresh it, and Excel has not opened such a file yet (Excel check 23 is pending). External-data bindings, table extensions, and non-standard calculated-column arrays stay unsupported metadata with exact warnings. A table whose name collides with a defined name is dropped with a warning.",
+      "A query table is written back as a query table with its kept queryTable part, so Excel can refresh it from the kept connections; Sheetwrite does not refresh it, and Excel has not opened such a file yet (Excel check 24 is pending). External-data bindings, table extensions, and non-standard calculated-column arrays stay unsupported metadata with exact warnings. A table whose name collides with a defined name is dropped with a warning.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/workbook-table.test.ts",
@@ -943,7 +943,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Excel's slicers and timelines are kept parts: their caches, slicers and timelines parts, and drawing shapes are written back with the table, column, and sheet numbers of the saved file, and listed again in the extLst of the workbook and the sheet, so Excel reopens them working. The #N/A defined names Excel writes for them import as names, so formulas that use those names return #N/A.",
     divergence:
-      "Sheetwrite does not show them or apply their filters, and they do not become dashboard slicers. A slicer over a pivot that imports as a pivot definition is dropped with an unsupported-feature warning that names it, because export writes that pivot anew; so is one whose table column or kept pivot is gone. Excel has not opened such a file yet (Excel check 22 is pending).",
+      "Sheetwrite does not show them or apply their filters, and they do not become dashboard slicers. A slicer over a pivot that imports as a pivot definition is dropped with an unsupported-feature warning that names it, because export writes that pivot anew; so is one whose table column or kept pivot is gone. Excel has not opened such a file yet (Excel check 23 is pending).",
     source: "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/",
     evidence: [
       "packages/xlsx/test/ooxml-fidelity.test.ts",

@@ -3,22 +3,22 @@
 // (art/blueprint-layouts.tsx). Every label comes from the section's text.
 import { FanFigure, FlowFigure, MergeFigure, TileFigure } from "./blueprint-layouts.js";
 
-/** Analysis: the chart reads a range of cells, which the pivot or an edit can change. */
-export function ChartReadsCellsDiagram() {
+/** Analysis: the PivotChart plots the items its pivot keeps, which a filter or an edit can change. */
+export function PivotChartDiagram() {
   return (
     <MergeFigure
       sources={[
-        { title: "Pivot table", lines: ["Writes its result into cells"] },
-        { title: "Your edit", lines: ["Change any cell in the range"] },
+        { title: "Pivot table", lines: ["Its fields and filters"] },
+        { title: "Your edit", lines: ["Change any order"] },
       ]}
       steps={[
-        { title: "The chart's range", lines: ["A range of cells"], tone: "accent" },
-        { title: "Chart", lines: ["Redraws when those cells change"] },
+        { title: "The pivot's items", lines: ["Each month it keeps"], tone: "accent" },
+        { title: "PivotChart", lines: ["Never plots a total"] },
       ]}
       text={{
-        title: "The chart reads cells, not the pivot",
+        title: "The chart is the pivot's PivotChart",
         description:
-          "The pivot table writes its result into cells. The chart points at a range of cells, so it redraws when those cells change, whether the pivot or your own edit changed them.",
+          "The chart reads the pivot, not its cells. It plots each month that the pivot's filters keep, one line per region, and never a subtotal or a grand total. A filter or your own edit redraws it, as either redraws an Excel PivotChart.",
       }}
     />
   );
