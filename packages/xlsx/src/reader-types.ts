@@ -102,6 +102,8 @@ export interface ParsedSheet {
   readonly merges: MergeRange[];
   readonly frozenRows?: number;
   readonly frozenCols?: number;
+  /** The active cell of the sheet view's active pane (`<selection activeCell>`). */
+  readonly activeCell?: { row: number; col: number };
   /** The sheet's tab color as `#RRGGBB`. */
   readonly tabColor?: string;
   readonly rowGroups: NonNullable<SheetSnapshot["rowGroups"]>;

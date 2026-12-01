@@ -112,6 +112,8 @@ describe("note indicators follow the active view", () => {
   it("keeps a pinned-row note marker on its row while the body scrolls", () => {
     const { grid, host, scroller } = mount_grid();
     grid.setFrozen(1, 0);
+    // Only the note markers: no active cell outline on the pinned row.
+    grid.setSelection(null);
     grid.setNote({ sheet: "s1", row: 0, col: 0 }, "pinned");
     grid.setNote({ sheet: "s1", row: 20, col: 0 }, "body");
 

@@ -813,11 +813,10 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
   it("a theme change repaints the built-in toolbar, find bar, and menus", async () => {
     const workbook = makeWorkbook(10);
     const host = mountHost();
-    const grid = new GridImpl(
-      host,
-      { workbook, config: { toolbar: true } },
-      make_fake_store(workbook),
-    );
+    // A real store: the toolbar's value boxes read the active cell's style,
+    // which the fake store's `getCell` tripwire refuses.
+    const store = new SheetwriteStore(workbook);
+    const grid = new GridImpl(host, { workbook, config: { toolbar: true } }, store);
     // The toolbar loads lazily; awaiting its module runs the grid's mount first.
     await import("../src/ribbon/command-toolbar.js");
     expect(host.querySelector(".sheetwrite-toolbar")).not.toBeNull();
@@ -835,6 +834,7 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
     expect(widget_color("--sheetwrite-toolbar-bg")).toBe("#f0f2f5");
 
     grid.destroy();
+    store.dispose();
   });
 });
 
@@ -1747,6 +1747,47 @@ describe("undo and redo selection", () => {
     grid.destroy();
     store.dispose();
   });
+
+  it.each(["spreadsheet", "data-grid"] as const)(
+    "opens a %s on an active cell, the saved one or A1, without taking the focus, and saves the one it has",
+    (presentation) => {
+      const workbook = makeWorkbook(20);
+      workbook.sheets.push({
+        ...structuredClone(workbook.sheets[0]!),
+        id: "s2",
+        name: "Summary",
+        activeCell: { row: 4, col: 2 },
+      });
+      const store = new SheetwriteStore(workbook);
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      outside.focus();
+      const grid = new GridImpl(mountHost(), { workbook, presentation }, store);
+
+      // Excel always has an active cell, so selection commands work at once.
+      expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
+      expect(grid.getCommandState("clearFormat").disabled).toBe(false);
+      expectSame(document.activeElement, outside);
+      grid.setActiveSheet("s2");
+      expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s2", row: 4, col: 2 } });
+
+      // A save writes each sheet's active cell, which stays out of the document.
+      grid.setSelection({ kind: "cell", addr: { sheet: "s2", row: 7, col: 1 } });
+      expect(grid.exportSnapshot().sheets.map((sheet) => sheet.activeCell)).toEqual([
+        { row: 0, col: 0 },
+        { row: 7, col: 1 },
+      ]);
+      expect(store.exportSnapshot().sheets.map((sheet) => sheet.activeCell)).toEqual([
+        undefined,
+        { row: 4, col: 2 },
+      ]);
+      expect(grid.getCommandState("undo").disabled).toBe(true);
+
+      grid.destroy();
+      store.dispose();
+      outside.remove();
+    },
+  );
 });
 
 describe("a sheet named History", () => {

@@ -57,6 +57,8 @@ interface SheetSpec {
   rowCount: number;
   columns: Column[];
   data?: GridOptions["data"];
+  frozenRows?: number;
+  frozenCols?: number;
 }
 
 const PRODUCTS: SheetSpec = {
@@ -75,7 +77,13 @@ const PRODUCTS: SheetSpec = {
 };
 
 function mount(
-  { rowCount: row_count, columns, data }: SheetSpec = PRODUCTS,
+  {
+    rowCount: row_count,
+    columns,
+    data,
+    frozenRows: frozen_rows,
+    frozenCols: frozen_cols,
+  }: SheetSpec = PRODUCTS,
   { runFrames: run_frames = true }: { runFrames?: boolean } = {},
 ): { grid: Grid; host: HTMLElement } {
   const host = document.createElement("div");
@@ -85,7 +93,16 @@ function mount(
   const grid = createGrid(host, {
     workbook: {
       activeSheet: "s1",
-      sheets: [{ id: "s1", name: "One", rowCount: row_count, columns }],
+      sheets: [
+        {
+          id: "s1",
+          name: "One",
+          rowCount: row_count,
+          columns,
+          frozenRows: frozen_rows,
+          frozenCols: frozen_cols,
+        },
+      ],
     },
     data,
     config: { toolbar: false, find: false, contextMenu: false },
@@ -206,6 +223,31 @@ it("follows a scrolled window, naming no active cell outside it", () => {
   scroll_to(host, 0);
   flush_frames();
   expect(host.getAttribute("aria-activedescendant")).toBe(`${mirror(host).id}-0-0`);
+});
+
+it("keeps the frozen rows and columns in the mirror however far the cells scroll", () => {
+  const wide = WIDE_SHEET_WIDTHS.map((width, col) => ({
+    key: `c${col}`,
+    header: `C${col}`,
+    type: "text" as const,
+    width,
+  }));
+  const { host } = mount({
+    ...PRODUCTS,
+    columns: [...PRODUCTS.columns, ...wide],
+    frozenRows: 1,
+    frozenCols: 1,
+  });
+
+  scroll_to(host, SCROLLED_ROWS, 600);
+  flush_frames();
+
+  // Row 1 and column A stay on screen, so screen readers keep them too.
+  expect(attrs(rows(host), "aria-rowindex").slice(0, 2)).toEqual(["1", "2"]);
+  expect(attrs(headers(host), "aria-colindex")[0]).toBe("1");
+  expect(grid_cell(host, 0, 0)?.textContent).toBe("Item 0");
+  expect(grid_cell(host, SCROLLED_ROWS, 0)?.textContent).toBe(`Item ${SCROLLED_ROWS}`);
+  expect(grid_cell(host, 1, 0)).toBeNull();
 });
 
 it("keeps its cells when a sideways scroll changes how many columns show", () => {

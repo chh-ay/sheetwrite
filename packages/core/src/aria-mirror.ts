@@ -148,8 +148,8 @@ export class AriaMirror {
   private content_pending = false;
   private row_count_value: string;
   private focus_id = "";
-  private row_start = 0;
-  private row_count = 0;
+  /** The captured view rows, ascending: frozen rows, then the scrolled ones. */
+  private readonly row_keys: number[] = [];
   private focus_row = -1;
   private focus_col = -1;
   private selected_row: number | null = null;
@@ -233,62 +233,87 @@ export class AriaMirror {
     this.row_count_value = String(count + 1);
   }
 
-  /** Capture the painted window; `flush` writes it. */
-  update(view: VisibleWindowView): void {
+  /**
+   * Capture the painted window; `flush` writes it. With frozen panes the
+   * window is several reads (`views`): the frozen rows and columns and the
+   * scrolled cells. The mirror holds them all, as the screen shows them, so
+   * a frozen header row or column stays in the accessibility tree however
+   * far the cells scroll.
+   */
+  update(views: readonly VisibleWindowView[]): void {
     const focus = this.focus_cell();
     const focus_id = focus ? `${this.aria.id}-${focus.row}-${focus.col}` : "";
-    const key = `${view.rows.start}:${view.rows.end}:${view.cols.length}:${focus_id}:${this.version}`;
+    let key = `${focus_id}:${this.version}`;
+    for (const view of views) {
+      key += `|${view.rows.start}:${view.rows.end}:${view.cols.length}:${view.cols[0] ?? -1}`;
+    }
     if (key === this.key) return;
     this.key = key;
 
+    // The union of the views' rows and columns, ascending: frozen ones first.
+    const row_set = new Set<number>();
+    const col_set = new Set<number>();
+    for (const view of views) {
+      for (let row = view.rows.start; row < view.rows.end; row++) row_set.add(row);
+      for (const col of view.cols) col_set.add(col);
+    }
+    const rows = [...row_set].sort((a, b) => a - b);
+    const cols = [...col_set].sort((a, b) => a - b);
+
     const selection = this.selection();
-    const n_cols = view.cols.length;
-    const n_rows = view.rows.end - view.rows.start;
+    const n_cols = cols.length;
+    const n_rows = rows.length;
     this.focus_row = focus?.row ?? -1;
     this.focus_col = focus?.col ?? -1;
     this.selected_column = selection?.kind === "column" ? selection.col : null;
     this.selected_row = selection?.kind === "row" ? selection.row : null;
-    this.row_start = view.rows.start;
-    this.row_count = n_rows;
+    this.row_keys.length = n_rows;
+    for (const [index, row] of rows.entries()) this.row_keys[index] = row;
     this.cols.length = n_cols;
     this.header_texts.length = n_cols;
-    let focus_col_shown = false;
     this.columns.length = n_cols;
-    for (let column_index = 0; column_index < n_cols; column_index++) {
-      const col = view.cols[column_index];
-      if (col === undefined) throw new Error("ARIA header has no visible column");
-
+    for (const [column_index, col] of cols.entries()) {
       this.cols[column_index] = col;
       this.header_texts[column_index] = this.column_header(col);
-      if (col === this.focus_col) focus_col_shown = true;
       this.columns[column_index] = this.column(col);
     }
     // The active cell can lie outside the mirrored window (scrolled away, or
     // hidden); `aria-activedescendant` then names nothing rather than a
     // missing id.
-    const focus_row_shown = this.focus_row >= view.rows.start && this.focus_row < view.rows.end;
-    this.focus_id = focus_row_shown && focus_col_shown ? focus_id : "";
+    const focus_shown = row_set.has(this.focus_row) && col_set.has(this.focus_col);
+    this.focus_id = focus_shown ? focus_id : "";
+
     const cells = n_rows * n_cols;
     this.cell_texts.length = cells;
     this.cell_descriptions.length = cells;
-    for (let row_index = 0; row_index < n_rows; row_index++) {
-      const row = view.rows.start + row_index;
-      for (let column_index = 0; column_index < n_cols; column_index++) {
+    // Each view's column positions, to find a cell's value in the view that read it.
+    const view_columns = views.map((view) => new Map(view.cols.map((col, index) => [col, index])));
+    for (const [row_index, row] of rows.entries()) {
+      for (const [column_index, col] of cols.entries()) {
         const index = row_index * n_cols + column_index;
-        const value = view.values[index] ?? null;
-        // The text the canvas paints, in the cell's number format: a date, not its serial.
-        const column = this.columns[column_index];
-        const format =
-          view.styles[view.styleIds[index] ?? 0]?.numberFormat ??
-          column?.cellStyle?.numberFormat ??
-          column?.numberFormat;
-        this.cell_texts[index] =
-          value === null
-            ? ""
-            : value === LOADING_VALUE
-              ? LOADING_TEXT
-              : cellDisplayText(value, format, column?.numberLocale);
-        this.cell_descriptions[index] = this.description_at(row, this.cols[column_index] ?? -1);
+        let text = "";
+        for (const [view_index, view] of views.entries()) {
+          const view_col = view_columns[view_index]?.get(col);
+          if (view_col === undefined || row < view.rows.start || row >= view.rows.end) continue;
+
+          const view_cell = (row - view.rows.start) * view.cols.length + view_col;
+          const value = view.values[view_cell] ?? null;
+          // The text the canvas paints, in the cell's number format: a date, not its serial.
+          const column = this.columns[column_index];
+          const format =
+            view.styles[view.styleIds[view_cell] ?? 0]?.numberFormat ??
+            column?.cellStyle?.numberFormat ??
+            column?.numberFormat;
+          text =
+            value === null
+              ? ""
+              : value === LOADING_VALUE
+                ? LOADING_TEXT
+                : cellDisplayText(value, format, column?.numberLocale);
+          break;
+        }
+        this.cell_texts[index] = text;
+        this.cell_descriptions[index] = this.description_at(row, col);
       }
     }
     this.content_pending = true;
@@ -352,8 +377,8 @@ export class AriaMirror {
     this.rows = reconcile(
       this.aria,
       this.rows,
-      this.row_count,
-      (index) => this.row_start + index,
+      this.row_keys.length,
+      (index) => this.row_keys[index] ?? -1,
       (row) => {
         const el = node("row");
         el.setAttribute("aria-rowindex", String(row + 2));

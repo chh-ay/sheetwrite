@@ -1,5 +1,6 @@
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
+import { registerActiveCells, withActiveCells } from "./active-cells.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -751,10 +752,13 @@ export class GridImpl implements Grid {
   private format_preview: PaintedWindowTransform | null = null;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
-  /** Each sheet's selection and scroll when another sheet became active. */
+  /**
+   * Each sheet's selection and scroll when another sheet became active, with
+   * its active cell as a sheet address, which a save writes.
+   */
   private readonly sheet_views = new Map<
     SheetId,
-    { selection: Selection | null; top: number; left: number }
+    { selection: Selection | null; active: CellAddress | null; top: number; left: number }
   >();
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
@@ -1143,6 +1147,8 @@ export class GridImpl implements Grid {
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
     registerVisibleCells(this, () => this.visible_cells());
+    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell; it is view state.
+    registerActiveCells(this, () => this.active_cells());
 
     this.actions = this.build_actions();
 
@@ -1520,6 +1526,9 @@ export class GridImpl implements Grid {
     this.attach_panels();
     // A host store built before an engine stop starts this grid read-only.
     if (this.engine_generation !== engineGeneration()) this.on_engine_failed(engineFailedError());
+    // Excel always has an active cell, so selection commands work from the
+    // start. Setting it moves no focus; a host's own `setSelection` replaces it.
+    this.selection.set(this.start_selection());
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
     // Registered last: a constructor that throws earlier leaves no listener
@@ -3228,6 +3237,7 @@ export class GridImpl implements Grid {
     else {
       this.sheet_views.set(this.active_sheet, {
         selection: this.getSelection(),
+        active: this.getActiveSheetCell(),
         top: this.scroller.scrollTop,
         left: this.scroller.scrollLeft,
       });
@@ -3251,12 +3261,9 @@ export class GridImpl implements Grid {
     this.datasource_controller.reset(sheet.rowCount);
 
     // As in Excel, a sheet shows the selection and scroll it was left with;
-    // a spreadsheet's sheet shown for the first time has A1 selected.
+    // a sheet shown for the first time opens on its saved active cell.
     const view = this.sheet_views.get(id);
-    const first_cell =
-      this.presentation === "spreadsheet" && !isDashboard(sheet) && this.geometry.rowCount > 0
-        ? { kind: "cell" as const, addr: { sheet: id, row: 0, col: this.first_col() } }
-        : null;
+    const first_cell = this.start_selection();
     this.selection.set(view ? view.selection : first_cell);
     // Rows or columns removed while the sheet was away can leave the old active cell outside it.
     const focus = this.selection.focusCell;
@@ -3273,6 +3280,42 @@ export class GridImpl implements Grid {
     for (const fn of this.listeners["active-sheet"]) fn({ sheet: id });
     this.emit_selection();
     this.render();
+  }
+
+  /**
+   * The selection a sheet opens with. Excel always has an active cell: the
+   * one saved with the sheet (`Sheet.activeCell`) while its row and column
+   * show, else the top-left cell that shows. None on a dashboard or a sheet
+   * without rows.
+   */
+  private start_selection(): Selection | null {
+    const sheet = this.sheet();
+    const id = this.active_sheet;
+    if (isDashboard(sheet) || this.geometry.rowCount === 0) return null;
+
+    const saved = sheet.activeCell;
+    const row = saved ? this.to_view_row(saved.row) : null;
+    if (
+      saved &&
+      row !== null &&
+      saved.col >= this.first_col() &&
+      saved.col <= this.last_col() &&
+      sheet.columns[saved.col]?.visible !== false
+    ) {
+      return { kind: "cell", addr: { sheet: id, row, col: saved.col } };
+    }
+    return { kind: "cell", addr: { sheet: id, row: 0, col: this.first_col() } };
+  }
+
+  /** Each shown sheet's active cell, as sheet rows, for a save (see `registerActiveCells`). */
+  private active_cells(): Map<SheetId, { row: number; col: number }> {
+    const cells = new Map<SheetId, { row: number; col: number }>();
+    for (const [id, view] of this.sheet_views) {
+      if (view.active) cells.set(id, { row: view.active.row, col: view.active.col });
+    }
+    const current = this.getActiveSheetCell();
+    if (current) cells.set(this.active_sheet, { row: current.row, col: current.col });
+    return cells;
   }
 
   getActiveSheet(): SheetId {
@@ -3997,10 +4040,11 @@ export class GridImpl implements Grid {
         "Sheetwrite: the injected Store does not support snapshot export",
       );
     }
-    if (snapshot.workbook.activeSheet === this.active_sheet) return snapshot;
+    // The grid's own view state: the sheet it shows and each sheet's active cell.
     return {
       ...snapshot,
       workbook: { ...snapshot.workbook, activeSheet: this.active_sheet },
+      sheets: withActiveCells(this, snapshot.sheets),
     };
   }
 

@@ -180,6 +180,8 @@ export class ReadWindowController {
   private viewport_moved = true;
   private last_paint_view: VisibleWindowView | null = null;
   private cached_pane_views: VisibleWindowView[] = [];
+  /** The one view the mirror reads without frozen panes, reused across paints. */
+  private readonly mirror_views: VisibleWindowView[] = [];
   private readonly pane_value_pools: CellScalar[][] = [];
   private cached_dom_merge_anchor_views: VisibleWindowView[] = [];
   private readonly dom_merge_anchor_value_pools: CellScalar[][] = [];
@@ -603,7 +605,10 @@ export class ReadWindowController {
     if (refresh_data) this.options.ariaMirror.bumpVersion();
     // Inserts, deletes, filters and sheet switches all change the displayed rows.
     this.options.ariaMirror.setRowCount(this.options.store.viewRowCount(active_sheet));
-    this.options.ariaMirror.update(view);
+    // With frozen panes the mirror holds every pane's cells, frozen ones included.
+    this.mirror_views[0] = view;
+    this.mirror_views.length = 1;
+    this.options.ariaMirror.update(use_panes ? this.cached_pane_views : this.mirror_views);
     this.options.overlayPainter.paint(content_top, scroll_left, client_width, client_height);
     this.options.repositionEditor(content_top, scroll_left);
     this.options.emitScroll({
