@@ -186,6 +186,11 @@ split as Excel splits it:
   columns, each column is a series named by its first-row label, over the
   categories in the first column; otherwise each row is a series named by its
   first-column label, over the categories in the first row.
+- A selection of several ranges (Ctrl or Cmd and drag) is one table when the
+  ranges have the same rows, their columns in the order you selected them, or
+  the same columns, their rows in that order. Select Date, Units and Revenue
+  this way, and Date gives the categories, and Units and Revenue the series.
+  Ranges that do not line up are split one by one, each giving its own series.
 
 The chart panel opens beside the grid, where you change the kind, the ranges and
 the titles. Each change is one undo step.

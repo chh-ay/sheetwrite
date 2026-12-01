@@ -1,0 +1,5 @@
+---
+"@sheetwrite/core": patch
+---
+
+Insert › Chart builds the chart from every range of a multi-range selection, as Excel does. Ranges with the same rows are one table, their columns in selection order, so selecting Date, Units and Revenue apart gives Date as the categories and Units and Revenue as two series named by their headers; ranges with the same columns join by rows. Ranges that do not line up give their series one range after another. Before, only the first range was charted.

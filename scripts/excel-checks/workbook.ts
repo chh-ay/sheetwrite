@@ -31,7 +31,11 @@ import type {
   WorkbookTable,
 } from "../../packages/core/dist/index.js";
 import { detectFillSeries, type FillOptions } from "../../packages/core/src/fill-series.js";
-import { chartFromRange, chartSourceReader } from "../../packages/core/src/panels/chart-model.js";
+import {
+  type ChartSource,
+  chartFromRange,
+  chartSourceReader,
+} from "../../packages/core/src/panels/chart-model.js";
 import type * as Formulas from "../../packages/formulas/loader.js";
 
 type Core = typeof import("../../packages/core/dist/index.js");
@@ -1178,6 +1182,9 @@ const DAYS = 11;
 const FIRST_YEAR = 2022;
 const YEARS = 4;
 const UNIT_PRICE = 12;
+const UNIT_COST = 7;
+/** First column of check 20's last block, whose Date, Units and Revenue are selected as three ranges. */
+const PICKED_COL = 22;
 /** Region and store of each row of check 20's second range: two levels of categories. */
 const STORES = [
   ["East", "North"],
@@ -1199,7 +1206,12 @@ function chart_split_check(after_steps: boolean): BuiltCheck {
       index + 1,
       (index + 1) * UNIT_PRICE,
     ]);
-  const blocks: { readonly col: number; readonly rows: readonly (readonly Input[])[] }[] = [
+  // `pick` selects those columns of the block as separate ranges, as Ctrl-drag does.
+  const blocks: {
+    readonly col: number;
+    readonly rows: readonly (readonly Input[])[];
+    readonly pick?: readonly [number, ...number[]];
+  }[] = [
     { col: 0, rows: [["Date", "Units", "Revenue"], ...sales(() => null, DAYS)] },
     {
       col: 4,
@@ -1232,22 +1244,54 @@ function chart_split_check(after_steps: boolean): BuiltCheck {
         ["South", 5, 6, 7, 8],
       ],
     },
+    {
+      col: PICKED_COL,
+      rows: [
+        ["Date", "Store", "Units", "Cost", "Revenue"],
+        ...sales(() => null, DAYS).map(([date, units, revenue], index) => [
+          date ?? null,
+          `Store ${index + 1}`,
+          units ?? null,
+          (index + 1) * UNIT_COST,
+          revenue ?? null,
+        ]),
+      ],
+      pick: [0, 2, 4],
+    },
   ];
   for (const { col, rows } of blocks) sheet.grid(INPUT_ROW, col, rows);
-  for (let day = 0; day < DAYS; day++) {
-    sheet.put(INPUT_ROW + 1 + day, 0, FIRST_DAY + day, { numberFormat: DATE_FORMAT });
+  for (const col of [0, PICKED_COL]) {
+    for (let day = 0; day < DAYS; day++) {
+      sheet.put(INPUT_ROW + 1 + day, col, FIRST_DAY + day, { numberFormat: DATE_FORMAT });
+    }
   }
 
-  const selections = blocks.map(({ col, rows }) =>
-    range(sheet.id, INPUT_ROW, col, INPUT_ROW + rows.length - 1, col + (rows[0]?.length ?? 1) - 1),
-  );
+  const selections = blocks.map(({ col, rows, pick }): ChartSource => {
+    const last_row = INPUT_ROW + rows.length - 1;
+    if (pick === undefined) {
+      return [range(sheet.id, INPUT_ROW, col, last_row, col + (rows[0]?.length ?? 1) - 1)];
+    }
+    const column = (offset: number) =>
+      range(sheet.id, INPUT_ROW, col + offset, last_row, col + offset);
+    const [first, ...rest] = pick;
+    return [column(first), ...rest.map(column)];
+  });
+  const refs = (selection: ChartSource) =>
+    selection.map(({ start, end }) => `${a1(start.row, start.col)}:${a1(end.row, end.col)}`);
+  const insert = "choose Insert › Charts › Column › Clustered Column";
+  const singles = selections.filter((selection) => selection.length === 1).flatMap(refs);
   sheet.intro(
     "Check 20 (#1420): categories and series of an inserted chart",
     "Excel splits each selection into categories, series names and values. The script compares the charts Excel saves with the charts Sheetwrite inserts over the same cells.",
-    selections.map(
-      ({ start, end }) =>
-        `Select ${a1(start.row, start.col)}:${a1(end.row, end.col)}. Select Insert › Charts › Column › Clustered Column.`,
-    ),
+    [
+      `Select each of these in turn and ${insert}: ${singles.join("; ")}.`,
+      ...selections
+        .filter((selection) => selection.length > 1)
+        .map((selection) => {
+          const [first, ...rest] = refs(selection);
+          return `Select ${first}, then hold Ctrl and select ${rest.join(" and ")}. Then ${insert}.`;
+        }),
+    ],
   );
 
   const steps: SheetwriteSteps = (grid) => {
