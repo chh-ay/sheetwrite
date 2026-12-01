@@ -91,6 +91,7 @@ fn literal_number(ast: &Ast) -> Option<f64> {
         Ast::Pos(inner, _) => literal_number(inner),
         Ast::Num(_)
         | Ast::Str(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)

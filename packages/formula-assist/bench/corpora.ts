@@ -15,13 +15,14 @@ import {
   SheetwriteError,
   type SheetSnapshot,
   type WorkbookSnapshot,
+  withXlsxFormulaEngine,
 } from "@sheetwrite/core";
 
 import {
   generateConformanceEvidence,
   readFormulaInventory,
 } from "../../../scripts/conformance/generate.js";
-import { openReplayStore, type ReplayTarget, type ReplayWorkbook } from "./replay.js";
+import type { ReplayTarget, ReplayWorkbook } from "./replay.js";
 
 /** The sets the replay knows, by name. */
 export const REPLAY_SETS = [
@@ -220,45 +221,6 @@ function enron_value(value: CellScalar): CellValue {
     : { kind: "literal", value };
 }
 
-/** Causes followed before giving up: snapshot errors wrap the engine's in two or three. */
-const MAX_CAUSES = 8;
-
-/** The defined name the engine refused, found along `error`'s causes; null for any other failure. */
-function refused_name(error: unknown): string | null {
-  let current: unknown = error;
-  for (let depth = 0; depth < MAX_CAUSES && current instanceof Error; depth++) {
-    if (current instanceof SheetwriteError && current.message.startsWith("invalid named range")) {
-      const name = current.context?.name;
-      return typeof name === "string" ? name : null;
-    }
-    current = current.cause;
-  }
-  return null;
-}
-
-/**
- * `snapshot` without the defined names the engine refuses. The sample keeps
- * only the cells near its formulas, so a name whose definition read cells
- * that are gone can be invalid; it is left out, as the formulas that use it
- * still read the name as text.
- */
-function with_accepted_names(snapshot: WorkbookSnapshot): WorkbookSnapshot {
-  let names = snapshot.workbook.namedRanges ?? [];
-  for (;;) {
-    const candidate = { ...snapshot, workbook: { ...snapshot.workbook, namedRanges: names } };
-    try {
-      openReplayStore(candidate).dispose();
-      return candidate;
-    } catch (error) {
-      const refused = refused_name(error);
-      if (refused === null) throw error;
-      const remaining = names.filter((named) => named.name !== refused);
-      if (remaining.length === names.length) throw error;
-      names = remaining;
-    }
-  }
-}
-
 /**
  * One set of the Enron sample: `dev`, `dev2`, `dev-large` and
  * `dev-large-whole` to tune on, `heldout` and `heldout-whole` to measure only
@@ -322,7 +284,13 @@ async function* enron_workbooks(
       const range = { start: clip(named.sheet, named.start), end: clip(named.sheet, named.end) };
       return { name: named.name, range: { sheet: `s${named.sheet}`, ...range } };
     });
-    const snapshot = with_accepted_names(workbook_snapshot(sheets, names));
+    const snapshot = workbook_snapshot(sheets, names);
+    // Names a store refuses, such as one qualified with another sheet's name, are
+    // left out as XLSX import leaves them out; formulas that use them read #NAME?.
+    const refused = await withXlsxFormulaEngine((engine) => engine.refusedNames(snapshot));
+    if (refused.size > 0) {
+      snapshot.workbook.namedRanges = names.filter((named) => !refused.has(named));
+    }
     yield { id: workbook.file, snapshot, targets };
   }
 }
