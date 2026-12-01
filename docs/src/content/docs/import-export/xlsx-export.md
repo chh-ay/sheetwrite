@@ -77,7 +77,7 @@ dynamic arrays back as formulas that spill.
 | Feature | Workbook result |
 | --- | --- |
 | Worksheets, order and active sheet | Preserved. |
-| Formula source, including cross-sheet formulas | Preserved; requests full recalculation on open. |
+| Formula source, including cross-sheet formulas | Preserved; requests full recalculation on open. Exported from a grid or store, each formula also carries its current value, as Excel writes it, so previews, Protected View and readers that don't calculate show it. A circular reference is written as 0, as Excel shows it; a value still loading is left for Excel to calculate. |
 | Styles, borders, number/date formats, merges, dimensions and frozen panes | Preserved. |
 | Named ranges and native booleans | Preserved. |
 | HTTPS/mailto and internal range hyperlinks | Preserved, with stable IDs in Sheetwrite metadata. |

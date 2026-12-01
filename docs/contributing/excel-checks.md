@@ -28,7 +28,8 @@ For each check, save the result file under the name given and attach it to the i
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
-| 23 | none | a workbook you export from Sheetwrite | `implicit-intersection-excel.xlsx` |
+| 23 | none | `excel-checks-0.7.0.xlsx`, then a new workbook | `cached-values-excel.xlsx` |
+| 24 | none | a workbook you export from Sheetwrite | `implicit-intersection-excel.xlsx` |
 
 ## All checks in one workbook
 
@@ -340,7 +341,17 @@ Microsoft's pages do not say what the status bar shows when a selected cell hold
 
 Record every total the status bar shows after each step.
 
-## 23. Implicit intersection (`@`)
+## 23. Cached formula values and circular references
+
+Excel writes each formula's last result in the file as the cell's cached value, which Protected View, file previews and readers that don't calculate show ([Protected View](https://support.microsoft.com/en-us/office/what-is-protected-view-d6f09ac7-e6b9-4495-8e43-2bbcdbcb6653)). Sheetwrite's export now writes them too. Microsoft's pages say a circular reference shows 0 or the last calculated value ([circular references](https://support.microsoft.com/en-us/office/remove-or-allow-a-circular-reference-8540bd0f-6e97-4483-bcf7-1b49cd50d123)), but not what Excel saves for it. Sheetwrite shows `#CYCLE!` and saves 0, with no error.
+
+1. Download `excel-checks-0.7.0.xlsx` from the release tracker and open it, so Excel opens it in Protected View. Sheetwrite: before **Enable Editing**, every formula cell shows the value it showed in Sheetwrite, not a blank.
+2. In a new workbook, type `=A1+1` in A1 and close the circular-reference warning. Type `=1/0` in B1 and `=1=1` in C1. Save as `cached-values-excel.xlsx`.
+3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Sheetwrite writes `<c r="A1"><f>A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`.
+
+Record what step 1 shows and the three cells Excel wrote in step 3.
+
+## 24. Implicit intersection (`@`)
 
 Microsoft documents where Excel shows `@` in a formula without dynamic-array metadata for ranges, INDEX, OFFSET and user-defined functions ([implicit intersection operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)), and lists the functions that can return ranges or arrays ([Excel functions that return ranges or arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)). It does not say what Excel shows for an array constant or for ROW of a range in such a formula, or what it writes for `@` before a defined name of several cells. Sheetwrite reads a legacy formula as described in [implicit intersection in XLSX files](/docs/features/formulas/operators/#implicit-intersection-in-xlsx-files).
 
