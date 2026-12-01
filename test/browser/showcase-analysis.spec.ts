@@ -61,10 +61,11 @@ const chart_objects = (page: Page) => page.locator('[aria-roledescription="chart
 
 test("editing an order moves its pivot total and redraws the chart", async ({ page }) => {
   await open(page);
-  // One series per region, named from the pivot's region labels.
-  const description = await chart_image(page).locator("desc").textContent();
+  // One series per region, named from the pivot's region labels. A PivotChart
+  // draws its series once the pivot views load, after the page is ready.
+  const description = () => chart_image(page).locator("desc").textContent();
   for (const region of ["Americas", "APAC", DIP_REGION, "LATAM"]) {
-    expect(description).toContain(region);
+    await expect.poll(description).toContain(`${region} (`);
   }
   const before = (await pivot_value(page, DIP_MONTH, DIP_REGION)) ?? 0;
   expect(before).toBeGreaterThan(0);
