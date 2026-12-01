@@ -6,7 +6,7 @@
 // is ONE `grid.setPivot`, so it is one undo step and the output updates at once.
 
 import { scanColumnValues } from "../data-window-reads.js";
-import { numberFormatDateKind } from "../general-entry.js";
+import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { patchSheetId } from "../store/ranges.js";
@@ -169,21 +169,17 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     return [...seen].sort(compareScalars);
   };
 
-  /**
-   * The kind of a source field. A number field holds dates when its column
-   * is a date column, or its first data cell shows a date: the cell's own
-   * format, else its column's, the precedence the grid paints with.
-   */
-  const field_kind = (source: PivotSource, field: number, type: PivotFieldType): PivotFieldKind => {
+  /** The kind of a source field: a number field can hold dates (see {@link pivotFieldIsDate}). */
+  const field_kind = (
+    pivot: PivotDefinition,
+    field: number,
+    type: PivotFieldType,
+  ): PivotFieldKind => {
     if (type !== "number") return type;
-    const span = sourceFieldSpan(source, field, workbook_tables());
-    if (span === null) return type;
-    const column = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === span.sheet)
-      ?.columns[span.col];
-    const own = grid.store.getCell({ sheet: span.sheet, row: span.startRow, col: span.col }).style
-      .numberFormat;
-    const format = own ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
-    return column?.type === "date" || numberFormatDateKind(format) === "date" ? "date" : type;
+    const sheets = grid.store.getWorkbook().sheets;
+    const own_format = (owner: SheetId, row: number, col: number): string | undefined =>
+      grid.store.getCell({ sheet: owner, row, col }).style.numberFormat;
+    return pivotFieldIsDate(pivot, field, sheets, own_format) ? "date" : type;
   };
 
   /**
@@ -222,7 +218,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     // Only a new value field reads the kind, for its default aggregation.
     const kind =
       to === "values" && from === null && type !== undefined
-        ? field_kind(pivot.source, field, type)
+        ? field_kind(pivot, field, type)
         : type;
     const next = placeField(
       pivot,
@@ -257,7 +253,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     const added = withModelField(pivot, workbook_tables(), column);
     if (added === null) return;
     const values = distinct_values(added.pivot, added.field);
-    const kind = field_kind(added.pivot.source, added.field, valuesType(values));
+    const kind = field_kind(added.pivot, added.field, valuesType(values));
     const area = to ?? defaultArea(kind);
     if (area === "filters" && values.length > MAX_FILTER_VALUES) {
       message = TOO_MANY_VALUES;
@@ -447,7 +443,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       };
       const box_key = `field-${field.index}-box`;
       const item = field_row(name, used.has(field.index), box_key, (checked) => {
-        if (checked) add(defaultArea(field_kind(pivot.source, field.index, field.type)), box_key);
+        if (checked) add(defaultArea(field_kind(pivot, field.index, field.type)), box_key);
         else commit(removeFieldEverywhere(pivot, field.index), box_key, `${name} removed`);
       });
       item.appendChild(
