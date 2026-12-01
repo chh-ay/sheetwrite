@@ -28,7 +28,7 @@ For each check, save the result file under the name given and attach it to the i
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
-| 23 | #1462 | none; type the values into a new workbook | none; record what Excel shows |
+| 24 | #1462 | none; type the values into a new workbook | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -340,7 +340,7 @@ Microsoft's pages do not say what the status bar shows when a selected cell hold
 
 Record every total the status bar shows after each step.
 
-## 23. The default PivotTable style (#1462)
+## 24. The default PivotTable style (#1462)
 
 Sheetwrite draws every pivot in `PivotStyleLight16` and takes it to be Excel's default for a new PivotTable ([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)). Its fills are Accent 1 Lighter 80 % (`#dae3f3` on white), its lines Accent 1 Lighter 40 % (`#8faadc`), and each compact row field is indented one level. Check in a new workbook:
 
