@@ -74,6 +74,7 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
+import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
   clonePivot,
@@ -1997,6 +1998,30 @@ export class StoreDataEngine {
   pivotOutputCells(sheet: SheetId, index: number): PivotOutputCells | null {
     if (index < 0 || !this.wasm.pivotOutput) return null;
     return this.wasm.pivotOutput(this.sheets.handleOf(sheet), index);
+  }
+
+  /**
+   * The number format of each label of `pivot`, the pivot at `index` in a
+   * sheet's payload, by output row and column over its whole output; null
+   * when every row and column field is General. Excel shows pivot labels in
+   * their source field's format.
+   */
+  pivotLabelFormats(
+    sheet: SheetId,
+    index: number,
+    pivot: PivotDefinition,
+    layout: PivotLabelLayout & { readonly rows: number },
+  ): ((row: number, col: number) => string | undefined) | null {
+    if (index < 0) return null;
+    return this.window_reader.pivotLabelFormats(sheet, index, pivot, layout, {
+      start: 0,
+      end: layout.rows,
+    });
+  }
+
+  /** The source number format of each row and column field of `pivot`; null when all are General. */
+  pivotAxisFormats(pivot: PivotDefinition): PivotAxisFormats | null {
+    return this.window_reader.axisFormatsOf(pivot);
   }
 
   /**
