@@ -544,6 +544,12 @@ export interface SelectionSummary {
   readonly count: number;
   /** Cells that hold a number (dates are numbers too). */
   readonly numericCount: number;
+  /**
+   * Cells that hold a formula's error value, such as `#DIV/0!`. While any is
+   * selected, Excel's status bar shows only the counts, with no Sum,
+   * Average, Min or Max.
+   */
+  readonly errorCount: number;
   readonly sum: number;
   /** Mean of the numeric cells; null when there are none. */
   readonly average: number | null;
