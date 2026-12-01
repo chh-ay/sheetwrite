@@ -1089,12 +1089,19 @@ function conditional_window_output(size: number): number {
   return matches;
 }
 
-/** Set bits in the conditional-match words at the end of a packed window. */
+/**
+ * Set bits in the conditional-match words at the end of a packed window.
+ * Version 2 lists the count of rules that reach the window and their
+ * indices first; a gate base built before it packs only the masks.
+ */
 function packed_conditional_matches(packed: Uint8Array): number {
   const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
-  const words = view.getUint32(32, true);
+  const section_words = view.getUint32(32, true);
+  const section_start = packed.byteLength - section_words * 4;
+  const lists_rules = view.getUint32(4, true) >= 2 && section_words > 0;
+  const list_words = lists_rules ? 1 + view.getUint32(section_start, true) : 0;
   let matches = 0;
-  for (let offset = packed.byteLength - words * 4; offset < packed.byteLength; offset += 4) {
+  for (let offset = section_start + list_words * 4; offset < packed.byteLength; offset += 4) {
     for (let word = view.getUint32(offset, true); word !== 0; word &= word - 1) matches++;
   }
   return matches;
