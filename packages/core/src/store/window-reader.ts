@@ -1,5 +1,6 @@
 import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
+import { cellErrorCode } from "../cell-error.js";
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../conditional-format.js";
 import {
   type PivotAxisFormats,
@@ -9,7 +10,6 @@ import {
   pivotNeedsRowDepths,
 } from "../pivot-labels.js";
 import type { StyleDictionary } from "../style-dictionary.js";
-import { cellErrorCode } from "../cell-error.js";
 import type { CellErrorCode, CellScalar, CellStyle, ConditionalFormatRule } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { PivotDefinition } from "../types/pivot.js";

@@ -523,7 +523,11 @@ describe("SheetwriteStore", () => {
       ).toBe("applied");
       expect(store.getCell(addr(0, 1))).toMatchObject({ resolved: "#N/A", error: "#N/A" });
       expect(store.getCell(addr(1, 1)).error).toBeUndefined();
-      expect([0, 1, 2].map((row) => store.getCell(addr(row, 2)).resolved)).toEqual([true, false, 2]);
+      expect([0, 1, 2].map((row) => store.getCell(addr(row, 2)).resolved)).toEqual([
+        true,
+        false,
+        2,
+      ]);
 
       const snapshot = store.exportSnapshot();
       expect(validateWorkbookSnapshot(snapshot).ok).toBe(true);

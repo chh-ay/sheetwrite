@@ -1766,8 +1766,7 @@ export class StoreDataEngine {
           values,
           formulas: formulas.length > 0 ? formulas : undefined,
           refs: refs.length > 0 ? refs.map(([offset, ref]) => [offset, { ...ref }]) : undefined,
-          errors:
-            errors.length > 0 ? errors.sort(([left], [right]) => left - right) : undefined,
+          errors: errors.length > 0 ? errors.sort(([left], [right]) => left - right) : undefined,
           styleTable: style_table,
           styleIds: style_ids,
         };
@@ -2063,7 +2062,12 @@ export class StoreDataEngine {
 
   getCell(addr: CellAddress): ResolvedCell {
     const cell = this.wasm.getCell(this.sheets.handleOf(addr.sheet), addr.row, addr.col);
-    const resolved = resolved_cell(cell.kind, cell.num, cell.string ?? null, this.styles.get(cell.style));
+    const resolved = resolved_cell(
+      cell.kind,
+      cell.num,
+      cell.string ?? null,
+      this.styles.get(cell.style),
+    );
     cell.free();
     return resolved;
   }

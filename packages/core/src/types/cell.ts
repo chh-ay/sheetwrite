@@ -129,7 +129,14 @@ export type CellScalar = string | number | boolean | null;
  * An error constant a user can type into a cell, as in Excel: `#NULL!`,
  * `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`.
  */
-export type CellErrorCode = "#NULL!" | "#DIV/0!" | "#VALUE!" | "#REF!" | "#NAME?" | "#NUM!" | "#N/A";
+export type CellErrorCode =
+  | "#NULL!"
+  | "#DIV/0!"
+  | "#VALUE!"
+  | "#REF!"
+  | "#NAME?"
+  | "#NUM!"
+  | "#N/A";
 
 /**
  * A cell's persisted input: a literal, an error constant, a cross-reference,

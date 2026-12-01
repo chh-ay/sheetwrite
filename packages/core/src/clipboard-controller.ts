@@ -766,8 +766,13 @@ function parse_clipboard_html(html: string, values_only: boolean): CellWrite[][]
 }
 
 /** A copied cell pasted as a value: what it shows, a typed error staying an error. */
-function value_of_copy(cell: { readonly value: CellValue; readonly resolved?: CellScalar }): CellValue {
-  return cell.value.kind === "error" ? cell.value : { kind: "literal", value: cell.resolved ?? null };
+function value_of_copy(cell: {
+  readonly value: CellValue;
+  readonly resolved?: CellScalar;
+}): CellValue {
+  return cell.value.kind === "error"
+    ? cell.value
+    : { kind: "literal", value: cell.resolved ?? null };
 }
 
 /** Re-anchor a copied value's relative A1 refs by (d_row, d_col); literals pass through. */
@@ -1586,7 +1591,8 @@ export class ClipboardController {
     const sheet = this.deps.sheet();
     const external = (write: CellWrite, target_col: number): ClipboardCell => {
       const { value, style } = external_cell_write(write, pasted_column_type(sheet, target_col));
-      const resolved = value.kind === "literal" ? value.value : value.kind === "error" ? value.error : null;
+      const resolved =
+        value.kind === "literal" ? value.value : value.kind === "error" ? value.error : null;
       return { value, resolved, style: style ?? {} };
     };
     const rows: readonly (readonly unknown[])[] =
