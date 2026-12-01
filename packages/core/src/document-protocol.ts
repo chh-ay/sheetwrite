@@ -405,13 +405,13 @@ export type SnapshotStorageMode = "dense" | "paged";
 export interface SnapshotResourceLimits {
   /** Workbook sheets; defaults to 256. */
   maxSheets: number;
-  /** Rows in any sheet; defaults to 1,000,000. */
+  /** Rows in any sheet; defaults to 1,048,576, Excel's worksheet height. */
   maxRowsPerSheet: number;
   /** Columns in any sheet; defaults to 16,384. */
   maxColumnsPerSheet: number;
   /** Aggregate workbook/sheet metadata array entries; defaults to 1,000,000. */
   maxMetadataEntries: number;
-  /** UTF-8 JSON bytes inspected while validating a snapshot; defaults to 64 MiB. */
+  /** UTF-8 JSON bytes inspected while validating a snapshot; defaults to 512 MiB. */
   maxSerializedBytes: number;
   /** Logical row-by-column cells in any sheet; defaults to 4,294,967,295. */
   maxLogicalCellsPerSheet: number;
@@ -441,18 +441,19 @@ const ENGINE_STORAGE_CEILINGS = {
   maxLocalPagedCells: 20_000_000,
 } as const;
 
-/** Conservative defaults that retain the million-row paged-sheet contract. */
+/** Conservative defaults that allow a sheet as tall as Excel's. */
 export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> = Object.freeze({
   // Bound sheet-indexed schema and store allocations.
   maxSheets: 256,
-  // Product compatibility contract for allocation-lazy sheets.
-  maxRowsPerSheet: 1_000_000,
+  // Excel's worksheet height, shared with XLSX.
+  maxRowsPerSheet: 1_048_576,
   // Match the XLSX worksheet-width boundary.
   maxColumnsPerSheet: 16_384,
   // Bound aggregate names, ranges, cells, and sheet metadata inspection.
   maxMetadataEntries: 1_000_000,
   // Bound synchronous JSON-safety traversal without constructing a JSON string.
-  maxSerializedBytes: 64 * 1024 * 1024,
+  // The 4,194,304 cells an XLSX import allows take about 320 MiB of JSON.
+  maxSerializedBytes: 512 * 1024 * 1024,
   // Bound logical sheet area even when paged storage defers physical allocation.
   maxLogicalCellsPerSheet: 0xffff_ffff,
   maxDenseCells: ENGINE_STORAGE_CEILINGS.maxDenseCells,
@@ -1946,6 +1947,7 @@ function validate_sheet_shape(
     if (!note) return;
     validate_address(ownValue(note, "addr"), `${note_path}.addr`, errors);
     require_string(note, "text", note_path, errors, true);
+    optional_boolean(note, "visible", note_path, errors);
   });
 
   const sort_keys = optional_array(sheet, "sortKeys", path, errors);
@@ -2799,6 +2801,7 @@ export function validateDocumentOperationShape(
       if (text !== null && typeof text !== "string") {
         invalid(errors, `${path}.text`, "Note text must be a string or null");
       }
+      optional_boolean(operation, "visible", path, errors);
 
       break;
     }

@@ -70,6 +70,10 @@ export const DEFAULT_BINDINGS: Readonly<Record<KeyboardAction, readonly KeyShort
   deleteCells: ["Mod+-"],
   // Ctrl+1 opens Format Cells.
   formatCells: ["Mod+1"],
+  // Excel opens Create Table with Ctrl+L or Ctrl+T. Chrome, Edge and Firefox
+  // keep Ctrl+T for a new tab and pass Ctrl+L to the page, so Ctrl+L, Excel
+  // for the web's key, comes first and names the command in tooltips.
+  createTable: ["Mod+L", "Mod+T"],
 };
 
 /**
@@ -80,6 +84,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<KeyboardAction, readonly KeyShort
 const MAC_DEFAULT_BINDINGS: Readonly<Partial<Record<KeyboardAction, readonly KeyShortcut[]>>> = {
   // Excel for Mac also opens Paste Special with Ctrl+Cmd+V.
   pasteSpecial: ["Mod+Alt+V", "Ctrl+Meta+V"],
+  // Excel for Mac's Create Table is Ctrl+T or Cmd+T; browsers keep Cmd+T for
+  // a new tab, so Ctrl+T comes first.
+  createTable: ["Ctrl+T", "Meta+T"],
 };
 
 /** Excel's keys for `action` on this platform. */

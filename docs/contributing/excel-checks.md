@@ -340,6 +340,16 @@ Microsoft's pages do not say what the status bar shows when a selected cell hold
 
 Record every total the status bar shows after each step.
 
+## 23. Cached formula values and circular references
+
+Excel writes each formula's last result in the file as the cell's cached value, which Protected View, file previews and readers that don't calculate show ([Protected View](https://support.microsoft.com/en-us/office/what-is-protected-view-d6f09ac7-e6b9-4495-8e43-2bbcdbcb6653)). Sheetwrite's export now writes them too. Microsoft's pages say a circular reference shows 0 or the last calculated value ([circular references](https://support.microsoft.com/en-us/office/remove-or-allow-a-circular-reference-8540bd0f-6e97-4483-bcf7-1b49cd50d123)), but not what Excel saves for it. Sheetwrite shows `#CYCLE!` and saves 0, with no error.
+
+1. Download `excel-checks-0.7.0.xlsx` from the release tracker and open it, so Excel opens it in Protected View. Sheetwrite: before **Enable Editing**, every formula cell shows the value it showed in Sheetwrite, not a blank.
+2. In a new workbook, type `=A1+1` in A1 and close the circular-reference warning. Type `=1/0` in B1 and `=1=1` in C1. Save as `cached-values-excel.xlsx`.
+3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Sheetwrite writes `<c r="A1"><f>A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`.
+
+Record what step 1 shows and the three cells Excel wrote in step 3.
+
 ## 24. The default PivotTable style (#1462)
 
 Sheetwrite draws every pivot in `PivotStyleLight16` and takes it to be Excel's default for a new PivotTable ([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)). Its fills are Accent 1 Lighter 80 % (`#dae3f3` on white), its lines Accent 1 Lighter 40 % (`#8faadc`), and each compact row field is indented one level. Check in a new workbook:
