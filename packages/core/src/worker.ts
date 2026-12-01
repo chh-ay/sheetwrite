@@ -6,7 +6,13 @@
 import { blitScroll, paintFrame, paintFreezeDivider, sidewaysBlitSafe } from "./canvas-paint.js";
 import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
-import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
+import type {
+  CellRenderer,
+  FilterHeaderSpan,
+  RenderLayout,
+  Theme,
+  Viewport,
+} from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
 
 /** Packed window payload (data fields shared by single-frame and pane paints). */
@@ -40,7 +46,7 @@ interface WorkerPane {
   rowHeights?: Float64Array;
   rowNumbers?: Uint32Array;
   filteredRows?: { start: number; end: number };
-  filterHeader?: { row: number; start: number; end: number };
+  filterHeaders?: readonly FilterHeaderSpan[];
 }
 
 interface PanesMessage {
@@ -243,7 +249,7 @@ function paint_panes_frame(state: WorkerRuntimeState, msg: PanesMessage): boolea
       rowHeights: pane.rowHeights,
       rowNumbers: pane.rowNumbers,
       filteredRows: pane.filteredRows,
-      filterHeader: pane.filterHeader,
+      filterHeaders: pane.filterHeaders,
     };
     paintFrame(
       state.ctx,

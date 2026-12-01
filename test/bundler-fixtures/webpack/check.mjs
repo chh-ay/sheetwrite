@@ -31,6 +31,17 @@ const lazy_chunks = public_files.filter((path) => /(?:^|\/)worker-[^/]*\.js$/.te
 if (wasm.length !== 1) throw new Error(`Expected one webpack WASM asset, got ${wasm.length}`);
 if (!public_files.includes("main.js")) throw new Error("webpack emitted no initial main.js");
 
+// The Worker chunk is the one webpack starts for `new Worker(new URL(...))`.
+// Stats mark it as what makes it a worker: an entry chunk, which carries its
+// own runtime, that the page does not load initially. main.js is the one
+// initial entry; every other lazy chunk loads with `import()`, which the
+// markers below tell apart.
+const stats = JSON.parse(await readFile(resolve(root, "stats.json"), "utf8"));
+const workers = stats.chunks
+  .filter((chunk) => chunk.entry && !chunk.initial)
+  .flatMap((chunk) => chunk.files)
+  .filter((file) => file.endsWith(".js"));
+
 // `chunkFilename` names every lazy chunk `worker-*`, so tell the opt-in chrome
 // (the ribbon, the toolbar and the command model they share), the side panels,
 // the find bar and the built-in function table apart by content. All must stay out of
@@ -109,13 +120,15 @@ const paste_special_chunks = [];
 const dialog_chunks = [];
 const sheet_tab_panel_chunks = [];
 const dashboard_chunks = [];
-const workers = [];
+// Lazy chunks no marker names, such as a command's own module; main.js stays free of them.
+const other_lazy_chunks = [];
 const addon_registry_chunks = [];
 const addon_seam_chunks = [];
 const document_chunks = [];
 const number_format_chunks = [];
 const chrome_code = [];
 for (const file of lazy_chunks) {
+  if (workers.includes(file)) continue;
   const code = await readFile(resolve(root, file), "utf8");
   if (code.includes(QUERY_PANEL_MARKER)) query_panel_chunks.push(file);
   else if (code.includes(EDIT_LINKS_PANEL_MARKER)) edit_links_panel_chunks.push(file);
@@ -145,7 +158,7 @@ for (const file of lazy_chunks) {
   )
     document_chunks.push(file);
   else if (code.includes(NUMBER_FORMAT_MARKER)) number_format_chunks.push(file);
-  else workers.push(file);
+  else other_lazy_chunks.push(file);
 }
 if (workers.length !== 1)
   throw new Error(`Expected one webpack Worker chunk, got ${workers.length}`);
@@ -310,6 +323,7 @@ const assets = public_files.map((file) => {
       dashboard_chunks,
       addon_registry_chunks,
       addon_seam_chunks,
+      other_lazy_chunks,
     ].some((chunks) => chunks.includes(file))
   ) {
     // The function table loads from the panels and formula help, and the add-on registry from
