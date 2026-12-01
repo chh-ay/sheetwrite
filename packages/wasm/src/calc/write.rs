@@ -99,6 +99,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Num(value) => out.push_str(NumberText::of(*value).as_str()),
         Ast::Str(value) => write_text(value, out),
         Ast::Bool(value) => out.push_str(if *value { "TRUE" } else { "FALSE" }),
+        Ast::Error(error) => out.push_str(error.sentinel()),
         Ast::Name(name) => out.push_str(name),
         Ast::LetName { name, .. } => out.push_str(name),
         Ast::DefinedName(id, _) => {

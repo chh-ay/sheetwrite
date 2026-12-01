@@ -352,7 +352,7 @@ class TypedFormula {
 const MAX_DENSE_CELLS = 5_000_000;
 
 /** A store of `snapshot`, dense unless its sheets hold more cells than dense storage can. */
-export function openReplayStore(snapshot: WorkbookSnapshot): SheetwriteStore {
+function open_replay_store(snapshot: WorkbookSnapshot): SheetwriteStore {
   const cells = snapshot.sheets.reduce(
     (sum, sheet) => sum + sheet.rowCount * sheet.columns.length,
     0,
@@ -387,7 +387,7 @@ export async function replayWorkbook(
   attach: AttachReplay,
   counts: ReplayCounts,
 ): Promise<void> {
-  const store = openReplayStore(workbook.snapshot);
+  const store = open_replay_store(workbook.snapshot);
   const suggester = attach(store);
   try {
     for (const target of workbook.targets) {

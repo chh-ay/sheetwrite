@@ -1372,9 +1372,6 @@ export class GridImpl implements Grid {
       fillHandleScreen: (content_top, scroll_left) =>
         this.interactions.fillHandleScreen(content_top, scroll_left),
       fillTip: () => this.interactions.fillTip,
-      fillValuesArea: () => this.interactions.fillValuesArea,
-      fillValueAt: (row, col) => this.interactions.fillValueAt(row, col),
-      rowAtOffset: (content_y) => this.geometry.rowAtOffset(content_y),
       autoFillTarget: () => this.interactions.autoFillTarget,
       openAutoFillOptions: (client_x, client_y) => {
         this.interactions.openAutoFillOptions(client_x, client_y);
@@ -2566,10 +2563,14 @@ export class GridImpl implements Grid {
           : [],
       )
       .sort(compare);
+    // The sorted notes after the active cell, and from it on; an index of -1
+    // (none) falls through to the wrap.
+    const after = notes.findIndex((note) => compare(note, current) > 0);
+    const from = notes.findIndex((note) => compare(note, current) >= 0);
     const target =
       direction === 1
-        ? (notes.find((note) => compare(note, current) > 0) ?? notes[0])
-        : (notes.findLast((note) => compare(note, current) < 0) ?? notes.at(-1));
+        ? (notes[after] ?? notes[0])
+        : (notes[(from === -1 ? notes.length : from) - 1] ?? notes.at(-1));
     if (!target) return;
 
     const address = { sheet: target.sheet, row: target.row, col: target.col };

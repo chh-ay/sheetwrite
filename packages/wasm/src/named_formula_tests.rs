@@ -168,18 +168,32 @@ fn a_chain_of_names_over_a_sheets_own_name_reads_as_often_as_over_a_workbook_nam
     );
 }
 
+/// Names hold constants and refer to other names; a cycle through names is
+/// a name error. Excel gives each slicer and timeline a name that holds
+/// `#N/A`, and writes `Sheet!#REF!` for a name whose cells were deleted; a
+/// formula that uses either reads the error.
 #[test]
 fn names_refer_to_other_names_and_a_cycle_through_names_is_a_name_error() {
     let (mut store, sheet) = data_store();
     assert!(store.set_named_formula("Rate", -1, "=0.1"));
     assert!(store.set_named_formula("Total", -1, "=SUM(Data!$B$1:$B$3)*(1+Rate)"));
     assert!(store.set_named_formula("Loop", -1, "=Loop+1"));
+    assert!(store.set_named_formula("Slicer_Region", -1, "=#N/A"));
+    assert!(store.set_named_formula("Deleted", -1, "=Data!#REF!"));
     store.set_formula(sheet, 0, 3, "=Total", 0);
     store.set_formula(sheet, 1, 3, "=Loop", 0);
+    store.set_formula(sheet, 2, 3, "=Slicer_Region", 0);
+    store.set_formula(sheet, 3, 3, "=Deleted", 0);
     store.recompute(sheet);
 
     assert!((number(&store, sheet, 0, 3) - 66.0).abs() < 1e-9);
     assert_eq!(text(&store, sheet, 1, 3).as_deref(), Some("#NAME?"));
+    assert_eq!(text(&store, sheet, 2, 3).as_deref(), Some("#N/A"));
+    assert_eq!(text(&store, sheet, 3, 3).as_deref(), Some("#REF!"));
+    assert_eq!(
+        store.named_formula_source("Slicer_Region", -1).as_deref(),
+        Some("=#N/A")
+    );
 }
 
 #[test]
