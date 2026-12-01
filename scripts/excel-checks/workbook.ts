@@ -1349,9 +1349,9 @@ function text_overflow_check(): BuiltCheck {
   };
 }
 
-/** Check 23: what Sheetwrite gives where Microsoft's function pages say nothing. */
+/** Check 25: what Sheetwrite gives where Microsoft's function pages say nothing. */
 function coercion_check(): BuiltCheck {
-  const sheet = new CheckSheet("c23", "23 Coercion");
+  const sheet = new CheckSheet("c25", "25 Coercion");
   const empty = a1(INPUT_ROW, 6);
   const text = a1(INPUT_ROW, 7);
   const numbers = `${a1(INPUT_ROW, 8)}:${a1(INPUT_ROW + 1, 8)}`;
@@ -1376,14 +1376,14 @@ function coercion_check(): BuiltCheck {
     formulas.map((source) => ({ what: `=${source}`, excel: shown(source) })),
   );
   sheet.intro(
-    "Check 23: coercion that Microsoft's function pages don't state",
+    "Check 25: coercion that Microsoft's function pages don't state",
     `${empty} is empty, ${text} holds the text 2, and ${numbers} hold 1 and 2.`,
     [],
   );
   return {
     info: {
       sheet: sheet.name,
-      check: "23. Coercion the function pages don't state",
+      check: "25. Coercion the function pages don't state",
       issues: "none",
       seconds: 0,
     },

@@ -28,7 +28,7 @@ For each check, save the result file under the name given and attach it to the i
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
-| 23 | none | sheet `23 Coercion` of `excel-checks-0.7.0.xlsx`, then a new workbook | `excel-checks-0.7.0-excel.xlsx`; record whether Excel refuses each formula of step 2 |
+| 25 | none | sheet `25 Coercion` of `excel-checks-0.7.0.xlsx`, then a new workbook | `excel-checks-0.7.0-excel.xlsx`; record whether Excel refuses each formula of step 2 |
 
 ## All checks in one workbook
 
@@ -340,7 +340,7 @@ Microsoft's pages do not say what the status bar shows when a selected cell hold
 
 Record every total the status bar shows after each step.
 
-## 23. Coercion the function pages don't state
+## 25. Coercion the function pages don't state
 
 Microsoft's pages for VALUE, TEXT, WEEKNUM, LARGE, PERCENTILE.INC, LOOKUP, N and T don't say what these formulas give, and the compatibility checks of `scripts/conformance/generate.ts` assume Sheetwrite's answers. G9 is empty, H9 holds the text `2`, and I9:I10 hold 1 and 2.
 
@@ -354,7 +354,7 @@ Microsoft's pages for VALUE, TEXT, WEEKNUM, LARGE, PERCENTILE.INC, LOOKUP, N and
 | `=LOOKUP(H9,{-100;60;60},{1;2;3})` | `2` | Sheetwrite ranks text after every number, so its search for the text `2` settles on a 60, in the second row. Excel may give `#N/A` instead, if its LOOKUP matches only values of the lookup value's type. |
 | `=N(I9:I10)` and `=T(I9:I10)` | `#VALUE!` | N and T take one value; Sheetwrite neither lifts them over a range nor reads its first cell. Excel may give the first cell's result instead (`1` and empty text). |
 
-1. Open sheet `23 Coercion` of `excel-checks-0.7.0.xlsx`: Excel fills the "Excel shows" column when the file opens.
+1. Open sheet `25 Coercion` of `excel-checks-0.7.0.xlsx`: Excel fills the "Excel shows" column when the file opens.
 2. In a new workbook, type each of `=PI(1)`, `=TRUE(1)`, `=NA(1)` and `=AND()` in a cell and press Enter. Sheetwrite's formula bar flags each call and the cell shows `#VALUE!`; Excel is expected to refuse the formula with "You've entered too many arguments for this function" (or too few, for `=AND()`).
 
 Record any row whose "Same?" is FALSE, and what Excel did in step 2.
