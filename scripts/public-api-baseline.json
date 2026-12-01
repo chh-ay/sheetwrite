@@ -302,7 +302,7 @@
     "@sheetwrite/core#.#SearchOptions": "282f9f346cb1",
     "@sheetwrite/core#.#SearchResult": "c4cec29b265d",
     "@sheetwrite/core#.#Selection": "76631e09ee5e",
-    "@sheetwrite/core#.#SelectionSummary": "a237b1f09ce2",
+    "@sheetwrite/core#.#SelectionSummary": "5aa1390e44bd",
     "@sheetwrite/core#.#Sheet": "33aca106833f",
     "@sheetwrite/core#.#SheetId": "36393941140e",
     "@sheetwrite/core#.#SheetKind": "0565e013737f",
