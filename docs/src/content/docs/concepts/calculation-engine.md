@@ -83,7 +83,8 @@ engine build can calculate it. See [Scalars, coercion, and errors](/docs/feature
 Every formula runs inside fixed resource limits. When a formula reaches a limit,
 it returns an error, usually `#NUM!`, and never a partial result:
 
-- one range can hold at most 1,000,000 cells;
+- one formula can read at most 4,194,304 range cells, four whole columns at
+  Excel's 1,048,576-row limit;
 - one spill can hold at most 1,000,000 cells and 64 MiB;
 - one dynamic-array calculation can do at most 2,000,000 cell operations;
 - dependencies and nested expressions can be at most 256 levels deep.

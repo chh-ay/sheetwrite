@@ -30,6 +30,10 @@ describe("parseCellInput", () => {
     ["not-a-date", "date", undefined, "not-a-date"],
     ["($ 1,234.50)", "currency", undefined, -1234.5],
     ["USD 12", "currency", undefined, "USD 12"],
+    // Excel reads a percentage, date or time in any number format.
+    ["12%", "number", "0%", 0.12],
+    ["1/5/2025", "number", "m/d/yyyy", 45_662],
+    ["1/5/2025 9:30:00 AM", "date", undefined, 45_662 + 9.5 / 24],
     // Text columns do not coerce; general ones do.
     ["5", "text", undefined, "5"],
     ["5", "general", undefined, 5],
@@ -168,8 +172,14 @@ describe("typing into a general column", () => {
     [0.12, "general", "0%", undefined, "12%"],
     [0.07, "general", "0%", undefined, "7%"],
     [1234.5, "general", "#,##0.00", undefined, "1234.5"],
-    // Other columns keep the scalar text, so a number column reads it back.
-    [0.12, "number", "0%", undefined, "0.12"],
+    // Other number columns show a date, time or percentage as Excel's formula bar does.
+    [0.12, "number", "0%", undefined, "12%"],
+    [0.15, "currency", "0%", undefined, "15%"],
+    [45_662, "number", "m/d/yyyy", undefined, "1/5/2025"],
+    [45_662 + 9.5 / 24, "number", "m/d/yyyy h:mm", undefined, "1/5/2025 9:30:00 AM"],
+    [45_662, "date", undefined, undefined, "1/5/2025"],
+    [45_662, "date", "yyyy-mm-dd", undefined, "1/5/2025"],
+    [0.12, "number", "0.00", undefined, "0.12"],
     [21.5 / 24, "general", "h:mm AM/PM", undefined, "9:30:00 PM"],
     [0, "general", "h:mm AM/PM", undefined, "12:00:00 AM"],
     [21.5 / 24, "general", "h:mm", undefined, "9:30:00 PM"],

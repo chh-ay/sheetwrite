@@ -87,6 +87,7 @@ export const COMMAND_GROUPS: readonly {
       ["unhideColumns", "Unhide Columns"],
     ],
   },
+  { label: "Tables", commands: [["createTable", "Table"]] },
   { label: "Data", commands: [["toggleFilter", "Filter"]] },
   {
     label: "Sheets",
@@ -402,7 +403,11 @@ function current_environment(): Environment {
  * the page, with what they do. Sources: Chromium's `kReservedCommandIds`
  * (chrome/browser/ui/accelerator_table.cc) and its bindings, Firefox's
  * `reserved="true"` keys (browser/base/content/browser-sets.inc.xhtml),
- * and Apple's, Microsoft's and GNOME's lists of system shortcuts.
+ * and Apple's, Microsoft's and GNOME's lists of system shortcuts. Pressing
+ * the keys in each browser on Linux, with a keydown listener that calls
+ * `preventDefault`, confirmed Ctrl+T in Chromium, Firefox and WebKitGTK, and
+ * Ctrl+L in WebKitGTK only: Chromium and Firefox pass Ctrl+L to the page.
+ * Safari keeps ⌘T and ⌘L as WebKitGTK keeps Ctrl+T and Ctrl+L.
  */
 function reserved_keys(environment: Environment): readonly (readonly [string, string, string])[] {
   const { engine, platform } = environment;
@@ -443,6 +448,12 @@ function reserved_keys(environment: Environment): readonly (readonly [string, st
     );
     if (platform === "linux") keys.push(["Ctrl+Q", "Firefox", "quit"]);
     if (platform === "windows") keys.push(["Ctrl+Shift+Q", "Firefox", "quit"]);
+  } else if (engine === "webkit") {
+    const webkit = mac ? "Safari" : "WebKit browsers";
+    keys.push(
+      [`${accel}+T`, webkit, "open a new tab"],
+      [`${accel}+L`, webkit, "go to the address bar"],
+    );
   }
   if (mac) {
     keys.push(
@@ -495,19 +506,15 @@ function reserved_reason(
   for (const [keys, who, what] of reserved_keys(environment)) {
     const reserved = parseShortcut(keys as KeyShortcut);
     if (press(reserved, mac) !== pressed) continue;
-    const verb = who === "Chrome and Edge" ? "use" : "uses";
+    const verb = who === "Chrome and Edge" || who === "WebKit browsers" ? "use" : "uses";
     return `${who} ${verb} ${formatShortcut(reserved)} to ${what}, so the page never receives it.`;
   }
   return null;
 }
 
-/** The reason the first of `action`'s keys never reaches the page here, if one doesn't. */
-export function unreachableKeys(action: KeyboardAction, bindings: KeyBindings): string | null {
-  for (const key of keysOf(action, bindings)) {
-    const reason = reserved_reason(parseShortcut(key));
-    if (reason !== null) return reason;
-  }
-  return null;
+/** Why the page never receives `shortcut` in this browser, or null when it does. */
+export function unreachableKey(shortcut: KeyShortcut): string | null {
+  return reserved_reason(parseShortcut(shortcut));
 }
 
 /** The host's `config.keyboard` options, when the grid's keys can be rebound at all. */
