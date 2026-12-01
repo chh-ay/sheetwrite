@@ -21,7 +21,7 @@ import {
   validateMeasureShape,
   validateRelationshipShape,
 } from "./data-model.js";
-import { isExcelName } from "./defined-name.js";
+import { isStoredName } from "./defined-name.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -2260,8 +2260,9 @@ function validate_named_range_shape(
   const named_range = record_at(entry, path, errors);
   if (!named_range) return;
   const name = require_string(named_range, "name", path, errors, true);
-  // Excel's rule (`isExcelName`), in NFC as names are compared.
-  if (name !== undefined && (name !== name.normalize("NFC") || !isExcelName(name))) {
+  // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
+  // as names are compared.
+  if (name !== undefined && (name !== name.normalize("NFC") || !isStoredName(name))) {
     invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
   optional_string(named_range, "scope", path, errors);

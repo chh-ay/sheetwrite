@@ -9,6 +9,7 @@ import {
   EXCEL_ROWS,
   excelColumnIndex,
   isExcelCellReference,
+  isExcelName,
 } from "../defined-name.js";
 import { editDraftFor } from "../edit-draft.js";
 import {
@@ -488,8 +489,16 @@ export function createNameBox(
     return true;
   };
 
-  /** Define `name` for the selection, as Excel does for a new name typed in the name box. */
+  /**
+   * Define `name` for the selection, as Excel does for a new name typed in
+   * the name box; a name Excel refuses (`R1C1`, past 255 characters) shows
+   * the alert, though the store keeps such names from older documents.
+   */
   const define_name = (name: string): void => {
+    if (!isExcelName(name)) {
+      refuse();
+      return;
+    }
     const range = selected_sheet_range(grid);
     const result =
       range === null

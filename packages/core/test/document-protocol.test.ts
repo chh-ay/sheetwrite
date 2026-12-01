@@ -629,7 +629,8 @@ describe("workbook document protocol", () => {
     );
 
     // Excel's rule: no cell reference within XFD1048576 and no R1C1 one, so a
-    // name past column XFD may end in digits.
+    // name past column XFD may end in digits. A name Sheetwrite 0.7 kept
+    // (`R`, `RC`, past 255 characters) still loads with its document.
     const accepts = (name: string): boolean => {
       const snapshot = rich_snapshot();
       const range = { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
@@ -637,8 +638,9 @@ describe("workbook document protocol", () => {
       return validateWorkbookSnapshot(snapshot).ok;
     };
     const valid = ["Sales2026", "Revenue2026", "XFE1", "\\Notes", "Q4.Total", "N".repeat(255)];
-    expect(valid.filter((name) => !accepts(name))).toEqual([]);
-    const refused = ["XFD1", "xfd1048576", "R1C1", "R", "c", "RC", "N".repeat(256), "TRUE"];
+    const from_0_7 = ["R", "c", "RC", "R1C1", "N".repeat(256)];
+    expect([...valid, ...from_0_7].filter((name) => !accepts(name))).toEqual([]);
+    const refused = ["XFD1", "xfd1048576", "A1", "TRUE"];
     expect(refused.filter(accepts)).toEqual([]);
 
     const missing_scope = rich_snapshot();

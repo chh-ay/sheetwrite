@@ -400,10 +400,10 @@ describe("createNameBox", () => {
       // Not cell references: SALES and XFE are past column XFD.
       ["Sales2026", "defines"],
       ["XFE9", "defines"],
-      ...["Rate", "5B", "A1:", "1abc", "two words", "R[-9]C"].map((typed): [string, "refuses"] => [
-        typed,
-        "refuses",
-      ]),
+      // Past 255 characters: the store keeps such a name from a 0.7 document, but Excel refuses it.
+      ...["Rate", "5B", "A1:", "1abc", "two words", "R[-9]C", "N".repeat(256)].map(
+        (typed): [string, "refuses"] => [typed, "refuses"],
+      ),
     ];
     for (const [typed, outcome] of cases) {
       grid.setSelection(start);

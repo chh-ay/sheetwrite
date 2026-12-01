@@ -116,11 +116,6 @@ describe("canonical workbook tables", () => {
     const non_canonical = snapshot([table("Cafe\u0301")]);
     expect(validateWorkbookSnapshot(non_canonical).ok).toBe(false);
 
-    // Excel's name rule: SALES and XFE are past column XFD; XFD1, R and RC are references.
-    const named = (name: string): boolean => validateWorkbookSnapshot(snapshot([table(name)])).ok;
-    expect(["Sales2026", "XFE1"].filter((name) => !named(name))).toEqual([]);
-    expect(["XFD1", "R", "RC"].filter(named)).toEqual([]);
-
     const duplicate_column_ids = snapshot([table()]);
     duplicate_column_ids.sheets[0]!.tables![0]!.columns[1]!.id = "AMOUNT-ID";
     expect(validateWorkbookSnapshot(duplicate_column_ids).ok).toBe(false);

@@ -71,3 +71,23 @@ export function isExcelName(name: string): boolean {
     !/^(TRUE|FALSE)$/i.test(name)
   );
 }
+
+/** The names Sheetwrite 0.7 kept: letters, digits and `_`, but not letters then digits only. */
+const VERSION_07_NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+const LETTERS_THEN_DIGITS = /^[A-Za-z]+\d+$/;
+
+/**
+ * Whether the store keeps `name` in a document: a name Excel accepts
+ * ({@link isExcelName}), or one Sheetwrite 0.7 accepted, such as `R`, `RC` or
+ * a name past 255 characters, so a saved document still loads, and its
+ * names still undo, redo and sync. The name box and Name Manager define only
+ * names Excel accepts.
+ *
+ * @param name - A defined name from a document or an operation.
+ */
+export function isStoredName(name: string): boolean {
+  return (
+    isExcelName(name) ||
+    (VERSION_07_NAME.test(name) && !LETTERS_THEN_DIGITS.test(name) && !/^(TRUE|FALSE)$/i.test(name))
+  );
+}
