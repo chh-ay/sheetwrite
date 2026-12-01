@@ -208,8 +208,9 @@ export function DataToolsStage(props: DataToolsStageProps) {
           <ShowcaseAction
             hint={
               <>
-                Select E2, then <b>Data › Data Validation</b>: a whole number between 1 and 250,
-                with a Stop alert. Type 350 in F2 to see Freight's Warning alert.
+                Select E2, then <b>Data › Data Validation</b> (on phones:{" "}
+                <b>Data › Data Tools › Data Validation</b>): a whole number between 1 and 250, with a
+                Stop alert. Type 350 in F2 to see Freight's Warning alert.
               </>
             }
             label="Open Data Validation on Units"
