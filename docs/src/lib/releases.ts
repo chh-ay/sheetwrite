@@ -49,6 +49,28 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.7.4",
+    date: "2026-12-01",
+    summary:
+      "Excel's chart split and name box, colour pickers inside Format Cells, and dashboard slicers that show every value.",
+    highlights: [
+      "Insert › Chart splits and places the selection as Excel does, including multi-range selections",
+      "A name box that takes unions, goes to and defines names, and shows the name of a selected range",
+      "Presence flags that keep a collaborator's name off cell text",
+      "Format Cells colour pickers that open inside the dialog",
+      "Dashboard slicers that show every value, and PIVOTBY and GROUPBY blanks as in Excel",
+    ],
+    figure: {
+      headline: ["Excel's behaviour", ["Charts and the name box", "work as Excel's do"]],
+      tiles: [
+        ["Categories", "Charts", ["Leading date or text columns", "label the categories"]],
+        ["Names", "Name box", ["Go to and define names,", "Excel's invalid-reference alert"]],
+        ["Inside", "Format Cells", ["Colour pickers open under", "the Color box, in the dialog"]],
+        ["Every value", "Slicers", ["Values beside Clear,", "no row cut off"]],
+      ],
+    },
+  },
+  {
     version: "0.7.3",
     date: "2026-11-30",
     summary:

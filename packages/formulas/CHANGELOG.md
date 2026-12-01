@@ -1,5 +1,11 @@
 # @sheetwrite/formulas
 
+## 0.7.4
+
+### Patch Changes
+
+- [#1437](https://github.com/chh-ay/sheetwrite/pull/1437) [`d9b882a`](https://github.com/chh-ay/sheetwrite/commit/d9b882af88ca8250a489a3705df297c78d5888b7) Thanks [@chh-ay](https://github.com/chh-ay)! - `PIVOTBY` and `GROUPBY` show nothing, as Excel does, in the cells of their result that hold no label: the corner above the row labels when there are no field headers, and the lower-level labels of a total row. They showed 0 before.
+
 ## 0.7.3
 
 No changes in this release.

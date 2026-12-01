@@ -1,5 +1,11 @@
 # @sheetwrite/queries
 
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies: @sheetwrite/core@0.7.4
+
 ## 0.7.3
 
 ### Patch Changes
