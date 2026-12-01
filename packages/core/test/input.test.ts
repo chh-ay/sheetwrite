@@ -149,7 +149,8 @@ describe("pointer input: mouse parity", () => {
     grid.beginEdit(0, 1);
     const editor = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
     if (!editor) throw new Error("cell editor missing");
-    expect(editor.value).toBe("2024-02-29");
+    // Excel's formula bar shows a date in the short date, whatever its format.
+    expect(editor.value).toBe("2/29/2024");
     editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_351);
 
@@ -161,7 +162,7 @@ describe("pointer input: mouse parity", () => {
 
     grid.beginEdit(0, 1);
     const timed = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
-    expect(timed?.value).toBe("2024-03-01 12:00");
+    expect(timed?.value).toBe("3/1/2024 12:00:00 PM");
     timed?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_352.5);
   });
