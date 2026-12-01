@@ -209,7 +209,7 @@ impl SourceSnapshot {
 pub struct RangeSnapshot {
     rows: usize,
     cols: usize,
-    kind: Vec<u8>,
+    pub(super) kind: Vec<u8>,
     pub(super) payload: Vec<u64>,
     style: Vec<u32>,
     formulas: Vec<(u32, u32, FormulaEntry)>,

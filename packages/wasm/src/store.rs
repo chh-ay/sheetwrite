@@ -257,10 +257,22 @@ impl CellStore {
     }
 
     /// Each cell payload of `snapshot` read as a number, row-major. Only
-    /// number and boolean cells give meaningful values.
+    /// number and boolean cells give meaningful values, and typed errors,
+    /// whose number is their error slot.
     #[wasm_bindgen(js_name = snapshotNumbers)]
     pub fn snapshot_numbers(&self, snapshot: &RangeSnapshot) -> Vec<f64> {
-        snapshot.payload.iter().copied().map(payload_num).collect()
+        snapshot
+            .kind
+            .iter()
+            .zip(&snapshot.payload)
+            .map(|(&kind, &payload)| {
+                if kind == KIND_ERROR {
+                    payload as f64
+                } else {
+                    payload_num(payload)
+                }
+            })
+            .collect()
     }
 
     /// The text of each cell of `snapshot`, row-major; an empty string for a
