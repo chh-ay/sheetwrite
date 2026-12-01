@@ -39,6 +39,19 @@ Open the file in Excel, do the steps, save it as `excel-checks-0.7.0-excel.xlsx`
 
 The workbook leaves out the steps that need a second file or a reopened workbook: check 8's look at the Power Query editor and its reopen, check 10's update from `Budget.xlsx` (steps 5 to 7), and check 15's PivotChart Refresh. Check 6 needs Excel for Windows.
 
+## The compatibility checks in Excel
+
+The expected values of the compatibility checks, which the Evidence vault on the interoperability showcase counts, come from Sheetwrite's own check generator (`scripts/conformance/generate.ts`), not from Excel. A pass shows that Sheetwrite agrees with the generator's reading of the cited source. This workbook records what Excel answers for the same formulas.
+
+`bun run compatibility:excel:workbook` writes `excel-formula-checks.xlsx` through Sheetwrite's XLSX export. Each formula check that applies has its own sheet, `Case0001` on, with its inputs and its formula in the cells the check names, so a formula such as `ROW(A2)=2` reads the same cells as in Sheetwrite's run. The first sheet, `Checks`, lists each check: its ID, its sheet, its inputs, its formula as text, the expectation the generator wrote, and an "Excel result" formula that reads the check's cell. The file holds no results, and it asks Excel to calculate the whole workbook when it opens. It leaves out the checks that call `SHEET`, because they expect their sheet to be the first one, and the command lists them.
+
+1. Close every other workbook. All open workbooks use the calculation settings of the first one Excel opens ([How Excel determines the current mode of calculation](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/current-mode-of-calculation)), and four checks need this workbook's iterative calculation.
+2. Open `excel-formula-checks.xlsx` in Microsoft 365 Excel for Windows or Mac, en-US locale. If it opens in Protected View, select **Enable Editing**, so that Excel calculates it.
+3. Wait until the status bar no longer shows **Calculating**. Every row of the "Excel result" column then shows a value.
+4. Save it as `excel-formula-checks-excel.xlsx`, in the Excel Workbook format, and attach it to the release tracker.
+
+`bun run compatibility:excel:read excel-formula-checks-excel.xlsx` reads the result Excel saved in each check's cell. It refuses a file that Excel did not save, or saved before calculating. It finds each check by the ID and formula on the `Checks` sheet, so a file written for an older test set still records the checks that did not change, and it lists the others. It prints each check whose Excel result differs from Sheetwrite's result or from the generated expectation, with the three values, and writes Excel's results as an `excel-desktop` capture to `test-results/conformance/`. Excel's text for the date check comes from `TEXT` with the check's number format, because a file holds no displayed text.
+
 ## 1. Sort order (#353)
 
 The file holds the cases of the sort-order tests, one column each, on the sheets `Ascending` and `Descending`.
