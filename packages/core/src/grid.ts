@@ -158,6 +158,7 @@ import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
   AutoFilter,
+  CellNote,
   ColumnFilter,
   DataValidationRule,
   DocumentOp,
@@ -1326,9 +1327,9 @@ export class GridImpl implements Grid {
         const cell = this.interactions.cellAtPointer(client_x, client_y);
         return cell ? this.note_cell(cell.row, cell.col) : null;
       },
-      noteAt: (address) => this.getNote(address),
+      noteAt: (address) => this.note_at(address),
       cellRect: (cell) => this.cell_client_rect(cell.row, cell.col),
-      sheetNotes: () => this.sheet_notes(),
+      shownNotes: (all) => this.shown_notes(all),
       cellsRect: () => {
         const box = this.scroller.getBoundingClientRect();
         const left = box.left + this.scroller.clientLeft;
@@ -1605,13 +1606,10 @@ export class GridImpl implements Grid {
     const change = effects & RESET_DATASOURCE ? "structure" : view_changed ? "view" : "value";
     this.interactions.reconcile(change);
 
-    // A note edit and the notes shown one by one hold data addresses that a
-    // structure change moves; geometry changes move the hover card away from
-    // its cell.
-    if (change === "structure") {
-      this.notes.dismiss();
-      this.notes.forgetShown();
-    } else if (change === "view") this.notes.hideCard();
+    // A note edit holds a data address that a structure change moves; geometry
+    // changes move the shown card away from its cell.
+    if (change === "structure") this.notes.dismiss();
+    else if (change === "view") this.notes.hideCard();
 
     if (effects & (REBUILD_ROWS | RECONCILE_VIEW)) this.rebuild_index();
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
@@ -2525,11 +2523,15 @@ export class GridImpl implements Grid {
     };
   }
 
-  /** The active sheet's notes on rows and columns that show, at their view cells. */
-  private sheet_notes(): NotedCell[] {
+  /**
+   * The active sheet's notes shown with Show/Hide Note, or with `all` every
+   * note, on rows and columns that show, at their view cells.
+   */
+  private shown_notes(all: boolean): NotedCell[] {
     const sheet = this.sheet();
     const noted: NotedCell[] = [];
     for (const note of sheet.notes ?? []) {
+      if (!all && note.visible !== true) continue;
       const row = this.to_view_row(note.addr.row);
       if (row === null || sheet.columns[note.addr.col]?.visible === false) continue;
       noted.push({ cell: this.note_cell(row, note.addr.col), text: note.text });
@@ -3700,6 +3702,14 @@ export class GridImpl implements Grid {
     );
   }
 
+  /** Insert › Table; the command and its dialog load the first time it opens. */
+  private create_table(): void {
+    this.load_command(import("./create-table.js"), ({ createTableCommand: create_table }) => {
+      if (this.lifetime.closed) return;
+      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() });
+    });
+  }
+
   /** What the commands of `cell-commands.ts` use; built on first use. */
   private cell_commands(): CellCommandsHost {
     this.cell_commands_host ??= {
@@ -4530,10 +4540,14 @@ export class GridImpl implements Grid {
   }
 
   getNote(addr: CellAddress): string | null {
+    return this.note_at(addr)?.text ?? null;
+  }
+
+  private note_at(addr: CellAddress): CellNote | null {
     return (
       this.sheet_by_id(addr.sheet)?.notes?.find(
         (note) => note.addr.row === addr.row && note.addr.col === addr.col,
-      )?.text ?? null
+      ) ?? null
     );
   }
 
@@ -4772,6 +4786,7 @@ export class GridImpl implements Grid {
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),
       dataValidation: () => this.data_validation(),
+      createTable: () => this.create_table(),
       hideRows: (rows) => {
         const span = this.selected_rows();
         const targets =
@@ -4868,12 +4883,23 @@ export class GridImpl implements Grid {
       nextNote: () => this.step_note(1),
       showHideNote: () => {
         const focus = this.selection.focusCell;
-        if (!focus) return;
+        if (this.read_only || !focus) return;
 
-        const cell = this.note_cell(focus.row, focus.col);
-        if (this.getNote(cell.address) === null) return;
-        this.notes.toggleShown(cell);
-        this.emit_command_state_change();
+        const { address } = this.note_cell(focus.row, focus.col);
+        const note = this.note_at(address);
+        if (note === null) return;
+        // Saved in the workbook, as Excel saves a note's visibility.
+        this.document.commit(
+          [
+            {
+              op: "setNote",
+              addr: { ...address },
+              text: note.text,
+              visible: note.visible !== true,
+            },
+          ],
+          "api",
+        );
       },
       showAllNotes: () => {
         this.notes.toggleAllShown();
@@ -5040,12 +5066,12 @@ export class GridImpl implements Grid {
     }
     if (command === "showHideNote") {
       const focus = this.selection.focusCell;
-      const address = focus ? this.note_cell(focus.row, focus.col).address : null;
+      const note = focus ? this.note_at(this.note_cell(focus.row, focus.col).address) : null;
       // As in Excel, Show/Hide Note greys out on a cell without a note.
-      if (address === null || this.getNote(address) === null) {
-        return { disabled: true, activity: "inactive" };
-      }
-      return { disabled: false, activity: this.notes.isShown(address) ? "active" : "inactive" };
+      return {
+        disabled: this.read_only || note === null,
+        activity: note?.visible === true ? "active" : "inactive",
+      };
     }
     if (command === "showAllNotes") {
       return { disabled: false, activity: this.notes.allShown ? "active" : "inactive" };

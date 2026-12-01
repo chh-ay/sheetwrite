@@ -67,6 +67,9 @@ const DATA_VALIDATION_MARKER = "sheetwrite-data-validation";
 // Paste Special's choices and dialog load on first use; their class names
 // survive minifiers. Webpack may copy the dialog shell into the chunk.
 const PASTE_SPECIAL_MARKER = "sheetwrite-paste-special";
+// Insert › Table's command and its Create Table dialog load on first use; the
+// dialog's prompt survives minifiers. Webpack may copy the dialog shell into it.
+const CREATE_TABLE_MARKER = "Where is the data for your table?";
 // The Keyboard shortcuts panel loads on first use; its dialog class survives
 // minifiers. Like Format Cells, its chunk may hold a copy of the dialog shell.
 const KEYBOARD_SETTINGS_MARKER = "sheetwrite-keyboard-settings";
@@ -104,6 +107,7 @@ const find_chunks = [];
 const auto_filter_chunks = [];
 const format_cells_chunks = [];
 const data_validation_chunks = [];
+const create_table_chunks = [];
 const keyboard_settings_chunks = [];
 const paste_special_chunks = [];
 const dialog_chunks = [];
@@ -134,6 +138,7 @@ for (const file of lazy_chunks) {
     chrome_code.push(code);
   } else if (code.includes(FIND_MARKER)) find_chunks.push(file);
   else if (code.includes(DATA_VALIDATION_MARKER)) data_validation_chunks.push(file);
+  else if (code.includes(CREATE_TABLE_MARKER)) create_table_chunks.push(file);
   else if (code.includes(FORMAT_CELLS_MARKER)) format_cells_chunks.push(file);
   else if (code.includes(KEYBOARD_SETTINGS_MARKER)) keyboard_settings_chunks.push(file);
   else if (code.includes(PASTE_SPECIAL_MARKER)) paste_special_chunks.push(file);
@@ -180,6 +185,11 @@ if (format_cells_chunks.length !== 1)
 if (data_validation_chunks.length !== 1) {
   throw new Error(
     `Expected one lazy webpack Data Validation chunk, got ${data_validation_chunks.length}`,
+  );
+}
+if (create_table_chunks.length !== 1) {
+  throw new Error(
+    `Expected one lazy webpack Create Table chunk, got ${create_table_chunks.length}`,
   );
 }
 if (keyboard_settings_chunks.length !== 1)
@@ -250,6 +260,9 @@ if (main_code.includes(DATA_VALIDATION_MARKER)) {
 if (main_code.includes(SHEET_TAB_PANELS_MARKER)) {
   throw new Error("The sheet tab panels are in webpack's main.js; they must load lazily");
 }
+if (main_code.includes(CREATE_TABLE_MARKER)) {
+  throw new Error("Create Table is in webpack's main.js; it must load lazily");
+}
 if (main_code.includes(FUNCTION_TABLE_MARKER)) {
   throw new Error("The built-in function table is in webpack's main.js; it must load lazily");
 }
@@ -301,6 +314,7 @@ const assets = public_files.map((file) => {
       auto_filter_chunks,
       format_cells_chunks,
       data_validation_chunks,
+      create_table_chunks,
       keyboard_settings_chunks,
       paste_special_chunks,
       dialog_chunks,

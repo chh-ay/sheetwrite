@@ -197,13 +197,20 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
   for (const reference of references) {
     checkAbort(context);
     const worksheet_part = reference.relationship.target;
-    // The worksheet itself is streamed by parseSheet; only its small parts are loaded.
-    const parts = package_file
+    // The worksheet itself is streamed by parseSheet; only its small parts are
+    // loaded. A sheet with notes also needs its VML drawings, which say which
+    // notes are shown.
+    const relationships = package_file
       .relationships(worksheet_part)
-      .filter(
-        (relationship) =>
-          !relationship.external &&
-          ["comments", "table"].some((kind) => relationshipTypeMatches(relationship.type, kind)),
+      .filter((relationship) => !relationship.external);
+    const kinds = relationships.some((relationship) =>
+      relationshipTypeMatches(relationship.type, "comments"),
+    )
+      ? ["comments", "table", "vmlDrawing"]
+      : ["table"];
+    const parts = relationships
+      .filter((relationship) =>
+        kinds.some((kind) => relationshipTypeMatches(relationship.type, kind)),
       )
       .map((relationship) => relationship.target);
     await package_file.load(parts);

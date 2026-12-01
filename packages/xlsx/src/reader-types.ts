@@ -106,7 +106,8 @@ export interface ParsedSheet {
   readonly tabColor?: string;
   readonly rowGroups: NonNullable<SheetSnapshot["rowGroups"]>;
   readonly validations: ParsedValidation[];
-  readonly notes: { row: number; col: number; text: string }[];
+  /** `visible`: the note is saved as shown (`<x:Visible/>` in its VML shape). */
+  readonly notes: { row: number; col: number; text: string; visible: boolean }[];
   readonly hyperlinks: ParsedHyperlink[];
   readonly tables: (Omit<WorkbookTable, "range"> & {
     readonly range: Omit<WorkbookTable["range"], "sheet">;
