@@ -135,6 +135,54 @@ test("the Chart menu inserts the picked kind", async ({ page }) => {
   await expect(chart_objects(page)).toHaveCount(2);
 });
 
+test("Insert › PivotTable reads the current region of one cell, as Excel's dialog shows it", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("tab", { name: /^Orders/ }).click();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("D5");
+  await name_box.press("Enter");
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert" }).click();
+  await ribbon.getByRole("button", { name: "PivotTable", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "PivotTable" });
+  await expect(dialog.getByRole("textbox", { name: "Table/Range" })).toHaveValue(
+    /^Orders!\$A\$1:\$J\$\d{3,}$/,
+  );
+  await expect(
+    dialog.getByRole("checkbox", { name: "Add this data to the Data Model" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "OK" }).click();
+
+  await expect(page.locator(".sheetwrite-panel-title")).toHaveText("PivotTable Fields");
+  // The new sheet sits to the left of Orders, the sheet that was active.
+  const names = await page.evaluate(() =>
+    window.__sheetwriteAnalysisGrid?.store.getWorkbook().sheets.map((sheet) => sheet.name),
+  );
+  expect(names?.slice(0, 2)).toEqual(["Sheet3", "Orders"]);
+});
+
+test("a pivot by day grows the Summary sheet instead of showing #SPILL!", async ({ page }) => {
+  await open(page);
+  const outcome = await page.evaluate(
+    ([sheet, id]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const pivot = grid?.getPivots(sheet).find((candidate) => candidate.id === id);
+      if (!grid || !pivot) return null;
+      // Field 1 is the order date: one row per day, more than Summary's rows.
+      grid.setPivot({ ...pivot, rows: [1] }, sheet);
+      const result = grid.getPivotResult(sheet, id);
+      const rows = grid.store.getWorkbook().sheets.find((entry) => entry.id === sheet)?.rowCount;
+      return { status: result?.status, needed: result?.rows ?? 0, rows: rows ?? 0 };
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+  expect(outcome?.status).toBe("ok");
+  expect(outcome?.rows).toBeGreaterThanOrEqual(outcome?.needed ?? Number.POSITIVE_INFINITY);
+});
+
 test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page }) => {
   await page.setViewportSize(WIDE_VIEWPORT);
   await open(page);

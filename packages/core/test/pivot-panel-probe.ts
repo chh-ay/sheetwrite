@@ -366,7 +366,8 @@ try {
   );
   await loadPanels(grid);
   await Promise.resolve();
-  const added = grid.store.getWorkbook().sheets.at(-1);
+  // As in Excel, the new sheet goes to the left of the active one.
+  const added = grid.store.getWorkbook().sheets[0];
   assert.equal(added?.name, "Sheet2");
   assert.equal(grid.getActiveSheet(), added?.id);
   const inserted = grid.getPivots(added?.id).find((pivot) => pivot.id === "pivot-2");

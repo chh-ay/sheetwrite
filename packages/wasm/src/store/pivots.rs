@@ -814,6 +814,28 @@ impl CellStore {
         status
     }
 
+    /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
+    /// the exclusive end of the output range last attempted, installed or
+    /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
+    /// the output runs past the sheet's last row or column.
+    #[wasm_bindgen(js_name = pivotExtents)]
+    pub fn pivot_extents(&self, sheet: usize) -> Vec<u32> {
+        let Some(pivots) = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet))
+        else {
+            return Vec::new();
+        };
+        pivots
+            .iter()
+            .flat_map(|pivot| match pivot.attempt {
+                Some(range) => [range.row_end + 1, range.col_end + 1],
+                None => [0, 0],
+            })
+            .collect()
+    }
+
     /// The fields of pivot `index` on `sheet`; empty while its source is
     /// invalid.
     #[wasm_bindgen(js_name = pivotFields)]

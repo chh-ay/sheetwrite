@@ -32,6 +32,20 @@ test("a slicer filters the dashboard and each change is one undo step", async ({
   await expect(item("product-pivot")).toHaveCount(0);
 });
 
+test("Insert › PivotTable adds a pivot beside the dashboard's pivots", async ({ page }) => {
+  await page.goto("/showcases/dashboards/");
+  await expect(page.getByTestId("dashboard-item-channel-pivot")).toBeVisible({ timeout: 30_000 });
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert" }).click();
+  await ribbon.getByRole("button", { name: "PivotTable", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "PivotTable" });
+  await expect(dialog.getByRole("combobox", { name: "Choose the table to analyze" })).toBeVisible();
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(page.locator(".sheetwrite-panel-title")).toHaveText("PivotTable Fields");
+  await expect(dialog).toBeHidden();
+});
+
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } as const;
 
 /** Each slicer value chip's rectangle against the parts of its item that clip it. */
