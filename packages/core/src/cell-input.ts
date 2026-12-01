@@ -1,3 +1,4 @@
+import { cellErrorCode } from "./cell-error.js";
 import { parseDateInput } from "./date-serial.js";
 import {
   mayBeGeneralNumber,
@@ -148,6 +149,8 @@ export function formulaBarText(
  * - in a `general` column, the entry reads as Excel's General format reads it:
  *   numbers, percentages, amounts, dates and times, and `'` keeps text;
  * - text longer than one character beginning with `=` becomes a formula;
+ * - one of Excel's seven error constants (`CELL_ERROR_CODES`), such as
+ *   `#N/A` in any letter case, becomes that error value;
  * - in a `number`, `currency` or `date` column a finite numeric string becomes a
  *   number literal (in a `date` column, that number is the date serial);
  * - in a `date` column a recognized date string ({@link parseDateInput}) becomes
@@ -190,6 +193,9 @@ export function parseCellInput(
   if (/^(TRUE|FALSE)$/i.test(trimmed)) {
     return { kind: "literal", value: trimmed.toUpperCase() === "TRUE" };
   }
+
+  const error = cellErrorCode(trimmed);
+  if (error !== null) return { kind: "error", error };
 
   if (type === "number" || type === "currency" || type === "date") {
     const parsed = Number(trimmed);
@@ -248,6 +254,8 @@ export function parseCellEntry(
   if ((trimmed.length === 4 || trimmed.length === 5) && BOOLEAN_TEXT.test(trimmed)) {
     return { value: { kind: "literal", value: trimmed.toUpperCase() === "TRUE" } };
   }
+  const error = cellErrorCode(trimmed);
+  if (error !== null) return { value: { kind: "error", error } };
   // Most text cannot be a number, date or time from its first character.
   if (!mayBeGeneralNumber(trimmed)) return { value: { kind: "literal", value: raw } };
   // Plain decimals and percentages, the common numbers, need no other reading
