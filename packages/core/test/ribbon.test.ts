@@ -446,19 +446,19 @@ it("fills from a palette pick and clears with No Fill", async () => {
   expect(cell(0, 0).style.backgroundColor).toBeUndefined();
 });
 
-it("ties a one-letter word to its neighbour, so a large label breaks only between phrases", async () => {
+it("breaks a large label onto at most two lines, only between phrases", async () => {
   const { control, openTab: open_tab } = await setup();
   open_tab("Data");
-  const ascending = control("Sort A to Z");
-  const label = ascending.querySelector(".sheetwrite-label");
-  // "Sort" / "A to Z" on two lines; the name and tooltip keep plain spaces.
-  expect(label?.textContent).toBe("Sort A\u00a0to\u00a0Z");
-  expect(ascending.title).toBe("Sort A to Z");
-  const descending = control("Sort Z to A").querySelector(".sheetwrite-label");
-  expect(descending?.textContent).toBe("Sort Z\u00a0to\u00a0A");
-  expect(control("Custom Sort").querySelector(".sheetwrite-label")?.textContent).toBe(
-    "Custom Sort",
-  );
+  const label = (name: string) => control(name).querySelector(".sheetwrite-label")?.textContent;
+  // A one-letter word stays with its neighbour; the name and tooltip keep plain spaces.
+  expect(label("Sort A to Z")).toBe("Sort\nA to Z");
+  expect(control("Sort A to Z").title).toBe("Sort A to Z");
+  expect(label("Sort Z to A")).toBe("Sort\nZ to A");
+  expect(label("Custom Sort")).toBe("Custom\nSort");
+  expect(label("Data Validation")).toBe("Data\nValidation");
+  // One word stays whole, and a small button's label stays on one line.
+  expect(label("Relationships")).toBe("Relationships");
+  expect(label("Sort View A to Z")).toBe("Sort View A to Z");
 });
 
 it("names a folded group on at most two lines, never stranding a one-letter word", async () => {
