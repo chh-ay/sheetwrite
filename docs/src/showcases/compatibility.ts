@@ -226,8 +226,16 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     license: "MIT with pinned upstream vector attribution in external-case-mapping.json",
     provenance:
       "Retyped implementation-neutral OOXML vectors; no upstream workbook bytes are redistributed.",
-    expected: ["formats", "merges", "validation warnings", "notes", "views", "defined names"],
-    expectedWarnings: ["exact structured unsupported-feature warnings"],
+    expected: [
+      "font flags and underlines",
+      "borders and fills",
+      "merges",
+      "validation warnings",
+      "notes",
+      "frozen panes",
+      "defined names",
+    ],
+    expectedWarnings: ["exact structured format-loss and unsupported-feature warnings"],
   },
   {
     id: "ooxml-fidelity-vectors",
@@ -640,16 +648,17 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "warning",
     semantics:
-      "A LibreOffice-produced workbook with a recorded file hash imports formulas, styles, merges, a decimal validation, a note, frozen panes, a named range, and a hidden worksheet, with one rich-text warning.",
+      "A LibreOffice-produced workbook with a recorded file hash imports formulas, styles, merges, a decimal validation, a note, frozen panes, a named range, and a hidden worksheet, with one rich-text warning. Retyped exceljs and openpyxl vectors cover font flags, borders, fills, sheet views, merges, scoped and formula defined names, and multi-author notes.",
     divergence:
-      "Note text imports as plain text: its rich formatting is flattened with a rich-text warning. Threaded comments have no test, so this page makes no claim about them.",
+      "Note text imports as plain text: its rich formatting is flattened with a rich-text warning. Double and accounting underlines become single underlines, and diagonal borders, patterned and gradient fills, split panes, right-to-left and zoomed views, print areas, and names that refer to a union of areas are dropped, each with a warning. Threaded comments have no test, so this page makes no claim about them.",
     source: "packages/xlsx/test/fixtures/manifest.json",
     evidence: [
       "packages/xlsx/test/xlsx-import.test.ts",
       "packages/xlsx/test/ooxml-fidelity.test.ts",
+      "packages/xlsx/test/external-conformance.test.ts",
       "test/browser/showcase-interoperability.spec.ts",
     ],
-    fixtureIds: ["libreoffice-rich", "interop-browser-contract"],
+    fixtureIds: ["libreoffice-rich", "xlsx-conformance-vectors", "interop-browser-contract"],
     importBehavior:
       "Supported native parts become workbook data, and the hidden worksheet stays hidden; the only warning is the flattened note formatting.",
     exportBehavior:

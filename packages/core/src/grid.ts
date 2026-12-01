@@ -3700,6 +3700,14 @@ export class GridImpl implements Grid {
     );
   }
 
+  /** Insert › Table; the command and its dialog load the first time it opens. */
+  private create_table(): void {
+    this.load_command(import("./create-table.js"), ({ createTableCommand: create_table }) => {
+      if (this.lifetime.closed) return;
+      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() });
+    });
+  }
+
   /** What the commands of `cell-commands.ts` use; built on first use. */
   private cell_commands(): CellCommandsHost {
     this.cell_commands_host ??= {
@@ -4772,6 +4780,7 @@ export class GridImpl implements Grid {
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),
       dataValidation: () => this.data_validation(),
+      createTable: () => this.create_table(),
       hideRows: (rows) => {
         const span = this.selected_rows();
         const targets =
