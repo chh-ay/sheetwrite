@@ -141,6 +141,7 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[u32], names: &[String]
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)

@@ -809,7 +809,7 @@ button.sheetwrite-panel-card {
 /* A phone (a window under 600 CSS px; media queries cannot read tokens): the
    dialog fills the screen, as every large dialog does there, and each
    command stacks its name over its keys and, when changed, Excel's default
-   and Reset. The column headers stay for screen readers. */
+   and Reset. The column headers stay, as a table row, for screen readers. */
 @media (max-width: 37.5em) {
   .sheetwrite-keyboard-settings[data-size="large"] {
     height: 100%;
@@ -823,7 +823,7 @@ button.sheetwrite-panel-card {
     clip-path: inset(50%);
   }
 
-  .sheetwrite-keys-table tr {
+  .sheetwrite-keys-table tbody tr {
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;

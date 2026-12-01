@@ -303,11 +303,6 @@ export interface OverlayPainterDeps {
   fillTarget: () => SelRect | null;
   fillHandleScreen: (contentTop: number, scrollLeft: number) => { x: number; y: number } | null;
   fillTip: () => FillTip | null;
-  fillValuesArea: () => SelRect | null;
-  /** What a cell of `fillValuesArea` will show; null for a formula. */
-  fillValueAt: (row: number, col: number) => { text: string; right: boolean } | null;
-  /** The view row at a content offset, to start the painted rows at the first one on screen. */
-  rowAtOffset: (contentY: number) => number;
   /** The cells of the last fill, whose Auto Fill Options button shows at their bottom-right. */
   autoFillTarget: () => SelRect | null;
   /** Open Auto Fill Options at a viewport point, below its button. */
@@ -453,8 +448,6 @@ export class OverlayPainter {
   private tip_element: HTMLDivElement | null = null;
   /** The Auto Fill Options button; made after the first fill. */
   private auto_fill_button: HTMLButtonElement | null = null;
-  /** The values a dragged fill will write, drawn faintly in their cells; made on the first drag. */
-  private fill_values: HTMLCanvasElement | null = null;
 
   constructor(parent: HTMLElement, deps: OverlayPainterDeps) {
     this.deps = deps;
@@ -581,7 +574,6 @@ export class OverlayPainter {
       this.paint_fill_handle(theme, contentTop, scrollLeft);
     }
 
-    this.paint_fill_values(theme, contentTop, scrollLeft, clientW, clientH);
     this.paint_fill_tip();
     this.paint_auto_fill_button(theme, contentTop, scrollLeft, clientW, clientH);
     // As in Excel, the moving border of a cut shows over the selection.
@@ -1584,86 +1576,8 @@ export class OverlayPainter {
       theme.selectionBorder,
       theme.selectionBorder,
     );
+    sq.className = "sheetwrite-fill-handle";
     sq.style.cursor = "crosshair";
-  }
-
-  /**
-   * The value each new cell of a dragged fill will get, drawn faintly in the
-   * cell, so the whole series shows before the release. Only the cells on
-   * screen are drawn, on one canvas: the cost follows the viewport, not the
-   * size of the fill.
-   */
-  private paint_fill_values(
-    theme: Theme,
-    content_top: number,
-    scroll_left: number,
-    client_w: number,
-    client_h: number,
-  ): void {
-    const area = this.deps.fillValuesArea();
-    let canvas = this.fill_values;
-    if (!area) {
-      if (canvas) canvas.hidden = true;
-      return;
-    }
-    if (!canvas) {
-      canvas = document.createElement("canvas");
-      canvas.className = "sheetwrite-fill-values";
-      canvas.setAttribute("aria-hidden", "true");
-      this.overlay.prepend(canvas);
-      this.fill_values = canvas;
-    }
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.ceil(client_w * ratio);
-    const height = Math.ceil(client_h * ratio);
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-      canvas.style.width = `${client_w}px`;
-      canvas.style.height = `${client_h}px`;
-    }
-    canvas.hidden = false;
-    const zoom = this.deps.zoom();
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, client_w, client_h);
-    context.font = theme.font;
-    context.fillStyle = theme.fg;
-    context.globalAlpha = 0.45;
-    context.textBaseline = "middle";
-
-    const { fr, frozenH: frozen_h } = this.deps.freeze();
-    const top = theme.headerHeight;
-    // Pinned rows first, then the body rows from the first one on screen.
-    const body_start = Math.max(area.r0, fr, this.deps.rowAtOffset(content_top));
-    const rows: number[] = [];
-    for (let row = area.r0; row <= Math.min(area.r1, fr - 1); row++) rows.push(row);
-    for (let row = body_start; row <= area.r1; row++) {
-      if (this.deps.screenRect(row, area.c0, content_top, scroll_left).y >= client_h) break;
-      rows.push(row);
-    }
-    for (const row of rows) {
-      const clip = row < fr ? top : top + frozen_h;
-      for (let col = area.c0; col <= area.c1; col++) {
-        const rect = this.deps.screenRect(row, col, content_top, scroll_left);
-        if (rect.x >= client_w) break;
-        if (rect.w <= 0 || rect.x + rect.w <= theme.rowHeaderWidth || rect.y + rect.h <= clip)
-          continue;
-        const value = this.deps.fillValueAt(row, col);
-        if (!value) continue;
-        context.save();
-        context.beginPath();
-        context.rect(rect.x, Math.max(rect.y, clip), rect.w, rect.h);
-        context.clip();
-        const x = value.right ? rect.x + rect.w - 4 * zoom : rect.x + 4 * zoom;
-        context.textAlign = value.right ? "right" : "left";
-        // The canvas draws text at the zoom the cells use.
-        context.setTransform(ratio * zoom, 0, 0, ratio * zoom, 0, 0);
-        context.fillText(value.text, x / zoom, (rect.y + rect.h / 2) / zoom);
-        context.restore();
-      }
-    }
   }
 
   /** Excel's tip beside the dragged fill handle: the value the last cell will get. */

@@ -100,6 +100,8 @@ export interface XlsxWorkbookWarning {
   sheet?: string;
   /** A1-style reference of the cell, such as `B4`, when the warning is about one cell. */
   cell?: string;
+  /** The defined name the warning is about, when it is about one. */
+  name?: string;
   /** Path of the package part inside the `.xlsx` file, such as `xl/comments1.xml`. */
   part?: string;
 }

@@ -26,3 +26,17 @@ test("the model pivot regroups by related fields and reports broken keys", async
   await page.getByRole("button", { name: /Order product/ }).click();
   await expect(products.getByText("1 order without a match")).toBeVisible();
 });
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("the formula bar shows the opening GETPIVOTDATA read whole", async ({ page }) => {
+    await page.goto("/showcases/data-model/");
+    const formula_bar = page.getByRole("textbox", { name: "Formula bar" });
+    await expect(formula_bar).toHaveValue(/^=GETPIVOTDATA\(/, { timeout: 30_000 });
+    const hidden_width = await formula_bar.evaluate(
+      (field) => field.scrollWidth - field.clientWidth,
+    );
+    expect(hidden_width).toBeLessThanOrEqual(0);
+  });
+});
