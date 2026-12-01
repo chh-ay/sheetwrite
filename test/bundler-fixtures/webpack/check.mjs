@@ -188,7 +188,9 @@ if (data_validation_chunks.length !== 1) {
   );
 }
 if (create_table_chunks.length !== 1) {
-  throw new Error(`Expected one lazy webpack Create Table chunk, got ${create_table_chunks.length}`);
+  throw new Error(
+    `Expected one lazy webpack Create Table chunk, got ${create_table_chunks.length}`,
+  );
 }
 if (keyboard_settings_chunks.length !== 1)
   throw new Error(
