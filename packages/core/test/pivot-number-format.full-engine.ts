@@ -127,30 +127,32 @@ it("paints a value field's number format on its value cells only, as Excel does,
   const panel = () => document.querySelector(".sheetwrite-panel");
   const actions = () =>
     panel()?.querySelector('[aria-label="Count Numbers of Amount in Values actions"]');
-  const open_format = () => {
+  const open_settings = () => {
     press(actions());
     press(
       [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-        (item) => item.textContent === "Number Format…",
+        (item) => item.textContent === "Value Field Settings…",
       ),
     );
   };
 
-  // Cancel closes the editor and gives focus back to the field's menu button.
-  open_format();
+  // Cancel closes the settings and gives focus back to the field's menu button.
+  open_settings();
   const buttons = [...(panel()?.querySelectorAll("button") ?? [])];
   press(buttons.find((button) => button.textContent === "Cancel"));
   expect(document.activeElement?.getAttribute("aria-label")).toBe(
     "Count Numbers of Amount in Values actions",
   );
 
-  open_format();
-  const category = panel()?.querySelector<HTMLSelectElement>('[aria-label="Category"]');
-  if (category == null) throw new Error("no Category control");
+  open_settings();
+  const category = [...(panel()?.querySelectorAll("label") ?? [])]
+    .find((label) => label.textContent?.startsWith("Number Format"))
+    ?.querySelector("select");
+  if (category == null) throw new Error("no Number Format control");
   category.value = "0.00%";
   category.dispatchEvent(new Event("change", { bubbles: true }));
   panel()
-    ?.querySelector("form.sheetwrite-panel-format")
+    ?.querySelector("form.sheetwrite-pivot-settings")
     ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
   expect(grid.getPivots("data")[0]?.values[1]).toEqual({
