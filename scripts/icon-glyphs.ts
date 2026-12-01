@@ -323,6 +323,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m16.5 9.5 5 5m0-5-5 5",
       ],
     ],
+    // Open Hyperlink: Link's chain, smaller, with Edit Links' arrow out of it.
+    [
+      "openHyperlink",
+      [
+        "M7.9 16.1a2.8 2.8 0 0 0 3.96.24l2.1-2.1a2.8 2.8 0 0 0-3.96-3.96l-1.19 1.19",
+        "M10.7 13.3a2.8 2.8 0 0 0-3.96-.24l-2.1 2.1a2.8 2.8 0 0 0 3.96 3.96l1.19-1.19",
+        "M14.5 3.5h6v6M20.5 3.5l-5 5",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [

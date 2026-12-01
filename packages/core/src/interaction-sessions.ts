@@ -33,6 +33,7 @@ import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
+import { TapMenu } from "./tap-menu.js";
 import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
@@ -64,6 +65,8 @@ const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 /** The formats Excel gives a date or time entered with Ctrl+; or Ctrl+Shift+; (en-US). */
 const SHORT_DATE_FORMAT = "m/d/yyyy";
 const SHORT_TIME_FORMAT = "h:mm AM/PM";
+/** Finger travel, in CSS pixels, that still makes a tap rather than a scroll. */
+const TAP_SLOP = 10;
 const MODIFIER_KEYS: Readonly<Record<string, true>> = {
   Shift: true,
   Control: true,
@@ -206,6 +209,8 @@ interface InteractionDependencies {
   scrollToCell: (addr: CellAddress) => void;
   /** Ctrl/Meta-click host-safe hyperlink activation. */
   activateHyperlink: (addr: CellAddress) => boolean;
+  /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
+  canActivateHyperlinks: boolean;
   scheduleRender: () => void;
   undo: () => void;
   redo: () => void;
@@ -274,6 +279,8 @@ export class InteractionSessions {
   private drag_cancel: ((ev: PointerEvent) => void) | null = null;
   /** Pointer that owns the active drag; other pointers' events are ignored. */
   private active_pointer_id: number | null = null;
+  /** On touch, a tap on the active cell opens the cell menu. */
+  private readonly tap_menu = new TapMenu();
 
   constructor(deps: InteractionDependencies) {
     this.deps = deps;
@@ -337,6 +344,7 @@ export class InteractionSessions {
             theme,
             this.deps.grid.actions,
             this.deps.grid,
+            this.deps.canActivateHyperlinks,
           );
   }
 
@@ -354,7 +362,12 @@ export class InteractionSessions {
   private readonly on_context_menu = (e: MouseEvent): void => {
     if (!this.context_menu) return;
     e.preventDefault();
-    const cell = this.cellAtPointer(e.clientX, e.clientY);
+    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY);
+  };
+
+  /** The cell menu at a point, over the selection when it holds `cell`, else over `cell` alone. */
+  private open_cell_menu(cell: CellRef | null, client_x: number, client_y: number): void {
+    if (!this.context_menu) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
     const selection = this.deps.selection();
     if (cell && !selection.contains(cell.row, cell.col)) {
@@ -362,8 +375,8 @@ export class InteractionSessions {
       this.deps.emitSelection();
       this.deps.scheduleRender();
     }
-    this.context_menu.open({ cell: address, clientX: e.clientX, clientY: e.clientY });
-  };
+    this.context_menu.open({ cell: address, clientX: client_x, clientY: client_y });
+  }
 
   reconcile(change: "view" | "sheet" | "structure" | "read-only" | "value"): void {
     if (change !== "value") this.cancel_pointer();
@@ -1231,6 +1244,7 @@ export class InteractionSessions {
 
   destroy(): void {
     this.cancel_pointer();
+    this.tap_menu.cancel();
     this.cancel_editor();
     this.editor.destroy();
     this.validation_editor.destroy();
@@ -1398,6 +1412,25 @@ export class InteractionSessions {
     // listeners. Only a drag starting on the current multi-cell selection's
     // border extends the selection under touch.
     if (is_touch && !e.shiftKey && !this.touch_extend_hit(e)) {
+      // A tap on the active cell opens the cell menu over the selection, a
+      // range included, as a right-click does.
+      const focus = selection.focusCell;
+      const is_tap_again =
+        !additive &&
+        this.context_menu !== null &&
+        focus?.row === cell.row &&
+        focus.col === cell.col;
+      const { clientX: x, clientY: y } = e;
+      this.tap_menu.press(
+        e,
+        TAP_SLOP,
+        is_tap_again
+          ? () => {
+              if (!this.isEditing) this.open_cell_menu(cell, x, y);
+            }
+          : null,
+      );
+      if (is_tap_again) return;
       selection.selectCell(cell.row, cell.col, additive);
       this.deps.emitSelection();
       this.deps.scheduleRender();

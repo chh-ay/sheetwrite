@@ -60,6 +60,7 @@ export const ICON_NAMES = [
   "exportCsv",
   "exportXlsx",
   "deleteNote",
+  "openHyperlink",
   "insert",
   "delete",
   "format",

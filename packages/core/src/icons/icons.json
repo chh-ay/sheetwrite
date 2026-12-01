@@ -237,6 +237,10 @@
       "column": 9,
       "row": 4
     },
+    "openHyperlink": {
+      "column": 10,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
