@@ -6,6 +6,13 @@
   --sheetwrite-charts-ready: 1;
 }
 
+/* Charts sit above the cells and the selection, as in Excel. The layer
+   shares the DOM cells' layer and comes after them in the grid, so it paints
+   over them; the cell editor and popups stay above it. */
+.sheetwrite-object-layer {
+  z-index: var(--sheetwrite-z-cells);
+}
+
 /* Floating objects (charts) over the cells. */
 .sheetwrite-object {
   box-sizing: border-box;

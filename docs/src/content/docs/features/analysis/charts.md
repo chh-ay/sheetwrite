@@ -203,8 +203,10 @@ kind, the ranges and the titles. Each change is one undo step.
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
 and **Delete chart**.
 
-Click a chart to select it. Drag it to move it, or drag a handle to resize it.
-On a read-only grid you can select a chart, but not change it.
+Charts sit above the cells, as in Excel: a selection or highlight under a chart
+is hidden by it, while the cell editor and its tips show above. Click a chart to
+select it. Drag it to move it, or drag a handle to resize it. On a read-only
+grid you can select a chart, but not change it.
 
 | Key | Action on the selected chart |
 | --- | --- |

@@ -351,6 +351,11 @@ function end_cut_dashes(el: HTMLDivElement): void {
  */
 export class OverlayPainter {
   private readonly overlay: HTMLDivElement;
+  /**
+   * The fill tip, the Auto Fill Options button and the input message: popups
+   * that show above charts, which in turn cover the cell marks in `overlay`.
+   */
+  private readonly popups: HTMLDivElement;
   private readonly deps: OverlayPainterDeps;
   private manual_highlights: { ranges: readonly HighlightRange[]; color: string } | null = null;
   private presence_overlays: readonly NormalizedPresenceOverlay[] = [];
@@ -459,6 +464,11 @@ export class OverlayPainter {
     overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden;";
     parent.appendChild(overlay);
     this.overlay = overlay;
+    const popups = document.createElement("div");
+    popups.className = "sheetwrite-overlay-popups";
+    popups.style.cssText = overlay.style.cssText;
+    parent.appendChild(popups);
+    this.popups = popups;
     // The overlay takes no pointer events, so the pointer is followed on its parent.
     this.pointer_target = parent;
     parent.addEventListener("pointermove", this.on_presence_pointer);
@@ -603,6 +613,7 @@ export class OverlayPainter {
     this.pointer_target.removeEventListener("pointermove", this.on_presence_pointer);
     this.pointer_target.removeEventListener("pointerleave", this.on_presence_pointer);
     this.overlay.remove();
+    this.popups.remove();
   }
 
   /** Shows the name of the collaborator whose cells or label the mouse points at. */
@@ -1667,7 +1678,7 @@ export class OverlayPainter {
       element = document.createElement("div");
       element.className = "sheetwrite-tooltip sheetwrite-fill-tip";
       element.setAttribute("role", "tooltip");
-      this.overlay.appendChild(element);
+      this.popups.appendChild(element);
       this.tip_element = element;
     }
     element.hidden = false;
@@ -1718,7 +1729,7 @@ export class OverlayPainter {
         const box = button?.getBoundingClientRect();
         if (box) this.deps.openAutoFillOptions(box.left, box.bottom);
       });
-      this.overlay.appendChild(button);
+      this.popups.appendChild(button);
       this.auto_fill_button = button;
     }
     button.hidden = false;
@@ -1923,7 +1934,7 @@ export class OverlayPainter {
     card.replaceChildren(title, message);
     card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
     card.style.top = `${Math.round(cell.y + cell.h + INPUT_MESSAGE_GAP)}px`;
-    if (!card.isConnected) this.overlay.appendChild(card);
+    if (!card.isConnected) this.popups.appendChild(card);
   }
 
   /**
