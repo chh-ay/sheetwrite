@@ -93,6 +93,40 @@ pub(crate) enum ShowAs {
     Index,
 }
 
+impl ShowAs {
+    /// The calculation of wire `code`, the `showDataAs` values of ECMA-376
+    /// and then of Excel 2010, in order: 0 normal, 1 Difference From, 2 %
+    /// Of, 3 % Difference From, 4 Running Total In, 5 % of Row Total, 6 %
+    /// of Column Total, 7 % of Grand Total, 8 Index, 9 % of Parent Row
+    /// Total, 10 % of Parent Column Total, 11 % of Parent Total, 12 %
+    /// Running Total In, 13 Rank Smallest to Largest, 14 Rank Largest to
+    /// Smallest.
+    pub(crate) fn from_code(code: u32, base: Option<BaseLevel>, item: BaseItem) -> Option<Self> {
+        const CALCULATIONS: u32 = 15;
+        if code >= CALCULATIONS {
+            return None;
+        }
+        let base_ref = || BaseRef { base, item };
+        Some(match code {
+            0 => Self::Normal,
+            1 => Self::Difference(base_ref()),
+            2 => Self::Percent(base_ref()),
+            3 => Self::PercentDifference(base_ref()),
+            4 => Self::RunningTotal(base),
+            5 => Self::PercentOfRow,
+            6 => Self::PercentOfColumn,
+            7 => Self::PercentOfTotal,
+            8 => Self::Index,
+            9 => Self::PercentOfParentRow,
+            10 => Self::PercentOfParentColumn,
+            11 => Self::PercentOfParent(base),
+            12 => Self::PercentOfRunningTotal(base),
+            13 => Self::RankAscending(base),
+            _ => Self::RankDescending(base),
+        })
+    }
+}
+
 /// The child of a group with a key: `(parent, key) → child`.
 type ChildByKey = FxHashMap<(u32, KeyPart), u32>;
 

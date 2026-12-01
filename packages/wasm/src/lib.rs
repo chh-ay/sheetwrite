@@ -50,14 +50,11 @@ mod memory;
 mod permute;
 #[cfg(feature = "analysis")]
 mod pivot;
-// Show Values As, grouped fields and calculated fields compile with their
-// tests until the pivot cache reads them (the wiring spec on their pull
-// request), so the shipped engine carries no unused code.
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(feature = "analysis")]
 mod pivot_calc;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(feature = "analysis")]
 mod pivot_grouping;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(feature = "analysis")]
 mod pivot_show_as;
 #[cfg(feature = "formula-engine")]
 mod query;

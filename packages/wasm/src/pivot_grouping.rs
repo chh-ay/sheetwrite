@@ -56,6 +56,26 @@ pub(crate) enum DatePart {
 }
 
 impl DatePart {
+    /// The wire code, in the order of ECMA-376's `ST_GroupBy` after `range`:
+    /// seconds 0, minutes 1, hours 2, days 3, months 4, quarters 5, years 6.
+    pub(crate) const fn from_code(code: u32) -> Option<Self> {
+        Some(match code {
+            0 => Self::Seconds,
+            1 => Self::Minutes,
+            2 => Self::Hours,
+            3 => Self::Days,
+            4 => Self::Months,
+            5 => Self::Quarters,
+            6 => Self::Years,
+            _ => return None,
+        })
+    }
+
+    /// The wire code of this part; see [`Self::from_code`].
+    pub(crate) const fn code(self) -> u32 {
+        self as u32
+    }
+
     /// The part's name in a grouped field's caption, "Months (Date)".
     const fn caption(self) -> &'static str {
         match self {
@@ -131,7 +151,7 @@ pub(crate) struct ItemGroup {
 type ItemBuckets = FxHashMap<KeyPart, Vec<(Value, u32)>>;
 
 /// One grouped field: the source field it groups, how, and its caption.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct FieldGroup {
     base: usize,
     name: Option<String>,
@@ -179,13 +199,20 @@ impl FieldGroup {
         }
     }
 
-    /// Whether a bound comes from the base field's values, so an edit of the
-    /// source can move every key and the cache must be built again.
+    /// The source field this grouping reads.
+    pub(crate) const fn base(&self) -> usize {
+        self.base
+    }
+
+    /// Whether keys depend on a bound read from the base field's values, so
+    /// an edit of the source can move them and the cache must be built
+    /// again: number ranges and day runs count from an auto start. A date
+    /// part with an auto bound has no out-of-range items, as every date is
+    /// within the field's own first and last date.
     pub(crate) const fn has_auto_bounds(&self) -> bool {
         match &self.rule {
-            GroupRule::Dates { bounds, .. } | GroupRule::Numbers { bounds, .. } => {
-                bounds.start.is_none() || bounds.end.is_none()
-            }
+            GroupRule::Numbers { bounds, .. } => bounds.start.is_none() || bounds.end.is_none(),
+            GroupRule::Dates { days, bounds, .. } => *days > 1 && bounds.start.is_none(),
             GroupRule::Items(_) => false,
         }
     }
@@ -295,10 +322,13 @@ impl FieldGroup {
     }
 
     fn date_key(&self, serial: f64, part: DatePart, days: u32) -> Value {
-        if serial < self.start {
+        let GroupRule::Dates { bounds, .. } = &self.rule else {
+            return Value::Number(serial);
+        };
+        if bounds.start.is_some() && serial < self.start {
             return Value::Number(BEFORE_START);
         }
-        if serial > self.end {
+        if bounds.end.is_some() && serial > self.end {
             return Value::Number(AFTER_END);
         }
         if part == DatePart::Days && days > 1 {

@@ -75,6 +75,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
+import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -2087,10 +2088,12 @@ export class StoreDataEngine {
     try {
       const names = list.takeNames();
       const types = list.takeTypes();
+      const date_groups = list.takeDateGroups();
       return names.map((header, field) => ({
         index: field,
         header,
         type: PIVOT_FIELD_TYPES[types[field] ?? 0] ?? "mixed",
+        automaticDateGroups: automaticDateGroups(date_groups[field] ?? 0),
       }));
     } finally {
       list.free();

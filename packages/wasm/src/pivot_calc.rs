@@ -129,6 +129,15 @@ enum Node {
     Call(Function, Vec<Self>),
 }
 
+/// A calculated field of a pivot definition: its name and formula text.
+/// The cache parses the formula when it is built, against the source
+/// field names of that build.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CalculatedField {
+    pub(crate) name: String,
+    pub(crate) formula: String,
+}
+
 /// A parsed pivot formula and the fields or items it reads.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CalcFormula {

@@ -28,6 +28,7 @@ For each check, save the result file under the name given and attach it to the i
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 24 | #1484 | none; type the values into a new workbook | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -348,3 +349,15 @@ Excel writes each formula's last result in the file as the cell's cached value, 
 3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Sheetwrite writes `<c r="A1"><f>A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`.
 
 Record what step 1 shows and the three cells Excel wrote in step 3.
+
+## 24. PivotTable grouping, Show Values As and sort by value (#1484)
+
+Microsoft's pages and the books #1484 cites do not settle these PivotTable results. Check in a new workbook, with automatic grouping of dates on (File › Options › Data, "Disable automatic grouping of Date/Time columns in PivotTables" cleared). Each step inserts a PivotTable on a new sheet from the range it names.
+
+1. Type `Date` and `Units` in A1:B1, then `1/5/2026`, `2/10/2026` and `3/20/2026` in A2:A4 and `1`, `2`, `3` in B2:B4. Insert a PivotTable from A1:B4 and drag Date to Rows. Sheetwrite groups the dates by months only: `Jan`, `Feb`, `Mar`. Change A3:A4 to `1/12/2026` and `1/20/2026` and refresh: Sheetwrite keeps the daily dates.
+2. Type `Score` in D1 and `0`, `0.25`, `0.3`, `0.75` in D2:D5. Insert a PivotTable from D1:D5, drag Score to Rows, and Group it starting at 0, ending at 1, by 0.1. Sheetwrite's items: `0-0.1`, `0.2-0.3`, `0.3-0.4`, `0.7-0.8`.
+3. Type `Time` in F1 and `9:05:09` in F2. Insert a PivotTable from F1:F2, drag Time to Rows and Group it by Minutes, then by Seconds. Sheetwrite: `:05`, then `:09`.
+4. Type `Region`, `Quarter`, `Sales` in H1:J1, then `East, Q1, 10`, `East, Q2, 5`, `West, Q1, 30` and `North, Q2, 20` in H2:J5. Insert a PivotTable from H1:J5 with Region in Rows, Quarter in Columns and Sum of Sales in Values. Right-click a Q2 value, Sort › Sort Largest to Smallest. Sheetwrite: North, East, West (West has no Q2 sales and sorts last).
+5. Insert another PivotTable from H1:J5 with the same fields, unsorted, and set Sum of Sales to Show Values As › Difference From, base field Region, base item (previous). Sheetwrite, Q2 column: East blank (the first item), North `15`, West `#NULL!` (West has no Q2 sales and North does).
+
+Record the items or values Excel shows after each step.
