@@ -870,12 +870,21 @@
   color: var(--sheetwrite-color-muted);
 }
 
-/* Fill: the palette, and the Sample beside it; on a phone, under it. */
+/* Fill: the palette, and the Sample beside it; on a phone, under it. The tab
+   is as tall as the tallest, and the Sample takes the height the palette
+   leaves, so no empty band sits above the buttons. */
+.sheetwrite-format-cells [role="tabpanel"]:has(> .sheetwrite-format-cells-fill) {
+  align-content: stretch;
+}
+
 .sheetwrite-format-cells-fill {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
   gap: var(--sheetwrite-space-4);
+}
+
+.sheetwrite-format-cells-fill > .sheetwrite-dialog-field {
+  grid-template-rows: auto 1fr;
 }
 
 @media (max-width: 37.5em) {
@@ -885,7 +894,7 @@
 }
 
 .sheetwrite-format-cells-fill-sample {
-  height: calc(2 * var(--sheetwrite-control-height));
+  min-height: calc(2 * var(--sheetwrite-control-height));
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   border-radius: var(--sheetwrite-radius);
 }
@@ -950,7 +959,7 @@
 /* A Color box's palette lies in the dialog body's scroll area, never over
    the dialog's title or tabs: it floats under the button, inside the body
    (src/color-palette.ts scrolls the body to show it); on a phone it sits in
-   the body's flow under the button. */
+   the body's flow under the button and scrolls with the body, not on its own. */
 .sheetwrite-color-field {
   position: relative;
 }
@@ -971,6 +980,8 @@
   .sheetwrite-color-popover {
     position: static;
     width: auto;
+    overflow-y: visible;
+    overscroll-behavior: auto;
     box-shadow: none;
   }
 }

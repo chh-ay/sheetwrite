@@ -74,6 +74,24 @@ test("a dialog is centred in the window, whatever the page's scroll bar", async 
   expect(Math.abs(off_centre)).toBeLessThan(1);
 });
 
+test("Format Cells Fill reaches down to the buttons, as tall as the tallest tab", async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());
+  const dialog = page.getByRole("dialog", { name: "Format Cells" });
+  await dialog.getByRole("tab", { name: "Fill" }).click();
+  // The Sample takes the height the tallest tab leaves, so no empty band
+  // sits between the Fill tab's content and the buttons.
+  const band = await dialog.getByRole("tabpanel", { name: "Fill" }).evaluate((panel) => {
+    const content = Math.max(
+      ...[...panel.querySelectorAll("*")].map((part) => part.getBoundingClientRect().bottom),
+    );
+    return panel.getBoundingClientRect().bottom - content;
+  });
+  expect(band).toBeLessThan(1);
+});
+
 test("Data Validation spaces the rows of its tabs as Format Cells does", async ({ page }) => {
   await open(page);
   const row_gap = (name: string) =>
@@ -122,6 +140,32 @@ test("Keyboard shortcuts with no matching command shows one line, not an empty t
     return (text.top + text.bottom) / 2 - free;
   });
   expect(Math.abs(off_centre)).toBeLessThan(24);
+});
+
+test("Keyboard shortcuts on a phone keeps each column header inside its row @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteVueWorkbench?.grid;
+    if (!grid) throw new Error("Vue grid is unavailable");
+    grid.setConfig({ keyboardSettings: true });
+    grid.openKeyboardSettings();
+  });
+  const panel = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(panel).toBeVisible();
+  // The headers are for screen readers there, but stay within their row.
+  const past = await panel.locator("thead th").evaluateAll((cells) =>
+    cells.map((cell) => {
+      const row = cell.parentElement;
+      if (!row) throw new Error("a header cell outside a row");
+      const box = cell.getBoundingClientRect();
+      const edge = row.getBoundingClientRect();
+      return Math.max(box.right - edge.right, edge.left - box.left, 0);
+    }),
+  );
+  expect(Math.max(...past)).toBeLessThan(0.5);
 });
 
 test("the AutoFilter value list is as tall as its rows", async ({ page }) => {
