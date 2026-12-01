@@ -26,11 +26,11 @@ import { MECHANISM_DIAGRAMS } from "../docs-mechanisms.js";
 import { REFERENCE_DIAGRAMS } from "../docs-reference-art.js";
 import { RELEASE_DIAGRAMS } from "../docs-release-art.js";
 import {
-  ChartReadsCellsDiagram,
   DashboardDiagram,
   EngineApiDiagram,
   FunctionEnginesDiagram,
   HostImportDiagram,
+  PivotChartDiagram,
   QueriesRefreshDiagram,
   SortModesDiagram,
   StorageDiagram,
@@ -102,7 +102,7 @@ function Parts() {
     ...Object.entries(DATABASE_PROOF_ART).map(([title, Art]) => [`proof:${title}`, Art] as const),
     ...Object.entries(FRAMEWORK_PROOF_ART).map(([title, Art]) => [`proof:${title}`, Art] as const),
     ["command-model", CommandModelDiagram],
-    ["analysis", ChartReadsCellsDiagram],
+    ["analysis", PivotChartDiagram],
     ["dashboards", DashboardDiagram],
     ["queries", QueriesRefreshDiagram],
     ["sort", SortModesDiagram],

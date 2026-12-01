@@ -116,14 +116,14 @@
     },
     "packages/charts": {
       "name": "@sheetwrite/charts",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
       },
     },
     "packages/core": {
       "name": "@sheetwrite/core",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/wasm": "workspace:*",
         "fflate": "0.8.3",
@@ -131,7 +131,7 @@
     },
     "packages/formula-assist": {
       "name": "@sheetwrite/formula-assist",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "devDependencies": {
         "@sheetwrite/core": "workspace:*",
         "@sheetwrite/xlsx": "workspace:*",
@@ -142,11 +142,11 @@
     },
     "packages/formulas": {
       "name": "@sheetwrite/formulas",
-      "version": "0.6.1",
+      "version": "0.7.4",
     },
     "packages/queries": {
       "name": "@sheetwrite/queries",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
       },
@@ -157,7 +157,7 @@
     },
     "packages/react": {
       "name": "@sheetwrite/react",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
       },
@@ -167,7 +167,7 @@
     },
     "packages/svelte": {
       "name": "@sheetwrite/svelte",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
       },
@@ -181,7 +181,7 @@
     },
     "packages/vue": {
       "name": "@sheetwrite/vue",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
       },
@@ -191,11 +191,11 @@
     },
     "packages/wasm": {
       "name": "@sheetwrite/wasm",
-      "version": "0.6.1",
+      "version": "0.7.4",
     },
     "packages/xlsx": {
       "name": "@sheetwrite/xlsx",
-      "version": "0.6.1",
+      "version": "0.7.4",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
         "fflate": "0.8.3",
@@ -1419,7 +1419,7 @@
 
     "whatwg-mimetype": ["whatwg-mimetype@3.0.0", "", {}, "sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q=="],
 
-    "ws": ["ws@8.21.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g=="],
+    "ws": ["ws@8.23.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
 
     "xmlbuilder2": ["xmlbuilder2@4.0.3", "", { "dependencies": { "@oozcitak/dom": "^2.0.2", "@oozcitak/infra": "^2.0.2", "@oozcitak/util": "^10.0.0", "js-yaml": "^4.1.1" } }, "sha512-bx8Q1STctnNaaDymWnkfQLKofs0mGNN7rLLapJlGuV3VlvegD7Ls4ggMjE3aUSWItCCzU0PEv45lI87iSigiCA=="],
 
