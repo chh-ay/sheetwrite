@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
@@ -14,6 +13,7 @@ import {
   computeHarnessFingerprint,
   MATRIX_IDS,
 } from "./gate-protocol.js";
+import { commandOutput, sha256 } from "./harness.js";
 import { sourceTreeDirty } from "./protocol-meta.js";
 import type { RenderBenchmarkArtifact } from "./render-protocol.js";
 import { parseRenderArtifact } from "./render-protocol.js";
@@ -26,18 +26,6 @@ const DEFAULT_CANDIDATE_PATH = resolve(
 );
 const DEFAULT_RAW_PATH = resolve(BENCH_ROOT, "results/candidates/render-baseline-raw.json");
 const DEFAULT_APPROVED_PATH = resolve(BENCH_ROOT, "results/render-baseline.json");
-
-function git_output(args: readonly string[]): string {
-  const result = Bun.spawnSync(["git", ...args], {
-    cwd: REPOSITORY_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
-  }
-  return result.stdout.toString().trim();
-}
 
 function run_command(command: readonly string[]): void {
   const result = Bun.spawnSync([...command], {
@@ -123,7 +111,7 @@ export async function generateBaseline(args: readonly string[]): Promise<string>
   if (raw_artifact === ".." || raw_artifact.startsWith("../")) {
     throw new Error("raw controlled artifact must be stored inside the repository");
   }
-  const raw_sha256 = createHash("sha256").update(raw_bytes).digest("hex");
+  const raw_sha256 = sha256(raw_bytes);
   const artifact = parseRenderArtifact(JSON.parse(raw_bytes.toString("utf8")) as unknown);
   if (artifact.metadata.dirty && !diagnostic) {
     throw new Error("raw controlled artifact was recorded from a dirty tree");
@@ -132,7 +120,7 @@ export async function generateBaseline(args: readonly string[]): Promise<string>
     throw new Error("an approved baseline cannot use a dirty raw artifact");
   }
   if (!diagnostic) {
-    const head = git_output(["rev-parse", "HEAD"]);
+    const head = commandOutput(["git", "rev-parse", "HEAD"], REPOSITORY_ROOT);
     if (artifact.metadata.commit !== head) {
       throw new Error(
         `stale controlled raw artifact commit: expected ${head}, observed ${artifact.metadata.commit}`,
