@@ -385,6 +385,19 @@ export interface GridActions {
    * read-only grid.
    */
   dataValidation(): void;
+  /**
+   * Open Excel's Create Table dialog (Insert › Table, Ctrl+T or Ctrl+L). It
+   * starts on the selected range, or the current region around the active
+   * cell, with "My table has headers" checked when the first row looks like
+   * headers. OK makes the range a workbook table named Table1, Table2 and so
+   * on, with Excel's default style, as one undoable step: header cells become
+   * the column names, merged cells in the range are unmerged, and without
+   * headers a header row of Column1, Column2… is inserted above the data. A
+   * range that overlaps another table is refused with Excel's message. The
+   * dialog's code loads the first time it opens. Does nothing on a read-only
+   * grid.
+   */
+  createTable(): void;
   /** Hide the given zero-based rows, or the focus cell's row when none are given. */
   hideRows(rows?: readonly number[]): void;
   /** Show the given zero-based rows again, or every hidden row when none are given. */
@@ -740,7 +753,8 @@ export type KeyboardAction =
   | "unhideColumns"
   | "insertCells"
   | "deleteCells"
-  | "formatCells";
+  | "formatCells"
+  | "createTable";
 
 /** Overrides replace all default keys for an action; null disables that action's keys. */
 export interface KeyboardOptions {

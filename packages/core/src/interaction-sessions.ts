@@ -1831,6 +1831,10 @@ export class InteractionSessions {
           this.deps.grid.actions.toggleAutoFilter();
           break;
 
+        case "createTable":
+          this.deps.grid.actions.createTable();
+          break;
+
         default:
           // The format, hide, insert, Format Cells and sheet keys.
           this.deps.keyCommand(action);

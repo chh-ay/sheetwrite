@@ -334,6 +334,13 @@ const pivot_table: RibbonPlacementSpec = {
   submit: async (grid, destination) => (await loadPanels(grid)).insertPivot(grid, destination),
 };
 
+/** Insert › Tables › Table: Excel's Create Table dialog over the data around the selection. */
+const table: RibbonButtonSpec = {
+  ...button("Table", "table", (grid) => grid.actions.createTable(), "edit", { large: true }),
+  id: "createTable",
+  description: "Table: organize and analyze related data",
+};
+
 /** Inserts a chart of `kind` from the selection; the panel code loads on first use. */
 const insert_chart_of =
   (kind: ChartKind) =>
@@ -778,7 +785,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         label: "Tables",
         icon: "pivotTable",
         layout: "flow",
-        controls: [pivot_table],
+        controls: [pivot_table, table],
       },
       {
         id: "charts",
