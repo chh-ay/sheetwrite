@@ -83,12 +83,14 @@ function pivot_request(
   const anchor = host.anchor(button.row, button.col);
   if (!pivot || field === undefined || !anchor) return null;
 
-  const names = grid.getPivotFields(sheet.id, pivot.id).map((source) => source.header);
+  // The source's field names, which every engine reads, as the field list shows them.
+  const engine = storeEngine(grid.store);
+  const names = engine?.pivotSourceFieldNames(pivot) ?? [];
   const caption = (index: number): string => names[index] ?? `Column${index + 1}`;
   const { values, formats } = field_items(host, pivot, field);
   // An item shows as its pivot label does: in its first cell's format, else
   // its field's source format (pivot-labels.ts), so a date field lists dates.
-  const axis_formats = storeEngine(grid.store)?.pivotAxisFormats(pivot);
+  const axis_formats = engine?.pivotAxisFormats(pivot);
   const axis = button.axis === "rows" ? pivot.rows : pivot.columns;
   const field_format = (button.axis === "rows" ? axis_formats?.rows : axis_formats?.columns)?.[
     axis.indexOf(field)
