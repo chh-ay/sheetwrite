@@ -838,8 +838,13 @@ export function validateCorpus(
                 : entry.category === "range-array"
                   ? "C1:C2"
                   : "C1";
+            // A function that takes no argument reads the input beside its
+            // call, or is refused for it as an argument.
+            const takes_no_argument =
+              entry.subject.kind === "function" &&
+              denominator.functions.get(name)?.signature === "zero";
             const consumes =
-              entry.subject.kind === "function"
+              entry.subject.kind === "function" && !takes_no_argument
                 ? function_invocation_contains(entry.formula, name, marker)
                 : entry.formula.includes(marker);
             if (!consumes) {
@@ -990,15 +995,11 @@ export function validateCorpus(
       `coverage.localCanary: expected seven local canaries, received ${counts.localCanary}`,
     );
   }
-  for (const [name, function_contract] of denominator.functions) {
+  for (const name of denominator.functions.keys()) {
     if (!covered_functions.has(name)) issues.push(`coverage.function: missing supported ${name}`);
     const covered = function_categories.get(name);
     for (const category of REQUIRED_CATEGORIES) {
-      if (
-        category !== "mutation" &&
-        (function_contract.signature !== "zero" || category === "normal") &&
-        !covered?.has(category)
-      ) {
+      if (category !== "mutation" && !covered?.has(category)) {
         issues.push(`coverage.function.${name}: missing category ${category}`);
       }
     }

@@ -1349,6 +1349,48 @@ function text_overflow_check(): BuiltCheck {
   };
 }
 
+/** Check 22: what Sheetwrite gives where Microsoft's function pages say nothing. */
+function coercion_check(): BuiltCheck {
+  const sheet = new CheckSheet("c22", "22 Coercion");
+  const empty = a1(INPUT_ROW, 6);
+  const text = a1(INPUT_ROW, 7);
+  const numbers = `${a1(INPUT_ROW, 8)}:${a1(INPUT_ROW + 1, 8)}`;
+  sheet.put(INPUT_ROW, 7, "2");
+  sheet.put(INPUT_ROW, 8, 1);
+  sheet.put(INPUT_ROW + 1, 8, 2);
+  const formulas = [
+    `VALUE(${empty})`,
+    `TEXT(${empty},"0.00")`,
+    `WEEKNUM(${empty})`,
+    "WEEKNUM(0)",
+    "WEEKNUM(0,2)",
+    `LARGE(${text},1)`,
+    `PERCENTILE.INC(${text},0.5)`,
+    `LOOKUP(${text},{-100;60;60},{1;2;3})`,
+    `N(${numbers})`,
+    `T(${numbers})`,
+  ];
+  sheet.results(
+    INPUT_ROW,
+    0,
+    formulas.map((source) => ({ what: `=${source}`, excel: shown(source) })),
+  );
+  sheet.intro(
+    "Check 22: coercion that Microsoft's function pages don't state",
+    `${empty} is empty, ${text} holds the text 2, and ${numbers} hold 1 and 2.`,
+    [],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "22. Coercion the function pages don't state",
+      issues: "none",
+      seconds: 0,
+    },
+    sheet,
+  };
+}
+
 /** Check 16: the number format cases no Excel capture has confirmed. */
 function number_format_check(): BuiltCheck {
   const sheet = new CheckSheet("c16", "16 Number formats");
@@ -1783,6 +1825,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
       number_format_check(),
       paste_special_check(),
       auto_fill_check(),
+      coercion_check(),
       group_by_blank_key_check(),
       spill_export_check(),
       empty_reference_check(),

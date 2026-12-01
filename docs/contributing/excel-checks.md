@@ -1,6 +1,6 @@
 # Excel checks
 
-Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420) and the status bar's number format (#1438) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
+Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420), the status bar's number format (#1438) and formula coercion that Microsoft's function pages don't state can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
 
 For each check, save the result file under the name given and attach it to the issue in a comment. A test then compares the file with Sheetwrite's result. When a result differs from the expected one, also write down what Excel showed.
 
@@ -27,6 +27,7 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 22 | none | sheet `22 Coercion` of `excel-checks-0.7.0.xlsx`, then a new workbook | `excel-checks-0.7.0-excel.xlsx`; record whether Excel refuses each formula of step 2 |
 
 ## All checks in one workbook
 
@@ -327,3 +328,22 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 3. Type `1/2/2026` in C1 and `10` in D1. Select C1:D1 from C1. Sheetwrite: `Average: 1/6/1963` and `Sum: 1/12/2026`. Select D1:C1 from D1. Sheetwrite: `Average: 23017` and `Sum: 46034`.
 
 Record Average and Sum after each step.
+
+## 22. Coercion the function pages don't state
+
+Microsoft's pages for VALUE, TEXT, WEEKNUM, LARGE, PERCENTILE.INC, LOOKUP, N and T don't say what these formulas give, and the compatibility checks of `scripts/conformance/generate.ts` assume Sheetwrite's answers. G9 is empty, H9 holds the text `2`, and I9:I10 hold 1 and 2.
+
+| Formula | Sheetwrite | Why |
+|---|---|---|
+| `=VALUE(G9)` | `0` | An empty cell is 0 to a function that reads a number; `=VALUE("")` is `#VALUE!`. |
+| `=TEXT(G9,"0.00")` | `0.00` | The same rule; with a date code TEXT shows day 0 of 1900. |
+| `=WEEKNUM(G9)` and `=WEEKNUM(0)` | `0` | Serial 0 is 1900-01-00, the Saturday before Sunday, January 1, 1900, so it falls before week 1. |
+| `=WEEKNUM(0,2)` | `1` | With weeks from Monday, that Saturday is in the week of January 1. |
+| `=LARGE(H9,1)` and `=PERCENTILE.INC(H9,0.5)` | `#NUM!` | Text in a reference is skipped, as it is in a range, so the array is empty. |
+| `=LOOKUP(H9,{-100;60;60},{1;2;3})` | `2` | Sheetwrite ranks text after every number, so its search for the text `2` settles on a 60, in the second row. Excel may give `#N/A` instead, if its LOOKUP matches only values of the lookup value's type. |
+| `=N(I9:I10)` and `=T(I9:I10)` | `#VALUE!` | N and T take one value; Sheetwrite neither lifts them over a range nor reads its first cell. Excel may give the first cell's result instead (`1` and empty text). |
+
+1. Open sheet `22 Coercion` of `excel-checks-0.7.0.xlsx`: Excel fills the "Excel shows" column when the file opens.
+2. In a new workbook, type each of `=PI(1)`, `=TRUE(1)`, `=NA(1)` and `=AND()` in a cell and press Enter. Sheetwrite's formula bar flags each call and the cell shows `#VALUE!`; Excel is expected to refuse the formula with "You've entered too many arguments for this function" (or too few, for `=AND()`).
+
+Record any row whose "Same?" is FALSE, and what Excel did in step 2.

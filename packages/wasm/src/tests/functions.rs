@@ -7,12 +7,14 @@
 use super::*;
 
 /// Argument errors keep their code across families, and the empty
-/// aggregates, lazy branches and arity rules give Excel's results.
+/// aggregates, lazy branches and arity rules give Excel's results. AND, OR
+/// and XOR skip the text in `C1` and the empty `C2:C3`, and with no logical
+/// value left they are `#VALUE!`, as their Microsoft Support pages say.
 #[allow(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(
-        &[&["1", "10"], &["2", "20"], &["3", "30"]],
+        &[&["1", "10", "x"], &["2", "20"], &["3", "30"]],
         &[
             ("=ROUND(\"x\",2)", "#VALUE!"),
             ("=ROUND(1,\"x\")", "#VALUE!"),
@@ -57,8 +59,13 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=MAX(\"x\")", "#VALUE!"),
             ("=MIN()", "0"),
             ("=MAX()", "0"),
-            ("=AND()", "TRUE"),
-            ("=OR()", "FALSE"),
+            ("=AND()", "#VALUE!"),
+            ("=OR()", "#VALUE!"),
+            ("=AND(C1:C3,TRUE)", "TRUE"),
+            ("=OR(C1,FALSE)", "FALSE"),
+            ("=XOR(C1:C3,TRUE)", "TRUE"),
+            ("=OR(C2)", "#VALUE!"),
+            ("=AND(FALSE,\"not-bool\")", "#VALUE!"),
             ("=SIGN(0)", "0"),
             ("=POWER(2)", "#VALUE!"),
             ("=PRODUCT()", "#VALUE!"),
@@ -70,6 +77,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=ISERR(NA())", "FALSE"),
             ("=XOR(TRUE,FALSE,TRUE)", "FALSE"),
             ("=TODAY(1)", "#VALUE!"),
+            ("=PI(1/0)", "#VALUE!"),
             ("=COUNTIF(A1:A2)", "#VALUE!"),
             ("=COUNTIF(1,\">0\")", "#VALUE!"),
             ("=COUNTIF(A1:A2,1/0)", "#DIV/0!"),
@@ -111,6 +119,10 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             &["a~b", "4", "1"],
         ],
         &[
+            // Empty or blank text is not a number, in arithmetic and in SUM.
+            ("=\"\"+1", "#VALUE!"),
+            ("=\" \"*2", "#VALUE!"),
+            ("=SUM(\"\",1)", "#VALUE!"),
             // A group separator, a percent and a date read alike everywhere.
             ("=VALUE(\"1,000\")", "1000"),
             ("=\"1,000\"+0", "1000"),

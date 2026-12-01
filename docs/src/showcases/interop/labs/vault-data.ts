@@ -28,12 +28,6 @@ export const OTHER_APPS = [
   { id: "libreoffice", label: "LibreOffice" },
 ] as const;
 
-/** Each reason the check set gives for checks that do not apply, in reader's words. */
-const REASON_WORDS: Readonly<Record<string, (subjects: string) => string>> = {
-  "Category is not applicable to a zero-argument function.": (subjects) =>
-    `vary the arguments of functions that take none (${subjects})`,
-};
-
 /** A list as a reader says it: "A, B and C". */
 export function spokenList(items: readonly string[]): string {
   if (items.length <= 1) return items.join("");
@@ -41,17 +35,11 @@ export function spokenList(items: readonly string[]): string {
 }
 
 /** Why the not-applicable checks do not count, one clause per reason in the data. */
-export const NOT_APPLICABLE_REASONS = TEST_SET.unsupportedReasons.map((group) => {
-  const subjects = spokenList(group.subjects);
-  const words = REASON_WORDS[group.reason];
-  return {
-    tests: group.tests,
-    subjects: group.subjects,
-    text: words
-      ? words(subjects)
-      : `${group.reason.replace(/\.$/u, "").toLowerCase()} (${subjects})`,
-  };
-});
+export const NOT_APPLICABLE_REASONS = TEST_SET.unsupportedReasons.map((group) => ({
+  tests: group.tests,
+  subjects: group.subjects,
+  text: `${group.reason.replace(/\.$/u, "").toLowerCase()} (${spokenList(group.subjects)})`,
+}));
 
 /** The kinds of check, with the full set's count and what one exercises. */
 export const CASE_KINDS = [

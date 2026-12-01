@@ -2371,6 +2371,12 @@ impl CellStore {
             | Func::IsRef
             | Func::Sheet
             | Func::Sheets => return self.eval_information_family(func, args, sheet, pass, depth),
+            // Excel refuses an argument to a function that takes none when
+            // the formula is entered, so the argument is never evaluated:
+            // `=PI(1/0)` is #VALUE!, not #DIV/0!.
+            Func::Pi | Func::True | Func::False | Func::Na if !args.is_empty() => {
+                return Value::Error(FormulaError::Value)
+            }
             Func::Today | Func::Now | Func::Rand | Func::RandBetween => {
                 return self.eval_volatile_family(func, args, sheet, pass, depth)
             }
