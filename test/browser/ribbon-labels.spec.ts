@@ -257,6 +257,37 @@ test("no ribbon label overlaps another or leaves its button, full and compact, 1
   expect([...problems]).toEqual([]);
 });
 
+test("in a pivot, the contextual PivotTable Analyze and Design tabs and their commands show whole labels, 1440 px to 320 px", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/analysis/");
+  await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
+    timeout: 30_000,
+  });
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("Summary!B3");
+  await name_box.press("Enter");
+  await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Design", exact: true })).toBeVisible();
+
+  const problems = new Set<string>();
+  for (let width = 1_440; width >= 320; width -= 20) {
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrames(page);
+    for (const problem of await label_problems_on_every_tab(page)) {
+      problems.add(`at ${width} px, ${problem}`);
+    }
+  }
+  expect([...problems]).toEqual([]);
+
+  // Leaving the pivot hides both tabs, as Excel does.
+  await name_box.fill("Orders!A1");
+  await name_box.press("Enter");
+  await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeHidden();
+});
+
 test("a collapsed group is one labelled button that opens its labelled commands", async ({
   page,
 }) => {

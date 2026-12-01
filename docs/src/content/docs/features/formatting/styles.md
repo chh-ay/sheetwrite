@@ -206,6 +206,7 @@ import "@sheetwrite/core/styles.css";
 | `charts.css` | Charts over the cells | The grid shows charts from `@sheetwrite/charts`, also on a dashboard |
 | `icons.css` | Command icons | The ribbon, the toolbar, the context menu, the sheet tab menu, the chart panel or an AutoFilter's header buttons show built-in icons |
 | `dashboard.css` | The dashboard view | The workbook has a dashboard |
+| `pivot-dialogs.css` | The previews of Recommended PivotTables | Users insert pivot tables from the ribbon |
 
 The find bar, the context menu, formula help and the sheet tabs are on by default. This is the default grid, with no toolbar or ribbon:
 

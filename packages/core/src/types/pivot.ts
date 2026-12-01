@@ -206,6 +206,19 @@ export interface PivotDefinition {
   /** Default `"compact"`. */
   layout?: PivotLayout;
   /**
+   * Excel's "Autofit column widths on update" (PivotTable Options; OOXML
+   * `useAutoFormatting`): after a change to the pivot through the UI, or a
+   * Refresh, its output columns fit their contents. Default `true`.
+   */
+  autofitColumns?: boolean;
+  /**
+   * Excel's "Preserve cell formatting on update" (PivotTable Options; OOXML
+   * `preserveFormatting`). With `false`, a change to the pivot through the UI,
+   * or a Refresh, clears the cell formatting of the cells its output covered.
+   * Default `true`.
+   */
+  preserveFormatting?: boolean;
+  /**
    * Output cells a file saved for this pivot, row-major from `anchor`: for
    * example the cells Excel rendered. At most 1,000,000 cells, and
    * `cells.length` is `rows * cols`.

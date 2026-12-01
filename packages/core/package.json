@@ -86,6 +86,7 @@
     "./styles/charts.css": "./styles/charts.css",
     "./styles/icons.css": "./styles/icons.css",
     "./styles/dashboard.css": "./styles/dashboard.css",
+    "./styles/pivot-dialogs.css": "./styles/pivot-dialogs.css",
     "./styles/icons.svg": "./styles/icons.svg",
     "./shell.css": "./shell.css",
     "./icons.svg": "./styles/icons.svg",
