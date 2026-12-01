@@ -183,7 +183,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, totals, subtotals, sorting, layout, blank or logical filters, and label and value filters", async () => {
+  it("round-trips aggregations, totals, subtotals, sorting, layout, Enable Show Details, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -213,6 +213,7 @@ describe("XLSX pivot tables", () => {
       columnTotals: false,
       subtotals: false,
       layout: "tabular",
+      enableShowDetails: false,
     });
     const saved = await toXlsxWorkbook(authored([pivot]));
     expect(partNames(saved)).toContain(TABLE_ONE);

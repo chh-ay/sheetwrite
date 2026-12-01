@@ -311,7 +311,7 @@ export function pivotMenuItems(
       id: "pivotRefresh",
       label: "Refresh",
       icon: "refreshAll",
-      onClick: () => refreshPivot(grid, cell),
+      onClick: () => refresh_pivot(grid, cell),
     },
     { action: "separator" },
   ];
@@ -404,7 +404,7 @@ export function pivotMenuItems(
  * pivot that still shows the output a file saved drops it and shows the
  * engine's own.
  */
-export function refreshPivot(grid: Grid, cell: PivotCell): void {
+function refresh_pivot(grid: Grid, cell: PivotCell): void {
   if (cell.pivot.savedOutput === undefined) return;
   commit(grid, cell, { ...cell.pivot });
 }

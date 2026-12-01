@@ -206,11 +206,8 @@ function hit_in(rects: readonly OutputRect[], row: number, col: number): OutputR
   );
 }
 
-/** The pivot whose output holds `cell`, or null. The context menu asks once per opening. */
-export function pivotAt(
-  grid: Grid,
-  cell: { sheet: SheetId; row: number; col: number },
-): PivotHit | null {
+/** The pivot whose output holds `cell`, or null. */
+function pivot_at(grid: Grid, cell: { sheet: SheetId; row: number; col: number }): PivotHit | null {
   const hit = hit_in(pivot_outputs(grid, cell.sheet), cell.row, cell.col);
   return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
 }
@@ -221,7 +218,7 @@ export function pivotAt(
  */
 export function showPivotFields(grid: Grid): void {
   const cell = selectionCell(grid.getSelection());
-  const hit = cell === null ? null : pivotAt(grid, cell);
+  const hit = cell === null ? null : pivot_at(grid, cell);
   if (hit === null) return;
 
   requestPanel(grid, (controller) => controller.openPivotPanel(grid, hit.sheet, hit.id));
@@ -236,7 +233,7 @@ export function showPivotFields(grid: Grid): void {
 export function pivotMenuAt(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
   const controller = state_of(grid).controller;
   if (controller !== null) return controller.pivotMenu(grid, cell);
-  if (pivotAt(grid, cell) === null) return null;
+  if (pivot_at(grid, cell) === null) return null;
   void loadPanels(grid);
   // `clearFormat` is the ribbon's stand-in for every edit command: a
   // read-only grid edits no pivot, so it offers Copy only.

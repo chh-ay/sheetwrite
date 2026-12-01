@@ -26,7 +26,7 @@ export interface PivotItem {
  * - `valueHeader`: a value field's caption, such as "Sum of Revenue".
  * - `blank`: a header cell that shows nothing.
  */
-export type PivotCellArea =
+type PivotCellArea =
   | "value"
   | "rowLabel"
   | "columnLabel"
@@ -36,7 +36,7 @@ export type PivotCellArea =
   | "blank";
 
 /** A row or column field as one cell names it. */
-export interface PivotCellField {
+interface PivotCellField {
   readonly axis: "rows" | "columns";
   /** The source field. */
   readonly field: number;
