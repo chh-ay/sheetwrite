@@ -113,13 +113,14 @@ The keys the browser or the operating system keeps:
 | Chrome and Edge, Windows and Linux | Ctrl+N, Ctrl+Shift+N, Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+Shift+W, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageUp, Ctrl+PageDown, Ctrl+F4 | Chromium's [reserved commands](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/ui/accelerator_table.cc) |
 | Chrome and Edge, macOS | ⌘N, ⌘⇧N, ⌘T, ⌘⇧T, ⌘W, ⌘⇧W, ⌃Tab, ⌃⇧Tab, ⌃PageUp, ⌃PageDown, ⌘⇧[, ⌘⇧], ⌘⌥←, ⌘⌥→ | the same list, with Chromium's [Mac bindings](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/global_keyboard_shortcuts_mac.mm) |
 | Firefox | Ctrl or ⌘ with N, T, W, Shift+W and Shift+P; Ctrl+Q on Linux; Ctrl+Shift+Q on Windows | Firefox's [reserved keys](https://github.com/mozilla-firefox/firefox/blob/main/browser/base/content/browser-sets.inc.xhtml) |
+| Safari, and WebKit browsers on Linux | ⌘T and ⌘L in Safari; Ctrl+T and Ctrl+L on Linux | pressed in WebKitGTK on Linux: Ctrl+T opens a tab and Ctrl+L goes to the address bar before the page sees either. Safari's ⌘T and ⌘L are its new-tab and address-bar keys; not measured |
 | macOS, every browser | ⌘Q, ⌘H, ⌘M, ⌘Tab, ⌘`, ⌘Space, ⌘⇧3, ⌘⇧4, ⌘⇧5, ⌘⌥Esc, ⌃ with an arrow | Apple's [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) |
 | Windows, every browser | the Windows key with anything, Alt+Tab, Alt+F4, Ctrl+Alt+Delete, Ctrl+Shift+Esc | Microsoft's [Keyboard shortcuts in Windows](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec) |
 | Linux, every browser | the Super key with anything, Alt+Tab, Alt+F2, Alt+F4, Ctrl+Alt+Delete | GNOME's [Useful keyboard shortcuts](https://help.gnome.org/users/gnome-help/stable/shell-keyboard-shortcuts.html) |
 
-Chromium passes its reserved keys to the page in full screen and in installed-app windows, but the panel still refuses them, because they don't work in an ordinary tab. Safari publishes no list of reserved keys, so in Safari the panel refuses only the macOS keys.
+Chromium passes its reserved keys to the page in full screen and in installed-app windows, but the panel still refuses them, because they don't work in an ordinary tab. Safari publishes no list of reserved keys; the panel refuses its tab and address-bar keys and the macOS keys.
 
-Excel's own defaults stay, even where they never arrive. On a Mac, ⌘⇧3 takes a screenshot, so the Date row says so and the user can choose other keys.
+Excel's own defaults stay, even where they never arrive. A key the browser keeps is struck through in its row, with the reason under it, and the user can add other keys. On a Mac, ⌘⇧3 takes a screenshot, so the Date row says so. Excel opens Create Table with Ctrl+L or Ctrl+T (Ctrl+T or ⌘T on a Mac): Chrome, Edge and Firefox keep Ctrl+T and ⌘T for a new tab and pass Ctrl+L to the page, so the Table row strikes through Ctrl+T and Ctrl+L works, as in Excel for the web.
 
 ## Lock commands
 

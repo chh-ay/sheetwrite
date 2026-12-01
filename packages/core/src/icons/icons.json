@@ -397,6 +397,10 @@
       "column": 9,
       "row": 7
     },
+    "table": {
+      "column": 10,
+      "row": 7
+    },
     "insertFunction": {
       "column": 0,
       "row": 8
