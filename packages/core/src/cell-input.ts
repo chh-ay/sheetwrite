@@ -35,17 +35,18 @@ export function cellDisplayText(value: CellScalar, numberFormat?: string, locale
 const DATE_EDIT_CODES = ["yyyy-mm-dd", "yyyy-mm-dd hh:mm", "yyyy-mm-dd hh:mm:ss"] as const;
 
 /**
- * The text the cell editor opens with for a resolved scalar. In a `date` column a
- * number opens as the first `yyyy-mm-dd`, `yyyy-mm-dd hh:mm` or
- * `yyyy-mm-dd hh:mm:ss` text that {@link parseDateInput} reads back as exactly
- * that serial, so committing the editor unchanged keeps the value. Any other value,
- * or a serial no such text reproduces, opens as {@link cellScalarToText}.
+ * The text the cell editor and the formula bar open with for a resolved
+ * scalar, as Excel's formula bar shows it. A number in a date, time or
+ * percent format opens as `1/15/2026`, `1/15/2026 9:30:00 AM`, `9:30:00 PM`
+ * or `12%` ({@link formulaBarText}), in any column but a text one, when that
+ * text reads back as the same number; a `date` column without a format counts
+ * as a date one. A time is on the clock of `locale` (US English when unset)
+ * whatever the cell's format. Other numbers open as stored; in a `date`
+ * column a serial no such text reproduces opens as the first `yyyy-mm-dd`,
+ * `yyyy-mm-dd hh:mm` or `yyyy-mm-dd hh:mm:ss` text that reads back exactly.
  *
- * In a `general` column, a number in a date, time or percent format opens as
- * Excel's formula bar shows it (`1/15/2026`, `9:30:00 PM`, `12%`): a time is
- * on the clock of `locale` (US English when unset) whatever the cell's
- * format. Text that would read back as a number opens with Excel's leading
- * apostrophe (`'007`).
+ * In a `general` column, text that would read back as a number opens with
+ * Excel's leading apostrophe (`'007`).
  */
 export function cellEditText(
   value: CellScalar,
@@ -54,7 +55,18 @@ export function cellEditText(
   locale?: string,
 ): string {
   if (type === "general") return general_edit_text(value, numberFormat, locale);
-  if (type !== "date" || typeof value !== "number") return cellScalarToText(value);
+  if (type === "text" || typeof value !== "number") return cellScalarToText(value);
+
+  const shown = formulaBarText(
+    value,
+    numberFormat ?? (type === "date" ? "m/d/yyyy" : undefined),
+    locale,
+  );
+  if (shown !== null) {
+    const reread = parseCellInput(shown, type, numberFormat, locale);
+    if (reread.kind === "literal" && reread.value === value) return shown;
+  }
+  if (type !== "date") return cellScalarToText(value);
 
   for (const code of DATE_EDIT_CODES) {
     const text = formatNumber(value, code);
@@ -154,6 +166,9 @@ export function formulaBarText(
  *   its serial-number literal;
  * - in a `currency` column a currency string ({@link parseCurrencyInput}) becomes
  *   a plain number literal;
+ * - in a `number`, `currency` or `date` column a percentage, date or time that
+ *   Excel reads (`12%`, `1/15/2026`, `1/15/2026 9:30:00 AM`) becomes its number,
+ *   so the text the formula bar shows reads back;
  * - anything else is stored verbatim as a text literal (the untrimmed `raw`).
  *
  * Shared by the grid's inline editor and any host-built formula bar, so input
@@ -210,6 +225,12 @@ export function parseCellInput(
     if (amount !== null) {
       return { kind: "literal", value: amount };
     }
+  }
+
+  // A date, time or percentage reads as Excel reads it in any number format.
+  if (type === "number" || type === "currency" || type === "date") {
+    const entry = parseCellEntry(raw, "general", undefined, locale).value;
+    if (entry.kind === "literal" && typeof entry.value === "number") return entry;
   }
 
   return { kind: "literal", value: raw };

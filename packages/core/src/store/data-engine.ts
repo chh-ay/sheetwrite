@@ -3754,13 +3754,18 @@ export class StoreDataEngine {
         if (patch.text === null || patch.text.length === 0) {
           if (index < 0) return false;
           sheet.notes = [...notes.slice(0, index), ...notes.slice(index + 1)];
-        } else if (index < 0) {
-          sheet.notes = [...notes, { addr: { ...patch.addr }, text: patch.text }];
-        } else {
-          const next = [...notes];
-          next[index] = { addr: { ...patch.addr }, text: patch.text };
-          sheet.notes = next;
+          return true;
         }
+
+        // Left out, `visible` keeps the note's own; only a shown note stores it.
+        const visible = patch.visible ?? notes[index]?.visible === true;
+        const note = {
+          addr: { ...patch.addr },
+          text: patch.text,
+          ...(visible ? { visible: true } : {}),
+        };
+        if (index < 0) sheet.notes = [...notes, note];
+        else sheet.notes = [...notes.slice(0, index), note, ...notes.slice(index + 1)];
 
         return true;
       }

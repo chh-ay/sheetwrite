@@ -106,8 +106,8 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#NUM!` | Non-finite numeric result, excessive recursion, or an oversized range. |
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
-| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. |
+| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
+| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
