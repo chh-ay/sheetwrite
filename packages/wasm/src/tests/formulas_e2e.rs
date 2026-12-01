@@ -44,13 +44,20 @@ fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources()
 }
 
 #[test]
-fn oversized_range_returns_num_without_expansion() {
+fn whole_columns_at_excels_row_limit_evaluate_and_larger_ranges_return_num() {
+    let rows = crate::calc::SHEET_ROWS as usize;
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(2, RANGE_CELL_LIMIT as usize + 1);
-    store.set_formula(sheet, 0, 1, "=SUM(A1:A1000001)", 0);
+    let sheet = store.add_sheet(6, rows);
+    store.set_number(sheet, 0, 0, 1.0, 0);
+    store.set_number(sheet, rows - 1, 0, 2.0, 0);
+    store.set_formula(sheet, 0, 5, "=SUM(A:A)", 0);
+    store.set_formula(sheet, 1, 5, "=SUM(A:D)", 0);
+    store.set_formula(sheet, 2, 5, "=SUM(A:E)", 0);
     store.recompute(sheet);
 
-    assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("#NUM!"));
+    assert_close(number(&store, sheet, 0, 5), 3.0);
+    assert_close(number(&store, sheet, 1, 5), 3.0);
+    assert_eq!(string(&store, sheet, 2, 5).as_deref(), Some("#NUM!"));
 }
 
 #[test]

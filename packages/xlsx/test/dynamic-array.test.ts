@@ -99,6 +99,28 @@ describe("dynamic arrays in XLSX", () => {
     expect(column).toEqual([1, 2, 3]);
   });
 
+  // `below` fills A2; a value there blocks a spill.
+  it.each([
+    ["a number", "=SUM(1,2)", null, '<c r="A1"><f>SUM(1,2)</f><v>3</v></c>'],
+    ["a boolean", "=1=1", null, '<c r="A1" t="b"><f>1=1</f><v>1</v></c>'],
+    ["text", '="a<b"', null, '<c r="A1" t="str"><f>&quot;a&lt;b&quot;</f><v>a&lt;b</v></c>'],
+    ["an error", "=1/0", null, '<c r="A1" t="e"><f>1/0</f><v>#DIV/0!</v></c>'],
+    ["a circular reference, as Excel's 0", "=A1+1", null, '<c r="A1"><f>A1+1</f><v>0</v></c>'],
+    [
+      "a blocked spill's error",
+      "=SEQUENCE(2)",
+      9,
+      '<c r="A1" t="e" cm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(2)</f><v>#SPILL!</v></c>',
+    ],
+  ])("caches a formula's value as Excel writes it: %s", async (_case, source, below, expected) => {
+    const snapshot = book([sheet("s1", "Values", [[formula(source)], [below]], { rowCount: 2 })]);
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const bytes = await toXlsxWorkbook(store);
+    store.dispose();
+
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(expected);
+  });
+
   it("reads Excel's dynamic arrays as spills and keeps legacy array formulas as they were", async () => {
     const bytes = rawXlsx({
       sheets: [
