@@ -309,8 +309,15 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     producer: SHEETWRITE_PRODUCER,
     license: "MIT",
     provenance: "Original OOXML packages with Excel's dynamic-array cell metadata.",
-    expected: ["cm=1 array formulas", "spill range and cached values", "spills read back"],
-    expectedWarnings: ["legacy array formulas kept as text with a warning"],
+    expected: [
+      "cm=1 array formulas",
+      "spill range and cached values",
+      "spills read back",
+      "legacy formulas read with @",
+    ],
+    expectedWarnings: [
+      "legacy array formulas read as spills, and data tables kept as their values, with warnings",
+    ],
   },
   {
     id: "chart-vectors",
@@ -455,13 +462,15 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "evaluated",
     semantics:
-      "FILTER, SORT, UNIQUE, TRANSPOSE, SEQUENCE, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, direct range arrays, array constants, spill references (A1#), spill ownership, resizing, obstruction, read order between spills, history, and dependency invalidation are evaluated. The full engine adds SORTBY, VSTACK, HSTACK, TOCOL, WRAPROWS, EXPAND, GROUPBY, PIVOTBY, and the LAMBDA array helpers.",
+      "FILTER, SORT, UNIQUE, TRANSPOSE, SEQUENCE, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, direct range arrays, array constants, spill references (A1#), spill ownership, resizing, obstruction, read order between spills, history, and dependency invalidation are evaluated. The implicit-intersection operator (@) reads one value: a range's cell in the formula's row or column, or an array's top-left value. The full engine adds SORTBY, VSTACK, HSTACK, TOCOL, WRAPROWS, EXPAND, GROUPBY, PIVOTBY, and the LAMBDA array helpers.",
     divergence:
-      "The functions only the full engine (@sheetwrite/formulas) evaluates return #NAME? in the default engine. No test checks the implicit-intersection operator (@), so this page makes no claim about it; export keeps its spelling. The space intersection operator between references is supported.",
+      "The functions only the full engine (@sheetwrite/formulas) evaluates return #NAME? in the default engine. A legacy formula that reads a defined name of several cells gets no @ on import, so it spills where Excel returns one value. The space intersection operator between references is supported.",
     source:
       "https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531",
     evidence: [
       "packages/wasm/src/tests/spill.rs",
+      "packages/wasm/src/tests/reference_operators.rs",
+      "packages/wasm/src/formula_xlsx.rs",
       "packages/core/test/formula-matrix.test.ts",
       "packages/xlsx/test/dynamic-array.test.ts",
       "packages/xlsx/test/formula-source-preservation.test.ts",
@@ -469,9 +478,9 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     ],
     fixtureIds: ["formula-engine-vectors", "formula-document-vectors", "dynamic-array-vectors"],
     importBehavior:
-      "Excel's dynamic arrays (cm with t=array) import as formulas that spill again, without the cached values of the cells they cover. Legacy array formulas (Ctrl+Shift+Enter) and data-table formulas are kept as text with an unsupported-feature warning.",
+      "Excel's dynamic arrays (cm with t=array) import as formulas that spill again, without the cached values of the cells they cover. Every other formula is a legacy one, which Excel reads with implicit intersection: it imports with @ where Excel shows it, such as =@A1:A10 or =@INDEX(A1:A10,B1), and _xlfn.SINGLE reads as @. A legacy array formula (Ctrl+Shift+Enter) imports as a formula that spills from its first cell, where Excel fills exactly its range, with an unsupported-feature warning when the range has more than one cell. A data-table formula keeps the values Excel saved, which do not recalculate, with an unsupported-feature warning.",
     exportBehavior:
-      "A formula whose result is an array is written as an Excel dynamic array with the xl/metadata.xml part; a grid export also writes the spill range and the values it shows. Formulas with one value stay plain.",
+      "A formula whose result is an array, or that reads a range as an array where Excel would intersect it, such as =SUM(A1:A3*B1:B3), is written as an Excel dynamic array with the xl/metadata.xml part; a grid export also writes the spill range and the values it shows. An @ that Excel would show anyway is left out; any other is written as _xlfn.SINGLE. AVG and POW are written as AVERAGE and POWER.",
     warningCode: "unsupported-feature",
     lastVerifiedProtocolVersion: 3,
   },
