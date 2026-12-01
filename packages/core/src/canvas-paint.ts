@@ -860,7 +860,7 @@ export function paintFrame(
     rowHeights: row_heights,
     rowNumbers: row_numbers,
     filteredRows: filtered_rows,
-    filterHeader: filter_header,
+    filterHeaders: filter_headers,
   } = viewport;
   const { rowHeight: row_height, headerHeight: header_height } = theme;
   const col_x = column_edges(layout);
@@ -964,15 +964,14 @@ export function paintFrame(
       const style_id = view.styleIds[i]!;
       const style = view.styles[style_id] ?? EMPTY_STYLE;
       const style_key = col * style_stride + style_id;
-      // An AutoFilter header cell lays out its text in a box that ends a gap
-      // before its filter button, for every alignment, as in Excel.
-      const text_right =
-        filter_header !== undefined &&
-        row === filter_header.row &&
-        col >= filter_header.start &&
-        col <= filter_header.end
-          ? filterTextRight({ x, y, w: cw, h: ch }, layout.zoom ?? 1)
-          : undefined;
+      // A header cell with a filter button (an AutoFilter's or a pivot
+      // field's) lays out its text in a box that ends a gap before the
+      // button, for every alignment, as in Excel.
+      const text_right = filter_headers?.some(
+        (header) => row === header.row && col >= header.start && col <= header.end,
+      )
+        ? filterTextRight({ x, y, w: cw, h: ch }, layout.zoom ?? 1)
+        : undefined;
 
       // Sheets lets text spill through adjacent empty cells, but never through
       // occupied cells. Compute the contiguous empty run around this cell; the
