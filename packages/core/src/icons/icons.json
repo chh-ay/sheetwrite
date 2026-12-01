@@ -540,6 +540,14 @@
     "clearContents": {
       "column": 5,
       "row": 15
+    },
+    "fillDown": {
+      "column": 6,
+      "row": 15
+    },
+    "fillRight": {
+      "column": 7,
+      "row": 15
     }
   }
 }

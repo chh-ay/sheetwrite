@@ -122,7 +122,7 @@ The default menu has these groups, in this order:
 - **Open Hyperlink** on an active cell with a link, as in Excel. It emits `hyperlink-activate`, as Ctrl+click on the link does, and is left out when `hyperlinkActivation` is `"disabled"`.
 - **New Note**, or **Edit Note** and **Delete Note** on a cell that has a note.
 
-On a touch screen, a tap on the active cell opens the menu, since iOS opens none on a long press. See [Touch](/docs/features/grid/touch/#touch-gestures).
+On a touch screen, a tap on the active cell opens the default menu as Excel mobile's action bar: one row of Cut, Copy, Paste, Clear, Fill, Insert, Delete and the note command by the selection, and More for the rest, with no keyboard shortcuts. iOS opens no menu on a long press. A static list or a factory opens as a menu. See [The action bar](/docs/features/grid/touch/#the-action-bar).
 
 `exportCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
 

@@ -133,4 +133,6 @@
   <g id="freezeFirstColumn" transform="translate(108 540)"><path d="M3 3h18v18H3Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M3 3h5.5v18H3Z" fill="#000" fill-opacity="0.24" stroke="none"/><path d="M8.5 3v18" stroke-width="2.6"/></g>
   <g id="unfreezePanes" transform="translate(144 540)"><path d="M3 3h18v18H3Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M3 8.5h18M8.5 8.5V21"/></g>
   <g id="clearContents" transform="translate(180 540)"><path d="M3 5h12M3 9h12M3 13h5" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M14 21l-3.5-3.5 1.75-1.75 3.5 3.5Z" fill="#000" fill-opacity="0.24" stroke="none"/><path d="M14 21l-3.5-3.5 7-7 3.5 3.5Z"/><path d="m12.25 15.75 3.5 3.5"/></g>
+  <g id="fillDown" transform="translate(216 540)"><path d="M4 3.5h8V9H4Z" fill="#000" fill-opacity="0.24" stroke="none"/><path d="M4 3.5h8V20H4ZM4 9h8M4 14.5h8"/><path d="M17.5 4.5V19m-2.5-2.5 2.5 2.5 2.5-2.5"/></g>
+  <g id="fillRight" transform="translate(252 540)"><path d="M3.5 4H9v8H3.5Z" fill="#000" fill-opacity="0.24" stroke="none"/><path d="M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8"/><path d="M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5"/></g>
 </svg>

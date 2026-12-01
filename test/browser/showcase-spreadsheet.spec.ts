@@ -1383,6 +1383,24 @@ async function cell_middle(
   );
 }
 
+/**
+ * Bring the grid to the middle of the screen, tap its active cell and return
+ * the touch action bar that opens (the cell menu laid out in one row).
+ */
+async function tap_active_cell(page: Page): Promise<Locator> {
+  const scroller = page.locator(".sheetwrite-scroller").first();
+  await scroller.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const active = await page.evaluate(() =>
+    window.__sheetwriteSpreadsheetGrid?.getActiveSheetCell(),
+  );
+  if (!active) throw new Error("The grid must have an active cell");
+  const target = await cell_middle(page, active.row, active.col);
+  await page.touchscreen.tap(target.x, target.y);
+  const bar = page.locator('.sheetwrite-context-menu[aria-orientation="horizontal"]');
+  await expect(bar).toBeVisible();
+  return bar;
+}
+
 /** How a test selects Date, Units and Revenue (A1:A12, E1:E12, G1:G12). */
 type SalesSelection = "name box" | "Ctrl and drag" | "touch";
 
@@ -1588,19 +1606,50 @@ test.describe("on a phone", () => {
     await expect(page.locator(".sheetwrite-panel")).toBeVisible();
   });
 
-  test("a tap on the active cell opens the cell menu, as a right-click does", async ({ page }) => {
+  test("a tap on the active cell opens Excel mobile's action bar by the selection: one row of commands, Fill, and More for the rest", async ({
+    page,
+  }) => {
     await page.goto("/showcases/spreadsheet/");
     await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
-    await select(page, "C5");
-    const scroller = page.locator(".sheetwrite-scroller").first();
-    await scroller.evaluate((element) => element.scrollIntoView({ block: "center" }));
-    const target = await cell_middle(page, 4, 2);
-    await page.touchscreen.tap(target.x, target.y);
-    const menu = page.locator(".sheetwrite-context-menu");
-    await expect(menu.getByText("New Note")).toBeVisible();
-    expect(
-      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getActiveSheetCell()),
-    ).toEqual({ sheet: "sales", row: 4, col: 2 });
+    const source = await cell(page, "sales", 4, 2);
+    await select(page, "C5:C7");
+    const bar = await tap_active_cell(page);
+
+    // One row of 44 px commands inside the screen, clear of C5:C7, with no
+    // keyboard shortcuts, and More last.
+    const boxes = await bar
+      .getByRole("menuitem")
+      .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().toJSON() as DOMRect));
+    const where = JSON.stringify(boxes);
+    for (const box of boxes) {
+      expect(box.top, where).toBe(boxes[0]?.top);
+      expect(box.height, where).toBeGreaterThanOrEqual(44);
+      expect(box.width, where).toBeGreaterThanOrEqual(44);
+    }
+    await expect(bar.getByRole("menuitem").last()).toHaveText("More");
+    expect(await bar.innerText()).not.toContain("Ctrl");
+    const placed = await bar.boundingBox();
+    if (!placed) throw new Error("The action bar must have a box");
+    expect(placed.x).toBeGreaterThanOrEqual(0);
+    expect(placed.x + placed.width).toBeLessThanOrEqual(390);
+    for (const row of [4, 5, 6]) {
+      const middle = await cell_middle(page, row, 2);
+      const is_covered = middle.y >= placed.y && middle.y <= placed.y + placed.height;
+      expect(is_covered, JSON.stringify({ placed, middle })).toBe(false);
+    }
+
+    // Fill › Down copies C5 down the selection, as Ctrl+D does.
+    await bar.getByRole("menuitem", { name: "Fill" }).tap();
+    await page.getByRole("menuitem", { name: "Down" }).tap();
+    await expect.poll(() => cell(page, "sales", 6, 2)).toEqual(source);
+    expect(await cell(page, "sales", 5, 2)).toEqual(source);
+
+    // More lists the rest of the cell menu, still without shortcuts.
+    const again = await tap_active_cell(page);
+    await again.getByRole("menuitem", { name: "More" }).tap();
+    const rest = page.locator(".sheetwrite-context-menu-sub");
+    await expect(rest.getByRole("menuitem", { name: "Format Cells…" })).toBeVisible();
+    expect(await rest.innerText()).not.toContain("Ctrl");
   });
 
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
@@ -1672,5 +1721,21 @@ test.describe("on a phone", () => {
     // under their box, never over its header or tabs.
     await expect_palette_in_dialog(dialog, "Border");
     await expect_palette_in_dialog(dialog, "Font");
+  });
+});
+
+test.describe("on a tablet", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 820, height: 1180 } });
+
+  test("the action bar has room for every command, the note command too, which a phone moves into More", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await select(page, "C5");
+    const bar = await tap_active_cell(page);
+    await expect(bar.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+    await expect(bar.getByRole("menuitem", { name: "New Note" })).toBeVisible();
+    expect(await bar.innerText()).not.toContain("Ctrl");
   });
 });
