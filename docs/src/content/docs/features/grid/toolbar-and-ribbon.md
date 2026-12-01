@@ -44,7 +44,7 @@ console.log(grid.getCommandState("undo").disabled); // true: no history yet
   <figcaption>Result: a static preview of three Home command groups above the Budget sheet. Undo and Redo are disabled because there is no edit history.</figcaption>
 </figure>
 
-The ribbon appears above the grid with the Home, Insert, Formulas, Data and View tabs. The File tab appears with the XLSX add-on or `config.keyboardSettings`, and the Review tab with the history add-on.
+The ribbon appears above the grid with the Home, Insert, Formulas, Data, Review and View tabs. The File tab appears with the XLSX add-on or `config.keyboardSettings`.
 
 [Try it live → Spreadsheet showcase](/showcases/spreadsheet/)
 
@@ -92,7 +92,7 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart. **Dashboard**: New Dashboard, KPI Card. **Filters**: Slicer. **Links**: link form. **Notes**: note form. |
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/), which need the full engine. **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
 | Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (the Sort panel), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
-| Review | **Version History**: Version History, Save Version, with the history add-on. |
+| Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
 | View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes. **Zoom**: zoom out, current percent, zoom in. |
 
 Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only.
@@ -106,6 +106,8 @@ Every control reads the same `getCommandState` contract as host chrome. It disab
 **New Dashboard** (Insert › Dashboard) adds a [dashboard](/docs/features/analysis/dashboards/) sheet and shows it. On a dashboard, **PivotTable** asks for the table to analyze and adds the pivot to the first free place, **PivotChart** (Insert › Charts) charts a pivot of the dashboard, and **KPI Card** (Insert › Dashboard) shows a measure. On a worksheet, **PivotChart** shows while the active cell is in a pivot and [charts that pivot](/docs/features/analysis/charts/#charts-over-pivots). Hosts can run New Dashboard with `grid.actions.newDashboard()`; its command state is `newDashboard`.
 
 **Version History** and **Save Version** (Review › Version History) appear in a grid that the history add-on applies to; see [Version history panel](/docs/features/data/persistence/#version-history-panel). The panel is a separate chunk that loads on the first command.
+
+**Notes** (Review › Notes) has Excel's note commands: New Note, Previous Note and Next Note, which step through the workbook's notes, and Show/Hide Note and Show All Notes, which keep notes on screen beside their cells. Excel 365 lists them under one Notes dropdown; here they are buttons, so Show/Hide Note and Show All Notes show whether they are on. See [Notes](/docs/features/data/validation-protection-and-notes/#notes).
 
 ### Commands by tab and their glyphs
 
@@ -136,12 +138,16 @@ The tabs follow Excel's order: **Formulas** goes after Insert, and **Review** go
 | Data | Data Tools | Data Model | <span class="sheetwrite-icon" data-icon="dataModel" aria-hidden="true"></span> `dataModel` | Data model |
 | Data | Data Tools | Relationships | <span class="sheetwrite-icon" data-icon="relationships" aria-hidden="true"></span> `relationships` | Data model |
 | Data | Data Tools | Measures | <span class="sheetwrite-icon" data-icon="measure" aria-hidden="true"></span> `measure` | Measures |
+| Review | Notes | Previous Note | <span class="sheetwrite-icon" data-icon="previousNote" aria-hidden="true"></span> `previousNote` | Notes |
+| Review | Notes | Next Note | <span class="sheetwrite-icon" data-icon="nextNote" aria-hidden="true"></span> `nextNote` | Notes |
+| Review | Notes | Show/Hide Note | <span class="sheetwrite-icon" data-icon="showHideNote" aria-hidden="true"></span> `showHideNote` | Notes |
+| Review | Notes | Show All Notes | <span class="sheetwrite-icon" data-icon="showAllNotes" aria-hidden="true"></span> `showAllNotes` | Notes |
 | Review | Version History | Version History | <span class="sheetwrite-icon" data-icon="versionHistory" aria-hidden="true"></span> `versionHistory` | Version history |
 | Review | Version History | Save Version | <span class="sheetwrite-icon" data-icon="saveVersion" aria-hidden="true"></span> `saveVersion` | Version history |
 
 The same glyphs show outside the ribbon:
 
-- The cell context menu shows `insertCells`, `deleteCells` and `formatCells` beside **Cells…** in its Insert and Delete submenus and beside **Format Cells…**, `insertColumns` and `deleteColumns` beside its column rows, `autoFitRowHeight` and `autoFitColumnWidth` beside **AutoFit Row Height** and **AutoFit Column Width**, `clearContents` beside **Clear Contents** and `deleteNote` beside **Delete Note**. The ribbon's Insert, Delete, Format, Clear and Freeze Panes menus show the same glyphs, and `freezeTopRow`, `freezeFirstColumn` and `unfreezePanes` beside Freeze Panes' options.
+- The cell context menu shows `insertCells`, `deleteCells` and `formatCells` beside **Cells…** in its Insert and Delete submenus and beside **Format Cells…**, `insertColumns` and `deleteColumns` beside its column rows, `autoFitRowHeight` and `autoFitColumnWidth` beside **AutoFit Row Height** and **AutoFit Column Width**, `clearContents` beside **Clear Contents**, `deleteNote` beside **Delete Note** and `showHideNote` beside **Show/Hide Note**. The ribbon's Insert, Delete, Format, Clear and Freeze Panes menus show the same glyphs, and `freezeTopRow`, `freezeFirstColumn` and `unfreezePanes` beside Freeze Panes' options.
 - The sheet tab menu shows `insertSheet` beside **Insert**, `renameSheet` beside **Rename**, `moveCopySheet` beside **Move or Copy…**, `tabColor` beside **Tab Color**, `hideSheet` beside **Hide** and `deleteSheet` beside **Delete**; the tab bar's **Unhide…** button shows `unhideSheet`.
 - The AutoFilter dropdown shows `sortAsc`, `sortDesc` and `clearFilter` beside its sort and Clear Filter rows.
 - Each AutoFilter header button draws `filterArrow`, or `filterActive` (a funnel beside the arrow) once its column is filtered. They come from the icon sheet, so a replacement sheet changes them too; a node in `IconOverrides` does not.
@@ -152,7 +158,7 @@ The same glyphs show outside the ribbon:
 | Insert | Rows & Columns, Tables, Charts, Dashboard, Filters, Links, Notes | Notes, Links, Filters, Dashboard, Charts, Tables, Rows & Columns |
 | Formulas | Function Library, Defined Names, Formula Auditing | Formula Auditing, Defined Names, Function Library |
 | Data | Get & Transform Data, Queries & Connections, Sort & Filter, Data Tools, Outline, Show/Hide, Export | Export, Show/Hide, Outline, Data Tools, Queries & Connections, Get & Transform Data, Sort & Filter |
-| Review | Version History | Version History |
+| Review | Notes, Version History | Version History, Notes |
 
 Three features add no ribbon command, because the user reaches them in cells or files that the ribbon already covers:
 
@@ -161,6 +167,8 @@ Three features add no ribbon command, because the user reaches them in cells or 
 - XLSX chart import and export use Insert › Charts and Export XLSX.
 
 ### Narrow widths
+
+At full width, a large button shows its label under its icon, as in Excel. A label of several words takes two lines, broken at a space, and the button is as wide as its longer line, so a long word such as **Relationships** widens its button and two labels never run into each other. A dropdown's arrow ends the second line: after **Panes** in **Freeze Panes**, and on a line of its own under a one-word label such as **Insert**.
 
 As the grid narrows, the ribbon shrinks the way Excel does:
 
