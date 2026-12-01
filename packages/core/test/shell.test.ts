@@ -222,6 +222,19 @@ describe("createNameBox", () => {
       kind: "range",
       range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 3, col: 2 } },
     });
+
+    // A union selects each of its ranges, as Excel does; its first cell is the active cell.
+    enter("A1:A3,c2,B4:$C$5");
+    expect(grid.getSelection()).toEqual({
+      kind: "multi",
+      ranges: [
+        { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 0 } },
+        { sheet: "s1", start: { row: 1, col: 2 }, end: { row: 1, col: 2 } },
+        { sheet: "s1", start: { row: 3, col: 1 }, end: { row: 4, col: 2 } },
+      ],
+      active: { sheet: "s1", row: 0, col: 0 },
+    });
+    expect(input.value).toBe("A1");
   });
 
   it("takes any column up to XFD, as Excel does, also one the grid is too narrow to draw", () => {
@@ -319,6 +332,7 @@ describe("createNameBox", () => {
     grid.applyTransaction({
       patches: [
         { op: "setNamedRange", namedRange: { name: "Region", range: range(1, 1, 3, 2) } },
+        { op: "setNamedRange", namedRange: { name: "Subtotal", range: range(4, 0, 5, 1) } },
         // Name Manager writes a name as a formula.
         {
           op: "setNamedRange",
@@ -343,12 +357,13 @@ describe("createNameBox", () => {
     });
     const start = { kind: "range" as const, range: range(6, 0, 7, 1) };
 
-    // What each entry does, from A7:B8: the selection it goes to, the name
-    // it defines for A7:B8, or the alert.
-    const cases: [typed: string, outcome: "defines" | "refuses" | Selection][] = [
-      ["Region", { kind: "range", range: range(1, 1, 3, 2) }],
-      ["totals", { kind: "range", range: range(4, 0, 5, 1) }],
-      ["Orders", { kind: "range", range: range(10, 0, 12, 1) }],
+    // What each entry does, from A7:B8: the selection it goes to and what the
+    // name box then shows (a name that refers to exactly that range, one scoped
+    // to the sheet first, as in Excel), the name it defines for A7:B8, or the alert.
+    const cases: [typed: string, outcome: "defines" | "refuses" | [Selection, shows: string]][] = [
+      ["Region", [{ kind: "range", range: range(1, 1, 3, 2) }, "Region"]],
+      ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      ["Orders", [{ kind: "range", range: range(10, 0, 12, 1) }, "A11"]],
       ["Budget", "defines"],
       ...["Rate", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999", "1abc", "two words"].map(
         (typed): [string, "refuses"] => [typed, "refuses"],
@@ -364,15 +379,17 @@ describe("createNameBox", () => {
           name: typed,
           range: start.range,
         });
+        expect(input.value).toBe(typed);
         // One undoable change.
         grid.undo();
+        expect(input.value).toBe("A7");
         const after_undo = grid.store.getWorkbook().namedRanges ?? [];
         expect(after_undo.some((definition) => definition.name === typed)).toBe(false);
         continue;
       }
       if (outcome !== "refuses") {
         expect(input.hasAttribute("aria-invalid")).toBe(false);
-        expect(grid.getSelection()).toEqual(outcome);
+        expect([grid.getSelection(), input.value]).toEqual(outcome);
         continue;
       }
 

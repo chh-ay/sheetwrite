@@ -48,15 +48,26 @@
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
 }
 
-/* The name box fits a reference such as AB1048 at any text size, and stays
+/* The name box fits a reference such as AB1048 at any text size, and on a
+   fine pointer a defined name of about 11 characters, as Excel's does; a
+   longer name ends in an ellipsis, and formula-controls.ts puts it whole in
+   the tooltip. On a coarse pointer the control height is already a touch
+   target's, so the narrower box leaves the formula field its width. It stays
    one control high in a taller host row. Rules on a primitive are qualified
    by the primitive's class, so they win wherever a bundler puts this file
    relative to primitives.css, inside a shell or not. */
 .sheetwrite-input.sheetwrite-shell-namebox {
   flex: none;
   align-self: center;
-  width: calc(2.25 * var(--sheetwrite-control-height));
+  width: calc(3.5 * var(--sheetwrite-control-height));
   text-align: center;
+  text-overflow: ellipsis;
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-input.sheetwrite-shell-namebox {
+    width: calc(2.25 * var(--sheetwrite-control-height));
+  }
 }
 
 .sheetwrite-shell-fx {
