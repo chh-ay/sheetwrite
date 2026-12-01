@@ -159,7 +159,7 @@ a script nobody will run.
   the oracle corpus, not as part of a normal change. `compatibility:excel:workbook`
   writes the workbook a maintainer calculates in desktop Excel, and
   `compatibility:excel:read` records the results Excel saved; see
-  [Excel checks](../docs/contributing/excel-checks.md#the-compatibility-checks-in-excel).
+  [the compatibility formulas check](../docs/contributing/excel-checks/compatibility-formulas.md).
 - **`release:*` assumes a clean tree and specific artifact layouts.** Running it
   casually produces confusing local state. Contributors only ever need
   `bunx changeset` to add a changelog entry.
