@@ -14,6 +14,7 @@ import { xlsxAddon } from "../src/index.js";
 import {
   block,
   book,
+  cellsOf,
   collectWarnings,
   editParts,
   fixture,
@@ -401,5 +402,29 @@ describe("XLSX pivot value number formats", () => {
     expect(sheetNamed(snapshot, "Tabelle2").pivots?.[0]?.values).toEqual([
       { field: 1, aggregation: "SUM", name: "Summe von Field2", numberFormat: "#,##0" },
     ]);
+  });
+
+  it("round-trips a field's source number format, which Excel records on its cache field and shows its labels in", async () => {
+    const snapshot = authored([
+      pivot_on({ columns: [2], values: [{ field: 3, aggregation: "COUNTA" }] }),
+    ]);
+    const units = sheetNamed(snapshot, "Data").columns[2];
+    if (units === undefined) throw new Error("the data sheet has a Units column");
+    units.numberFormat = "$#,##0.00";
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(
+      partText(bytes, "xl/pivotCache/pivotCacheDefinition1.xml")
+        .match(/<cacheField [^>]*>/g)
+        ?.map((field) => field.match(/numFmtId="(\d+)"/)?.[1]),
+    ).toEqual(["0", "0", "164", "0"]);
+
+    // The source keeps the format, so the imported pivot labels its columns in it again.
+    const reread = await fromXlsxWorkbook(bytes);
+    const first_units = cellsOf(reread).find((cell) => cell.row === 1 && cell.col === 2);
+    expect(
+      first_units?.style?.numberFormat ?? sheetNamed(reread, "Data").columns[2]?.numberFormat,
+    ).toBe("$#,##0.00");
+    expect(sheetNamed(reread, "Report").pivots?.[0]?.columns).toEqual([2]);
   });
 });

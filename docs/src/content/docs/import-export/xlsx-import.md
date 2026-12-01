@@ -133,9 +133,17 @@ Workbook formulas import as source. `SheetwriteStore.fromSnapshot` recompiles th
 
 ## Warnings
 
-`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
+`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
 
 Supported native hyperlinks, conditional formats, tables, validation and notes are not all dropped merely because a file lacks Sheetwrite metadata. Unsupported content still produces warnings. The [checked compatibility results](/docs/reference/compatibility-results/) distinguish evaluated, preserved, flattened, warning and unsupported behavior by file and producer.
+
+## Defined names
+
+Import reads each workbook and sheet-level defined name. A name that refers to one range becomes a range name. Any other definition, such as a constant, an error value or an expression, becomes a formula name that holds it. Excel writes a name that holds `#N/A` for each slicer and timeline, such as `Slicer_Region` or `NativeTimeline_OrderDate`, and `Sheet1!#REF!` for a name whose cells were deleted. These import as names, and a formula that uses one returns the error, as in Excel. The slicer and timeline parts themselves are dropped with warnings; see [Kept parts](/docs/import-export/kept-parts-and-round-trips/#drops-and-warnings).
+
+Reserved `_xlnm.` names, names with external references and names with an invalid `localSheetId` are dropped with warnings. So is a name that a store would refuse: its formula does not parse (Sheetwrite does not read a name qualified with a sheet, such as `=Sheet1!Rate`), it refers to a sheet the workbook does not have, or Sheetwrite does not accept its spelling. That warning has the code `unsupported-feature`, the name in `name`, and the reason in `message`; the rest of the workbook imports.
+
+`SheetwriteStore.fromSnapshot` does not drop names. A snapshot that your code builds or saved with a name the engine refuses fails with an `invalid-snapshot` error whose `context.name` is that name, so a store never discards part of your data without telling you.
 
 ## Hyperlinks
 

@@ -162,6 +162,8 @@ Three features add no ribbon command, because the user reaches them in cells or 
 
 ### Narrow widths
 
+At full width, a large button shows its label under its icon, as in Excel. A label of several words takes two lines, broken at a space, and the button is as wide as its longer line, so a long word such as **Relationships** widens its button and two labels never run into each other. A dropdown's arrow ends the second line: after **Panes** in **Freeze Panes**, and on a line of its own under a one-word label such as **Insert**.
+
 As the grid narrows, the ribbon shrinks the way Excel does:
 
 1. Large buttons become small ones, with their labels beside them.

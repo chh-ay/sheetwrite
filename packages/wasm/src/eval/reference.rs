@@ -106,6 +106,7 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
@@ -396,6 +397,7 @@ impl CellStore {
             | Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::UnresolvedStructured(_)
@@ -586,6 +588,7 @@ impl CellStore {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::UnresolvedStructured(_)
