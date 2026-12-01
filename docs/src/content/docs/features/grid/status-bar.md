@@ -115,7 +115,7 @@ The totals and the size are joined with ` · `, after the cell mode.
 
 As in Excel, Average and Sum show in the number format of the active cell, so a selection that starts on a `$#,##0` cell shows `Sum: $736,610`. Without a format they show as Excel's General format shows a number, such as `Average: 61384.16667`. Count is a plain count.
 
-As in Excel, a selection with an error value in it, such as `#DIV/0!` from a formula, shows only Count: Excel can't total cells that hold an error, so it shows no Sum or Average.
+As in Excel, a selection with an error value in it, such as `#DIV/0!` from a formula or a typed `#N/A`, shows only Count: Excel can't total cells that hold an error, so it shows no Sum or Average.
 
 When the row is too narrow for the whole line, the status bar drops whole parts: the selection size first, then the records found and the undo step, then Count, then Average. Sum, the total people read most, stays longest, and the cell mode always stays. In the shell, the sheet tabs give way first: the tab strip narrows and scrolls, down to half the row (or its own width, if less), and only then does the status drop parts. Screen readers still hear every part.
 
@@ -154,7 +154,7 @@ With B1:B3 from the first example selected, this logs `Min: 4 · Max: 12`.
 | --- | --- | --- |
 | `count` | `number` | Cells that hold any value, including text and errors. |
 | `numericCount` | `number` | Cells that hold a number. Dates are numbers too. |
-| `errorCount` | `number` | Cells that hold a formula's error value, such as `#DIV/0!`. While any is selected, the status bar shows only Count, as Excel does. |
+| `errorCount` | `number` | Cells that hold an error value, such as `#DIV/0!` from a formula or a typed `#N/A`. While any is selected, the status bar shows only Count, as Excel does. |
 | `sum` | `number` | Sum of the numeric cells. |
 | `average` | `number \| null` | Mean of the numeric cells; `null` when there are none. |
 | `min` | `number \| null` | Smallest number; `null` when there are none. |

@@ -123,7 +123,8 @@ export function cellXml(
     return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
   }
   // A typed error constant is an error cell, as Excel writes `#N/A` typed in a cell.
-  if (value.kind === "error") return `<c r="${reference}"${style_attribute} t="e"><v>${value.error}</v></c>`;
+  if (value.kind === "error")
+    return `<c r="${reference}"${style_attribute} t="e"><v>${value.error}</v></c>`;
   if (value.value === null) return `<c r="${reference}"${style_attribute}/>`;
   if (typeof value.value === "string") {
     return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(value.value))}</t></is></c>`;
