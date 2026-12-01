@@ -32,7 +32,7 @@ const STORIES: readonly Story[] = [
     tab: "Pivots and charts",
     title: "Change an order. The pivot and the chart follow.",
     detail:
-      "A pivot table sums the orders by region, and a chart reads the pivot's cells. Edit one order and both update in place, with no refresh call.",
+      "A pivot table sums the orders by region, and a PivotChart plots the pivot. Edit one order and both update in place, with no refresh call.",
     href: "/showcases/analysis/",
     link: "Try the analysis showcase",
   },

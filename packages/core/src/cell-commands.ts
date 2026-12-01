@@ -162,7 +162,7 @@ export function insertOrDelete(
 }
 
 /** Excel's messages when Insert or Delete cannot shift the cells. */
-const SHIFT_OFF_SHEET =
+export const SHIFT_OFF_SHEET =
   "To prevent possible loss of data, cells that are not blank can't be shifted off the sheet.";
 const SHIFT_BLOCKED =
   "The cells can't be shifted: a table, PivotTable, merged cell or spill range is in the way.";
@@ -202,6 +202,56 @@ function last_used_along(
   return found >= from ? found : -1;
 }
 
+/** The last used cell from `from` on along lines `cross_first`..`cross_last`; -1 when none is. */
+function last_used_across(
+  host: CellCommandsHost,
+  down: boolean,
+  from: number,
+  cross_first: number,
+  cross_last: number,
+): number {
+  const sheet = host.style.sheet();
+  const last_along = down ? sheet.rowCount - 1 : sheet.columns.length - 1;
+  let used = -1;
+  for (let line = cross_first; line <= cross_last; line++) {
+    used = Math.max(used, last_used_along(host, down, line, from, last_along));
+  }
+  return used;
+}
+
+/**
+ * The `moveCells` that makes room for `count` empty lines at `first`, as
+ * Insert's Shift cells down (`down`) or right does, across the lines
+ * `cross_first` to `cross_last`, in data rows. The used cells from `first`
+ * on move; with none, one empty line still carries the references to the
+ * cells after it. `"off-sheet"` when used cells would leave the sheet;
+ * `null` when none would but the lines are at its end, so clearing them is
+ * enough.
+ */
+export function insertShift(
+  host: CellCommandsHost,
+  down: boolean,
+  first: number,
+  count: number,
+  cross_first: number,
+  cross_last: number,
+): DocumentOp | "off-sheet" | null {
+  const sheet = host.style.sheet();
+  const sheet_id = host.style.activeSheet();
+  const last_along = down ? sheet.rowCount - 1 : sheet.columns.length - 1;
+  const used = last_used_across(host, down, first, cross_first, cross_last);
+  const end = Math.max(used, first);
+  if (end + count > last_along) return used >= first ? "off-sheet" : null;
+  const at = (along: number, across: number) =>
+    down ? { row: along, col: across } : { row: across, col: along };
+  return {
+    op: "moveCells",
+    range: { sheet: sheet_id, start: at(first, cross_first), end: at(end, cross_last) },
+    to: { sheet: sheet_id, ...at(first + count, cross_first) },
+    shift: true,
+  };
+}
+
 /**
  * Insert or Delete with Shift cells down (up) or right (left), as Excel
  * does: one `moveCells` with `shift` of the used cells after the selection
@@ -231,31 +281,18 @@ function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, dow
     start: at(start, cross_first),
     end: at(end, cross_last),
   });
-  const last_used = (from: number): number => {
-    let used = -1;
-    for (let line = cross_first; line <= cross_last; line++) {
-      used = Math.max(used, last_used_along(host, down, line, from, last_along));
-    }
-    return used;
-  };
-
   let patch: DocumentOp;
   if (insert) {
-    // The used cells from the selection on move; with none, one empty line
-    // still carries the references to the cells after it.
-    const used = last_used(first);
-    const end = Math.max(used, first);
-    if (end + count > last_along) {
-      if (used >= first) host.alert(insert ? "Insert" : "Delete", SHIFT_OFF_SHEET);
-      else host.commit([{ op: "clearRange", range: span(first, last) }]);
+    const shift = insertShift(host, down, first, count, cross_first, cross_last);
+    if (shift === "off-sheet") {
+      host.alert("Insert", SHIFT_OFF_SHEET);
       return;
     }
-    patch = {
-      op: "moveCells",
-      range: span(first, end),
-      to: { sheet: sheet_id, ...at(first + count, cross_first) },
-      shift: true,
-    };
+    if (shift === null) {
+      host.commit([{ op: "clearRange", range: span(first, last) }]);
+      return;
+    }
+    patch = shift;
   } else {
     const below = last + 1;
     if (below > last_along) {
@@ -264,7 +301,8 @@ function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, dow
     }
     // At least as many cells as are deleted move up, so they cover them;
     // the engine empties what a shorter block at the sheet's edge leaves.
-    const end = Math.min(Math.max(last_used(below), below + count - 1), last_along);
+    const used = last_used_across(host, down, below, cross_first, cross_last);
+    const end = Math.min(Math.max(used, below + count - 1), last_along);
     patch = {
       op: "moveCells",
       range: span(below, end),

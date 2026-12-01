@@ -147,7 +147,7 @@ describe("Grid.insertRows past a document limit", () => {
       expect(grid.store.getWorkbook().sheets[0]?.rowCount).toBe(max_rows);
       const alert = host.querySelector<HTMLElement>(".sheetwrite-action-status");
       expect(alert?.hidden).toBe(false);
-      expect(alert?.textContent).toContain("1,000,000");
+      expect(alert?.textContent).toContain("1,048,576");
     } finally {
       grid.destroy();
       host.remove();

@@ -305,7 +305,7 @@ function lookup_pivot(): PivotDefinition {
     anchor: { row: 0, col: PIVOT_ANCHOR_COL },
     rows: [0],
     columns: [],
-    values: [{ field: 1, aggregation: "SUM", name: "Revenue" }],
+    values: [{ field: 1, aggregation: "SUM" }],
   };
 }
 

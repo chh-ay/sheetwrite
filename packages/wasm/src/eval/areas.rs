@@ -1,5 +1,6 @@
 //! Multi-area references: unions `(A1,C3)`, intersections `A1:C3 B2:D4` and
-//! 3-D references `Sheet1:Sheet3!A1`.
+//! 3-D references `Sheet1:Sheet3!A1`; and the implicit intersection `@A1:A9`
+//! of one reference with the formula's row or column.
 //!
 //! An intersection of single-area references is itself a single area, so
 //! `range_from_ast` resolves it and every range consumer accepts it. Unions
@@ -13,8 +14,8 @@ use crate::types::{CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
-use super::matrix::{intersection_range, range_from_ast};
-use super::{placed_range, EvalPass};
+use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
+use super::{current_formula_origin, placed_range, EvalPass};
 
 /// One range of a multi-area reference and the depth to read it at, or the
 /// error of a part that can't be read.
@@ -66,6 +67,23 @@ fn accepts_union(func: Func) -> bool {
     }
 }
 
+/// The cell of `range` that implicit intersection reads for a formula at
+/// `origin`: on each axis the range spans, the formula's row or column, which
+/// must lie inside it. `None` gives `#VALUE!`, as in Excel.
+fn intersected_cell(range: CellRange, origin: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    let axis = |start: u32, end: u32, formula: Option<u32>| {
+        if start == end {
+            Some(start)
+        } else {
+            formula.filter(|at| (start..=end).contains(at))
+        }
+    };
+
+    let row = axis(range.row_start, range.row_end, origin.map(|(row, _)| row))?;
+    let col = axis(range.col_start, range.col_end, origin.map(|(_, col)| col))?;
+    Some((row, col))
+}
+
 impl CellStore {
     /// A value position reads a one-cell intersection as that cell. A larger
     /// intersection is `#VALUE!` there, as a written range is.
@@ -88,6 +106,51 @@ impl CellStore {
             }
             Ok(_) => Value::Error(FormulaError::Value),
             Err(error) => Value::Error(error),
+        }
+    }
+
+    /// `@operand`, Excel's implicit intersection operator ([implicit
+    /// intersection](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)):
+    /// a reference reads its cell in the formula's row or column, an array
+    /// its top-left value, and a single value is itself.
+    pub(super) fn eval_implicit_intersection(
+        &self,
+        args: &[Ast],
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Value {
+        let [operand] = args else {
+            return Value::Error(FormulaError::Value);
+        };
+
+        let reference =
+            if let Ast::Func(func @ (Func::Offset | Func::Indirect), call_args, _) = operand {
+                match self.runtime_range(*func, call_args, sheet, pass, depth + 1) {
+                    Ok(range) => Some(range),
+                    Err(error) => return Value::Error(error),
+                }
+            } else if let Ast::Func(Func::AnchorArray, anchor, _) = operand {
+                range_from_ast(&self.spill_reference(anchor, sheet), self.name_scope(sheet))
+            } else {
+                range_from_ast(operand, self.name_scope(sheet))
+            };
+        if let Some(range) = reference {
+            return match intersected_cell(range, current_formula_origin()) {
+                Some((row, col)) => self.eval_at(
+                    range.sheet as usize,
+                    row as usize,
+                    col as usize,
+                    pass,
+                    depth + 1,
+                ),
+                None => Value::Error(FormulaError::Value),
+            };
+        }
+
+        match self.eval_dynamic_array(operand, sheet, pass, depth + 1) {
+            Some(result) => result.map_or_else(Value::Error, EvalMatrix::into_first),
+            None => self.eval_ast(operand, sheet, pass, depth + 1),
         }
     }
 

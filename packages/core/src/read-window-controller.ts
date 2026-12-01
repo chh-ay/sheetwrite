@@ -10,7 +10,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import { KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { PanePaint, Renderer, Theme, Viewport } from "./types/render.js";
+import type { FilterHeaderSpan, PanePaint, Renderer, Theme, Viewport } from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 
 interface CellCoordinate {
@@ -110,8 +110,8 @@ export interface ReadWindowControllerOptions {
   rowNumbers: (rows: { start: number; end: number }) => Uint32Array | undefined;
   /** The sheet rows whose numbers show a filtered list, or undefined without a filter. */
   filteredRows: () => { start: number; end: number } | undefined;
-  /** The AutoFilter header cells in view, or undefined without an AutoFilter. */
-  filterHeader: () => { row: number; start: number; end: number } | undefined;
+  /** The header cells in view with a filter button, or undefined without one. */
+  filterHeaders: () => readonly FilterHeaderSpan[] | undefined;
   domOverlay: DomOverlay;
   overlayPainter: OverlayPainter;
   ariaMirror: AriaMirror;
@@ -500,8 +500,8 @@ export class ReadWindowController {
     if (row_numbers) viewport.rowNumbers = row_numbers;
     const filtered_rows = this.options.filteredRows();
     if (filtered_rows) viewport.filteredRows = filtered_rows;
-    const filter_header = this.options.filterHeader();
-    if (filter_header) viewport.filterHeader = filter_header;
+    const filter_headers = this.options.filterHeaders();
+    if (filter_headers) viewport.filterHeaders = filter_headers;
 
     this.options.renderer().setViewport(viewport);
 
@@ -646,7 +646,7 @@ export class ReadWindowController {
     const frozen_numbers = frozen_rows > 0 ? this.options.rowNumbers(frozen_row_window) : undefined;
     const body_numbers = this.options.rowNumbers(body_rows);
     const filtered_rows = this.options.filteredRows();
-    const filter_header = this.options.filterHeader();
+    const filter_headers = this.options.filterHeaders();
 
     const pane_view = (
       rows: { start: number; end: number },
@@ -677,7 +677,7 @@ export class ReadWindowController {
         rowHeights: frozen_geometry?.rowHeights,
         rowNumbers: frozen_numbers,
         filteredRows: filtered_rows,
-        filterHeader: filter_header,
+        filterHeaders: filter_headers,
       });
     }
 
@@ -691,7 +691,7 @@ export class ReadWindowController {
         rowHeights: frozen_geometry?.rowHeights,
         rowNumbers: frozen_numbers,
         filteredRows: filtered_rows,
-        filterHeader: filter_header,
+        filterHeaders: filter_headers,
       });
     }
 
@@ -705,7 +705,7 @@ export class ReadWindowController {
         rowHeights: body_geometry?.rowHeights,
         rowNumbers: body_numbers,
         filteredRows: filtered_rows,
-        filterHeader: filter_header,
+        filterHeaders: filter_headers,
       });
     }
 
@@ -724,7 +724,7 @@ export class ReadWindowController {
       rowHeights: body_geometry?.rowHeights,
       rowNumbers: body_numbers,
       filteredRows: filtered_rows,
-      filterHeader: filter_header,
+      filterHeaders: filter_headers,
     });
     this.cached_pane_views.length = panes.length;
 
