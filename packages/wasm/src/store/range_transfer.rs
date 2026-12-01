@@ -503,7 +503,8 @@ impl CellStore {
     }
 
     /// Sparse persisted-cell records. Each record starts with
-    /// `[row, col, kind, number, style, string_id, source_kind, source_length]`.
+    /// `[row, col, kind, number, style, string_id, source_kind, source_length]`;
+    /// a typed error's number is its error slot.
     /// Formula UTF-8 is packed into little-endian u32 words; references append
     /// one `[sheet, row, col]` triple. The allocation scales with serialized
     /// cells and source bytes, never the logical sheet rectangle.
@@ -550,7 +551,11 @@ impl CellStore {
                 f64::from(row),
                 f64::from(col),
                 f64::from(kind),
-                payload_num(source_payload),
+                if kind == KIND_ERROR {
+                    source_payload as f64
+                } else {
+                    payload_num(source_payload)
+                },
                 f64::from(s.cells.style_at(index)),
                 string_id,
                 f64::from(source_kind),

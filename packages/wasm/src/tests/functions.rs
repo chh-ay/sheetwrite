@@ -210,6 +210,17 @@ fn typed_error_constants_are_errors_to_every_reader() {
     let window = decode_window(store.get_window(sheet, 1, 2, &[0]));
     let local = usize::try_from(window.string_index[0]).expect("the error's local string");
     assert_eq!(window.strings[local], "#N/A");
+    // A saved workbook keeps the error: its persisted record has the error
+    // kind, with the slot as its number. Literal records are eight numbers.
+    let persisted = store.persisted_cell_data(sheet);
+    let record = persisted
+        .chunks(8)
+        .find(|record| record[..2] == [1.0, 0.0])
+        .expect("A2 is persisted");
+    assert_eq!(
+        record[2..4],
+        [f64::from(crate::types::KIND_ERROR), f64::from(na)]
+    );
 
     assert_formulas(
         &mut store,
