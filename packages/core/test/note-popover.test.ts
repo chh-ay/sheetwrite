@@ -29,8 +29,13 @@ afterEach(() => {
   restore_stubs();
 });
 
-function mount(options: { readOnly?: boolean } = {}): { host: HTMLDivElement; grid: GridImpl } {
+function mount(options: { readOnly?: boolean; secondSheet?: boolean } = {}): {
+  host: HTMLDivElement;
+  grid: GridImpl;
+} {
   const workbook = makeWorkbook(10);
+  const [first] = workbook.sheets;
+  if (options.secondSheet && first) workbook.sheets.push({ ...first, id: "s2", name: "Sheet 2" });
   const store = new SheetwriteStore(workbook, makeColumnarData(10));
   const host = document.createElement("div");
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
@@ -68,6 +73,11 @@ function note_editor(host: HTMLElement): HTMLTextAreaElement {
   const editor = host.querySelector(".sheetwrite-note-editor");
   if (!(editor instanceof HTMLTextAreaElement)) throw new Error("expected the note editor");
   return editor;
+}
+
+/** The text of each note Show/Hide Note or Show All Notes keeps on screen. */
+function shown_notes(host: HTMLElement): (string | null)[] {
+  return [...host.querySelectorAll(".sheetwrite-note[data-shown]")].map((card) => card.textContent);
 }
 
 function open_editor(target: GridImpl, addr: CellAddress): void {
@@ -173,6 +183,8 @@ describe("note editor", () => {
 
     const editor = note_editor(host);
     expect(editor.value).toBe("Check the totals");
+    // Named by the cell's A1 reference, as the name box shows it.
+    expect(editor.getAttribute("aria-label")).toContain("B3");
     expect(host.querySelector(".sheetwrite-editor")).toBeNull();
   });
 });
@@ -190,4 +202,47 @@ describe("deleteNote", () => {
       expect(target.getNote(NOTED)).toBe(note);
     },
   );
+});
+
+describe("Previous Note and Next Note", () => {
+  it("step through the notes by rows and sheets, wrapping at the ends, with the editor open", () => {
+    const { host, grid: target } = mount({ secondSheet: true });
+    target.setNote({ sheet: "s1", row: 1, col: 2 }, "C2");
+    target.setNote({ sheet: "s1", row: 4, col: 0 }, "A5");
+    target.setNote({ sheet: "s2", row: 0, col: 1 }, "Sheet 2 B1");
+    target.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
+
+    const visited: string[] = [];
+    for (let step = 0; step < 5; step += 1) {
+      target.actions.nextNote();
+      visited.push(note_editor(host).value);
+    }
+    expect(visited).toEqual(["C2", "Check the totals", "A5", "Sheet 2 B1", "C2"]);
+    expect(target.getActiveSheetCell()).toEqual({ sheet: "s1", row: 1, col: 2 });
+
+    target.actions.previousNote();
+    expect(note_editor(host).value).toBe("Sheet 2 B1");
+    expect(target.getActiveSheetCell()).toEqual({ sheet: "s2", row: 0, col: 1 });
+  });
+});
+
+describe("Show/Hide Note and Show All Notes", () => {
+  it("keep notes on screen until the command runs again", () => {
+    const { host, grid: target } = mount();
+    target.setNote({ sheet: "s1", row: 0, col: 0 }, "A1");
+    target.setSelection({ kind: "cell", addr: NOTED });
+
+    target.actions.showHideNote();
+    expect(shown_notes(host)).toEqual(["Check the totals"]);
+    expect(target.getCommandState("showHideNote").activity).toBe("active");
+
+    target.actions.showAllNotes();
+    expect(shown_notes(host).toSorted()).toEqual(["A1", "Check the totals"]);
+    expect(target.getCommandState("showAllNotes").activity).toBe("active");
+
+    target.actions.showAllNotes();
+    expect(shown_notes(host)).toEqual(["Check the totals"]);
+    target.actions.showHideNote();
+    expect(shown_notes(host)).toEqual([]);
+  });
 });
