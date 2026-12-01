@@ -427,7 +427,7 @@ it("passes each worksheet pivot's current output, measures included, to the XLSX
     expect(item?.cells).toEqual(rows);
     // The total row holds both values: the Sum and the measure, which doubles it.
     const total = item?.cells.at(-1);
-    expect(total?.[0]).toBe("Total");
+    expect(total?.[0]).toBe("Grand Total");
     expect(total?.[2]).toBe(Number(total?.[1]) * 2);
     expect(item?.numberFormats.at(-1)).toEqual([null, "0.0", null]);
     expect(item?.numberFormats[0]).toEqual([null, null, null]);
