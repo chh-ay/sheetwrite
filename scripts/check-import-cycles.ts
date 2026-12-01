@@ -383,6 +383,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "store",
     ],
     exports: [
+      "XlsxFormulaValueExport",
       "XlsxResourceLimits",
       "XlsxSpillExport",
       "XlsxTableExportBackend",

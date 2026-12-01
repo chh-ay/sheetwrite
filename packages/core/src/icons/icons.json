@@ -397,16 +397,20 @@
       "column": 9,
       "row": 7
     },
-    "pivotShowDetails": {
+    "table": {
       "column": 10,
       "row": 7
     },
-    "pivotFieldSettings": {
+    "pivotShowDetails": {
       "column": 11,
       "row": 7
     },
-    "pivotRemoveField": {
+    "pivotFieldSettings": {
       "column": 12,
+      "row": 7
+    },
+    "pivotRemoveField": {
+      "column": 13,
       "row": 7
     },
     "insertFunction": {

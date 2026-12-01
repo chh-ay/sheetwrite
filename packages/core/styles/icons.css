@@ -425,16 +425,20 @@
   --sheetwrite-icon-x: -13.5;
   --sheetwrite-icon-y: -10.5;
 }
-.sheetwrite-icon[data-icon="pivotShowDetails"] {
+.sheetwrite-icon[data-icon="table"] {
   --sheetwrite-icon-x: -15;
   --sheetwrite-icon-y: -10.5;
 }
-.sheetwrite-icon[data-icon="pivotFieldSettings"] {
+.sheetwrite-icon[data-icon="pivotShowDetails"] {
   --sheetwrite-icon-x: -16.5;
   --sheetwrite-icon-y: -10.5;
 }
-.sheetwrite-icon[data-icon="pivotRemoveField"] {
+.sheetwrite-icon[data-icon="pivotFieldSettings"] {
   --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="pivotRemoveField"] {
+  --sheetwrite-icon-x: -19.5;
   --sheetwrite-icon-y: -10.5;
 }
 .sheetwrite-icon[data-icon="insertFunction"] {
