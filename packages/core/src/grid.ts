@@ -254,6 +254,8 @@ export const DEFAULT_COL_WIDTH = 100;
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
 const FLASH_RANGES = 256;
+/** Clear CSS pixels between a new chart and a docked side panel, whose edge would cover it. */
+const DOCKED_PANEL_GAP = 1;
 /** Excel's question before it deletes a sheet that holds data, with Sheetwrite's name. */
 const DELETE_SHEET_MESSAGE =
   "Sheetwrite will permanently delete this sheet. Do you want to continue?";
@@ -2069,19 +2071,31 @@ export class GridImpl implements Grid {
 
   /** The scrolling cells on screen, at zoom 1; see {@link VisibleCells}. */
   private visible_cells(): VisibleCells {
-    const { geometry, zoom } = this;
+    const { geometry, zoom, scroller } = this;
     const view = this.measured_view();
-    const left = view.scrollLeft + this.frozen_width();
-    const top = view.contentTop + this.frozen_height();
+    const covers = this.panel_width.covers;
+    // A panel that opens now takes its width from the cells' right.
+    const opening = this.panel_host.hidden && !covers ? this.panel_width.value : 0;
+    // The cells' edges in the window, so the part past the window's edges, its
+    // scrollbars left out, drops out. clientWidth and clientHeight round to
+    // whole pixels, so the scroller's own box bounds them.
+    const box = scroller.getBoundingClientRect();
+    const cells_x = box.left + scroller.clientLeft + this.theme.rowHeaderWidth;
+    const cells_y = box.top + scroller.clientTop + this.theme.headerHeight;
+    const docked_right =
+      Math.min(box.left + scroller.clientLeft + view.scrollerWidth, box.right) - opening;
+    const cells_right = covers ? docked_right : docked_right - DOCKED_PANEL_GAP;
+    const cells_bottom = Math.min(box.top + scroller.clientTop + view.scrollerHeight, box.bottom);
+    const { clientWidth: window_width, clientHeight: window_height } =
+      this.host.ownerDocument.documentElement;
     const column_width = (col: number) =>
       this.sheet().columns[col]?.visible === false ? 0 : geometry.columnWidth(col) * zoom;
     return {
-      left: left / zoom,
-      top: top / zoom,
-      right: (view.scrollLeft + view.scrollerWidth - this.theme.rowHeaderWidth) / zoom,
-      bottom: (view.contentTop + view.scrollerHeight - this.theme.headerHeight) / zoom,
-      panelWidth:
-        this.panel_host.hidden && !this.panel_width.covers ? this.panel_width.value / zoom : 0,
+      left: (view.scrollLeft + Math.max(this.frozen_width(), -cells_x)) / zoom,
+      top: (view.contentTop + Math.max(this.frozen_height(), -cells_y)) / zoom,
+      right: (view.scrollLeft + Math.min(cells_right, window_width) - cells_x) / zoom,
+      bottom: (view.contentTop + Math.min(cells_bottom, window_height) - cells_y) / zoom,
+      panelCovers: covers,
       columnLeft: (col) => geometry.columnLeft(col) / zoom,
       columnRight: (col) => (geometry.columnLeft(col) + column_width(col)) / zoom,
       columnAt: (x) => geometry.columnAtX(x * zoom),

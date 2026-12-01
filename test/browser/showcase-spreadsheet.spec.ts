@@ -1348,12 +1348,65 @@ test("Format Cells opens the Font and Border Color palettes under their box, ins
 });
 
 /**
- * Select Date, Units and Revenue (A1:A12, E1:E12, G1:G12) in the name box and
- * choose Insert › Chart, by touch on a phone, where Insert and Chart may sit
- * behind More tabs and More groups.
+ * The middle of the cell at sheet `row`, `col` in the window, found through
+ * the grid's hit test along the cells' first column and row on screen.
  */
-async function insert_sales_chart(page: Page, touch = false): Promise<void> {
-  await select(page, "A1:A12,E1:E12,G1:G12");
+async function cell_middle(
+  page: Page,
+  row: number,
+  col: number,
+): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ([target_row, target_col]) => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      const scroller = document.querySelector(".sheetwrite-scroller");
+      if (!grid || !scroller)
+        throw new Error("The spreadsheet showcase has not published its grid");
+      const box = scroller.getBoundingClientRect();
+      const span = (from: number, to: number, hits: (at: number) => boolean) => {
+        const found: number[] = [];
+        for (let at = Math.ceil(from); at < to; at++) if (hits(at)) found.push(at);
+        if (found.length === 0)
+          throw new Error(`No cell at row ${target_row}, column ${target_col}`);
+        return (Math.min(...found) + Math.max(...found)) / 2;
+      };
+      const middle_x = box.left + box.width / 2;
+      const y = span(
+        box.top,
+        box.bottom,
+        (at) => grid.getCellAtPoint(middle_x, at)?.row === target_row,
+      );
+      const x = span(box.left, box.right, (at) => grid.getCellAtPoint(at, y)?.col === target_col);
+      return { x, y };
+    },
+    [row, col] as const,
+  );
+}
+
+/** How a test selects Date, Units and Revenue (A1:A12, E1:E12, G1:G12). */
+type SalesSelection = "name box" | "Ctrl and drag" | "touch";
+
+/**
+ * Select Date, Units and Revenue and choose Insert › Chart: through the name
+ * box, by dragging each column with Ctrl or Cmd held after the first, or by
+ * touch on a phone, where Insert and Chart may sit behind More tabs and More
+ * groups. A docked Chart panel opens on a desktop; on a phone, where a panel
+ * covers the grid, the chart shows selected and no panel opens.
+ */
+async function insert_sales_chart(page: Page, how: SalesSelection = "name box"): Promise<void> {
+  if (how === "Ctrl and drag") {
+    for (const [index, col] of [0, 4, 6].entries()) {
+      const start = await cell_middle(page, 0, col);
+      const end = await cell_middle(page, 11, col);
+      if (index > 0) await page.keyboard.down("ControlOrMeta");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 6 });
+      await page.mouse.up();
+      if (index > 0) await page.keyboard.up("ControlOrMeta");
+    }
+  } else await select(page, "A1:A12,E1:E12,G1:G12");
+  const touch = how === "touch";
   const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   const insert = ribbon.getByRole("tab", { name: "Insert", exact: true });
@@ -1365,22 +1418,30 @@ async function insert_sales_chart(page: Page, touch = false): Promise<void> {
   const chart = page.getByRole("button", { name: "Chart", exact: true }).locator("visible=true");
   if ((await chart.count()) === 0) await press(ribbon.getByRole("button", { name: "More groups" }));
   await press(chart.first());
-  await expect(page.locator(".sheetwrite-panel")).toBeVisible();
+  await expect(page.locator("[data-chart-id]").first()).toHaveAttribute("data-selected");
+  if (touch) await expect(page.locator(".sheetwrite-panel")).toBeHidden();
+  else await expect(page.locator(".sheetwrite-panel")).toBeVisible();
 }
 
 /**
- * Expect the new chart whole inside the cells on screen and left of `right`.
+ * Expect the new chart whole inside the cells on screen and inside the
+ * window, and with `panel`, clear of that docked panel by a pixel or more.
  * Excel never puts a new chart off screen. The grid measures its cells in
- * whole pixels, so allow one pixel.
+ * whole pixels, so allow one pixel at the cells' edges.
  */
-async function expect_chart_in_cells(page: Page, right = Number.POSITIVE_INFINITY): Promise<void> {
+async function expect_chart_in_cells(page: Page, panel?: { x: number }): Promise<void> {
   const chart = await settled_box(page, page.locator("[data-chart-id]").first());
   const cells = await settled_box(page, page.locator(".sheetwrite-scroller").first());
+  const window_size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   if (!chart || !cells) throw new Error("The chart and the cells must have boxes");
-  expect(chart.x).toBeGreaterThanOrEqual(cells.x);
-  expect(chart.y).toBeGreaterThanOrEqual(cells.y);
-  expect(chart.x + chart.width).toBeLessThanOrEqual(Math.min(cells.x + cells.width, right) + 1);
-  expect(chart.y + chart.height).toBeLessThanOrEqual(cells.y + cells.height + 1);
+  const where = JSON.stringify({ chart, cells, window_size, panel });
+  expect(chart.x, where).toBeGreaterThanOrEqual(Math.max(cells.x, 0));
+  expect(chart.y, where).toBeGreaterThanOrEqual(Math.max(cells.y, 0));
+  expect(chart.x + chart.width, where).toBeLessThanOrEqual(cells.x + cells.width + 1);
+  expect(chart.y + chart.height, where).toBeLessThanOrEqual(cells.y + cells.height + 1);
+  expect(chart.x + chart.width, where).toBeLessThanOrEqual(window_size.width);
+  expect(chart.y + chart.height, where).toBeLessThanOrEqual(window_size.height);
+  if (panel) expect(chart.x + chart.width, where).toBeLessThanOrEqual(panel.x - 1);
 }
 
 /** Rows into the chart where its pixels are sampled: inside its border and top margin, clear of its handles. */
@@ -1450,11 +1511,18 @@ async function expect_chart_over_selection(page: Page, selected: number): Promis
 test("Insert › Chart over Date, Units and Revenue puts the chart in view beside its docked panel", async ({
   page,
 }) => {
+  // Without the name box the page stays at its top, and the grid runs past the window's foot.
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page, "Ctrl and drag");
+  const docked = await settled_box(page, page.locator(".sheetwrite-panel-host").first());
+  if (!docked) throw new Error("The panel must have a box");
+  await expect_chart_in_cells(page, docked);
+
   await open(page, 1_440, 900);
   await insert_sales_chart(page);
   const panel = await settled_box(page, page.locator(".sheetwrite-panel-host").first());
   if (!panel) throw new Error("The panel must have a box");
-  await expect_chart_in_cells(page, panel.x);
+  await expect_chart_in_cells(page, panel);
   await expect_chart_over_selection(page, 4);
 
   // Above the selection, the chart still takes its own clicks, and a cell
@@ -1479,19 +1547,33 @@ test("Insert › Chart over Date, Units and Revenue puts the chart in view besid
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("Insert › Chart sizes the chart to the cells on screen, wholly in view once its panel closes", async ({
+  test("Insert › Chart shows the new chart selected, in the cells on screen and under no panel", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
     await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
-    await insert_sales_chart(page, true);
-    // On a phone the panel covers the grid.
-    await page
-      .locator(".sheetwrite-panel-host")
-      .getByRole("button", { name: /^Close/ })
-      .tap();
-    await expect(page.locator(".sheetwrite-panel")).toBeHidden();
+    await insert_sales_chart(page, "touch");
     await expect_chart_in_cells(page);
+    // Its middle and the points inside its corners hit the chart, not a panel over it.
+    const chart = await settled_box(page, page.locator("[data-chart-id]").first());
+    if (!chart) throw new Error("The chart must have a box");
+    const left = chart.x + CHART_SAMPLE_INSET;
+    const top = chart.y + CHART_SAMPLE_INSET;
+    const right = chart.x + chart.width - CHART_SAMPLE_INSET;
+    const bottom = chart.y + chart.height - CHART_SAMPLE_INSET;
+    const points = [
+      { x: chart.x + chart.width / 2, y: chart.y + chart.height / 2 },
+      { x: left, y: top },
+      { x: right, y: top },
+      { x: left, y: bottom },
+      { x: right, y: bottom },
+    ];
+    const hits = await page.evaluate(
+      (at) =>
+        at.map(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest("[data-chart-id]"))),
+      points,
+    );
+    expect(hits, JSON.stringify({ chart, points })).toEqual(points.map(() => true));
     await expect_chart_over_selection(page, 0);
   });
 

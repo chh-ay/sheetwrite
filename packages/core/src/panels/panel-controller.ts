@@ -288,8 +288,9 @@ export function followChart(grid: Grid, ref: ChartRef | null): void {
  * selection included (a column chart unless the ribbon menu picked another
  * kind), in one undo step. The chart goes beside the selection, inside the
  * cells in view once its panel docks (see {@link chartAnchorInView}). The
- * chart is selected and its panel opens. Returns false when nothing was
- * inserted.
+ * chart is selected and its panel opens, except where a panel would cover
+ * the grid, as on a phone: there the chart shows, and its menu's Edit chart
+ * opens the panel. Returns false when nothing was inserted.
  */
 export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
   const sheets = grid.store.getWorkbook().sheets;
@@ -310,17 +311,18 @@ export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
   if (cells !== undefined && sheet === grid.getActiveSheet()) {
     const focus = grid.getActiveSheetCell();
     const active = focus && { row: grid.viewRowOf(focus.row) ?? focus.row, col: focus.col };
-    // The Chart panel opening below takes its width from the cells.
-    const in_view = { ...cells, right: cells.right - cells.panelWidth };
-    const placed = chartAnchorInView(chart.anchor, source, active, in_view);
+    const placed = chartAnchorInView(chart.anchor, source, active, cells);
     if (placed !== chart.anchor) {
       chart.anchor = { ...placed, row: grid.sheetRowOf(placed.row) ?? placed.row };
     }
   }
   if (grid.setChart(chart, sheet).status !== "applied") return false;
 
+  const panel_covers = cells?.panelCovers === true;
+  // A panel open over the grid would hide the new chart too.
+  if (panel_covers) grid.openPanel(null);
   grid.selectChart(chart.id, sheet);
-  openChartPanel(grid, { sheet, id: chart.id });
+  if (!panel_covers) openChartPanel(grid, { sheet, id: chart.id });
   return true;
 }
 

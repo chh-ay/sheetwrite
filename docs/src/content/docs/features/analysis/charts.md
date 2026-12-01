@@ -195,10 +195,17 @@ split as Excel splits it:
 The chart goes to the right of the selection when it fits there on screen.
 Otherwise it moves inside the cells in view, beside the selection where there
 is room and clear of the active cell where it can be, so a new chart never
-lands off screen. Where the cells in view are smaller than the chart, as on a
+lands off screen. The cells in view are those inside the browser window, left
+of the chart panel. Where they are smaller than the chart, as on a
 phone, the new chart shrinks to fit them at the same proportions, down to
 160 pixels wide. The chart panel opens beside the grid, where you change the
 kind, the ranges and the titles. Each change is one undo step.
+
+On a grid too narrow to share its width with a panel, as on a phone, the panel
+would cover the new chart, so it does not open: the chart shows, selected. To
+edit it, open its menu and choose **Edit chart**: on a touch screen, press and
+hold the chart where the browser opens menus that way, such as Chrome on
+Android.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
 and **Delete chart**.
