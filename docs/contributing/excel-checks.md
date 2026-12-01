@@ -1,6 +1,6 @@
 # Excel checks
 
-Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420) and the status bar's number format (#1438) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
+Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420) and the status bar's totals (#1438) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
 
 For each check, save the result file under the name given and attach it to the issue in a comment. A test then compares the file with Sheetwrite's result. When a result differs from the expected one, also write down what Excel showed.
 
@@ -27,7 +27,8 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
-| 22 | none (compatibility backlog item 8) | none; type the values into a new workbook | none; record what Excel shows |
+| 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 24 | none (compatibility backlog item 8) | none; type the values into a new workbook | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -329,7 +330,27 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 
 Record Average and Sum after each step.
 
-## 22. Conditional formats that Microsoft's pages leave open
+## 22. The status bar with an error value in the selection (#1438)
+
+Microsoft's pages do not say what the status bar shows when a selected cell holds an error value. Excel users report that Sum and Average go and only the counts stay ([Professor Excel](https://professor-excel.com/status-bar-shows-wrong-result/), reason 3). Sheetwrite shows only Count then. Check in a new workbook, with Count, Numerical Count, Average, Sum, Minimum and Maximum turned on in the status bar's menu:
+
+1. Type `4` in A1, `=1/0` in A2 and `8` in A3, and select A1:A3. Sheetwrite: `Count: 3`, and no Average or Sum.
+2. Type `#N/A` in A2 and select A1:A3 again. Sheetwrite treats a typed `#N/A` as text: `Average: 6`, `Count: 3` and `Sum: 12`.
+3. Type `=NA()` in A2 and select A1:A3 again. Sheetwrite: `Count: 3`, and no Average or Sum.
+
+Record every total the status bar shows after each step.
+
+## 23. Cached formula values and circular references
+
+Excel writes each formula's last result in the file as the cell's cached value, which Protected View, file previews and readers that don't calculate show ([Protected View](https://support.microsoft.com/en-us/office/what-is-protected-view-d6f09ac7-e6b9-4495-8e43-2bbcdbcb6653)). Sheetwrite's export now writes them too. Microsoft's pages say a circular reference shows 0 or the last calculated value ([circular references](https://support.microsoft.com/en-us/office/remove-or-allow-a-circular-reference-8540bd0f-6e97-4483-bcf7-1b49cd50d123)), but not what Excel saves for it. Sheetwrite shows `#CYCLE!` and saves 0, with no error.
+
+1. Download `excel-checks-0.7.0.xlsx` from the release tracker and open it, so Excel opens it in Protected View. Sheetwrite: before **Enable Editing**, every formula cell shows the value it showed in Sheetwrite, not a blank.
+2. In a new workbook, type `=A1+1` in A1 and close the circular-reference warning. Type `=1/0` in B1 and `=1=1` in C1. Save as `cached-values-excel.xlsx`.
+3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Sheetwrite writes `<c r="A1"><f>A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`.
+
+Record what step 1 shows and the three cells Excel wrote in step 3.
+
+## 24. Conditional formats that Microsoft's pages leave open
 
 Microsoft's pages list the rule types ([ConditionalFormatValues](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.conditionalformatvalues), [ConditionalFormattingOperatorValues](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.conditionalformattingoperatorvalues)) and the Home › Conditional Formatting rules ([Use conditional formatting to highlight information](https://support.microsoft.com/en-us/office/use-conditional-formatting-to-highlight-information-fed60dfa-1d3f-4e13-9ecb-f1951ff89d7f)), but not these details. Type `3, 1, 4, 1, 5, 9, abc` in A1:A7 and leave A8 blank. Add each rule to A1:A8 alone, through **Home › Conditional Formatting**, and record which cells it formats.
 
