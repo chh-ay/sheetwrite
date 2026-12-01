@@ -476,7 +476,8 @@ function sheet_prefix(name: string): string {
 /**
  * Generate GetPivotData: the `GETPIVOTDATA(...)` call that a formula gets
  * when it points at the pivot value at `address`, as Excel writes it: the
- * value field (its source field's name, or its custom name), the pivot's
+ * value field (its source field's name, its caption when another value
+ * field summarizes the same field, or its custom name), the pivot's
  * top-left cell as an absolute reference, then each row and column field
  * and item of the value. Null for any other cell, where the formula gets
  * the plain reference. `from` is the sheet of the formula's cell.
@@ -488,9 +489,16 @@ export function pivotDataFormula(grid: Grid, address: CellAddress, from: SheetId
   const value = cell.pivot.values[cell.value];
   if (value === undefined) return null;
 
+  // The source field's name names the value unless another value field
+  // summarizes the same field; then the caption tells them apart.
   const names = source_names(grid, cell);
+  const field = "field" in value ? value.field : undefined;
+  const shared =
+    field !== undefined &&
+    cell.pivot.values.filter((other) => "field" in other && other.field === field).length > 1;
   const data_field =
-    value.name ?? ("field" in value ? names[value.field] : value_caption(grid, cell, cell.value));
+    value.name ??
+    (field === undefined || shared ? value_caption(grid, cell, cell.value) : (names[field] ?? ""));
   const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === cell.sheet);
   const { anchor } = cell.result;
   const corner = cellA1(anchor.row, anchor.col).replace(/^([A-Z]+)(\d+)$/, "$$$1$$$2");
