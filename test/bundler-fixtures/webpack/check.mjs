@@ -94,6 +94,9 @@ const REPLACEMENT_MARKER = "Disconnect collaboration before import";
 // webpack may give it a chunk of its own. Its formatter cache key survives
 // minifiers.
 const NUMBER_FORMAT_MARKER = "fixed:";
+// The dropdown, which the dialogs, panels, Find and the AutoFilter share;
+// webpack may give it a chunk of its own. Its list's class survives minifiers.
+const DROPDOWN_MARKER = "sheetwrite-dropdown";
 const chrome_chunks = [];
 const panel_chunks = [];
 const sort_panel_chunks = [];
@@ -114,6 +117,7 @@ const addon_registry_chunks = [];
 const addon_seam_chunks = [];
 const document_chunks = [];
 const number_format_chunks = [];
+const dropdown_chunks = [];
 const chrome_code = [];
 for (const file of lazy_chunks) {
   const code = await readFile(resolve(root, file), "utf8");
@@ -145,6 +149,7 @@ for (const file of lazy_chunks) {
   )
     document_chunks.push(file);
   else if (code.includes(NUMBER_FORMAT_MARKER)) number_format_chunks.push(file);
+  else if (code.includes(DROPDOWN_MARKER)) dropdown_chunks.push(file);
   else workers.push(file);
 }
 if (workers.length !== 1)
@@ -155,6 +160,9 @@ for (const marker of [RIBBON_MARKER, TOOLBAR_MARKER]) {
 }
 if (panel_chunks.length !== 1)
   throw new Error(`Expected one lazy webpack panel chunk, got ${panel_chunks.length}`);
+if (dropdown_chunks.length > 1) {
+  throw new Error(`Expected at most one webpack dropdown chunk, got ${dropdown_chunks.length}`);
+}
 if (number_format_chunks.length > 1) {
   throw new Error(
     `Expected at most one webpack number format chunk, got ${number_format_chunks.length}`,
@@ -307,6 +315,7 @@ const assets = public_files.map((file) => {
       sheet_tab_panel_chunks,
       document_chunks,
       number_format_chunks,
+      dropdown_chunks,
       dashboard_chunks,
       addon_registry_chunks,
       addon_seam_chunks,
