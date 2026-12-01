@@ -681,7 +681,7 @@
 }
 
 .sheetwrite-ribbon-check {
-  min-width: 9em;
+  min-width: calc(var(--sheetwrite-width-sm) / 2);
   margin-inline-end: var(--sheetwrite-space-2);
 }
 

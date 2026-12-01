@@ -244,7 +244,11 @@ describe("table styles", () => {
     const { grid } = mount([SALES_TABLE]);
     const painted = record_paint(grid);
     // TableStyleMedium2: Excel's blue header with white bold text, then banded rows.
-    expect(painted(0, 0)).toMatchObject({ backgroundColor: "#4472c4", color: "#ffffff", bold: true });
+    expect(painted(0, 0)).toMatchObject({
+      backgroundColor: "#4472c4",
+      color: "#ffffff",
+      bold: true,
+    });
     const band = painted(1, 0)?.backgroundColor;
     expect(band).toBeDefined();
     expect(band).not.toBe("#4472c4");

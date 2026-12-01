@@ -479,8 +479,7 @@ export function tableRowCommand(
 ): void {
   const { cells } = host;
   if (cells.style.readOnly()) return;
-  const operations =
-    part === "header" ? header_row(cells, table, on) : total_row(cells, table, on);
+  const operations = part === "header" ? header_row(cells, table, on) : total_row(cells, table, on);
   if (typeof operations === "string") {
     cells.alert(DESIGN_TITLE, operations);
     return;

@@ -21,8 +21,8 @@ import {
 } from "../format-presets.js";
 import { signature } from "../functions/signature.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
-import { tableCommandsHostOf } from "../grid-dialogs.js";
 import { ZOOM_MIN, ZOOM_MAX } from "../grid-constants.js";
+import { tableCommandsHostOf } from "../grid-dialogs.js";
 import { createHyperlinkId, isSafeExternalHyperlink } from "../hyperlink.js";
 import type { IconName } from "../icons/icon-names.js";
 import {
@@ -38,14 +38,14 @@ import { queryCommandsOf, queryRefreshRunning, toggleQueryRefresh } from "../que
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { rangeContains } from "../store/ranges.js";
+import type * as TableCommands from "../table-commands.js";
+import type { TableCommandsHost } from "../table-commands.js";
 import { TABLE_STYLE_FAMILIES, tableRegion } from "../table-styles.js";
 import type { ChartKind } from "../types/chart.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
-import type * as TableCommands from "../table-commands.js";
-import type { TableCommandsHost } from "../table-commands.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableStyle } from "../types/table.js";
-import { validateWorkbookTableName } from "../workbook-table.js";
 import { xlsxImportCommand } from "../workbook-io.js";
+import { validateWorkbookTableName } from "../workbook-table.js";
 import type {
   RibbonAvailability,
   RibbonButtonSpec,
@@ -409,7 +409,8 @@ function table_thumbnail(grid: Grid, name: string): HTMLElement {
       cell.style.backgroundColor = style?.backgroundColor ?? grid.getTheme().bg;
       for (const side of ["top", "right", "bottom", "left"] as const) {
         const line = style?.border?.[side];
-        if (line?.color !== undefined) cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
+        if (line?.color !== undefined)
+          cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
       }
       picture.appendChild(cell);
     }
@@ -463,9 +464,7 @@ const table_name: RibbonFieldSpec = {
     const table = focus_table(grid);
     if (table === null) return null;
     const workbook = grid.store.getWorkbook();
-    const taken = [
-      ...workbook.sheets.flatMap((sheet) => sheet.tables ?? []),
-    ]
+    const taken = [...workbook.sheets.flatMap((sheet) => sheet.tables ?? [])]
       .filter((other) => other.id !== table.id)
       .map((other) => other.name)
       .concat((workbook.namedRanges ?? []).map((name) => name.name));
@@ -507,7 +506,8 @@ const style_option = (
     // A table without a style shows Excel's options: banded rows only.
     return flag === "showRowStripes" ? style?.showRowStripes !== false : style?.[flag] === true;
   },
-  apply: (grid, checked) => update_focus_table(grid, (table) => restyled(table, { [flag]: checked })),
+  apply: (grid, checked) =>
+    update_focus_table(grid, (table) => restyled(table, { [flag]: checked })),
 });
 
 /** Table Design › Header Row and Total Row: the table gains or loses the row. */

@@ -60,7 +60,8 @@ interface Pattern {
   readonly total?: Part;
 }
 
-const tone = (color: number, tint?: number): Tone => (tint === undefined ? { color } : { color, tint });
+const tone = (color: number, tint?: number): Tone =>
+  tint === undefined ? { color } : { color, tint };
 
 /** Excel's patterns, seven styles each, in `c`, the style's colour, and `second`, a pair's other colour. */
 function pattern(family: Family, block: number, c: number, second: number): Pattern {
@@ -123,7 +124,12 @@ function pattern(family: Family, block: number, c: number, second: number): Patt
         lastColumn: { bold: true },
       };
     return {
-      whole: { fill: tone(c, band), outer: tone(c, 0.4), rows: tone(c, 0.4), columns: tone(c, 0.4) },
+      whole: {
+        fill: tone(c, band),
+        outer: tone(c, 0.4),
+        rows: tone(c, 0.4),
+        columns: tone(c, 0.4),
+      },
       columnStripe: { fill: tone(c, 0.6) },
       rowStripe: { fill: tone(c, 0.6) },
       header: { bold: true },
@@ -188,7 +194,7 @@ function mix(from: string, to: string, amount: number): string {
 
 /** The colours a pattern's tones take in `theme`. */
 function resolver(theme: Theme, pattern_color: number): (value: Tone) => string {
-  const base = (color: number) => (color === 0 ? theme.fg : ACCENTS[color - 1] ?? theme.fg);
+  const base = (color: number) => (color === 0 ? theme.fg : (ACCENTS[color - 1] ?? theme.fg));
   return (value) => {
     if (value === "background") return theme.bg;
     // Text on the pattern's own colour: the background on Text 1, white on an accent.
@@ -237,7 +243,10 @@ function place_style(pattern: Pattern, place: number, color: (value: Tone) => st
   const style: CellStyle = {};
   const border: NonNullable<CellStyle["border"]> = {};
   const line = (value: Tone, width = LINE): CellBorder => ({ color: color(value), width });
-  const apply = (part: Part | undefined, edges: { top: boolean; bottom: boolean; left: boolean; right: boolean }) => {
+  const apply = (
+    part: Part | undefined,
+    edges: { top: boolean; bottom: boolean; left: boolean; right: boolean },
+  ) => {
     if (part === undefined) return;
     if (part.fill !== undefined) style.backgroundColor = color(part.fill);
     if (part.text !== undefined) style.color = color(part.text);
@@ -271,7 +280,8 @@ function place_style(pattern: Pattern, place: number, color: (value: Tone) => st
     if (pattern.total?.edge !== undefined) border.top = line(pattern.total.edge, HEAVY);
   }
   // A body row under the header, or over the total row, meets their edge line.
-  if (has(BODY_TOP) && pattern.header?.edge !== undefined) border.top = line(pattern.header.edge, HEAVY);
+  if (has(BODY_TOP) && pattern.header?.edge !== undefined)
+    border.top = line(pattern.header.edge, HEAVY);
   if (has(BODY_BOTTOM) && pattern.total?.edge !== undefined)
     border.bottom = line(pattern.total.edge, HEAVY);
   if (Object.keys(border).length > 0) style.border = border;
