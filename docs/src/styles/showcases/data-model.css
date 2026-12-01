@@ -1,0 +1,9 @@
+/* The data-model showcase opens on its first GETPIVOTDATA read, so the
+   formula bar shows how it reads the pivot. On a phone the bar shares its row
+   with the Name Box; this workbook's references are short (its cells end at
+   column H), so a narrower Name Box leaves the whole formula in view. */
+@media (pointer: coarse) and (max-width: 37.5em) {
+  .sw-showcase__grid .sheetwrite-input.sheetwrite-shell-namebox {
+    width: calc(1.75 * var(--sheetwrite-control-height));
+  }
+}
