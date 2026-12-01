@@ -4,15 +4,19 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import * as formulas from "@sheetwrite/formulas";
 
+import { cellDisplayText } from "../src/cell-input.js";
 import {
   createGridFromSnapshot,
+  type DashboardExport,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
+  toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 
 beforeAll(async () => {
   await initSheetwrite({ engine: formulas });
@@ -158,4 +162,147 @@ it("paints a value field's number format on its value cells only, as Excel does,
 
   grid.undo();
   expect(grid.getPivots("data")[0]?.values[1]).toEqual({ field: 1, aggregation: "COUNT" });
+});
+
+/**
+ * Date (each cell formatted `yyyy-mm-dd`), Region, Price (a `$#,##0.00`
+ * column) and Units in A1:D4, with pivots anchored from column G.
+ */
+function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
+  const dated = (row: number, serial: number) => ({
+    ...literal(row, 0, serial),
+    style: { numberFormat: "yyyy-mm-dd" },
+  });
+  return {
+    schemaVersion: 1,
+    workbook: { activeSheet: "sales" },
+    sheets: [
+      {
+        id: "sales",
+        name: "Sales",
+        order: 0,
+        rowCount: 20,
+        columns: Array.from({ length: 12 }, (_, col) => ({
+          key: `c${col}`,
+          header: `c${col}`,
+          width: 80,
+          type: "general" as const,
+          ...(col === 2 ? { numberFormat: "$#,##0.00" } : {}),
+        })),
+        pivots,
+        cells: [
+          {
+            startRow: 0,
+            startCol: 0,
+            rowCount: 4,
+            colCount: 4,
+            cells: [
+              literal(0, 0, "Date"),
+              literal(0, 1, "Region"),
+              literal(0, 2, "Price"),
+              literal(0, 3, "Units"),
+              dated(1, 45658),
+              literal(1, 1, "East"),
+              literal(1, 2, 9.5),
+              literal(1, 3, 1),
+              dated(2, 45658),
+              literal(2, 1, "West"),
+              literal(2, 2, 12),
+              literal(2, 3, 2),
+              dated(3, 45689),
+              literal(3, 1, "East"),
+              literal(3, 2, 9.5),
+              literal(3, 3, 3),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const sales_pivot = (id: string, fields: Pick<PivotDefinition, "rows" | "columns">) => ({
+  id,
+  name: id,
+  source: { range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: 3, col: 3 } } },
+  anchor: { row: 0, col: 6 },
+  ...fields,
+  values: [{ field: 3, aggregation: "SUM" as const }],
+});
+
+/** The text the grid paints in each cell of `rows` × `cols` of the sales sheet, row by row. */
+function painted(grid: Grid, rows: number, cols: readonly number[]): string[][] {
+  const window = grid.store.getVisibleWindow("sales", { start: 0, end: rows }, cols);
+  return Array.from({ length: rows }, (_, row) =>
+    cols.map((_, col) => {
+      const at = row * cols.length + col;
+      const format = window.styles[window.styleIds[at] ?? 0]?.numberFormat;
+      return cellDisplayText(window.values[at] ?? null, format);
+    }),
+  );
+}
+
+it("paints compact row labels in each row field's source number format, as Excel does", () => {
+  const grid = createGridFromSnapshot(
+    document.body.appendChild(document.createElement("div")),
+    sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [] })]),
+  );
+  grids.push(grid);
+
+  // One label column holds the dates and, under each, its regions.
+  expect(painted(grid, 7, [6, 7]).map(([label = ""]) => label)).toEqual([
+    "Date",
+    "2025-01-01",
+    "East",
+    "West",
+    "2025-02-01",
+    "East",
+    "Total",
+  ]);
+});
+
+it("paints column labels in the column field's source number format, as Excel does", () => {
+  const grid = createGridFromSnapshot(
+    document.body.appendChild(document.createElement("div")),
+    sales_snapshot([sales_pivot("by-price", { rows: [1], columns: [2] })]),
+  );
+  grids.push(grid);
+
+  expect(painted(grid, 1, [6, 7, 8])[0]).toEqual(["Region", "$9.50", "$12.00"]);
+});
+
+it("passes each label's source number format with the pivot's output to the XLSX export", async () => {
+  const grid = createGridFromSnapshot(
+    document.body.appendChild(document.createElement("div")),
+    sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [2] })]),
+  );
+  grids.push(grid);
+  let passed: readonly DashboardExport[] | undefined;
+  setXlsxWorkbookBackend({
+    name: "capture",
+    async toXlsxWorkbook(_snapshot, _options, context) {
+      passed = context?.pivotOutputs;
+      return new Uint8Array();
+    },
+    async fromXlsxWorkbook() {
+      throw new Error("not used");
+    },
+  });
+  try {
+    await toXlsxWorkbook(grid);
+  } finally {
+    setXlsxWorkbookBackend(null);
+  }
+
+  // Prices label the columns; dates and their regions share the label column.
+  const formats = passed?.[0]?.items[0]?.numberFormats;
+  expect(formats?.[0]?.slice(0, 3)).toEqual([null, "$#,##0.00", "$#,##0.00"]);
+  expect(formats?.slice(2).map(([label]) => label)).toEqual([
+    "yyyy-mm-dd",
+    null,
+    null,
+    "yyyy-mm-dd",
+    null,
+    null,
+  ]);
 });
