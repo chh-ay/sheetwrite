@@ -6,7 +6,7 @@ import { loadPanels } from "../src/panels/panel-loader.js";
 import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellScalar, ChartDefinition, DocumentOp, Workbook } from "../src/types.js";
+import type { CellScalar, ChartDefinition, DocumentOp, Range, Workbook } from "../src/types.js";
 
 let restore: () => void;
 const grids: GridImpl[] = [];
@@ -33,7 +33,7 @@ const CELLS: CellScalar[][] = [
 ];
 
 async function setup(read_only = false) {
-  const columns = ["a", "b", "c", "d", "e", "f"].map((key) => ({
+  const columns = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((key) => ({
     key,
     header: key.toUpperCase(),
     type: "text" as const,
@@ -229,19 +229,31 @@ it("lists the seven chart kinds under Insert › Chart and inserts the picked ki
 });
 
 it("splits the selection into categories and series as Excel does", async () => {
-  // Each case writes its cells from A1, selects them and inserts a chart.
-  const inserted = async (cells: readonly (readonly CellScalar[])[], dates = false) => {
+  // Each case writes its cells from A1, selects them (or `ranges`) and inserts
+  // a chart. `dates` formats the first column, or row, below its header as dates.
+  const inserted = async (
+    cells: readonly (readonly CellScalar[])[],
+    options: { dates?: "column" | "row"; ranges?: Range[] } = {},
+  ) => {
     const { grid, host, selectRange: select_range } = await setup();
+    const is_date = (r: number, col: number) =>
+      options.dates === "column"
+        ? col === 0 && r > 0
+        : options.dates === "row" && r === 0 && col > 0;
     const patches = cells.flatMap((row, r) =>
       row.map((value, col): DocumentOp => ({
         op: "set",
         addr: { sheet: "s1", row: r, col },
         value: { kind: "literal", value },
-        ...(dates && col === 0 && r > 0 ? { style: { numberFormat: "yyyy-mm-dd" } } : {}),
+        ...(is_date(r, col) ? { style: { numberFormat: "yyyy-mm-dd" } } : {}),
       })),
     );
     expect(grid.applyTransaction({ patches }).status).toBe("applied");
-    select_range(0, 0, cells.length - 1, (cells[0]?.length ?? 1) - 1);
+    if (options.ranges === undefined) {
+      select_range(0, 0, cells.length - 1, (cells[0]?.length ?? 1) - 1);
+    } else {
+      grid.setSelection({ kind: "multi", ranges: options.ranges });
+    }
     expect((await loadPanels(grid)).insertChart(grid)).toBe(true);
 
     const inputs = host.querySelectorAll<HTMLInputElement>(".sheetwrite-panel-series input");
@@ -260,7 +272,7 @@ it("splits the selection into categories and series as Excel does", async () => 
   // Leading columns of dates or text under a header hold the categories, one level each.
   const dated = await inserted(
     [["Date", "Units", "Revenue"], ...days.map((day, index) => [day, index, index * 10])],
-    true,
+    { dates: "column" },
   );
   expect(dated.series).toEqual([column_series(1, 11, true), column_series(2, 11, true)]);
   expect(dated.fields).toEqual(["=B1", "B2:B12", "A2:A12", "=C1", "C2:C12", "A2:A12"]);
@@ -306,6 +318,46 @@ it("splits the selection into categories and series as Excel does", async () => 
       categories: range(0, 1, 0, 4),
     })),
   );
+
+  // Ranges with the same rows are one table, their columns in selection order:
+  // Date, Units and Revenue from A, E and G, without the columns between them.
+  const header = ["Date", "Store", "Region", "Cost", "Units", "Price", "Revenue"];
+  const table = [
+    header,
+    ...days.map((day, index) => [day, `Store ${index}`, "East", index * 3, index, 12, index * 12]),
+  ];
+  const picked = await inserted(table, {
+    dates: "column",
+    ranges: [range(0, 0, 11, 0), range(0, 4, 11, 4), range(0, 6, 11, 6)],
+  });
+  expect(picked.series).toEqual([column_series(4, 11, true), column_series(6, 11, true)]);
+  expect(picked.fields).toEqual(["=E1", "E2:E12", "A2:A12", "=G1", "G2:G12", "A2:A12"]);
+
+  // Ranges with the same columns are one table too, their rows in selection order.
+  const transposed = header.map((label, index) => [
+    label,
+    ...table.slice(1).map((row) => row[index] ?? null),
+  ]);
+  const picked_rows = await inserted(transposed, {
+    dates: "row",
+    ranges: [range(0, 0, 0, 11), range(4, 0, 4, 11), range(6, 0, 6, 11)],
+  });
+  expect(picked_rows.series).toEqual(
+    [4, 6].map((row) => ({
+      nameRange: range(row, 0, row, 0),
+      values: range(row, 1, row, 11),
+      categories: range(0, 1, 0, 11),
+    })),
+  );
+  expect(picked_rows.fields).toEqual(["=A5", "B5:L5", "B1:L1", "=A7", "B7:L7", "B1:L1"]);
+
+  // Ranges that do not line up are a table each, split in turn.
+  const apart = await inserted(table, { ranges: [range(0, 3, 5, 4), range(0, 6, 8, 6)] });
+  expect(apart.series).toEqual([
+    { nameRange: range(0, 3, 0, 3), values: range(1, 3, 5, 3) },
+    { nameRange: range(0, 4, 0, 4), values: range(1, 4, 5, 4) },
+    { nameRange: range(0, 6, 0, 6), values: range(1, 6, 8, 6) },
+  ]);
 });
 
 it("commits each chart kind, title and legend change as one setChart", async () => {

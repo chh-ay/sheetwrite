@@ -8,8 +8,8 @@ import { expect, test } from "./fixtures.js";
 
 /** The control height under a fine pointer at the default text size. */
 const CONTROL_HEIGHT_PX = 32;
-/** shell.css sizes the name box to 2.25 control heights. */
-const NAME_BOX_WIDTH_PX = 2.25 * CONTROL_HEIGHT_PX;
+/** shell.css sizes the name box to 3.5 control heights under a fine pointer. */
+const NAME_BOX_WIDTH_PX = 3.5 * CONTROL_HEIGHT_PX;
 /** Longer than the field is wide, so a wrapping field would grow a line. */
 const LONG_FORMULA = `=SUM(${Array.from({ length: 40 }, (_, index) => `A${index + 1}`).join(",")})`;
 

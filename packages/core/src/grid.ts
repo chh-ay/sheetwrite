@@ -205,6 +205,7 @@ import type {
   TransactionResourceLimits,
 } from "./types/transaction.js";
 import { hasInputMessage } from "./validation-rule.js";
+import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 import { WorkerRenderer } from "./worker-renderer.js";
 
@@ -1136,6 +1137,8 @@ export class GridImpl implements Grid {
     registerDialogHost(this, this.dialog_host);
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
+    // Insert › Chart, in the lazy panels chunk, places a new chart in view.
+    registerVisibleCells(this, () => this.visible_cells());
 
     this.actions = this.build_actions();
 
@@ -2062,6 +2065,30 @@ export class GridImpl implements Grid {
 
   private frozen_width(): number {
     return this.geometry.frozenWidth();
+  }
+
+  /** The scrolling cells on screen, at zoom 1; see {@link VisibleCells}. */
+  private visible_cells(): VisibleCells {
+    const { geometry, zoom } = this;
+    const view = this.measured_view();
+    const left = view.scrollLeft + this.frozen_width();
+    const top = view.contentTop + this.frozen_height();
+    const column_width = (col: number) =>
+      this.sheet().columns[col]?.visible === false ? 0 : geometry.columnWidth(col) * zoom;
+    return {
+      left: left / zoom,
+      top: top / zoom,
+      right: (view.scrollLeft + view.scrollerWidth - this.theme.rowHeaderWidth) / zoom,
+      bottom: (view.contentTop + view.scrollerHeight - this.theme.headerHeight) / zoom,
+      panelWidth:
+        this.panel_host.hidden && !this.panel_width.covers ? this.panel_width.value / zoom : 0,
+      columnLeft: (col) => geometry.columnLeft(col) / zoom,
+      columnRight: (col) => (geometry.columnLeft(col) + column_width(col)) / zoom,
+      columnAt: (x) => geometry.columnAtX(x * zoom),
+      rowTop: (row) => geometry.rowOffset(row) / zoom,
+      rowBottom: (row) => (geometry.rowOffset(row) + geometry.rowHeight(row)) / zoom,
+      rowAt: (y) => geometry.rowAtOffset(y * zoom),
+    };
   }
 
   /** View `row`, `col` in client coordinates, a merge's whole area for its cells. */

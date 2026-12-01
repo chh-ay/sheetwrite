@@ -246,7 +246,7 @@ describe("retained DOM cell renderer overlay", () => {
     grid.destroy();
   });
 
-  it("keeps the 32-actor by 8-range limit to labels and markers below the column headers", () => {
+  it("keeps the 32-actor by 8-range limit to labels and flags below the column headers", () => {
     const { workbook, data } = fixture();
     const { grid, host } = mount(workbook, data);
     const overlays: PresenceOverlay[] = Array.from({ length: 32 }, (_, index) => ({
@@ -265,7 +265,7 @@ describe("retained DOM cell renderer overlay", () => {
     grid.refresh();
     const labels = [...host.querySelectorAll<HTMLElement>("[data-sheetwrite-presence-label]")];
     expect(labels).toHaveLength(overlays.length);
-    expect(labels.some((label) => label.dataset.presenceKind === "marker")).toBe(true);
+    expect(labels.some((label) => label.dataset.presenceKind === "flag")).toBe(true);
     const first_label = labels[0];
     if (!first_label) throw new Error("Expected a presence label for the first actor");
     expect(first_label.title).toBe("actor-0");
