@@ -27,8 +27,8 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
-| 22 | backlog item 9 | none; build it in Excel as the steps say | `slicers-excel.xlsx`, then record what Excel shows for `slicers-sheetwrite.xlsx` |
-| 23 | backlog item 11 | none; build it in Excel as the steps say | `query-table-excel.xlsx`, then record what Excel shows for `query-table-sheetwrite.xlsx` |
+| 22 | #1480 | none; build it in Excel as the steps say | `slicers-excel.xlsx`, then record what Excel shows for `slicers-sheetwrite.xlsx` |
+| 23 | #1480 | none; build it in Excel as the steps say | `query-table-excel.xlsx`, then record what Excel shows for `query-table-sheetwrite.xlsx` |
 
 ## All checks in one workbook
 
@@ -330,7 +330,7 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 
 Record Average and Sum after each step.
 
-## 22. Excel slicers and timelines after a Sheetwrite save (backlog item 9)
+## 22. Excel slicers and timelines after a Sheetwrite save (#1480)
 
 Microsoft's pages describe [slicers](https://support.microsoft.com/en-us/office/use-slicers-to-filter-data-249f966b-a9d5-4b0f-b31a-12651785d29d) and [timelines](https://support.microsoft.com/en-us/office/create-a-pivottable-timeline-to-filter-dates-d3956083-01be-408c-906d-6b140a5a8e18), but not what Excel does with a file that another application saved again. Sheetwrite keeps them as parts and renumbers the tables and sheets they name ([Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines)). Sheetwrite cannot write a slicer itself, so this check starts in Excel:
 
@@ -354,7 +354,7 @@ Expected (Sheetwrite's answer):
 
 Record what differs, and attach `slicers-excel.xlsx`.
 
-## 23. A query table after a Sheetwrite save (backlog item 11)
+## 23. A query table after a Sheetwrite save (#1480)
 
 Microsoft's pages say a query table refreshes from its connection ([Refresh an external data connection](https://support.microsoft.com/en-us/office/refresh-an-external-data-connection-in-excel-1524175f-777a-48fc-8fc7-c8514b984440)). Sheetwrite keeps the query table's part and the connections and writes the table as a query table again ([Query tables](/docs/import-export/kept-parts-and-round-trips/#query-tables)); without a Power Query codec, it also keeps the query's M unchanged.
 
