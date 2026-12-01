@@ -86,6 +86,22 @@ it("shows Excel's Average, Count and Sum in the shell status line", async () => 
   expect(status()).toContain("Sum: 22");
   // The status line shows numbers in Excel's General display, as Excel's does.
   expect(status()).toContain("Average: 3.666666667");
+
+  // An error value in the selection leaves only the counts, as Excel can't total it.
+  // https://professor-excel.com/status-bar-shows-wrong-result/
+  grid.applyTransaction({
+    patches: [
+      {
+        op: "set",
+        addr: { sheet: "s1", row: 2, col: 0 },
+        value: { kind: "formula", src: "=1/0" },
+      },
+    ],
+  });
+  expect(await grid.summarizeSelection()).toMatchObject({ count: 8, errorCount: 1 });
+  expect(status()).toContain("Count: 8");
+  expect(status()).not.toContain("Sum:");
+  expect(status()).not.toContain("Average:");
 });
 
 // Excel shows Sum and Average in the number format of the active cell, and

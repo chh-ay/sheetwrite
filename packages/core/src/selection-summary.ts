@@ -1,3 +1,4 @@
+import { LOADING_VALUE } from "./canvas-paint.js";
 import { nextTurn, type Scope } from "./scope.js";
 import type { SelRect } from "./selection.js";
 import type { SheetId } from "./types/coordinates.js";
@@ -18,6 +19,7 @@ export async function summarizeRects(
   run.signal.throwIfAborted();
   let count = 0;
   let numeric_count = 0;
+  let error_count = 0;
   let sum = 0;
   let min = Infinity;
   let max = -Infinity;
@@ -40,13 +42,20 @@ export async function summarizeRects(
 
       // Read view rows so filters match the status bar's visible selection.
       const end = Math.min(rect.r1 + 1, start + rows_per_read);
-      const { values } = store.getVisibleWindow(sheet, { start, end }, cols);
+      const { values, stringLocalIds: error_ids } = store.getVisibleWindow(
+        sheet,
+        { start, end },
+        cols,
+      );
       read_since_yield += values.length;
 
       for (let index = 0; index < values.length; index++) {
         const value = values[index];
         if (value === null || value === undefined || value === "") continue;
         count += 1;
+        // A window's local strings are formula errors; a cell still loading
+        // shows one too, but holds no error.
+        if ((error_ids?.[index] ?? -1) >= 0 && value !== LOADING_VALUE) error_count += 1;
         if (typeof value !== "number") continue;
         numeric_count += 1;
         sum += value;
@@ -60,6 +69,7 @@ export async function summarizeRects(
   return {
     count,
     numericCount: numeric_count,
+    errorCount: error_count,
     sum,
     average: has_numbers ? sum / numeric_count : null,
     min: has_numbers ? min : null,

@@ -1,6 +1,7 @@
 // Field-list edits of a pivot definition, as plain data. Each function returns
 // the next definition, which the field list commits with ONE `setPivot`.
 
+import type { ColumnSpan } from "../data-window-reads.js";
 import type { CellScalar } from "../types/cell.js";
 import type { Range } from "../types/coordinates.js";
 import type { TableColumnRef, TableRelationship } from "../types/data-model.js";
@@ -21,6 +22,20 @@ export const PIVOT_AREAS: readonly (readonly [PivotArea, string])[] = [
   ["rows", "Rows"],
   ["values", "Values"],
 ];
+
+/** Excel's names for the areas in its Add to and Move to menu entries, in its menu order. */
+export const AREA_MENU_NAMES: readonly (readonly [PivotArea, string])[] = [
+  ["filters", "Report Filter"],
+  ["rows", "Row Labels"],
+  ["columns", "Column Labels"],
+  ["values", "Values"],
+];
+
+/**
+ * What the field list knows of a source field: the engine's type, or `date`
+ * for a number field whose column holds dates.
+ */
+export type PivotFieldKind = PivotFieldType | "date";
 
 /** One entry of an area, by its position in that area's list. */
 export interface PivotPlacement {
@@ -56,9 +71,14 @@ export function areaFields(pivot: PivotDefinition, area: PivotArea): number[] {
   }
 }
 
-/** Excel's default: numbers are summed, everything else is counted. */
-export function defaultAggregation(type: PivotFieldType | undefined): PivotAggregation {
-  return type === "number" ? "SUM" : "COUNTA";
+/** Excel's default: numbers are summed, everything else (dates too) is counted. */
+export function defaultAggregation(kind: PivotFieldKind | undefined): PivotAggregation {
+  return kind === "number" ? "SUM" : "COUNTA";
+}
+
+/** Where Excel puts a ticked field: numbers in Values, text, dates and the rest in Rows. */
+export function defaultArea(kind: PivotFieldKind | undefined): "rows" | "values" {
+  return kind === "number" ? "values" : "rows";
 }
 
 function insert_at<T>(list: readonly T[], at: number | undefined, entry: T): T[] {
@@ -80,7 +100,11 @@ function prune_sort(pivot: PivotDefinition): PivotDefinition {
   return { ...pivot, sort };
 }
 
-/** What a moved field brings to its new area: a value field keeps its settings, a filter its keep-list. */
+/**
+ * What a moved field brings to its new area: a value field keeps its
+ * settings, a filter its keep-list. A measure value has no source field, so
+ * its `field` is -1 and it can only move inside Values.
+ */
 interface MovedField {
   readonly field: number;
   readonly value?: PivotDefinition["values"][number];
@@ -105,11 +129,9 @@ function remove_placement(
     case "values": {
       const value = pivot.values[index];
       if (value === undefined) return [pivot, null];
-      if ("measure" in value)
-        return [{ ...pivot, values: without_index(pivot.values, index) }, null];
       return [
         { ...pivot, values: without_index(pivot.values, index) },
-        { field: value.field, value },
+        { field: "field" in value ? value.field : -1, value },
       ];
     }
     case "filters": {
@@ -126,8 +148,8 @@ function remove_placement(
 
 /** The facts about the moved field that a new placement needs. */
 export interface FieldFacts {
-  /** Type of the field, which picks the default aggregation. */
-  readonly type: PivotFieldType | undefined;
+  /** Kind of the field, which picks the default aggregation. */
+  readonly type: PivotFieldKind | undefined;
   /** Distinct values of the field, for a new filter that keeps every row. */
   readonly distinctValues: () => CellScalar[];
 }
@@ -136,7 +158,8 @@ export interface FieldFacts {
  * Put `field` into `to` at index `at` (the end when omitted). With `from`, the
  * entry leaves its old place first, so a move inside one area reorders it.
  * A field groups at most one axis, so a field moved to Rows leaves Columns
- * and the other way around. A field has at most one filter.
+ * and the other way around. A field has at most one filter. A measure value
+ * stays in Values: moving it elsewhere returns `pivot` unchanged.
  */
 export function placeField(
   pivot: PivotDefinition,
@@ -150,7 +173,7 @@ export function placeField(
   let moved: MovedField = { field };
   if (from !== null) {
     const [removed, entry] = remove_placement(pivot, from);
-    if (entry === null) return pivot;
+    if (entry === null || (entry.field < 0 && to !== "values")) return pivot;
     next = removed;
     moved = entry;
   }
@@ -183,16 +206,19 @@ export function placeField(
 
 /** Remove one entry from its area, and the sort keys that named it. */
 export function removeField(pivot: PivotDefinition, placement: PivotPlacement): PivotDefinition {
-  // `remove_placement` returns no moved field for a measure value, and the
-  // code below reads that as nothing removed, so a measure value is removed
-  // here.
-  const value = placement.area === "values" ? pivot.values[placement.index] : undefined;
-  if (value !== undefined && "measure" in value) {
-    return { ...pivot, values: without_index(pivot.values, placement.index) };
-  }
-
   const [next, entry] = remove_placement(pivot, placement);
   return entry === null ? pivot : prune_sort(next);
+}
+
+/** Remove `field` from every area, as unticking it in Excel's field list does. */
+export function removeFieldEverywhere(pivot: PivotDefinition, field: number): PivotDefinition {
+  return prune_sort({
+    ...pivot,
+    rows: pivot.rows.filter((candidate) => candidate !== field),
+    columns: pivot.columns.filter((candidate) => candidate !== field),
+    values: pivot.values.filter((value) => !("field" in value) || value.field !== field),
+    filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
+  });
 }
 
 /** Move one entry up (`-1`) or down (`1`) inside its area; the ends do not wrap. */
@@ -235,6 +261,24 @@ export function setNumberFormat(
       const next = { ...value };
       if (format === undefined) delete next.numberFormat;
       else next.numberFormat = format;
+      return next;
+    }),
+  };
+}
+
+/** `pivot` with value field `index` captioned `name`; undefined restores the default caption. */
+export function setValueName(
+  pivot: PivotDefinition,
+  index: number,
+  name: string | undefined,
+): PivotDefinition {
+  return {
+    ...pivot,
+    values: pivot.values.map((value, position) => {
+      if (position !== index) return value;
+      const next = { ...value };
+      if (name === undefined) delete next.name;
+      else next.name = name;
       return next;
     }),
   };
@@ -327,6 +371,29 @@ export function sourceDataRange(
     start: { row: first, col: table.range.start.col },
     end: { row: last, col: table.range.end.col },
   };
+}
+
+/**
+ * The data cells of source field `field`, top to bottom; null when the
+ * source or its table is gone. A model field is a column of its own table.
+ */
+export function sourceFieldSpan(
+  source: PivotSource,
+  field: number,
+  tables: readonly WorkbookTable[],
+): ColumnSpan | null {
+  if (source.invalid) return null;
+  const model_field = "model" in source ? source.model.fields[field] : undefined;
+  const range = sourceDataRange(model_field ? { table: model_field.table } : source, tables);
+  if (range === null) return null;
+  const offset = model_field
+    ? (tables
+        .find((table) => table.id === model_field.table)
+        ?.columns.findIndex((column) => column.id === model_field.column) ?? -1)
+    : field;
+  const col = range.start.col + offset;
+  if (offset < 0 || col > range.end.col) return null;
+  return { sheet: range.sheet, col, startRow: range.start.row, endRow: range.end.row };
 }
 
 /** The base table of a table or model source; a range source has none. */
