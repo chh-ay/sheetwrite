@@ -27,6 +27,8 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 22 | backlog item 9 | none; build it in Excel as the steps say | `slicers-excel.xlsx`, then record what Excel shows for `slicers-sheetwrite.xlsx` |
+| 23 | backlog item 11 | none; build it in Excel as the steps say | `query-table-excel.xlsx`, then record what Excel shows for `query-table-sheetwrite.xlsx` |
 
 ## All checks in one workbook
 
@@ -327,3 +329,44 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 3. Type `1/2/2026` in C1 and `10` in D1. Select C1:D1 from C1. Sheetwrite: `Average: 1/6/1963` and `Sum: 1/12/2026`. Select D1:C1 from D1. Sheetwrite: `Average: 23017` and `Sum: 46034`.
 
 Record Average and Sum after each step.
+
+## 22. Excel slicers and timelines after a Sheetwrite save (backlog item 9)
+
+Microsoft's pages describe [slicers](https://support.microsoft.com/en-us/office/use-slicers-to-filter-data-249f966b-a9d5-4b0f-b31a-12651785d29d) and [timelines](https://support.microsoft.com/en-us/office/create-a-pivottable-timeline-to-filter-dates-d3956083-01be-408c-906d-6b140a5a8e18), but not what Excel does with a file that another application saved again. Sheetwrite keeps them as parts and renumbers the tables and sheets they name ([Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines)). Sheetwrite cannot write a slicer itself, so this check starts in Excel:
+
+1. In a new workbook, type `Region`, `Date` and `Amount` in A1:C1, and in A2:C5 `North`, `1/5/2026`, `10`; `South`, `2/9/2026`, `20`; `North`, `3/14/2026`, `30`; `East`, `4/2/2026`, `40`. Select A1:C5 and select **Insert › Table**.
+2. Select **Table Design › Insert Slicer**, check `Region`, and select North in the slicer.
+3. Select the table and **Insert › PivotTable** on a new worksheet. Put `Region` in Rows and `Amount` in Values. Right-click a value and select **Show Values As › % of Grand Total**: Sheetwrite keeps such a PivotTable as a part, and it drops a slicer over a PivotTable that it writes anew.
+4. Select the PivotTable, select **PivotTable Analyze › Insert Timeline** and check `Date`, then **PivotTable Analyze › Insert Slicer** and check `Region`. Select South in that slicer.
+5. Move Sheet1 after the PivotTable sheet, so Excel's sheet numbers change in the Sheetwrite copy. Save as `slicers-excel.xlsx` and close it.
+6. From the repository root, run `bun run build`, then:
+   ```sh
+   bun -e 'import { readFileSync, writeFileSync } from "node:fs"; import { fromXlsxWorkbook, initSheetwrite, toXlsxWorkbook } from "./packages/core/dist/index.js"; import { xlsxAddon } from "./packages/xlsx/dist/index.js"; await initSheetwrite({ addons: [xlsxAddon()] }); const onWarning = (w) => console.log(w.code, w.message); const [input, output] = process.argv.slice(1); writeFileSync(output, await toXlsxWorkbook(await fromXlsxWorkbook(readFileSync(input), { onWarning }), { onWarning }));' slicers-excel.xlsx slicers-sheetwrite.xlsx
+   ```
+7. Open `slicers-sheetwrite.xlsx` in Excel. Select East in the table's slicer, then select a month in the timeline.
+
+Expected (Sheetwrite's answer):
+
+- Step 6 prints no warning that names a slicer or a timeline.
+- Excel opens the file without a repair message.
+- Both slicers and the timeline are where step 5 left them, with North and South selected; the table shows the North rows only.
+- In step 7, the table shows the East row only, and the PivotTable shows the month the timeline selects.
+
+Record what differs, and attach `slicers-excel.xlsx`.
+
+## 23. A query table after a Sheetwrite save (backlog item 11)
+
+Microsoft's pages say a query table refreshes from its connection ([Refresh an external data connection](https://support.microsoft.com/en-us/office/refresh-an-external-data-connection-in-excel-1524175f-777a-48fc-8fc7-c8514b984440)). Sheetwrite keeps the query table's part and the connections and writes the table as a query table again ([Query tables](/docs/import-export/kept-parts-and-round-trips/#query-tables)); without a Power Query codec, it also keeps the query's M unchanged.
+
+1. Save `test/fixtures/excel-checks/people.csv` from the `develop` branch on your computer. In a new workbook, select **Data › From Text/CSV**, choose it and select **Load**.
+2. Save as `query-table-excel.xlsx` and close it.
+3. Run the command of check 22, step 6, with `query-table-excel.xlsx query-table-sheetwrite.xlsx`.
+4. Open `query-table-sheetwrite.xlsx` in Excel. Change a value in `people.csv`, save it, and select **Data › Refresh All**.
+
+Expected (Sheetwrite's answer):
+
+- Excel opens the file without a repair message.
+- **Data › Queries & Connections** lists `people`, and selecting a cell of the table shows the **Query** tab.
+- In step 4, the table shows the changed value.
+
+Record what differs, and attach `query-table-excel.xlsx`.

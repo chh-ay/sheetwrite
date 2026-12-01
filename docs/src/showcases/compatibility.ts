@@ -215,8 +215,19 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     license: "Apache-2.0 with the upstream notice recorded in the manifest",
     provenance:
       "Six committed upstream workbooks, each with its upstream path and SHA-256; the preservation tests check each digest before use.",
-    expected: ["charts", "pivot caches", "images", "VBA", "customXml", "XML maps"],
-    expectedWarnings: ["edited charts and pivots kept as parts are dropped with a warning"],
+    expected: [
+      "charts",
+      "pivot caches",
+      "images",
+      "VBA",
+      "customXml",
+      "XML maps",
+      "a slicer over a kept pivot",
+      "a query table",
+    ],
+    expectedWarnings: [
+      "edited charts, pivots, and the slicers over them kept as parts are dropped with a warning",
+    ],
   },
   {
     id: "xlsx-conformance-vectors",
@@ -240,13 +251,14 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     expected: [
       "defined-name formulas",
       "#N/A slicer and timeline names",
+      "a kept table slicer",
       "every Data Validation type",
       "external link saved values",
       "worksheet AutoFilter",
     ],
     expectedWarnings: [
       "exact validation-loss and external-formula warnings",
-      "unsupported-feature for dropped slicer and timeline parts and refused names",
+      "unsupported-feature naming a dropped timeline, and for refused names",
     ],
   },
   {
@@ -705,12 +717,13 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Stable table and column identities, body/header/totals/current-row structured references, structural rewrites, table AutoFilter and sort state, calculated-column formulas, and totals-row functions and formulas round-trip.",
     divergence:
-      "Query-table and external-data bindings, table extensions, and non-standard calculated-column arrays stay unsupported metadata with exact warnings. A table whose name collides with a defined name is dropped with a warning.",
+      "A query table is written back as a query table with its kept queryTable part, so Excel can refresh it from the kept connections; Sheetwrite does not refresh it, and Excel has not opened such a file yet (Excel check 23 is pending). External-data bindings, table extensions, and non-standard calculated-column arrays stay unsupported metadata with exact warnings. A table whose name collides with a defined name is dropped with a warning.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/workbook-table.test.ts",
       "packages/wasm/src/tests/tables.rs",
       "packages/xlsx/test/workbook-table.test.ts",
+      "packages/xlsx/test/preservation.test.ts",
     ],
     fixtureIds: ["workbook-table-vectors"],
     importBehavior:
@@ -921,25 +934,44 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     lastVerifiedProtocolVersion: 3,
   },
   {
+    id: "xlsx.slicers-timelines",
+    label: "Excel slicers and timelines",
+    area: "xlsx-export",
+    dialect: "excel",
+    status: "roundtrip-only",
+    resultMode: "preserved",
+    semantics:
+      "Excel's slicers and timelines are kept parts: their caches, slicers and timelines parts, and drawing shapes are written back with the table, column, and sheet numbers of the saved file, and listed again in the extLst of the workbook and the sheet, so Excel reopens them working. The #N/A defined names Excel writes for them import as names, so formulas that use those names return #N/A.",
+    divergence:
+      "Sheetwrite does not show them or apply their filters, and they do not become dashboard slicers. A slicer over a pivot that imports as a pivot definition is dropped with an unsupported-feature warning that names it, because export writes that pivot anew; so is one whose table column or kept pivot is gone. Excel has not opened such a file yet (Excel check 22 is pending).",
+    source: "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/",
+    evidence: [
+      "packages/xlsx/test/ooxml-fidelity.test.ts",
+      "packages/xlsx/test/preservation.test.ts",
+    ],
+    fixtureIds: ["ooxml-fidelity-vectors", "excel-preservation-corpus", "excel-checks-pending"],
+    importBehavior:
+      "Slicer and timeline parts are stored in workbook.xlsxSource with the tables, columns, and sheets they name.",
+    exportBehavior:
+      "Kept slicers and timelines are written back, renumbered to the saved file; dropped ones lose their drawing shapes.",
+    warningCode: "unsupported-feature",
+    lastVerifiedProtocolVersion: 3,
+  },
+  {
     id: "xlsx.advanced-unsupported",
-    label: "Excel slicers, timelines, threaded comments, and other unread parts",
+    label: "Threaded comments and other unread parts",
     area: "xlsx-import",
     dialect: "excel",
     status: "unsupported",
     resultMode: "unsupported",
     semantics:
-      "Excel's own slicers and timelines are not read into a Sheetwrite object: import drops each slicer cache, slicer, timeline cache, and timeline part with a warning, and keeps the #N/A defined names Excel writes for them, so formulas that use those names return #N/A. Other parts outside the read features above and the retained kinds that the preservation tests check, such as threaded comments, are not read either.",
+      "Parts outside the read features above and the retained kinds that the preservation tests check, such as threaded comments, are not read.",
     divergence:
-      "Excel keeps its slicers and timelines working; Sheetwrite drops them, so an export has none. No test imports threaded comments, so this page claims no warning and no preservation for them.",
+      "No test imports threaded comments, so this page claims no warning and no preservation for them.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
-    evidence: [
-      "packages/xlsx/test/ooxml-fidelity.test.ts",
-      "packages/xlsx/test/preservation.test.ts",
-      "packages/xlsx/src/preservation.ts",
-    ],
-    fixtureIds: ["ooxml-fidelity-vectors", "excel-preservation-corpus"],
-    importBehavior:
-      "Slicer and timeline parts are dropped with one unsupported-feature warning each; their names import as names that hold #N/A. Other unread parts have no checked result.",
+    evidence: ["packages/xlsx/test/preservation.test.ts", "packages/xlsx/src/preservation.ts"],
+    fixtureIds: ["excel-preservation-corpus"],
+    importBehavior: "Other unread parts have no checked result.",
     exportBehavior: "Sheetwrite does not fabricate these application parts.",
     warningCode: "unsupported-feature",
     lastVerifiedProtocolVersion: 3,
