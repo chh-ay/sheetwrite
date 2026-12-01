@@ -194,7 +194,7 @@ export function AnalysisStory() {
       </g>
 
       <text class="sr-note" x={20} y={310}>
-        The pivot reads the orders; the chart reads the pivot&apos;s cells.
+        The pivot reads the orders; the PivotChart reads the pivot.
       </text>
     </svg>
   );
