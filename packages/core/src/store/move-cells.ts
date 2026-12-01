@@ -10,6 +10,7 @@
  * cell.
  */
 import { moveFormulaCellRefs } from "../a1.js";
+import { mapPredicateFormulas } from "../conditional-format.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type { CellNote, DataValidationRule, DocumentOp, Sheet } from "../types/document.js";
@@ -296,15 +297,19 @@ const VALIDATION_RULES: ItemKind<DataValidationRule> = {
 const CONDITIONAL_FORMATS: ItemKind<ConditionalFormatRule> = {
   rangeOf: (rule) => normalizedRange(rule.range),
   placed: (rule, range, { from, to, shift }) => {
-    if (rule.when.kind !== "formula") return { ...rule, range };
     const block = {
       row: from.start.row,
       col: from.start.col,
       rows: from.end.row - from.start.row + 1,
       cols: from.end.col - from.start.col + 1,
     };
-    const source = moveFormulaCellRefs(rule.when.source, block, to.start, shift);
-    return { ...rule, range, when: { kind: "formula", source } };
+    return {
+      ...rule,
+      range,
+      when: mapPredicateFormulas(rule.when, (source) =>
+        moveFormulaCellRefs(source, block, to.start, shift),
+      ),
+    };
   },
   replaced: holds_range,
 };

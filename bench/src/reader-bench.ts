@@ -232,6 +232,8 @@ interface Engine {
     nums: Float64Array,
     strs: string[],
     flags: Uint8Array,
+    thresholds: Float64Array,
+    thresholdFormulas: string[],
   ): void;
   recompute(sheet: number): void;
   getCell(sheet: number, row: number, col: number): CellHandle;
@@ -687,6 +689,8 @@ function build_reader_cases(store: Engine): ReaderCase[] {
     Float64Array.of(COND_A_THRESHOLD, 0, 0, 0),
     ["", "item-17", "x1", "=D1>A1*3"],
     Uint8Array.of(0, 0, 0, 0),
+    new Float64Array(0),
+    [],
   );
 
   const formula_rule_sheet = fixtures.dataSheet(MAIN_COLUMNS);
@@ -697,6 +701,8 @@ function build_reader_cases(store: Engine): ReaderCase[] {
     Float64Array.of(0),
     [`=$A1>${COND_A_THRESHOLD}`],
     Uint8Array.of(0),
+    new Float64Array(0),
+    [],
   );
 
   // Range scenarios build their sheets last, after the main and conditional sheets.

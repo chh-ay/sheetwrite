@@ -4,6 +4,7 @@
 // conditional formats" keeps the target's rules beside the copied ones.
 
 import { shiftA1Refs } from "./a1.js";
+import { mapPredicateFormulas } from "./conditional-format.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { ConditionalFormatRule } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -58,18 +59,13 @@ function bounds_of(range: Range): Bounds {
   };
 }
 
-/** A rule cut down to `part` of its range; a formula follows its new top-left. */
+/** A rule cut down to `part` of its range; its formulas follow its new top-left. */
 function rule_part(rule: ConditionalFormatRule, from: Bounds, part: Bounds, sheet: SheetId) {
-  const when =
-    rule.when.kind === "formula"
-      ? {
-          kind: "formula" as const,
-          source: shiftA1Refs(rule.when.source, part.r0 - from.r0, part.c0 - from.c0),
-        }
-      : rule.when;
   return {
     ...rule,
-    when,
+    when: mapPredicateFormulas(rule.when, (source) =>
+      shiftA1Refs(source, part.r0 - from.r0, part.c0 - from.c0),
+    ),
     range: { sheet, start: { row: part.r0, col: part.c0 }, end: { row: part.r1, col: part.c1 } },
   };
 }

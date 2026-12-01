@@ -46,7 +46,7 @@ mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
 mod statistic_args;
-mod statistics;
+pub(crate) mod statistics;
 mod subtotal;
 #[cfg(test)]
 mod subtotal_tests;

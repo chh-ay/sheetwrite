@@ -361,8 +361,9 @@ fn quartile_inc(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     percentile(numbers, quartile as f64 * 0.25)
 }
 
-/// The `PERCENTILE.INC` of `numbers` at `fraction`.
-fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
+/// The `PERCENTILE.INC` of `numbers` at `fraction`, which it reorders;
+/// conditional-format percentile thresholds read it too.
+pub(crate) fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
     if numbers.is_empty() || !(0.0..=1.0).contains(&fraction) {
         return Err(FormulaError::Num);
     }

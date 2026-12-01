@@ -802,6 +802,7 @@ export class ParsedStyles {
   readonly #styles: ParsedCellStyle[];
   readonly #differentials: CellStyle[];
   readonly #formats = new Map<number, string>();
+  #theme: ReadonlyMap<number, string> = new Map();
 
   /** The format code of `numFmtId`, or undefined for an unknown id or General. */
   numberFormat(numFmtId: number): string | undefined {
@@ -823,6 +824,7 @@ export class ParsedStyles {
     }
     assertXmlRoot(root, "styleSheet", MAIN_NAMESPACES, part);
     const theme = parsed_theme_colors(themeRoot, themePart);
+    this.#theme = theme;
     const formats = this.#formats;
     for (const [id, value] of Object.entries(BUILTIN_NUMBER_FORMATS)) {
       formats.set(Number(id), value);
@@ -1043,5 +1045,18 @@ export class ParsedStyles {
   /** The differential style at `index`, or undefined when the file has none there. */
   differentialAt(index: number): CellStyle | undefined {
     return this.#differentials[index];
+  }
+
+  /**
+   * The `#RRGGBB` colour of a `<color>`-shaped element (rgb, theme with
+   * tint, or indexed), such as a conditional format's scale or bar colour;
+   * undefined, with a warning, when it names none.
+   */
+  colorOf(
+    element: XmlElement | undefined,
+    context: XlsxCodecContext,
+    part: string,
+  ): string | undefined {
+    return resolved_color(element, this.#theme, context, new Set(), part);
   }
 }

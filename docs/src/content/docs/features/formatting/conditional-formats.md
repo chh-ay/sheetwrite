@@ -1,6 +1,6 @@
 ---
 title: Conditional formats
-description: Style cells from their values with ordered comparison, text, blank and formula rules.
+description: Style cells from their values with Excel's comparison, text, date, top, average, duplicate and formula rules, and draw colour scales, data bars and icon sets.
 ---
 
 A conditional format is an ordered rule on a sheet: when a cell in the rule's range matches the predicate, the rule's `CellStyle` paints over the cell's own style.
@@ -140,8 +140,62 @@ Rules live in `Sheet.conditionalFormats` (and `SheetSnapshot.conditionalFormats`
 | `"equal"` | `value: number \| string \| null` | The cell holds the same number, or exactly the same text (case-sensitive). `value: null` matches blank cells. |
 | `"contains"` | `text: string`, `matchCase?: boolean` | The cell holds text that contains `text`. The match ignores case unless `matchCase` is `true`. An empty `text` matches nothing. |
 | `"formula"` | `source: string` | The formula is true for the cell. `source` starts with `=`. |
+| `"compare"` | `operator`, and `value`, or `min` and `max` for `between` and `notBetween` | Excel's Cell Value rule: `equal`, `notEqual`, `greaterThan`, `lessThan`, `greaterThanOrEqual`, `lessThanOrEqual`, `between` or `notBetween`. An operand is a number or a formula such as `"=$B$1"` or `'="North"'`. It compares as an Excel formula does: a blank cell is 0 against a number, text is greater than any number and compares without case, and `between` includes both bounds in either order. |
+| `"text"` | `operator`, `text: string` | Excel's Specific Text rule: the cell's text does not contain (`notContains`), begins with (`beginsWith`) or ends with (`endsWith`) `text`, without case. A number is read as it is written. |
+| `"noBlanks"` | none | The cell is not blank and not only spaces. |
+| `"errors"`, `"noErrors"` | none | The cell shows an error, or does not. |
+| `"date"` | `period` | Excel's A Date Occurring: the cell's date falls `yesterday`, `today`, `tomorrow`, in the `last7Days`, `lastWeek`, `thisWeek`, `nextWeek`, `lastMonth`, `thisMonth` or `nextMonth`. |
+| `"top"` | `rank`, `percent?`, `bottom?` | The number is among the `rank` highest (lowest with `bottom`) numbers of the range, or among `rank` percent of them, at least one. Ties of the last one match too. |
+| `"average"` | `below?`, `orEqual?`, `stdDev?` | The number is above (below) the mean of the range's numbers, or `stdDev` (1 to 3) sample standard deviations past it. |
+| `"duplicates"`, `"unique"` | none | The value occurs more than once in the range (or once). Text compares without case; blank cells never match. |
 
-A formula predicate is anchored at the top-left cell of the rule's range. Relative A1 references move with each target cell; `$`-absolute parts stay fixed. Formula rules are calculated again when the cells they depend on change.
+A formula, and a formula operand, is anchored at the top-left cell of the rule's range. Relative A1 references move with each target cell; `$`-absolute parts stay fixed. Formula rules are calculated again when the cells they depend on change. Top, average and duplicate rules read every cell of their range, including the cells off screen.
+
+## Colour scales, data bars and icon sets
+
+Three kinds draw in the number cells of their range instead of applying `style` (give them `style: {}`). Each places its points with a `ConditionalThreshold`: `min` and `max` (the range's lowest and highest number), `autoMin` and `autoMax` (the same, or 0 when 0 is further out), `number`, `percent` (of the way from lowest to highest), `percentile` or `formula`. The value of `number`, `percent`, `percentile` and `formula` is a number or a formula.
+
+```ts prelude="core" partial="requires the initialized grid from Full setup" title="Scale, bars and icons"
+const column = (col: number) => ({ sheet: "sheet1", start: { row: 0, col }, end: { row: 3, col } });
+grid.setConditionalFormats([
+  {
+    range: column(1),
+    style: {},
+    when: {
+      kind: "colorScale",
+      points: [
+        { type: "min", color: "#F8696B" },
+        { type: "percentile", value: 50, color: "#FFEB84" },
+        { type: "max", color: "#63BE7B" },
+      ],
+    },
+  },
+  {
+    range: column(1),
+    style: {},
+    when: { kind: "dataBar", min: { type: "autoMin" }, max: { type: "autoMax" }, color: "#638EC6" },
+  },
+  {
+    range: column(1),
+    style: {},
+    when: {
+      kind: "iconSet",
+      icons: "3Arrows",
+      thresholds: [
+        { type: "percent", value: 0 },
+        { type: "percent", value: 33 },
+        { type: "percent", value: 67 },
+      ],
+    },
+  },
+]);
+```
+
+- **`colorScale`** has two or three `points`. A number takes the colour between the two points it falls between, blended in RGB; past either end it takes the end colour.
+- **`dataBar`** draws a bar from `min` to `max`, between `minLength` and `maxLength` percent of the cell (0 and 100 by default). Negative numbers draw in `negativeColor` from an axis: `axisPosition: "automatic"` places it by the share of negative numbers, `"middle"` at the middle, and `"none"` draws every bar from the left edge. `gradient` (on by default) fades the bar to white; `borderColor` draws a border; `direction: "rightToLeft"` mirrors it.
+- **`iconSet`** draws one of Excel's 20 sets (`3Arrows` to `5Boxes`) at the cell's left. `thresholds` has one entry per icon, lowest first; a number takes the icon of the highest threshold it reaches (`operator: ">"` makes the threshold exclusive). `reverse` flips the order, and `customIcons` picks any icon, or none, for each band.
+
+`showValue: false` on a data bar or icon set hides the number and leaves the bar or icon.
 
 ## Order and precedence
 
@@ -154,26 +208,35 @@ For example, if rule 1 sets `{ color: "#111111", bold: true }` and rule 2 sets `
 
 ## XLSX import and export
 
-Export writes each rule as a native conditional-format record with a differential style (`dxf`). The array position sets the rule priority, and `stopIfTrue` writes `stopIfTrue="1"`.
+Export writes each rule as a native conditional-format record, in array order as priority, and `stopIfTrue` as `stopIfTrue="1"`. A rule with a style gets a differential style (`dxf`).
 
 | Sheetwrite predicate | XLSX rule |
 | --- | --- |
-| `greaterThan`, `lessThan`, `equal` | `cellIs` with the same operator |
+| `greaterThan`, `lessThan`, `equal`, `compare` | `cellIs` with the same operator |
 | `equal` with `value: null` | `containsBlanks` |
 | `contains` | `containsText` |
 | `contains` with `matchCase: true` | `expression`: `ISNUMBER(FIND("text", anchor))` |
+| `text` | `notContainsText`, `beginsWith` or `endsWith` |
+| `noBlanks`, `errors`, `noErrors` | `notContainsBlanks`, `containsErrors`, `notContainsErrors` |
+| `date` | `timePeriod` |
+| `top`, `average` | `top10`, `aboveAverage` |
+| `duplicates`, `unique` | `duplicateValues`, `uniqueValues` |
+| `colorScale` | `colorScale` |
+| `dataBar` | `dataBar`, with an Excel 2010 (x14) extension for its axis, negative bars, border, lengths and direction |
+| `iconSet` | `iconSet`; the x14 sets `3Stars`, `3Triangles` and `5Boxes` and custom icons go in the x14 extension, as Excel writes them |
 | `formula` | `expression` (without the leading `=`) |
 
-Import reads the same rule types back, in priority order. An `expression` rule of the form `ISNUMBER(FIND("text", …))` imports as a case-sensitive `contains`.
+Import reads the same rule types back, in priority order, joining each x14 extension to the rule it extends. A data bar without one is an Excel 2007 bar: 10 % to 90 % of the cell, with no axis. An `expression` rule of the form `ISNUMBER(FIND("text", …))` imports as a case-sensitive `contains`.
 
 Vertical alignment in a differential style maps as described in [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#vertical-alignment-in-xlsx-and-libreoffice).
 
 ## Edge cases and limits
 
-- One sheet holds at most 32 rules (`MAX_CONDITIONAL_FORMAT_RULES`, the size of the renderer's `u32` match mask). Snapshot validation reports more as a `resource-limit` error at `sheets[n].conditionalFormats`.
+- One sheet holds at most 65,536 rules (`MAX_CONDITIONAL_FORMAT_RULES`); Excel sets no number. Snapshot validation reports more as a `resource-limit` error at `sheets[n].conditionalFormats`.
 - One formula predicate holds at most 8,192 characters (`MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH`).
-- The store rejects a rule list in which a range is on another sheet or outside the sheet, a formula does not start with `=`, or `stopIfTrue` is not a boolean.
-- XLSX import drops these rules, each with a `format-loss` warning: color scales, data bars, icon sets, extended conditional formatting, rules with an invalid priority or differential style, formulas longer than 8,192 characters, formulas with external references, and rules past the 32-rule limit. For color scales, data bars, icon sets and other unsupported rule types, the warning names the rule type. Unrepresentable differential styles do not enter the live model or the renderer.
+- The store rejects a rule list in which a range is on another sheet or outside the sheet, a formula does not start with `=`, `stopIfTrue` is not a boolean, or a predicate's fields are out of range (a `top` rank past 1,000, a colour scale without two or three points, an icon set with another number of thresholds than icons).
+- XLSX import drops these rules, each with a `format-loss` warning: rules whose type or fields Sheetwrite cannot represent (the warning names the type), x14 rules other than data bars and icon sets, rules with an invalid priority or differential style, formulas longer than 8,192 characters, formulas with external references, and rules past the limit. Unrepresentable differential styles do not enter the live model or the renderer.
+- A rule whose `sqref` lists several areas imports as one rule per area. Each area's formulas are anchored at its own top-left cell, and top, average, duplicate and scale rules read each area alone, where Excel reads them together.
 - A rule that export cannot encode stays in Sheetwrite metadata, with a `format-loss` warning.
 - LibreOffice does not write `stopIfTrue`. A file saved by LibreOffice loses it; this is a recorded LibreOffice difference.
 

@@ -118,7 +118,6 @@ export interface ParsedSheet {
   readonly hasValidationCollection: boolean;
   readonly hasComments: boolean;
   readonly hasHyperlinks: boolean;
-  readonly hasConditionalFormatExtensions: boolean;
 }
 
 export interface WorkbookSheetReference {

@@ -1,5 +1,7 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
+import type { ConditionalPaint } from "./conditional-format.js";
+import { iconWidth, paintConditionalIcon, paintDataBar } from "./conditional-paint.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
 import type {
@@ -1233,7 +1235,7 @@ function paint_cell(
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  style: CellStyle,
+  style: CellStyle & ConditionalPaint,
   x: number,
   y: number,
   w: number,
@@ -1253,7 +1255,7 @@ function paint_cell(
   // shared property. Skip the merge (and its allocation) when no column style
   // exists; otherwise reuse a merge cached per (column, view-local style id).
   const column_style = column?.cellStyle;
-  let effective: CellStyle;
+  let effective: CellStyle & ConditionalPaint;
   if (column_style === undefined) {
     effective = style;
   } else {
@@ -1271,6 +1273,11 @@ function paint_cell(
     ctx.fillRect(x, y, w, h);
   }
 
+  const zoom = layout.zoom ?? 1;
+  if (effective.conditionalBar) {
+    paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
+  }
+
   paint_borders(ctx, effective, x, y, w, h);
 
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
@@ -1284,6 +1291,15 @@ function paint_cell(
   }
 
   if (value === null || value === "") return;
+
+  // An icon set's icon sits at the cell's left; the text keeps the rest.
+  if (effective.conditionalIcon) {
+    paintConditionalIcon(ctx, effective.conditionalIcon, [x, y, h], zoom);
+    const icon_w = iconWidth(h, zoom);
+    x += icon_w;
+    w -= icon_w;
+  }
+  if (effective.hideValue) return;
 
   const effective_font = fontFor(theme, effective, layout.zoom ?? 1, state.fontCache);
   apply_font(ctx, state, effective_font);
@@ -1343,7 +1359,7 @@ function paint_cell(
     effective.fontSize === undefined
       ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
       : effective.fontSize * (layout.zoom ?? 1);
-  const zoom = layout.zoom ?? 1;
+
   const line_height = font_px * 1.2;
 
   ctx.save();

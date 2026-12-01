@@ -1,8 +1,13 @@
 import type {
   CellScalar,
   CellStyle,
+  ConditionalDatePeriod,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
+  ConditionalIconSetName,
+  ConditionalIconThreshold,
+  ConditionalOperand,
+  ConditionalThreshold,
   DataValidationComparison,
   DataValidationCondition,
   DataValidationOperand,
@@ -10,6 +15,10 @@ import type {
   ValidationErrorStyle,
 } from "@sheetwrite/core";
 import {
+  conditionalPredicateProblem,
+  ICON_SET_SIZES,
+  isVisualPredicate,
+  mapPredicateFormulas,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
   MAX_VALIDATION_FORMULA_LENGTH,
@@ -27,7 +36,6 @@ import {
   xmlBoolean,
   xmlChild,
   xmlChildren,
-  xmlLocalName,
 } from "./xml.js";
 
 export function parseValidation(
@@ -271,109 +279,429 @@ function conditional_scalar(formula: string | undefined): CellScalar | undefined
   return Number.isFinite(numeric) ? numeric : undefined;
 }
 
+/** Excel 2010's worksheet extension that holds its x14 conditional formats. */
+const X14_CONDITIONAL_FORMATS_URI = "{78C0D931-6437-407d-A8EE-F0AAD7539E65}";
+/** Excel 2010's rule extension that names a rule's x14 counterpart. */
+const X14_RULE_ID_URI = "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}";
+
+/** The schema's `cfvo` types by their Sheetwrite names. */
+const THRESHOLD_TYPES: Readonly<Record<string, ConditionalThreshold["type"]>> = {
+  num: "number",
+  percent: "percent",
+  percentile: "percentile",
+  min: "min",
+  max: "max",
+  formula: "formula",
+  autoMin: "autoMin",
+  autoMax: "autoMax",
+};
+
+/** Excel's `operator` values of a cellIs rule that compare with one operand. */
+const SINGLE_COMPARISONS = new Set([
+  "equal",
+  "notEqual",
+  "greaterThan",
+  "lessThan",
+  "greaterThanOrEqual",
+  "lessThanOrEqual",
+]);
+
+/** A number as written, or other formula text with an `=` before it. */
+function conditional_operand(text: string | undefined): ConditionalOperand | undefined {
+  const trimmed = text === undefined ? "" : decodeXstring(text.trim());
+  if (trimmed === "") return undefined;
+  const number = Number(trimmed);
+  return Number.isFinite(number) ? number : `=${trimmed}`;
+}
+
+/**
+ * A `cfvo`, of the main schema (value in `val`) or x14 (value in an `xm:f`
+ * child); undefined when its type is unknown or a type that needs a value
+ * has none.
+ */
+function conditional_threshold(element: XmlElement): ConditionalIconThreshold | undefined {
+  const type = THRESHOLD_TYPES[xmlAttribute(element, "type") ?? ""];
+  if (!type) return undefined;
+  const value = conditional_operand(xmlAttribute(element, "val") ?? xmlChild(element, "f")?.text);
+  const fixed = type === "min" || type === "max" || type === "autoMin" || type === "autoMax";
+  if (!fixed && value === undefined) return undefined;
+  const gte = xmlAttribute(element, "gte");
+  return {
+    type,
+    ...(fixed ? {} : { value }),
+    ...(gte !== undefined && !xmlBoolean(gte) ? { operator: ">" as const } : {}),
+  };
+}
+
+/** Where the reader finds a sheet's conditional formats and resolves their colours. */
+interface ConditionalSource {
+  readonly styles: ParsedStyles;
+  readonly context: XlsxCodecContext;
+  /** The worksheet part, which colour warnings name. */
+  readonly part: string;
+}
+
+function color_scale(
+  element: XmlElement,
+  source: ConditionalSource,
+): ConditionalFormatPredicate | undefined {
+  const scale = xmlChild(element, "colorScale");
+  if (!scale) return undefined;
+  const colors = xmlChildren(scale, "color");
+  const points = xmlChildren(scale, "cfvo").map((cfvo, index) => {
+    const threshold = conditional_threshold(cfvo);
+    const color = source.styles.colorOf(colors[index], source.context, source.part);
+    return threshold && color ? { type: threshold.type, value: threshold.value, color } : undefined;
+  });
+  if (!points.every((point) => point !== undefined)) return undefined;
+  return {
+    kind: "colorScale",
+    points: points.map(({ value, ...point }) =>
+      value === undefined ? point : { ...point, value },
+    ),
+  };
+}
+
+/**
+ * A data bar from its main `dataBar` and, where Excel 2010 wrote one, its
+ * x14 counterpart, which holds the negative bars, axis, border and lengths.
+ * Without x14, the bar is Excel 2007's: 10 % to 90 % of the cell, no axis.
+ */
+function data_bar(
+  element: XmlElement,
+  extension: XmlElement | undefined,
+  source: ConditionalSource,
+): ConditionalFormatPredicate | undefined {
+  const main = xmlChild(element, "dataBar");
+  const x14 = extension === undefined ? undefined : xmlChild(extension, "dataBar");
+  const bar = x14 ?? main;
+  if (!bar) return undefined;
+  const [min, max] = xmlChildren(bar, "cfvo").map(conditional_threshold);
+  const color_of = (name: string): string | undefined => {
+    const color_element = xmlChild(bar, name) ?? (main ? xmlChild(main, name) : undefined);
+    return color_element
+      ? source.styles.colorOf(color_element, source.context, source.part)
+      : undefined;
+  };
+  const color = color_of("color") ?? color_of("fillColor");
+  if (!min || !max || !color) return undefined;
+
+  const attribute = (name: string): string | undefined => xmlAttribute(bar, name);
+  const show_value = main ? xmlAttribute(main, "showValue") : attribute("showValue");
+  const with_border = x14 !== undefined && xmlBoolean(attribute("border"));
+  const border = with_border ? color_of("borderColor") : undefined;
+  const negative =
+    x14 && xmlBoolean(attribute("negativeBarColorSameAsPositive"))
+      ? color
+      : color_of("negativeFillColor");
+  const negative_border_same = attribute("negativeBarBorderColorSameAsPositive");
+  const negative_border = !with_border
+    ? undefined
+    : negative_border_same === undefined || xmlBoolean(negative_border_same)
+      ? border
+      : color_of("negativeBorderColor");
+  const axis_color = color_of("axisColor");
+  const axis = attribute("axisPosition");
+  const direction = attribute("direction");
+  const gradient = attribute("gradient");
+  return {
+    kind: "dataBar",
+    min: { type: min.type, ...(min.value === undefined ? {} : { value: min.value }) },
+    max: { type: max.type, ...(max.value === undefined ? {} : { value: max.value }) },
+    color,
+    minLength: Number(attribute("minLength") ?? 10),
+    maxLength: Number(attribute("maxLength") ?? 90),
+    ...(gradient !== undefined && !xmlBoolean(gradient) ? { gradient: false } : {}),
+    ...(border ? { borderColor: border } : {}),
+    ...(negative ? { negativeColor: negative } : {}),
+    ...(negative_border ? { negativeBorderColor: negative_border } : {}),
+    ...(axis_color ? { axisColor: axis_color } : {}),
+    ...(x14 === undefined
+      ? { axisPosition: "none" as const }
+      : axis === "middle" || axis === "none"
+        ? { axisPosition: axis }
+        : {}),
+    ...(direction === "leftToRight" || direction === "rightToLeft" ? { direction } : {}),
+    ...(show_value !== undefined && !xmlBoolean(show_value) ? { showValue: false } : {}),
+  };
+}
+
+/** An icon set from its x14 form where Excel wrote one, which alone holds custom icons and x14 sets. */
+function icon_set(
+  element: XmlElement,
+  extension: XmlElement | undefined,
+): ConditionalFormatPredicate | undefined {
+  const set =
+    (extension === undefined ? undefined : xmlChild(extension, "iconSet")) ??
+    xmlChild(element, "iconSet");
+  if (!set) return undefined;
+  const icons = xmlAttribute(set, "iconSet") ?? "3TrafficLights1";
+  if (!Object.hasOwn(ICON_SET_SIZES, icons)) return undefined;
+  const thresholds = xmlChildren(set, "cfvo").map(conditional_threshold);
+  if (!thresholds.every((threshold) => threshold !== undefined)) return undefined;
+  const custom = xmlBoolean(xmlAttribute(set, "custom"))
+    ? xmlChildren(set, "cfIcon").map((icon) => {
+        const name = xmlAttribute(icon, "iconSet") ?? "";
+        return name === "NoIcons" || !Object.hasOwn(ICON_SET_SIZES, name)
+          ? null
+          : { set: name as ConditionalIconSetName, index: Number(xmlAttribute(icon, "iconId")) };
+      })
+    : undefined;
+  return {
+    kind: "iconSet",
+    icons: icons as ConditionalIconSetName,
+    thresholds,
+    ...(xmlBoolean(xmlAttribute(set, "reverse")) ? { reverse: true } : {}),
+    ...(xmlAttribute(set, "showValue") !== undefined && !xmlBoolean(xmlAttribute(set, "showValue"))
+      ? { showValue: false }
+      : {}),
+    ...(custom ? { customIcons: custom } : {}),
+  };
+}
+
+/** A cellIs rule: Sheetwrite's own comparisons where they say the same, else a `compare`. */
+function cell_is(element: XmlElement): ConditionalFormatPredicate | undefined {
+  const operator = xmlAttribute(element, "operator") ?? "";
+  const formulas = xmlChildren(element, "formula").map((formula) => formula.text);
+  const value = conditional_scalar(
+    formulas[0] === undefined ? undefined : decodeXstring(formulas[0].trim()),
+  );
+  if (value !== undefined && value !== null) {
+    if (operator === "greaterThan" && typeof value === "number")
+      return { kind: "greaterThan", value };
+    if (operator === "lessThan" && typeof value === "number") return { kind: "lessThan", value };
+    if (operator === "equal") return { kind: "equal", value };
+  }
+  const first = conditional_operand(formulas[0]);
+  const second = conditional_operand(formulas[1]);
+  if (first === undefined) return undefined;
+  if (operator === "between" || operator === "notBetween") {
+    return second === undefined
+      ? undefined
+      : { kind: "compare", operator, min: first, max: second };
+  }
+  return SINGLE_COMPARISONS.has(operator)
+    ? {
+        kind: "compare",
+        operator: operator as Extract<
+          ConditionalFormatPredicate,
+          { value: unknown; kind: "compare" }
+        >["operator"],
+        value: first,
+      }
+    : undefined;
+}
+
+/** A rule type that tests only its cell's value, or reads its whole range. */
+function value_predicate(
+  element: XmlElement,
+  type: string,
+): ConditionalFormatPredicate | undefined {
+  const raw_formula = xmlChild(element, "formula")?.text;
+  const formula = raw_formula === undefined ? undefined : decodeXstring(raw_formula.trim());
+  const text = xmlAttribute(element, "text");
+  const decoded_text = text === undefined ? undefined : decodeXstring(text);
+  switch (type) {
+    case "cellIs":
+      return cell_is(element);
+    case "containsBlanks":
+      return { kind: "equal", value: null };
+    case "notContainsBlanks":
+      return { kind: "noBlanks" };
+    case "containsErrors":
+      return { kind: "errors" };
+    case "notContainsErrors":
+      return { kind: "noErrors" };
+    case "containsText":
+      return decoded_text === undefined ? undefined : { kind: "contains", text: decoded_text };
+    case "notContainsText":
+    case "beginsWith":
+    case "endsWith":
+      return decoded_text === undefined
+        ? undefined
+        : {
+            kind: "text",
+            operator: type === "notContainsText" ? "notContains" : type,
+            text: decoded_text,
+          };
+    case "timePeriod":
+      return {
+        kind: "date",
+        period: xmlAttribute(element, "timePeriod") as ConditionalDatePeriod,
+      };
+    case "top10":
+      return {
+        kind: "top",
+        rank: Number(xmlAttribute(element, "rank")),
+        ...(xmlBoolean(xmlAttribute(element, "percent")) ? { percent: true } : {}),
+        ...(xmlBoolean(xmlAttribute(element, "bottom")) ? { bottom: true } : {}),
+      };
+    case "aboveAverage": {
+      const above = xmlAttribute(element, "aboveAverage");
+      const deviations = Number(xmlAttribute(element, "stdDev") ?? 0);
+      return {
+        kind: "average",
+        ...(above !== undefined && !xmlBoolean(above) ? { below: true } : {}),
+        ...(xmlBoolean(xmlAttribute(element, "equalAverage")) ? { orEqual: true } : {}),
+        ...(deviations > 0 ? { stdDev: deviations } : {}),
+      };
+    }
+    case "duplicateValues":
+      return { kind: "duplicates" };
+    case "uniqueValues":
+      return { kind: "unique" };
+    case "expression": {
+      if (!formula) return undefined;
+      const match = /^ISNUMBER\(FIND\("((?:[^"]|"")*)",[^)]+\)\)$/i.exec(formula);
+      const found = match?.[1];
+      return found !== undefined
+        ? { kind: "contains", text: decodeXstring(found.replaceAll('""', '"')), matchCase: true }
+        : { kind: "formula", source: formula.startsWith("=") ? formula : `=${formula}` };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** The x14 rules of a worksheet's extension list, with the areas each covers. */
+function x14_rules(root: XmlElement): { rule: XmlElement; ranges: string[] }[] {
+  const extension = xmlChildren(xmlChild(root, "extLst") ?? root, "ext").find(
+    (candidate) => xmlAttribute(candidate, "uri") === X14_CONDITIONAL_FORMATS_URI,
+  );
+  const collections = extension
+    ? xmlChildren(
+        xmlChild(extension, "conditionalFormattings") ?? extension,
+        "conditionalFormatting",
+      )
+    : [];
+  return collections.flatMap((collection) => {
+    const ranges = (xmlChild(collection, "sqref")?.text ?? "").trim().split(/\s+/).filter(Boolean);
+    return xmlChildren(collection, "cfRule").map((rule) => ({ rule, ranges }));
+  });
+}
+
+/** The id of a main rule's x14 counterpart, if it names one. */
+function x14_id(element: XmlElement): string | undefined {
+  const extension = xmlChildren(xmlChild(element, "extLst") ?? element, "ext").find(
+    (candidate) => xmlAttribute(candidate, "uri") === X14_RULE_ID_URI,
+  );
+  return extension ? xmlChild(extension, "id")?.text.trim() : undefined;
+}
+
+/**
+ * The worksheet's conditional formats in priority order, Excel 2010's x14
+ * extensions joined to the rules they extend. Rules Sheetwrite cannot
+ * represent are dropped with a `format-loss` warning.
+ */
 export function parseConditionalFormats(
   root: XmlElement,
   styles: ParsedStyles,
   sheet: string,
   context: XlsxCodecContext,
+  part: string,
 ): ConditionalFormatRule[] {
+  const source: ConditionalSource = { styles, context, part };
   const parsed: { priority: number; order: number; rule: ConditionalFormatRule }[] = [];
   let source_order = 0;
   const dropped = (message: string): void =>
     emitWarning(context, { code: "format-loss", message, sheet });
+  const extensions = x14_rules(root);
+  const by_id = new Map(
+    extensions.flatMap(({ rule }) => {
+      const id = xmlAttribute(rule, "id");
+      return id === undefined ? [] : [[id, rule] as const];
+    }),
+  );
+  const joined = new Set<XmlElement>();
+  const add = (element: XmlElement, ranges: readonly string[], extension?: XmlElement): void => {
+    const order = source_order++;
+    const type = xmlAttribute(element, "type") ?? "(missing)";
+    const raw_priority = xmlAttribute(element, "priority");
+    const priority = raw_priority === undefined ? Number.MAX_SAFE_INTEGER : Number(raw_priority);
+    if (!Number.isSafeInteger(priority) || priority < 0) {
+      dropped("Excel conditional-format rule has an invalid priority and was dropped");
+      return;
+    }
+    const when =
+      type === "colorScale"
+        ? color_scale(element, source)
+        : type === "dataBar"
+          ? data_bar(element, extension, source)
+          : type === "iconSet"
+            ? icon_set(element, extension)
+            : value_predicate(element, type);
+    if (
+      !when ||
+      ranges.length === 0 ||
+      conditionalPredicateProblem(when as unknown as Record<string, unknown>) !== undefined
+    ) {
+      dropped(`Excel conditional-format rule type ${type} is unsupported and was dropped`);
+      return;
+    }
+    const formulas: string[] = [];
+    mapPredicateFormulas(when, (formula) => {
+      formulas.push(formula);
+      return formula;
+    });
+    if (formulas.some((formula) => formula.length > MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH)) {
+      dropped(
+        `Excel conditional-format formula exceeds ${MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH} characters and was dropped`,
+      );
+      return;
+    }
+    if (formulas.some((formula) => formulaContainsExternalReference(formula))) {
+      dropped("External-data conditional-format formula was dropped");
+      return;
+    }
+    const raw_dxf = xmlAttribute(element, "dxfId");
+    const differential =
+      raw_dxf !== undefined && /^\d+$/.test(raw_dxf)
+        ? styles.differentialAt(Number(raw_dxf))
+        : undefined;
+    if (raw_dxf !== undefined && !differential) {
+      dropped(
+        `Excel conditional-format rule type ${type} has an invalid differential style and was dropped`,
+      );
+      return;
+    }
+    const style: CellStyle = isVisualPredicate(when) ? {} : (differential ?? {});
+    const stop_if_true =
+      !isVisualPredicate(when) && xmlBoolean(xmlAttribute(element, "stopIfTrue"));
+    for (const range_text of ranges) {
+      const range = parseRange(range_text);
+      parsed.push({
+        priority,
+        order,
+        rule: {
+          range: {
+            sheet,
+            start: { row: range.r0, col: range.c0 },
+            end: { row: range.r1, col: range.c1 },
+          },
+          when: structuredClone(when),
+          style: structuredClone(style),
+          ...(stop_if_true ? { stopIfTrue: true } : {}),
+        },
+      });
+    }
+  };
+
   for (const collection of xmlChildren(root, "conditionalFormatting")) {
     const ranges = (xmlAttribute(collection, "sqref") ?? "").trim().split(/\s+/).filter(Boolean);
     for (const element of xmlChildren(collection, "cfRule")) {
-      const order = source_order++;
-      const type = xmlAttribute(element, "type") ?? "(missing)";
-      if (type === "colorScale" || type === "dataBar" || type === "iconSet") {
-        dropped(`Excel conditional-format rule type ${type} is unsupported and was dropped`);
-        continue;
-      }
-      const raw_priority = xmlAttribute(element, "priority");
-      const priority = raw_priority === undefined ? Number.MAX_SAFE_INTEGER : Number(raw_priority);
-      if (!Number.isSafeInteger(priority) || priority < 0) {
-        dropped("Excel conditional-format rule has an invalid priority and was dropped");
-        continue;
-      }
-      const operator = xmlAttribute(element, "operator");
-      const raw_formula = xmlChild(element, "formula")?.text;
-      const formula = raw_formula === undefined ? undefined : decodeXstring(raw_formula.trim());
-      let when: ConditionalFormatPredicate | undefined;
-      if (type === "cellIs") {
-        const value = conditional_scalar(formula);
-        if (value !== undefined) {
-          when =
-            operator === "greaterThan" && typeof value === "number"
-              ? { kind: "greaterThan", value }
-              : operator === "lessThan" && typeof value === "number"
-                ? { kind: "lessThan", value }
-                : operator === "equal"
-                  ? { kind: "equal", value }
-                  : undefined;
-        }
-      } else if (type === "containsBlanks") {
-        when = { kind: "equal", value: null };
-      } else if (type === "containsText") {
-        const text = xmlAttribute(element, "text");
-        if (text !== undefined) when = { kind: "contains", text: decodeXstring(text) };
-      } else if (type === "expression" && formula) {
-        const match = /^ISNUMBER\(FIND\("((?:[^"]|"")*)",[^)]+\)\)$/i.exec(formula);
-        const text = match?.[1];
-        when =
-          text !== undefined
-            ? {
-                kind: "contains",
-                text: decodeXstring(text.replaceAll('""', '"')),
-                matchCase: true,
-              }
-            : { kind: "formula", source: formula.startsWith("=") ? formula : `=${formula}` };
-      }
-      if (!when || ranges.length === 0) {
-        dropped(`Excel conditional-format rule type ${type} is unsupported and was dropped`);
-        continue;
-      }
-      if (when.kind === "formula" && when.source.length > MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH) {
-        dropped(
-          `Excel conditional-format formula exceeds ${MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH} characters and was dropped`,
-        );
-        continue;
-      }
-      if (when.kind === "formula" && formulaContainsExternalReference(when.source)) {
-        dropped("External-data conditional-format formula was dropped");
-        continue;
-      }
-      const raw_dxf = xmlAttribute(element, "dxfId");
-      const differential =
-        raw_dxf !== undefined && /^\d+$/.test(raw_dxf)
-          ? styles.differentialAt(Number(raw_dxf))
-          : undefined;
-      if (raw_dxf !== undefined && !differential) {
-        dropped(
-          `Excel conditional-format rule type ${type} has an invalid differential style and was dropped`,
-        );
-        continue;
-      }
-      const style: CellStyle = differential ?? {};
-      for (const range_text of ranges) {
-        const range = parseRange(range_text);
-        parsed.push({
-          priority,
-          order,
-          rule: {
-            range: {
-              sheet,
-              start: { row: range.r0, col: range.c0 },
-              end: { row: range.r1, col: range.c1 },
-            },
-            when: structuredClone(when),
-            style: structuredClone(style),
-            ...(xmlBoolean(xmlAttribute(element, "stopIfTrue")) ? { stopIfTrue: true } : {}),
-          },
-        });
-      }
+      const id = x14_id(element);
+      const extension = id === undefined ? undefined : by_id.get(id);
+      if (extension) joined.add(extension);
+      add(element, ranges, extension);
     }
   }
+  // Excel writes some rules only in x14: icon sets with x14 icons, and
+  // rules that read other sheets.
+  for (const { rule, ranges } of extensions) {
+    if (joined.has(rule)) continue;
+    add(rule, ranges, rule);
+  }
+
   parsed.sort((left, right) => left.priority - right.priority || left.order - right.order);
   if (parsed.length > MAX_CONDITIONAL_FORMAT_RULES) {
     dropped(
@@ -384,8 +712,7 @@ export function parseConditionalFormats(
   return parsed.map((entry) => entry.rule);
 }
 
-export function xmlHasDescendant(element: XmlElement, localName: string): boolean {
-  return element.children.some(
-    (child) => xmlLocalName(child.name) === localName || xmlHasDescendant(child, localName),
-  );
+/** Whether `root` has a conditional format, in the main schema or the x14 extension. */
+export function hasConditionalFormats(root: XmlElement): boolean {
+  return xmlChildren(root, "conditionalFormatting").length > 0 || x14_rules(root).length > 0;
 }

@@ -27,6 +27,7 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 22 | none (compatibility backlog item 8) | none; type the values into a new workbook | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -327,3 +328,18 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 3. Type `1/2/2026` in C1 and `10` in D1. Select C1:D1 from C1. Sheetwrite: `Average: 1/6/1963` and `Sum: 1/12/2026`. Select D1:C1 from D1. Sheetwrite: `Average: 23017` and `Sum: 46034`.
 
 Record Average and Sum after each step.
+
+## 22. Conditional formats that Microsoft's pages leave open
+
+Microsoft's pages list the rule types ([ConditionalFormatValues](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.conditionalformatvalues), [ConditionalFormattingOperatorValues](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.conditionalformattingoperatorvalues)) and the Home › Conditional Formatting rules ([Use conditional formatting to highlight information](https://support.microsoft.com/en-us/office/use-conditional-formatting-to-highlight-information-fed60dfa-1d3f-4e13-9ecb-f1951ff89d7f)), but not these details. Type `3, 1, 4, 1, 5, 9, abc` in A1:A7 and leave A8 blank. Add each rule to A1:A8 alone, through **Home › Conditional Formatting**, and record which cells it formats.
+
+1. **Highlight Cells Rules › Between** 6 and 2. Sheetwrite: A1, A3, A5 (bounds in either order).
+2. **Highlight Cells Rules › Greater Than** 4. Sheetwrite's `compare` rule (what an imported `cellIs` with a reference becomes): A5, A6, A7 (`abc` is greater than any number). Sheetwrite's own `greaterThan` rule: A5, A6.
+3. **Highlight Cells Rules › Less Than** 2. Sheetwrite's `compare` rule: A2, A4, A8 (the blank A8 is 0).
+4. **Top/Bottom Rules › Top 10%**. Sheetwrite: A6 (10 % of 6 numbers rounds down to 0, and at least one counts).
+5. **Top/Bottom Rules › Bottom 10 Items** with 2. Sheetwrite: A2, A4 (both tie for the lowest two).
+6. **Top/Bottom Rules › Above Average**, then **More Rules › 1 std dev above**. Sheetwrite: A3, A5, A6 for the first (mean 3.83), A6 for the second (sample standard deviation 2.99, so above 6.82).
+7. **Highlight Cells Rules › Duplicate Values**, with `ABC` typed in A8. Sheetwrite: A2, A4, A7, A8 (text without case; a blank cell never counts).
+8. **Data Bars › Gradient Fill**, then type `-4` in A2. Sheetwrite: A2's bar is red and grows left from an axis at 4/13 of the cell's width; A6's bar fills the rest.
+
+Record the formatted cells after each step.
