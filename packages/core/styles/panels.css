@@ -381,8 +381,9 @@ button.sheetwrite-panel-card {
 }
 
 /* The PivotTable Fields panel (panels/pivot-panel.ts), laid out as Excel's:
-   the field list, a checkbox per field, scrolls on its own, so the four
-   areas under it stay in view. Lists are rows inset in a surface. */
+   the search, then the fields, a checkbox each, which scroll on their own,
+   so the four areas under them stay in view while the panel has room for a
+   few fields. Lists are rows inset in a surface. */
 .sheetwrite-panel-fields,
 .sheetwrite-panel-area {
   display: grid;
@@ -395,8 +396,12 @@ button.sheetwrite-panel-card {
   list-style: none;
 }
 
-.sheetwrite-pivot-field-list {
-  max-height: calc(var(--sheetwrite-control-height) * 8);
+.sheetwrite-panel-body > .sheetwrite-pivot-fields-pane {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--sheetwrite-space-4);
+  min-height: calc(var(--sheetwrite-control-height) * 4);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -486,9 +491,13 @@ button.sheetwrite-panel-card {
   white-space: nowrap;
 }
 
+/* The hint sits in the middle of its empty area. */
+.sheetwrite-panel-area:has(> .sheetwrite-panel-area-empty) {
+  align-content: center;
+}
+
 .sheetwrite-panel-area-empty {
-  align-self: center;
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  padding: 0 var(--sheetwrite-space-2);
   color: var(--sheetwrite-color-muted);
   font-size: var(--sheetwrite-text-sm);
 }
@@ -498,10 +507,6 @@ button.sheetwrite-panel-card {
 @media (max-width: 37.5em) {
   .sheetwrite-pivot-areas {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sheetwrite-pivot-field-list {
-    max-height: calc(var(--sheetwrite-control-height) * 6);
   }
 
   .sheetwrite-panel-area {

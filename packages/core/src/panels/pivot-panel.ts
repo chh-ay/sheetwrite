@@ -387,9 +387,10 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
         item.hidden = !name.toLocaleLowerCase().includes(needle);
         any_shown ||= !item.hidden;
       }
-      // The source fields keep their section, so the search box stays.
+      // The source fields have no section of their own; a related table's or
+      // measures' section goes when the search leaves it empty.
       const section = list.closest<HTMLElement>(".sheetwrite-panel-section");
-      if (section?.querySelector(".sheetwrite-pivot-search") === null) section.hidden = !any_shown;
+      if (section !== null) section.hidden = !any_shown;
     }
   };
 
@@ -431,7 +432,6 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       apply_search(target);
     });
     const list = field_list("Fields");
-    list.classList.add("sheetwrite-pivot-field-list");
     const used = new Set(PIVOT_AREAS.flatMap(([area]) => areaFields(pivot, area)));
     for (const field of fields) {
       const name = header(field.index);
@@ -491,10 +491,15 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       event.preventDefault();
       commit(removeField(pivot, source.from), undefined, `${header(source.field)} removed`);
     });
-    field_section.append(search, list);
-    target.appendChild(field_section);
-    append_related_tables(target, pivot);
-    append_measures(target, pivot);
+    field_section.appendChild(search);
+    // The fields scroll on their own between the search and the areas, so
+    // the four areas stay in view, as in Excel's pane.
+    const fields_pane = document.createElement("div");
+    fields_pane.className = "sheetwrite-pivot-fields-pane";
+    fields_pane.appendChild(list);
+    append_related_tables(fields_pane, pivot);
+    append_measures(fields_pane, pivot);
+    target.append(field_section, fields_pane);
 
     const areas = document.createElement("div");
     areas.className = "sheetwrite-pivot-areas";
