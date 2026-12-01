@@ -54,8 +54,9 @@ const RELEASES: readonly Release[] = [
     summary:
       "Excel's chart split and name box, colour pickers inside Format Cells, and dashboard slicers that show every value.",
     highlights: [
-      "Insert › Chart splits the selection as Excel does: leading date or text columns are the categories",
-      'A name box that goes to defined names and tables, defines new names and says "Reference isn\'t valid."',
+      "Insert › Chart splits and places the selection as Excel does, including multi-range selections",
+      "A name box that takes unions, goes to and defines names, and shows the name of a selected range",
+      "Presence flags that keep a collaborator's name off cell text",
       "Format Cells colour pickers that open inside the dialog",
       "Dashboard slicers that show every value, and PIVOTBY and GROUPBY blanks as in Excel",
     ],

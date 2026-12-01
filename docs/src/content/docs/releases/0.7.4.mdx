@@ -1,6 +1,6 @@
 ---
 title: Sheetwrite 0.7.4
-description: Charts that split the selection as Excel does, a name box that goes to and defines names, Format Cells colour pickers inside the dialog, dashboard slicers that show every value, PIVOTBY and GROUPBY blanks, and the upgrade checklist for Sheetwrite 0.7.4.
+description: Charts that split and place a selection as Excel does, a name box that takes unions and works with names, presence flags that keep off cell text, Format Cells colour pickers inside the dialog, dashboard slicers that show every value, PIVOTBY and GROUPBY blanks, and the upgrade checklist for Sheetwrite 0.7.4.
 ---
 
 Sheetwrite 0.7.4 brings more of Excel's behaviour to charts, the name box and the dialogs, and
@@ -11,10 +11,14 @@ new name. The [upgrade checklist](#upgrade-checklist) lists both. All ten packag
 
 ## Highlights
 
-- **Charts split the selection as Excel does.** A leading date or text column gives the
-  categories, and each numeric column is a series named by its header.
-- **The name box works with names.** It goes to defined names and tables, defines a new name for
-  the selection, and says "Reference isn't valid." for text it can't use.
+- **Charts from the selection as Excel makes them.** A leading date or text column gives the
+  categories, each numeric column is a series named by its header, and a multi-range selection
+  charts every range. A new chart lands in view and shrinks to fit a phone.
+- **The name box works with names and unions.** It goes to defined names and tables, defines a
+  new name, selects unions such as `A1:A12,E1:E12`, shows the name of a selected range, and says
+  "Reference isn't valid." for text it can't use.
+- **Presence off cell text.** A collaborator's selection carries a small flag on its border and
+  shows their name on hover or when they move.
 - **Colour pickers inside Format Cells.** The Font and Border pickers open under the Color box
   and no longer cover the title and tabs.
 - **Dashboard slicers show every value.** Values sit beside Clear and wrap beneath it, and no
@@ -33,6 +37,18 @@ Insert › Chart splits the selection as Excel does:
   such as years, labels.
 - When there are more rows of values than columns, each column is a series. Otherwise, each row
   is a series, as in Excel. A square range therefore plots one series per row.
+- A multi-range selection charts every range, as Excel does. Ranges with the same rows are one
+  table, their columns in selection order: selecting Date, Units and Revenue apart gives Date as
+  the categories and Units and Revenue as two series. Ranges with the same columns join by rows,
+  and ranges that don't line up give their series one after another. Before, only the first
+  range was charted.
+
+A new chart always shows where it is inserted: beside the selection when it fits there in view,
+otherwise inside the cells in view, clear of the active cell where it can. Where the cells in
+view are smaller than the chart, as on a phone, it shrinks to fit at the same proportions, down
+to 160 px wide. Charts now sit above the cells, the selection, highlights and the copy marquee,
+as in Excel; the cell editor, the fill tip, Auto Fill Options and input messages still show above
+charts.
 
 The Chart panel shows the same split. See
 [Insert and edit in the grid](/docs/features/analysis/charts/#insert-and-edit-in-the-grid).
@@ -43,6 +59,13 @@ The name box works with names as Excel's does:
 
 - A defined name selects the range it refers to, and a table name selects the table's data rows.
 - A new valid name is defined for the selection, as one undo step.
+- A union of references, such as `A1:A12,E1:E12,G1:G12`, selects each range as one multi-range
+  selection whose first cell is the active cell. On a phone, this is how to select several
+  ranges.
+- When the selection is exactly a defined name's range, the name box shows the name in place of
+  the address, preferring a name scoped to the sheet.
+- With a mouse, the name box is wide enough for a name of about 11 characters, as Excel's is. A
+  longer name ends in an ellipsis and shows whole in its tooltip.
 - Text it can't use shows Excel's "Reference isn't valid." in an alert that screen readers
   announce. After OK, the name box keeps your text, selected, so you can correct it.
 
@@ -79,16 +102,19 @@ total row. They showed 0 before. See
 
 - As in Excel, no gridline is drawn through text that spills into the empty cells beside it, so
   a long label reads as one run.
-- A collaborator's selection shows their full name in a label just above the selection, or below
-  it on the first row in view, and never over the column headers. See
+- A collaborator's selection no longer covers cell text. As in Excel, it carries a small flag in
+  their colour at the right end of its top border, never over the column headers. The flag shows
+  their full name for two seconds when they arrive or move, when your active cell enters their
+  selection, and while the mouse points at their cells. See
   [Presence](/docs/features/collaboration/#presence).
 - When the sheet tabs overflow, no sliver of an inactive tab shows beside the leading scroll
   arrow. An active tab wider than the strip still shows its end and its ⋯ button.
 
 ### Docs
 
-The dashboard and report screenshots are recaptured for this release, and Edit Links and
-PivotTable Fields can be reached on the functions showcase.
+The dashboard and report screenshots are recaptured for this release. On the showcases, Edit
+Links and PivotTable Fields can be reached on the functions showcase, and the spreadsheet
+showcase draws charts.
 
 ## Upgrade checklist
 
@@ -102,7 +128,7 @@ PivotTable Fields can be reached on the functions showcase.
 <li class="sw-upgrade__step" data-impact="optional">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">If users insert charts from the ribbon</span><span class="sw-upgrade__impact">Check</span></p>
 <p class="sw-upgrade__title">Insert › Chart splits the selection as Excel does</p>
-<p>Leading text or date columns become the categories instead of a series, and each numeric column is a series named by its header. A range with as many columns as rows of values, or more, now plots one series per row. If your tests or guides expect the old split, update them.</p>
+<p>Leading text or date columns become the categories instead of a series, and each numeric column is a series named by its header. A range with as many columns as rows of values, or more, now plots one series per row. A multi-range selection charts every range instead of only the first, and a new chart is placed in view. If your tests or guides expect the old split, update them.</p>
 </li>
 <li class="sw-upgrade__step" data-impact="optional">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">If users type in the name box</span><span class="sw-upgrade__impact">Check</span></p>
