@@ -495,6 +495,39 @@ test.describe("on a touch screen", () => {
     }
   });
 
+  test("the More tabs menu stays open, and picks a tab, with the page scrolled to the ribbon", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const ribbon = page.getByRole("region", { name: "Ribbon" });
+    const more = ribbon.getByRole("button", { name: "More tabs" });
+    // The tab row just under the site's sticky header, where a reader who
+    // scrolled to the grid finds it.
+    await more.evaluate((button) => {
+      const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      window.scrollBy({
+        top: button.getBoundingClientRect().top - header - 16,
+        behavior: "instant",
+      });
+    });
+    await nextFrames(page);
+    const scrolled = await page.evaluate(() => window.scrollY);
+
+    await more.tap();
+    const formulas = page
+      .getByRole("menu", { name: "More tabs" })
+      .getByRole("menuitem", { name: "Formulas", exact: true });
+    await nextFrames(page);
+    await expect(formulas).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+    await formulas.tap();
+    await expect(ribbon.getByRole("tab", { name: "Formulas", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {
     await page.goto("/showcases/dashboards/");
     const slicers = page.locator(".sheetwrite-dashboard-slicer-value");
