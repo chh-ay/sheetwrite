@@ -32,6 +32,13 @@ export type RecomputingCellStore = Omit<CellStore, "setSavedPivots" | "setHostFu
     pivotOutput?(sheet: number, index: number): PivotOutputCells;
 
     /**
+     * Full engine only: the axis depth of each data row `start..end` of a
+     * pivot (0 the grand total, `n` the `n`th row field), counted below its
+     * header rows; it names the field of each compact label.
+     */
+    pivotRowDepths?(sheet: number, index: number, start: number, end: number): Uint32Array;
+
+    /**
      * Full engine only: replace every relationship and measure; five strings
      * each (`setRelationships`).
      */

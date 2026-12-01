@@ -10,17 +10,18 @@ import {
   type StoryOrders,
 } from "@docs/showcases/scenarios/orders-story.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
-import type {
-  CellAddress,
-  CellScalar,
-  ChartDefinition,
-  ChartSeries,
-  ColumnarData,
-  Grid,
-  PivotDefinition,
-  PivotResultView,
-  Range,
-  Workbook,
+import {
+  type CellAddress,
+  type CellScalar,
+  type ChartDefinition,
+  type ChartSeries,
+  type ColumnarData,
+  dateToSerial,
+  type Grid,
+  type PivotDefinition,
+  type PivotResultView,
+  type Range,
+  type Workbook,
 } from "@sheetwrite/core";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 
@@ -36,8 +37,8 @@ export const CHART_ID = "revenue-trend";
 /** Orders columns in sheet order; the index of each is its pivot field index. */
 const ORDER_COLUMNS = [
   { key: "order", header: "Order", width: 96, type: "text" },
-  { key: "date", header: "Date", width: 104, type: "text" },
-  { key: "month", header: "Month", width: 88, type: "text" },
+  { key: "date", header: "Date", width: 104, type: "date", numberFormat: "yyyy-mm-dd" },
+  { key: "month", header: "Month", width: 88, type: "date", numberFormat: "mmm yyyy" },
   { key: "region", header: "Region", width: 96, type: "text" },
   { key: "product", header: "Product", width: 132, type: "text" },
   { key: "channel", header: "Channel", width: 88, type: "text" },
@@ -76,7 +77,17 @@ const CHART_GAP_PX = 12;
 const CHART_WIDTH = 400;
 const CHART_HEIGHT = 340;
 
-/** The orders as the grid's columnar data, with the header row first. */
+/** The date serial of an ISO `YYYY-MM-DD` date, or of the first day of a `YYYY-MM` month. */
+function iso_serial(iso: string): number {
+  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
+  return dateToSerial(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/**
+ * The orders as the grid's columnar data, with the header row first. Dates
+ * and months are date serials, so the pivot groups real dates and shows each
+ * month in the Month column's `mmm yyyy` format.
+ */
 export function ordersData(orders: StoryOrders): ColumnarData {
   const with_header = (header: string, values: ArrayLike<CellScalar>): CellScalar[] => [
     header,
@@ -84,8 +95,8 @@ export function ordersData(orders: StoryOrders): ColumnarData {
   ];
   const columns: Record<OrderColumnKey, CellScalar[]> = {
     order: with_header("Order", orders.orderId),
-    date: with_header("Date", orders.date),
-    month: with_header("Month", orders.month),
+    date: with_header("Date", orders.date.map(iso_serial)),
+    month: with_header("Month", orders.month.map(iso_serial)),
     region: with_header("Region", orders.region),
     product: with_header("Product", orders.product),
     channel: with_header("Channel", orders.channel),
@@ -219,7 +230,7 @@ export interface AnalysisScenario {
 }
 
 /** The pivot's value at a month row and region column, found by its labels. */
-function pivot_value(grid: Grid, month: string, region: string): number | null {
+function pivot_value(grid: Grid, month: number, region: string): number | null {
   const result = grid.getPivotResult(SUMMARY_SHEET, PIVOT_ID);
   if (result?.status !== "ok") return null;
   const at = (row: number, col: number) => result.cells[row * result.cols + col];
@@ -307,7 +318,8 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     ready,
     grid: () => shell?.grid ?? null,
     dipOrder: () => dip_order,
-    dipTotal: () => (shell ? pivot_value(shell.grid, PRICE_CHANGE_MONTH, DIP_REGION) : null),
+    dipTotal: () =>
+      shell ? pivot_value(shell.grid, iso_serial(PRICE_CHANGE_MONTH), DIP_REGION) : null,
     dispose() {
       disposed = true;
       stop_theme();

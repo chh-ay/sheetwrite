@@ -868,6 +868,35 @@ impl CellStore {
         }
         output
     }
+
+    /// The axis depth of each data row `start..end` of pivot `index` on
+    /// `sheet`, counted from the first row below the header rows: 0 for the
+    /// grand total, `n` for a group of the `n`th row field. A compact layout
+    /// shows every row field's labels in one column; the depth names the
+    /// field whose number format a label takes. Stops at the last data row;
+    /// empty while the pivot has no layout.
+    #[wasm_bindgen(js_name = pivotRowDepths)]
+    pub fn pivot_row_depths(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        let Some(pivot) = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
+        else {
+            return Vec::new();
+        };
+        let (Some(layout), Some(cache)) = (pivot.layout.as_ref(), pivot.cache.as_ref()) else {
+            return Vec::new();
+        };
+        (start..end)
+            .map_while(|row| cache.row_depth(layout, row))
+            .collect()
+    }
 }
 
 /// The output cells of a pivot that places none in cells, in row-major order.
