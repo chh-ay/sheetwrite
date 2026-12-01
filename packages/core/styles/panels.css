@@ -503,8 +503,16 @@ button.sheetwrite-panel-card {
 }
 
 /* A phone (a window under 600 CSS px; media queries cannot read tokens):
-   the areas stack, and an empty one is one line high. */
+   the panel body scrolls as one column, so the fields are as tall as they
+   are, up to 40% of the screen, and scroll inside only past that; the
+   areas follow right under them, stacked, an empty one a line high. */
 @media (max-width: 37.5em) {
+  .sheetwrite-panel-body > .sheetwrite-pivot-fields-pane {
+    flex: none;
+    min-height: 0;
+    max-height: 40vh;
+  }
+
   .sheetwrite-pivot-areas {
     grid-template-columns: minmax(0, 1fr);
   }
