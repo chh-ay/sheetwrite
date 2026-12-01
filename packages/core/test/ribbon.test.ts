@@ -161,7 +161,7 @@ it("renders the same commands as the toolbar for the same command flags", async 
   await ribbon_mounted(host);
 
   const ribbon_commands = new Set<string>();
-  for (const tab of ["Home", "Insert", "Formulas", "Data", "View"]) {
+  for (const tab of ["Home", "Insert", "Formulas", "Data", "Review", "View"]) {
     open_tab(tab);
     for (const element of host.querySelectorAll<HTMLElement>(".sheetwrite-ribbon [data-command]")) {
       if (!element.hidden) ribbon_commands.add(element.dataset.command ?? "");

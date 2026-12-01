@@ -80,7 +80,9 @@ function categories_of(
  * The series name of data column `col`: its header cells, joined from the
  * top. With column fields, the first header row holds only Excel's captions
  * ("Column Labels"), and column field `k`'s labels are in header row `k + 1`;
- * the value captions follow only when several value fields share a column item.
+ * the value captions follow only when several value fields share a column
+ * item, so a one-value pivot's names are its column items, as Excel's legend
+ * lists them.
  */
 function series_name_of(
   output: PivotOutputRead,

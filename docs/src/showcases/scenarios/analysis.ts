@@ -14,20 +14,18 @@ import {
   type CellAddress,
   type CellScalar,
   type ChartDefinition,
-  type ChartSeries,
   type ColumnarData,
   dateToSerial,
   type Grid,
   type PivotDefinition,
   type PivotResultView,
-  type Range,
   type Workbook,
 } from "@sheetwrite/core";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 
 // The analysis showcase: one orders sheet, a pivot of revenue by month and
-// region on a summary sheet, and a line chart that reads the pivot's output.
-// An edit to an order moves the pivot, and the pivot moves the chart.
+// region on a summary sheet, and a PivotChart of that pivot. An edit to an
+// order moves the pivot, and the pivot moves the chart.
 
 export const ORDERS_SHEET = "orders";
 export const SUMMARY_SHEET = "summary";
@@ -172,36 +170,12 @@ export function revenuePivot(orders: StoryOrders): PivotDefinition {
 }
 
 /**
- * A line chart over the pivot's data cells, one series per region. It reads
- * the output that `getPivotResult` reports, without the total row and column,
- * so the chart stays right when the engine's header layout changes.
+ * A line PivotChart of the pivot, one series per region, placed right of the
+ * pivot's output. As an Excel PivotChart, it plots the month items that the
+ * pivot's filters keep and never its totals.
  */
-export function revenueChart(pivot: PivotDefinition, result: PivotResultView): ChartDefinition {
-  const { anchor, headerRows: header_rows, labelCols: label_cols } = result;
-  // The grand-total row and column are the last of each: leave them out.
-  const data_rows = result.rows - header_rows - 1;
-  const data_cols = result.cols - label_cols - 1;
-  const first_row = anchor.row + header_rows;
-  const last_row = first_row + data_rows - 1;
-  // As in Excel, the first header row holds "Column Labels" and the column
-  // field labels follow, outermost first, so the region names are the
-  // innermost column field's row.
-  const region_row = anchor.row + pivot.columns.length;
-  const range = (start_row: number, end_row: number, col: number): Range => ({
-    sheet: SUMMARY_SHEET,
-    start: { row: start_row, col },
-    end: { row: end_row, col },
-  });
-  const categories = range(first_row, last_row, anchor.col + label_cols - 1);
-  const series: ChartSeries[] = Array.from({ length: data_cols }, (_, index) => {
-    const col = anchor.col + label_cols + index;
-
-    return {
-      nameRange: range(region_row, region_row, col),
-      values: range(first_row, last_row, col),
-      categories,
-    };
-  });
+export function revenueChart(result: PivotResultView): ChartDefinition {
+  const { anchor } = result;
 
   return {
     id: CHART_ID,
@@ -217,7 +191,8 @@ export function revenueChart(pivot: PivotDefinition, result: PivotResultView): C
       width: CHART_WIDTH,
       height: CHART_HEIGHT,
     },
-    series,
+    series: [],
+    pivot: PIVOT_ID,
   };
 }
 
@@ -314,7 +289,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       );
     }
 
-    require_applied(grid.setChart(revenueChart(pivot, result), SUMMARY_SHEET), "The revenue chart");
+    require_applied(grid.setChart(revenueChart(result), SUMMARY_SHEET), "The revenue chart");
     dip_order = firstDipOrder(orders);
     grid.setActiveSheet(SUMMARY_SHEET);
     // Start in the empty column between the pivot and the chart: a cell inside
