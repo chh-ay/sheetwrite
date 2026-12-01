@@ -11,7 +11,7 @@ use super::preview_limits::RangeRead;
 use super::{EvalPass, LiteralSources};
 
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY, KIND_FORMULA, RANGE_CELL_LIMIT};
+use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY, KIND_FORMULA};
 
 #[cfg(test)]
 thread_local! {
@@ -38,7 +38,8 @@ pub(crate) struct RangeReader<'a> {
 impl<'a> RangeReader<'a> {
     /// Prepares a walk over `range`. The structural checks match
     /// `eval_range_values`: a missing sheet or a range that starts outside the
-    /// sheet is `#REF!`, and a range over `RANGE_CELL_LIMIT` cells is `#NUM!`.
+    /// sheet is `#REF!`. The walk keeps no values, so unlike the list it has
+    /// no cell limit, as Excel has none.
     pub(crate) fn new(
         store: &'a CellStore,
         range: CellRange,
@@ -65,9 +66,6 @@ impl<'a> RangeReader<'a> {
     ) -> Result<Self, FormulaError> {
         let view = super::range_view::RangeView::clipped(store, range, depth)?;
         let (rows, cols) = view.shape();
-        if (rows as u64).saturating_mul(cols as u64) > RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
         view.charge_preview(read)?;
 
         Ok(Self {
