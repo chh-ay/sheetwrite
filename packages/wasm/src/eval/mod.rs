@@ -87,6 +87,7 @@ use functions::{apply_func, treats_cell_as_reference, FuncAccumulator, Reduction
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
+pub(crate) use lift::value_args;
 use lookup::option_code;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
@@ -2281,6 +2282,7 @@ impl CellStore {
             Func::Offset
             | Func::Indirect
             | Func::Intersect
+            | Func::Single
             | Func::Union
             | Func::Areas
             | Func::Choose
