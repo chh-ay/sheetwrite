@@ -284,6 +284,9 @@ export function parseXml(
   const stack: MutableXmlElement[] = [];
   const child_stream = stream;
   let element_count = 0;
+  // Elements the tree holds: a streamed child and its subtree are released once delivered.
+  let resident_elements = 0;
+  let resident_before_child = 0;
   let cursor = 0;
   let streamed_parent: MutableXmlElement | undefined;
   let streamed_child: MutableXmlElement | undefined;
@@ -342,6 +345,7 @@ export function parseXml(
         return xml_failure(part, `closing tag ${name} does not match`);
       if (streamed_child === current) {
         streamed_child = undefined;
+        resident_elements = resident_before_child;
         if (child_stream) deliver_streamed_child(current, child_stream);
       }
       if (streamed_parent === current) streamed_parent = undefined;
@@ -352,7 +356,8 @@ export function parseXml(
     const end = find_tag_end(xml, open + 1, part);
     const parsed = parse_start_tag(xml.slice(open + 1, end), part, context);
     element_count += 1;
-    assertResource(context, "maxXmlElements", element_count);
+    resident_elements += 1;
+    assertResource(context, "maxXmlElements", resident_elements);
     const element: MutableXmlElement = {
       name: parsed.name,
       attributes: parsed.attributes,
@@ -365,8 +370,10 @@ export function parseXml(
     if (parent) {
       if (streamed_parent === parent) {
         if (parsed.selfClosing) {
+          resident_elements -= 1;
           if (child_stream) deliver_streamed_child(element, child_stream);
         } else {
+          resident_before_child = resident_elements - 1;
           streamed_child = element;
         }
       } else {
@@ -445,6 +452,9 @@ export async function parseXmlChunks(
   let pending = "";
   let declaration_tail = "";
   let element_count = 0;
+  // Elements the tree holds: a streamed child and its subtree are released once delivered.
+  let resident_elements = 0;
+  let resident_before_child = 0;
   let bytes_read = 0;
   let streamed_parent: MutableXmlElement | undefined;
   let streamed_child: MutableXmlElement | undefined;
@@ -565,12 +575,14 @@ export async function parseXmlChunks(
         if (streamed_child === current) {
           deliver(current);
           streamed_child = undefined;
+          resident_elements = resident_before_child;
         }
         if (streamed_parent === current) streamed_parent = undefined;
       } else {
         const parsed = parse_start_tag(pending.slice(cursor + 1, end), part, context);
         element_count += 1;
-        assertResource(context, "maxXmlElements", element_count);
+        resident_elements += 1;
+        assertResource(context, "maxXmlElements", resident_elements);
         const element: MutableXmlElement = {
           name: parsed.name,
           attributes: parsed.attributes,
@@ -581,8 +593,13 @@ export async function parseXmlChunks(
         const parent = stack.at(-1);
         const depth = stack.length + 1;
         if (parent === streamed_parent && parent !== undefined) {
-          if (parsed.selfClosing) deliver(element);
-          else streamed_child = element;
+          if (parsed.selfClosing) {
+            resident_elements -= 1;
+            deliver(element);
+          } else {
+            resident_before_child = resident_elements - 1;
+            streamed_child = element;
+          }
         } else if (parent) parent.children.push(element);
         else roots.push(element);
         if (!parsed.selfClosing) {

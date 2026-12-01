@@ -7,7 +7,7 @@ One ceiling from each area, and what happens above it. The sections below list e
 
 | Area | Ceiling | Above it |
 | --- | --- | --- |
-| Formulas | 1,000,000 cells | A formula range resolves to `#NUM!`. |
+| Formulas | 4,194,304 range cells | A formula range resolves to `#NUM!`. |
 | Transactions | 10,000 operations | The transaction is rejected. |
 | Snapshots | 256 sheets | Loading the snapshot is rejected. |
 | Delimited text | 32 MiB of input | Parsing the text throws an error. |
@@ -54,7 +54,7 @@ The accessibility mirror uses the same virtual window and overscan as the canvas
 | --- | --- | --- | --- | --- |
 | `PARSE_RECURSION_LIMIT` | 256 nested parser levels | Resource defense: bound recursive formula parsing | Deeper syntax is a malformed formula and resolves to `#VALUE!` | Not configurable |
 | `FORMULA_RECURSION_LIMIT` | 256 dependency/evaluation levels | Resource defense: bound recursive dependency evaluation | A deeper dependency or expression resolves to `#NUM!` | Not configurable |
-| `RANGE_CELL_LIMIT` | 1,000,000 materialized cells per formula range | Resource defense: bound range/matrix allocation | An oversized range resolves to `#NUM!` | Not configurable |
+| `RANGE_CELL_LIMIT` | 4,194,304 cells per formula, four whole columns at Excel's 1,048,576-row limit | Resource defense: bound range/matrix allocation (Excel has no such limit) | A formula that reads more range cells resolves to `#NUM!` | Not configurable |
 | `SPILL_MAX_ROWS` / `SPILL_MAX_COLS` | 1,048,576 rows and 16,384 columns per matrix | Compatibility and resource defense: match worksheet axes before allocation | An invalid or oversized dimension resolves to `#NUM!` | Not configurable |
 | `SPILL_MAX_CELLS` / `SPILL_MAX_BYTES` | 1,000,000 cells and 64 MiB value/intermediate storage per matrix operation | Resource defense: bound dynamic arrays, criteria matrices, transforms, and spill materialization | Preflight or materialization resolves to `#NUM!`; no truncated matrix is installed | Not configurable |
 | `SPILL_MAX_RECOMPUTE_CELLS` | 2,000,000 cell operations per dynamic operation, and 2,000,000 array cells per recalculation | Resource defense: bound filtering, sorting, uniqueness comparisons, transforms, grouping work, and the arrays one recalculation produces. `GROUPBY` and `PIVOTBY` count their groups, sorting, result cells and the rows they pass to an aggregate function other than `SUM` or `PERCENTOF`, not their source rows | The operation resolves to `#NUM!`; spill publication remains atomic. Each array formula counts its size against the recalculation's budget before it runs; a size read from a cell or reference counts what the formula produced. The formula that crosses the budget, and every later array formula in that recalculation, resolves to `#NUM!` | Not configurable |
@@ -101,10 +101,10 @@ The store also holds row and column inserts to these limits, so a sheet never gr
 | Owner / resource | Default and unit | Why / evidence class | Behavior above the ceiling | Supported override |
 | --- | --- | --- | --- | --- |
 | `maxSheets` | 256 sheets per workbook | Resource defense: bound sheet-indexed schema/store state | Snapshot or direct workbook construction is rejected | `SnapshotValidationOptions.resourceLimits`, `SheetwriteStoreOptions.snapshotResourceLimits`, or `SnapshotGridOptions.snapshotResourceLimits` |
-| `maxRowsPerSheet` | 1,000,000 rows per sheet | Compatibility: million-row allocation-lazy sheet contract | Rejected before allocation; a row insert past it is rejected with `sheet-rows` | Same snapshot resource-limit paths |
+| `maxRowsPerSheet` | 1,048,576 rows per sheet | Compatibility: Excel's worksheet height, shared with XLSX | Rejected before allocation; a row insert past it is rejected with `sheet-rows` | Same snapshot resource-limit paths |
 | `maxColumnsPerSheet` | 16,384 columns per sheet | Compatibility: worksheet width shared with XLSX | Rejected before allocation; a column insert past it is rejected with `sheet-columns` | Same snapshot resource-limit paths |
 | `maxMetadataEntries` | 1,000,000 aggregate entries | Resource defense: bound names and sheet metadata collections | Rejected during resource preflight | Same snapshot resource-limit paths |
-| `maxSerializedBytes` | 64 MiB of UTF-8 JSON | Resource defense: bound snapshot JSON-safety inspection | Validation returns a resource-limit error | Same snapshot resource-limit paths |
+| `maxSerializedBytes` | 512 MiB of UTF-8 JSON | Resource defense: bound snapshot JSON-safety inspection; the 4,194,304 cells an XLSX import allows take about 320 MiB | Validation returns a resource-limit error | Same snapshot resource-limit paths |
 | `maxLogicalCellsPerSheet` | 4,294,967,295 row-by-column cells per sheet | Resource defense: cap logical area even when paged storage defers allocation | Rejected before dense or paged allocation; an insert past it is rejected with `sheet-cells` | Same snapshot resource-limit paths |
 | `maxDenseCells` | 5,000,000 aggregate cells per dense workbook | Resource defense: bound eager allocation | A sheet that would pass it, at load or by an insert, continues in local pages; paged storage does not consume this budget | Same snapshot resource-limit paths, up to the engine's 5,000,000; choose `storage: "paged"` for allocation-lazy data |
 | `maxLocalPagedCells` | 20,000,000 aggregate logical cells of local sheets | Resource defense: a full local sheet costs about 13 bytes a cell, so local pages stay near 248 MiB (260 MB) | Dense construction is rejected, and so is a row or column insert that would take local sheets past it (`local-paged-cells`) | Same snapshot resource-limit paths, up to the engine's 20,000,000; 0 refuses every sheet past `maxDenseCells` |
@@ -167,23 +167,23 @@ See [durable commits, version gaps, and presence](/docs/features/collaboration/)
 | `maxInputBytes` | 32 MiB compressed input | Resource defense: bound caller input | Import throws before ZIP parsing | `resourceLimits.maxInputBytes` |
 | `maxOutputBytes` | 128 MiB encoded output | Resource defense: bound the returned byte array | Export throws during preflight or after encoding | `resourceLimits.maxOutputBytes` |
 | `maxArchiveEntries` | 1,024 ZIP entries | Resource defense: bound archive fan-out | Import/export throws | `resourceLimits.maxArchiveEntries` |
-| `maxEntryUncompressedBytes` | 64 MiB per ZIP entry | Resource defense: bound one inflated/encoded part | Import/export throws | `resourceLimits.maxEntryUncompressedBytes` |
-| `maxTotalUncompressedBytes` | 256 MiB aggregate ZIP content | Resource defense: bound total inflated/encoded parts | Import/export throws | `resourceLimits.maxTotalUncompressedBytes` |
+| `maxEntryUncompressedBytes` | 256 MiB per ZIP entry | Resource defense: bound one inflated/encoded part; a worksheet of `maxCells` numbers is about 170 MiB | Import/export throws | `resourceLimits.maxEntryUncompressedBytes` |
+| `maxTotalUncompressedBytes` | 512 MiB aggregate ZIP content | Resource defense: bound total inflated/encoded parts | Import/export throws | `resourceLimits.maxTotalUncompressedBytes` |
 | `maxCompressionRatio` | 100:1 uncompressed/compressed | Resource defense: reject zip-bomb-like entries | Import throws | `resourceLimits.maxCompressionRatio` |
 | `maxPreservedBytes` | 64 MiB of compressed kept parts | Resource defense: bound the unmodelled parts a workbook keeps for its next save | The part graph that would pass it is dropped with an `unsupported-feature` warning; import and export go on | `resourceLimits.maxPreservedBytes` |
 | `maxSheets` | 256 worksheets | Resource defense: bound workbook collections | Import/export throws | `resourceLimits.maxSheets` |
 | `maxRowsPerSheet` | 1,048,576 rows per worksheet | Compatibility: SpreadsheetML worksheet height | Import/export throws | `resourceLimits.maxRowsPerSheet` |
 | `maxColumnsPerSheet` | 16,384 columns per worksheet | Compatibility: SpreadsheetML worksheet width | Import/export throws | `resourceLimits.maxColumnsPerSheet` |
-| `maxCells` | 1,000,000 cells accounted by the conversion path | Resource defense: bound conversion work | Import/export throws | Top-level `XlsxWorkbookOptions.maxCells` |
+| `maxCells` | 4,194,304 cells accounted by the conversion path, four whole columns at Excel's 1,048,576-row limit | Resource defense: bound conversion work and memory; importing that many numbers and loading them in a store peaks at about 1.6 GB | Import/export throws | Top-level `XlsxWorkbookOptions.maxCells` |
 | `maxMerges` | 100,000 aggregate merged ranges | Resource defense: bound merge collections | Import/export throws | `resourceLimits.maxMerges` |
 | `maxSharedStrings` | 1,000,000 shared-string entries | Resource defense: bound the shared-string table | Import throws | `resourceLimits.maxSharedStrings` |
 | `maxStyles` | 65,536 style-related records | Resource defense: bound style tables | Import/export throws | `resourceLimits.maxStyles` |
-| `maxXmlElements` | 2,000,000 elements per XML part | Resource defense: bound parser nodes | Import throws | `resourceLimits.maxXmlElements` |
+| `maxXmlElements` | 2,000,000 elements held at once per XML part | Resource defense: bound parser nodes; a worksheet's rows are released once read, so its cells are bounded by `maxCells` | Import throws | `resourceLimits.maxXmlElements` |
 | `maxXmlDepth` | 64 nested elements per XML part | Resource defense: bound parser nesting | Import throws | `resourceLimits.maxXmlDepth` |
 | `maxXmlAttributesPerElement` | 128 attributes per element | Resource defense: bound per-node parsing | Import throws | `resourceLimits.maxXmlAttributesPerElement` |
 | `maxXmlTextBytes` | 16 MiB UTF-8 text per element or attribute | Resource defense: bound XML text accumulation | Import/export throws | `resourceLimits.maxXmlTextBytes` |
 
-Table and workbook conversions account cells according to the active path (for example, table export accounts its rectangular table). Raising dimensions does not add fidelity for unsupported workbook features. A worksheet of up to 1,048,576 rows imports, but a store or grid refuses a snapshot with more than 1,000,000 rows on a sheet unless its own `maxRowsPerSheet` is raised (see [Transactions and snapshots](#transactions-and-snapshots)). See [XLSX compatibility](/docs/import-export/xlsx-export/#workbook-interchange).
+Table and workbook conversions account cells according to the active path (for example, table export accounts its rectangular table). Raising dimensions does not add fidelity for unsupported workbook features. A worksheet of up to 1,048,576 rows, Excel's limit, imports and loads in a store or grid. See [XLSX compatibility](/docs/import-export/xlsx-export/#workbook-interchange).
 
 ## Related guides
 

@@ -49,6 +49,11 @@ export class StoreMutationPolicy {
     private readonly pivotOutputs: PivotOutputProvider = () => [],
     /** Formula results and list sources for rules that need them, built on first use. */
     private readonly reads?: () => ValidationReads,
+    /**
+     * Why a local `setPivot` of this definition is refused, such as Excel's
+     * "PivotTable field name already exists.", or undefined.
+     */
+    private readonly pivotRefusal: (pivot: PivotDefinition) => string | undefined = () => undefined,
   ) {}
 
   /**
@@ -177,6 +182,22 @@ export class StoreMutationPolicy {
             pivots_for,
           ),
         );
+      }
+      // History replays what was already allowed.
+      const pivot_refusal =
+        patch.op === "setPivot" &&
+        commit_reason !== "undo" &&
+        commit_reason !== "redo" &&
+        commit_reason !== "restore"
+          ? this.pivotRefusal(patch.pivot)
+          : undefined;
+      if (pivot_refusal !== undefined) {
+        patch_issues = patch_issues.concat({
+          kind: "invalid-operation",
+          severity: "error",
+          operationIndex: operation_index,
+          message: pivot_refusal,
+        });
       }
 
       let rejected = false;

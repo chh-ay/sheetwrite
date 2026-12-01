@@ -446,6 +446,12 @@ export interface CellNote {
   addr: CellAddress;
   /** The note's plain text. */
   text: string;
+  /**
+   * Whether the note stays shown beside its cell (Excel's Show/Hide Note,
+   * saved in XLSX as the note's `<x:Visible/>`). Hidden by default: the note
+   * shows while the pointer rests on its cell.
+   */
+  visible?: boolean;
 }
 
 /** Atomic or partial handling for locally denied operations. */
@@ -881,7 +887,12 @@ export type DocumentOp =
   | { op: "removeHyperlink"; sheet: SheetId; id: string }
   | { op: "setProtectedRange"; sheet: SheetId; protectedRange: ProtectedRange }
   | { op: "removeProtectedRange"; sheet: SheetId; id: string }
-  | { op: "setNote"; addr: CellAddress; text: string | null }
+  /**
+   * Set, replace or (with `null` or empty text) remove a cell's note.
+   * `visible` shows or hides it beside its cell, as Excel's Show/Hide Note
+   * does; left out, the note keeps its visibility, and a new note is hidden.
+   */
+  | { op: "setNote"; addr: CellAddress; text: string | null; visible?: boolean }
   | { op: "setNamedRange"; namedRange: NamedRangeSnapshot }
   | { op: "removeNamedRange"; name: string; scope?: SheetId }
   | { op: "setCalculation"; calculation: CalculationSettings }

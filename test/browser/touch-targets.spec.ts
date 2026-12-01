@@ -90,7 +90,7 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   await expect(ribbon.getByRole("button", { name: /^Sort/ }).first()).toBeVisible();
 });
 
-test("on a desktop the ribbon's split arrows are 24 px wide and its font, size and number boxes 24 px tall", async ({
+test("on a desktop the ribbon's split arrows and its font, size and number boxes and their list buttons are at least 24 px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
@@ -98,9 +98,11 @@ test("on a desktop the ribbon's split arrows are 24 px wide and its font, size a
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
   const arrows = await targets(page, ".sheetwrite-ribbon .sheetwrite-ribbon-split-arrow");
   const boxes = await targets(page, ".sheetwrite-ribbon input[role=combobox]");
+  const lists = await targets(page, ".sheetwrite-ribbon-combo > .sheetwrite-icon-slot");
   expect(arrows.length).toBeGreaterThan(0);
   expect(boxes.map((target) => target.name)).toEqual(["Font", "Font Size", "Number Format"]);
-  expect(arrows.filter((target) => target.width < 24)).toEqual([]);
+  expect(lists).toHaveLength(3);
+  expect(too_small([...arrows, ...lists])).toEqual([]);
   expect(boxes.filter((target) => target.height < 24)).toEqual([]);
 });
 
@@ -127,7 +129,7 @@ test.describe("on a touch screen", () => {
     }
     const paste = await targets(page, '[aria-label="Paste options"]');
     expect(paste).toHaveLength(1);
-    expect(too_small(paste)).toEqual([]);
+    expect(paste.filter((target) => target.width < 44 || target.height < 44)).toEqual([]);
 
     // The active tab's options button sits in the tab's own right padding.
     const sheet_tabs = await targets(
@@ -502,6 +504,42 @@ test.describe("on a touch screen", () => {
       if (box === null) throw new Error(`${name} has no box`);
       expect(box.height).toBeGreaterThanOrEqual(TOUCH_TARGET);
     }
+  });
+
+  test("the More tabs menu stays open, and picks a tab, with the page scrolled to the ribbon", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const ribbon = page.getByRole("region", { name: "Ribbon" });
+    const more = ribbon.getByRole("button", { name: "More tabs" });
+    // The tab row just under the site's sticky header, where a reader who
+    // scrolled to the grid finds it.
+    await more.evaluate((button) => {
+      const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      window.scrollBy({
+        top: button.getBoundingClientRect().top - header - 16,
+        behavior: "instant",
+      });
+    });
+    await nextFrames(page);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    const box = await more.boundingBox();
+    if (box === null) throw new Error("More tabs has no box");
+
+    // A finger on the button where it is: a locator tap would scroll it first.
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    const formulas = page
+      .getByRole("menu", { name: "More tabs" })
+      .getByRole("menuitem", { name: "Formulas", exact: true });
+    await nextFrames(page);
+    await expect(formulas).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+    await formulas.tap();
+    await expect(ribbon.getByRole("tab", { name: "Formulas", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {

@@ -21,7 +21,7 @@ export function workbookFormulaSources(snapshot: WorkbookSnapshot): string[] {
 export function convertFormulaSources(
   engine: XlsxFormulaEngine,
   formulas: string[],
-  direction: "import" | "export",
+  direction: Parameters<XlsxFormulaEngine["convert"]>[1],
 ): ReadonlyMap<string, string> {
   const converted = engine.convert(formulas, direction);
   const results = new Map<string, string>();

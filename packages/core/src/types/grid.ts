@@ -385,6 +385,19 @@ export interface GridActions {
    * read-only grid.
    */
   dataValidation(): void;
+  /**
+   * Open Excel's Create Table dialog (Insert › Table, Ctrl+T or Ctrl+L). It
+   * starts on the selected range, or the current region around the active
+   * cell, with "My table has headers" checked when the first row looks like
+   * headers. OK makes the range a workbook table named Table1, Table2 and so
+   * on, with Excel's default style, as one undoable step: header cells become
+   * the column names, merged cells in the range are unmerged, and without
+   * headers a header row of Column1, Column2… is inserted above the data. A
+   * range that overlaps another table is refused with Excel's message. The
+   * dialog's code loads the first time it opens. Does nothing on a read-only
+   * grid.
+   */
+  createTable(): void;
   /** Hide the given zero-based rows, or the focus cell's row when none are given. */
   hideRows(rows?: readonly number[]): void;
   /** Show the given zero-based rows again, or every hidden row when none are given. */
@@ -477,15 +490,17 @@ export interface GridActions {
   nextNote(): void;
   /**
    * Excel's Show/Hide Note: keep the focus cell's note on screen beside its
-   * cell, or stop keeping it there. As Excel for the web pins a note, this
-   * lasts for the session; it is not saved in the workbook. Does nothing on a
-   * cell without a note. Its command state is `showHideNote`.
+   * cell, or stop keeping it there, as one undoable step. The note's
+   * `visible` is saved in the workbook and in XLSX, as Excel saves it. Does
+   * nothing on a cell without a note or on a read-only grid. Its command
+   * state is `showHideNote`.
    */
   showHideNote(): void;
   /**
    * Excel's Show All Notes: show every note beside its cell, on every sheet,
-   * or go back to the notes shown one by one. Like {@link GridActions.showHideNote},
-   * it lasts for the session. Its command state is `showAllNotes`.
+   * or only the notes shown with {@link GridActions.showHideNote}. Like
+   * Excel's, it is a display setting for the session, not saved in the
+   * workbook. Its command state is `showAllNotes`.
    */
   showAllNotes(): void;
   /**
@@ -771,7 +786,8 @@ export type KeyboardAction =
   | "unhideColumns"
   | "insertCells"
   | "deleteCells"
-  | "formatCells";
+  | "formatCells"
+  | "createTable";
 
 /** Overrides replace all default keys for an action; null disables that action's keys. */
 export interface KeyboardOptions {
@@ -1339,9 +1355,11 @@ export interface Grid {
    * stay on its row. Typing, F2 and Backspace edit it in the spreadsheet
    * shell's formula bar; a grid without a formula bar does nothing on them,
    * as the cell has no place on screen for its editor. A spreadsheet accepts
-   * any column up to Excel's XFD and widens to it, however narrow the grid;
-   * a data grid only its own columns. Returns false, changing nothing, for a
-   * cell outside the sheet.
+   * any column up to Excel's XFD and widens to it, however narrow the grid,
+   * and any row up to Excel's 1,048,576: rows past the sheet's last row are
+   * added as one undoable change, which a read-only grid or the store's row
+   * limit refuses. A data grid accepts only its own rows and columns. Returns
+   * false, changing nothing, for a cell outside the sheet.
    */
   goToCell(addr: CellAddress): boolean;
   /**
@@ -1805,7 +1823,10 @@ export interface Grid {
    * whole transaction (`"atomic"`) or only itself (`"partial"`).
    */
   setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
-  /** Set the plain-text note on `addr`; null or an empty string removes it. */
+  /**
+   * Set the plain-text note on `addr`; null or an empty string removes it. A
+   * note keeps its visibility (`CellNote.visible`); a new note is hidden.
+   */
   setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
   /** The note on `addr`, or null. */
   getNote(addr: CellAddress): string | null;
