@@ -16,6 +16,7 @@ import { Island } from "../islands/Island.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 import { QueriesStage } from "../showcases/queries/QueriesStage.js";
+import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
 import artStylesheet from "../art/art.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
@@ -90,11 +91,25 @@ function QueriesShowcase() {
         }}
         id="queries"
         stage={
-          <Island
-            component={QueriesStage}
-            name="showcase-queries"
-            props={{ batchRows: FEED_BATCH_ROWS, queryName: REGION_TOTALS_NAME }}
-          />
+          <>
+            <Island
+              component={QueriesStage}
+              name="showcase-queries"
+              props={{ batchRows: FEED_BATCH_ROWS, queryName: REGION_TOTALS_NAME }}
+            />
+            <Island
+              component={ExcelDownload}
+              hydrate="visible"
+              name="showcase-excel-download"
+              props={{
+                filename: "sheetwrite-queries.xlsx",
+                opens:
+                  "Excel lists the saved queries in Data › Queries & Connections as Power Query queries, with the tables they last loaded; this page's sources come from the host, so a refresh in Excel stops with an error.",
+                check: { number: 29, anchor: "29-the-queries-showcase-download" },
+                powerQuery: true,
+              }}
+            />
+          </>
         }
         task={
           <>

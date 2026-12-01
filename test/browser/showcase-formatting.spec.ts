@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import { expect, fitsViewport, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 declare global {
   interface Window {
@@ -65,4 +66,21 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   }
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await fitsViewport(page)).toBe(true);
+});
+
+test("Download .xlsx writes the edited styles and the conditional rule for Excel", async ({
+  page,
+}) => {
+  await page.goto("/showcases/formatting/");
+  await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await page.getByRole("button", { name: "Bold, fill and outline B3:C3", exact: true }).click();
+  await pick(page, "Font", "Georgia");
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-formatting.xlsx");
+  const styles = parts.get("xl/styles.xml") ?? "";
+  expect(styles).toContain('<name val="Georgia"/>');
+  expect(styles).toContain('rgb="FFDDF2E7"');
+  expect(parts.get("xl/worksheets/sheet1.xml")).toContain(
+    '<cfRule type="cellIs" dxfId="0" priority="1" operator="lessThan"><formula>0</formula>',
+  );
 });

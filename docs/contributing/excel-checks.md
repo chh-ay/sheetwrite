@@ -27,6 +27,11 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 27 | none | **Download .xlsx** on [Formatting](https://www.sheetwrite.dev/showcases/formatting/) | none; record what Excel shows |
+| 28 | none | **Download .xlsx** on [Sort](https://www.sheetwrite.dev/showcases/sort/) | none; record what Excel shows |
+| 29 | none | **Download .xlsx** on [Queries](https://www.sheetwrite.dev/showcases/queries/) | none; record what Excel shows |
+| 30 | none | **Download .xlsx** on [Data model](https://www.sheetwrite.dev/showcases/data-model/) | none; record what Excel shows |
+| 31 | none | **Download .xlsx** on [Dashboards](https://www.sheetwrite.dev/showcases/dashboards/) | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -34,7 +39,7 @@ For each check, save the result file under the name given and attach it to the i
 
 Open the file in Excel, do the steps, save it as `excel-checks-0.7.0-excel.xlsx` and attach it to the release tracker. `bun scripts/excel-checks-read.ts excel-checks-0.7.0-excel.xlsx` then prints Sheetwrite's answer against Excel's for each check. It also compares the sort state, data model, links, query and charts Excel saved with the ones Sheetwrite writes, and imports the saved file with Sheetwrite where a check says what the import must keep.
 
-The workbook leaves out the steps that need a second file or a reopened workbook: check 8's look at the Power Query editor and its reopen, check 10's update from `Budget.xlsx` (steps 5 to 7), and check 15's PivotChart Refresh. Check 6 needs Excel for Windows.
+The workbook leaves out the steps that need a second file or a reopened workbook: check 8's look at the Power Query editor and its reopen, check 10's update from `Budget.xlsx` (steps 5 to 7), and check 15's PivotChart Refresh. Check 6 needs Excel for Windows. Checks 27 to 31 open the files the showcase pages download, so the workbook has no sheet for them.
 
 ## 1. Sort order (#353)
 
@@ -327,3 +332,82 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 3. Type `1/2/2026` in C1 and `10` in D1. Select C1:D1 from C1. Sheetwrite: `Average: 1/6/1963` and `Sum: 1/12/2026`. Select D1:C1 from D1. Sheetwrite: `Average: 23017` and `Sum: 46034`.
 
 Record Average and Sum after each step.
+
+## Showcase downloads
+
+The Formatting, Sort, Queries, Data model and Dashboards showcases have a **Download .xlsx** button. It exports the page's live workbook, with the reader's edits, through `toXlsxWorkbook`, and the sentence under it says what Excel shows. Checks 27 to 31 confirm those sentences. Use the live site after the docs deploy that ships the button, or a local docs build (`bun run --cwd docs build`, then `bun scripts/serve-docs.ts`). Press **Download .xlsx** only after the steps each check names, so the file holds those edits.
+
+## 27. The Formatting showcase download
+
+1. On the Formatting showcase, press **Bold, fill and outline B3:C3**, pick **Currency** for the number format and **Georgia** for the font. Press **Download .xlsx**.
+2. Open `sheetwrite-formatting.xlsx`. Write down whether Excel shows a repair message.
+3. On sheet `Q1 operating budget`, write down the font, fill, borders and number format of B3:C3, A1 and G3:G15.
+4. Open **Home › Conditional Formatting › Manage Rules** for D3:D9.
+
+Expected:
+
+- Excel opens the file without a repair message.
+- B3:C3 are bold Georgia on a green fill, with a solid top and bottom border, a dashed left border and a dotted right border, and show `$84,250.00` and `$89,500.00`.
+- A1 is bold Georgia. G3 shows `84250.125` (General) and G5 `$84,250.13`.
+- The cell that names `Northstar Unavailable Font` keeps that font name; Excel draws it in a fallback font.
+- Manage Rules lists one rule, **Cell Value < 0**, with a bold dark red font on a light red fill. D4 and the other negative variances show it.
+
+## 28. The Sort showcase download
+
+The orders have no header row in the cells: the page shows the column names as the grid's headers, and the file has none.
+
+1. On the Sort showcase, press **Sort the view: Revenue, largest first**. Press **Download .xlsx** and save the file as `sort-view.xlsx`.
+2. Reload the page. Press **Sort the cells: Region A–Z, then revenue**. Press **Download .xlsx** and save the file as `sort-cells.xlsx`.
+3. Open `sort-view.xlsx`. Write down A1:F3 of sheet `Orders`. Select A1 and open **Data › Sort**. Write down the levels the Sort dialog shows.
+4. Open `sort-cells.xlsx`. Write down A1:F3 of sheet `Orders`, and B1:B3 of sheet `Watch`.
+
+Expected:
+
+- Excel opens both files without a repair message.
+- `sort-view.xlsx`: row 1 is still `ORD-1001`, Americas, Ana Ruiz, 4, $18.00, $72: the rows are in their original order. The file has the sort state A1:F40 by column F, largest first (`<sortState ref="A1:F40"><sortCondition ref="F1:F40" descending="1"/>`); write down whether the Sort dialog shows it as a level.
+- `sort-cells.xlsx`: the rows are sorted by Region A to Z, then by Revenue, as on the page, and the Watch formulas read the new row 1, as Sheetwrite shows them.
+
+## 29. The Queries showcase download
+
+The page's queries read sources the host page supplies, not a file or URL, so their M starts with `error Error.Record("Sheetwrite.HostSource", …)`. The export warns that each query's source locator and conversion culture differ in Excel.
+
+1. On the Queries showcase, press **Download .xlsx**.
+2. Open `sheetwrite-queries.xlsx`. If Excel shows a security bar, select **Enable Content**.
+3. Open **Data › Queries & Connections**. Write down the queries it lists. Right-click `Region totals` and select **Edit**. Write down the applied steps and close the Power Query editor without changes.
+4. Write down the tables `RegionTotals` on sheet `Report` and `LargeOrders` on sheet `Large orders`, and E1:F3 of `Report`.
+5. Select **Data › Refresh All**. Write down the error Excel shows.
+
+Expected:
+
+- Excel opens the file without a repair message.
+- Queries & Connections lists `Regions`, `Region totals` and `Large orders`. `Region totals` opens in the Power Query editor with the steps Source, Typed and Step 1 to Step 4.
+- The tables hold the values the page showed when you downloaded, and E1:F3 read them.
+- Refresh All stops with the error `The host application supplies this source.` for each query and leaves the tables as they are.
+
+## 30. The Data model showcase download
+
+1. On the Data model showcase, press **Download .xlsx**. The export warns that the pivot `Revenue by group` was written as cells.
+2. Open `sheetwrite-data-model.xlsx`.
+3. Write down the pivot's cells on sheet `Report`, and the tables on sheets `Orders` and `Lookups`.
+4. Open **Data › Relationships** and, if your Excel has it, **Data › Data Model › Manage Data Model**.
+
+Expected:
+
+- Excel opens the file without a repair message.
+- `Report` holds the pivot's values, with the measure `Average order`, as plain cells: Excel shows no PivotTable there.
+- `Orders` holds the table `Orders`, and `Lookups` the tables `Products` and `Regions`.
+- Excel lists no relationship, no data model table and no measure.
+
+## 31. The Dashboards showcase download
+
+1. On the Dashboards showcase, press **Download .xlsx**. The export warns that the dashboard was written as a worksheet of its current values and charts, and that each slicer's values were written from the top left of its box.
+2. Open `sheetwrite-dashboard.xlsx` and select sheet `Sales dashboard`.
+3. Write down the KPI values, the slicer values, the pivot's cells and the chart's title, categories and column heights.
+4. Select a slicer value's cell and a pivot cell. Write down whether Excel shows a slicer or the **PivotTable Analyze** tab.
+
+Expected:
+
+- Excel opens the file without a repair message.
+- The KPI values, the slicer values and the pivot's values are plain cells with the values the page showed.
+- The chart `Revenue by region` draws the same columns as the page.
+- Excel shows no slicer and no PivotTable: the dashboard is static.
