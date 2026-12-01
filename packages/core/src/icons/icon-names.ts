@@ -97,6 +97,8 @@ export const ICON_NAMES = [
   "pivotTable",
   "pivotChart",
   "table",
+  "formatAsTable",
+  "resizeTable",
   "insertFunction",
   "defineName",
   "nameManager",

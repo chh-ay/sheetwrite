@@ -139,6 +139,47 @@ interface RibbonZoomSpec extends CommandIdentity {
   readonly kind: "zoom";
 }
 
+/**
+ * A gallery of styles under a large button (Format as Table): headed
+ * sections of thumbnails, the selected one marked. A pick runs `apply`.
+ */
+export interface RibbonGallerySpec extends CommandIdentity {
+  readonly kind: "gallery";
+  readonly label: string;
+  readonly icon: IconName;
+  readonly availability: RibbonAvailability;
+  readonly sections: readonly {
+    readonly label: string;
+    readonly items: readonly { readonly value: string; readonly label: string }[];
+  }[];
+  /** A picture of `value` in the grid's theme. */
+  readonly thumbnail: (grid: Grid, value: string) => HTMLElement;
+  /** The value to mark as chosen now, if any. */
+  readonly selected?: (grid: Grid) => string | null;
+  readonly apply: (grid: Grid, value: string) => unknown;
+}
+
+/** A checkbox with its label, as Excel's Table Style Options. */
+export interface RibbonCheckSpec extends CommandIdentity {
+  readonly kind: "check";
+  readonly label: string;
+  readonly availability: RibbonAvailability;
+  readonly read: (grid: Grid) => boolean;
+  readonly apply: (grid: Grid, checked: boolean) => unknown;
+}
+
+/** A labelled text box that applies on Enter or when it loses focus, as Excel's Table Name. */
+export interface RibbonFieldSpec extends CommandIdentity {
+  readonly kind: "field";
+  readonly label: string;
+  /** Width of the box in characters. */
+  readonly chars: number;
+  readonly availability: RibbonAvailability;
+  readonly read: (grid: Grid) => string;
+  /** Apply `value`; returns Excel's message when it refuses it, or null. */
+  readonly apply: (grid: Grid, value: string) => string | null;
+}
+
 export type RibbonControlSpec =
   | RibbonButtonSpec
   | RibbonMenuSpec
@@ -146,6 +187,9 @@ export type RibbonControlSpec =
   | RibbonColorSpec
   | RibbonFormSpec
   | RibbonPlacementSpec
+  | RibbonGallerySpec
+  | RibbonCheckSpec
+  | RibbonFieldSpec
   | RibbonZoomSpec;
 
 /**

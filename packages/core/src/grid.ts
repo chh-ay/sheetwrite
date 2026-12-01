@@ -68,7 +68,7 @@ import {
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogHost } from "./grid-dialogs.js";
+import { registerDialogHost, registerTableCommandsHost } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -86,6 +86,7 @@ import {
   type PaintedWindowTransform,
   ReadWindowController,
 } from "./read-window-controller.js";
+import { regionStylesTransform } from "./region-styles.js";
 import {
   createRuntimeResourceSnapshot,
   type RuntimeMemoryObservation,
@@ -133,6 +134,7 @@ import {
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import { checkStylePart } from "./style-parts.js";
+import { tableRegion } from "./table-styles.js";
 import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
@@ -747,6 +749,12 @@ export class GridImpl implements Grid {
   private readonly virtual_column_targets = new Map<SheetId, number>();
   /** Format Cells' preview of the selection while the dialog is open; nothing reaches the document. */
   private format_preview: PaintedWindowTransform | null = null;
+  /** The active sheet's table styles, kept until its tables or the theme change. */
+  private region_styles: {
+    readonly tables: Sheet["tables"];
+    readonly theme: Theme;
+    readonly transform: PaintedWindowTransform | null;
+  } | null = null;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
   /** Each sheet's selection and scroll when another sheet became active. */
@@ -1137,6 +1145,10 @@ export class GridImpl implements Grid {
       icons: () => this.config?.icons,
     };
     registerDialogHost(this, this.dialog_host);
+    registerTableCommandsHost(this, () => ({
+      dialogs: this.dialog_host,
+      cells: this.cell_commands(),
+    }));
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
@@ -1481,6 +1493,7 @@ export class GridImpl implements Grid {
       onEngineTrap: (cause) => {
         this.on_engine_failed(stopEngine(cause, this.engine_generation));
       },
+      regionStyles: () => this.region_styles_window(),
       previewWindow: () => this.format_preview,
     });
 
@@ -2259,6 +2272,19 @@ export class GridImpl implements Grid {
     this.geometry.rebuildColumns();
     this.read_windows.invalidateColumns();
     this.aria_mirror?.setColumnCount(this.geometry.columnIndices.length);
+  }
+
+  /** The window transform that draws the active sheet's table styles under the cells' own. */
+  private region_styles_window(): PaintedWindowTransform | null {
+    const { tables } = this.sheet();
+    const cached = this.region_styles;
+    if (cached !== null && cached.tables === tables && cached.theme === this.theme) {
+      return cached.transform;
+    }
+    const regions = (tables ?? []).flatMap((table) => tableRegion(table, this.theme) ?? []);
+    const transform = regionStylesTransform(regions, (row) => this.to_data_row(row));
+    this.region_styles = { tables, theme: this.theme, transform };
+    return transform;
   }
 
   private to_data_row(view_row: number): number {
@@ -3626,11 +3652,11 @@ export class GridImpl implements Grid {
     );
   }
 
-  /** Insert › Table; the command and its dialog load the first time it opens. */
-  private create_table(): void {
-    this.load_command(import("./create-table.js"), ({ createTableCommand: create_table }) => {
+  /** Insert › Table and Format as Table; the command and its dialog load the first time it opens. */
+  private create_table(style?: string): void {
+    this.load_command(import("./table-commands.js"), ({ createTableCommand: create_table }) => {
       if (this.lifetime.closed) return;
-      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() });
+      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() }, style);
     });
   }
 
@@ -4706,7 +4732,7 @@ export class GridImpl implements Grid {
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),
       dataValidation: () => this.data_validation(),
-      createTable: () => this.create_table(),
+      createTable: (options) => this.create_table(options?.style),
       hideRows: (rows) => {
         const span = this.selected_rows();
         const targets =

@@ -286,6 +286,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             href: "/docs/features/formatting/conditional-formats/",
             icon: "conditional",
           },
+          {
+            label: "Tables and table styles",
+            href: "/docs/features/formatting/table-styles/",
+            icon: "table",
+            added: RELEASE,
+          },
         ],
       },
       {

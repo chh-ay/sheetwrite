@@ -1,8 +1,12 @@
 import type { DialogHost } from "./dialog.js";
+import type { TableCommandsHost } from "./table-commands.js";
 import type { Grid } from "./types/grid.js";
 
 /** Each grid's dialog host, so chrome built outside the grid (the shell's name box) opens its dialogs. */
 const hosts = new WeakMap<Grid, DialogHost>();
+
+/** Each grid's table commands host, so the ribbon's Table Design tab runs them. */
+const table_hosts = new WeakMap<Grid, () => TableCommandsHost>();
 
 export function registerDialogHost(grid: Grid, host: DialogHost): void {
   hosts.set(grid, host);
@@ -11,4 +15,13 @@ export function registerDialogHost(grid: Grid, host: DialogHost): void {
 /** The host that opens `grid`'s dialogs; undefined for a grid that registered none. */
 export function dialogHostOf(grid: Grid): DialogHost | undefined {
   return hosts.get(grid);
+}
+
+export function registerTableCommandsHost(grid: Grid, host: () => TableCommandsHost): void {
+  table_hosts.set(grid, host);
+}
+
+/** What `grid`'s table commands (`table-commands.ts`) use; undefined for a grid that registered none. */
+export function tableCommandsHostOf(grid: Grid): TableCommandsHost | undefined {
+  return table_hosts.get(grid)?.();
 }

@@ -385,6 +385,14 @@
       "column": 10,
       "row": 7
     },
+    "formatAsTable": {
+      "column": 11,
+      "row": 7
+    },
+    "resizeTable": {
+      "column": 12,
+      "row": 7
+    },
     "insertFunction": {
       "column": 0,
       "row": 8
