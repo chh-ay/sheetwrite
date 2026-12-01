@@ -467,6 +467,28 @@ export interface GridActions {
    */
   deleteNote(): void;
   /**
+   * Excel's Previous Note: select the note before the active cell, in sheet
+   * order and then by rows, wrapping from the first note to the last, and
+   * open its editor; a read-only grid shows the note. Hidden sheets are
+   * skipped. Does nothing in a workbook without notes.
+   */
+  previousNote(): void;
+  /** Excel's Next Note: as {@link GridActions.previousNote}, forwards. */
+  nextNote(): void;
+  /**
+   * Excel's Show/Hide Note: keep the focus cell's note on screen beside its
+   * cell, or stop keeping it there. As Excel for the web pins a note, this
+   * lasts for the session; it is not saved in the workbook. Does nothing on a
+   * cell without a note. Its command state is `showHideNote`.
+   */
+  showHideNote(): void;
+  /**
+   * Excel's Show All Notes: show every note beside its cell, on every sheet,
+   * or go back to the notes shown one by one. Like {@link GridActions.showHideNote},
+   * it lasts for the session. Its command state is `showAllNotes`.
+   */
+  showAllNotes(): void;
+  /**
    * Open a list of the column's entries under the focus cell, as Alt+Down does.
    * This is Excel's Pick From Drop-down List: the text entries of the column
    * above and below the cell, sorted. Does nothing when there are none, or on a
@@ -513,6 +535,8 @@ export type ToolbarActionName =
   | "versionHistory"
   | "saveVersion"
   | "newDashboard"
+  | "showHideNote"
+  | "showAllNotes"
   | "undo"
   | "redo"
   | "separator";
@@ -667,6 +691,7 @@ export type ContextMenuActionName =
   | "exportXlsx"
   | "editNote"
   | "deleteNote"
+  | "showHideNote"
   | "pivotFields"
   | "insertCells"
   | "deleteCells"
