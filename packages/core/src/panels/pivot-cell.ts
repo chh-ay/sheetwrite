@@ -71,11 +71,7 @@ const GRAND_TOTAL_LABEL = "Grand Total";
  * for an item of the `n`th column field. A subtotal shows "Total" at its own
  * depth with blanks below it, the grand total "Grand Total" at the top.
  */
-function column_depth(
-  pivot: PivotDefinition,
-  result: PivotResultView,
-  col: number,
-): number {
+function column_depth(pivot: PivotDefinition, result: PivotResultView, col: number): number {
   const width = pivot.columns.length;
   for (let level = 0; level < width; level++) {
     const label = result.cells[(1 + level) * result.cols + col];
@@ -101,44 +97,55 @@ function column_items(pivot: PivotDefinition, result: PivotResultView, col: numb
 }
 
 /**
- * The row items of data row `data_row` (counted below the header): a
- * tabular row repeats its outer labels in its label columns; a compact row
- * shows its own label, and each outer item is the nearest row above at the
- * next depth up, as subtotals come before their items.
+ * The row items of every data row (counted below the header): a tabular row
+ * repeats its outer labels in its label columns; a compact row shows its own
+ * label, and each outer item is the row above it one depth up, as subtotals
+ * come before their items.
  */
-function row_items(
+function row_paths(
   pivot: PivotDefinition,
   result: PivotResultView,
   depths: Uint32Array,
-  data_row: number,
-): PivotItem[] {
-  const depth = depths[data_row] ?? 0;
+): PivotItem[][] {
   const label = (row: number, col: number): CellScalar =>
     result.cells[(result.headerRows + row) * result.cols + col] ?? null;
-  const items: PivotItem[] = [];
-  if (pivot.layout === "tabular") {
+  const tabular = pivot.layout === "tabular";
+  const paths: PivotItem[][] = [];
+  let open: PivotItem[] = [];
+  for (let row = 0; row < depths.length; row++) {
+    const depth = depths[row] ?? 0;
+    const items: PivotItem[] = [];
     for (let level = 0; level < depth; level++) {
       const field = pivot.rows[level];
-      if (field !== undefined) items.push({ field, value: label(data_row, level) });
+      if (field === undefined) break;
+      const value = tabular
+        ? label(row, level)
+        : level === depth - 1
+          ? label(row, 0)
+          : (open[level]?.value ?? null);
+      items.push({ field, value });
     }
-    return items;
+    open = items;
+    paths.push(items);
   }
+  return paths;
+}
 
-  let wanted = depth;
-  for (let row = data_row; row >= 0 && wanted > 0; row--) {
-    if (depths[row] !== wanted) continue;
-    const field = pivot.rows[wanted - 1];
-    if (field !== undefined) items.unshift({ field, value: label(row, 0) });
-    wanted--;
-  }
-  return items;
+/** One computed worksheet pivot's output, read once, to look up many of its cells. */
+export interface PivotOutput {
+  readonly sheet: SheetId;
+  readonly pivot: PivotDefinition;
+  readonly result: PivotResultView;
+  /** The row items of each data row, top to bottom below the header. */
+  readonly rowPaths: readonly (readonly PivotItem[])[];
 }
 
 /**
- * The cell of a computed worksheet pivot at `address`, or null outside every
- * pivot's output, on the default engine, and on a pivot that shows an error.
+ * The computed worksheet pivot whose output holds `address`, or null outside
+ * every pivot's output, on the default engine, and on a pivot that shows an
+ * error or nothing.
  */
-export function pivotCellAt(grid: Grid, address: CellAddress): PivotCell | null {
+export function pivotOutputAt(grid: Grid, address: CellAddress): PivotOutput | null {
   const engine = storeEngine(grid.store);
   const hit = engine
     ?.pivotOutputs(address.sheet)
@@ -153,20 +160,37 @@ export function pivotCellAt(grid: Grid, address: CellAddress): PivotCell | null 
   const result = pivot ? grid.getPivotResult(address.sheet, pivot.id) : null;
   if (!engine || !pivot || result?.status !== "ok" || result.headerRows === 0) return null;
 
-  const row = address.row - result.anchor.row;
-  const col = address.col - result.anchor.col;
+  const depths =
+    pivot.rows.length > 0
+      ? engine.pivotRowDepths(address.sheet, pivot.id)
+      : new Uint32Array(Math.max(0, result.rows - result.headerRows));
+  if (depths === null) return null;
+  return { sheet: address.sheet, pivot, result, rowPaths: row_paths(pivot, result, depths) };
+}
+
+/** The cell at output row `row`, column `col` (from the anchor) of `output`. */
+export function pivotOutputCell(output: PivotOutput, row: number, col: number): PivotCell {
+  const { pivot, result } = output;
   const value_slots = Math.max(1, pivot.values.length);
   const offset = col - result.labelCols;
-  const slot = offset >= 0 && offset % value_slots < pivot.values.length ? offset % value_slots : null;
+  const slot =
+    offset >= 0 && offset % value_slots < pivot.values.length ? offset % value_slots : null;
   const columns = pivot.columns.length;
   const tabular = pivot.layout === "tabular";
-  const base = { sheet: address.sheet, pivot, result };
+  const base = { sheet: output.sheet, pivot, result };
 
   if (row < result.headerRows) {
     const last = row === result.headerRows - 1;
     if (col < result.labelCols) {
       if (row === 0 && col === 0 && columns > 0 && pivot.values.length === 1 && !last) {
-        return { ...base, area: "valueHeader", rowItems: [], columnItems: [], value: 0, field: null };
+        return {
+          ...base,
+          area: "valueHeader",
+          rowItems: [],
+          columnItems: [],
+          value: 0,
+          field: null,
+        };
       }
       const field = tabular ? pivot.rows[col] : undefined;
       return {
@@ -213,10 +237,7 @@ export function pivotCellAt(grid: Grid, address: CellAddress): PivotCell | null 
     };
   }
 
-  const data_row = row - result.headerRows;
-  const depths =
-    pivot.rows.length > 0 ? engine.pivotRowDepths(address.sheet, pivot.id) : new Uint32Array(0);
-  const items = depths === null ? [] : row_items(pivot, result, depths, data_row);
+  const items = output.rowPaths[row - result.headerRows] ?? [];
   if (col < result.labelCols) {
     const level = tabular ? col : items.length - 1;
     const field = level >= 0 && level < items.length ? pivot.rows[level] : undefined;
@@ -237,4 +258,19 @@ export function pivotCellAt(grid: Grid, address: CellAddress): PivotCell | null 
     value: slot,
     field: null,
   };
+}
+
+/**
+ * The cell of a computed worksheet pivot at `address`, or null outside every
+ * pivot's output, on the default engine, and on a pivot that shows an error.
+ */
+export function pivotCellAt(grid: Grid, address: CellAddress): PivotCell | null {
+  const output = pivotOutputAt(grid, address);
+  return output === null
+    ? null
+    : pivotOutputCell(
+        output,
+        address.row - output.result.anchor.row,
+        address.col - output.result.anchor.col,
+      );
 }

@@ -554,6 +554,35 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m17.5 7 2 2 2-2",
       ],
     ],
+    // Show Details: the pivot's grid, and an arrow from it down to the
+    // source rows it lists on a new sheet.
+    [
+      "pivotShowDetails",
+      [
+        tint("M3 6.5V4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v2Z"),
+        frame(3, 3, 10, 9),
+        "M3 6.5h10M7 6.5V12",
+        "M8 12v6.5h3.5m-2-2 2 2-2 2",
+        "M14.5 14.5h6.5M14.5 18.5h6.5",
+      ],
+    ],
+    // Field Settings and Value Field Settings: a field list's chip over two
+    // sliders, the settings it opens.
+    [
+      "pivotFieldSettings",
+      [
+        tint(frame(3, 4, 18, 6)),
+        frame(3, 4, 18, 6),
+        "M6 7h7",
+        "M3 15.5h18M3 19.5h18",
+        bold("M8 15.5h.01M16 19.5h.01"),
+      ],
+    ],
+    // Remove "Field": the field's chip with Delete's cross.
+    [
+      "pivotRemoveField",
+      [tint(frame(3, 9, 11, 6)), frame(3, 9, 11, 6), "M6 12h5", "m16.5 9.5 5 5m0-5-5 5"],
+    ],
   ],
   // Formulas: functions, names and formula help.
   [

@@ -9,8 +9,8 @@ import { Scope } from "../scope.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { ChartRef } from "../types/chart.js";
-import type { SheetId } from "../types/coordinates.js";
-import type { Grid, IconOverrides } from "../types/grid.js";
+import type { CellAddress, SheetId } from "../types/coordinates.js";
+import type { ContextMenuItem, Grid, IconOverrides } from "../types/grid.js";
 import type {
   attachPanels,
   followChart,
@@ -30,6 +30,10 @@ import type {
   openSlicerPanel,
   openSortPanel,
   syncPivotPanel,
+  pivotMenu,
+  pivotCellDoubleClick,
+  editPivotCell,
+  pivotDataFormula,
 } from "./panel-controller.js";
 
 interface PanelController {
@@ -51,6 +55,10 @@ interface PanelController {
   openSlicerPanel: typeof openSlicerPanel;
   openSortPanel: typeof openSortPanel;
   syncPivotPanel: typeof syncPivotPanel;
+  pivotMenu: typeof pivotMenu;
+  pivotCellDoubleClick: typeof pivotCellDoubleClick;
+  editPivotCell: typeof editPivotCell;
+  pivotDataFormula: typeof pivotDataFormula;
 }
 
 /** A pivot whose output holds the focus cell. */
@@ -217,6 +225,70 @@ export function showPivotFields(grid: Grid): void {
   if (hit === null) return;
 
   requestPanel(grid, (controller) => controller.openPivotPanel(grid, hit.sheet, hit.id));
+}
+
+/**
+ * The PivotTable menu for `cell`, or null outside every pivot. The menu is
+ * part of the panel chunk, which a selected pivot cell loads; before it has
+ * loaded, a pivot cell gets Copy, Format Cells and Show Field List, never
+ * the cell commands the output refuses.
+ */
+export function pivotMenuAt(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
+  const controller = state_of(grid).controller;
+  if (controller !== null) return controller.pivotMenu(grid, cell);
+  if (pivotAt(grid, cell) === null) return null;
+  void loadPanels(grid);
+  // `clearFormat` is the ribbon's stand-in for every edit command: a
+  // read-only grid edits no pivot, so it offers Copy only.
+  return grid.getCommandState("clearFormat").disabled
+    ? [{ action: "copy" }]
+    : [{ action: "copy" }, { action: "formatCells" }, { action: "pivotFields" }];
+}
+
+/**
+ * Whether a pivot's placed output holds `cell`, from the engine's output
+ * rectangles alone: a double-click, an entry and a pointed formula reference
+ * ask, so it reads no cells.
+ */
+function in_pivot_output(grid: Grid, cell: CellAddress): boolean {
+  return (
+    storeEngine(grid.store)
+      ?.pivotOutputs(cell.sheet)
+      .some(
+        ({ range }) =>
+          cell.row >= range.start.row &&
+          cell.row <= range.end.row &&
+          cell.col >= range.start.col &&
+          cell.col <= range.end.col,
+      ) ?? false
+  );
+}
+
+/** A double-click on `cell`: true when a pivot's output holds it, which never opens the cell editor. */
+export function pivotDoubleClickAt(grid: Grid, cell: CellAddress): boolean {
+  if (!in_pivot_output(grid, cell)) return false;
+  requestPanel(grid, (controller) => controller.pivotCellDoubleClick(grid, cell));
+  return true;
+}
+
+/** An entry typed over `cell`: true when a pivot's output holds it, which takes the entry. */
+export function pivotEntryAt(grid: Grid, cell: CellAddress, text: string): boolean {
+  if (!in_pivot_output(grid, cell)) return false;
+  requestPanel(grid, (controller) => controller.editPivotCell(grid, cell, text));
+  return true;
+}
+
+/**
+ * Generate GetPivotData: the `GETPIVOTDATA(...)` a formula on sheet `from`
+ * gets for pointing at `cell`, or null for a plain reference. A pointed
+ * pivot cell loads the panel chunk, if it has not loaded, for the next point.
+ */
+export function pivotReferenceAt(grid: Grid, cell: CellAddress, from: SheetId): string | null {
+  if (!in_pivot_output(grid, cell)) return null;
+  const controller = state_of(grid).controller;
+  if (controller !== null) return controller.pivotDataFormula(grid, cell, from);
+  void loadPanels(grid);
+  return null;
 }
 
 /**

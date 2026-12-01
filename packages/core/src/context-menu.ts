@@ -2,7 +2,7 @@ import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
-import { pivotAt } from "./panels/panel-loader.js";
+import { pivotMenuAt } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type {
   ContextMenuActionName,
@@ -24,12 +24,6 @@ function default_items(grid: Grid): ContextMenuItem[] {
   const has_note = (context: ContextMenuContext): boolean =>
     context.cell !== null && grid.getNote(context.cell) !== null;
 
-  // The field list edits the pivot, so a grid that cannot edit (read-only) does
-  // not offer it. `clearFormat` is the ribbon's stand-in for every edit command.
-  const in_pivot = (context: ContextMenuContext): boolean =>
-    context.cell !== null &&
-    !grid.getCommandState("clearFormat").disabled &&
-    pivotAt(grid, context.cell) !== null;
   return [
     { action: "cut" },
     { action: "copy" },
@@ -126,8 +120,6 @@ function default_items(grid: Grid): ContextMenuItem[] {
     { action: "separator" },
     { action: "formatCells" },
     { action: "pickFromList", visible: (context) => context.cell !== null },
-    { action: "separator" },
-    { action: "pivotFields", visible: in_pivot },
     { action: "separator" },
     { action: "editNote", label: "New Note", visible: (context) => !has_note(context) },
     { action: "editNote", visible: has_note },
@@ -457,6 +449,7 @@ export class ContextMenu {
     const active = document.activeElement;
     this.return_focus = active instanceof HTMLElement && !this.owns_element(active) ? active : null;
 
+    // A pivot's output gets Excel's PivotTable menu in place of the cell menu.
     const configured = this.config.contextMenu;
     const rows =
       items ??
@@ -464,7 +457,7 @@ export class ContextMenu {
         ? configured(context)
         : Array.isArray(configured)
           ? configured
-          : default_items(this.grid));
+          : ((context.cell && pivotMenuAt(this.grid, context.cell)) ?? default_items(this.grid)));
     this.fill(this.el, rows, context);
 
     const menu = this.el;
@@ -630,14 +623,21 @@ export class ContextMenu {
     // Separators never reach here (fill draws them); the guard narrows the type.
     const built_in = action === "separator" ? undefined : action;
 
-    // Every row keeps the icon column, so labels line up with or without a glyph.
+    // Every row keeps the icon column, so labels line up with or without a
+    // glyph. An option row shows a check mark there when it is on, as Excel's.
     const icon_slot = document.createElement("span");
     icon_slot.className = "sheetwrite-icon-slot";
     icon_slot.setAttribute("aria-hidden", "true");
+    const checked = typeof item.checked === "function" ? item.checked(context) : item.checked;
     const icon_name =
       item.icon ??
       (built_in !== undefined && built_in !== "pickFromList" ? ACTION_ICON[built_in] : undefined);
-    if (icon_name) icon_slot.append(iconNode(icon_name, this.config.icons));
+    if (checked !== undefined) {
+      row.setAttribute("role", "menuitemcheckbox");
+      row.setAttribute("aria-checked", String(checked));
+    } else if (icon_name) {
+      icon_slot.append(iconNode(icon_name, this.config.icons));
+    }
     row.appendChild(icon_slot);
 
     const label = document.createElement("span");

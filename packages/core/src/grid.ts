@@ -78,7 +78,14 @@ import { type NoteCell, type NotedCell, NotePopover } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import { ObjectLayer } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
-import { attachPanelTriggers, showPivotFields, showSortPanel } from "./panels/panel-loader.js";
+import {
+  attachPanelTriggers,
+  pivotDoubleClickAt,
+  pivotEntryAt,
+  pivotReferenceAt,
+  showPivotFields,
+  showSortPanel,
+} from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -1249,6 +1256,10 @@ export class GridImpl implements Grid {
           () => import("./pivot-dropdown.js"),
           (pivots, host) => pivots.openPivotDropdown(host, button),
         ),
+      pivotDoubleClick: (cell) => pivotDoubleClickAt(this, cell),
+      pivotEntry: (cell, text) => pivotEntryAt(this, cell, text),
+      pivotReference: (cell, from) =>
+        this.config?.generateGetPivotData === false ? null : pivotReferenceAt(this, cell, from),
       holdKey: (key) => this.command_loads > 0 && this.held_keys.push(key) > 0,
       autoComplete: () => this.config?.autoComplete !== false,
       store: this.store,
