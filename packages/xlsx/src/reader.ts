@@ -22,7 +22,12 @@ import {
   workbookCalculation,
   extendSheet,
 } from "./reader-workbook.js";
-import { boundedErrorText, validateReadSnapshot, type XlsxCodecContext } from "./resources.js";
+import {
+  boundedErrorText,
+  emitWarning,
+  validateReadSnapshot,
+  type XlsxCodecContext,
+} from "./resources.js";
 import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
 import { xmlChild } from "./xml.js";
 
@@ -38,37 +43,60 @@ function has_custom_xml(package_file: OpcPackage): boolean {
 }
 
 /**
- * Expand shared formulas, then convert every formula source to editor
- * spelling, in one engine session. A workbook without formulas leaves the
- * engine unloaded.
+ * Expand shared formulas, convert every formula source to editor spelling,
+ * then drop each defined name a store would refuse, in one engine session.
+ * Each dropped name is a warning, so one name never fails the workbook. A
+ * workbook without formulas or names leaves the engine unloaded.
  */
 async function import_workbook_formulas(
   snapshot: WorkbookSnapshot,
   shared_formulas: readonly SharedFormulaGroup[],
   context: XlsxCodecContext,
 ): Promise<void> {
-  if (shared_formulas.length === 0 && workbookFormulaSources(snapshot).length === 0) return;
+  const named_ranges = snapshot.workbook.namedRanges ?? [];
+  if (
+    shared_formulas.length === 0 &&
+    named_ranges.length === 0 &&
+    workbookFormulaSources(snapshot).length === 0
+  ) {
+    return;
+  }
 
-  const converted = await withXlsxFormulaEngine((engine) => {
+  const refused = await withXlsxFormulaEngine((engine) => {
     expandSharedFormulas(engine, shared_formulas, context);
-    return convertFormulaSources(engine, workbookFormulaSources(snapshot), "import");
-  });
-  for (const sheet of snapshot.sheets) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        if (cell.value.kind !== "formula") continue;
-        const source = converted.get(cell.value.src);
-        if (source === undefined) throw new Error("Missing imported cell formula");
-        cell.value.src = source;
+    const converted = convertFormulaSources(engine, workbookFormulaSources(snapshot), "import");
+    for (const sheet of snapshot.sheets) {
+      for (const block of sheet.cells) {
+        for (const cell of block.cells) {
+          if (cell.value.kind !== "formula") continue;
+          const source = converted.get(cell.value.src);
+          if (source === undefined) throw new Error("Missing imported cell formula");
+          cell.value.src = source;
+        }
       }
     }
+    for (const named of named_ranges) {
+      if (named.formula === undefined) continue;
+      const source = converted.get(named.formula);
+      if (source === undefined) throw new Error("Missing imported defined-name formula");
+      named.formula = source;
+    }
+    return engine.refusedNames(snapshot);
+  });
+  if (refused.size === 0) return;
+
+  for (const [named, reason] of refused) {
+    const scope_sheet = snapshot.sheets.find((sheet) => sheet.id === named.scope);
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `Defined name ${named.name} was dropped because ${reason}`,
+      name: named.name,
+      ...(scope_sheet ? { sheet: scope_sheet.name } : {}),
+    });
   }
-  for (const named of snapshot.workbook.namedRanges ?? []) {
-    if (named.formula === undefined) continue;
-    const source = converted.get(named.formula);
-    if (source === undefined) throw new Error("Missing imported defined-name formula");
-    named.formula = source;
-  }
+  const kept = named_ranges.filter((named) => !refused.has(named));
+  if (kept.length > 0) snapshot.workbook.namedRanges = kept;
+  else delete snapshot.workbook.namedRanges;
 }
 
 async function workbook_data_model(

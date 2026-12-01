@@ -114,15 +114,6 @@ export class FillController {
   private drag_source: FillSource | null = null;
   /** The drag's source in data rows, with the rows hidden by hand in it; read when needed. */
   private hand_source: FillSource | null = null;
-  /**
-   * The fill the dragged handle would write now: the new view cells, their
-   * plan, and the plan's row for a view row.
-   */
-  private drag_fill: {
-    readonly output: SelRect;
-    readonly plan: FillPlan;
-    readonly row: (viewRow: number) => number;
-  } | null = null;
   private finished: FinishedFill | null = null;
   /** True while this controller commits or undoes, so its own changes keep the button. */
   private changing = false;
@@ -140,60 +131,31 @@ export class FillController {
   endDrag(): void {
     this.drag_source = null;
     this.hand_source = null;
-    this.drag_fill = null;
   }
 
   /**
-   * Plan the dragged handle's fill into `target`, for the tip and the values
-   * shown in place. Returns the text the last cell will show, for the tip;
-   * null when the drag adds no cells or that cell gets a formula.
+   * Plan the dragged handle's fill into `target`, for Excel's tip. Returns the
+   * text the last cell will show; null when the drag adds no cells or that
+   * cell gets a formula. Excel draws no values in the cells while it drags.
    */
   drag(target: SelRect, options: FillOptions): string | null {
     const dragged = this.drag_source;
     const output = dragged ? output_of(dragged.rect, target) : null;
-    if (!dragged || !output) {
-      this.drag_fill = null;
-      return null;
-    }
+    if (!dragged || !output) return null;
     const rows = this.rows(dragged.rect, target);
     const source = rows.hand
       ? (this.hand_source ??= this.read(rows.source, rows.dataRow))
       : dragged;
     const vertical = output.c0 === source.rect.c0 && output.c1 === source.rect.c1;
     const plan = this.plan(source, vertical, options);
-    this.drag_fill = { output, plan, row: rows.hand ? this.deps.toDataRow : (row) => row };
     // The far end of the fill, in its last row or column.
     const end = output_of(source.rect, rows.target) ?? output;
     const row = vertical && end.r0 < source.rect.r0 ? end.r0 : end.r1;
     const col = !vertical && end.c0 < source.rect.c0 ? end.c0 : end.c1;
-    return this.shown(plan, row, col)?.text ?? null;
-  }
-
-  /** The new cells of the dragged handle's fill, whose values show in place. */
-  get dragArea(): SelRect | null {
-    return this.drag_fill?.output ?? null;
-  }
-
-  /**
-   * What view cell (`row`, `col`) of the dragged handle's fill will show: its
-   * text, and whether it sits at the right as a number does. Null for a cell
-   * that gets a formula, whose value is known only once it is written.
-   */
-  preview(row: number, col: number): { text: string; right: boolean } | null {
-    const fill = this.drag_fill;
-    return fill ? this.shown(fill.plan, fill.row(row), col) : null;
-  }
-
-  /** What cell (`row`, `col`) of `plan` will show; null for a formula. */
-  private shown(plan: FillPlan, row: number, col: number): { text: string; right: boolean } | null {
     const write = this.write(plan, row, col);
-    if (write.value.kind !== "literal") return null;
-    const value = write.value.value;
-    const align = write.style.align;
-    return {
-      text: cellDisplayText(value, write.style.numberFormat),
-      right: align === "right" || (align === undefined && typeof value === "number"),
-    };
+    return write.value.kind === "literal"
+      ? cellDisplayText(write.value.value, write.style.numberFormat)
+      : null;
   }
 
   /**

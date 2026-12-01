@@ -14,7 +14,8 @@ const PIVOT = "revenue-by-month";
 const CHART = "revenue-trend";
 /** The story's dip: EMEA in its price-change month. */
 const DIP_REGION = "EMEA";
-const DIP_MONTH = "2026-03";
+/** Its month's label: the serial of 1 March 2026, as the Month column holds each month's first day. */
+const DIP_MONTH = Date.UTC(2026, 2, 1) / 86_400_000 + 25_569;
 const REVENUE_INCREASE = 50_000;
 /** A chart about as wide as the docs figure workbook, in a window that shows all of it. */
 const WIDE_CHART = { width: 1_200, height: 420 };
@@ -28,7 +29,7 @@ async function open(page: Page) {
 }
 
 /** The pivot's value for one month and region, found by its labels, not its position. */
-function pivot_value(page: Page, month: string, region: string) {
+function pivot_value(page: Page, month: number, region: string) {
   return page.evaluate(
     ([sheet, id, row_label, col_label]) => {
       const result = window.__sheetwriteAnalysisGrid?.getPivotResult(sheet, id);

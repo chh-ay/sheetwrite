@@ -1618,6 +1618,67 @@ test.describe("on a phone", () => {
     await expect(page.locator('[role="columnheader"]', { hasText: /^ZZ$/ })).toHaveCount(1);
   });
 
+  // Excel's phone apps fill from a grip on the selection's corner. A finger
+  // that drags it fills, instead of panning the sheet.
+  test("a finger drags the fill handle to fill down, and the sheet does not pan", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await page.locator(".sheetwrite-scroller").first().scrollIntoViewIfNeeded();
+    await select_range(page, 1, 1);
+    const handle = await settled_box(page, page.locator(".sheetwrite-fill-handle").first());
+    if (!handle) throw new Error("The selection must show a fill handle");
+    const scroll_top = () =>
+      page
+        .locator(".sheetwrite-scroller")
+        .first()
+        .evaluate((scroller) => scroller.scrollTop);
+    const before = await scroll_top();
+
+    // Off the drawn grip's middle by more than a mouse may be, as a finger lands.
+    const finger_offset = 8;
+    const x = Math.round(handle.x + handle.width / 2 + finger_offset);
+    const start_y = Math.round(handle.y + handle.height / 2 + finger_offset);
+    // About three rows down.
+    const drag_px = 100;
+    const end_y = start_y + drag_px;
+    const touch_steps = 8;
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y: start_y, id: 1 }],
+    });
+    for (let step = 1; step <= touch_steps; step += 1) {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [
+          { x, y: Math.round(start_y + ((end_y - start_y) * step) / touch_steps), id: 1 },
+        ],
+      });
+    }
+    await expect(page.locator(".sheetwrite-fill-tip")).toBeVisible();
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    // The filled cells stay selected, B2 and the cells below it, each with B2's value.
+    const filled = await page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      const selection = grid?.getSelection();
+      if (!grid || selection?.kind !== "range") return null;
+      const { start, end } = selection.range;
+      const values: unknown[] = [];
+      for (let row = start.row; row <= end.row; row++) {
+        values.push(grid.store.getCell({ sheet: grid.getActiveSheet(), row, col: 1 }).resolved);
+      }
+      return { start, end: end.col, values };
+    });
+    expect(filled?.start).toEqual({ row: 1, col: 1 });
+    expect(filled?.end).toBe(1);
+    expect(filled?.values.length).toBeGreaterThan(1);
+    expect(new Set(filled?.values).size).toBe(1);
+    expect(await scroll_top()).toBe(before);
+  });
+
   test("Format Cells ends a short tab at its last row, and the Border tab is one column: Line, Presets, then the preview", async ({
     page,
   }) => {

@@ -30,7 +30,7 @@ pub(crate) enum Tok<'a> {
 }
 
 /// Error constants a formula can contain. `#REF!` parses as an invalid
-/// reference; the others are accepted only inside array constants.
+/// reference; the others parse as error constants.
 const ERROR_LITERALS: [(&str, FormulaError); 9] = [
     ("#DIV/0!", FormulaError::DivZero),
     ("#NULL!", FormulaError::Null),

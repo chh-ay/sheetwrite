@@ -35,6 +35,7 @@ import {
   dashboardsOf,
   hiddenPivotIndex,
   pivotChartViewOf,
+  pivotLabelFormatsOf,
   pivotOutputOf,
   slicerOverridesOf,
   slicerValuesOf,
@@ -491,11 +492,11 @@ function render_pivot(
     body.appendChild(note(result?.error ?? "#REF!"));
     return;
   }
-  const formats = grid
-    .getPivots(sheet)
-    .find((pivot) => pivot.id === item.pivot)
-    ?.values.map((value) => value.numberFormat);
-  body.appendChild(pivot_table(result, formats ?? []));
+  const pivots = grid.getPivots(sheet);
+  const index = pivots.findIndex((pivot) => pivot.id === item.pivot);
+  const formats = pivots[index]?.values.map((value) => value.numberFormat);
+  const label_at = pivotLabelFormatsOf(grid.store, sheet, index, result);
+  body.appendChild(pivot_table(result, formats ?? [], label_at));
 }
 
 /**
@@ -516,11 +517,13 @@ export function dashboardPivotResult(
 
 /**
  * The result as a table. A value cell shows its value field's number
- * format; value fields repeat across each column group, as on a sheet.
+ * format; value fields repeat across each column group, as on a sheet. A
+ * label shows its field's source format, from `label_at`.
  */
 function pivot_table(
   result: PivotResultView,
   formats: readonly (string | undefined)[],
+  label_at: ((row: number, col: number) => string | undefined) | null,
 ): HTMLTableElement {
   const table = document.createElement("table");
   table.className = "sheetwrite-dashboard-pivot";
@@ -531,7 +534,9 @@ function pivot_table(
       const cell = document.createElement(header ? "th" : "td");
       if (header) cell.scope = row < result.headerRows ? "col" : "row";
       const value = result.cells[row * result.cols + col] ?? null;
-      const format = header ? undefined : formats[(col - result.labelCols) % formats.length];
+      const format = header
+        ? label_at?.(row, col)
+        : formats[(col - result.labelCols) % formats.length];
       cell.textContent =
         format !== undefined && typeof value === "number"
           ? formatNumber(value, format)
