@@ -66,7 +66,7 @@ For `pointerType: "touch"` the policy is:
 | Tap on a cell | Select the cell (same as a click). |
 | Tap on a column header | Select the column. |
 | Drag starting on a plain cell | **Native scroll**. The grid neither captures the pointer nor calls `preventDefault`. |
-| Drag starting on the fill handle | Drag-to-fill (pointer captured). |
+| Drag starting on the fill handle | Drag-to-fill (pointer captured). On a touch screen the handle is a round grip, and a finger within 22 px of it grabs it; a tap there that drags no fill selects the tapped cell. |
 | Drag starting on a row/column resize boundary | Resize (pointer captured). |
 | Drag starting on the border of a multi-cell selection (±6px band) | Extend the selection (pointer captured). |
 | Double-tap on a cell | Begin editing (the browser's synthesized `dblclick`). |
@@ -82,7 +82,7 @@ Touch has no options of its own. The gestures above follow the same settings as 
 ## Edge cases and limits
 
 - A `pointercancel` (for example, when the browser reclaims the gesture) abandons the drag without committing.
-- The scroller sets `touch-action: pan-x pan-y`. This keeps native panning, but disables double-tap zoom so that captured drags keep receiving `pointermove`.
+- The scroller sets `touch-action: pan-x pan-y`. This keeps native panning but disables double-tap zoom. A drag the grid captures cancels its `touchstart`, so the browser does not pan instead.
 - A long press on a cell does not open the context menu.
 
 ## See also

@@ -582,6 +582,7 @@ impl CellStore {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Parameter { .. }
             | Ast::Lambda(_)
@@ -875,6 +876,7 @@ impl CellStore {
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::InvalidRef
+            | Ast::Error(_)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. } => Err(FormulaError::Value),
             Ast::Func(_, arguments, _) => arguments.iter_mut().try_for_each(|argument| {
@@ -921,6 +923,7 @@ impl CellStore {
                 Ast::Num(_)
                 | Ast::Str(_)
                 | Ast::Bool(_)
+                | Ast::Error(_)
                 | Ast::Missing
                 | Ast::Parameter { .. }
                 | Ast::Lambda(_)

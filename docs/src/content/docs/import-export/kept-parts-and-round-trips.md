@@ -82,6 +82,8 @@ parts for the current queries instead. See
 
 Parts reached through a relationship into worksheet, table, styles or workbook parts are dropped because Sheetwrite rewrites those parts. External links that are not workbooks (DDE and OLE links), chart sheets, digital signatures and graphs whose relationships point outside the kept parts are also dropped with warnings.
 
+Excel slicers and timelines are dropped with an `unsupported-feature` warning for each slicer cache, slicer, timeline cache and timeline part. Sheetwrite does not model them, and Excel lists their caches in `workbook.xml`, which Sheetwrite rewrites. The `Slicer_*` and `NativeTimeline_*` defined names that Excel writes for them import as names that hold `#N/A`, so formulas that refer to them still resolve; see [Defined names](/docs/import-export/xlsx-import/#defined-names). Sheetwrite's own slicers are [dashboard slicers](/docs/features/analysis/dashboards/#slicers).
+
 `resourceLimits.maxPreservedBytes` defaults to 64 MiB of compressed data. A graph over this kept-part budget is dropped with a warning rather than making preservation unbounded. This is distinct from hard input/decompression resource failures.
 
 Kept parts retain their names and their own `.rels` bytes. New workbook, sheet and package relationship IDs point at them. Pivot caches are re-listed in `workbook.xml`; each kept part receives its content-type override. Relationship and content-type validity does not mean the graph is editable in Sheetwrite.
