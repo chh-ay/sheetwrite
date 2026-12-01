@@ -1,6 +1,6 @@
 # Excel checks
 
-Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501) and the series of an inserted chart (#1420) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
+Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420) and the status bar's number format (#1438) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
 
 For each check, save the result file under the name given and attach it to the issue in a comment. A test then compares the file with Sheetwrite's result. When a result differs from the expected one, also write down what Excel showed.
 
@@ -26,6 +26,7 @@ For each check, save the result file under the name given and attach it to the i
 | 18 | #827, #824 | none; type the values into a new workbook | none; record what Excel shows |
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
+| 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -316,3 +317,13 @@ On sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx`, select each range, 
 6. W9:W20, then hold Ctrl and select Y9:Y20 and AA9:AA20 (Date, Units and Revenue of W9:AA20, without Store and Cost). Sheetwrite: the series Units and Revenue, named by Y9 and AA9, over the categories W10:W20.
 
 Save as `excel-checks-0.7.0-excel.xlsx`. `bun scripts/excel-checks-read.ts` compares each chart's series names, categories and values with the ones Sheetwrite inserts. Where a chart differs, record what **Chart Design › Select Data** shows for it.
+
+## 21. The number format of the status bar's Average and Sum (#1438)
+
+Microsoft's pages do not say which number format the status bar uses. Excel users report that it is the active cell's ([Microsoft Tech Community](https://techcommunity.microsoft.com/discussions/excelgeneral/excel-status-bar-sum-bug/3754855)), and that when every selected cell has one format the status bar uses it ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/5176712/set-display-format-of-sum-of-selected-cells-excel)). Sheetwrite uses the active cell's format, General when it has none, and counts dates as numbers. Check in a new workbook:
+
+1. Type `Revenue` in A1, `1234.5` in A2 and `99.25` in A3, and format A2:A3 as Currency. Select A1:A3 from A1. Sheetwrite: `Average: 666.875` and `Sum: 1333.75`.
+2. Select A3:A1 from A3. Sheetwrite: `Average: $666.88` and `Sum: $1,333.75`.
+3. Type `1/2/2026` in C1 and `10` in D1. Select C1:D1 from C1. Sheetwrite: `Average: 1/6/1963` and `Sum: 1/12/2026`. Select D1:C1 from D1. Sheetwrite: `Average: 23017` and `Sum: 46034`.
+
+Record Average and Sum after each step.
