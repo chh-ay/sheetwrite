@@ -152,6 +152,7 @@ function default_items(grid: Grid, can_open_hyperlinks: boolean): ContextMenuIte
     { action: "editNote", label: "New Note", visible: (context) => !has_note(context) },
     { action: "editNote", visible: has_note },
     { action: "deleteNote", visible: has_note },
+    { action: "showHideNote", visible: has_note },
   ];
 }
 
@@ -251,6 +252,7 @@ const ACTION_ICON: Record<
   exportXlsx: "exportXlsx",
   editNote: "note",
   deleteNote: "deleteNote",
+  showHideNote: "showHideNote",
   pivotFields: "pivotTable",
   formatCells: "formatCells",
 };
@@ -311,6 +313,7 @@ const DEFAULT_LABEL: Record<Exclude<ContextMenuActionName, "separator">, string>
   exportXlsx: "Export XLSX",
   editNote: "Edit Note",
   deleteNote: "Delete Note",
+  showHideNote: "Show/Hide Note",
   pivotFields: "Show Field List",
   insertCells: "Insert Cells…",
   deleteCells: "Delete Cells…",
@@ -436,6 +439,9 @@ function action_handler(
 
     case "deleteNote":
       return () => actions.deleteNote();
+
+    case "showHideNote":
+      return () => actions.showHideNote();
 
     case "pivotFields":
       return () => actions.showPivotFields();
