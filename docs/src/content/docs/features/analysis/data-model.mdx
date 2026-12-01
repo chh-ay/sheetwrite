@@ -158,7 +158,7 @@ The result equals a pivot over the table you get by looking up each related colu
 
 A duplicate one-side key or a key type mismatch shows `#VALUE!` at the anchor. A missing table, column or relationship shows `#REF!`. The default engine keeps and syncs model pivots but does not compute them. XLSX export keeps them in Sheetwrite metadata, because Excel needs its own data-model binary for a model pivot. It also writes their current output as cells, so Excel shows the values.
 
-In the PivotTable Fields panel, a pivot over a table shows a **Related** section for each table that its table reaches through relationships. The actions menu of a related column adds it to an area. A table source then becomes a model source whose first fields are the table's columns, so the fields in use keep their indices. This is one undo step. The panel names a related field with its table, for example `Customers › Region`.
+In the PivotTable Fields panel, a pivot over a table shows a **Related** section for each table that its table reaches through relationships. Ticking a related column adds it where Excel adds a field of its kind, and its ▾ menu adds it to a chosen area. A table source then becomes a model source whose first fields are the table's columns, so the fields in use keep their indices. This is one undo step. The panel names a related field with its table, for example `Customers › Region`.
 
 ## Measures
 
@@ -217,7 +217,7 @@ grid.setPivot({
 
 `setMeasure` and `removeMeasure` are document operations: each change is one undo step, and it is saved, synchronized and restored from version history. Two concurrent data model changes conflict. XLSX export keeps measures and the pivots that use them in Sheetwrite metadata, because Excel keeps measures in its data model part.
 
-**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; **Edit** loads a measure into the form, and **Remove** deletes it. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists the measures it does not show yet under **Measures: Table**, marked fx, with **Add to Values**, as Excel's Field List lists measures under their home table. Adding a measure to a pivot over one table makes its source a model source with the same fields.
+**Data › Data Tools › Measures** opens the Measures panel once the workbook has a table. It lists the measures under their home tables, with a note when a formula does not parse or its table is gone. The form below names a measure, picks its home table and takes its formula; **Edit** loads a measure into the form, and **Remove** deletes it. Each save and removal is one undo step. In the PivotTable field list, a pivot over a table or the data model lists its measures under **Measures: Table**, marked fx, each with a checkbox that is ticked while the pivot shows it, as Excel's Field List lists measures under their home table. Ticking a measure, or **Add to Values** in its menu, adds it to Values; unticking removes it. Adding a measure to a pivot over one table makes its source a model source with the same fields.
 
 ## XLSX files
 

@@ -49,3 +49,16 @@ test("the name box and formula bar keep their one-line size outside the shell @f
     0,
   );
 });
+
+test("Enter in the name box gives the grid the keys outside the shell, as Excel does @fixture", async ({
+  page,
+}) => {
+  await page.goto("/test/formula-controls/");
+  await expect(page.locator("[data-mounted]")).toBeAttached({ timeout: 30_000 });
+  const name_box = page.locator(".sheetwrite-shell-namebox");
+
+  await name_box.fill("A2");
+  await name_box.press("Enter");
+  await expect(page.locator(".sheetwrite")).toBeFocused();
+  await expect(name_box).toHaveValue("A2");
+});

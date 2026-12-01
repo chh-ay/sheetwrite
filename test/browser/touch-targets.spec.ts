@@ -1,6 +1,13 @@
 import type { Locator, Page } from "@playwright/test";
 
+import type { Grid } from "../../packages/core/src/types.js";
 import { expect, nextFrames, test } from "./fixtures.js";
+
+declare global {
+  interface Window {
+    __sheetwriteSpreadsheetGrid?: Grid;
+  }
+}
 
 /** A touch screen's target, the default of --sheetwrite-target-coarse. */
 const TOUCH_TARGET = 44;
@@ -410,6 +417,127 @@ test.describe("on a touch screen", () => {
     });
     if (covered === null) throw new Error("No name box or try bar on the page");
     expect(covered).toBeLessThanOrEqual(0);
+  });
+
+  test("New Note opens beside its cell, inside the screen, named for the cell", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator(".sheetwrite-scroller").first().scrollIntoViewIfNeeded();
+    // B2, found through the grid's hit-testing, then its note editor.
+    const cell = await page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      const scroller = document.querySelector(".sheetwrite-scroller");
+      if (!grid || !scroller)
+        throw new Error("The spreadsheet showcase has not published its grid");
+      const box = scroller.getBoundingClientRect();
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let y = Math.ceil(box.top); y < box.bottom; y++) {
+        for (let x = Math.ceil(box.left); x < box.right; x += 2) {
+          const hit = grid.getCellAtPoint(x, y);
+          if (hit?.row !== 1 || hit.col !== 1) continue;
+          xs.push(x);
+          ys.push(y);
+        }
+      }
+      grid.setSelection({ kind: "cell", addr: { sheet: grid.getActiveSheet(), row: 1, col: 1 } });
+      grid.actions.editNote();
+      return {
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+      };
+    });
+    const editor = page.locator(".sheetwrite-note-editor");
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveAccessibleName(/\bB2\b/);
+
+    const box = await editor.boundingBox();
+    if (box === null) throw new Error("The note editor has no box");
+    const screen = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    }));
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(screen.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
+    expect(box.height).toBeGreaterThanOrEqual(TOUCH_TARGET);
+    // Beside, under or over the cell, never on it.
+    const covers =
+      Math.min(box.x + box.width, cell.right) > Math.max(box.x, cell.left) &&
+      Math.min(box.y + box.height, cell.bottom) > Math.max(box.y, cell.top);
+    expect(covers).toBe(false);
+  });
+
+  test("Review › Notes offers Excel's note commands, each a whole touch target", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const ribbon = page.locator(".sheetwrite-ribbon");
+    const review = ribbon.getByRole("tab", { name: "Review" });
+    if (await review.isVisible()) await review.tap();
+    else {
+      await ribbon.getByRole("button", { name: "More tabs" }).tap();
+      await page.getByRole("menuitem", { name: "Review" }).tap();
+    }
+    const group = ribbon.getByRole("button", { name: "Notes", exact: true });
+    if (await group.isVisible()) await group.tap();
+
+    const commands = page.locator(".sheetwrite-ribbon, .sheetwrite-ribbon-popup");
+    for (const name of [
+      "New Note",
+      "Previous Note",
+      "Next Note",
+      "Show/Hide Note",
+      "Show All Notes",
+    ]) {
+      const command = commands.getByRole("button", { name, exact: true });
+      await expect(command).toBeVisible();
+      const box = await command.boundingBox();
+      if (box === null) throw new Error(`${name} has no box`);
+      expect(box.height).toBeGreaterThanOrEqual(TOUCH_TARGET);
+    }
+  });
+
+  test("the More tabs menu stays open, and picks a tab, with the page scrolled to the ribbon", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const ribbon = page.getByRole("region", { name: "Ribbon" });
+    const more = ribbon.getByRole("button", { name: "More tabs" });
+    // The tab row just under the site's sticky header, where a reader who
+    // scrolled to the grid finds it.
+    await more.evaluate((button) => {
+      const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      window.scrollBy({
+        top: button.getBoundingClientRect().top - header - 16,
+        behavior: "instant",
+      });
+    });
+    await nextFrames(page);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    const box = await more.boundingBox();
+    if (box === null) throw new Error("More tabs has no box");
+
+    // A finger on the button where it is: a locator tap would scroll it first.
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    const formulas = page
+      .getByRole("menu", { name: "More tabs" })
+      .getByRole("menuitem", { name: "Formulas", exact: true });
+    await nextFrames(page);
+    await expect(formulas).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+    await formulas.tap();
+    await expect(ribbon.getByRole("tab", { name: "Formulas", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {

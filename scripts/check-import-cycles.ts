@@ -166,12 +166,16 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "PivotDefinition",
       "PivotFieldType",
       "PivotFilter",
+      "PivotLabelFilter",
+      "PivotLabelOp",
       "PivotLayout",
       "PivotResultView",
       "PivotSort",
       "PivotSource",
       "PivotSourceField",
       "PivotValueField",
+      "PivotValueFilter",
+      "PivotValueOp",
     ],
   },
   query: {
@@ -358,6 +362,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     exports: [
       "CellPaintContext",
       "CellRenderer",
+      "FilterHeaderSpan",
       "PanePaint",
       "Renderer",
       "RenderLayout",
@@ -378,6 +383,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "store",
     ],
     exports: [
+      "XlsxFormulaValueExport",
       "XlsxResourceLimits",
       "XlsxSpillExport",
       "XlsxTableExportBackend",

@@ -284,6 +284,22 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 }
             }
         }
+        Ast::Func(Func::Single, args, _) if args.len() == 1 => {
+            out.push('@');
+            // `@` takes the operand right after it, so a signed, percent or
+            // intersection operand needs its own parentheses.
+            let grouped = matches!(
+                args[0],
+                Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
+            );
+            if grouped {
+                out.push('(');
+            }
+            write_ast_with_names(&args[0], out, names);
+            if grouped {
+                out.push(')');
+            }
+        }
         Ast::Func(func, args, _) => {
             out.push_str(func_name(*func));
             out.push('(');

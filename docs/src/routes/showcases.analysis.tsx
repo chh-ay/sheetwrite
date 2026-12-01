@@ -13,7 +13,7 @@ import AnalysisSetupSnippetSource from "@docs/showcases/snippets/analysis-setup.
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { ChartReadsCellsDiagram } from "../art/explain-diagrams.js";
+import { PivotChartDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import { AnalysisStage } from "../showcases/analysis/AnalysisStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
@@ -56,12 +56,13 @@ function AnalysisShowcase() {
         explain={
           <ShowcaseSection
             id="analysis-chart"
-            figure={<ChartReadsCellsDiagram />}
-            title="The chart reads cells"
+            figure={<PivotChartDiagram />}
+            title="The chart is the pivot's PivotChart"
           >
             <p>
-              The chart reads cells, not the pivot: point it at any range, and it redraws when those
-              cells change. Pivots over related tables and measures live on the{" "}
+              The chart reads the pivot, not its cells, as an Excel PivotChart does. It plots each
+              month that the pivot's filters keep, one line per region, and never a subtotal or a
+              grand total. Pivots over related tables and measures live on the{" "}
               <a href="/showcases/data-model/">data model showcase</a>.
             </p>
           </ShowcaseSection>

@@ -213,7 +213,15 @@ impl<'a> Parser<'a, '_> {
                 Ast::pos(inner)
             });
         }
-        // Intersection binds tighter than every operator except `:`.
+        if matches!(self.peek(), Some(Tok::Op('@'))) {
+            return self.single_at(depth);
+        }
+        self.reference_at(depth)
+    }
+
+    /// A primary and the primaries it intersects with. Intersection binds
+    /// tighter than every operator except `:`.
+    fn reference_at(&mut self, depth: usize) -> Result<Ast, String> {
         let value = self.primary_at(depth)?;
         if matches!(self.peek(), Some(Tok::Intersect)) {
             return self.intersection_at(value, depth);
@@ -232,6 +240,17 @@ impl<'a> Parser<'a, '_> {
             operands.push(self.primary_at(depth)?);
         }
         Ok(Ast::call(Func::Intersect, operands.into()))
+    }
+
+    /// `@` and the operand after it, which Excel reads as one value: the
+    /// cell of a range in the formula's row or column, or an array's
+    /// top-left value (`=@A1:A10`, `=@INDEX(A1:B9,0,1)`). Like `:` and the
+    /// space, the reference operators bind tighter than `@`.
+    #[cold]
+    fn single_at(&mut self, depth: usize) -> Result<Ast, String> {
+        let _ = self.next();
+        let operand = self.reference_at(depth + 1)?;
+        Ok(Ast::call(Func::Single, (vec![operand]).into()))
     }
 
     /// A number, or the first row of a whole-row range such as `1:3`.

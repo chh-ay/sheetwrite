@@ -1,9 +1,16 @@
 // Independent input factories for the two Sheets-style formula-row controls.
 // Both subscribe only to public grid events, keep a focused-draft guard so
 // asynchronous refreshes never clobber in-progress typing, and return focus to
-// the grid after Enter/Escape through the caller-provided callback.
+// the grid after Enter/Escape, through the caller's callback or to the grid itself.
 
-import { colToA1, labelToCol } from "../a1.js";
+import { colToA1 } from "../a1.js";
+import {
+  EXCEL_COLUMNS,
+  EXCEL_ROWS,
+  excelColumnIndex,
+  isExcelCellReference,
+  isExcelName,
+} from "../defined-name.js";
 import { editDraftFor } from "../edit-draft.js";
 import {
   EDIT_SURFACE_ATTRIBUTE,
@@ -32,7 +39,7 @@ export interface ShellPiece {
 
 /** Options for {@link createNameBox}. */
 export interface NameBoxOptions {
-  /** Called after a successful Enter navigation so the grid regains focus. */
+  /** Called after a successful Enter navigation so the grid regains focus (default: focus the grid). */
   focusGrid?: () => void;
   /** Accessible label (default "Cell reference"). */
   label?: string;
@@ -40,6 +47,14 @@ export interface NameBoxOptions {
 
 /** `B7` or `B2:D9`, each part optionally `$`-anchored as users paste them. */
 const A1_CELL_OR_RANGE = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/;
+
+/**
+ * An R1C1 reference, which Excel's name box takes in either reference style:
+ * `R2C3`, `R[1]C[-1]`, `RC`, or `R` or `C` alone for the active cell's whole
+ * row or column. Each part is absolute (`R2`), relative (`R[-1]`) or the
+ * active cell's (`R`).
+ */
+const R1C1_REFERENCE = /^(?:(R)(\d+|\[-?\d+\])?)?(?:(C)(\d+|\[-?\d+\])?)?$/i;
 
 /** Excel's union operator, which joins the references of a multi-range selection. */
 const UNION_SEPARATOR = ",";
@@ -52,7 +67,11 @@ type NamedRangeDefinition = NonNullable<Workbook["namedRanges"]>[number];
 /** The corners a reference or name typed in the name box goes to, in sheet rows. */
 type Corners = Pick<Range, "start" | "end">;
 
-/** The corners of the cell (`B7`) or range (`B2:D9`) `text`; null for any other text. */
+/**
+ * The corners of the cell (`B7`) or range (`B2:D9`) `text` within Excel's
+ * sheet, up to `XFD1048576`; null for any other text, which can be a name
+ * (`XFE1`, `Sales2026`).
+ */
 function a1_corners(text: string): Corners | null {
   const match = A1_CELL_OR_RANGE.exec(text);
   if (match === null) return null;
@@ -61,9 +80,20 @@ function a1_corners(text: string): Corners | null {
   const [, start_col = "", start_row, end_col = start_col, end_row = start_row] = match;
   const corner = (col: string, row: string | undefined) => ({
     row: Number(row) - 1,
-    col: labelToCol(col.toUpperCase()),
+    col: excelColumnIndex(col),
   });
-  return { start: corner(start_col, start_row), end: corner(end_col, end_row) };
+  const start = corner(start_col, start_row);
+  const end = corner(end_col, end_row);
+  const inside = ({ row, col }: Corners["start"]): boolean =>
+    row >= 0 && row < EXCEL_ROWS && col >= 0;
+  return inside(start) && inside(end) ? { start, end } : null;
+}
+
+/** One axis of an R1C1 reference from the active cell's `current` index; null past the sheet. */
+function r1c1_axis(part: string | undefined, current: number, count: number): number | null {
+  if (part === undefined) return current;
+  const index = part.startsWith("[") ? current + Number(part.slice(1, -1)) : Number(part) - 1;
+  return index >= 0 && index < count ? index : null;
 }
 
 /**
@@ -231,24 +261,38 @@ function selected_sheet_range(grid: Grid): Range | null {
 }
 
 /**
+ * Returns `focus_grid`, or else a callback that focuses the grid itself, as
+ * Excel moves the keys back to the sheet after Enter in the name box or the
+ * formula bar, also for controls mounted outside a spreadsheet shell.
+ */
+function grid_focus(grid: Grid, focus_grid: (() => void) | undefined): () => void {
+  return focus_grid ?? (() => dialogHostOf(grid)?.returnFocus());
+}
+
+/**
  * Creates a name box that shows the focused cell and jumps to a typed cell. It
  * works like Excel's name box: it shows the focused cell's reference, or the
  * defined name that refers to exactly the selected range, and on Enter selects
  * the typed cell (`B7`), range (`B2:D9`) or union of them (`A1:A12,E1:E12`),
  * which makes a multi-range selection whose first cell is the active cell; `$`
- * markers are accepted. References use the sheet's row numbers, as the row
- * headers do, also while a filter, hidden rows or a view sort change which rows
- * show; a typed range selects the rows of it that show, and a typed cell on a
- * hidden row becomes the active cell, as in Excel (`Grid.goToCell`).
+ * markers are accepted. It also takes R1C1 references, as Excel's does in
+ * either reference style: a cell (`R2C3`, `R[1]C[-1]`), or `R` and `C` for the
+ * active cell's whole row and column. References use the sheet's row numbers,
+ * as the row headers do, also while a filter, hidden rows or a view sort
+ * change which rows show; a typed range selects the rows of it that show, and
+ * a typed cell on a hidden row becomes the active cell, as in Excel
+ * (`Grid.goToCell`). A spreadsheet goes to any cell up to `XFD1048576`,
+ * adding the rows it needs; a data grid only to its own rows and columns.
  *
  * A defined name selects the range it refers to, on its sheet, and a table
  * name selects the table's data rows; a union may also hold names of ranges
- * on the active sheet. Any other name that is valid defines a workbook name
- * for the selection, as one undoable change that Name Manager lists. Text that
- * is neither, or a reference past the sheet, sets `aria-invalid`, changes
- * nothing and, as in Excel, shows "Reference isn't valid." in an alert; after
- * OK the name box keeps the keys with its text selected. An empty name box
- * only sets `aria-invalid`. Escape restores the displayed reference.
+ * on the active sheet. Any other name that Excel accepts (`Sales2026`, `XFE1`)
+ * defines a workbook name for the selection, as one undoable change that Name
+ * Manager lists. Text that is neither, or a reference the grid cannot go to,
+ * sets `aria-invalid`, changes nothing and, as in Excel, shows "Reference
+ * isn't valid." in an alert; after OK the name box keeps the keys with its
+ * text selected. An empty name box only sets `aria-invalid`. Escape restores
+ * the displayed reference.
  *
  * @param host - Element the name box is appended to.
  * @param grid - The grid the name box reads and selects in.
@@ -269,6 +313,7 @@ export function createNameBox(
   let committed = "";
   let dirty = false;
   const lifetime = new Scope();
+  const focus_grid = grid_focus(grid, options.focusGrid);
 
   // Excel's alert, read out as it opens; OK gives the keys back to the name
   // box with the typed text selected, so the next keys retype it.
@@ -305,24 +350,33 @@ export function createNameBox(
 
   /**
    * The active sheet's cells from `start` to `end` that show, as ranges of
-   * view rows; null when none shows, the rows are past the sheet or the grid
-   * cannot draw the columns.
+   * view rows; null when none shows or the grid cannot reach the rows or
+   * draw the columns.
    */
   const shown_ranges = ({ start, end }: Corners): Range[] | null => {
     const left = Math.min(start.col, end.col);
     const right = Math.max(start.col, end.col);
+    const top = Math.min(start.row, end.row);
+    const bottom = Math.max(start.row, end.row);
     const sheet_id = grid.getActiveSheet();
     const row_count =
       grid.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id)?.rowCount ?? 0;
 
+    // Any row up to Excel's 1,048,576: going to the range's last row adds the
+    // rows a spreadsheet needs to reach it, as for a cell (`Grid.goToCell`).
+    if (
+      top < 0 ||
+      (bottom >= row_count && !grid.goToCell({ sheet: sheet_id, row: bottom, col: left }))
+    ) {
+      return null;
+    }
+
     // The typed sheet rows that show, as view rows; a filter, hidden rows or a
     // view sort can leave gaps or change their order.
     const shown: number[] = [];
-    if (start.row >= 0 && end.row >= 0 && Math.max(start.row, end.row) < row_count) {
-      for (let row = Math.min(start.row, end.row); row <= Math.max(start.row, end.row); row++) {
-        const view_row = grid.viewRowOf(row);
-        if (view_row !== null) shown.push(view_row);
-      }
+    for (let row = top; row <= bottom; row++) {
+      const view_row = grid.viewRowOf(row);
+      if (view_row !== null) shown.push(view_row);
     }
     shown.sort((a, b) => a - b);
 
@@ -366,7 +420,7 @@ export function createNameBox(
     grid.scrollToCell(addr);
     dirty = false;
     refresh();
-    options.focusGrid?.();
+    focus_grid();
   };
 
   /**
@@ -385,7 +439,7 @@ export function createNameBox(
         dirty = true;
         return false;
       }
-      options.focusGrid?.();
+      focus_grid();
       return true;
     }
 
@@ -424,8 +478,45 @@ export function createNameBox(
     return true;
   };
 
-  /** Define `name` for the selection, as Excel does for a new name typed in the name box. */
+  /**
+   * Go to the R1C1 reference `match` from the active cell: a cell, or the
+   * whole row (`R`, `R[1]`) or column (`C`, `C[-1]`), whose cell in the
+   * active cell's column or row becomes the active cell; false past the sheet.
+   */
+  const select_r1c1 = ([, row_mark, row_part, col_mark, col_part]: RegExpExecArray): boolean => {
+    const active = grid.getActiveSheetCell();
+    if (active === null) return false;
+    const row = r1c1_axis(row_part, active.row, EXCEL_ROWS);
+    const col = r1c1_axis(col_part, active.col, EXCEL_COLUMNS);
+    if (row === null || col === null) return false;
+    if (row_mark !== undefined && col_mark !== undefined) {
+      return select_sheet_cells({ start: { row, col }, end: { row, col } });
+    }
+
+    const { sheet } = active;
+    if (!grid.goToCell({ sheet, row, col })) return false;
+    const view_row = grid.viewRowOf(row);
+    if (view_row === null) return false;
+    const addr = { sheet, row: view_row, col };
+    select(
+      row_mark === undefined
+        ? { kind: "column", sheet, col, active: addr }
+        : { kind: "row", sheet, row: view_row, active: addr },
+      addr,
+    );
+    return true;
+  };
+
+  /**
+   * Define `name` for the selection, as Excel does for a new name typed in
+   * the name box; a name Excel refuses (`R1C1`, past 255 characters) shows
+   * the alert, though the store keeps such names from older documents.
+   */
   const define_name = (name: string): void => {
+    if (!isExcelName(name)) {
+      refuse();
+      return;
+    }
     const range = selected_sheet_range(grid);
     const result =
       range === null
@@ -436,7 +527,7 @@ export function createNameBox(
     if (result?.status === "applied") {
       dirty = false;
       refresh();
-      options.focusGrid?.();
+      focus_grid();
     } else if (result?.status === "noop" && result.reason === "read-only") {
       // The name is valid; a read-only grid only keeps it from being defined.
       input.setAttribute("aria-invalid", "true");
@@ -455,6 +546,12 @@ export function createNameBox(
     const corners = a1_corners(text);
     if (corners !== null) {
       if (!select_sheet_cells(corners)) refuse();
+      return;
+    }
+    // `R0C1` is past the sheet, so it is a name; a relative part is never one.
+    const r1c1 = R1C1_REFERENCE.exec(text);
+    if (r1c1 !== null && (text.includes("[") || isExcelCellReference(text))) {
+      if (!select_r1c1(r1c1)) refuse();
       return;
     }
     if (text.includes(UNION_SEPARATOR)) {
@@ -485,7 +582,7 @@ export function createNameBox(
       input.value = committed;
       input.removeAttribute("aria-invalid");
       dirty = false;
-      options.focusGrid?.();
+      focus_grid();
     } else {
       dirty = true;
       input.removeAttribute("aria-invalid");
@@ -509,7 +606,7 @@ export function createNameBox(
 
 /** Options for {@link createFormulaBar}. */
 export interface FormulaBarOptions {
-  /** Called after Enter commits or Escape cancels, so the grid regains focus. */
+  /** Called after Enter commits or Escape cancels, so the grid regains focus (default: focus the grid). */
   focusGrid?: () => void;
   /** Accessible label (default "Formula bar"). */
   label?: string;
@@ -565,6 +662,7 @@ export function createFormulaBar(
   let dirty = false;
   let read_only = false;
   let composing = false;
+  const focus_grid = grid_focus(grid, options.focusGrid);
   /** The built-in grid's draft channel; another `Grid` implementation has none. */
   const draft = editDraftFor(grid);
   /** A cell edit is open and the bar shows its draft. */
@@ -605,7 +703,7 @@ export function createFormulaBar(
       if (draft?.commit() === false) return;
     } else commitCellInput(grid, snapshot, input.value);
     dirty = false;
-    options.focusGrid?.();
+    focus_grid();
   };
 
   const on_keydown = (event: KeyboardEvent): void => {
@@ -625,7 +723,7 @@ export function createFormulaBar(
       event.preventDefault();
       event.stopPropagation();
       restore();
-      options.focusGrid?.();
+      focus_grid();
     }
   };
 

@@ -37,7 +37,7 @@ import { nextPivotIdentity, pivotSourceFor } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
-import { selectedPivot } from "./selected-pivot.js";
+import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
 import { slicerPanel } from "./slicer-panel.js";
 
 /** What the open panel shows, so selection changes can switch or close it. */
@@ -290,9 +290,14 @@ export function followChart(grid: Grid, ref: ChartRef | null): void {
  * cells in view once its panel docks (see {@link chartAnchorInView}). The
  * chart is selected and its panel opens, except where a panel would cover
  * the grid, as on a phone: there the chart shows, and its menu's Edit chart
- * opens the panel. Returns false when nothing was inserted.
+ * opens the panel. With the active cell in a worksheet pivot, the chart is a
+ * PivotChart of that pivot, as Excel inserts one. Returns false when nothing
+ * was inserted.
  */
 export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
+  const pivot = selectedPivot(grid);
+  if (pivot !== null) return insert_worksheet_pivot_chart(grid, pivot, kind);
+
   const sheets = grid.store.getWorkbook().sheets;
   const source = selectionRanges(grid.getSelection(), sheets);
   if (source === null) return false;
@@ -339,7 +344,10 @@ const PIVOT_CHART_BOX = { w: 6, h: 8 } as const;
 export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolean {
   const sheet = grid.getActiveSheet();
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
-  if (!isDashboard(owner)) return insert_worksheet_pivot_chart(grid, kind);
+  if (!isDashboard(owner)) {
+    const pivot = selectedPivot(grid);
+    return pivot !== null && insert_worksheet_pivot_chart(grid, pivot, kind);
+  }
 
   const items = owner?.dashboard?.items ?? [];
   const pivots = items.filter((item) => item.kind === "pivot");
@@ -379,12 +387,11 @@ export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolea
   return result.status === "applied";
 }
 
-/** {@link insertPivotChart} on a worksheet. */
-function insert_worksheet_pivot_chart(grid: Grid, kind: ChartKind): boolean {
-  const hit = selectedPivot(grid);
-  const sheet = hit?.range.sheet;
+/** {@link insertPivotChart} on a worksheet, over the pivot `hit`. */
+function insert_worksheet_pivot_chart(grid: Grid, hit: PlacedPivot, kind: ChartKind): boolean {
+  const sheet = hit.range.sheet;
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
-  if (hit === null || sheet === undefined || owner === undefined) return false;
+  if (owner === undefined) return false;
 
   const id = nextChartId(grid.getCharts(sheet));
   const title = grid.getPivots(sheet).find((pivot) => pivot.id === hit.id)?.name;
