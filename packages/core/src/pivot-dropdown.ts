@@ -86,13 +86,19 @@ function pivot_request(
   const names = grid.getPivotFields(sheet.id, pivot.id).map((source) => source.header);
   const caption = (index: number): string => names[index] ?? `Column${index + 1}`;
   const { values, formats } = field_items(host, pivot, field);
-  const kind = filterColumnKind(undefined, values, formats);
+  // An item shows as its pivot label does: in its first cell's format, else
+  // its field's source format (pivot-labels.ts), so a date field lists dates.
+  const axis_formats = storeEngine(grid.store)?.pivotAxisFormats(pivot);
+  const axis = button.axis === "rows" ? pivot.rows : pivot.columns;
+  const field_format = (button.axis === "rows" ? axis_formats?.rows : axis_formats?.columns)?.[
+    axis.indexOf(field)
+  ];
+  const item_formats = formats.map((code) => code ?? field_format);
+  const kind = filterColumnKind(undefined, values, item_formats);
   const format_of = new Map<CellScalar, string | undefined>();
-  for (const [index, value] of values.entries()) format_of.set(value, formats[index]);
-  // A typed date or number shows in the format of the field's first item.
-  const typed_format = formats.find((code) => code !== undefined);
+  for (const [index, value] of values.entries()) format_of.set(value, item_formats[index]);
   const format = (value: CellScalar): string => {
-    if (typeof value === "number") return formatNumber(value, format_of.get(value) ?? typed_format);
+    if (typeof value === "number") return formatNumber(value, format_of.get(value) ?? field_format);
     if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
     return value ?? "";
   };

@@ -25,7 +25,10 @@ test("opens a pivot field's dropdown from its header button and with Alt+Down, a
   // Row Labels in A2 and Column Labels in B1, as Excel's compact pivot shows them.
   const buttons = page.locator(".sheetwrite-autofilter-button[data-pivot]");
   await expect(buttons).toHaveCount(2);
-  await buttons.first().click();
+  // The button is painted in the overlay; the grid hit-tests a press at its place.
+  const box = await buttons.first().boundingBox();
+  if (!box) throw new Error("the Row Labels button is not laid out");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   const dropdown = page.getByRole("dialog", { name: "Filter Month" });
   await expect(dropdown).toBeVisible();
   await dropdown.getByRole("option").nth(1).click();
