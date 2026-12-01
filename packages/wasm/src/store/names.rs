@@ -120,19 +120,41 @@ struct NameEntry {
     /// The name's definitions, the workbook's and sheets' own. Most names
     /// have one.
     definitions: Vec<ScopedDefinition>,
+    /// What the entry is doing besides holding definitions: whether a
+    /// formula cell's walk is inside its formula, or the use it stands for.
+    role: Cell<EntryRole>,
+}
+
+impl NameEntry {
+    /// The name and sheet this entry stands for when it is a sheet-qualified
+    /// use (`Sheet2!Rate`).
+    const fn qualified(&self) -> Option<QualifiedUse> {
+        match self.role.get() {
+            EntryRole::Qualifies(qualified) => Some(qualified),
+            EntryRole::Idle | EntryRole::FollowedBy(_) => None,
+        }
+    }
+}
+
+/// An entry's role while formulas read it. One field holds both cases, as
+/// a qualified use has no definitions of its own, so no walk ever follows
+/// it; the entry stays the size it was.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryRole {
+    /// A name no formula's walk is inside.
+    Idle,
     /// The formula cell whose walk is inside this name's formula. A name
     /// met again inside its own formula, for the same cell, reads as
     /// undefined.
-    followed_by: Cell<Option<FormulaCell>>,
-    /// For a sheet-qualified use (`Sheet2!Rate`), the name it reads and
-    /// that sheet. Such an entry has no definitions of its own.
-    qualified: Option<QualifiedUse>,
+    FollowedBy(FormulaCell),
+    /// A sheet-qualified use, which reads its name as on that sheet.
+    Qualifies(QualifiedUse),
 }
 
 /// A use of a name qualified by a sheet of the workbook, as in
 /// `'5 Day Roll'!RollLiquids`: it reads the name as a formula on that
 /// sheet does, the sheet's own definition first, then the workbook's.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct QualifiedUse {
     name: NameId,
     /// The sheet handle, or [`NO_SHEET`] once the sheet is removed: the
@@ -147,7 +169,7 @@ const QUALIFIED_KEY_SEPARATOR: char = '\u{1}';
 
 /// A name whose formula a cell is reading, and the cell that read it
 /// before, to put back when the read ends.
-type FollowedName<'a> = (&'a NameEntry, Option<FormulaCell>);
+type FollowedName<'a> = (&'a NameEntry, EntryRole);
 
 /// A definition's scope, its name's spelling, and the definition.
 pub(super) type DefinitionRow<'a> = (Option<u32>, &'a str, &'a DefinedName);
@@ -400,7 +422,7 @@ impl<'a> NameRead<'a> {
 impl Drop for NameRead<'_> {
     fn drop(&mut self) {
         if let Some((entry, previous)) = self.followed {
-            entry.followed_by.set(previous);
+            entry.role.set(previous);
         }
     }
 }
@@ -572,7 +594,7 @@ impl<'a> NameScope<'a> {
     fn guarded_read(self, entry: &'a NameEntry, formula: &'a Definition) -> NameRead<'a> {
         let (row, col) = current_formula_origin().unwrap_or_default();
         let cell = (self.sheet, row, col);
-        if formula.follows_names && entry.followed_by.get() == Some(cell) {
+        if formula.follows_names && entry.role.get() == EntryRole::FollowedBy(cell) {
             return NameRead::unguarded(NameView::Undefined);
         }
         let mut view = self.view_in_place(formula).unwrap_or_else(|| {
@@ -581,7 +603,7 @@ impl<'a> NameScope<'a> {
                 .map_or(NameView::Placed(placed), NameView::Range)
         });
         let followed = (formula.follows_names && !matches!(view, NameView::Range(_)))
-            .then(|| (entry, entry.followed_by.replace(Some(cell))));
+            .then(|| (entry, entry.role.replace(EntryRole::FollowedBy(cell))));
         // With the guard up, marking the copy can read the names in it.
         if let NameView::Placed(tree) = &mut view {
             shapes::mark_copy(tree, formula, self);
@@ -722,8 +744,7 @@ impl NameTable {
             parts.entries.push(NameEntry {
                 spelling,
                 definitions: Vec::new(),
-                followed_by: Cell::new(None),
-                qualified,
+                role: Cell::new(qualified.map_or(EntryRole::Idle, EntryRole::Qualifies)),
             });
             parts.ids.insert(key, id);
         }
@@ -741,7 +762,7 @@ impl NameTable {
             let qualified = self.unsettled_qualified(id)?;
             return Some((self.entry(qualified.name)?, qualified.sheet));
         };
-        match entry.qualified {
+        match entry.qualified() {
             Some(QualifiedUse { name, sheet: own }) if own != NO_SHEET => {
                 Some((self.entry(name)?, own))
             }
@@ -753,7 +774,7 @@ impl NameTable {
     /// or not.
     fn qualified_use(&self, id: NameId) -> Option<QualifiedUse> {
         match self.entry(id) {
-            Some(entry) => entry.qualified,
+            Some(entry) => entry.qualified(),
             None => self.unsettled_qualified(id),
         }
     }
@@ -775,14 +796,15 @@ impl NameTable {
     /// Make the uses qualified by the removed sheet `handle` read `#REF!`,
     /// adding the keys of the names they read to `changed`, so the formulas
     /// that use them are read again.
-    pub(super) fn forget_qualifying_sheet(&mut self, handle: u32, changed: &mut Vec<String>) {
+    pub(super) fn forget_qualifying_sheet(&self, handle: u32, changed: &mut Vec<String>) {
         let mut names = Vec::new();
-        for entry in self.entries_mut() {
-            if let Some(qualified) = &mut entry.qualified {
-                if qualified.sheet == handle {
-                    qualified.sheet = NO_SHEET;
-                    names.push(qualified.name);
-                }
+        for entry in self.entries() {
+            if let Some(qualified) = entry.qualified().filter(|use_| use_.sheet == handle) {
+                entry.role.set(EntryRole::Qualifies(QualifiedUse {
+                    sheet: NO_SHEET,
+                    ..qualified
+                }));
+                names.push(qualified.name);
             }
         }
         for name in names {
@@ -798,7 +820,7 @@ impl NameTable {
             .iter()
             .zip(0..)
             .filter_map(|(entry, index)| {
-                let qualified = entry.qualified?;
+                let qualified = entry.qualified()?;
                 ids.contains(&qualified.name)
                     .then(|| NameId::at(index))
                     .flatten()
@@ -848,7 +870,7 @@ impl NameTable {
     pub(crate) fn is_sheet_qualified(&self, id: NameId) -> bool {
         self.entry(id).map_or_else(
             || self.unsettled_key_holds(id, QUALIFIED_KEY_SEPARATOR),
-            |entry| entry.qualified.is_some(),
+            |entry| entry.qualified().is_some(),
         )
     }
 
@@ -1042,7 +1064,7 @@ impl NameTable {
             }
             return;
         };
-        if let Some(QualifiedUse { name, sheet }) = entry.qualified {
+        if let Some(QualifiedUse { name, sheet }) = entry.qualified() {
             let Some(sheet_name) = sheets.get(sheet as usize) else {
                 // No sheet names to write with, or the sheet is removed.
                 out.push_str(if sheet == NO_SHEET {
