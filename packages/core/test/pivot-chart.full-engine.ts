@@ -240,10 +240,9 @@ describe("a chart over a worksheet pivot", () => {
     const chart_view = await loaded_view(grid);
 
     const quarters = ["Q1", "Q2"];
-    // Each series is named by its column item.
-    expect(
-      chart_view?.series.map((series) => quarters.find((quarter) => series.name.includes(quarter))),
-    ).toEqual(quarters);
+    // Each series is named by its column item alone: with one value field,
+    // Excel's legend lists the legend field's items without the value caption.
+    expect(chart_view?.series.map((series) => series.name)).toEqual(quarters);
     expect(points(chart_view)).toEqual(
       quarters.map((quarter) => [
         labels,
@@ -407,4 +406,51 @@ describe("Insert › Charts › PivotChart on a worksheet", () => {
     const output = grid.getPivotResult("report", "sales");
     expect(inserted[0]?.anchor.col).toBe((output?.anchor.col ?? 0) + (output?.cols ?? 0));
   });
+
+  // Excel charts the PivotTable that holds the active cell; a selection whose
+  // active cell is outside every pivot charts its cells.
+  const report_range = (start_row: number, start_col: number) => ({
+    sheet: "report",
+    start: { row: start_row, col: start_col },
+    end: { row: 4, col: 2 },
+  });
+  for (const { name, selection, pivot } of [
+    {
+      name: "a range inside the pivot",
+      selection: { kind: "range" as const, range: report_range(2, 1) },
+      pivot: "sales",
+    },
+    {
+      name: "a range that starts outside the pivot, active cell inside",
+      selection: {
+        kind: "range" as const,
+        range: report_range(0, 0),
+        active: { sheet: "report", row: 2, col: 1 },
+      },
+      pivot: "sales",
+    },
+    {
+      name: "a range that reaches into the pivot, active cell outside",
+      selection: { kind: "range" as const, range: report_range(0, 0) },
+      pivot: undefined,
+    },
+  ]) {
+    it(`Insert › Chart over ${name} charts ${pivot === undefined ? "the cells" : "the pivot"}, as Excel does`, async () => {
+      const input = snapshot(sales_pivot());
+      const report = input.sheets[1];
+      if (report === undefined) throw new Error("the fixture has a report sheet");
+      report.charts = [];
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const grid = createGridFromSnapshot(host, input);
+      grids.push(grid);
+
+      grid.setSelection(selection);
+      expect((await loadPanels(grid)).insertChart(grid, "line")).toBe(true);
+
+      const [chart] = grid.getCharts("report");
+      expect(chart?.kind).toBe("line");
+      expect(chart?.pivot).toBe(pivot);
+    });
+  }
 });
