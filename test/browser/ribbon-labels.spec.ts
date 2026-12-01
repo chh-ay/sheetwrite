@@ -106,41 +106,54 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
 test("every ribbon button shows its whole label, on any tab, 1440 px to 320 px", async ({
   page,
 }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(240_000);
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
   const problems = new Set<string>();
 
-  // Without a side panel, with one, and in a table, where the contextual
-  // Table Design tab shows beside the others.
-  for (const setting of ["without panel", "with panel", "in a table"] as const) {
-    if (setting === "with panel") {
+  for (const side_panel of [false, true]) {
+    if (side_panel) {
       await page.setViewportSize({ width: 1_440, height: 900 });
       await page.getByRole("tab", { name: "Data" }).click();
       await page.getByRole("button", { name: "Custom Sort" }).first().click();
       await expect(page.locator(".sheetwrite-panel-host:not([hidden])")).toBeVisible();
     }
-    if (setting === "in a table") {
-      await page.reload();
-      await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
-      const name_box = page.getByRole("textbox", { name: "Cell reference" });
-      await name_box.fill("B2");
-      await name_box.press("Enter");
-      await page.getByRole("tab", { name: "Insert" }).click();
-      await page.getByRole("button", { name: "Table", exact: true }).click();
-      await page
-        .getByRole("dialog", { name: "Create Table" })
-        .getByRole("button", { name: "OK" })
-        .click();
-      await expect(page.getByRole("tab", { name: "Table Design" })).toBeVisible();
-    }
     for (let width = 1_440; width >= 320; width -= 20) {
       await page.setViewportSize({ width, height: 900 });
       await nextFrames(page);
       for (const problem of await label_problems_on_every_tab(page)) {
-        problems.add(`${setting} at ${width} px, ${problem}`);
+        problems.add(`${side_panel ? "with" : "without"} panel at ${width} px, ${problem}`);
       }
+    }
+  }
+  expect([...problems]).toEqual([]);
+});
+
+test("in a table, the contextual Table Design tab and its commands show whole labels, 1440 px to 320 px", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("B2");
+  await name_box.press("Enter");
+  await page.getByRole("tab", { name: "Insert" }).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Create Table" })
+    .getByRole("button", { name: "OK" })
+    .click();
+  await expect(page.getByRole("tab", { name: "Table Design" })).toBeVisible();
+
+  const problems = new Set<string>();
+  for (let width = 1_440; width >= 320; width -= 20) {
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrames(page);
+    for (const problem of await label_problems_on_every_tab(page)) {
+      problems.add(`at ${width} px, ${problem}`);
     }
   }
   expect([...problems]).toEqual([]);
