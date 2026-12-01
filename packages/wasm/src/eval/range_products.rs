@@ -19,7 +19,8 @@ use crate::calc::Ast;
 use crate::cells::{payload_num, payload_str_id};
 use crate::store::CellStore;
 use crate::types::{
-    string_from_pool_ref, EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, EvalResult, FormulaError, Value, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
+    KIND_STRING,
 };
 
 #[cfg(test)]
@@ -96,6 +97,9 @@ impl CellStore {
                             .is_none() =>
                         {
                             return Some(Value::Error(FormulaError::Ref));
+                        }
+                        KIND_ERROR => {
+                            return Some(Value::Error(FormulaError::of_payload(payloads[row])));
                         }
                         _ => 0.0,
                     };

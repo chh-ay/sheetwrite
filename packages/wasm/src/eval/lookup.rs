@@ -10,7 +10,8 @@ use std::cmp::Ordering;
 
 use crate::cells::{payload_num, CellStorage};
 use crate::types::{
-    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_ERROR, KIND_NUMBER,
+    KIND_STRING,
 };
 
 use super::criteria::WildcardPattern;
@@ -95,6 +96,7 @@ impl<'a> Entry<'a> {
             KIND_STRING => string_from_pool_ref(strings, crate::cells::payload_str_id(payload))
                 .map_or(Self::Error(FormulaError::Ref), Self::Text),
             KIND_BOOL => Self::Bool(payload_num(payload) != 0.0),
+            KIND_ERROR => Self::Error(FormulaError::of_payload(payload)),
             _ => Self::Blank,
         }
     }
@@ -428,6 +430,7 @@ fn storage_number_scan(
                 }
             }
             KIND_BOOL => Ok(false),
+            KIND_ERROR => Err(FormulaError::of_payload(payload)),
             _ => Ok(blank_matches),
         }
     };

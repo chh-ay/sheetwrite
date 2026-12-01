@@ -162,3 +162,70 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
         ],
     );
 }
+
+/// A typed error constant, such as `#N/A` typed into a cell, is an error
+/// value to every reader, as in Excel: the information functions, folds over
+/// literal columns, criteria and SUMPRODUCT read it as a formula's error
+/// result, and the cell shows its code. It is no formula.
+#[test]
+fn typed_error_constants_are_errors_to_every_reader() {
+    let na = crate::types::FormulaError::Na.slot() as u32;
+    let div_zero = crate::types::FormulaError::DivZero.slot() as u32;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 12);
+    // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.
+    store.set_number(sheet, 0, 0, 4.0, 0);
+    assert!(store.set_error(sheet, 1, 0, na, 0));
+    store.set_number(sheet, 2, 0, 8.0, 0);
+    assert!(store.set_error(sheet, 3, 0, div_zero, 0));
+    // A slot that names no error writes nothing.
+    assert!(!store.set_error(sheet, 4, 0, u32::MAX, 0));
+    assert_eq!(shown(&store, sheet, 1, 0), "#N/A");
+    assert_eq!(shown(&store, sheet, 4, 0), "");
+    assert_eq!(formula_text(&store, sheet, 1, 0), "");
+    // A packed block names an error by its slot, as the entry's number.
+    let kinds = [crate::types::KIND_ERROR; 2];
+    assert_eq!(
+        store.set_column_block_packed(
+            sheet,
+            5,
+            0,
+            2,
+            1,
+            &kinds,
+            &[f64::from(na), f64::from(u32::MAX)],
+            &[],
+            &[0],
+            &[0, 0],
+            &[],
+            Vec::new(),
+            &[],
+            &[],
+        ),
+        crate::store::BLOCK_OK,
+    );
+    assert_eq!(shown(&store, sheet, 5, 0), "#N/A");
+    assert_eq!(shown(&store, sheet, 6, 0), "");
+    // A window shows the error's code as its text.
+    let window = decode_window(store.get_window(sheet, 1, 2, &[0]));
+    let local = usize::try_from(window.string_index[0]).expect("the error's local string");
+    assert_eq!(window.strings[local], "#N/A");
+
+    assert_formulas(
+        &mut store,
+        sheet,
+        2,
+        &[
+            ("=ISERROR(A2)", "TRUE"),
+            ("=ISNA(A2)", "TRUE"),
+            ("=ERROR.TYPE(A4)", "2"),
+            ("=ISFORMULA(A2)", "FALSE"),
+            ("=IFERROR(A2,\"x\")", "x"),
+            ("=A2", "#N/A"),
+            ("=SUM(A1:A3)", "#N/A"),
+            ("=COUNTIF(A1:A4,\"#N/A\")", "1"),
+            ("=SUMIF(A1:A4,\">0\")", "12"),
+            ("=SUMPRODUCT(A1:A3,A1:A3)", "#N/A"),
+        ],
+    );
+}

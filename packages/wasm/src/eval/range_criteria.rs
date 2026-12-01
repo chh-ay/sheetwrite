@@ -9,8 +9,8 @@ use crate::calc::CmpOp;
 use crate::cells::{payload_num, payload_str_id};
 use crate::store::CellStore;
 use crate::types::{
-    string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_BOOL, KIND_NUMBER,
-    KIND_STRING,
+    string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_BOOL, KIND_ERROR,
+    KIND_NUMBER, KIND_STRING,
 };
 
 #[cfg(test)]
@@ -190,6 +190,9 @@ impl<'c> CellTest<'c> {
                 .map_or(self.missing_text, |text| self.criterion.matches_text(text)),
             KIND_BOOL if payload_num(payload) != 0.0 => self.when_true,
             KIND_BOOL => self.when_false,
+            KIND_ERROR => self
+                .criterion
+                .matches(&Value::Error(FormulaError::of_payload(payload))),
             _ => self.blank,
         }
     }
@@ -283,6 +286,7 @@ fn folded_value(strings: &StringStorage, kind: u8, payload: u64) -> Value {
             None => Value::Error(FormulaError::Ref),
         },
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
+        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => Value::Blank,
     }
 }

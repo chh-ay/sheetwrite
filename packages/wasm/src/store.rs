@@ -27,7 +27,7 @@ use crate::spill::{SpillBlocker, MAX_SPILL_OWNER_CELLS};
 use crate::tables::{Table, TableColumn};
 use crate::types::{
     cell_key, string_from_pool, AbsCellKey, FormulaEntry, FormulaError, StringStorage, KIND_BOOL,
-    KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
 };
 use crate::window::ConditionalRules;
 use names::NameScope;
@@ -594,6 +594,43 @@ impl CellStore {
         });
     }
 
+    /// Writes the error constant whose `FormulaError` slot is `slot`, such as
+    /// a typed `#N/A`, with style `style` to the cell at `row`, `col` of
+    /// `sheet`. Returns false, writing nothing, for a slot that names no error.
+    ///
+    /// @enginePublic Typed error constants complement the public scalar value setters.
+    #[wasm_bindgen(js_name = setError)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export: JS passes flat scalars"
+    )]
+    pub fn set_error(
+        &mut self,
+        sheet: usize,
+        row: usize,
+        col: usize,
+        slot: u32,
+        style: u32,
+    ) -> bool {
+        if FormulaError::from_slot(slot.into()).is_none() {
+            return false;
+        }
+        let revision = self.local_dirty_revision();
+
+        self.replace_cell_source(CellSourceWrite {
+            sheet,
+            row,
+            col,
+            kind: KIND_ERROR,
+            payload: slot.into(),
+            style,
+            source: None,
+            revision,
+            hydrating: false,
+        });
+        true
+    }
+
     /// Writes the text `value` with style `style` to the cell at `row`, `col`
     /// of `sheet`.
     #[wasm_bindgen(js_name = setString)]
@@ -941,16 +978,21 @@ impl CellStore {
         };
         let key = cell_key(row, col);
 
-        if source_kind == KIND_FORMULA || kind == KIND_FORMULA {
-            if let Some(error) = key.and_then(|cell| formula_error_at(s, cell, &self.formula_slots))
-            {
-                return CellOut {
-                    kind: KIND_STRING,
-                    num: 0.0,
-                    string: Some(error.sentinel().to_owned()),
-                    style: s.cells.style_at(index),
-                };
-            }
+        // An error, typed or a formula's result, reads as its sentinel text.
+        let shown_error = if kind == KIND_ERROR {
+            FormulaError::from_slot(payload)
+        } else if source_kind == KIND_FORMULA {
+            key.and_then(|cell| formula_error_at(s, cell, &self.formula_slots))
+        } else {
+            None
+        };
+        if let Some(error) = shown_error {
+            return CellOut {
+                kind: KIND_STRING,
+                num: 0.0,
+                string: Some(error.sentinel().to_owned()),
+                style: s.cells.style_at(index),
+            };
         }
 
         let has_formula =

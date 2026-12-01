@@ -22,7 +22,7 @@ use crate::sorting::{key_index, sort_indices_by, sort_u128, sort_u64};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, string_from_pool_ref, CellKey, FormulaError, FormulaValueKind, StringStorage, Value,
-    KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
 };
 
 #[derive(Hash, Eq, PartialEq)]
@@ -1805,10 +1805,7 @@ fn criterion_matches_cell(
         3 => boolean_cell_value(sheet, index, slots)
             .is_some_and(|value| criterion.matches(&Value::Bool(value))),
         2 => {
-            let formula_error = (sheet.cells.kind_at(index) == KIND_FORMULA)
-                .then(|| key_for_index(sheet, index))
-                .flatten()
-                .and_then(|key| formula_error_at(sheet, key, slots));
+            let formula_error = cell_error(sheet, index, slots);
             match formula_error {
                 Some(error) => criterion.matches(&Value::Error(error)),
                 None => resolved_text(sheet, &store.strings, index, slots)
@@ -1819,10 +1816,24 @@ fn criterion_matches_cell(
     }
 }
 
+/// The error the cell at `index` shows: a typed error constant, a spilled
+/// error, or its formula's error result.
+fn cell_error(sheet: &SheetData, index: usize, slots: &FormulaStore) -> Option<FormulaError> {
+    match sheet.cells.kind_at(index) {
+        KIND_ERROR => Some(FormulaError::of_payload(
+            sheet.cells.resolved_payload_at(index),
+        )),
+        KIND_FORMULA => {
+            key_for_index(sheet, index).and_then(|key| formula_error_at(sheet, key, slots))
+        }
+        _ => None,
+    }
+}
+
 fn resolved_kind(sheet: &SheetData, index: usize, slots: &FormulaStore) -> u8 {
     match sheet.cells.kind_at(index) {
         KIND_NUMBER => 1,
-        KIND_STRING => 2,
+        KIND_STRING | KIND_ERROR => 2,
         KIND_BOOL => 3,
         KIND_FORMULA => {
             let Some(key) = key_for_index(sheet, index) else {
@@ -1876,9 +1887,7 @@ fn resolved_text<'a>(
         KIND_STRING | KIND_FORMULA if sheet.cells.str_id_at(index) != NO_STRING => {
             string_from_pool_ref(strings, sheet.cells.str_id_at(index))
         }
-        KIND_FORMULA => key_for_index(sheet, index)
-            .and_then(|key| formula_error_at(sheet, key, slots))
-            .map(FormulaError::sentinel),
+        KIND_FORMULA | KIND_ERROR => cell_error(sheet, index, slots).map(FormulaError::sentinel),
         _ => None,
     }
 }
@@ -2296,6 +2305,7 @@ fn with_value_text<R>(
         KIND_STRING => {
             string_from_pool_ref(&store.strings, sheet.cells.str_id_at(index)).map(visit)
         }
+        KIND_ERROR => cell_error(sheet, index, slots).map(|error| visit(error.sentinel())),
         _ => None,
     }
 }
@@ -2353,6 +2363,9 @@ pub(crate) fn cell_matches_text(
             case_insensitive,
             whole_cell,
         ),
+        KIND_ERROR => cell_error(sheet, index, slots).is_some_and(|error| {
+            matches_needle(error.sentinel(), needle, case_insensitive, whole_cell)
+        }),
         _ => false,
     }
 }
@@ -2584,6 +2597,7 @@ impl<'a> ComparableCell<'a> {
             }
             KIND_STRING => Self::pool_text(strings, sheet.cells.str_id_at(index))
                 .unwrap_or(ComparableCell::Empty),
+            KIND_ERROR => ComparableCell::Error,
             _ => ComparableCell::Empty,
         }
     }
@@ -2632,6 +2646,7 @@ impl<'a> ComparableCell<'a> {
                     _ => Self::Number(OrderedNumber(payload_num(payload))),
                 }
             }
+            KIND_ERROR => Self::Error,
             _ => Self::Empty,
         }
     }

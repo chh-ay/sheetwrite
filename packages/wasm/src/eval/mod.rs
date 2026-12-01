@@ -69,8 +69,8 @@ use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, StringStorage,
-    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-    RANGE_CELL_LIMIT,
+    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use array::dynamic_recompute_within_limit;
@@ -283,6 +283,7 @@ fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value 
             .map(Value::text)
             .unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
+        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => Value::Blank,
     }
 }
@@ -294,7 +295,7 @@ pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8
         Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
         Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
         Value::Blank => (KIND_EMPTY, 0),
-        Value::Error(error) => (KIND_FORMULA, error.slot() as u64),
+        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
     }
 }
 
@@ -1742,7 +1743,7 @@ impl CellStore {
             Value::Text(_) => (KIND_STRING, interned.map_or(0, encode_str_id)),
             Value::Bool(value) => (KIND_BOOL, encode_num(f64::from(value))),
             Value::Blank => (KIND_EMPTY, 0),
-            Value::Error(error) => (KIND_FORMULA, error.slot() as u64),
+            Value::Error(error) => (KIND_ERROR, error.slot() as u64),
         };
 
         assert!(
@@ -1811,9 +1812,6 @@ impl CellStore {
                     // This pass wrote the whole result, errors included, to
                     // the calculated slot, so no source-error lookup is needed.
                     return match s.cells.calculated_cell_at(i) {
-                        Some((KIND_FORMULA, payload)) => Value::Error(
-                            FormulaError::from_slot(payload).unwrap_or(FormulaError::Ref),
-                        ),
                         Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
                         None => Value::number(s.cells.num_at(i)),
                     };

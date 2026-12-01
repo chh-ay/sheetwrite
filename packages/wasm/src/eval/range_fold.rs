@@ -14,7 +14,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
-    KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
+    KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
 };
 
 impl CellStore {
@@ -230,7 +230,7 @@ impl CellStore {
                         }
                         fold.push_number(number)?;
                     }
-                    kind @ (KIND_STRING | KIND_BOOL) => {
+                    kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
                         let value = literal_cell_value(&self.strings, kind, payloads[index]);
                         if let Value::Error(error) = value {
                             return Err(error);
