@@ -113,6 +113,17 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 
 Plain-text notes use `setNote(addr, text)` and `getNote(addr)`. The focused cell's note is its ARIA description. Notes serialize, rebase with structural edits, take part in undo and redo, and round-trip through Sheetwrite XLSX metadata.
 
+Users add and edit notes as in Excel: **New Note** on the cell's context menu, Shift+F2, or Review › Notes. The note editor opens beside its cell, to the right or else to the left. On a phone, where neither side has room, it opens under the cell, or over it near the bottom of the screen, so it never covers the cell. Its accessible name is the cell's reference, such as "Note for B2". Ctrl or Cmd+Enter or leaving the editor saves the note; Escape cancels.
+
+Review › Notes has Excel's note commands:
+
+- **New Note** opens the note editor on the active cell.
+- **Previous Note** and **Next Note** select the note before or after the active cell and open its editor. They go through each sheet by rows, then on to the next sheet, and wrap around at the end of the workbook. Hidden sheets are skipped. A read-only grid shows the note instead.
+- **Show/Hide Note** keeps the active cell's note on screen beside its cell. It is also on the context menu of a cell with a note.
+- **Show All Notes** keeps every note on screen.
+
+Hosts run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `showHideNote()` and `showAllNotes()`. The command states `showHideNote` and `showAllNotes` say whether the notes are shown. As with Excel for the web's pinned notes, shown notes last for the session: they are not saved in the workbook. An insert or delete on the sheet moves cells, so it also hides the notes shown with Show/Hide Note; Show All Notes stays on.
+
 ## Options
 
 | Field or API | Values | Effect |
