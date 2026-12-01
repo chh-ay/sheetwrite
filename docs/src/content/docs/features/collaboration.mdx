@@ -435,7 +435,7 @@ Two ordering rules keep recovery from losing work:
 - is bounded by actor and range limits;
 - clamps ranges to valid visible grid geometry and hides other-sheet or filtered selections;
 - reuses the grid overlay element pool rather than mutating canvas cells;
-- outlines each remote selection and names it in a label just above it, or just below it on the first row in view, never over the column headers; when no label fits, a small marker inside the selection takes its place; and
+- outlines each remote selection and marks it with a small flag in the collaborator's color on its top border, at its right end, clear of cell text and never over the column headers; the flag shows the collaborator's name for two seconds when they arrive or move and when the active cell enters their selection, and while the mouse points at their cells; and
 - supports privacy controls for display name, selections, inbound presence, and actor filtering.
 
 Presence is advisory UI state. Do not use it for authorization, locking, or conflict prevention.
