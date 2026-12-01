@@ -166,7 +166,8 @@ export function revenuePivot(orders: StoryOrders): PivotDefinition {
     anchor: { row: 0, col: 0 },
     rows: [MONTH_FIELD],
     columns: [REGION_FIELD],
-    values: [{ field: REVENUE_FIELD, aggregation: "SUM" }],
+    // The value field's format, which the PivotChart's value axis shows, as Excel's does.
+    values: [{ field: REVENUE_FIELD, aggregation: "SUM", numberFormat: REVENUE_FORMAT }],
   };
 }
 
