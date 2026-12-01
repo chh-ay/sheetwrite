@@ -127,15 +127,15 @@
     },
     {
       "id": 16,
-      "status": "dropped",
+      "status": "ported",
       "source": "openpyxl:openpyxl/styles/tests/test_fonts.py#disabled/empty style flags",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and single and double underlines"
     },
     {
       "id": 17,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/underline-xform.spec.js",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and single and double underlines"
     },
     {
       "id": 18,
@@ -145,15 +145,15 @@
     },
     {
       "id": 19,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/border-xform.spec.js#Red Box/Cross",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four borders and reports diagonal, patterned, and gradient loss"
     },
     {
       "id": 20,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/fill-xform.spec.js#Gray 125/Red Dark Vertical/gradient",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four borders and reports diagonal, patterned, and gradient loss"
     },
     {
       "id": 21,
@@ -187,9 +187,9 @@
     },
     {
       "id": 26,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/sheet-view-xform.spec.js",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports case 26: reads the first window's view, frozen panes past the data, and reports split, right-to-left, and zoom loss"
     },
     {
       "id": 27,
@@ -199,9 +199,9 @@
     },
     {
       "id": 28,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/integration/worksheet-xlsx-writer.spec.js#Merge Cells",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports case 28: writes merged cells and refuses overlapping merges"
     },
     {
       "id": 29,
@@ -211,15 +211,15 @@
     },
     {
       "id": 30,
-      "status": "dropped",
+      "status": "ported",
       "source": "openpyxl:openpyxl/reader/tests/test_workbook.py#test_assign_names",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and keeps constant, dynamic, and union names as formulas"
     },
     {
       "id": 31,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/book/defined-name-xform.spec.js#range/OFFSET",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and keeps constant, dynamic, and union names as formulas"
     },
     {
       "id": 32,
@@ -248,15 +248,15 @@
     },
     {
       "id": 36,
-      "status": "dropped",
+      "status": "ported",
       "source": "openpyxl:openpyxl/comments/tests/test_comment_reader.py#test_read_comments",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 36-37: imports multi-author comments with exact whitespace and newlines"
     },
     {
       "id": 37,
-      "status": "dropped",
+      "status": "ported",
       "source": "exceljs:spec/integration/pr/test-pr-896.spec.js#whitespace/newlines",
-      "note": "Its ported test was removed in #58; no current test checks this vector."
+      "testName": "pinned external XLSX behavioral vectors > ports cases 36-37: imports multi-author comments with exact whitespace and newlines"
     },
     {
       "id": 38,
