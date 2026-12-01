@@ -430,6 +430,7 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::RegexPattern(_)

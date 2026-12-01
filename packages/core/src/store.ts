@@ -273,7 +273,12 @@ export class SheetwriteStore implements Store {
     registerStoreEngine(this, this.engine, this.generation);
   }
 
-  /** Creates a store from a saved snapshot, validating it first; an invalid one throws. */
+  /**
+   * Creates a store from a saved snapshot, validating it first; an invalid one throws.
+   * A defined name the engine refuses throws too (`invalid-snapshot`, with the name in
+   * `context.name`) rather than being dropped, so a host's own data is never lost
+   * silently. XLSX import drops such names with a warning before the snapshot gets here.
+   */
   static fromSnapshot(input: unknown, options: SheetwriteStoreOptions = {}): SheetwriteStore {
     resolveTransactionResourceLimits(options.transactionResourceLimits);
     const { snapshot, workbook } = decodeWorkbookSnapshot(input, {

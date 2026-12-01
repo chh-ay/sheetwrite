@@ -73,7 +73,8 @@ fn deep_formula_evaluation_returns_num_error() {
 /// Control, lookup, reference and aggregate formulas end to end, with the
 /// edge rules the conformance corpus does not reach: the formula's own
 /// position, LET scopes and unused bindings, lazy CHOOSE, shape mismatches,
-/// an empty argument and XMATCH's search and wildcard modes.
+/// an empty argument, XMATCH's search and wildcard modes, and error
+/// constants written in a formula.
 #[test]
 fn formula_edge_rules_give_the_excel_result() {
     let mut store = CellStore::new();
@@ -113,6 +114,10 @@ fn formula_edge_rules_give_the_excel_result() {
         ("=XMATCH(2.5,A1:A3,-1)", "2"),
         ("=XMATCH(\"a~*\",C1:C3,2)", "2"),
         ("=XMATCH(\">*\",C1:C3,2)", "3"),
+        ("=#N/A", "#N/A"),
+        ("=IF(A1>1,1,#DIV/0!)", "#DIV/0!"),
+        ("=IFERROR(#NUM!,7)", "7"),
+        ("=IFERROR(Gone!#REF!,8)", "8"),
         ("=LET(x,A1,x+1)", "2"),
     ];
     for (row, (source, _)) in cases.iter().enumerate() {

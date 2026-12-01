@@ -325,6 +325,7 @@ fn sum_scalar_or_range(arg: &Ast, names: NameScope<'_>, shapes: Shapes<'_>) -> O
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
         | Ast::SheetCell(..)

@@ -248,6 +248,9 @@ pub(crate) enum Ast {
     Num(f64),
     Str(Rc<str>),
     Bool(bool),
+    /// An error constant such as `#N/A`, written in a formula or a defined
+    /// name. `#REF!` parses as [`Ast::InvalidRef`] instead.
+    Error(FormulaError),
     Missing,
     /// A use of a LAMBDA parameter, numbered when the formula was entered
     /// (`eval::analysis::lambda::resolve_parameters`). `depth` counts the
@@ -450,6 +453,7 @@ impl Ast {
             Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Name(_)
             | Self::DefinedName(..)
@@ -502,6 +506,7 @@ impl Ast {
             Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Name(_)
             | Self::DefinedName(..)
@@ -552,6 +557,7 @@ impl Ast {
             Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Name(_)
             | Self::DefinedName(..)
@@ -664,6 +670,7 @@ impl Ast {
             }
             Self::Num(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Cell(..)
             | Self::Range(..)
