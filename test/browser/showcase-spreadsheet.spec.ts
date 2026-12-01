@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Grid, KeyBindings } from "../../packages/core/src/types.js";
-import { expect, fitsViewport, focusAt, nextFrames, test } from "./fixtures.js";
+import { expect, fitsViewport, focusAt, nextFrames, screenshotPixels, test } from "./fixtures.js";
 
 // The spreadsheet showcase: the shell, the ribbon, and the grid's editors and
 // dialogs with each engine's real keys, focus, layout and clipboard. One boot
@@ -1347,8 +1347,153 @@ test("Format Cells opens the Font and Border Color palettes under their box, ins
   await expect_palette_in_dialog(dialog, "Border");
 });
 
+/**
+ * Select Date, Units and Revenue (A1:A12, E1:E12, G1:G12) in the name box and
+ * choose Insert › Chart, by touch on a phone, where Insert and Chart may sit
+ * behind More tabs and More groups.
+ */
+async function insert_sales_chart(page: Page, touch = false): Promise<void> {
+  await select(page, "A1:A12,E1:E12,G1:G12");
+  const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  const insert = ribbon.getByRole("tab", { name: "Insert", exact: true });
+  if (await insert.isVisible()) await press(insert);
+  else {
+    await press(ribbon.getByRole("button", { name: "More tabs" }));
+    await press(page.getByRole("menuitem", { name: "Insert", exact: true }));
+  }
+  const chart = page.getByRole("button", { name: "Chart", exact: true }).locator("visible=true");
+  if ((await chart.count()) === 0) await press(ribbon.getByRole("button", { name: "More groups" }));
+  await press(chart.first());
+  await expect(page.locator(".sheetwrite-panel")).toBeVisible();
+}
+
+/**
+ * Expect the new chart whole inside the cells on screen and left of `right`.
+ * Excel never puts a new chart off screen. The grid measures its cells in
+ * whole pixels, so allow one pixel.
+ */
+async function expect_chart_in_cells(page: Page, right = Number.POSITIVE_INFINITY): Promise<void> {
+  const chart = await settled_box(page, page.locator("[data-chart-id]").first());
+  const cells = await settled_box(page, page.locator(".sheetwrite-scroller").first());
+  if (!chart || !cells) throw new Error("The chart and the cells must have boxes");
+  expect(chart.x).toBeGreaterThanOrEqual(cells.x);
+  expect(chart.y).toBeGreaterThanOrEqual(cells.y);
+  expect(chart.x + chart.width).toBeLessThanOrEqual(Math.min(cells.x + cells.width, right) + 1);
+  expect(chart.y + chart.height).toBeLessThanOrEqual(cells.y + cells.height + 1);
+}
+
+/** Rows into the chart where its pixels are sampled: inside its border and top margin, clear of its handles. */
+const CHART_SAMPLE_INSET = 4;
+/** How near the chart's middle a sample may not be: the top handle sits there. */
+const CHART_HANDLE_REACH = 16;
+
+/**
+ * Expect the chart to cover the selection under it, as Excel draws charts
+ * above the cells and their selection. Near the chart's top, its pixel over
+ * the selected column `selected` matches its pixel over a column outside the
+ * selection (A, E and G), not the selection's tint.
+ */
+async function expect_chart_over_selection(page: Page, selected: number): Promise<void> {
+  const frame = page.locator("[data-chart-id]").first();
+  const placed = await frame.boundingBox();
+  const viewport = page.viewportSize();
+  if (!placed || !viewport) throw new Error("The chart and the page must have boxes");
+  // Bring the chart on screen, where a screenshot can sample it.
+  await page.evaluate((dy) => window.scrollBy(0, dy), placed.y - viewport.height / 4);
+  const chart = await settled_box(page, frame);
+  if (!chart) throw new Error("The chart must have a box");
+  const line = chart.y + CHART_SAMPLE_INSET;
+  const spans = await page.evaluate(
+    ([left, right, y]) => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+      const found: Record<number, [number, number]> = {};
+      for (let x = Math.ceil(left); x < right; x++) {
+        const col = grid.getCellAtPoint(x, y)?.col;
+        if (col === undefined) continue;
+        found[col] = [found[col]?.[0] ?? x, x];
+      }
+      return found;
+    },
+    [chart.x + CHART_SAMPLE_INSET, chart.x + chart.width - CHART_SAMPLE_INSET, line] as const,
+  );
+  const middle = chart.x + chart.width / 2;
+  const sample_x = (col: string) => {
+    const [from = 0, to = 0] = spans[Number(col)] ?? [];
+    return Math.round((from + to) / 2);
+  };
+  const clear = Object.keys(spans).filter(
+    (col) => Math.abs(sample_x(col) - middle) > CHART_HANDLE_REACH,
+  );
+  const plain = clear.find((col) => ![0, 4, 6].includes(Number(col)));
+  if (!clear.includes(String(selected)) || plain === undefined) {
+    throw new Error(`The chart must cross column ${selected} and one outside the selection`);
+  }
+  const image = await page.screenshot({
+    clip: { x: chart.x, y: line, width: chart.width, height: 1 },
+    scale: "css",
+  });
+  const pixels = await screenshotPixels(page, image);
+  const pixel = (x: number) => {
+    const offset = Math.round(x - chart.x) * 4;
+    return Array.from(pixels.subarray(offset, offset + 3));
+  };
+  const under_selection = pixel(sample_x(String(selected)));
+  const beside_selection = pixel(sample_x(plain));
+  const where = `x ${sample_x(String(selected))} and ${sample_x(plain)} of ${chart.x}+${chart.width}, ${pixels.length / 4} pixels`;
+  expect(under_selection, where).toHaveLength(3);
+  expect(beside_selection, where).toHaveLength(3);
+  expect(under_selection, where).toEqual(beside_selection);
+}
+
+test("Insert › Chart over Date, Units and Revenue puts the chart in view beside its docked panel", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const panel = await settled_box(page, page.locator(".sheetwrite-panel-host").first());
+  if (!panel) throw new Error("The panel must have a box");
+  await expect_chart_in_cells(page, panel.x);
+  await expect_chart_over_selection(page, 4);
+
+  // Above the selection, the chart still takes its own clicks, and a cell
+  // beside it still takes the cell's.
+  const frame = page.locator("[data-chart-id]").first();
+  const chart = await settled_box(page, frame);
+  if (!chart) throw new Error("The chart must have a box");
+  const outside = { x: chart.x - CHART_HANDLE_REACH, y: chart.y + chart.height / 2 };
+  const cell = await page.evaluate(
+    ({ x, y }) => window.__sheetwriteSpreadsheetGrid?.getCellAtPoint(x, y),
+    outside,
+  );
+  await page.mouse.click(outside.x, outside.y);
+  await expect(frame).not.toHaveAttribute("data-selected");
+  expect(
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getActiveSheetCell()),
+  ).toEqual(cell);
+  await page.mouse.click(chart.x + chart.width / 2, chart.y + chart.height / 2);
+  await expect(frame).toHaveAttribute("data-selected");
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("Insert › Chart sizes the chart to the cells on screen, wholly in view once its panel closes", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await insert_sales_chart(page, true);
+    // On a phone the panel covers the grid.
+    await page
+      .locator(".sheetwrite-panel-host")
+      .getByRole("button", { name: /^Close/ })
+      .tap();
+    await expect(page.locator(".sheetwrite-panel")).toBeHidden();
+    await expect_chart_in_cells(page);
+    await expect_chart_over_selection(page, 0);
+  });
 
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
     await page.goto("/showcases/spreadsheet/");

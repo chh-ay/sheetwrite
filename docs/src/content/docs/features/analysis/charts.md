@@ -186,15 +186,27 @@ split as Excel splits it:
   columns, each column is a series named by its first-row label, over the
   categories in the first column; otherwise each row is a series named by its
   first-column label, over the categories in the first row.
+- A selection of several ranges (Ctrl or Cmd and drag) is one table when the
+  ranges have the same rows, their columns in the order you selected them, or
+  the same columns, their rows in that order. Select Date, Units and Revenue
+  this way, and Date gives the categories, and Units and Revenue the series.
+  Ranges that do not line up are split one by one, each giving its own series.
 
-The chart panel opens beside the grid, where you change the kind, the ranges and
-the titles. Each change is one undo step.
+The chart goes to the right of the selection when it fits there on screen.
+Otherwise it moves inside the cells in view, beside the selection where there
+is room and clear of the active cell where it can be, so a new chart never
+lands off screen. Where the cells in view are smaller than the chart, as on a
+phone, the new chart shrinks to fit them at the same proportions, down to
+160 pixels wide. The chart panel opens beside the grid, where you change the
+kind, the ranges and the titles. Each change is one undo step.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
 and **Delete chart**.
 
-Click a chart to select it. Drag it to move it, or drag a handle to resize it.
-On a read-only grid you can select a chart, but not change it.
+Charts sit above the cells, as in Excel: a selection or highlight under a chart
+is hidden by it, while the cell editor and its tips show above. Click a chart to
+select it. Drag it to move it, or drag a handle to resize it. On a read-only
+grid you can select a chart, but not change it.
 
 | Key | Action on the selected chart |
 | --- | --- |

@@ -269,12 +269,15 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
   let disposed = false;
 
   const ready = (async () => {
-    // The query package is a separate chunk; its engine and WASM load once
-    // this page's grid exists. Only this grid gets a source, so other pages'
-    // grids have no query session.
-    const { queriesAddon: queries_addon, querySessionOf: query_session_of } =
-      await import("@sheetwrite/queries");
-    await initSheetwrite({ addons: [queries_addon()] });
+    // The query and chart packages are separate chunks. The query engine and
+    // WASM load once this page's grid exists, and only this grid gets a
+    // source, so other pages' grids have no query session. The chart package
+    // draws the charts that Insert › Chart adds.
+    const [
+      { queriesAddon: queries_addon, querySessionOf: query_session_of },
+      { chartsAddon: charts_addon },
+    ] = await Promise.all([import("@sheetwrite/queries"), import("@sheetwrite/charts")]);
+    await initSheetwrite({ addons: [queries_addon(), charts_addon()] });
     if (disposed) return;
     const workbook = salesWorkbook();
     for (const sheet of workbook.sheets) {
