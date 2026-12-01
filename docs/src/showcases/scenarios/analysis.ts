@@ -10,23 +10,22 @@ import {
   type StoryOrders,
 } from "@docs/showcases/scenarios/orders-story.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
-import type {
-  CellAddress,
-  CellScalar,
-  ChartDefinition,
-  ChartSeries,
-  ColumnarData,
-  Grid,
-  PivotDefinition,
-  PivotResultView,
-  Range,
-  Workbook,
+import {
+  type CellAddress,
+  type CellScalar,
+  type ChartDefinition,
+  type ColumnarData,
+  dateToSerial,
+  type Grid,
+  type PivotDefinition,
+  type PivotResultView,
+  type Workbook,
 } from "@sheetwrite/core";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 
 // The analysis showcase: one orders sheet, a pivot of revenue by month and
-// region on a summary sheet, and a line chart that reads the pivot's output.
-// An edit to an order moves the pivot, and the pivot moves the chart.
+// region on a summary sheet, and a PivotChart of that pivot. An edit to an
+// order moves the pivot, and the pivot moves the chart.
 
 export const ORDERS_SHEET = "orders";
 export const SUMMARY_SHEET = "summary";
@@ -36,8 +35,8 @@ export const CHART_ID = "revenue-trend";
 /** Orders columns in sheet order; the index of each is its pivot field index. */
 const ORDER_COLUMNS = [
   { key: "order", header: "Order", width: 96, type: "text" },
-  { key: "date", header: "Date", width: 104, type: "text" },
-  { key: "month", header: "Month", width: 88, type: "text" },
+  { key: "date", header: "Date", width: 104, type: "date", numberFormat: "yyyy-mm-dd" },
+  { key: "month", header: "Month", width: 88, type: "date", numberFormat: "mmm yyyy" },
   { key: "region", header: "Region", width: 96, type: "text" },
   { key: "product", header: "Product", width: 132, type: "text" },
   { key: "channel", header: "Channel", width: 88, type: "text" },
@@ -76,7 +75,17 @@ const CHART_GAP_PX = 12;
 const CHART_WIDTH = 400;
 const CHART_HEIGHT = 340;
 
-/** The orders as the grid's columnar data, with the header row first. */
+/** The date serial of an ISO `YYYY-MM-DD` date, or of the first day of a `YYYY-MM` month. */
+function iso_serial(iso: string): number {
+  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
+  return dateToSerial(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/**
+ * The orders as the grid's columnar data, with the header row first. Dates
+ * and months are date serials, so the pivot groups real dates and shows each
+ * month in the Month column's `mmm yyyy` format.
+ */
 export function ordersData(orders: StoryOrders): ColumnarData {
   const with_header = (header: string, values: ArrayLike<CellScalar>): CellScalar[] => [
     header,
@@ -84,8 +93,8 @@ export function ordersData(orders: StoryOrders): ColumnarData {
   ];
   const columns: Record<OrderColumnKey, CellScalar[]> = {
     order: with_header("Order", orders.orderId),
-    date: with_header("Date", orders.date),
-    month: with_header("Month", orders.month),
+    date: with_header("Date", orders.date.map(iso_serial)),
+    month: with_header("Month", orders.month.map(iso_serial)),
     region: with_header("Region", orders.region),
     product: with_header("Product", orders.product),
     channel: with_header("Channel", orders.channel),
@@ -143,41 +152,18 @@ export function revenuePivot(orders: StoryOrders): PivotDefinition {
     anchor: { row: 0, col: 0 },
     rows: [MONTH_FIELD],
     columns: [REGION_FIELD],
-    values: [{ field: REVENUE_FIELD, aggregation: "SUM", name: "Revenue" }],
+    // The value field's format, which the PivotChart's value axis shows, as Excel's does.
+    values: [{ field: REVENUE_FIELD, aggregation: "SUM", numberFormat: REVENUE_FORMAT }],
   };
 }
 
 /**
- * A line chart over the pivot's data cells, one series per region. It reads
- * the output that `getPivotResult` reports, without the total row and column,
- * so the chart stays right when the engine's header layout changes.
+ * A line PivotChart of the pivot, one series per region, placed right of the
+ * pivot's output. As an Excel PivotChart, it plots the month items that the
+ * pivot's filters keep and never its totals.
  */
-export function revenueChart(pivot: PivotDefinition, result: PivotResultView): ChartDefinition {
-  const { anchor, headerRows: header_rows, labelCols: label_cols } = result;
-  // The grand-total row and column are the last of each: leave them out.
-  const data_rows = result.rows - header_rows - 1;
-  const data_cols = result.cols - label_cols - 1;
-  const first_row = anchor.row + header_rows;
-  const last_row = first_row + data_rows - 1;
-  // Column field labels fill the first header rows, outermost first; a value
-  // caption row ("Revenue") can follow them, so the region names are not
-  // simply the row above the data.
-  const region_row = anchor.row + pivot.columns.length - 1;
-  const range = (start_row: number, end_row: number, col: number): Range => ({
-    sheet: SUMMARY_SHEET,
-    start: { row: start_row, col },
-    end: { row: end_row, col },
-  });
-  const categories = range(first_row, last_row, anchor.col + label_cols - 1);
-  const series: ChartSeries[] = Array.from({ length: data_cols }, (_, index) => {
-    const col = anchor.col + label_cols + index;
-
-    return {
-      nameRange: range(region_row, region_row, col),
-      values: range(first_row, last_row, col),
-      categories,
-    };
-  });
+export function revenueChart(result: PivotResultView): ChartDefinition {
+  const { anchor } = result;
 
   return {
     id: CHART_ID,
@@ -193,7 +179,8 @@ export function revenueChart(pivot: PivotDefinition, result: PivotResultView): C
       width: CHART_WIDTH,
       height: CHART_HEIGHT,
     },
-    series,
+    series: [],
+    pivot: PIVOT_ID,
   };
 }
 
@@ -219,7 +206,7 @@ export interface AnalysisScenario {
 }
 
 /** The pivot's value at a month row and region column, found by its labels. */
-function pivot_value(grid: Grid, month: string, region: string): number | null {
+function pivot_value(grid: Grid, month: number, region: string): number | null {
   const result = grid.getPivotResult(SUMMARY_SHEET, PIVOT_ID);
   if (result?.status !== "ok") return null;
   const at = (row: number, col: number) => result.cells[row * result.cols + col];
@@ -290,7 +277,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       );
     }
 
-    require_applied(grid.setChart(revenueChart(pivot, result), SUMMARY_SHEET), "The revenue chart");
+    require_applied(grid.setChart(revenueChart(result), SUMMARY_SHEET), "The revenue chart");
     dip_order = firstDipOrder(orders);
     grid.setActiveSheet(SUMMARY_SHEET);
     // Start in the empty column between the pivot and the chart: a cell inside
@@ -307,7 +294,8 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     ready,
     grid: () => shell?.grid ?? null,
     dipOrder: () => dip_order,
-    dipTotal: () => (shell ? pivot_value(shell.grid, PRICE_CHANGE_MONTH, DIP_REGION) : null),
+    dipTotal: () =>
+      shell ? pivot_value(shell.grid, iso_serial(PRICE_CHANGE_MONTH), DIP_REGION) : null,
     dispose() {
       disposed = true;
       stop_theme();

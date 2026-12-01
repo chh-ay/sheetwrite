@@ -489,6 +489,7 @@ fn expand_let_node<'a>(
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::DefinedName(..)
         | Ast::UnresolvedStructured(_)
@@ -625,6 +626,7 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Parameter { .. }
             | Ast::RegexPattern(_)
@@ -1987,6 +1989,7 @@ impl CellStore {
             Ast::Num(n) => Value::number(*n),
             Ast::Str(text) => Value::Text(std::rc::Rc::clone(text)),
             Ast::Bool(value) => Value::Bool(*value),
+            Ast::Error(error) => Value::Error(*error),
             Ast::Missing => Value::Blank,
             Ast::Array(array) => {
                 let crate::calc::ArrayLiteral { values, .. } = &**array;
@@ -2067,6 +2070,7 @@ impl CellStore {
                     Ast::Num(_)
                     | Ast::Str(_)
                     | Ast::Bool(_)
+                    | Ast::Error(_)
                     | Ast::Missing
                     | Ast::Name(_)
                     | Ast::DefinedName(..)

@@ -70,9 +70,12 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../errors.ts",
     "../style-dictionary.ts",
     "../utf8.ts",
+    // Paints pivot labels in their source field's number format.
+    "../pivot-labels.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
+    "../types/pivot.ts",
     "../types/store.ts",
     "pivot-status.ts",
     "sheet-registry.ts",
@@ -375,6 +378,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "store",
     ],
     exports: [
+      "XlsxFormulaValueExport",
       "XlsxResourceLimits",
       "XlsxSpillExport",
       "XlsxTableExportBackend",

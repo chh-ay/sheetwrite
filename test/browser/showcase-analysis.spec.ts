@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import type { Grid } from "../../packages/core/src/types.js";
+import type { CellScalar, Grid } from "../../packages/core/src/types.js";
 import { expect, test } from "./fixtures.js";
 
 declare global {
@@ -14,7 +14,8 @@ const PIVOT = "revenue-by-month";
 const CHART = "revenue-trend";
 /** The story's dip: EMEA in its price-change month. */
 const DIP_REGION = "EMEA";
-const DIP_MONTH = "2026-03";
+/** Its month's label: the serial of 1 March 2026, as the Month column holds each month's first day. */
+const DIP_MONTH = Date.UTC(2026, 2, 1) / 86_400_000 + 25_569;
 const REVENUE_INCREASE = 50_000;
 /** A chart about as wide as the docs figure workbook, in a window that shows all of it. */
 const WIDE_CHART = { width: 1_200, height: 420 };
@@ -28,7 +29,7 @@ async function open(page: Page) {
 }
 
 /** The pivot's value for one month and region, found by its labels, not its position. */
-function pivot_value(page: Page, month: string, region: string) {
+function pivot_value(page: Page, month: number, region: string) {
   return page.evaluate(
     ([sheet, id, row_label, col_label]) => {
       const result = window.__sheetwriteAnalysisGrid?.getPivotResult(sheet, id);
@@ -60,10 +61,11 @@ const chart_objects = (page: Page) => page.locator('[aria-roledescription="chart
 
 test("editing an order moves its pivot total and redraws the chart", async ({ page }) => {
   await open(page);
-  // One series per region, named from the pivot's region labels.
-  const description = await chart_image(page).locator("desc").textContent();
+  // One series per region, named from the pivot's region labels. A PivotChart
+  // draws its series once the pivot views load, after the page is ready.
+  const description = () => chart_image(page).locator("desc").textContent();
   for (const region of ["Americas", "APAC", DIP_REGION, "LATAM"]) {
-    expect(description).toContain(region);
+    await expect.poll(description).toContain(`${region} (`);
   }
   const before = (await pivot_value(page, DIP_MONTH, DIP_REGION)) ?? 0;
   expect(before).toBeGreaterThan(0);
@@ -78,6 +80,57 @@ test("editing an order moves its pivot total and redraws the chart", async ({ pa
     .toBeCloseTo(before + REVENUE_INCREASE, 6);
   await page.getByRole("tab", { name: "Summary" }).click();
   await expect.poll(() => chart_image(page).innerHTML()).not.toBe(drawn_before);
+});
+
+test("filtering the pivot's first month leaves the chart every kept month and no total", async ({
+  page,
+}) => {
+  await open(page);
+  // Keep every month but the first, as the Month filter does when it is unchecked.
+  const kept = await page.evaluate(
+    ([sheet, id]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const pivot = grid?.getPivots(sheet).find((entry) => entry.id === id);
+      const result = grid?.getPivotResult(sheet, id);
+      if (!grid || !pivot || result?.status !== "ok") throw new Error(`Pivot ${id} is missing`);
+      const label_col = result.labelCols - 1;
+      // The last row is the grand total.
+      const months: CellScalar[] = [];
+      for (let row = result.headerRows; row < result.rows - 1; row++) {
+        months.push(result.cells[row * result.cols + label_col] ?? null);
+      }
+      const field = pivot.rows[0] ?? -1;
+      grid.setPivot({ ...pivot, filters: [{ field, values: months.slice(1) }] }, sheet);
+      return months.length - 1;
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+
+  // Each region plots one point per kept month: none is lost and the total is not one.
+  const counts = async () => {
+    const description = (await chart_image(page).locator("desc").textContent()) ?? "";
+    return [...description.matchAll(/\((\d+) points?\)/gu)].map((match) => Number(match[1]));
+  };
+  await expect.poll(counts).toEqual([kept, kept, kept, kept]);
+
+  // The value axis stops below the smallest region's grand total, so no total is drawn.
+  const smallest_total = await page.evaluate(
+    ([sheet, id]) => {
+      const result = window.__sheetwriteAnalysisGrid?.getPivotResult(sheet, id);
+      if (result?.status !== "ok") return 0;
+      const totals = result.cells
+        .slice((result.rows - 1) * result.cols + result.labelCols)
+        .map(Number);
+      return Math.min(...totals);
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+  const axis_values = await chart_image(page)
+    .locator(".sheetwrite-chart-value-axis text")
+    .allTextContents();
+  const top = Math.max(...axis_values.map((text) => Number(text.replace(/[^\d.-]/gu, ""))));
+  expect(top).toBeGreaterThan(0);
+  expect(top).toBeLessThan(smallest_total);
 });
 
 test("a selected chart moves with the arrow keys, deletes from its menu, stays at its cells on focus, and undo works", async ({

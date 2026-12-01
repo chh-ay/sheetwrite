@@ -11,8 +11,9 @@ import { expect, nextFrames, test } from "./fixtures.js";
 
 /**
  * Selects each ribbon tab the row shows and lists the visible buttons with an
- * icon and no visible text, except the rows Excel draws as icons, and every
- * label cut by its button, the ribbon's scrolling rows or the page edge.
+ * icon and no visible text, except the rows Excel draws as icons, every label
+ * cut by its button, the ribbon's scrolling rows or the page edge, and every
+ * two labels whose lines overlap, as Excel's never do.
  */
 function label_problems_on_every_tab(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
@@ -47,10 +48,26 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
       }
       return false;
     };
-    // A label is cut when its text box leaves its button, an ancestor that
-    // clips (a scrolling row), or the page; or when its own text overflows.
+    // A label is cut when its text box or its chevron leaves its button, an
+    // ancestor that clips (a scrolling row), or the page; or when its own
+    // text overflows.
     const cut = (button: Element) => {
       const page = document.documentElement;
+      const edges: DOMRect[] = [new DOMRect(0, 0, page.clientWidth, page.clientHeight)];
+      for (let node: Element | null = button; node !== null; node = node.parentElement) {
+        if (node === button || getComputedStyle(node).overflowX !== "visible") {
+          edges.push(node.getBoundingClientRect());
+        }
+        if (node === ribbon) break;
+      }
+      const outside = (box: DOMRect) =>
+        edges.some(
+          (edge) =>
+            box.left < edge.left - 1 ||
+            box.right > edge.right + 1 ||
+            box.top < edge.top - 1 ||
+            box.bottom > edge.bottom + 1,
+        );
       const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
       for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
         if ((text.textContent ?? "").trim() === "") continue;
@@ -61,21 +78,10 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         const box = range.getBoundingClientRect();
         if (box.width <= 2) continue;
         if (parent.scrollWidth > parent.clientWidth + 1) return text.textContent ?? "";
-        const boxes: DOMRect[] = [new DOMRect(0, 0, page.clientWidth, page.clientHeight)];
-        for (let node: Element | null = button; node !== null; node = node.parentElement) {
-          if (node === button || getComputedStyle(node).overflowX !== "visible") {
-            boxes.push(node.getBoundingClientRect());
-          }
-          if (node === ribbon) break;
-        }
-        const outside = boxes.some(
-          (edge) =>
-            box.left < edge.left - 1 ||
-            box.right > edge.right + 1 ||
-            box.top < edge.top - 1 ||
-            box.bottom > edge.bottom + 1,
-        );
-        if (outside) return text.textContent ?? "";
+        if (outside(box)) return text.textContent ?? "";
+      }
+      for (const chevron of button.querySelectorAll(":scope > .sheetwrite-chevron")) {
+        if (shown(chevron) && outside(chevron.getBoundingClientRect())) return "▾";
       }
       return undefined;
     };
@@ -97,6 +103,41 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         if (button.closest(".sheetwrite-ribbon-row") !== null) continue;
         if (button.closest('.sheetwrite-ribbon-group[aria-label="Zoom"]') !== null) continue;
         found.push(`${where} shows an icon without its label`);
+      }
+      // Every shown line of text and every chevron, with the button, caption
+      // or tab it belongs to.
+      const lines: { owner: Element; text: string; box: DOMRect }[] = [];
+      const walker = document.createTreeWalker(ribbon, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+        const parent = text.parentElement;
+        if (parent === null || (text.textContent ?? "").trim() === "") continue;
+        const owner = parent.closest("button, .sheetwrite-ribbon-group-label") ?? parent;
+        if (hidden(parent, owner)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        for (const box of range.getClientRects()) {
+          if (box.width > 2 && box.height > 2) {
+            lines.push({ owner, text: (text.textContent ?? "").trim(), box });
+          }
+        }
+      }
+      for (const chevron of ribbon.querySelectorAll(".sheetwrite-chevron")) {
+        const owner = chevron.closest("button") ?? chevron;
+        if (!shown(chevron) || hidden(chevron, owner)) continue;
+        const name = owner.getAttribute("aria-label") ?? "";
+        lines.push({ owner, text: `${name} ▾`, box: chevron.getBoundingClientRect() });
+      }
+      for (const [index, line] of lines.entries()) {
+        for (const other of lines.slice(index + 1)) {
+          if (other.owner === line.owner) continue;
+          const across =
+            Math.min(line.box.right, other.box.right) - Math.max(line.box.left, other.box.left);
+          const down =
+            Math.min(line.box.bottom, other.box.bottom) - Math.max(line.box.top, other.box.top);
+          if (across > 0.5 && down > 0.5) {
+            found.push(`${tab.textContent ?? ""}: "${line.text}" overlaps "${other.text}"`);
+          }
+        }
       }
     }
     return found;
@@ -154,6 +195,58 @@ test("in a table, the contextual Table Design tab and its commands show whole la
     await nextFrames(page);
     for (const problem of await label_problems_on_every_tab(page)) {
       problems.add(`at ${width} px, ${problem}`);
+    }
+  }
+  expect([...problems]).toEqual([]);
+});
+
+// Excel's large buttons put a label of several words on two lines, broken at
+// a space, and grow to fit a long word; a dropdown's chevron ends the second
+// line. Between them the three workbooks show every tab: File (spreadsheet),
+// every Data Tools command, Relationships included (data model), and Review
+// (version history).
+test("no ribbon label overlaps another or leaves its button, full and compact, 1920 px to 1280 px", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems = new Set<string>();
+
+  for (const [showcase, ready] of [
+    ["spreadsheet", () => expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled()],
+    [
+      "data-model",
+      () =>
+        expect(
+          page.getByTestId("model-relationship-orders-products").getByText("Keys match"),
+        ).toBeVisible({ timeout: 30_000 }),
+    ],
+    [
+      "version-history",
+      () =>
+        expect(
+          page
+            .getByRole("complementary", { name: "Controls" })
+            .getByText("Budget approved", { exact: true }),
+        ).toBeVisible({ timeout: 30_000 }),
+    ],
+  ] as const) {
+    await page.setViewportSize({ width: 1_920, height: 900 });
+    await page.goto(`/showcases/${showcase}/`);
+    await ready();
+    const mode = page.locator(".sheetwrite-ribbon-mode");
+    for (const compact of [false, true]) {
+      if ((await mode.getAttribute("aria-pressed")) !== String(compact)) await mode.click();
+      await expect(page.locator(".sheetwrite-ribbon")).toHaveAttribute(
+        "data-mode",
+        compact ? "compact" : "full",
+      );
+      for (const width of [1_920, 1_440, 1_280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await nextFrames(page);
+        for (const problem of await label_problems_on_every_tab(page)) {
+          problems.add(`${showcase}, ${compact ? "compact" : "full"} at ${width} px, ${problem}`);
+        }
+      }
     }
   }
   expect([...problems]).toEqual([]);

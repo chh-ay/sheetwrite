@@ -44,13 +44,20 @@ fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources()
 }
 
 #[test]
-fn oversized_range_returns_num_without_expansion() {
+fn whole_columns_at_excels_row_limit_evaluate_and_larger_ranges_return_num() {
+    let rows = crate::calc::SHEET_ROWS as usize;
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(2, RANGE_CELL_LIMIT as usize + 1);
-    store.set_formula(sheet, 0, 1, "=SUM(A1:A1000001)", 0);
+    let sheet = store.add_sheet(6, rows);
+    store.set_number(sheet, 0, 0, 1.0, 0);
+    store.set_number(sheet, rows - 1, 0, 2.0, 0);
+    store.set_formula(sheet, 0, 5, "=SUM(A:A)", 0);
+    store.set_formula(sheet, 1, 5, "=SUM(A:D)", 0);
+    store.set_formula(sheet, 2, 5, "=SUM(A:E)", 0);
     store.recompute(sheet);
 
-    assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("#NUM!"));
+    assert_close(number(&store, sheet, 0, 5), 3.0);
+    assert_close(number(&store, sheet, 1, 5), 3.0);
+    assert_eq!(string(&store, sheet, 2, 5).as_deref(), Some("#NUM!"));
 }
 
 #[test]
@@ -73,7 +80,8 @@ fn deep_formula_evaluation_returns_num_error() {
 /// Control, lookup, reference and aggregate formulas end to end, with the
 /// edge rules the conformance corpus does not reach: the formula's own
 /// position, LET scopes and unused bindings, lazy CHOOSE, shape mismatches,
-/// an empty argument and XMATCH's search and wildcard modes.
+/// an empty argument, XMATCH's search and wildcard modes, and error
+/// constants written in a formula.
 #[test]
 fn formula_edge_rules_give_the_excel_result() {
     let mut store = CellStore::new();
@@ -113,6 +121,10 @@ fn formula_edge_rules_give_the_excel_result() {
         ("=XMATCH(2.5,A1:A3,-1)", "2"),
         ("=XMATCH(\"a~*\",C1:C3,2)", "2"),
         ("=XMATCH(\">*\",C1:C3,2)", "3"),
+        ("=#N/A", "#N/A"),
+        ("=IF(A1>1,1,#DIV/0!)", "#DIV/0!"),
+        ("=IFERROR(#NUM!,7)", "7"),
+        ("=IFERROR(Gone!#REF!,8)", "8"),
         ("=LET(x,A1,x+1)", "2"),
     ];
     for (row, (source, _)) in cases.iter().enumerate() {

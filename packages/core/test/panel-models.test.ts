@@ -114,7 +114,7 @@ describe("values of a chart over a pivot", () => {
         ...[null, null, "Online", 5],
       ],
     };
-    const [series] = pivotChartView(chart, output, []).series;
+    const [series] = pivotChartView(chart, output, [], null).series;
 
     expect(series?.categories).toEqual(["Online", "Retail", "Retail", "Retail", "Online"]);
     // West under 2025 starts a new group because the year group starts there.
@@ -254,7 +254,7 @@ describe("pivot field moves", () => {
     expect(removed.sort).toEqual([]);
   });
 
-  it("removes a measure value and leaves it in place for moves and shifts", () => {
+  it("removes a measure value and reorders it only inside Values", () => {
     const pivot: PivotDefinition = {
       ...base,
       values: [{ field: 1, aggregation: "SUM" }, { measure: "per-unit" }],
@@ -262,7 +262,11 @@ describe("pivot field moves", () => {
     const measure = { area: "values", index: 1 } as const;
 
     expect(removeField(pivot, measure).values).toEqual([{ field: 1, aggregation: "SUM" }]);
-    expect(shiftField(pivot, measure, -1, facts(undefined))).toBe(pivot);
+    expect(shiftField(pivot, measure, -1, facts(undefined)).values).toEqual([
+      { measure: "per-unit" },
+      { field: 1, aggregation: "SUM" },
+    ]);
+    expect(placeField(pivot, -1, "rows", facts(undefined), measure)).toBe(pivot);
   });
 
   it("uses the table that holds the selection as the source", () => {

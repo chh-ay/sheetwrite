@@ -22,6 +22,7 @@ import {
   dashboardsOf,
   hiddenPivotIndex,
   pivotChartViewOf,
+  pivotLabelFormatsOf,
   pivotOutputOf,
   slicerOverridesOf,
   slicerValuesOf,
@@ -48,7 +49,9 @@ function pivot_export(store: Store, sheet: SheetId, item: DashboardItem & { kind
   const formats = owner?.pivots?.[index]?.values.map((value) => value.numberFormat ?? null) ?? [];
   const output = pivotOutputOf(store, sheet, index);
   const content =
-    output === null ? { cells: [], numberFormats: [] } : pivot_output_content(output, formats);
+    output === null
+      ? { cells: [], numberFormats: [] }
+      : pivot_output_content(output, formats, pivotLabelFormatsOf(store, sheet, index, output));
   const caption = dashboardItemTitle(store, sheet, item);
   return {
     cells: captioned(caption, content.cells),
@@ -129,11 +132,12 @@ export function pivotViewExports(store: Store): PivotViewExports {
 /**
  * The rows of `output` and the number format of each cell: value cells take
  * their value field's format (data columns cycle through the value fields),
- * labels and headers use General.
+ * labels their field's source format from `label_at`, as Excel shows them.
  */
 function pivot_output_content(
   output: PivotOutputRead,
   formats: readonly (string | null)[],
+  label_at: ((row: number, col: number) => string | undefined) | null,
 ): Pick<DashboardItemExport, "cells" | "numberFormats"> {
   const cells: CellScalar[][] = [];
   const number_formats: (string | null)[][] = [];
@@ -142,7 +146,8 @@ function pivot_output_content(
     number_formats.push(
       Array.from({ length: output.cols }, (_, col) => {
         const value = row >= output.headerRows && col >= output.labelCols;
-        return value ? (formats[(col - output.labelCols) % formats.length] ?? null) : null;
+        if (!value) return label_at?.(row, col) ?? null;
+        return formats[(col - output.labelCols) % formats.length] ?? null;
       }),
     );
   }
@@ -159,11 +164,12 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
   for (const sheet of store.getWorkbook().sheets) {
     if (isDashboard(sheet) || !sheet.pivots?.length) continue;
     const items: DashboardItemExport[] = [];
-    for (const pivot of sheet.pivots) {
+    for (const [index, pivot] of sheet.pivots.entries()) {
       const result = store.getPivotResult(sheet.id, pivot.id);
       if (result?.status !== "ok" || result.cells.length === 0) continue;
       const formats = pivot.values.map((value) => value.numberFormat ?? null);
-      items.push({ id: pivot.id, ...pivot_output_content(result, formats) });
+      const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
+      items.push({ id: pivot.id, ...pivot_output_content(result, formats, label_at) });
     }
     if (items.length > 0) exports.push({ sheet: sheet.id, items });
   }

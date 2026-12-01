@@ -149,7 +149,8 @@ describe("pointer input: mouse parity", () => {
     grid.beginEdit(0, 1);
     const editor = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
     if (!editor) throw new Error("cell editor missing");
-    expect(editor.value).toBe("2024-02-29");
+    // Excel's formula bar shows a date in the short date, whatever its format.
+    expect(editor.value).toBe("2/29/2024");
     editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_351);
 
@@ -161,7 +162,7 @@ describe("pointer input: mouse parity", () => {
 
     grid.beginEdit(0, 1);
     const timed = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
-    expect(timed?.value).toBe("2024-03-01 12:00");
+    expect(timed?.value).toBe("3/1/2024 12:00:00 PM");
     timed?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_352.5);
   });
@@ -285,7 +286,9 @@ describe("pointer input: touch policy", () => {
       ]);
     });
 
-    it("shows the value every new cell will get beside and in place while the fill handle drags", () => {
+    // Excel draws only the dashed outline and the tip while the handle drags,
+    // never the new values over the cells' own.
+    it("shows the value the last new cell will get in a tip, and none in the cells, while the fill handle drags", () => {
       const { grid, store, scroller, workbook, host } = make_grid();
       store.applyTransaction({
         patches: [
@@ -297,22 +300,21 @@ describe("pointer input: touch policy", () => {
         kind: "range",
         range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 1 } },
       });
+      const canvases = host.querySelectorAll("canvas").length;
 
       scroller.dispatchEvent(pointer("pointerdown", fill_handle_point(2, 1, workbook)));
       scroller.dispatchEvent(pointer("pointermove", cell_point(7, 1, workbook)));
-      const canvas = host.querySelector<HTMLCanvasElement>("canvas.sheetwrite-fill-values");
-      const context = canvas?.getContext("2d") as unknown as { calls: Record<string, number> };
-      // Rows 4 to 8 each show their value: 30, 40, 50, 60, 70; the tip shows the last.
-      expect(context.calls.fillText).toBe(5);
+      // Rows 4 to 8 get 30 to 70; the tip shows the last, and nothing draws over the cells.
       const tip = host.querySelector<HTMLElement>("[role=tooltip].sheetwrite-fill-tip");
       expect(tip?.textContent).toBe("70");
-      expect([canvas?.hidden, tip?.hidden]).toEqual([false, false]);
+      expect(tip?.hidden).toBe(false);
+      expect(host.querySelectorAll("canvas").length).toBe(canvases);
 
       // Esc ends the drag without filling, as in Excel.
       host.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
-      expect([canvas?.hidden, tip?.hidden]).toEqual([true, true]);
+      expect(tip?.hidden).toBe(true);
       scroller.dispatchEvent(pointer("pointerup", cell_point(7, 1, workbook)));
       expect(store.getCell(at(7)).resolved).toBe(70.5);
     });

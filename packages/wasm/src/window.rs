@@ -72,6 +72,7 @@ fn same_across_row(ast: &Ast) -> bool {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::InvalidRef
         | Ast::LetName { .. }

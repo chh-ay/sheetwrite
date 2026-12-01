@@ -118,7 +118,7 @@ fn argument_shape(
     pass: &mut EvalPass<'_>,
 ) -> Result<(usize, usize, usize), FormulaError> {
     match ast {
-        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) => Ok((1, 1, 1)),
+        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) | Ast::Error(_) => Ok((1, 1, 1)),
         // A scalar expression such as 1/0 or A1*2 gives one value; its
         // error, if any, appears when it is evaluated.
         _ if !is_reference(ast, store.name_scope(sheet))
@@ -548,6 +548,7 @@ fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)

@@ -380,10 +380,14 @@ button.sheetwrite-panel-card {
   border-radius: var(--sheetwrite-radius-surface);
 }
 
-/* The pivot field list and its areas: rows inset in a surface. */
+/* The PivotTable Fields panel (panels/pivot-panel.ts), laid out as Excel's:
+   the search, then the fields, a checkbox each, which scroll on their own,
+   so the four areas under them stay in view while the panel has room for a
+   few fields. Lists are rows inset in a surface. */
 .sheetwrite-panel-fields,
 .sheetwrite-panel-area {
   display: grid;
+  align-content: start;
   gap: var(--sheetwrite-hairline);
   margin: 0;
   padding: var(--sheetwrite-inset);
@@ -392,8 +396,14 @@ button.sheetwrite-panel-card {
   list-style: none;
 }
 
-.sheetwrite-panel-area {
-  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+.sheetwrite-panel-body > .sheetwrite-pivot-fields-pane {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--sheetwrite-space-4);
+  min-height: calc(var(--sheetwrite-control-height) * 4);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .sheetwrite-panel-field-item,
@@ -401,17 +411,18 @@ button.sheetwrite-panel-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-1);
   min-height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-2);
+  padding-inline: var(--sheetwrite-space-2) 0;
   border-radius: var(--sheetwrite-radius);
   cursor: grab;
 }
 
-.sheetwrite-panel-field-item[data-used] .sheetwrite-panel-field-name {
-  font-weight: 600;
+.sheetwrite-panel-field-item:hover {
+  background: var(--sheetwrite-color-hover);
 }
 
+/* The name fills the row, so the whole name is the checkbox's target. */
 .sheetwrite-panel-field-name {
   flex: 1;
   min-width: 0;
@@ -426,15 +437,114 @@ button.sheetwrite-panel-card {
   font-size: var(--sheetwrite-text-sm);
 }
 
-.sheetwrite-panel-area-empty {
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+/* With a pointer that hovers, a field's ▾ shows while the row has the pointer
+   or the focus, as in Excel, so the list reads as names; Tab still reaches
+   it, an open menu keeps it, and touch screens always show it. */
+@media (hover: hover) {
+  .sheetwrite-panel-field-item:not(:hover, :focus-within)
+    .sheetwrite-panel-menu-button[aria-expanded="false"] {
+    opacity: 0;
+  }
+}
+
+/* Filters and Columns beside each other above Rows and Values, as Excel
+   shows the four areas; a phone stacks them. */
+.sheetwrite-pivot-areas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sheetwrite-space-3);
+  padding-top: var(--sheetwrite-space-4);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+.sheetwrite-pivot-area {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--sheetwrite-space-1);
+  min-width: 0;
+}
+
+.sheetwrite-pivot-area > .sheetwrite-panel-heading {
   color: var(--sheetwrite-color-muted);
   font-size: var(--sheetwrite-text-sm);
 }
 
-.sheetwrite-panel-area-item > .sheetwrite-panel-control,
-.sheetwrite-panel-filter {
+/* Room for two entries, so an area is a drop target even while empty. */
+.sheetwrite-panel-area {
+  min-height: calc(var(--sheetwrite-control-height) * 2 + 2 * var(--sheetwrite-inset));
+}
+
+.sheetwrite-panel-area[data-dropping] {
+  border-color: var(--sheetwrite-color-accent);
+  background: var(--sheetwrite-color-selected);
+}
+
+/* An area entry is a chip with its own ▾, as in Excel. */
+.sheetwrite-panel-area-item {
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-raised);
+}
+
+.sheetwrite-panel-area-item > .sheetwrite-panel-field-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The hint sits in the middle of its empty area. */
+.sheetwrite-panel-area:has(> .sheetwrite-panel-area-empty) {
+  align-content: center;
+}
+
+.sheetwrite-panel-area-empty {
+  padding: 0 var(--sheetwrite-space-2);
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
+}
+
+/* A phone (a window under 600 CSS px; media queries cannot read tokens):
+   the panel body scrolls as one column, so the fields are as tall as they
+   are, up to 40% of the screen, and scroll inside only past that; the
+   areas follow right under them, stacked, an empty one a line high. */
+@media (max-width: 37.5em) {
+  .sheetwrite-panel-body > .sheetwrite-pivot-fields-pane {
+    flex: none;
+    min-height: 0;
+    max-height: 40vh;
+  }
+
+  .sheetwrite-pivot-areas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheetwrite-panel-area {
+    min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  }
+}
+
+/* An entry's Field Settings or Value Field Settings, under the entry. */
+.sheetwrite-pivot-settings {
+  display: grid;
   flex-basis: 100%;
+  gap: var(--sheetwrite-space-2);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-2) var(--sheetwrite-space-2) 0;
+  cursor: auto;
+}
+
+.sheetwrite-pivot-filter-values {
+  display: grid;
+  max-height: calc(var(--sheetwrite-control-height) * 6);
+  overflow: auto;
+}
+
+/* The announcement of each change is for screen readers; the panel shows the change. */
+.sheetwrite-pivot-status {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .sheetwrite-panel-menu-anchor {
@@ -453,19 +563,6 @@ button.sheetwrite-panel-card {
   top: 100%;
   inset-inline-end: 0;
   min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
-}
-
-/* A value field's Number Format form in the pivot field list. */
-.sheetwrite-panel-format {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sheetwrite-space-1);
-  width: 100%;
-}
-
-.sheetwrite-panel-format input {
-  flex: 1;
-  min-width: 0;
 }
 
 /* The Keyboard shortcuts panel (src/keyboard-settings.ts): a large dialog
@@ -719,7 +816,7 @@ button.sheetwrite-panel-card {
 /* A phone (a window under 600 CSS px; media queries cannot read tokens): the
    dialog fills the screen, as every large dialog does there, and each
    command stacks its name over its keys and, when changed, Excel's default
-   and Reset. The column headers stay for screen readers. */
+   and Reset. The column headers stay, as a table row, for screen readers. */
 @media (max-width: 37.5em) {
   .sheetwrite-keyboard-settings[data-size="large"] {
     height: 100%;
@@ -733,7 +830,7 @@ button.sheetwrite-panel-card {
     clip-path: inset(50%);
   }
 
-  .sheetwrite-keys-table tr {
+  .sheetwrite-keys-table tbody tr {
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;

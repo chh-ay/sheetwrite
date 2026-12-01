@@ -23,7 +23,7 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
-import { FILL_HANDLE_HIT_RADIUS } from "./grid-constants.js";
+import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
@@ -274,6 +274,8 @@ export class InteractionSessions {
   private drag_cancel: ((ev: PointerEvent) => void) | null = null;
   /** Pointer that owns the active drag; other pointers' events are ignored. */
   private active_pointer_id: number | null = null;
+  /** Whether the active drag is a finger's, which the scroller's native pan must not take. */
+  private is_touch_drag = false;
 
   constructor(deps: InteractionDependencies) {
     this.deps = deps;
@@ -304,6 +306,10 @@ export class InteractionSessions {
     deps.scroller.addEventListener("pointerdown", this.on_pointer_down);
     deps.scroller.addEventListener("dblclick", this.on_dbl_click);
     deps.scroller.addEventListener("pointermove", this.on_hover);
+    // Not passive, so it may cancel: a finger that starts dragging the fill
+    // handle or a selection's edge must not pan the sheet, or the browser
+    // takes the touch and cancels the drag. Its pointerdown comes first.
+    deps.scroller.addEventListener("touchstart", this.claim_touch, { passive: false });
     deps.host.addEventListener("keydown", this.on_key_down);
   }
 
@@ -1163,15 +1169,6 @@ export class InteractionSessions {
     return this.tip;
   }
 
-  /** The fill's `dragArea` while the fill handle is dragged; null otherwise. */
-  get fillValuesArea(): SelRect | null {
-    return this.fill_target ? this.fills.dragArea : null;
-  }
-
-  fillValueAt(row: number, col: number): { text: string; right: boolean } | null {
-    return this.fills.preview(row, col);
-  }
-
   /** The cells of the last fill-handle fill, whose Auto Fill Options button shows with menus on. */
   get autoFillTarget(): SelRect | null {
     return this.context_menu && !this.fill_target ? this.fills.optionsTarget : null;
@@ -1241,6 +1238,7 @@ export class InteractionSessions {
     this.deps.scroller.removeEventListener("pointerdown", this.on_pointer_down);
     this.deps.scroller.removeEventListener("dblclick", this.on_dbl_click);
     this.deps.scroller.removeEventListener("pointermove", this.on_hover);
+    this.deps.scroller.removeEventListener("touchstart", this.claim_touch);
     this.deps.host.removeEventListener("keydown", this.on_key_down);
   }
 
@@ -1285,7 +1283,11 @@ export class InteractionSessions {
     if (!is_touch && !this.isEditing) this.deps.host.focus({ preventScroll: true });
 
     const viewport_rect = this.deps.viewportEl.getBoundingClientRect();
-    if (!this.isEditing && this.hits_fill_handle(e.clientX, e.clientY)) {
+    if (
+      !is_touch &&
+      !this.isEditing &&
+      this.hits_fill_handle(e.clientX, e.clientY, FILL_HANDLE_HIT_RADIUS)
+    ) {
       e.preventDefault();
       this.start_fill_drag(e);
       return;
@@ -1393,6 +1395,18 @@ export class InteractionSessions {
 
     const selection = this.deps.selection();
 
+    // A finger grabs the fill handle from further away; the list and filter
+    // buttons near it, checked above, keep their taps.
+    if (
+      is_touch &&
+      !this.isEditing &&
+      this.hits_fill_handle(e.clientX, e.clientY, FILL_HANDLE_TOUCH_HIT_RADIUS)
+    ) {
+      e.preventDefault();
+      this.start_fill_drag(e);
+      return;
+    }
+
     // Touch policy: a tap selects, but a drag that starts on a plain cell
     // belongs to native scrolling — no capture, no preventDefault, no drag
     // listeners. Only a drag starting on the current multi-cell selection's
@@ -1460,7 +1474,10 @@ export class InteractionSessions {
       this.deps.autoFitColumns([resize.index]);
       return;
     }
-    if (!this.deps.readOnly() && this.hits_fill_handle(e.clientX, e.clientY)) {
+    if (
+      !this.deps.readOnly() &&
+      this.hits_fill_handle(e.clientX, e.clientY, FILL_HANDLE_HIT_RADIUS)
+    ) {
       e.preventDefault();
       this.fill_to_adjacent_data();
       return;
@@ -1470,15 +1487,19 @@ export class InteractionSessions {
     this.beginEdit(cell.row, cell.col);
   };
 
-  private hits_fill_handle(client_x: number, client_y: number): boolean {
+  private hits_fill_handle(client_x: number, client_y: number, radius: number): boolean {
     const handle = this.fillHandleScreen(this.deps.contentTop(), this.deps.scroller.scrollLeft);
     if (!handle) return false;
     const viewport = this.deps.viewportEl.getBoundingClientRect();
     return (
-      Math.abs(client_x - viewport.left - handle.x) <= FILL_HANDLE_HIT_RADIUS &&
-      Math.abs(client_y - viewport.top - handle.y) <= FILL_HANDLE_HIT_RADIUS
+      Math.abs(client_x - viewport.left - handle.x) <= radius &&
+      Math.abs(client_y - viewport.top - handle.y) <= radius
     );
   }
+
+  private readonly claim_touch = (e: TouchEvent): void => {
+    if (this.is_touch_drag && e.cancelable) e.preventDefault();
+  };
 
   /**
    * Double-click on the fill handle: fill down as far as the data in the
@@ -2355,6 +2376,14 @@ export class InteractionSessions {
       // Ctrl (Option on a Mac) swaps counting and copying, as in Excel.
       if (target && this.fills.fill(source, target, { swap: ev.ctrlKey || ev.altKey }, true)) {
         this.select_filled(target);
+      } else if (ev.pointerType === "touch") {
+        // The touch handle reaches into the cells beside it: a tap there that
+        // drags no fill selects the tapped cell, as any other tap does.
+        const tapped = this.cellAtPointer(ev.clientX, ev.clientY);
+        if (tapped) {
+          this.deps.selection().selectCell(tapped.row, tapped.col);
+          this.deps.emitSelection();
+        }
       }
       this.fills.endDrag();
       this.deps.scheduleRender();
@@ -2422,6 +2451,7 @@ export class InteractionSessions {
     this.cancel_pointer();
     const scroller = this.deps.scroller;
     this.active_pointer_id = e.pointerId;
+    this.is_touch_drag = e.pointerType === "touch";
 
     const own = (ev: PointerEvent): boolean => ev.pointerId === this.active_pointer_id;
     this.drag_move = (ev) => {
@@ -2465,6 +2495,7 @@ export class InteractionSessions {
 
     const pointer_id = this.active_pointer_id;
     this.active_pointer_id = null;
+    this.is_touch_drag = false;
     if (
       pointer_id !== null &&
       typeof scroller.hasPointerCapture === "function" &&

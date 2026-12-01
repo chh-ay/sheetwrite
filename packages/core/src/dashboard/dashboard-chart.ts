@@ -5,6 +5,8 @@
 // chart never shows a total as a point.
 
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
+import { formatNumber } from "../number-format.js";
+import type { PivotAxisFormats } from "../pivot-labels.js";
 import type { CellScalar } from "../types/cell.js";
 import type {
   ChartCategoryLevel,
@@ -26,10 +28,10 @@ export interface PivotOutputRead {
   readonly labelCols: number;
 }
 
-/** Text of a header cell; blanks are empty. */
-function label_text(value: CellScalar | undefined): string {
+/** Text of a header cell in its field's number format; blanks are empty. */
+function label_text(value: CellScalar | undefined, format: string | undefined): string {
   if (value === null || value === undefined) return "";
-  return String(value);
+  return typeof value === "number" ? formatNumber(value, format) : String(value);
 }
 
 /**
@@ -38,11 +40,13 @@ function label_text(value: CellScalar | undefined): string {
  * draws multi-level category labels. An outer item labels the first row of
  * its group, and the other rows of the group are `null`. Tabular layout
  * leaves a repeated outer label blank, so each label column carries its last
- * label down; a group also starts where an outer group starts.
+ * label down; a group also starts where an outer group starts. Each label
+ * takes its row field's number format, from `row_formats`.
  */
 function categories_of(
   output: PivotOutputRead,
   row_count: number,
+  row_formats: readonly (string | undefined)[],
 ): { categories: CellScalar[]; categoryLevels: ChartCategoryLevel[] } {
   const outer_count = Math.max(0, output.labelCols - 1);
   const carried: CellScalar[] = Array.from({ length: output.labelCols }, () => null);
@@ -65,18 +69,26 @@ function categories_of(
       const level = category_levels[col];
       if (level === undefined) continue;
       level.labels.push(starts ? (carried[col] ?? null) : null);
-      level.formats.push(null);
+      level.formats.push(row_formats[col] ?? null);
     }
     categories.push(carried[outer_count] ?? null);
   }
   return { categories, categoryLevels: category_levels };
 }
 
-/** The series name of data column `col`: its header cells, joined from the top. */
-function series_name_of(output: PivotOutputRead, col: number): string {
+/**
+ * The series name of data column `col`: its first `name_rows` header cells,
+ * joined from the top.
+ */
+function series_name_of(
+  output: PivotOutputRead,
+  col: number,
+  name_rows: number,
+  column_formats: readonly (string | undefined)[],
+): string {
   const parts: string[] = [];
-  for (let row = 0; row < output.headerRows; row += 1) {
-    const text = label_text(output.cells[row * output.cols + col]);
+  for (let row = 0; row < name_rows; row += 1) {
+    const text = label_text(output.cells[row * output.cols + col], column_formats[row]);
     if (text !== "") parts.push(text);
   }
   return parts.join(" / ");
@@ -85,19 +97,33 @@ function series_name_of(output: PivotOutputRead, col: number): string {
 /**
  * The view of `chart` over a pivot output. `formats` holds the number format
  * of each value field in order; data columns cycle through the value fields.
- * With `chart.pivotValues`, only the data columns of those value fields are
- * series. A missing output gives a chart with no series.
+ * `axis_formats` holds the source format of each row and column field, which
+ * the categories and series names show, as a PivotChart shows its pivot's
+ * labels. With `chart.pivotValues`, only the data columns of those value
+ * fields are series. A missing output gives a chart with no series.
  */
 export function pivotChartView(
   chart: ChartDefinition,
   output: PivotOutputRead | null,
   formats: readonly (string | undefined)[],
+  axis_formats: PivotAxisFormats | null,
 ): ChartView {
   if (output === null || output.rows <= output.headerRows) return { chart, series: [] };
 
   const data_rows = output.rows - output.headerRows;
   const row_count = Math.min(data_rows, MAX_CHART_POINTS);
-  const { categories, categoryLevels: category_levels } = categories_of(output, row_count);
+  const row_formats = axis_formats?.rows ?? [];
+  const { categories, categoryLevels: category_levels } = categories_of(
+    output,
+    row_count,
+    row_formats,
+  );
+  const category_format = row_formats[output.labelCols - 1] ?? null;
+  // The last header row holds the value captions. With one value field and
+  // column fields, Excel's legend lists only the column items, so the
+  // caption is left out of the names.
+  const name_rows =
+    formats.length === 1 && output.headerRows > 1 ? output.headerRows - 1 : output.headerRows;
   const plotted = chart.pivotValues;
   const series: ChartSeriesView[] = [];
   for (let index = 0; index < output.cols - output.labelCols; index += 1) {
@@ -112,12 +138,12 @@ export function pivotChartView(
     }
     const format = formats[slot];
     series.push({
-      name: series_name_of(output, col),
+      name: series_name_of(output, col, name_rows, axis_formats?.columns ?? []),
       values,
       categories,
       categoryLevels: category_levels,
       numberFormats: values.map(() => format ?? null),
-      categoryFormats: categories.map(() => null),
+      categoryFormats: categories.map(() => category_format),
       numberLocale: null,
       truncated: data_rows > row_count,
       referenceError: false,

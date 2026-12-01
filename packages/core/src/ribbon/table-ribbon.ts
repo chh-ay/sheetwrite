@@ -5,7 +5,6 @@
 import { tableCommandsHostOf } from "../grid-dialogs.js";
 import { selectionCell } from "../selection.js";
 import { rangeContains } from "../store/ranges.js";
-import type * as TableCommands from "../table-commands.js";
 import type { TableCommandsHost } from "../table-commands.js";
 import { TABLE_STYLE_FAMILIES, tableRegion } from "../table-styles.js";
 import type { Grid } from "../types/grid.js";
@@ -138,19 +137,15 @@ const table_name: RibbonFieldSpec = {
   },
 };
 
-/** Run one of `table-commands.ts`'s commands on the table at the active cell; it loads on first use. */
+/** Run a command of `table-commands.ts` on the table at the active cell. */
 async function run_table_command(
   grid: Grid,
-  command: (
-    commands: typeof TableCommands,
-    host: TableCommandsHost,
-    table: WorkbookTable,
-  ) => unknown,
+  command: (host: TableCommandsHost, table: WorkbookTable) => unknown,
 ): Promise<void> {
   const table = focus_table(grid);
   const host = tableCommandsHostOf(grid);
   if (table === null || host === undefined) return;
-  await command(await import("../table-commands.js"), host, table);
+  await command(host, table);
 }
 
 /** A Table Style Options checkbox over one of the table's style flags. */
@@ -183,9 +178,11 @@ const row_option = (id: string, label: string, part: "header" | "total"): Ribbon
     return part === "header" ? table?.headerRow === true : table?.totalsRow === true;
   },
   apply: (grid, checked) =>
-    run_table_command(grid, (commands, host, table) =>
-      commands.tableRowCommand(host, table, part, checked),
-    ),
+    run_table_command(grid, async (host, table) => {
+      // The commands load the first time one runs.
+      const { tableRowCommand } = await import("../table-commands.js");
+      tableRowCommand(host, table, part, checked);
+    }),
 });
 
 /**
@@ -228,9 +225,10 @@ export const TABLE_DESIGN_TAB: RibbonTabSpec = {
           icon: "resizeTable",
           availability: "edit",
           run: (grid) =>
-            run_table_command(grid, (commands, host, table) =>
-              commands.resizeTableCommand(host, table),
-            ),
+            run_table_command(grid, async (host, table) => {
+              const { resizeTableCommand } = await import("../table-commands.js");
+              await resizeTableCommand(host, table);
+            }),
         },
       ],
     },
