@@ -1,4 +1,9 @@
-import type { SheetSnapshot, WorkbookSnapshot } from "@sheetwrite/core";
+import type {
+  SheetSnapshot,
+  SnapshotCell,
+  WorkbookSnapshot,
+  XlsxFormulaEngine,
+} from "@sheetwrite/core";
 import { withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
@@ -43,6 +48,52 @@ function has_custom_xml(package_file: OpcPackage): boolean {
 }
 
 /**
+ * Convert every formula source to editor spelling. A cell formula that the
+ * file does not mark as a dynamic array is a legacy one, which Excel reads
+ * with implicit intersection: it gains `@` where that applies, as Excel
+ * shows it. A defined name is read as written.
+ */
+function import_formula_sources(
+  engine: XlsxFormulaEngine,
+  snapshot: WorkbookSnapshot,
+  dynamic_arrays: ReadonlySet<SnapshotCell>,
+): void {
+  const named_ranges = snapshot.workbook.namedRanges ?? [];
+  const plain_sources = new Set<string>();
+  const legacy_sources = new Set<string>();
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        (dynamic_arrays.has(cell) ? plain_sources : legacy_sources).add(cell.value.src);
+      }
+    }
+  }
+  for (const named of named_ranges) {
+    if (named.formula !== undefined) plain_sources.add(named.formula);
+  }
+
+  const plain = convertFormulaSources(engine, [...plain_sources], "import");
+  const legacy = convertFormulaSources(engine, [...legacy_sources], "import-legacy");
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        const source = (dynamic_arrays.has(cell) ? plain : legacy).get(cell.value.src);
+        if (source === undefined) throw new Error("Missing imported cell formula");
+        cell.value.src = source;
+      }
+    }
+  }
+  for (const named of named_ranges) {
+    if (named.formula === undefined) continue;
+    const source = plain.get(named.formula);
+    if (source === undefined) throw new Error("Missing imported defined-name formula");
+    named.formula = source;
+  }
+}
+
+/**
  * Expand shared formulas, convert every formula source to editor spelling,
  * then drop each defined name a store would refuse, in one engine session.
  * Each dropped name is a warning, so one name never fails the workbook. A
@@ -51,6 +102,7 @@ function has_custom_xml(package_file: OpcPackage): boolean {
 async function import_workbook_formulas(
   snapshot: WorkbookSnapshot,
   shared_formulas: readonly SharedFormulaGroup[],
+  dynamic_arrays: ReadonlySet<SnapshotCell>,
   context: XlsxCodecContext,
 ): Promise<void> {
   const named_ranges = snapshot.workbook.namedRanges ?? [];
@@ -64,23 +116,7 @@ async function import_workbook_formulas(
 
   const refused = await withXlsxFormulaEngine((engine) => {
     expandSharedFormulas(engine, shared_formulas, context);
-    const converted = convertFormulaSources(engine, workbookFormulaSources(snapshot), "import");
-    for (const sheet of snapshot.sheets) {
-      for (const block of sheet.cells) {
-        for (const cell of block.cells) {
-          if (cell.value.kind !== "formula") continue;
-          const source = converted.get(cell.value.src);
-          if (source === undefined) throw new Error("Missing imported cell formula");
-          cell.value.src = source;
-        }
-      }
-    }
-    for (const named of named_ranges) {
-      if (named.formula === undefined) continue;
-      const source = converted.get(named.formula);
-      if (source === undefined) throw new Error("Missing imported defined-name formula");
-      named.formula = source;
-    }
+    import_formula_sources(engine, snapshot, dynamic_arrays);
     return engine.refusedNames(snapshot);
   });
   if (refused.size === 0) return;
@@ -227,6 +263,7 @@ export async function readWorkbook(
   await import_workbook_formulas(
     snapshot,
     source_sheets.flatMap((source) => source.sharedFormulas),
+    new Set(source_sheets.flatMap((source) => source.dynamicArrays)),
     context,
   );
   restoreSidecarFields(snapshot, resolved_metadata);
