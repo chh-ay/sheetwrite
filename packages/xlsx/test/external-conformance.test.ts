@@ -149,7 +149,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    const red_thin = { color: "#FF0000", width: 1, style: "solid" };
+    const red_thin = { color: "#FF0000", width: 1, style: "solid" } as const;
     expect(sheetAt(imported).cells[0]?.cells.map((cell) => cell.style)).toEqual([
       { verticalAlign: "bottom" },
       { verticalAlign: "bottom" },
@@ -305,7 +305,7 @@ describe("pinned external XLSX behavioral vectors", () => {
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
   // https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64
-  it("ports cases 30-31: imports scoped ranges and keeps constant, dynamic, and union names as formulas", async () => {
+  it("ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
@@ -331,10 +331,16 @@ describe("pinned external XLSX behavioral vectors", () => {
       { name: "Sheet1Ref", scope: sheet2, range: range(sheet2, 0, 0) },
       { name: "GlobalValue", formula: "=9.99" },
       { name: "Dynamic", formula: "=OFFSET(Sheet1!$A$1,0,0,2,1)" },
-      { name: "Union", formula: "=Sheet1!$A$1,Sheet1!$A$3" },
     ]);
-    // Sheetwrite has no print setup, so the print area is the one name it reports dropping.
-    expect(warnings).toEqual([expect.objectContaining({ code: "unsupported-feature" })]);
+    // Excel keeps a union name; Sheetwrite reads a union only in parentheses, so it drops
+    // this one with a warning (#1482). It has no print setup, so the print area goes too.
+    expect(warnings).toHaveLength(2);
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "unsupported-feature", name: "_xlnm.Print_Area" }),
+        expect.objectContaining({ code: "unsupported-feature", name: "Union" }),
+      ]),
+    );
   });
 
   it("ports cases 32 and 34: maps inline and multi-range lists and warns on validation-policy loss", async () => {
