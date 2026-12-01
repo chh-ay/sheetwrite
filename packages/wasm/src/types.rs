@@ -1058,12 +1058,21 @@ impl FormulaEntry {
         })
     }
 
+    /// Follow the rename of the sheet `handle` to `name`. A name qualified
+    /// by that sheet (`Sheet2!Rate`) keeps reading it and is written with
+    /// the new name.
     pub(crate) fn rename_sheet(&mut self, handle: u32, name: &str, names: NameScope<'_>) -> bool {
-        self.rewrite_ast(names, |ast| rename_sheet_refs(ast, handle, name))
+        self.rewrite_ast(names, |ast| {
+            rename_sheet_refs(ast, handle, name) | names.table().uses_qualifying_sheet(ast, handle)
+        })
     }
 
+    /// Make the references to the removed sheet `handle` `#REF!`, as Excel
+    /// does; a name qualified by it reads and is written as `#REF!` too.
     pub(crate) fn invalidate_sheet(&mut self, handle: u32, names: NameScope<'_>) -> bool {
-        self.rewrite_ast(names, |ast| invalidate_sheet_refs(ast, handle))
+        self.rewrite_ast(names, |ast| {
+            invalidate_sheet_refs(ast, handle) | names.table().uses_qualifying_sheet(ast, handle)
+        })
     }
 
     /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
