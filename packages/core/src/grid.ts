@@ -75,7 +75,7 @@ import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
-import { type NoteCell, NotePopover } from "./note-popover.js";
+import { type NoteCell, type NotedCell, NotePopover } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import { ObjectLayer } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
@@ -285,6 +285,8 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "versionHistory",
   "saveVersion",
   "newDashboard",
+  "showHideNote",
+  "showAllNotes",
   "undo",
   "redo",
 ];
@@ -1325,7 +1327,23 @@ export class GridImpl implements Grid {
       },
       noteAt: (address) => this.getNote(address),
       cellRect: (cell) => this.cell_client_rect(cell.row, cell.col),
-      editorLabel: (cell) => `Note for ${this.column_header(cell.col)}, row ${cell.row + 1}`,
+      sheetNotes: () => this.sheet_notes(),
+      cellsRect: () => {
+        const box = this.scroller.getBoundingClientRect();
+        const left = box.left + this.scroller.clientLeft;
+        const top = box.top + this.scroller.clientTop;
+        return {
+          left: left + this.theme.rowHeaderWidth,
+          top: top + this.theme.headerHeight,
+          right: left + this.scroller.clientWidth,
+          bottom: top + this.scroller.clientHeight,
+        };
+      },
+      // A1 references and the row headers count sheet rows, not view rows.
+      editorLabel: ({ address }) =>
+        this.presentation === "spreadsheet"
+          ? `Note for ${cellA1(address.row, address.col)}`
+          : `Note for ${this.column_header(address.col)}, row ${address.row + 1}`,
       commit: (address, text) => this.setNote(address, text),
       returnFocus: () => this.host.focus(),
     });
@@ -1586,10 +1604,13 @@ export class GridImpl implements Grid {
     const change = effects & RESET_DATASOURCE ? "structure" : view_changed ? "view" : "value";
     this.interactions.reconcile(change);
 
-    // A note edit holds a data address that a structure change moves; geometry
-    // changes move the shown card away from its cell.
-    if (change === "structure") this.notes.dismiss();
-    else if (change === "view") this.notes.hideCard();
+    // A note edit and the notes shown one by one hold data addresses that a
+    // structure change moves; geometry changes move the hover card away from
+    // its cell.
+    if (change === "structure") {
+      this.notes.dismiss();
+      this.notes.forgetShown();
+    } else if (change === "view") this.notes.hideCard();
 
     if (effects & (REBUILD_ROWS | RECONCILE_VIEW)) this.rebuild_index();
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
@@ -2501,6 +2522,62 @@ export class GridImpl implements Grid {
       col: anchor.col,
       address: { sheet: this.active_sheet, row: this.to_data_row(anchor.row), col: anchor.col },
     };
+  }
+
+  /** The active sheet's notes on rows and columns that show, at their view cells. */
+  private sheet_notes(): NotedCell[] {
+    const sheet = this.sheet();
+    const noted: NotedCell[] = [];
+    for (const note of sheet.notes ?? []) {
+      const row = this.to_view_row(note.addr.row);
+      if (row === null || sheet.columns[note.addr.col]?.visible === false) continue;
+      noted.push({ cell: this.note_cell(row, note.addr.col), text: note.text });
+    }
+    return noted;
+  }
+
+  /**
+   * Previous Note and Next Note: select the note before or after the active
+   * cell, in the workbook's sheet order and each sheet's reading order (by
+   * rows, as Find searches), wrapping at the ends; hidden sheets are skipped.
+   * As in Excel, its editor opens; a read-only grid shows the note instead.
+   */
+  private step_note(direction: 1 | -1): void {
+    const sheets = this.store.getWorkbook().sheets;
+    const here = this.getActiveSheetCell();
+    const current = {
+      sheet_index: sheets.findIndex((sheet) => sheet.id === this.active_sheet),
+      row: here?.row ?? -1,
+      col: here?.col ?? -1,
+    };
+    const compare = (a: typeof current, b: typeof current): number =>
+      a.sheet_index - b.sheet_index || a.row - b.row || a.col - b.col;
+
+    const notes = sheets
+      .flatMap((sheet, sheet_index) =>
+        (sheet.visibility ?? "visible") === "visible"
+          ? (sheet.notes ?? []).map(({ addr }) => ({ sheet_index, ...addr }))
+          : [],
+      )
+      .sort(compare);
+    // The sorted notes after the active cell, and from it on; an index of -1
+    // (none) falls through to the wrap.
+    const after = notes.findIndex((note) => compare(note, current) > 0);
+    const from = notes.findIndex((note) => compare(note, current) >= 0);
+    const target =
+      direction === 1
+        ? (notes[after] ?? notes[0])
+        : (notes[(from === -1 ? notes.length : from) - 1] ?? notes.at(-1));
+    if (!target) return;
+
+    const address = { sheet: target.sheet, row: target.row, col: target.col };
+    if (!this.goToCell(address)) return;
+    const row = this.to_view_row(address.row);
+    if (row === null) return;
+
+    const cell = this.note_cell(row, address.col);
+    if (this.read_only) this.notes.showCard(cell);
+    else this.notes.edit(cell);
   }
 
   beginEdit(row: number, col: number, initial?: string, selectAll = false): void {
@@ -4786,6 +4863,21 @@ export class GridImpl implements Grid {
         const { address } = this.note_cell(focus.row, focus.col);
         if (this.getNote(address) !== null) this.setNote(address, null);
       },
+      previousNote: () => this.step_note(-1),
+      nextNote: () => this.step_note(1),
+      showHideNote: () => {
+        const focus = this.selection.focusCell;
+        if (!focus) return;
+
+        const cell = this.note_cell(focus.row, focus.col);
+        if (this.getNote(cell.address) === null) return;
+        this.notes.toggleShown(cell);
+        this.emit_command_state_change();
+      },
+      showAllNotes: () => {
+        this.notes.toggleAllShown();
+        this.emit_command_state_change();
+      },
       pickFromList: () => {
         const focus = this.selection.focusCell;
         if (focus) this.interactions.pickFromList(focus.row, focus.col);
@@ -4944,6 +5036,18 @@ export class GridImpl implements Grid {
         disabled: this.read_only || isDashboard(this.sheet()),
         activity: this.sheet().autoFilter ? "active" : "inactive",
       };
+    }
+    if (command === "showHideNote") {
+      const focus = this.selection.focusCell;
+      const address = focus ? this.note_cell(focus.row, focus.col).address : null;
+      // As in Excel, Show/Hide Note greys out on a cell without a note.
+      if (address === null || this.getNote(address) === null) {
+        return { disabled: true, activity: "inactive" };
+      }
+      return { disabled: false, activity: this.notes.isShown(address) ? "active" : "inactive" };
+    }
+    if (command === "showAllNotes") {
+      return { disabled: false, activity: this.notes.allShown ? "active" : "inactive" };
     }
     if (command === "importXlsx") {
       return {
