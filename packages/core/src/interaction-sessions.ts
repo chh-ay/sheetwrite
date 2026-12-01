@@ -27,6 +27,7 @@ import { FILL_HANDLE_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
+import type { PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
@@ -128,6 +129,10 @@ interface InteractionDependencies {
   openFind: (options?: { replace?: boolean }) => void;
   /** Open the AutoFilter dropdown of a header cell in `col`. */
   openAutoFilter: (col: number) => void;
+  /** The pivot field button of the cell at view `row`, `col`, or null. */
+  pivotButtonAt: (row: number, col: number) => PivotFieldButton | null;
+  /** Open a pivot field button's dropdown. */
+  openPivotDropdown: (button: PivotFieldButton) => void;
   /**
    * Run a key's command from `cell-commands.ts` or, for the keys that switch
    * sheets, `sheet-commands.ts`.
@@ -1355,7 +1360,12 @@ export class InteractionSessions {
 
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
-    if (this.is_auto_filter_header(cell.row, cell.col)) {
+    // An AutoFilter header and a pivot's field caption open their dropdown
+    // from the button at the cell's right edge.
+    const pivot_button = this.is_auto_filter_header(cell.row, cell.col)
+      ? null
+      : this.deps.pivotButtonAt(cell.row, cell.col);
+    if (pivot_button || this.is_auto_filter_header(cell.row, cell.col)) {
       // The area is at least 24 px wide, for touch, and may cover the inset.
       const hit = filterButtonHitRect(
         this.deps.screenRect(
@@ -1373,7 +1383,8 @@ export class InteractionSessions {
         selection.selectCell(cell.row, cell.col);
         this.deps.emitSelection();
         this.deps.scheduleRender();
-        this.deps.openAutoFilter(cell.col);
+        if (pivot_button) this.deps.openPivotDropdown(pivot_button);
+        else this.deps.openAutoFilter(cell.col);
         return;
       }
     }
@@ -1870,11 +1881,19 @@ export class InteractionSessions {
 
     switch (e.key) {
       case "ArrowDown":
-        // Alt+Down opens a header's AutoFilter dropdown, a list rule's list, or
-        // else Pick From Drop-down List, as in Excel and as on a combobox.
+        // Alt+Down opens a header's AutoFilter or pivot field dropdown, a list
+        // rule's list, or else Pick From Drop-down List, as in Excel and as on
+        // a combobox.
         if (e.altKey && !mod && focus && this.is_auto_filter_header(focus.row, focus.col)) {
           this.deps.openAutoFilter(focus.col);
           break;
+        }
+        if (e.altKey && !mod && focus) {
+          const pivot_button = this.deps.pivotButtonAt(focus.row, focus.col);
+          if (pivot_button) {
+            this.deps.openPivotDropdown(pivot_button);
+            break;
+          }
         }
         if (e.altKey && !mod && focus && this.has_list_rule(focus.row, focus.col)) {
           this.openList(focus.row, focus.col);

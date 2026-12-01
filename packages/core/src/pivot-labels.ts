@@ -82,11 +82,12 @@ export interface PivotLabelLayout {
 
 /**
  * The number format of output cell (`row`, `col`) of `pivot` when it is a
- * label, or undefined. Column labels fill the first header rows, one row per
- * column field. Tabular rows have one label column per row field; compact
- * rows show every row field in one column, and `row_depth` names the field of
- * data row `n` (0 is the grand total), as `pivotRowDepths` reports it. The
- * total captions are text, which no number format changes.
+ * label, or undefined. As in Excel, the first header row holds the captions
+ * ("Column Labels"), then column labels fill one header row per column
+ * field. Tabular rows have one label column per row field; compact rows show
+ * every row field in one column, and `row_depth` names the field of data row
+ * `n` (0 is the grand total), as `pivotRowDepths` reports it. The captions
+ * are text, which no number format changes.
  */
 export function pivotLabelFormat(
   pivot: PivotDefinition,
@@ -96,7 +97,9 @@ export function pivotLabelFormat(
   row_depth: (row: number) => number | undefined,
 ): string | undefined {
   const [row, col] = cell;
-  if (row < layout.headerRows) return col >= layout.labelCols ? formats.columns[row] : undefined;
+  if (row < layout.headerRows) {
+    return col >= layout.labelCols && row > 0 ? formats.columns[row - 1] : undefined;
+  }
   if (col >= layout.labelCols) return undefined;
   if (pivot.layout === "tabular") return formats.rows[col];
   if (pivot.rows.length === 1) return formats.rows[0];

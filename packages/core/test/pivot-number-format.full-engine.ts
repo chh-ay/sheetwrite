@@ -251,13 +251,13 @@ it("paints compact row labels in each row field's source number format, as Excel
 
   // One label column holds the dates and, under each, its regions.
   expect(painted(grid, 7, [6, 7]).map(([label = ""]) => label)).toEqual([
-    "Date",
+    "Row Labels",
     "2025-01-01",
     "East",
     "West",
     "2025-02-01",
     "East",
-    "Total",
+    "Grand Total",
   ]);
 });
 
@@ -268,7 +268,8 @@ it("paints column labels in the column field's source number format, as Excel do
   );
   grids.push(grid);
 
-  expect(painted(grid, 1, [6, 7, 8])[0]).toEqual(["Region", "$9.50", "$12.00"]);
+  // Excel's header: the value caption and "Column Labels", then the column items.
+  expect(painted(grid, 2, [6, 7, 8])[1]).toEqual(["Row Labels", "$9.50", "$12.00"]);
 });
 
 it("passes each label's source number format with the pivot's output to the XLSX export", async () => {
@@ -296,7 +297,7 @@ it("passes each label's source number format with the pivot's output to the XLSX
 
   // Prices label the columns; dates and their regions share the label column.
   const formats = passed?.[0]?.items[0]?.numberFormats;
-  expect(formats?.[0]?.slice(0, 3)).toEqual([null, "$#,##0.00", "$#,##0.00"]);
+  expect(formats?.[1]?.slice(0, 3)).toEqual([null, "$#,##0.00", "$#,##0.00"]);
   expect(formats?.slice(2).map(([label]) => label)).toEqual([
     "yyyy-mm-dd",
     null,

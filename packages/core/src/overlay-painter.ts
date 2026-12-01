@@ -8,6 +8,7 @@ import { contrastRatio, relativeLuminance } from "./color-contrast.js";
 import type { EditRect } from "./editor.js";
 import type { FillTip } from "./fill-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import type { PivotFieldButton } from "./pivot-buttons.js";
 import type { SearchMatchSet } from "./search-controller.js";
 import type { SelectionModel, SelRect } from "./selection.js";
 import { checkStylePart } from "./style-parts.js";
@@ -332,7 +333,17 @@ export interface OverlayPainterDeps {
   zoom: () => number;
   /** The validation rule over the cell at view `row`, `col`, if any. */
   validationRuleAt: (row: number, col: number) => DataValidationRule | undefined;
+  /** Excel's field buttons in the headers of the sheet's pivots, in sheet rows. */
+  pivotButtons: () => readonly PivotFieldButton[];
   scheduleRender: () => void;
+}
+
+/** Where one overlay pass paints: the content's top, the scroll, and the viewport size. */
+interface ButtonFrame {
+  readonly contentTop: number;
+  readonly scrollLeft: number;
+  readonly clientW: number;
+  readonly clientH: number;
 }
 
 /** Where the four dash strips of a cut mark start, and where one step of their run ends. */
@@ -586,7 +597,9 @@ export class OverlayPainter {
     this.paint_auto_fill_button(theme, contentTop, scrollLeft, clientW, clientH);
     // As in Excel, the moving border of a cut shows over the selection.
     this.paint_cut_mark(theme, sheet, contentTop, scrollLeft, clientW, clientH);
-    this.paint_filter_buttons(sheet, contentTop, scrollLeft, clientW, clientH);
+    const frame = { contentTop, scrollLeft, clientW, clientH };
+    this.paint_filter_buttons(sheet, frame);
+    this.paint_pivot_buttons(frame);
     this.paint_validation(theme, contentTop, scrollLeft, clientW, clientH);
     this.hide_surplus();
     this.hide_surplus_presence_labels();
@@ -1835,18 +1848,8 @@ export class OverlayPainter {
     return this.deps.colLeftOf(col) + (sheet.columns[col]?.width ?? 0) * this.deps.zoom();
   }
 
-  /**
-   * The filter button of each AutoFilter header cell in view, at the cell's
-   * right edge, and its glyph from the icon sheet: `filterArrow`, or
-   * `filterActive` when its column is filtered.
-   */
-  private paint_filter_buttons(
-    sheet: Sheet,
-    content_top: number,
-    scroll_left: number,
-    client_w: number,
-    client_h: number,
-  ): void {
+  /** The filter button of each AutoFilter header cell in view (see `paint_filter_button`). */
+  private paint_filter_buttons(sheet: Sheet, frame: ButtonFrame): void {
     const range = sheet.autoFilter?.range;
     if (!range) return;
     const row = this.deps.toViewRow(range.start.row);
@@ -1854,21 +1857,46 @@ export class OverlayPainter {
 
     const filtered = new Set(sheet.filters?.map(([col]) => col));
     for (let col = range.start.col; col <= range.end.col; col++) {
-      const cell = this.deps.screenRect(row, col, content_top, scroll_left);
-      if (cell.w <= 0 || cell.x >= client_w || cell.y >= client_h) continue;
-      // A header row scrolled under the column headers shows no button.
-      if (cell.x + cell.w <= 0 || cell.y < this.deps.theme().headerHeight) continue;
-      const button = filterButtonRect(cell, this.deps.zoom());
-      const el = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
-      el.className = "sheetwrite-autofilter-button";
-      el.style.outlineStyle = "none";
-      el.dataset.filtered = String(filtered.has(col));
-      const glyph = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
-      glyph.className = "sheetwrite-icon sheetwrite-autofilter-glyph";
-      glyph.style.outlineStyle = "none";
-      glyph.style.setProperty("--sheetwrite-icon-size", `${button.w}px`);
-      glyph.dataset.icon = filtered.has(col) ? "filterActive" : "filterArrow";
-      checkStylePart(glyph, "icons", "The filter buttons");
+      this.paint_filter_button(row, col, filtered.has(col), false, frame);
+    }
+  }
+
+  /**
+   * The filter button of a header cell at view `row`, `col`, at the cell's
+   * right edge, and its glyph from the icon sheet: `filterArrow`, or
+   * `filterActive` when the column or pivot field is `filtered`. A pivot's
+   * field buttons are AutoFilter's, as in Excel.
+   */
+  private paint_filter_button(
+    row: number,
+    col: number,
+    filtered: boolean,
+    pivot: boolean,
+    frame: ButtonFrame,
+  ): void {
+    const cell = this.deps.screenRect(row, col, frame.contentTop, frame.scrollLeft);
+    if (cell.w <= 0 || cell.x >= frame.clientW || cell.y >= frame.clientH) return;
+    // A header row scrolled under the column headers shows no button.
+    if (cell.x + cell.w <= 0 || cell.y < this.deps.theme().headerHeight) return;
+    const button = filterButtonRect(cell, this.deps.zoom());
+    const el = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
+    el.className = "sheetwrite-autofilter-button";
+    el.style.outlineStyle = "none";
+    el.dataset.filtered = String(filtered);
+    if (pivot) el.dataset.pivot = "true";
+    const glyph = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
+    glyph.className = "sheetwrite-icon sheetwrite-autofilter-glyph";
+    glyph.style.outlineStyle = "none";
+    glyph.style.setProperty("--sheetwrite-icon-size", `${button.w}px`);
+    glyph.dataset.icon = filtered ? "filterActive" : "filterArrow";
+    checkStylePart(glyph, "icons", "The filter buttons");
+  }
+
+  /** The field buttons in the header cells of the sheet's pivots that are in view. */
+  private paint_pivot_buttons(frame: ButtonFrame): void {
+    for (const button of this.deps.pivotButtons()) {
+      const row = this.deps.toViewRow(button.row);
+      if (row !== null) this.paint_filter_button(row, button.col, button.filtered, true, frame);
     }
   }
 
@@ -1970,6 +1998,7 @@ export class OverlayPainter {
     el.style.clipPath = "";
     if (el.className) el.className = "";
     el.removeAttribute("data-filtered");
+    el.removeAttribute("data-pivot");
     el.removeAttribute("data-icon");
     el.style.removeProperty("--sheetwrite-icon-size");
     el.textContent = "";
@@ -2004,6 +2033,7 @@ export class OverlayPainter {
       // A hidden filter button must not stay one, for queries and styles alike.
       if (el.className) el.className = "";
       el.removeAttribute("data-filtered");
+      el.removeAttribute("data-pivot");
       el.removeAttribute("data-icon");
       el.removeAttribute("data-sheetwrite-presence-range");
       el.removeAttribute("aria-hidden");

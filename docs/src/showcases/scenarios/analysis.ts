@@ -154,7 +154,7 @@ export function revenuePivot(orders: StoryOrders): PivotDefinition {
     anchor: { row: 0, col: 0 },
     rows: [MONTH_FIELD],
     columns: [REGION_FIELD],
-    values: [{ field: REVENUE_FIELD, aggregation: "SUM", name: "Revenue" }],
+    values: [{ field: REVENUE_FIELD, aggregation: "SUM" }],
   };
 }
 
@@ -170,10 +170,10 @@ export function revenueChart(pivot: PivotDefinition, result: PivotResultView): C
   const data_cols = result.cols - label_cols - 1;
   const first_row = anchor.row + header_rows;
   const last_row = first_row + data_rows - 1;
-  // Column field labels fill the first header rows, outermost first; a value
-  // caption row ("Revenue") can follow them, so the region names are not
-  // simply the row above the data.
-  const region_row = anchor.row + pivot.columns.length - 1;
+  // As in Excel, the first header row holds "Column Labels" and the column
+  // field labels follow, outermost first, so the region names are the
+  // innermost column field's row.
+  const region_row = anchor.row + pivot.columns.length;
   const range = (start_row: number, end_row: number, col: number): Range => ({
     sheet: SUMMARY_SHEET,
     start: { row: start_row, col },

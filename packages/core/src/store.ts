@@ -31,7 +31,13 @@ import {
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
-import { clonePivots, pivotOwner, withoutSavedOutput } from "./pivot.js";
+import {
+  clonePivots,
+  PIVOT_FIELD_NAME_EXISTS,
+  pivotOwner,
+  pivotValueNameClash,
+  withoutSavedOutput,
+} from "./pivot.js";
 import type {
   RuntimeMemoryObservation,
   RuntimeResourceOperation,
@@ -260,6 +266,7 @@ export class SheetwriteStore implements Store {
       workbook,
       (sheet) => this.engine.pivotOutputs(sheet),
       () => this.engine.validationReads,
+      (pivot) => this.pivot_refusal(pivot),
     );
     this.protection_resolver = options.protectionResolver;
     this.mutation_policy = options.mutationPolicy ?? "atomic";
@@ -335,6 +342,7 @@ export class SheetwriteStore implements Store {
       this.workbook,
       (sheet) => this.engine.pivotOutputs(sheet),
       () => this.engine.validationReads,
+      (pivot) => this.pivot_refusal(pivot),
     );
     replaceStoreXlsxSource(this, replacement);
 
@@ -347,6 +355,12 @@ export class SheetwriteStore implements Store {
   ): void {
     this.protection_resolver = resolver;
     this.mutation_policy = mode;
+  }
+
+  /** Excel refuses a value field named like one of the pivot's source fields. */
+  private pivot_refusal(pivot: PivotDefinition): string | undefined {
+    const names = this.engine.pivotSourceFieldNames(pivot);
+    return pivotValueNameClash(pivot, names) >= 0 ? PIVOT_FIELD_NAME_EXISTS : undefined;
   }
 
   /** Clones of the pivot definitions on `sheet`, or on every sheet; readable without the engine. */

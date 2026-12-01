@@ -220,7 +220,7 @@ describe("a chart over a worksheet pivot", () => {
 
         expect(points(await loaded_view(grid))).toEqual([[labels, sums]]);
         // The pivot on the sheet keeps its totals; the chart never plots them.
-        expect(grid.getPivotResult("report", "sales")?.cells).toContain("Total");
+        expect(grid.getPivotResult("report", "sales")?.cells).toContain("Grand Total");
       });
     }
   }

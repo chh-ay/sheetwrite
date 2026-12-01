@@ -1,0 +1,158 @@
+// A PivotTable field's header dropdown, loaded on first use with the
+// AutoFilter dropdown and opened in its menu: Excel's Select field, sort,
+// Label (or Date) Filters, Value Filters and item list. Each choice changes
+// the pivot's definition, as the field list does, in one transaction that
+// one undo reverts.
+
+import { type AutoFilterHost, filterColumnKind, filterMenuOf } from "./autofilter-actions.js";
+import type { AutoFilterMenuRequest } from "./autofilter-menu.js";
+import { parseCellInput } from "./cell-input.js";
+import { findMeasure } from "./data-model.js";
+import { formatNumber } from "./number-format.js";
+import { pivotValueCaptions } from "./panels/chart-model.js";
+import { setSortOrder, sourceDataRange } from "./panels/pivot-model.js";
+import type { PivotFieldButton } from "./pivot-buttons.js";
+import { storeEngine } from "./store/engine-registry.js";
+import type { CellScalar } from "./types/cell.js";
+import type { PivotDefinition } from "./types/pivot.js";
+
+/** Most items a dropdown lists, as Excel's list shows at most 10,000. */
+const PIVOT_ITEM_LIMIT = 10_000;
+
+/**
+ * Open the dropdown of `button`, as a click on it or Alt+Down on its cell
+ * does, showing field `choice` of the fields it stands for.
+ */
+export function openPivotDropdown(
+  host: AutoFilterHost,
+  button: PivotFieldButton,
+  choice = 0,
+): void {
+  const request = pivot_request(host, button, choice);
+  if (request) filterMenuOf(host).open(request);
+}
+
+/**
+ * The distinct items of source field `field` of `pivot`, with the number
+ * format of each one's first cell: the field's column in the source range or
+ * table, or a model field's column in its own table.
+ */
+function field_items(
+  host: AutoFilterHost,
+  pivot: PivotDefinition,
+  field: number,
+): { values: CellScalar[]; formats: (string | undefined)[] } {
+  const none = { values: [], formats: [] };
+  const engine = storeEngine(host.grid.store);
+  const tables = host.grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
+  const model_field = "model" in pivot.source ? pivot.source.model.fields[field] : undefined;
+  const range = sourceDataRange(model_field ? { table: model_field.table } : pivot.source, tables);
+  if (!engine || range === null || engine.queryCapability(range.sheet).status !== "complete") {
+    return none;
+  }
+  const offset = model_field
+    ? (tables
+        .find((table) => table.id === model_field.table)
+        ?.columns.findIndex((column) => column.id === model_field.column) ?? -1)
+    : field;
+  if (offset < 0) return none;
+  const rows = { start: range.start.row, end: range.end.row + 1 };
+  return engine.distinctEntries(range.sheet, range.start.col + offset, PIVOT_ITEM_LIMIT, rows);
+}
+
+/** `pivot` without the item list, label filter or value filter of `field`, as Clear Filter From leaves it. */
+function cleared(pivot: PivotDefinition, field: number): PivotDefinition {
+  return {
+    ...pivot,
+    filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
+    labelFilters: (pivot.labelFilters ?? []).filter((filter) => filter.field !== field),
+    valueFilters: (pivot.valueFilters ?? []).filter((filter) => filter.field !== field),
+  };
+}
+
+/** What the dropdown of `button` shows and does; `null` when its pivot or cell is gone. */
+function pivot_request(
+  host: AutoFilterHost,
+  button: PivotFieldButton,
+  choice: number,
+): AutoFilterMenuRequest | null {
+  const { grid } = host;
+  const sheet = host.sheet();
+  const pivot = sheet.pivots?.find((candidate) => candidate.id === button.pivot);
+  const field = button.fields[choice];
+  const anchor = host.anchor(button.row, button.col);
+  if (!pivot || field === undefined || !anchor) return null;
+
+  const names = grid.getPivotFields(sheet.id, pivot.id).map((source) => source.header);
+  const caption = (index: number): string => names[index] ?? `Column${index + 1}`;
+  const { values, formats } = field_items(host, pivot, field);
+  const kind = filterColumnKind(undefined, values, formats);
+  const format_of = new Map<CellScalar, string | undefined>();
+  for (const [index, value] of values.entries()) format_of.set(value, formats[index]);
+  // A typed date or number shows in the format of the field's first item.
+  const typed_format = formats.find((code) => code !== undefined);
+  const format = (value: CellScalar): string => {
+    if (typeof value === "number") return formatNumber(value, format_of.get(value) ?? typed_format);
+    if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+    return value ?? "";
+  };
+  const keep = pivot.filters?.find((filter) => filter.field === field);
+  const named = keep ? new Set(keep.values) : null;
+
+  // Every choice is one setPivot: one transaction, one undo, synced.
+  const change = (next: PivotDefinition): void => {
+    const result = grid.setPivot(next, sheet.id);
+    if (result.status === "rejected") host.alert("PivotTable", result.issues[0]?.message ?? "");
+  };
+  const others = cleared(pivot, field);
+  const label_filter = pivot.labelFilters?.find((filter) => filter.field === field);
+  const value_filter = pivot.valueFilters?.find((filter) => filter.field === field);
+  return {
+    anchor,
+    header: caption(field),
+    kind,
+    values,
+    kept: named ? values.filter((value) => named.has(value)) : null,
+    filter: undefined,
+    format,
+    isDate: () => kind === "date",
+    parse: (text) => {
+      const value = parseCellInput(text, kind === "date" ? "date" : "number");
+      return value.kind === "literal" && typeof value.value === "number" ? value.value : text;
+    },
+    // A read-only grid sorts nothing, as its Sort commands are off.
+    canSort: !grid.getCommandState("sortAsc").disabled,
+    sort: (ascending) => change(setSortOrder(pivot, button.axis, field, !ascending)),
+    // As Excel allows one filter per field, a list of items replaces a label
+    // or value filter; a list that keeps everything drops only the list.
+    apply: (filter) =>
+      change(
+        filter?.kind === "values"
+          ? {
+              ...others,
+              filters: [...(others.filters ?? []), { field, values: [...filter.values] }],
+            }
+          : { ...pivot, filters: others.filters ?? [] },
+      ),
+    pivot: {
+      fields: button.fields.map(caption),
+      field: choice,
+      selectField: (index) => openPivotDropdown(host, button, index),
+      source: field,
+      valueFields: pivotValueCaptions(
+        pivot.values,
+        caption,
+        (id) => findMeasure(grid.store.getWorkbook().dataModel, id)?.name,
+      ),
+      labelFilter: label_filter,
+      valueFilter: value_filter,
+      filtered: keep !== undefined || label_filter !== undefined || value_filter !== undefined,
+      clear: () => change(others),
+      applyLabel: (filter) =>
+        change({ ...others, labelFilters: [...(others.labelFilters ?? []), filter] }),
+      applyValue: (filter) =>
+        change({ ...others, valueFilters: [...(others.valueFilters ?? []), filter] }),
+    },
+    closed: () => host.host.focus({ preventScroll: true }),
+  };
+}

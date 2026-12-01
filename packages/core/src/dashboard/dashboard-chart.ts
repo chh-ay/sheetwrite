@@ -76,15 +76,21 @@ function categories_of(
   return { categories, categoryLevels: category_levels };
 }
 
-/** The series name of data column `col`: its header cells, joined from the top. */
+/**
+ * The series name of data column `col`: its header cells, joined from the
+ * top. With column fields, the first header row holds only Excel's captions
+ * ("Column Labels"), and column field `k`'s labels are in header row `k + 1`;
+ * the value captions follow only when several value fields share a column item.
+ */
 function series_name_of(
   output: PivotOutputRead,
   col: number,
   column_formats: readonly (string | undefined)[],
 ): string {
   const parts: string[] = [];
-  for (let row = 0; row < output.headerRows; row += 1) {
-    const text = label_text(output.cells[row * output.cols + col], column_formats[row]);
+  const first = output.headerRows > 1 ? 1 : 0;
+  for (let row = first; row < output.headerRows; row += 1) {
+    const text = label_text(output.cells[row * output.cols + col], column_formats[row - first]);
     if (text !== "") parts.push(text);
   }
   return parts.join(" / ");
