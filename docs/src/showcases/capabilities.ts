@@ -262,7 +262,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/functions/",
     routeFile: "docs/src/routes/showcases.functions.tsx",
     responsibility:
-      "The function families 0.7.0 adds: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks.",
+      "Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
   },
   {

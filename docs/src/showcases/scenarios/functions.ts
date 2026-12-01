@@ -15,8 +15,8 @@ import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
-// The functions showcase: one sheet per function family that 0.7.0 adds to
-// the full engine. Each sheet holds inputs in column B and, beside them, the
+// The functions showcase: one sheet per Excel function family on the full
+// engine. Each sheet holds inputs in column B and, beside them, the
 // function, its live result and its formula (read back with FORMULATEXT). A
 // reader edits an input and every formula that reads it recalculates.
 
