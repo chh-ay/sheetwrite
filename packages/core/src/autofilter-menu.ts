@@ -463,7 +463,8 @@ export class AutoFilterMenu {
     presets.setAttribute("role", "menu");
     presets.hidden = true;
     presets.id = `${id_prefix}-presets`;
-    // Excel draws no glyph on its filter menus, nor on their conditions.
+    // Excel draws no glyph on its filter menus, nor on their conditions; each
+    // menu's row ends in the submenu chevron, as a context menu's does.
     const menu_labels = pivot
       ? [request.kind === "date" ? "Date Filters" : "Label Filters", "Value Filters"]
       : [FILTERS_LABEL[request.kind]];
@@ -472,6 +473,11 @@ export class AutoFilterMenu {
       button.setAttribute("aria-haspopup", "menu");
       button.setAttribute("aria-expanded", "false");
       button.setAttribute("aria-controls", presets.id);
+      const chevron = document.createElement("span");
+      chevron.className = "sheetwrite-chevron";
+      chevron.dataset.direction = "end";
+      chevron.setAttribute("aria-hidden", "true");
+      button.appendChild(chevron);
       return button;
     });
     const [preset_button] = preset_buttons;
