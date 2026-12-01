@@ -183,7 +183,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, totals, subtotals, sorting, layout, style and blank or logical filters", async () => {
+  it("round-trips aggregations, totals, subtotals, sorting, layout, style, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -199,6 +199,14 @@ describe("XLSX pivot tables", () => {
       filters: [
         { field: 0, values: ["East", "West"] },
         { field: 3, values: [true, null] },
+      ],
+      labelFilters: [
+        { field: 0, op: "notContains", value: "or*" },
+        { field: 1, op: "between", value: 2, to: 4 },
+      ],
+      valueFilters: [
+        { field: 0, valueField: 3, top: "bottom", count: 10, by: "percent" },
+        { field: 1, valueField: 0, op: "gt", value: 100 },
       ],
       sort: [{ axis: "rows", field: 0, descending: true }],
       rowTotals: false,

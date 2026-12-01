@@ -74,6 +74,7 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
+import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -1869,6 +1870,17 @@ export class StoreDataEngine {
   }
 
   /**
+   * Excel's field buttons in the headers of the computed pivots on `sheet`;
+   * none on the default engine, which computes no pivots.
+   */
+  pivotFieldButtons(sheet: SheetId): PivotFieldButton[] {
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    if (!pivots?.length || !this.wasm.pivotStatus) return [];
+    const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
+    return pivotFieldButtons(pivots, (index) => pivotStatusAt(status, index));
+  }
+
+  /**
    * Rendered output rectangles of the pivots on `sheet`. The default engine
    * has no `pivotStatus`, so the rectangle comes from the anchor and
    * `savedOutput`, and counts only while the engine shows it: a blocked
@@ -2066,6 +2078,36 @@ export class StoreDataEngine {
    */
   get computesPivots(): boolean {
     return this.wasm.pivotFields !== undefined;
+  }
+
+  /**
+   * The source field names of `pivot`, which need not be installed: a
+   * range's header cells (`ColumnN` for a blank one), or its table's or
+   * model's column names. Empty for an invalid source.
+   */
+  pivotSourceFieldNames(pivot: PivotDefinition): string[] {
+    const { source } = pivot;
+    if (source.invalid) return [];
+    const columns_of = (id: string): readonly WorkbookTableColumn[] =>
+      this.workbook.sheets.flatMap((sheet) => sheet.tables ?? []).find((table) => table.id === id)
+        ?.columns ?? [];
+    if ("table" in source) return columns_of(source.table).map((column) => column.name);
+    if ("model" in source) {
+      return source.model.fields.map(
+        ({ table, column }) =>
+          columns_of(table).find((candidate) => candidate.id === column)?.name ?? "",
+      );
+    }
+    const { sheet, start, end } = source.range;
+    if (!this.workbook.sheets.some((candidate) => candidate.id === sheet)) return [];
+    const names: string[] = [];
+    for (let col = start.col; col <= end.col; col++) {
+      const header = this.getCell({ sheet, row: start.row, col }).resolved;
+      names.push(
+        header === null || header === "" ? `Column${col - start.col + 1}` : String(header),
+      );
+    }
+    return names;
   }
 
   /** Source fields of one pivot; empty on the default engine or for an unknown pivot. */

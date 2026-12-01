@@ -166,6 +166,8 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "PivotDefinition",
       "PivotFieldType",
       "PivotFilter",
+      "PivotLabelFilter",
+      "PivotLabelOp",
       "PivotLayout",
       "PivotResultView",
       "PivotSort",
@@ -173,6 +175,8 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "PivotSourceField",
       "PivotStyle",
       "PivotValueField",
+      "PivotValueFilter",
+      "PivotValueOp",
     ],
   },
   query: {
@@ -359,6 +363,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     exports: [
       "CellPaintContext",
       "CellRenderer",
+      "FilterHeaderSpan",
       "PanePaint",
       "Renderer",
       "RenderLayout",
