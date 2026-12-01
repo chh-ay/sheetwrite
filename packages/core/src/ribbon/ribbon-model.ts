@@ -1026,8 +1026,29 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "Review",
-    reduceOrder: ["versionHistory"],
+    reduceOrder: ["versionHistory", "notes"],
     groups: [
+      // Excel's Review › Notes: Excel 365 lists these under one Notes
+      // dropdown; as buttons, Show/Hide Note and Show All Notes show their state.
+      {
+        id: "notes",
+        label: "Notes",
+        icon: "note",
+        layout: "flow",
+        controls: [
+          {
+            ...button("New Note", "note", (grid) => grid.actions.editNote(), "edit", {
+              large: true,
+            }),
+            // "note" is the Insert › Notes form's id.
+            id: "newNote",
+          },
+          button("Previous Note", "previousNote", (grid) => grid.actions.previousNote(), "view"),
+          button("Next Note", "nextNote", (grid) => grid.actions.nextNote(), "view"),
+          toggle("Show/Hide Note", "showHideNote", (grid) => grid.actions.showHideNote()),
+          toggle("Show All Notes", "showAllNotes", (grid) => grid.actions.showAllNotes()),
+        ],
+      },
       {
         id: "versionHistory",
         label: "Version History",

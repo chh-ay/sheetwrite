@@ -1,6 +1,6 @@
 # Excel checks
 
-Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420) and the status bar's number format (#1438) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
+Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420) and the status bar's totals (#1438) can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
 
 For each check, save the result file under the name given and attach it to the issue in a comment. A test then compares the file with Sheetwrite's result. When a result differs from the expected one, also write down what Excel showed.
 
@@ -27,6 +27,7 @@ For each check, save the result file under the name given and attach it to the i
 | 19 | #926 | none; type the values into a new workbook | none; record what Excel shows |
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 
 ## All checks in one workbook
 
@@ -327,3 +328,13 @@ Microsoft's pages do not say which number format the status bar uses. Excel user
 3. Type `1/2/2026` in C1 and `10` in D1. Select C1:D1 from C1. Sheetwrite: `Average: 1/6/1963` and `Sum: 1/12/2026`. Select D1:C1 from D1. Sheetwrite: `Average: 23017` and `Sum: 46034`.
 
 Record Average and Sum after each step.
+
+## 22. The status bar with an error value in the selection (#1438)
+
+Microsoft's pages do not say what the status bar shows when a selected cell holds an error value. Excel users report that Sum and Average go and only the counts stay ([Professor Excel](https://professor-excel.com/status-bar-shows-wrong-result/), reason 3). Sheetwrite shows only Count then. Check in a new workbook, with Count, Numerical Count, Average, Sum, Minimum and Maximum turned on in the status bar's menu:
+
+1. Type `4` in A1, `=1/0` in A2 and `8` in A3, and select A1:A3. Sheetwrite: `Count: 3`, and no Average or Sum.
+2. Type `#N/A` in A2 and select A1:A3 again. Sheetwrite treats a typed `#N/A` as text: `Average: 6`, `Count: 3` and `Sum: 12`.
+3. Type `=NA()` in A2 and select A1:A3 again. Sheetwrite: `Count: 3`, and no Average or Sum.
+
+Record every total the status bar shows after each step.
