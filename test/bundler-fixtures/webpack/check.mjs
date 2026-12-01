@@ -31,14 +31,14 @@ const lazy_chunks = public_files.filter((path) => /(?:^|\/)worker-[^/]*\.js$/.te
 if (wasm.length !== 1) throw new Error(`Expected one webpack WASM asset, got ${wasm.length}`);
 if (!public_files.includes("main.js")) throw new Error("webpack emitted no initial main.js");
 
-// The Worker chunk is the one webpack starts for `new Worker(new URL(...))`:
-// stats name the worker module as the request its chunk originates from, the
-// fixture's `@sheetwrite/core/worker` or core's own `./worker.js`. Every other
-// lazy chunk loads with `import()`, which the markers below tell apart.
+// The Worker chunk is the one webpack starts for `new Worker(new URL(...))`.
+// Stats mark it as what makes it a worker: an entry chunk, which carries its
+// own runtime, that the page does not load initially. main.js is the one
+// initial entry; every other lazy chunk loads with `import()`, which the
+// markers below tell apart.
 const stats = JSON.parse(await readFile(resolve(root, "stats.json"), "utf8"));
-const WORKER_REQUEST = /(?:^|\/)worker(?:\.js)?$/;
 const workers = stats.chunks
-  .filter((chunk) => chunk.origins.some((origin) => WORKER_REQUEST.test(origin.request ?? "")))
+  .filter((chunk) => chunk.entry && !chunk.initial)
   .flatMap((chunk) => chunk.files)
   .filter((file) => file.endsWith(".js"));
 
