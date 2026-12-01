@@ -171,7 +171,8 @@ function sheet_digest(sheet: SheetSnapshot, scope: "layout" | "values" = "values
         text = value.target.sheet;
         mix(value.target.row);
         mix(value.target.col);
-      } else if (typeof value.value === "string") text = value.value;
+      } else if (value.kind === "error") text = value.error;
+      else if (typeof value.value === "string") text = value.value;
       else if (typeof value.value === "number") {
         number_scratch[0] = value.value;
         mix(number_words[0] ?? 0);
@@ -183,11 +184,13 @@ function sheet_digest(sheet: SheetSnapshot, scope: "layout" | "values" = "values
           ? 1
           : value.kind === "ref"
             ? 2
-            : typeof value.value === "string"
-              ? 3
-              : typeof value.value === "number"
-                ? 4
-                : 5;
+            : value.kind === "error"
+              ? 6
+              : typeof value.value === "string"
+                ? 3
+                : typeof value.value === "number"
+                  ? 4
+                  : 5;
       mix(tag);
       if (text !== undefined) {
         mix(text.length);

@@ -302,7 +302,7 @@ describe("workbook OOXML fidelity", () => {
         sheets: [
           {
             xml: worksheet(
-              '<dimension ref="A1"/><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#N/A</v></c></row></sheetData><cols><col min="1" max="1" style="1"/></cols>',
+              '<dimension ref="A1"/><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#SPILL!</v></c></row></sheetData><cols><col min="1" max="1" style="1"/></cols>',
             ),
           },
         ],

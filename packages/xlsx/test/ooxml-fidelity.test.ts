@@ -631,6 +631,18 @@ describe("raw spec-authored OOXML fidelity", () => {
     expect(valuesOf(await backend.fromXlsxWorkbook(bytes))).toEqual([literal(text)]);
   });
 
+  it("keeps typed error constants error cells through import and export, as Excel does", async () => {
+    const bytes = one_sheet(
+      '<sheetData><row r="1"><c r="A1" t="e"><v>#DIV/0!</v></c><c r="B1" t="e"><v>#N/A</v></c></row></sheetData>',
+    );
+    const exported = await backend.toXlsxWorkbook(await backend.fromXlsxWorkbook(bytes));
+    expect(partText(exported, "xl/worksheets/sheet1.xml")).toContain('t="e"><v>#N/A</v>');
+    expect(valuesOf(await round_trip(bytes))).toEqual([
+      { kind: "error", error: "#DIV/0!" },
+      { kind: "error", error: "#N/A" },
+    ]);
+  });
+
   it("reads calcPr iteration settings, repairs damaged limits, and writes them back", async () => {
     const cases: [calcPr: string, expected: CalculationSettings | undefined][] = [
       [
