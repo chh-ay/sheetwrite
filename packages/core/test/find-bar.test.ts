@@ -142,7 +142,7 @@ describe("FindBar options and Find All", () => {
     bar.open();
     const input = host.querySelector<HTMLInputElement>(".sheetwrite-find-input")!;
     const options = host.querySelector<HTMLElement>(".sheetwrite-find-options")!;
-    const [within, , look_in] = options.querySelectorAll("select");
+    const [within, , look_in] = options.querySelectorAll<HTMLButtonElement>("[role=combobox]");
 
     // Alt+C, Excel's Match case key, opens the options and ticks the box.
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "c", altKey: true, bubbles: true }));

@@ -3,6 +3,7 @@
 // relationships through document operations, so undo, sync and the
 // admission rules (no cycle, one relationship per pair of tables) apply.
 
+import { dropdown, type Dropdown } from "../dropdown.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { RelationshipStatus, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
@@ -20,7 +21,6 @@ import {
   panelSection,
   panelSubmit,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 
 /** What `RelationshipStatus` means to a user; rows count from 1 below the header. */
@@ -83,10 +83,10 @@ export function relationshipPanel(grid: Grid): GridPanel {
       const editor_section = panelSection("Relationship");
       const form = document.createElement("form");
       form.className = "sheetwrite-panel-form";
-      const from_table = panelField("Data table", selectOf([], ""), "from-table");
-      const from_column = panelField("Key column", selectOf([], ""), "from-column");
-      const to_table = panelField("Lookup table", selectOf([], ""), "to-table");
-      const to_column = panelField("Key column", selectOf([], ""), "to-column");
+      const from_table = panelField("Data table", dropdown([], ""), "from-table");
+      const from_column = panelField("Key column", dropdown([], ""), "from-column");
+      const to_table = panelField("Lookup table", dropdown([], ""), "to-table");
+      const to_column = panelField("Key column", dropdown([], ""), "to-column");
       const save = panelSubmit("Save", "save-relationship");
       let editing: string | undefined;
 
@@ -96,28 +96,16 @@ export function relationshipPanel(grid: Grid): GridPanel {
         grid.store.getWorkbook().dataModel?.relationships ?? [];
 
       /** Fill a column picker from the table that `table` selects, keeping a valid choice. */
-      const fill_columns = (table: HTMLSelectElement, column: HTMLSelectElement): void => {
+      const fill_columns = (table: Dropdown, column: Dropdown): void => {
         const chosen = tables().find((candidate) => candidate.id === table.value);
-        const options = (chosen?.columns ?? []).map((entry): [string, string] => [
-          entry.id,
-          entry.name,
-        ]);
-        const value = options.some(([id]) => id === column.value)
-          ? column.value
-          : (options[0]?.[0] ?? "");
-        column.replaceChildren(...selectOf(options, value).childNodes);
-        column.value = value;
+        column.setOptions(
+          (chosen?.columns ?? []).map((entry): [string, string] => [entry.id, entry.name]),
+        );
       };
 
       const fill_tables = (): void => {
         const options = tables().map((table): [string, string] => [table.id, table.name]);
-        for (const picker of [from_table.control, to_table.control]) {
-          const value = options.some(([id]) => id === picker.value)
-            ? picker.value
-            : (options[0]?.[0] ?? "");
-          picker.replaceChildren(...selectOf(options, value).childNodes);
-          picker.value = value;
-        }
+        for (const picker of [from_table.control, to_table.control]) picker.setOptions(options);
         if (to_table.control.value === from_table.control.value && options[1] !== undefined) {
           to_table.control.value = options[1][0];
         }

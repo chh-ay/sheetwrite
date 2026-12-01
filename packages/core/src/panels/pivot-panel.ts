@@ -4,7 +4,7 @@
 // `grid.setPivot`, so it is one undo step and the output updates at once.
 
 import { scanColumnValues } from "../data-window-reads.js";
-import { selectBox } from "../dialog-fields.js";
+import { dropdown } from "../dropdown.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { patchSheetId } from "../store/ranges.js";
@@ -27,7 +27,6 @@ import {
   panelSubmit,
   rebuildPanel,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
 import {
@@ -666,24 +665,24 @@ function area_section(
     );
 
     if (area === "values" && value && "aggregation" in value) {
-      const select = panelControl(selectOf(AGGREGATION_LABELS, value.aggregation));
+      const select = panelControl(dropdown(AGGREGATION_LABELS, value.aggregation));
       select.dataset.focusKey = `${area}-${index}-aggregation`;
       select.setAttribute("aria-label", `Summarize ${header(field)} by`);
       select.addEventListener("change", () => {
         const choice = AGGREGATION_LABELS.find(([key]) => key === select.value)?.[0];
         if (choice !== undefined) actions.commit(setAggregation(pivot, index, choice));
       });
-      item.appendChild(selectBox(select));
+      item.appendChild(select);
     } else if (area === "rows" || area === "columns") {
       const select = panelControl(
-        selectOf(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
+        dropdown(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
       );
       select.dataset.focusKey = `${area}-${index}-sort`;
       select.setAttribute("aria-label", `Sort ${header(field)}`);
       select.addEventListener("change", () =>
         actions.commit(setSortOrder(pivot, area, field, select.value === "descending")),
       );
-      item.appendChild(selectBox(select));
+      item.appendChild(select);
     } else if (area === "filters") {
       item.appendChild(filter_values(pivot, index, field, header(field), actions));
     }
@@ -785,7 +784,7 @@ function number_format_form(
 
   const preset = VALUE_NUMBER_FORMATS.find(([code]) => code === (current ?? ""));
   const select = panelControl(
-    selectOf([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom"),
+    dropdown([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom"),
   );
   select.dataset.focusKey = `values-${index}-format`;
   select.setAttribute("aria-label", "Category");
@@ -813,6 +812,6 @@ function number_format_form(
     );
   });
 
-  form.append(selectBox(select), code, ok, cancel);
+  form.append(select, code, ok, cancel);
   return form;
 }

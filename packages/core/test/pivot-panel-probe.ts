@@ -159,12 +159,12 @@ try {
   run_menu("Month in Rows actions", "Move to Columns");
   assert.deepEqual([last_op().rows, last_op().columns], [[0], [1]]);
 
-  const aggregation = by_label<HTMLSelectElement>("Summarize Amount by");
+  const aggregation = by_label<HTMLButtonElement>("Summarize Amount by");
   aggregation.value = "AVERAGE";
   aggregation.dispatchEvent(new Event("change", { bubbles: true }));
   assert.deepEqual(last_op().values, [{ field: 2, aggregation: "AVERAGE" }]);
 
-  const sort = by_label<HTMLSelectElement>("Sort Region");
+  const sort = by_label<HTMLButtonElement>("Sort Region");
   sort.value = "descending";
   sort.dispatchEvent(new Event("change", { bubbles: true }));
   assert.deepEqual(last_op().sort, [{ axis: "rows", field: 0, descending: true }]);

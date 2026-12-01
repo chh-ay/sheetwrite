@@ -516,8 +516,7 @@ export function createQueriesScenario(host: HTMLElement): QueriesScenario {
       // Remove the status filter in the editor and save, as a reader would.
       const filter = Array.from(steps.children).find(
         (step) =>
-          step.querySelector<HTMLSelectElement>('select[aria-label="Step kind"]')?.value ===
-            "filter" &&
+          step.querySelector<HTMLButtonElement>('[aria-label="Step kind"]')?.value === "filter" &&
           /status/i.test(
             step.querySelector<HTMLInputElement>('input[aria-label="Step"]')?.value ?? "",
           ),

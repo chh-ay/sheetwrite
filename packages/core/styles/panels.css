@@ -176,16 +176,11 @@
   font-weight: 500;
 }
 
-/* The control primitives draw inputs, selects and buttons. A panel button
-   keeps its own width, and a list box shows its rows. */
-button.sheetwrite-panel-control {
+/* The control primitives draw inputs, dropdowns and buttons. A panel
+   button keeps its own width; a dropdown spans its field. */
+button.sheetwrite-panel-control:not(.sheetwrite-select) {
   justify-self: start;
   align-self: flex-start;
-}
-
-select.sheetwrite-panel-control[size],
-select.sheetwrite-panel-control[multiple] {
-  height: auto;
 }
 
 button.sheetwrite-panel-card:hover,

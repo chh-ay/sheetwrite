@@ -5,6 +5,7 @@
 // first time a dropdown opens.
 
 import { serialToDate } from "./date-serial.js";
+import { dropdown, type Dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
 import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { formatNumber } from "./number-format.js";
@@ -670,18 +671,18 @@ export class AutoFilterMenu {
     op: Op | null,
     optional: boolean,
     condition: FilterCondition | undefined,
-  ): { row: HTMLElement; op: HTMLSelectElement; value: HTMLInputElement } {
+  ): { row: HTMLElement; op: Dropdown; value: HTMLInputElement } {
     const session = this.session;
     const kind = session?.request.kind ?? "text";
     const row = document.createElement("div");
     row.className = "sheetwrite-autofilter-condition";
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `Condition ${index}`);
-    if (optional) select.append(option("", ""));
+    const choices: DropdownOption[] = optional ? [["", ""]] : [];
     for (const [value, label] of Object.entries(OP_LABELS) as [Op, string][]) {
-      select.append(option((kind === "date" && DATE_OP_LABELS[value]) || label, value));
+      choices.push([value, (kind === "date" && DATE_OP_LABELS[value]) || label]);
     }
-    select.value = op ?? "";
+    const select = dropdown(choices, op ?? "");
+    select.dataset.size = "sm";
+    select.setAttribute("aria-label", `Condition ${index}`);
     const input = document.createElement("input");
     input.type = "text";
     input.className = "sheetwrite-input";
@@ -693,15 +694,7 @@ export class AutoFilterMenu {
           ? session.request.format(condition.value)
           : condition.value;
     }
-    // The select primitive: a box around the native select and its chevron.
-    const box = document.createElement("span");
-    box.className = "sheetwrite-select";
-    box.dataset.size = "sm";
-    const chevron = document.createElement("span");
-    chevron.className = "sheetwrite-chevron";
-    chevron.setAttribute("aria-hidden", "true");
-    box.append(select, chevron);
-    row.append(box, input);
+    row.append(select, input);
     return { row, op: select, value: input };
   }
 
@@ -1149,11 +1142,4 @@ function blanks_last(a: CellScalar, b: CellScalar): number {
   const blank_b = b === null || b === "";
   if (blank_a || blank_b) return Number(blank_a) - Number(blank_b);
   return compareScalars(a, b);
-}
-
-function option(label: string, value: string): HTMLOptionElement {
-  const element = document.createElement("option");
-  element.value = value;
-  element.textContent = label;
-  return element;
 }

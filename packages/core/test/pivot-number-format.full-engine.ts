@@ -145,7 +145,7 @@ it("paints a value field's number format on its value cells only, as Excel does,
   );
 
   open_format();
-  const category = panel()?.querySelector<HTMLSelectElement>('[aria-label="Category"]');
+  const category = panel()?.querySelector<HTMLButtonElement>('[aria-label="Category"]');
   if (category == null) throw new Error("no Category control");
   category.value = "0.00%";
   category.dispatchEvent(new Event("change", { bubbles: true }));
