@@ -282,7 +282,9 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   trigger.append(label, chevron);
   Object.defineProperty(trigger, "value", {
     get: () => chosen,
-    set: (next: string) => show(String(next)),
+    set: (next: string) => {
+      show(String(next));
+    },
   });
 
   trigger.addEventListener("keydown", on_keydown);
