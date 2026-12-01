@@ -6,7 +6,9 @@ import {
   type DataValidationComparison,
   dateToSerial,
   formatNumber,
+  initSheetwrite,
   MAX_VALIDATION_RULES,
+  SheetwriteStore,
 } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
@@ -64,6 +66,75 @@ describe("raw spec-authored OOXML fidelity", () => {
     expect((await backend.fromXlsxWorkbook(bytes)).workbook.namedRanges).toEqual(
       imported.workbook.namedRanges,
     );
+  });
+
+  it("drops Excel slicers and timelines and loads the #N/A names Excel writes for them", async () => {
+    await initSheetwrite();
+    const office_2007 = "http://schemas.microsoft.com/office/2007/relationships";
+    const office_2011 = "http://schemas.microsoft.com/office/2011/relationships";
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(
+      rawXlsx({
+        sheets: [
+          {
+            name: "Raw",
+            xml: worksheet(
+              '<dimension ref="A1:B1"/><sheetData><row r="1"><c r="A1" t="b"><f>ISNA(Slicer_Region)</f><v>1</v></c><c r="B1" t="e"><f>NativeTimeline_Date</f><v>#N/A</v></c></row></sheetData>',
+            ),
+            relationships:
+              `<Relationship Id="rId1" Type="${office_2007}/slicer" Target="../slicers/slicer1.xml"/>` +
+              `<Relationship Id="rId2" Type="${office_2011}/timeline" Target="../timelines/timeline1.xml"/>`,
+          },
+        ],
+        workbookExtra:
+          '<definedNames><definedName name="NativeTimeline_Date">#N/A</definedName><definedName name="Slicer_Region">#N/A</definedName></definedNames>',
+        workbookRelationships:
+          `<Relationship Id="rId8" Type="${office_2007}/slicerCache" Target="slicerCaches/slicerCache1.xml"/>` +
+          `<Relationship Id="rId9" Type="${office_2011}/timelineCache" Target="timelineCaches/timelineCache1.xml"/>`,
+        extraFiles: {
+          "xl/slicerCaches/slicerCache1.xml": "<slicerCacheDefinition/>",
+          "xl/timelineCaches/timelineCache1.xml": "<timelineCacheDefinition/>",
+          "xl/slicers/slicer1.xml": "<slicers/>",
+          "xl/timelines/timeline1.xml": "<timelines/>",
+        },
+      }),
+      { onWarning: on_warning },
+    );
+    const store = SheetwriteStore.fromSnapshot(imported);
+    const raw = sheetAt(imported).id;
+
+    expect(store.getWorkbook().namedRanges).toEqual([
+      { name: "NativeTimeline_Date", formula: "=#N/A" },
+      { name: "Slicer_Region", formula: "=#N/A" },
+    ]);
+    expect(store.getCell({ sheet: raw, row: 0, col: 0 }).resolved).toBe(true);
+    expect(store.getCell({ sheet: raw, row: 0, col: 1 }).resolved).toBe("#N/A");
+    expect(warnings.map(({ code, part }) => ({ code, part }))).toEqual([
+      { code: "unsupported-feature", part: "xl/slicerCaches/slicerCache1.xml" },
+      { code: "unsupported-feature", part: "xl/timelineCaches/timelineCache1.xml" },
+      { code: "unsupported-feature", part: "xl/slicers/slicer1.xml" },
+      { code: "unsupported-feature", part: "xl/timelines/timeline1.xml" },
+    ]);
+    store.dispose();
+  });
+
+  it("drops a defined name the engine refuses with a warning and loads the rest", async () => {
+    await initSheetwrite();
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(
+      one_sheet("<sheetData/>", {
+        workbookExtra:
+          '<definedNames><definedName name="Broken">SUM(1</definedName><definedName name="Kept">Raw!$A$1</definedName></definedNames>',
+      }),
+      { onWarning: on_warning },
+    );
+    const store = SheetwriteStore.fromSnapshot(imported);
+
+    expect(store.getWorkbook().namedRanges?.map((named) => named.name)).toEqual(["Kept"]);
+    expect(warnings.map(({ code, name }) => ({ code, name }))).toEqual([
+      { code: "unsupported-feature", name: "Broken" },
+    ]);
+    store.dispose();
   });
 
   it("accepts Strict namespaces and relationship types", async () => {

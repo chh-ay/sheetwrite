@@ -1,7 +1,9 @@
+import type * as defaultEngine from "@sheetwrite/wasm";
 import { arrayFormulaIndices, formulasFromXlsx, formulasToXlsx } from "@sheetwrite/wasm";
 
 import { lendEngine } from "./engine.js";
 import { formulaLexes } from "./formula-token-kinds.js";
+import type { NamedRangeSnapshot, WorkbookSnapshot } from "./types/document.js";
 
 /** The engine's formula text operations that one XLSX read or write uses. */
 export interface XlsxFormulaEngine {
@@ -21,6 +23,14 @@ export interface XlsxFormulaEngine {
    * their columns, and a reference that leaves the sheet becomes `#REF!`.
    */
   copy(formula: string, rowDelta: number, colDelta: number): string;
+  /**
+   * Why a store would refuse each defined name of `snapshot` that it would
+   * refuse, keyed by the snapshot's own entries; names it accepts are absent.
+   * Sheetwrite's XLSX reader calls it; your code does not need to.
+   *
+   * @internal
+   */
+  refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
 }
 
 /**
@@ -43,6 +53,61 @@ export function withXlsxFormulaEngine<T>(use: (formulas: XlsxFormulaEngine) => T
       lexes: (formula) => formulaLexes(engine, formula),
       copy: (formula, row_delta, col_delta) =>
         engine.translateFormula(formula, row_delta, col_delta),
+      refusedNames: (snapshot) => refused_names(engine, snapshot),
     }),
   );
+}
+
+/**
+ * Defines each name of `snapshot` in a scratch store that holds the
+ * workbook's sheets by name, one cell each: a formula resolves its sheets
+ * there as in the real store. A range name is checked against its sheet's
+ * size here, and its spelling by defining it on the first sheet's first cell.
+ */
+function refused_names(
+  engine: defaultEngine.EngineInstance,
+  snapshot: WorkbookSnapshot,
+): Map<NamedRangeSnapshot, string> {
+  const refused = new Map<NamedRangeSnapshot, string>();
+  const named_ranges = snapshot.workbook.namedRanges ?? [];
+  if (named_ranges.length === 0) return refused;
+
+  const scratch = new engine.CellStore();
+  try {
+    const handles = new Map<string, number>();
+    for (const sheet of snapshot.sheets) {
+      const handle = scratch.addSheet(1, 1);
+      scratch.setSheetName(handle, sheet.id, sheet.name);
+      handles.set(sheet.id, handle);
+    }
+    const refusal = (named: NamedRangeSnapshot): string | undefined => {
+      const scope = named.scope === undefined ? -1 : (handles.get(named.scope) ?? -1);
+      if (named.range === undefined) {
+        if (scratch.setNamedFormula(named.name, scope, named.formula)) return undefined;
+        const syntax = engine.checkFormulaSyntax(named.formula);
+        if (syntax !== undefined) {
+          return `its formula ${named.formula} does not parse: ${syntax.message}`;
+        }
+      }
+      if (!scratch.setNamedRange(named.name, scope, 0, 0, 0, 0, 0)) {
+        return `Sheetwrite does not accept ${named.name} as a name`;
+      }
+      if (named.range === undefined) {
+        return `its formula ${named.formula} refers to a sheet the workbook does not have`;
+      }
+      const { sheet: sheet_id, end } = named.range;
+      const sheet = snapshot.sheets.find((candidate) => candidate.id === sheet_id);
+      if (sheet === undefined) return "its range is on no sheet of the workbook";
+      return end.row < sheet.rowCount && end.col < sheet.columns.length
+        ? undefined
+        : `its range ends outside sheet ${sheet.name}`;
+    };
+    for (const named of named_ranges) {
+      const reason = refusal(named);
+      if (reason !== undefined) refused.set(named, reason);
+    }
+  } finally {
+    scratch.free();
+  }
+  return refused;
 }

@@ -137,6 +137,7 @@ impl CellStore {
             other @ (Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::DefinedName(..)
@@ -252,6 +253,7 @@ impl CellStore {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::DefinedName(..)
@@ -333,6 +335,7 @@ impl CellStore {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::DefinedName(..)
