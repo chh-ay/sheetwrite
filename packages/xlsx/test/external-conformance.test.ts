@@ -686,13 +686,19 @@ describe("local deterministic and adversarial XLSX gates", () => {
         "xl/styles.xml": (xml) => xml.replace("<b/>", "<i/>"),
         "xl/workbook.xml": (xml) => xml.replace('name="OldName"', 'name="NewName"'),
         "xl/comments1.xml": (xml) => xml.replace("old note", "new note"),
+        // Shown in Excel: the note's client data gains `<x:Visible/>`, here between line breaks.
+        "xl/drawings/vmlDrawing1.vml": (vml) =>
+          vml.replace(
+            "</x:Column></x:ClientData>",
+            "</x:Column>\n   <x:Visible/>\n  </x:ClientData>",
+          ),
       }),
     );
     const imported_sheet = sheetAt(imported);
     expect(valuesOf(imported)).toEqual([literal("native")]);
     expect(imported_sheet.cells[0]?.cells[0]?.style).toEqual({ italic: true });
     expect(imported.workbook.namedRanges?.[0]?.name).toBe("NewName");
-    expect(imported_sheet.notes?.[0]?.text).toBe("new note");
+    expect(imported_sheet.notes?.[0]).toMatchObject({ text: "new note", visible: true });
     expect([imported_sheet.frozenRows, imported_sheet.frozenCols]).toEqual([undefined, 1]);
   });
 

@@ -940,12 +940,17 @@ export class DocumentController {
         const previous = this.sheet_by_id(patch.addr.sheet)?.notes?.find(
           (note) => note.addr.row === patch.addr.row && note.addr.col === patch.addr.col,
         );
+        // Undo restores the note's visibility too: a removed note comes back
+        // shown or hidden, and Show/Hide Note undoes.
         return [
-          {
-            op: "setNote",
-            addr: { ...patch.addr },
-            text: previous?.text ?? null,
-          },
+          previous
+            ? {
+                op: "setNote",
+                addr: { ...patch.addr },
+                text: previous.text,
+                visible: previous.visible === true,
+              }
+            : { op: "setNote", addr: { ...patch.addr }, text: null },
         ];
       }
 
@@ -1228,7 +1233,12 @@ export class DocumentController {
       ...blocks.map((block) => this.block_cells(block)),
       ...(sheet?.notes ?? [])
         .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
-        .map((note): DocumentOp => ({ op: "setNote", addr: { ...note.addr }, text: note.text })),
+        .map((note): DocumentOp => ({
+          op: "setNote",
+          addr: { ...note.addr },
+          text: note.text,
+          visible: note.visible === true,
+        })),
       ...(sheet?.hyperlinks ?? [])
         .filter((link) => meets_target(link.range))
         .map((link): DocumentOp => ({

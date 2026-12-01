@@ -1940,6 +1940,7 @@ function validate_sheet_shape(
     if (!note) return;
     validate_address(ownValue(note, "addr"), `${note_path}.addr`, errors);
     require_string(note, "text", note_path, errors, true);
+    optional_boolean(note, "visible", note_path, errors);
   });
 
   const sort_keys = optional_array(sheet, "sortKeys", path, errors);
@@ -2793,6 +2794,7 @@ export function validateDocumentOperationShape(
       if (text !== null && typeof text !== "string") {
         invalid(errors, `${path}.text`, "Note text must be a string or null");
       }
+      optional_boolean(operation, "visible", path, errors);
 
       break;
     }
