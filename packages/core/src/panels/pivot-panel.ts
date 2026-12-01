@@ -790,6 +790,8 @@ function area_section(
     const name = document.createElement("span");
     name.className = "sheetwrite-panel-field-name";
     name.textContent = caption;
+    // A narrow chip cuts its caption with an ellipsis; the tooltip has it whole.
+    name.title = caption;
     item.appendChild(name);
 
     // Up, Down, Beginning and End keep the entry in its area, so it needs no
