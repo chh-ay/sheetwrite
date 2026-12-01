@@ -29,7 +29,7 @@ For each check, save the result file under the name given and attach it to the i
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 23 | none | `excel-checks-0.7.0.xlsx`, then a new workbook | `cached-values-excel.xlsx` |
-| 24 | none | a workbook you export from Sheetwrite | `implicit-intersection-excel.xlsx` |
+| 28 | none | a workbook you export from Sheetwrite | `implicit-intersection-excel.xlsx` |
 
 ## All checks in one workbook
 
@@ -351,7 +351,7 @@ Excel writes each formula's last result in the file as the cell's cached value, 
 
 Record what step 1 shows and the three cells Excel wrote in step 3.
 
-## 24. Implicit intersection (`@`)
+## 28. Implicit intersection (`@`)
 
 Microsoft documents where Excel shows `@` in a formula without dynamic-array metadata for ranges, INDEX, OFFSET and user-defined functions ([implicit intersection operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)), and lists the functions that can return ranges or arrays ([Excel functions that return ranges or arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)). It does not say what Excel shows for an array constant or for ROW of a range in such a formula, or what it writes for `@` before a defined name of several cells. Sheetwrite reads a legacy formula as described in [implicit intersection in XLSX files](/docs/features/formulas/operators/#implicit-intersection-in-xlsx-files).
 
