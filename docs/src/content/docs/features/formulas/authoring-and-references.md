@@ -185,6 +185,8 @@ grid.applyTransaction({
 
 A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive, must be formula-safe identifiers, and cannot look like A1 cells or boolean literals. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
 
+A formula on any sheet reads another sheet's name through that sheet, as in Excel: `=summary!Revenue` (or `='5 Day Roll'!RollLiquids` for a name that needs quotes) reads the name scoped to that sheet, and the workbook definition when the sheet has none of its own. A name the sheet does not have reads `#NAME?`. The formula follows a rename of the sheet and reads `#REF!` once the sheet is deleted. The shell's name box takes the same form, such as `summary!Revenue`.
+
 ### Defined-name formulas and Name Manager
 
 Open **Formulas › Defined Names › Name Manager** to list, add, edit, or delete

@@ -103,7 +103,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::LetName { name, .. } => out.push_str(name),
         Ast::DefinedName(id, _) => {
             if let Some(table) = names.names {
-                table.write_spelling(*id, out);
+                table.write_spelling(*id, names.sheets, out);
             }
         }
         Ast::UnresolvedStructured(reference) => write_structured_ref(
@@ -375,7 +375,8 @@ fn write_text(value: &str, out: &mut String) {
     out.push('"');
 }
 
-fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
+/// Write the sheet `name` of a reference, between quotes when `quoted`.
+pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
     if quoted {
         out.push('\'');
         out.push_str(&name.replace('\'', "''"));

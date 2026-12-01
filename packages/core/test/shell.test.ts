@@ -363,6 +363,8 @@ describe("createNameBox", () => {
     const cases: [typed: string, outcome: "defines" | "refuses" | [Selection, shows: string]][] = [
       ["Region", [{ kind: "range", range: range(1, 1, 3, 2) }, "Region"]],
       ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      // A sheet-qualified name, as Excel writes one scoped to a sheet.
+      ["'Sheet 1'!Totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
       ["Orders", [{ kind: "range", range: range(10, 0, 12, 1) }, "A11"]],
       ["Budget", "defines"],
       ...["Rate", "5B", "A0", "XFE9", "A999", "A1:", "A1:A999", "1abc", "two words"].map(
