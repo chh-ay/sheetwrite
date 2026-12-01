@@ -183,7 +183,7 @@ grid.applyTransaction({
 });
 ```
 
-A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive, must be formula-safe identifiers, and cannot look like A1 cells or boolean literals. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
+A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive and follow [Excel's rule](https://support.microsoft.com/office/4d0f13ac-53b7-422e-afd2-abd7ff379c64): a name starts with a letter, `_` or `\`, goes on with letters, digits, `_`, `.` and `\`, has at most 255 characters, and is not `TRUE`, `FALSE` or a cell reference. Only references within Excel's sheet count, so `Sales2026` and `XFE1` are names (columns end at `XFD`), while `XFD1`, `R1C1`, `R` and `C` are not. The name box and Name Manager define only such names; a document saved by an earlier version keeps the names it has, such as `R`, and they load, undo and sync as before. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
 
 ### Defined-name formulas and Name Manager
 
@@ -202,9 +202,14 @@ address. Type a new name to define it as a workbook name for the selection,
 as one undo step that Name Manager lists. Type a union of references, such as
 `A1:A12,E1:E12,G1:G12`, to select each range as one multi-range selection; the
 first range's top-left cell is the active cell, and a part can also be the name
-of a range on the active sheet. Text that is neither a reference nor
-a valid name, a reference past the sheet, or a name that holds no single range
-(such as `Rate` below) shows Excel's "Reference isn't valid." in an alert.
+of a range on the active sheet. R1C1 references work too, as in Excel: `R2C3`
+goes to C2, `R[1]C` to the cell below, and `R` or `C` alone selects the active
+cell's row or column. A reference past the sheet's last row adds the rows it
+needs, as one undo step, since Excel's sheet always has 1,048,576 rows; a data
+grid keeps its rows. Text that is neither a reference nor a valid name, or a
+name that holds no single range (such as `Rate` below), shows Excel's
+"Reference isn't valid." in an alert. After Enter the grid has the keys, also
+when you place the name box yourself without a `focusGrid` callback.
 
 A definition holds either `range` or `formula`, never both. Plain named formulas
 work in both engines: constants, calculated values, ranges, relative references,
