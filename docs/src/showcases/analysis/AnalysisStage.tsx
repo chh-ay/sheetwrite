@@ -113,11 +113,11 @@ export function AnalysisStage(props: AnalysisStageProps) {
             result={dip_readout()}
           />
           <ShowcaseAction
-            hint={`Select a pivot cell, then move Product to Rows in its field list. The ${props.launchProduct} product launches in ${props.launchMonth}.`}
+            hint={`Select a pivot cell (or right-click › Show Field List), then drag Product to Rows. The ${props.launchProduct} product launches in ${props.launchMonth}.`}
             label="Rearrange the pivot"
           />
           <ShowcaseAction
-            hint="Select some months and regions, then Insert › Chart › Line."
+            hint="Select a pivot cell, then Insert › Chart › Column: as in Excel, it adds a PivotChart of the pivot."
             label="Insert a chart"
           />
         </ShowcaseActions>

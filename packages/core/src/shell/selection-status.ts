@@ -62,17 +62,21 @@ const NO_TOTALS: Totals = { average: "", count: "", sum: "" };
 
 /**
  * Excel's rule: totals appear once two or more cells hold values, and
- * Average and Sum only when at least one of them is a number. Average and
- * Sum show in the active cell's number format, as Excel's status bar does
- * (General when it has none); Count is a plain count.
+ * Average and Sum only when at least one of them is a number and none holds
+ * an error value, which Excel can't total. Average and Sum show in the
+ * active cell's number format, as Excel's status bar does (General when it
+ * has none); Count is a plain count.
  */
 function describe_summary(summary: SelectionSummary | null, number_format?: string): Totals {
   if (summary === null || summary.count < 2) return NO_TOTALS;
+  const count = `Count: ${summary.count}`;
+  if (summary.errorCount > 0 || summary.average === null) {
+    return { average: "", count, sum: "" };
+  }
   return {
-    average:
-      summary.average === null ? "" : `Average: ${formatNumber(summary.average, number_format)}`,
-    count: `Count: ${summary.count}`,
-    sum: summary.numericCount > 0 ? `Sum: ${formatNumber(summary.sum, number_format)}` : "",
+    average: `Average: ${formatNumber(summary.average, number_format)}`,
+    count,
+    sum: `Sum: ${formatNumber(summary.sum, number_format)}`,
   };
 }
 
