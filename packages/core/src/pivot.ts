@@ -14,6 +14,7 @@ import type {
   PivotResultView,
   PivotSort,
   PivotSource,
+  PivotStyle,
   PivotValueField,
 } from "./types/pivot.js";
 
@@ -380,9 +381,38 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
   if (layout !== undefined && layout !== "compact" && layout !== "tabular") {
     issue(issues, `${path}.layout`, "layout must be compact or tabular");
   }
+  const style = ownValue(value, "style");
+  if (style !== undefined) validate_style_shape(style, `${path}.style`, issues);
   const saved_output = ownValue(value, "savedOutput");
   if (saved_output !== undefined)
     validate_saved_output(saved_output, `${path}.savedOutput`, issues);
+}
+
+/** Excel's PivotTable Style Options, in the order the Design tab lists them. */
+const PIVOT_STYLE_OPTIONS = ["rowHeaders", "columnHeaders", "bandedRows", "bandedColumns"] as const;
+
+function validate_style_shape(value: unknown, path: string, issues: PivotIssueSink): void {
+  if (!isPlainRecord(value)) {
+    issue(issues, path, "style must be an object");
+    return;
+  }
+  const name = ownValue(value, "name");
+  if (
+    name !== undefined &&
+    (typeof name !== "string" || name.length === 0 || name.length > MAX_PIVOT_NAME_LENGTH)
+  ) {
+    issue(
+      issues,
+      `${path}.name`,
+      `name must be a non-empty string of at most ${MAX_PIVOT_NAME_LENGTH}`,
+    );
+  }
+  for (const key of PIVOT_STYLE_OPTIONS) {
+    const flag = ownValue(value, key);
+    if (flag !== undefined && typeof flag !== "boolean") {
+      issue(issues, `${path}.${key}`, `${key} must be a boolean`);
+    }
+  }
 }
 
 /**
@@ -594,6 +624,15 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
     }));
   }
   if (pivot.sort) clone.sort = pivot.sort.map((sort) => ({ ...sort }));
+  if (pivot.style) {
+    const style: PivotStyle = {};
+    if (pivot.style.name !== undefined) style.name = pivot.style.name;
+    for (const key of PIVOT_STYLE_OPTIONS) {
+      const flag = pivot.style[key];
+      if (flag !== undefined) style[key] = flag;
+    }
+    clone.style = style;
+  }
   if (pivot.rowTotals !== undefined) clone.rowTotals = pivot.rowTotals;
   if (pivot.columnTotals !== undefined) clone.columnTotals = pivot.columnTotals;
   if (pivot.subtotals !== undefined) clone.subtotals = pivot.subtotals;

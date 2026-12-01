@@ -8,6 +8,7 @@ import type {
   PivotDefinition,
   PivotFilter,
   PivotSort,
+  PivotStyle,
   PivotValueField,
   SheetSnapshot,
   SnapshotCell,
@@ -445,10 +446,31 @@ function pivot_from_xml(
         : {}),
       ...(hidden_subtotals > 0 ? { subtotals: false } : {}),
       ...(tabular_rows > 0 ? { layout: "tabular" as const } : {}),
+      ...style_of(xmlChild(table, "pivotTableStyleInfo")),
     },
     body,
     output,
   };
+}
+
+/** Excel's default PivotTable style, which a pivot without `style` takes. */
+const DEFAULT_PIVOT_STYLE = "PivotStyleLight16";
+
+/**
+ * The `style` of a pivot from its `pivotTableStyleInfo`; none for Excel's
+ * default style with its default options, which a definition leaves out.
+ * The options are OOXML booleans without a default, so an absent one is off.
+ */
+function style_of(info: XmlElement | undefined): { style?: PivotStyle } {
+  if (!info) return { style: {} };
+  const name = xmlAttribute(info, "name");
+  const style: PivotStyle = name ? { name: decodeXstring(name) } : {};
+  if (!xmlBoolean(xmlAttribute(info, "showRowHeaders"))) style.rowHeaders = false;
+  if (!xmlBoolean(xmlAttribute(info, "showColHeaders"))) style.columnHeaders = false;
+  if (xmlBoolean(xmlAttribute(info, "showRowStripes"))) style.bandedRows = true;
+  if (xmlBoolean(xmlAttribute(info, "showColStripes"))) style.bandedColumns = true;
+  const is_default = style.name === DEFAULT_PIVOT_STYLE && Object.keys(style).length === 1;
+  return is_default ? {} : { style };
 }
 
 /** Parse a pivot part, or return undefined when it is missing or malformed. */
@@ -1135,7 +1157,7 @@ function pivot_table_xml(
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" indent="0" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the
@@ -1211,8 +1233,11 @@ function pivot_table_xml(
     }
     xml.append("</dataFields>");
   }
+  // A pivot without a style takes Excel's default; a style without a name is Excel's None.
+  const style = pivot.style ?? { name: DEFAULT_PIVOT_STYLE };
+  const flag = (on: boolean) => (on ? "1" : "0");
   xml.append(
-    '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>',
+    `<pivotTableStyleInfo${style.name !== undefined ? ` name="${escapeXml(encodeXstring(style.name))}"` : ""} showRowHeaders="${flag(style.rowHeaders !== false)}" showColHeaders="${flag(style.columnHeaders !== false)}" showRowStripes="${flag(style.bandedRows === true)}" showColStripes="${flag(style.bandedColumns === true)}" showLastColumn="1"/>`,
   );
   xml.append("</pivotTableDefinition>");
   return xml.finish();

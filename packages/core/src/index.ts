@@ -395,6 +395,7 @@ export type {
   PivotSort,
   PivotSource,
   PivotSourceField,
+  PivotStyle,
   PivotValueField,
   PresenceOverlay,
   ProtectedRange,

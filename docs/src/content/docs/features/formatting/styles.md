@@ -367,6 +367,7 @@ interface CellStyle {
   backgroundColor?: string;  // hex fill, e.g. "#ffffff"
   align?: "left" | "center" | "right";
   verticalAlign?: "top" | "middle" | "bottom"; // omitted = centered
+  indent?: number;           // 0-250 levels from the text's edge
   numberFormat?: string;     // overrides the column's numberFormat
   wrap?: boolean;
   border?: CellBorders;
