@@ -59,6 +59,25 @@ const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
 const PASTE_BOARD =
   "M8.5 4.5h-2A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21H11M17 10V6a1.5 1.5 0 0 0-1.5-1.5h-2";
 const PASTE_CLIP = "M9 3h4a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5H9a.5.5 0 0 1-.5-.5v-2A.5.5 0 0 1 9 3Z";
+/** Delete Note's narrower note, with its fold and two lines of text, beside a second mark. */
+const NARROW_NOTE_FOLD = "M10 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H15";
+const NARROW_NOTE: readonly GlyphPart[] = [
+  tint(`${NARROW_NOTE_FOLD}Z`),
+  "M4.5 4h9A1.5 1.5 0 0 1 15 5.5V15l-5 5H4.5A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4Z",
+  NARROW_NOTE_FOLD,
+  "M6 8.5h6M6 12h3.5",
+];
+
+/** A small note, 9 units square from (`x`, `y`), with its fold and a line of text. */
+function small_note(x: number, y: number): GlyphPart[] {
+  const fold = `M${x + 5.5} ${y + 9}v-2a1.5 1.5 0 0 1 1.5-1.5h2`;
+  return [
+    tint(`${fold}Z`),
+    `M${x + 1.5} ${y}h6a1.5 1.5 0 0 1 1.5 1.5v4l-3.5 3.5h-4a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5Z`,
+    fold,
+    `M${x + 2.5} ${y + 3.5}h4`,
+  ];
+}
 
 /** A rectangle with the sheet's 1.5-unit corner radius, as most frames use. */
 function frame(x: number, y: number, width: number, height: number): string {
@@ -313,16 +332,14 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [DOCUMENT, DOCUMENT_FOLD, tint("M8 11h7v7H8Z"), "M8 11h7v7H8ZM11.5 11v7M8 14.5h7"],
     ],
     // Delete Note: a narrower note beside Delete's cross.
-    [
-      "deleteNote",
-      [
-        tint("M10 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H15Z"),
-        "M4.5 4h9A1.5 1.5 0 0 1 15 5.5V15l-5 5H4.5A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4Z",
-        "M10 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H15",
-        "M6 8.5h6M6 12h3.5",
-        "m16.5 9.5 5 5m0-5-5 5",
-      ],
-    ],
+    ["deleteNote", [...NARROW_NOTE, "m16.5 9.5 5 5m0-5-5 5"]],
+    // Review › Notes. Previous and Next Note: the narrower note beside an
+    // arrow back or on. Show/Hide Note: a cell with its note shown beside
+    // it; Show All Notes: notes all over.
+    ["previousNote", [...NARROW_NOTE, "M21.5 12h-5m2.5-2.5-2.5 2.5 2.5 2.5"]],
+    ["nextNote", [...NARROW_NOTE, "M16.5 12h5m-2.5-2.5 2.5 2.5-2.5 2.5"]],
+    ["showHideNote", [tint("M3 14h7v6H3Z"), "M3 14h7v6H3Z", "m10 14 2-2", ...small_note(12, 3)]],
+    ["showAllNotes", [...small_note(3, 3), ...small_note(12, 12)]],
     // Open Hyperlink: Link's chain, smaller, with Edit Links' arrow out of it.
     [
       "openHyperlink",

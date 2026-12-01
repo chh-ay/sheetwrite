@@ -237,8 +237,24 @@
       "column": 9,
       "row": 4
     },
-    "openHyperlink": {
+    "previousNote": {
       "column": 10,
+      "row": 4
+    },
+    "nextNote": {
+      "column": 11,
+      "row": 4
+    },
+    "showHideNote": {
+      "column": 12,
+      "row": 4
+    },
+    "showAllNotes": {
+      "column": 13,
+      "row": 4
+    },
+    "openHyperlink": {
+      "column": 14,
       "row": 4
     },
     "insert": {
