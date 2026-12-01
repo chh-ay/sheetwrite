@@ -3,7 +3,9 @@
 // lists dates, not serial numbers, and a currency field lists amounts. Value
 // cells take their value field's format instead (see `PivotValueField`).
 
-import { sourceDataRange } from "./panels/pivot-model.js";
+import { numberFormatDateKind } from "./general-entry.js";
+import { sourceFieldSpan } from "./panels/pivot-model.js";
+import type { Column } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
@@ -18,40 +20,43 @@ export interface PivotAxisFormats {
 export type CellNumberFormat = (sheet: SheetId, row: number, col: number) => string | undefined;
 
 /**
- * The number format of source field `field` of `pivot`: the format of its
- * first data cell, else its sheet column's, the precedence the grid paints
- * with. Excel takes a pivot field's format from its source the same way.
+ * The sheet column of source field `field` of `pivot`, and the number format
+ * of the field: that of its first data cell, else its sheet column's, the
+ * precedence the grid paints with. Excel takes a pivot field's format from
+ * its source the same way. Null when the source or its table is gone.
  */
-function field_format(
+function field_source(
   pivot: PivotDefinition,
   field: number,
   sheets: readonly Sheet[],
   own_format: CellNumberFormat,
-): string | undefined {
-  const { source } = pivot;
-  if (source.invalid) return undefined;
-
+): { column: Column | undefined; format: string | undefined } | null {
   const tables = sheets.flatMap((sheet) => sheet.tables ?? []);
-  let col: number;
-  let data = sourceDataRange(source, tables);
-  if ("model" in source) {
-    const ref = source.model.fields[field];
-    const table = tables.find((candidate) => candidate.id === ref?.table);
-    const offset = table?.columns.findIndex((column) => column.id === ref?.column) ?? -1;
-    if (table === undefined || offset < 0) return undefined;
-    data = sourceDataRange({ table: table.id }, tables);
-    col = table.range.start.col + offset;
-  } else {
-    col = (data?.start.col ?? 0) + field;
-  }
-  if (data === null) return undefined;
+  const span = sourceFieldSpan(pivot.source, field, tables);
+  if (span === null) return null;
 
-  const column = sheets.find((sheet) => sheet.id === data.sheet)?.columns[col];
-  return (
-    own_format(data.sheet, data.start.row, col) ??
+  const column = sheets.find((sheet) => sheet.id === span.sheet)?.columns[span.col];
+  const format =
+    own_format(span.sheet, span.startRow, span.col) ??
     column?.cellStyle?.numberFormat ??
-    column?.numberFormat
-  );
+    column?.numberFormat;
+  return { column, format };
+}
+
+/**
+ * Whether number field `field` of `pivot` holds dates: its sheet column is a
+ * date column, or its number format (see {@link field_source}) shows a date.
+ * The field list then puts it in Rows, as Excel does a date field. Text is
+ * never a date, so callers ask only for fields the engine types as numbers.
+ */
+export function pivotFieldIsDate(
+  pivot: PivotDefinition,
+  field: number,
+  sheets: readonly Sheet[],
+  own_format: CellNumberFormat,
+): boolean {
+  const source = field_source(pivot, field, sheets, own_format);
+  return source?.column?.type === "date" || numberFormatDateKind(source?.format) === "date";
 }
 
 /**
@@ -63,7 +68,7 @@ export function pivotAxisFormats(
   sheets: readonly Sheet[],
   own_format: CellNumberFormat,
 ): PivotAxisFormats | null {
-  const format_of = (field: number) => field_format(pivot, field, sheets, own_format);
+  const format_of = (field: number) => field_source(pivot, field, sheets, own_format)?.format;
   const rows = pivot.rows.map(format_of);
   const columns = pivot.columns.map(format_of);
   return rows.some(Boolean) || columns.some(Boolean) ? { rows, columns } : null;

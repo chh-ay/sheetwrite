@@ -110,10 +110,26 @@ Grids with the ribbon have **Insert › PivotTable**. It takes the selection, or
 the table that holds it, as the source, and asks for the destination: a new
 sheet or a cell. Then the PivotTable Fields panel opens in the side panel.
 
-- Drag fields into **Rows**, **Columns**, **Values** and **Filters**, or use the
-  actions menu on each field to move it with the keyboard.
-- A value field has an aggregation, and a row or column field has a sort order.
-- **Number Format…** in a value field's actions menu sets the format of its value cells: a category (Number, Currency, Percentage, Scientific) or a custom format code. A new value field shows General, as in Excel.
+The panel is laid out like Excel's PivotTable Fields pane: the source fields,
+each with a checkbox, above the **Filters**, **Columns**, **Rows** and
+**Values** areas. On a phone the areas stack.
+
+- Tick a field to add it where Excel does: a number field goes to **Values**
+  as a Sum, and a text, date or logical field goes to **Rows**. Untick it to
+  remove it from every area. **Search** above the list filters the fields.
+- A number field counts as a date when its column has the date type, or its
+  cells use a date number format. It goes to **Rows**, and in **Values** it is
+  counted, as in Excel.
+- Drag fields into an area or between areas. On touch screens and from the
+  keyboard, use the ▾ menu of a field (**Add to Report Filter**, **Add to Row
+  Labels**, **Add to Column Labels**, **Add to Values**, **Field Settings…**)
+  or of an area entry (**Move Up**, **Move Down**, **Move to Beginning**,
+  **Move to End**, **Move to …**, **Remove Field**).
+- **Field Settings…** of a row or column field sets its sort order, and that
+  of a filter picks the values it shows. **Value Field Settings…** of a value
+  field sets its custom name, its aggregation and the number format of its
+  value cells: a category (Number, Currency, Percentage, Scientific) or a
+  custom format code. A new value field shows General, as in Excel.
 - Each change is one undo step. Select a cell in a pivot's output, or
   right-click it and choose **Show Field List**, to open its PivotTable Fields panel again.
   Hosts can do the same with `grid.actions.showPivotFields()`.
