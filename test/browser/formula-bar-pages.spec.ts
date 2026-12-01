@@ -24,8 +24,8 @@ const PAGES = [
 
 /** The control height under a fine pointer at the site's text size. */
 const CONTROL_HEIGHT_PX = 32;
-/** shell.css sizes the name box to 2.25 control heights. */
-const NAME_BOX_WIDTH_PX = 2.25 * CONTROL_HEIGHT_PX;
+/** shell.css sizes the name box to 3.5 control heights under a fine pointer. */
+const NAME_BOX_WIDTH_PX = 3.5 * CONTROL_HEIGHT_PX;
 
 interface FormulaRow {
   readonly nameBox: { readonly width: number; readonly height: number };

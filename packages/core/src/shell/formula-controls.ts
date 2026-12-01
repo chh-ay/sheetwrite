@@ -17,7 +17,8 @@ import { formulaNameKey } from "../name-key.js";
 import { parseRangeText } from "../panels/range-text.js";
 import { Scope } from "../scope.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
-import type { Range } from "../types/coordinates.js";
+import type { CellAddress, Range, Selection, SheetId } from "../types/coordinates.js";
+import type { Workbook } from "../types/document.js";
 import type { CellInputSnapshot, Grid } from "../types/grid.js";
 import { commitCellInput } from "./grid-binding.js";
 
@@ -40,8 +41,45 @@ export interface NameBoxOptions {
 /** `B7` or `B2:D9`, each part optionally `$`-anchored as users paste them. */
 const A1_CELL_OR_RANGE = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/;
 
+/** Excel's union operator, which joins the references of a multi-range selection. */
+const UNION_SEPARATOR = ",";
+
 /** Excel's message when the name box cannot go to what was typed. */
 const INVALID_REFERENCE = "Reference isn't valid.";
+
+type NamedRangeDefinition = NonNullable<Workbook["namedRanges"]>[number];
+
+/** The corners a reference or name typed in the name box goes to, in sheet rows. */
+type Corners = Pick<Range, "start" | "end">;
+
+/** The corners of the cell (`B7`) or range (`B2:D9`) `text`; null for any other text. */
+function a1_corners(text: string): Corners | null {
+  const match = A1_CELL_OR_RANGE.exec(text);
+  if (match === null) return null;
+
+  // A single cell is a range whose corners are the same cell.
+  const [, start_col = "", start_row, end_col = start_col, end_row = start_row] = match;
+  const corner = (col: string, row: string | undefined) => ({
+    row: Number(row) - 1,
+    col: labelToCol(col.toUpperCase()),
+  });
+  return { start: corner(start_col, start_row), end: corner(end_col, end_row) };
+}
+
+/**
+ * The one range `definition` refers to, where a formula without a sheet is on
+ * `default_sheet`; null for a name that holds any other formula, such as a
+ * constant.
+ */
+function defined_range(
+  definition: NamedRangeDefinition,
+  sheets: Workbook["sheets"],
+  default_sheet: SheetId,
+): Range | null {
+  if (definition.range !== undefined) return definition.range;
+  const parsed = parseRangeText(definition.formula.slice(1), sheets, default_sheet);
+  return "range" in parsed ? parsed.range : null;
+}
 
 /**
  * Where the defined name or table `text` goes on the active sheet, as Excel's
@@ -60,11 +98,7 @@ function name_target(grid: Grid, text: string): Range | null | undefined {
   const named =
     names.find((definition) => definition.scope === active) ??
     names.find((definition) => definition.scope === undefined);
-  if (named !== undefined) {
-    if (named.range !== undefined) return named.range;
-    const parsed = parseRangeText(named.formula.slice(1), workbook.sheets, named.scope ?? active);
-    return "range" in parsed ? parsed.range : null;
-  }
+  if (named !== undefined) return defined_range(named, workbook.sheets, named.scope ?? active);
 
   for (const sheet of workbook.sheets) {
     const table = sheet.tables?.find((candidate) => formulaNameKey(candidate.name) === key);
@@ -77,6 +111,59 @@ function name_target(grid: Grid, text: string): Range | null | undefined {
       : { ...table.range, start: { ...start, row: first }, end: { ...end, row: last } };
   }
   return undefined;
+}
+
+/**
+ * The defined names by the range each refers to, keyed by `range_key`, for
+ * each names array. The store replaces the array whenever a name changes, so
+ * the index is built once per change and each selection change only looks up
+ * its range, however many names the workbook has.
+ */
+const NAMES_BY_RANGE = new WeakMap<
+  readonly NamedRangeDefinition[],
+  Map<string, NamedRangeDefinition[]>
+>();
+
+function range_key({ sheet, start, end }: Range): string {
+  return `${sheet}!${start.row}:${start.col}:${end.row}:${end.col}`;
+}
+
+/**
+ * The defined name the name box shows for the selection, as Excel's does: a
+ * name scoped to the active sheet that refers to exactly the selected range,
+ * then such a workbook name. `undefined` for several ranges or when no name
+ * refers to the selection. A workbook name written as a formula without a
+ * sheet refers to whichever sheet is active, so it names no fixed range and is
+ * left out.
+ */
+function selection_name(grid: Grid): string | undefined {
+  const workbook = grid.store.getWorkbook();
+  const names = workbook.namedRanges;
+  if (names === undefined || names.length === 0) return undefined;
+  if (grid.getSelection()?.kind === "multi") return undefined;
+  const selected = selected_sheet_range(grid);
+  if (selected === null) return undefined;
+
+  let index = NAMES_BY_RANGE.get(names);
+  if (index === undefined) {
+    index = new Map();
+    for (const definition of names) {
+      const range = defined_range(definition, workbook.sheets, definition.scope ?? "");
+      if (range === null) continue;
+      const key = range_key(normalizedRange(range));
+      const named = index.get(key);
+      if (named === undefined) index.set(key, [definition]);
+      else named.push(definition);
+    }
+    NAMES_BY_RANGE.set(names, index);
+  }
+
+  const named = index.get(range_key(selected));
+  const active = grid.getActiveSheet();
+  return (
+    named?.find((definition) => definition.scope === active) ??
+    named?.find((definition) => definition.scope === undefined)
+  )?.name;
 }
 
 /**
@@ -127,21 +214,23 @@ function selected_sheet_range(grid: Grid): Range | null {
 
 /**
  * Creates a name box that shows the focused cell and jumps to a typed cell. It
- * works like Excel's name box: it shows the focused cell's reference, and on
- * Enter selects the typed cell (`B7`) or range (`B2:D9`); `$` markers are
- * accepted. References use the sheet's row numbers, as the row headers do,
- * also while a filter, hidden rows or a view sort change which rows show; a
- * typed range selects the rows of it that show, and a typed cell on a hidden
- * row becomes the active cell, as in Excel (`Grid.goToCell`).
+ * works like Excel's name box: it shows the focused cell's reference, or the
+ * defined name that refers to exactly the selected range, and on Enter selects
+ * the typed cell (`B7`), range (`B2:D9`) or union of them (`A1:A12,E1:E12`),
+ * which makes a multi-range selection whose first cell is the active cell; `$`
+ * markers are accepted. References use the sheet's row numbers, as the row
+ * headers do, also while a filter, hidden rows or a view sort change which rows
+ * show; a typed range selects the rows of it that show, and a typed cell on a
+ * hidden row becomes the active cell, as in Excel (`Grid.goToCell`).
  *
  * A defined name selects the range it refers to, on its sheet, and a table
- * name selects the table's data rows. Any other name that is valid defines a
- * workbook name for the selection, as one undoable change that Name Manager
- * lists. Text that is neither, or a reference past the sheet, sets
- * `aria-invalid`, changes nothing and, as in Excel, shows "Reference isn't
- * valid." in an alert; after OK the name box keeps the keys with its text
- * selected. An empty name box only sets `aria-invalid`. Escape restores the
- * displayed reference.
+ * name selects the table's data rows; a union may also hold names of ranges
+ * on the active sheet. Any other name that is valid defines a workbook name
+ * for the selection, as one undoable change that Name Manager lists. Text that
+ * is neither, or a reference past the sheet, sets `aria-invalid`, changes
+ * nothing and, as in Excel, shows "Reference isn't valid." in an alert; after
+ * OK the name box keeps the keys with its text selected. An empty name box
+ * only sets `aria-invalid`. Escape restores the displayed reference.
  *
  * @param host - Element the name box is appended to.
  * @param grid - The grid the name box reads and selects in.
@@ -186,38 +275,28 @@ export function createNameBox(
     if (document.activeElement === input && dirty) return;
     // The active cell in sheet rows, also on a row the view hides.
     const cell = grid.getActiveSheetCell();
-    committed = cell ? `${colToA1(cell.col)}${cell.row + 1}` : "";
+    const name = selection_name(grid);
+    committed = name ?? (cell ? `${colToA1(cell.col)}${cell.row + 1}` : "");
     input.value = committed;
+    // A name longer than the box ends in an ellipsis; the tooltip shows it whole.
+    if (name === undefined) input.removeAttribute("title");
+    else input.title = name;
     input.removeAttribute("aria-invalid");
     dirty = false;
   };
 
   /**
-   * Select the active sheet's cells from `start` to `end`, in sheet rows;
-   * false when the sheet cannot show them.
+   * The active sheet's cells from `start` to `end` that show, as ranges of
+   * view rows; null when none shows, the rows are past the sheet or the grid
+   * cannot draw the columns.
    */
-  const select_sheet_cells = (
-    start: { row: number; col: number },
-    end: { row: number; col: number },
-  ): boolean => {
+  const shown_ranges = ({ start, end }: Corners): Range[] | null => {
     const left = Math.min(start.col, end.col);
     const right = Math.max(start.col, end.col);
     const sheet_id = grid.getActiveSheet();
     const row_count =
       grid.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id)?.rowCount ?? 0;
 
-    // One cell becomes the active cell, also on a row a filter or Hide Rows
-    // hides, as in Excel.
-    if (start.row === end.row && start.col === end.col) {
-      // Not dirty, so the selection event shows the cell's reference.
-      dirty = false;
-      if (!grid.goToCell({ sheet: sheet_id, row: start.row, col: start.col })) {
-        dirty = true;
-        return false;
-      }
-      options.focusGrid?.();
-      return true;
-    }
     // The typed sheet rows that show, as view rows; a filter, hidden rows or a
     // view sort can leave gaps or change their order.
     const shown: number[] = [];
@@ -231,7 +310,7 @@ export function createNameBox(
 
     // Any column up to XFD, as in Excel: going to the range's last column
     // widens the grid to it when the grid is too narrow to draw it.
-    const first = shown[0];
+    const [first] = shown;
     const first_sheet_row = first === undefined ? null : grid.sheetRowOf(first);
     if (
       first === undefined ||
@@ -239,33 +318,91 @@ export function createNameBox(
       (grid.getCellInput(first, right) === null &&
         !grid.goToCell({ sheet: sheet_id, row: first_sheet_row, col: right }))
     ) {
-      return false;
+      return null;
     }
 
     // Consecutive view rows make one range each.
     const ranges: Range[] = [];
     let run_start = first;
-    for (let index = 1; index <= shown.length; index++) {
-      const previous = shown[index - 1]!;
-      if (shown[index] === previous + 1) continue;
+    let previous = first;
+    // The NaN after the last row ends the last run.
+    for (const row of [...shown.slice(1), Number.NaN]) {
+      if (row === previous + 1) {
+        previous = row;
+        continue;
+      }
       ranges.push({
         sheet: sheet_id,
         start: { row: run_start, col: left },
         end: { row: previous, col: right },
       });
-      run_start = shown[index] ?? 0;
+      run_start = row;
+      previous = row;
     }
+    return ranges;
+  };
 
-    const addr = { sheet: sheet_id, row: first, col: left };
-    const [only] = ranges;
-    if (ranges.length > 1) grid.setSelection({ kind: "multi", ranges });
-    else if (only && (only.start.row !== only.end.row || left !== right)) {
-      grid.setSelection({ kind: "range", range: only });
-    } else grid.setSelection({ kind: "cell", addr });
+  /** Select `selection`, show `addr` and give the grid back the keys. */
+  const select = (selection: Selection, addr: CellAddress): void => {
+    grid.setSelection(selection);
     grid.scrollToCell(addr);
     dirty = false;
-    input.removeAttribute("aria-invalid");
+    refresh();
     options.focusGrid?.();
+  };
+
+  /**
+   * Select the active sheet's cells from `start` to `end`, in sheet rows;
+   * false when the sheet cannot show them.
+   */
+  const select_sheet_cells = ({ start, end }: Corners): boolean => {
+    const sheet_id = grid.getActiveSheet();
+
+    // One cell becomes the active cell, also on a row a filter or Hide Rows
+    // hides, as in Excel.
+    if (start.row === end.row && start.col === end.col) {
+      // Not dirty, so the selection event shows the cell's reference.
+      dirty = false;
+      if (!grid.goToCell({ sheet: sheet_id, row: start.row, col: start.col })) {
+        dirty = true;
+        return false;
+      }
+      options.focusGrid?.();
+      return true;
+    }
+
+    const ranges = shown_ranges({ start, end });
+    const [only] = ranges ?? [];
+    if (ranges === null || only === undefined) return false;
+    const addr = { sheet: sheet_id, ...only.start };
+    if (ranges.length > 1) select({ kind: "multi", ranges }, addr);
+    else if (only.start.row !== only.end.row || only.start.col !== only.end.col) {
+      select({ kind: "range", range: only }, addr);
+    } else select({ kind: "cell", addr }, addr);
+    return true;
+  };
+
+  /**
+   * Select the union `parts`, each a reference or the name of a range on the
+   * active sheet, as one multi-range selection whose first cell is the active
+   * cell, as in Excel; false when a part names nothing there or shows no cell.
+   */
+  const select_union = (parts: readonly string[]): boolean => {
+    const sheet_id = grid.getActiveSheet();
+    const ranges: Range[] = [];
+    for (const part of parts) {
+      const target = a1_corners(part) ?? name_target(grid, part);
+      if (target === null || target === undefined) return false;
+      if ("sheet" in target && target.sheet !== sheet_id) return false;
+      const shown = shown_ranges(target);
+      if (shown === null) return false;
+      ranges.push(...shown);
+    }
+
+    const [first] = ranges;
+    if (first === undefined) return false;
+    const active = { sheet: sheet_id, ...first.start };
+    select({ kind: "multi", ranges, active }, active);
     return true;
   };
 
@@ -297,15 +434,14 @@ export function createNameBox(
       return;
     }
 
-    const match = A1_CELL_OR_RANGE.exec(text);
-    if (match) {
-      // A single cell is a range whose corners are the same cell.
-      const [, start_col, start_row, end_col = start_col, end_row = start_row] = match;
-      const corner = (col: string | undefined, row: string | undefined) => ({
-        row: Number(row) - 1,
-        col: labelToCol((col ?? "").toUpperCase()),
-      });
-      if (!select_sheet_cells(corner(start_col, start_row), corner(end_col, end_row))) refuse();
+    const corners = a1_corners(text);
+    if (corners !== null) {
+      if (!select_sheet_cells(corners)) refuse();
+      return;
+    }
+    if (text.includes(UNION_SEPARATOR)) {
+      const parts = text.split(UNION_SEPARATOR).map((part) => part.trim());
+      if (!select_union(parts)) refuse();
       return;
     }
 
@@ -317,7 +453,7 @@ export function createNameBox(
     if (target !== null && target.sheet !== grid.getActiveSheet()) {
       grid.setActiveSheet(target.sheet);
     }
-    if (target === null || !select_sheet_cells(target.start, target.end)) refuse();
+    if (target === null || !select_sheet_cells(target)) refuse();
   };
 
   const on_keydown = (event: KeyboardEvent): void => {
@@ -341,6 +477,8 @@ export function createNameBox(
   input.addEventListener("keydown", on_keydown, { signal: lifetime.signal });
   lifetime.add(grid.on("selection", refresh));
   lifetime.add(grid.on("active-sheet", refresh));
+  // Defining, renaming or removing a name, also by Undo, changes what shows.
+  lifetime.add(grid.on("change", refresh));
   refresh();
   host.appendChild(input);
   lifetime.add(() => input.remove());
