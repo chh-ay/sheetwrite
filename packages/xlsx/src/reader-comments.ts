@@ -21,7 +21,7 @@ const VISIBLE = /<(?:[\w.-]+:)?Visible\s*(?:\/>|>\s*(?:t|true|1)?\s*<)/i;
  * well-formed must not fail the import over a display flag.
  */
 function shown_note_cells(
-  packageFile: OpcPackage,
+  package_file: OpcPackage,
   relationships: readonly OpcRelationship[],
 ): Set<string> {
   const shown = new Set<string>();
@@ -31,7 +31,7 @@ function shown_note_cells(
       continue;
     }
 
-    const vml = decoder.decode(packageFile.read(relationship.target));
+    const vml = decoder.decode(package_file.read(relationship.target));
     for (const [, attributes = "", body = ""] of vml.matchAll(CLIENT_DATA)) {
       if (!NOTE_OBJECT.test(attributes) || !VISIBLE.test(body)) continue;
       const row = ROW.exec(body)?.[1];

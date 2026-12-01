@@ -522,8 +522,11 @@ test.describe("on a touch screen", () => {
     });
     await nextFrames(page);
     const scrolled = await page.evaluate(() => window.scrollY);
+    const box = await more.boundingBox();
+    if (box === null) throw new Error("More tabs has no box");
 
-    await more.tap();
+    // A finger on the button where it is: a locator tap would scroll it first.
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     const formulas = page
       .getByRole("menu", { name: "More tabs" })
       .getByRole("menuitem", { name: "Formulas", exact: true });
