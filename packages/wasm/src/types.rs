@@ -354,6 +354,7 @@ impl ReadSet {
             | Ast::InvalidRef
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::LetName { .. }

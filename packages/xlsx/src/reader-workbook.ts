@@ -64,6 +64,7 @@ export function parseNativeDefinedNames(
       emitWarning(context, {
         code: "unsupported-feature",
         message: `Reserved Excel defined name ${name} was dropped`,
+        name,
       });
       continue;
     }
@@ -71,6 +72,7 @@ export function parseNativeDefinedNames(
       emitWarning(context, {
         code: "external-formula",
         message: `External defined name ${name} was dropped`,
+        name,
       });
       continue;
     }
@@ -85,6 +87,7 @@ export function parseNativeDefinedNames(
         emitWarning(context, {
           code: "unsupported-feature",
           message: `Defined name ${name} had invalid localSheetId ${local_sheet_id} and was dropped`,
+          name,
         });
         continue;
       }

@@ -651,6 +651,7 @@ impl<'a> NameScope<'a> {
                 Ast::Num(_)
                 | Ast::Str(_)
                 | Ast::Bool(_)
+                | Ast::Error(_)
                 | Ast::Missing
                 | Ast::Parameter { .. }
                 | Ast::Lambda(_)

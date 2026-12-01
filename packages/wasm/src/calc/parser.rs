@@ -270,6 +270,7 @@ impl<'a> Parser<'a, '_> {
             Some(Tok::Ident(name, quoted)) => self.ident_at(name, quoted, depth),
             Some(Tok::Structured(raw)) => self.structured_or_external_at(raw),
             Some(Tok::Error(FormulaError::Ref)) => Ok(Ast::InvalidRef),
+            Some(Tok::Error(error)) => Ok(Ast::Error(error)),
             Some(Tok::LBrace) => self.array_constant(),
             None | Some(Tok::End) => Err("Enter a value to complete the formula.".into()),
             Some(_) => Err("Enter a value before this.".into()),
@@ -503,6 +504,11 @@ impl<'a> Parser<'a, '_> {
                 sheet_name.into_owned()
             };
             return self.qualified_name_at(qualifier);
+        }
+        // Excel writes a reference whose cells were deleted as `Sheet!#REF!`.
+        if matches!(self.peek(), Some(Tok::Error(FormulaError::Ref))) {
+            let _ = self.next();
+            return Ok(Ast::InvalidRef);
         }
         self.features.sheet_refs = true;
         let start = self.area_end("!")?;
