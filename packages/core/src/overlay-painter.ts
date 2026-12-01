@@ -25,13 +25,22 @@ const PRESENCE_LABEL_MAX_CHARS = 80;
 const PRESENCE_LABEL_FONT_PX = 11;
 const PRESENCE_LABEL_PADDING = 6;
 const PRESENCE_LABEL_BORDER = 1;
-/** Space between a remote selection's edge and its name label. */
-const PRESENCE_LABEL_GAP = 2;
+/**
+ * At rest a remote selection is marked by a flag on its top border, at its
+ * right end: half of it in the gap above the row, clear of every cell's text.
+ */
+const PRESENCE_FLAG_WIDTH = 10;
+const PRESENCE_FLAG_HEIGHT = 6;
+/** Space between the flags of collaborators that share a border. */
+const PRESENCE_FLAG_GAP = 2;
+/** How long a collaborator's name shows after they arrive or move, in ms. */
+const PRESENCE_NAME_MS = 2_000;
+/** The most ranges of one collaborator that the overlay draws. */
+const PRESENCE_MAX_RANGES = 8;
 /** How far apart the spots tried for a label are when its preferred one is taken. */
 const PRESENCE_LABEL_SCAN_STEP = 4;
 /** An average glyph's width in ems, for the label width where no canvas can measure it. */
 const AVERAGE_GLYPH_EM = 0.6;
-const PRESENCE_MARKER_SIZE = 8;
 const NOTE_INDICATOR_SIZE = 8;
 const NOTE_INDICATOR_COLOR = "#f59e0b";
 
@@ -213,6 +222,30 @@ interface NormalizedPresenceOverlay {
   readonly foreground: "#000000" | "#ffffff";
 }
 
+/** A painted part of a collaborator's presence, in overlay px, for hit-testing the pointer. */
+interface PresenceHitBox {
+  actorId: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function same_presence_ranges(a: PresenceOverlay["ranges"], b: PresenceOverlay["ranges"]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((range, index) => {
+    const other = b[index];
+    return (
+      other !== undefined &&
+      range.sheet === other.sheet &&
+      range.start.row === other.start.row &&
+      range.start.col === other.start.col &&
+      range.end.row === other.end.row &&
+      range.end.col === other.end.col
+    );
+  });
+}
+
 function presence_color(value: string, resolver?: CanvasRenderingContext2D | null): PresenceColor {
   const input = value.trim();
   const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(input);
@@ -337,6 +370,21 @@ export class OverlayPainter {
   private presence_label_cursor = 0;
   private presence_label_bounds_count = 0;
   private presence_color_context: CanvasRenderingContext2D | null | undefined;
+  /**
+   * Until when each collaborator's name shows, in `performance.now()` ms: for
+   * a moment after they arrive or move, or the active cell enters their cells.
+   */
+  private readonly presence_name_until = new Map<string, number>();
+  /** Folds the next shown name back into its flag. */
+  private presence_name_timer: number | undefined;
+  /** Collaborators whose cells held the active cell at the last paint, and the next set. */
+  private presence_at_focus = new Set<string>();
+  private presence_at_focus_next = new Set<string>();
+  /** The collaborator whose cells or label the mouse points at; their name shows. */
+  private presence_hovered: string | null = null;
+  private readonly presence_hit_boxes: PresenceHitBox[] = [];
+  private presence_hit_count = 0;
+  private readonly pointer_target: HTMLElement;
   /** The active cell's validation input message; built when one first shows. */
   private input_message: HTMLDivElement | null = null;
 
@@ -411,6 +459,10 @@ export class OverlayPainter {
     overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden;";
     parent.appendChild(overlay);
     this.overlay = overlay;
+    // The overlay takes no pointer events, so the pointer is followed on its parent.
+    this.pointer_target = parent;
+    parent.addEventListener("pointermove", this.on_presence_pointer);
+    parent.addEventListener("pointerleave", this.on_presence_pointer);
   }
 
   get element(): HTMLDivElement {
@@ -431,8 +483,19 @@ export class OverlayPainter {
       const count = Math.min(overlays.length, 32);
       const normalized = new Array<NormalizedPresenceOverlay>(count);
       const color_resolver = this.get_presence_color_context();
+      const now = performance.now();
       for (let index = 0; index < count; index++) {
-        const overlay = overlays[index]!;
+        const overlay = overlays[index];
+        if (!overlay) throw new Error(`Presence overlay ${index} is missing`);
+        // Arriving or moving shows the collaborator's name for a moment.
+        const previous = this.presence_overlays.find((entry) => entry.actorId === overlay.actorId);
+        if (
+          !previous ||
+          previous.activeSheet !== overlay.activeSheet ||
+          !same_presence_ranges(previous.ranges, overlay.ranges)
+        ) {
+          this.presence_name_until.set(overlay.actorId, now + PRESENCE_NAME_MS);
+        }
         const identity = overlay.displayName?.trim() || overlay.actorId;
         const color = presence_color(overlay.color, color_resolver);
         normalized[index] = {
@@ -448,6 +511,11 @@ export class OverlayPainter {
         };
       }
       this.presence_overlays = normalized;
+    }
+    for (const actor_id of this.presence_name_until.keys()) {
+      if (!this.presence_overlays.some((entry) => entry.actorId === actor_id)) {
+        this.presence_name_until.delete(actor_id);
+      }
     }
     this.presence_version += 1;
     this.deps.scheduleRender();
@@ -531,7 +599,77 @@ export class OverlayPainter {
   }
 
   destroy(): void {
+    window.clearTimeout(this.presence_name_timer);
+    this.pointer_target.removeEventListener("pointermove", this.on_presence_pointer);
+    this.pointer_target.removeEventListener("pointerleave", this.on_presence_pointer);
     this.overlay.remove();
+  }
+
+  /** Shows the name of the collaborator whose cells or label the mouse points at. */
+  private readonly on_presence_pointer = (event: PointerEvent): void => {
+    const hovered =
+      event.type === "pointermove" && event.pointerType === "mouse"
+        ? this.presence_actor_at(event.clientX, event.clientY)
+        : null;
+    if (hovered === this.presence_hovered) return;
+    this.presence_hovered = hovered;
+    this.presence_version += 1;
+    this.deps.scheduleRender();
+  };
+
+  /** The collaborator painted at a viewport point, the last painted one on top. */
+  private presence_actor_at(client_x: number, client_y: number): string | null {
+    if (this.presence_hit_count === 0) return null;
+    const bounds = this.overlay.getBoundingClientRect();
+    const x = client_x - bounds.left;
+    const y = client_y - bounds.top;
+    for (let index = this.presence_hit_count - 1; index >= 0; index--) {
+      const box = this.presence_hit_boxes[index];
+      if (box && x >= box.left && x < box.right && y >= box.top && y < box.bottom) {
+        return box.actorId;
+      }
+    }
+    return null;
+  }
+
+  private add_presence_hit(
+    actor_id: string,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+  ): void {
+    const box = this.presence_hit_boxes[this.presence_hit_count];
+    if (box) {
+      box.actorId = actor_id;
+      box.left = left;
+      box.top = top;
+      box.right = left + width;
+      box.bottom = top + height;
+    } else {
+      this.presence_hit_boxes.push({
+        actorId: actor_id,
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+      });
+    }
+    this.presence_hit_count += 1;
+  }
+
+  /** Repaints when the next shown name is due to fold back into its flag. */
+  private schedule_presence_names(now: number): void {
+    window.clearTimeout(this.presence_name_timer);
+    this.presence_name_timer = undefined;
+    let next = Number.POSITIVE_INFINITY;
+    for (const until of this.presence_name_until.values()) next = Math.min(next, until);
+    if (next === Number.POSITIVE_INFINITY) return;
+    this.presence_name_timer = window.setTimeout(() => {
+      this.presence_name_timer = undefined;
+      this.presence_version += 1;
+      this.deps.scheduleRender();
+    }, next - now);
   }
 
   /**
@@ -909,18 +1047,36 @@ export class OverlayPainter {
     client_w: number,
     client_h: number,
   ): void {
+    this.presence_hit_count = 0;
     if (sheet.rowCount <= 0 || sheet.columns.length <= 0) return;
     const active_sheet = this.deps.activeSheet();
     const max_row = sheet.rowCount - 1;
     const max_col = sheet.columns.length - 1;
+    const focus = this.deps.selection().focusCell;
+    const now = performance.now();
+    for (const [actor_id, until] of this.presence_name_until) {
+      if (until <= now) this.presence_name_until.delete(actor_id);
+    }
+    this.presence_at_focus_next.clear();
 
     for (const presence of this.presence_overlays) {
       if (presence.activeSheet !== active_sheet) continue;
-      const range_count = Math.min(presence.ranges.length, 8);
+      const range_count = Math.min(presence.ranges.length, PRESENCE_MAX_RANGES);
+      // The active cell entering a collaborator's cells shows their name for a
+      // moment, so the keyboard and touch find it as the mouse does on hover.
+      if (focus && this.presence_holds(presence, focus.row, focus.col, max_row, max_col)) {
+        this.presence_at_focus_next.add(presence.actorId);
+        if (!this.presence_at_focus.has(presence.actorId)) {
+          this.presence_name_until.set(presence.actorId, now + PRESENCE_NAME_MS);
+        }
+      }
+      const name_shown =
+        this.presence_hovered === presence.actorId ||
+        this.presence_name_until.has(presence.actorId);
       let label_painted = false;
       for (let range_index = 0; range_index < range_count; range_index++) {
-        const range = presence.ranges[range_index]!;
-        if (range.sheet !== active_sheet) continue;
+        const range = presence.ranges[range_index];
+        if (!range || range.sheet !== active_sheet) continue;
 
         const data_r0 = Math.max(0, Math.min(max_row, Math.min(range.start.row, range.end.row)));
         const data_r1 = Math.max(0, Math.min(max_row, Math.max(range.start.row, range.end.row)));
@@ -947,11 +1103,19 @@ export class OverlayPainter {
         );
 
         for (let index = before; index < this.cursor; index++) {
-          const rect = this.pool[index]!;
+          const rect = this.pool[index];
+          if (!rect) continue;
           rect.dataset.sheetwritePresence = presence.actorId;
           rect.dataset.sheetwritePresenceRange = "";
           rect.setAttribute("aria-hidden", "true");
           rect.style.outlineWidth = "2px";
+          this.add_presence_hit(
+            presence.actorId,
+            Number.parseFloat(rect.style.left),
+            Number.parseFloat(rect.style.top),
+            Number.parseFloat(rect.style.width),
+            Number.parseFloat(rect.style.height),
+          );
         }
 
         const first_visible_segment = this.pool[before];
@@ -959,6 +1123,7 @@ export class OverlayPainter {
           label_painted = this.paint_presence_label(
             presence,
             first_visible_segment,
+            name_shown,
             theme,
             client_w,
             client_h,
@@ -966,11 +1131,52 @@ export class OverlayPainter {
         }
       }
     }
+
+    [this.presence_at_focus, this.presence_at_focus_next] = [
+      this.presence_at_focus_next,
+      this.presence_at_focus,
+    ];
+    this.schedule_presence_names(now);
   }
 
+  /** Whether one of the collaborator's ranges holds the cell at view `row`, `col`. */
+  private presence_holds(
+    presence: NormalizedPresenceOverlay,
+    row: number,
+    col: number,
+    max_row: number,
+    max_col: number,
+  ): boolean {
+    const range_count = Math.min(presence.ranges.length, PRESENCE_MAX_RANGES);
+    for (let range_index = 0; range_index < range_count; range_index++) {
+      const range = presence.ranges[range_index];
+      if (!range || range.sheet !== presence.activeSheet) continue;
+      const view_r0 = this.deps.toViewRow(Math.max(0, Math.min(max_row, range.start.row)));
+      const view_r1 = this.deps.toViewRow(Math.max(0, Math.min(max_row, range.end.row)));
+      if (view_r0 === null || view_r1 === null) continue;
+      const c0 = Math.max(0, Math.min(max_col, range.start.col));
+      const c1 = Math.max(0, Math.min(max_col, range.end.col));
+      if (
+        row >= Math.min(view_r0, view_r1) &&
+        row <= Math.max(view_r0, view_r1) &&
+        col >= Math.min(c0, c1) &&
+        col <= Math.max(c0, c1)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Marks a remote selection with a flag on its top border, at its right end,
+   * or with the collaborator's name when `name_shown`. Neither covers the
+   * column headers; only the name, shown for a moment, may cover cell text.
+   */
   private paint_presence_label(
     presence: NormalizedPresenceOverlay,
     segment: HTMLDivElement,
+    name_shown: boolean,
     theme: Theme,
     client_w: number,
     client_h: number,
@@ -978,93 +1184,70 @@ export class OverlayPainter {
     const segment_left = Number.parseFloat(segment.style.left);
     const segment_top = Number.parseFloat(segment.style.top);
     const segment_width = Number.parseFloat(segment.style.width);
-    const segment_height = Number.parseFloat(segment.style.height);
     const min_left = theme.rowHeaderWidth;
     const min_top = theme.headerHeight;
     const font = fontFor(theme, { bold: true, fontSize: PRESENCE_LABEL_FONT_PX });
-    const label_width = Math.min(
-      PRESENCE_LABEL_MAX_WIDTH,
-      Math.max(0, client_w - min_left),
-      this.presence_label_width(presence.label, font),
+    const flag_left = Math.max(
+      min_left,
+      Math.min(segment_left + segment_width, client_w) - PRESENCE_FLAG_WIDTH,
     );
-    const max_label_left = Math.max(min_left, client_w - label_width);
-    const preferred_left = Math.min(Math.max(segment_left, min_left), max_label_left);
-    // The name sits just above the selection, over the row before it; on the
-    // first row in view, just below it. It never covers the column headers.
-    const label_tops = [
-      segment_top - PRESENCE_LABEL_HEIGHT - PRESENCE_LABEL_GAP,
-      segment_top + segment_height + PRESENCE_LABEL_GAP,
-    ];
-    if (label_width >= PRESENCE_LABEL_MIN_WIDTH) {
-      for (const label_top of label_tops) {
-        if (label_top < min_top || label_top + PRESENCE_LABEL_HEIGHT > client_h) continue;
+
+    if (name_shown) {
+      // The name grows right from the flag: above the selection, or on the
+      // first row in view hanging from its top border.
+      const label_width = Math.min(
+        PRESENCE_LABEL_MAX_WIDTH,
+        Math.max(0, client_w - min_left),
+        this.presence_label_width(presence.label, font),
+      );
+      const above = segment_top - PRESENCE_LABEL_HEIGHT;
+      const label_top = above >= min_top ? above : segment_top;
+      if (
+        label_width >= PRESENCE_LABEL_MIN_WIDTH &&
+        label_top + PRESENCE_LABEL_HEIGHT <= client_h
+      ) {
+        const max_label_left = Math.max(min_left, client_w - label_width);
         const label_left = this.reserve_label_left(
-          preferred_left,
+          Math.min(flag_left, max_label_left),
           min_left,
           max_label_left,
           label_top,
           label_width,
         );
-        if (label_left === null) continue;
-        this.acquire_presence_label(
-          presence,
-          font,
-          "chip",
-          label_left,
-          label_top,
-          label_width,
-          PRESENCE_LABEL_HEIGHT,
-        );
-        return true;
-      }
-    }
-
-    // No room for the name: a marker inside the selection, named by its tooltip,
-    // in the first free spot from its top-right corner, row by row.
-    const first_marker_top = Math.max(segment_top + 1, min_top);
-    const last_marker_top = Math.min(segment_top + segment_height, client_h) - PRESENCE_MARKER_SIZE;
-    const marker_min_left = Math.min(
-      Math.max(segment_left + 2, min_left),
-      Math.max(min_left, client_w - PRESENCE_MARKER_SIZE),
-    );
-    const marker_max_left = Math.min(
-      Math.max(segment_left + segment_width - PRESENCE_MARKER_SIZE - 2, marker_min_left),
-      Math.max(min_left, client_w - PRESENCE_MARKER_SIZE),
-    );
-    for (
-      let marker_top = first_marker_top;
-      marker_top <= last_marker_top;
-      marker_top += PRESENCE_MARKER_SIZE
-    ) {
-      for (
-        let marker_left = marker_max_left;
-        marker_left >= marker_min_left;
-        marker_left -= PRESENCE_MARKER_SIZE
-      ) {
-        if (
-          !this.reserve_presence_label(
-            marker_left,
-            marker_top,
-            PRESENCE_MARKER_SIZE,
-            PRESENCE_MARKER_SIZE,
-          )
-        ) {
-          continue;
+        if (label_left !== null) {
+          this.acquire_presence_label(
+            presence,
+            font,
+            "chip",
+            label_left,
+            label_top,
+            label_width,
+            PRESENCE_LABEL_HEIGHT,
+          );
+          return true;
         }
-
-        this.acquire_presence_label(
-          presence,
-          font,
-          "marker",
-          marker_left,
-          marker_top,
-          PRESENCE_MARKER_SIZE,
-          PRESENCE_MARKER_SIZE,
-        );
-        return true;
       }
     }
 
+    // On the first row in view, the flag hangs just below the column headers.
+    const flag_top = Math.max(min_top, segment_top - PRESENCE_FLAG_HEIGHT / 2);
+    if (flag_top + PRESENCE_FLAG_HEIGHT > client_h) return false;
+    // Flags that share a corner line up leftwards along the border.
+    for (let left = flag_left; left >= min_left; left -= PRESENCE_FLAG_WIDTH + PRESENCE_FLAG_GAP) {
+      if (!this.reserve_presence_label(left, flag_top, PRESENCE_FLAG_WIDTH, PRESENCE_FLAG_HEIGHT)) {
+        continue;
+      }
+      this.acquire_presence_label(
+        presence,
+        font,
+        "flag",
+        left,
+        flag_top,
+        PRESENCE_FLAG_WIDTH,
+        PRESENCE_FLAG_HEIGHT,
+      );
+      return true;
+    }
     return false;
   }
 
@@ -1128,7 +1311,7 @@ export class OverlayPainter {
   private acquire_presence_label(
     presence: NormalizedPresenceOverlay,
     font: string,
-    kind: "chip" | "marker",
+    kind: "chip" | "flag",
     left: number,
     top: number,
     width: number,
@@ -1149,6 +1332,7 @@ export class OverlayPainter {
       label.style.display = "";
     }
     this.presence_label_cursor += 1;
+    this.add_presence_hit(presence.actorId, left, top, width, height);
 
     label.dataset.sheetwritePresenceLabel = presence.actorId;
     label.dataset.presenceKind = kind;
@@ -1161,7 +1345,7 @@ export class OverlayPainter {
     label.style.height = `${height}px`;
     label.style.background = presence.color.css;
     label.style.border = `${PRESENCE_LABEL_BORDER}px solid ${presence.border}`;
-    label.style.borderRadius = kind === "chip" ? "4px" : "999px";
+    label.style.borderRadius = kind === "chip" ? "4px" : "2px";
     label.style.color = presence.foreground;
     label.style.font = font;
     label.style.lineHeight =

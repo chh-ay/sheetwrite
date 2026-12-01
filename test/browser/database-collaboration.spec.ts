@@ -7,7 +7,7 @@ import {
 } from "../../docs/src/showcases/collaboration-seed.js";
 import { makeDatabaseSeedSnapshot } from "../../docs/src/showcases/database-seed.js";
 import type { WorkbookSnapshot } from "../../packages/core/src/types.js";
-import { expect, test } from "./fixtures.js";
+import { expect, screenshotPixels, test } from "./fixtures.js";
 
 // The two capability proof routes: /showcases/database/ (IndexedDB
 // persistence lifecycle) and /showcases/collaboration/ (two-client
@@ -87,6 +87,45 @@ async function expect_both_clients(page: Page, version: string, total?: string):
   const expected_total = total ?? (await page.getByTestId("clb-b-total").textContent()) ?? "";
   await expect(page.getByTestId("clb-a-total")).toHaveText(expected_total);
   await expect(page.getByTestId("clb-b-total")).toHaveText(expected_total);
+}
+
+/** The darkest channel a pixel of cell text reaches; gridlines and fills stay lighter. */
+const TEXT_INK_MAX_CHANNEL = 128;
+
+/**
+ * What a collaborator's presence label in grid `grid_id` covers: cell text, or
+ * the column headers. Their selection must start on the first row in view, so
+ * the header band ends at its top.
+ */
+async function presence_label_cover(
+  page: Page,
+  grid_id: string,
+  actor_id: string,
+): Promise<{ headers: boolean; text: boolean }> {
+  const grid = page.getByTestId(grid_id);
+  const label = await grid.locator(`[data-sheetwrite-presence-label="${actor_id}"]`).boundingBox();
+  const cells = await grid
+    .locator(`[data-sheetwrite-presence="${actor_id}"]`)
+    .first()
+    .boundingBox();
+  if (!label || !cells) throw new Error(`${actor_id} has no presence label or cells in view`);
+  // The cells under the label, without the overlay that draws the label.
+  const overlay = grid.locator(".sheetwrite-overlay");
+  await overlay.evaluate((element: HTMLElement) => {
+    element.style.visibility = "hidden";
+  });
+  const image = await page.screenshot({ clip: label });
+  await overlay.evaluate((element: HTMLElement) => {
+    element.style.visibility = "";
+  });
+  const pixels = await screenshotPixels(page, image);
+  let text = false;
+  for (let offset = 0; offset + 2 < pixels.length && !text; offset += 4) {
+    text =
+      Math.max(pixels[offset] ?? 0, pixels[offset + 1] ?? 0, pixels[offset + 2] ?? 0) <
+      TEXT_INK_MAX_CHANNEL;
+  }
+  return { headers: label.y < cells.y, text };
 }
 
 function log_entry(page: Page, text: string): Locator {
@@ -230,6 +269,15 @@ test.describe("collaboration proof", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open_collaboration(page);
     await expect_both_clients(page, "v0", COLLABORATION_SEED_TOTAL);
+    // Ana starts on A1. At rest her name folds into a flag on her selection's
+    // border: it covers neither A2's text nor the column headers.
+    const label = page.locator(
+      '[data-testid="clb-b-grid"] [data-sheetwrite-presence-label="actor-ana"]',
+    );
+    await expect
+      .poll(() => presence_label_cover(page, "clb-b-grid", "actor-ana"), { timeout: 10_000 })
+      .toEqual({ headers: false, text: false });
+    await expect(label).toHaveAttribute("data-presence-kind", "flag");
 
     await page
       .locator('[data-client="a"]')
@@ -244,14 +292,24 @@ test.describe("collaboration proof", () => {
     await expect(
       page.locator('[data-testid="clb-b-grid"] [data-sheetwrite-presence="actor-ana"]').first(),
     ).toBeVisible({ timeout: 10_000 });
-    // Her name reads in full beside her cells, not cut to an ellipsis.
-    const label = page.locator(
-      '[data-testid="clb-b-grid"] [data-sheetwrite-presence-label="actor-ana"]',
-    );
+    // Pointing at her cells shows her name in full, not cut to an ellipsis,
+    // and still below the column headers. The grid comes out from under the
+    // site's sticky header first.
+    await page.getByTestId("clb-b-grid").evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
+    const cells = await page
+      .locator('[data-testid="clb-b-grid"] [data-sheetwrite-presence="actor-ana"]')
+      .first()
+      .boundingBox();
+    if (!cells) throw new Error("Ana's cells are not in view");
+    await expect(label).toHaveAttribute("data-presence-kind", "flag");
+    await page.mouse.move(cells.x + cells.width / 2, cells.y + cells.height / 2);
     await expect(label).toHaveAttribute("data-presence-kind", "chip");
     expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
       true,
     );
+    expect((await presence_label_cover(page, "clb-b-grid", "actor-ana")).headers).toBe(false);
   });
 
   test("converges after a storm of edits, disconnects, and reordered broadcasts", async ({
