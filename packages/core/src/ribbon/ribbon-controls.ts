@@ -284,6 +284,8 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
   const face = command_button(spec.label, spec.icon, large, context.icons);
   face.addEventListener("click", () => context.run(spec.id, () => run(context.grid), face));
   const arrow = split_arrow(spec.label);
+  // Large, the label and caret are the arrow half, as in Excel; the face is the icon.
+  if (large) arrow.prepend(buttonLabel(face.querySelector(".sheetwrite-label")?.textContent ?? ""));
   arrow.addEventListener("click", (event) => open(arrow, from_keyboard(event)));
   arrow.addEventListener("keydown", arrow_key_opens(arrow));
   face.addEventListener("keydown", arrow_key_opens(arrow));
@@ -300,7 +302,8 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
 
 /**
  * The arrow half of a split button: it opens the list of the face's command.
- * An icon button, so the chevron alone sets its width.
+ * An icon button, so the chevron alone sets its width; a large one also shows
+ * the label, which ribbon.css shows instead of the face's.
  */
 function split_arrow(label: string): HTMLButtonElement {
   const arrow = ribbonButton("sheetwrite-ribbon-split-arrow");
