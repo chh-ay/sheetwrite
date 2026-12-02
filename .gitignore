@@ -1,5 +1,4 @@
-# Dependencies. No trailing slash, so the node_modules symlinks that
-# test/bundler-fixtures/first-paint/run.mjs creates are ignored too.
+# Dependencies. No trailing slash, so node_modules symlinks are ignored too.
 node_modules
 
 # Build outputs

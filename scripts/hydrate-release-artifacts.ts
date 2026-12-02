@@ -2,6 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { verifyReleaseArtifacts } from "./release-artifacts.js";
+import { captureProcess } from "./script-io.js";
 import { ENGINE_LOADER_FILES } from "./wasm-factory.js";
 
 const COPIED_LOADERS: readonly string[] = ENGINE_LOADER_FILES;
@@ -28,7 +29,7 @@ for (const artifact of manifest.packages) {
     await rm(join(package_root, root), { recursive: true, force: true });
   }
   await mkdir(package_root, { recursive: true });
-  const child = Bun.spawn(
+  await captureProcess(
     [
       "tar",
       "-xzf",
@@ -38,10 +39,8 @@ for (const artifact of manifest.packages) {
       "--strip-components=1",
       ...generated_files.map((file) => `package/${file}`),
     ],
-    { stdout: "pipe", stderr: "pipe" },
+    { failure: ({ stderr }) => `Could not hydrate ${artifact.name}: ${stderr}` },
   );
-  const [stderr, exit_code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
-  if (exit_code !== 0) throw new Error(`Could not hydrate ${artifact.name}: ${stderr}`);
   hydrated += 1;
 }
 

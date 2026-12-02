@@ -171,9 +171,12 @@ fn number_token(src: &str, index: &mut usize) -> Result<f64, String> {
 /// short whole numbers, and the decimal parser costs several times more.
 const EXACT_INTEGER_DIGITS: usize = 15;
 
+/// The token of a one-byte operator or separator. `@` is the implicit
+/// intersection operator of `=@A1:A10`; the `@` of `[@Col]` belongs to the
+/// table reference token, which `structured_token` reads whole.
 const fn punctuation_token(byte: u8) -> Option<Tok<'static>> {
     Some(match byte {
-        b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' => Tok::Op(byte as char),
+        b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' | b'@' => Tok::Op(byte as char),
         b'(' => Tok::LParen,
         b')' => Tok::RParen,
         b',' => Tok::Comma,

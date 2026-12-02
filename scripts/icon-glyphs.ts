@@ -563,6 +563,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m17.5 7 2 2 2-2",
       ],
     ],
+    // Table: Excel's styled table, a tinted header row over two body rows.
+    // Fewer lines than PivotTable beside it, so it stays open at 16 px.
+    [
+      "table",
+      [
+        tint("M4 9V5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5V9Z"),
+        frame(4, 4, 16, 16),
+        "M4 9h16M4 14.5h16M12 4v16",
+      ],
+    ],
   ],
   // Formulas: functions, names and formula help.
   [

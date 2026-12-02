@@ -31,6 +31,7 @@ import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
 import { attachDashboardView, type DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
+import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog.js";
 import { DocumentController } from "./document-controller.js";
 import {
@@ -79,6 +80,7 @@ import { trimNumberFormatCaches } from "./number-format.js";
 import { ObjectLayer } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import { attachPanelTriggers, showPivotFields, showSortPanel } from "./panels/panel-loader.js";
+import type { PivotFieldButton } from "./pivot-buttons.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
   type PaintedCells,
@@ -158,6 +160,7 @@ import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
   AutoFilter,
+  CellNote,
   ColumnFilter,
   DataValidationRule,
   DocumentOp,
@@ -195,7 +198,7 @@ import type {
   SheetLifecycleResult,
 } from "./types/grid.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
-import type { CellRenderer, Renderer, Theme } from "./types/render.js";
+import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 import type {
   ApplyTransactionResult,
@@ -246,8 +249,6 @@ export function measureMaxElementHeight(
 }
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
-/** Excel's column limit, A to XFD: the columns a spreadsheet's cell can be in. */
-const MAX_SHEET_COLUMNS = 16_384;
 /** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
 export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
@@ -1231,7 +1232,23 @@ export class GridImpl implements Grid {
         else runCellCommand(this.cell_commands(), command);
       },
       openAutoFilter: (col) =>
-        this.with_auto_filter_menu((filters, host) => filters.openAutoFilterMenu(host, col)),
+        this.with_filter_menu(
+          () => import("./autofilter-actions.js"),
+          (filters, host) => filters.openAutoFilterMenu(host, col),
+        ),
+      pivotButtonAt: (row, col) => {
+        const data_row = this.to_data_row(row);
+        return (
+          this.pivot_field_buttons().find(
+            (button) => button.row === data_row && button.col === col,
+          ) ?? null
+        );
+      },
+      openPivotDropdown: (button) =>
+        this.with_filter_menu(
+          () => import("./pivot-dropdown.js"),
+          (pivots, host) => pivots.openPivotDropdown(host, button),
+        ),
       holdKey: (key) => this.command_loads > 0 && this.held_keys.push(key) > 0,
       autoComplete: () => this.config?.autoComplete !== false,
       store: this.store,
@@ -1327,9 +1344,9 @@ export class GridImpl implements Grid {
         const cell = this.interactions.cellAtPointer(client_x, client_y);
         return cell ? this.note_cell(cell.row, cell.col) : null;
       },
-      noteAt: (address) => this.getNote(address),
+      noteAt: (address) => this.note_at(address),
       cellRect: (cell) => this.cell_client_rect(cell.row, cell.col),
-      sheetNotes: () => this.sheet_notes(),
+      shownNotes: (all) => this.shown_notes(all),
       cellsRect: () => {
         const box = this.scroller.getBoundingClientRect();
         const left = box.left + this.scroller.clientLeft;
@@ -1382,6 +1399,7 @@ export class GridImpl implements Grid {
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
+      pivotButtons: () => this.pivot_field_buttons(),
       scheduleRender: () => this.schedule_render(),
     });
 
@@ -1462,13 +1480,18 @@ export class GridImpl implements Grid {
         const { autoFilter: auto_filter, filters } = this.sheet();
         return auto_filter && (filters?.length ?? 0) > 0 ? autoFilterBody(auto_filter) : undefined;
       },
-      // Header text ends before the filter buttons, as in Excel.
-      filterHeader: () => {
+      // Header text ends before the filter buttons of an AutoFilter and of a
+      // pivot's fields, as in Excel.
+      filterHeaders: () => {
+        const spans: FilterHeaderSpan[] = [];
         const range = this.sheet().autoFilter?.range;
         const row = range ? this.to_view_row(range.start.row) : null;
-        return range && row !== null
-          ? { row, start: range.start.col, end: range.end.col }
-          : undefined;
+        if (range && row !== null) spans.push({ row, start: range.start.col, end: range.end.col });
+        for (const button of this.pivot_field_buttons()) {
+          const view_row = this.to_view_row(button.row);
+          if (view_row !== null) spans.push({ row: view_row, start: button.col, end: button.col });
+        }
+        return spans.length > 0 ? spans : undefined;
       },
       renderer: () => this.renderer,
       domOverlay: this.dom_overlay,
@@ -1607,13 +1630,10 @@ export class GridImpl implements Grid {
     const change = effects & RESET_DATASOURCE ? "structure" : view_changed ? "view" : "value";
     this.interactions.reconcile(change);
 
-    // A note edit and the notes shown one by one hold data addresses that a
-    // structure change moves; geometry changes move the hover card away from
-    // its cell.
-    if (change === "structure") {
-      this.notes.dismiss();
-      this.notes.forgetShown();
-    } else if (change === "view") this.notes.hideCard();
+    // A note edit holds a data address that a structure change moves; geometry
+    // changes move the shown card away from its cell.
+    if (change === "structure") this.notes.dismiss();
+    else if (change === "view") this.notes.hideCard();
 
     if (effects & (REBUILD_ROWS | RECONCILE_VIEW)) this.rebuild_index();
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
@@ -2527,11 +2547,15 @@ export class GridImpl implements Grid {
     };
   }
 
-  /** The active sheet's notes on rows and columns that show, at their view cells. */
-  private sheet_notes(): NotedCell[] {
+  /**
+   * The active sheet's notes shown with Show/Hide Note, or with `all` every
+   * note, on rows and columns that show, at their view cells.
+   */
+  private shown_notes(all: boolean): NotedCell[] {
     const sheet = this.sheet();
     const noted: NotedCell[] = [];
     for (const note of sheet.notes ?? []) {
+      if (!all && note.visible !== true) continue;
       const row = this.to_view_row(note.addr.row);
       if (row === null || sheet.columns[note.addr.col]?.visible === false) continue;
       noted.push({ cell: this.note_cell(row, note.addr.col), text: note.text });
@@ -3620,16 +3644,25 @@ export class GridImpl implements Grid {
     return this.auto_filter_host;
   }
 
-  /** Run `run` with the AutoFilter dropdown's code, which loads on first use, as the find bar's does. */
-  private with_auto_filter_menu(
-    run: (filters: typeof import("./autofilter-actions.js"), host: AutoFilterHost) => void,
+  /** Excel's field buttons in the headers of the active sheet's pivots. */
+  private pivot_field_buttons(): PivotFieldButton[] {
+    return storeEngine(this.store)?.pivotFieldButtons(this.active_sheet) ?? [];
+  }
+
+  /**
+   * Run `run` with the code of the AutoFilter dropdown or of a pivot field's
+   * dropdown, which share one menu and load on first use, as the find bar's does.
+   */
+  private with_filter_menu<Module>(
+    load: () => Promise<Module>,
+    run: (module: Module, host: AutoFilterHost) => void,
   ): void {
     if (this.lifetime.closed) return;
     const build = this.auto_filter_builds.current();
     this.load_command(
-      import("./autofilter-actions.js"),
-      (filters) => {
-        if (!build.closed) run(filters, this.auto_filter());
+      load(),
+      (module) => {
+        if (!build.closed) run(module, this.auto_filter());
       },
       (error: unknown) => {
         if (build.closed) return;
@@ -3700,6 +3733,14 @@ export class GridImpl implements Grid {
         void data_validation_command({ dialogs: this.dialog_host, style: this.style_deps });
       },
     );
+  }
+
+  /** Insert › Table; the command and its dialog load the first time it opens. */
+  private create_table(): void {
+    this.load_command(import("./create-table.js"), ({ createTableCommand: create_table }) => {
+      if (this.lifetime.closed) return;
+      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() });
+    });
   }
 
   /** What the commands of `cell-commands.ts` use; built on first use. */
@@ -4532,10 +4573,14 @@ export class GridImpl implements Grid {
   }
 
   getNote(addr: CellAddress): string | null {
+    return this.note_at(addr)?.text ?? null;
+  }
+
+  private note_at(addr: CellAddress): CellNote | null {
     return (
       this.sheet_by_id(addr.sheet)?.notes?.find(
         (note) => note.addr.row === addr.row && note.addr.col === addr.col,
-      )?.text ?? null
+      ) ?? null
     );
   }
 
@@ -4774,6 +4819,7 @@ export class GridImpl implements Grid {
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),
       dataValidation: () => this.data_validation(),
+      createTable: () => this.create_table(),
       hideRows: (rows) => {
         const span = this.selected_rows();
         const targets =
@@ -4870,12 +4916,23 @@ export class GridImpl implements Grid {
       nextNote: () => this.step_note(1),
       showHideNote: () => {
         const focus = this.selection.focusCell;
-        if (!focus) return;
+        if (this.read_only || !focus) return;
 
-        const cell = this.note_cell(focus.row, focus.col);
-        if (this.getNote(cell.address) === null) return;
-        this.notes.toggleShown(cell);
-        this.emit_command_state_change();
+        const { address } = this.note_cell(focus.row, focus.col);
+        const note = this.note_at(address);
+        if (note === null) return;
+        // Saved in the workbook, as Excel saves a note's visibility.
+        this.document.commit(
+          [
+            {
+              op: "setNote",
+              addr: { ...address },
+              text: note.text,
+              visible: note.visible !== true,
+            },
+          ],
+          "api",
+        );
       },
       showAllNotes: () => {
         this.notes.toggleAllShown();
@@ -5042,12 +5099,12 @@ export class GridImpl implements Grid {
     }
     if (command === "showHideNote") {
       const focus = this.selection.focusCell;
-      const address = focus ? this.note_cell(focus.row, focus.col).address : null;
+      const note = focus ? this.note_at(this.note_cell(focus.row, focus.col).address) : null;
       // As in Excel, Show/Hide Note greys out on a cell without a note.
-      if (address === null || this.getNote(address) === null) {
-        return { disabled: true, activity: "inactive" };
-      }
-      return { disabled: false, activity: this.notes.isShown(address) ? "active" : "inactive" };
+      return {
+        disabled: this.read_only || note === null,
+        activity: note?.visible === true ? "active" : "inactive",
+      };
     }
     if (command === "showAllNotes") {
       return { disabled: false, activity: this.notes.allShown ? "active" : "inactive" };
@@ -5355,14 +5412,19 @@ export class GridImpl implements Grid {
       !target ||
       !Number.isInteger(addr.row) ||
       addr.row < 0 ||
-      addr.row >= target.rowCount ||
       !Number.isInteger(addr.col) ||
       addr.col < 0
     ) {
       return false;
     }
     if (addr.sheet !== this.active_sheet) this.setActiveSheet(addr.sheet);
-    if (addr.sheet !== this.active_sheet || !this.reach_column(addr.col)) return false;
+    if (
+      addr.sheet !== this.active_sheet ||
+      !this.reach_column(addr.col) ||
+      !this.reach_row(addr.row)
+    ) {
+      return false;
+    }
 
     const row = this.to_view_row(addr.row);
     if (row !== null) {
@@ -5389,13 +5451,32 @@ export class GridImpl implements Grid {
    */
   private reach_column(col: number): boolean {
     if (this.sheet().columns[col]) return true;
-    if (this.presentation === "data-grid" || col >= MAX_SHEET_COLUMNS) return false;
+    if (this.presentation === "data-grid" || col >= EXCEL_COLUMNS) return false;
     this.virtual_column_targets.set(this.active_sheet, col + 1);
     this.active_sheet_cache = null;
     this.rebuild_column_index();
     this.apply_layout();
     this.schedule_render();
     return true;
+  }
+
+  /**
+   * Whether sheet row `row` of the active sheet exists, adding rows to a
+   * spreadsheet to reach it, as Excel's sheet always has 1,048,576 rows. As
+   * for a paste past the last row, the added rows are one undoable change,
+   * and the store's row limit or a read-only grid can refuse them. A data
+   * grid's rows come from its data.
+   */
+  private reach_row(row: number): boolean {
+    const count = this.sheet().rowCount;
+    if (row < count) return true;
+    if (this.presentation === "data-grid" || row >= EXCEL_ROWS) return false;
+    const outcome = this.document.commit(
+      [{ op: "addRows", sheet: this.active_sheet, at: count, count: row + 1 - count }],
+      "structure",
+    );
+    this.report_rejected_insert(outcome);
+    return outcome.status === "applied";
   }
 
   getActiveSheetCell(): CellAddress | null {

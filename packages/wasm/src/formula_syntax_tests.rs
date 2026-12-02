@@ -65,3 +65,21 @@ fn references_stay_inside_the_sheet_limits() {
     translate_relative_refs(&mut ast, 1, 0);
     assert_eq!(serialize(&ast), "=#REF!");
 }
+
+#[test]
+fn an_at_sign_takes_the_operand_after_it() {
+    for (source, written) in [
+        ("=@A1:A10", "=@A1:A10"),
+        ("=@INDEX(A1:B2,1,0)", "=@INDEX(A1:B2,1,0)"),
+        ("=SUM(@Sheet2!B:B)*@[Col]", "=(SUM(@Sheet2!B:B)*@[Col])"),
+        ("=-@A1:A3%", "=(-(@A1:A3))%"),
+        ("=@(A1:C3 B2:D4)", "=@(A1:C3 B2:D4)"),
+        ("=@A1:C3 B2:D4", "=@(A1:C3 B2:D4)"),
+        ("=[@Col]", "=[@Col]"),
+    ] {
+        assert_eq!(round_trip(source), written, "{source}");
+    }
+    for source in ["=@", "=@-A1", "=A1@", "=@@A1"] {
+        assert!(parse(source).is_err(), "{source}");
+    }
+}

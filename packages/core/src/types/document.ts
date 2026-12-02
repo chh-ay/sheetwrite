@@ -446,6 +446,12 @@ export interface CellNote {
   addr: CellAddress;
   /** The note's plain text. */
   text: string;
+  /**
+   * Whether the note stays shown beside its cell (Excel's Show/Hide Note,
+   * saved in XLSX as the note's `<x:Visible/>`). Hidden by default: the note
+   * shows while the pointer rests on its cell.
+   */
+  visible?: boolean;
 }
 
 /** Atomic or partial handling for locally denied operations. */
@@ -723,6 +729,23 @@ export interface XlsxSourceDependency {
   readonly digest: string;
 }
 
+/**
+ * Workbook objects that a kept part names by the numbers Excel gave them. A
+ * save writes the numbers they have in the new file, and drops the part once
+ * one of them is gone.
+ */
+export interface XlsxSourceLinks {
+  /** `WorkbookTable.id` of the table the part belongs to or filters. */
+  readonly table?: string;
+  /**
+   * Column IDs of `table`, in the order the part names them: the columns a
+   * query table fills, or the column a table slicer lists.
+   */
+  readonly columns?: readonly string[];
+  /** Sheets in the order the part names them, such as those of the PivotTables a slicer filters. */
+  readonly sheets?: readonly SheetId[];
+}
+
 /** One relationship from the package, workbook, or a sheet to a retained part graph. */
 export interface XlsxSourceGraph {
   /** Which part holds the relationship: the package root, the workbook, or a sheet. */
@@ -754,6 +777,8 @@ export interface XlsxSourceGraph {
    * a member that the next XLSX save would drop.
    */
   readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
+  /** Tables, columns and sheets that the kept parts name by Excel's numbers. */
+  readonly links?: XlsxSourceLinks;
   /** Every retained part reached from `target`, including `.rels` parts. */
   readonly parts: readonly string[];
   /** Sheets the graph reads; a change to any of them drops the graph on save. */
@@ -881,7 +906,12 @@ export type DocumentOp =
   | { op: "removeHyperlink"; sheet: SheetId; id: string }
   | { op: "setProtectedRange"; sheet: SheetId; protectedRange: ProtectedRange }
   | { op: "removeProtectedRange"; sheet: SheetId; id: string }
-  | { op: "setNote"; addr: CellAddress; text: string | null }
+  /**
+   * Set, replace or (with `null` or empty text) remove a cell's note.
+   * `visible` shows or hides it beside its cell, as Excel's Show/Hide Note
+   * does; left out, the note keeps its visibility, and a new note is hidden.
+   */
+  | { op: "setNote"; addr: CellAddress; text: string | null; visible?: boolean }
   | { op: "setNamedRange"; namedRange: NamedRangeSnapshot }
   | { op: "removeNamedRange"; name: string; scope?: SheetId }
   | { op: "setCalculation"; calculation: CalculationSettings }

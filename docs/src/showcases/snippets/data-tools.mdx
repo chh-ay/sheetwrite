@@ -2,7 +2,7 @@
 import "@sheetwrite/core/styles.css";
 import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 
-// An "operations" sheet of 4,800 rows with Region in column B and Units in column E
+// An "operations" sheet: column names in row 1, then 4,800 orders, with Region in column B and Units in column E
 declare const workbook: Workbook;
 
 await initSheetwrite();
@@ -14,13 +14,16 @@ const grid = createGrid(host, { workbook });
 
 const REGION = 1;
 const UNITS = 4;
-const units = { sheet: "operations", start: { row: 0, col: UNITS }, end: { row: 4799, col: UNITS } };
+const units = { sheet: "operations", start: { row: 1, col: UNITS }, end: { row: 4800, col: UNITS } };
+
+// Excel's AutoFilter: filter buttons on the header row, which never filters
+grid.setAutoFilter({ sheet: "operations", start: { row: 0, col: 0 }, end: { row: 4800, col: 6 } });
 
 // Column filters compose; hidden rows and collapsed groups stay when they clear
 grid.setColumnFilter(REGION, { kind: "values", values: ["EMEA"] });
-grid.groupRows(0, 23);
-grid.setGroupCollapsed(0, true);
-grid.hideRows([24, 25, 26]);
+grid.groupRows(1, 24);
+grid.setGroupCollapsed(1, true);
+grid.hideRows([25, 26, 27]);
 
 // A rule on the stored data: an edit outside it is rejected, in any view
 grid.setValidationRule({

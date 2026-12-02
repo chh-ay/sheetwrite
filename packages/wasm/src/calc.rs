@@ -7,7 +7,7 @@
 //!   term       := power (('*' | '/') power)*
 //!   power      := postfix ('^' postfix)*
 //!   postfix    := unary ('%')*
-//!   unary      := ('+' | '-') unary | primary (' ' primary)*
+//!   unary      := ('+' | '-') unary | '@'? primary (' ' primary)*
 //!   primary    := number | string | array | '(' expr (',' expr)* ')' | func '(' args ')'
 //!                 | range | cell '#'? | name | `structured_ref`
 //!   range      := cell ':' cell | letters ':' letters | digits ':' digits
@@ -20,7 +20,8 @@
 //! tighter than every other operator except `:`. A comma inside parentheses
 //! that do not belong to a call joins areas into a union. With the
 //! `analysis` feature, `(args)` after a unary calls its value as a LAMBDA,
-//! as in `LAMBDA(x, x + 1)(2)`.
+//! as in `LAMBDA(x, x + 1)(2)`. `@` before an operand is Excel's implicit
+//! intersection operator: it reads the operand as one value.
 //!
 //! Every row of an array constant must have the same number of columns.
 //!
