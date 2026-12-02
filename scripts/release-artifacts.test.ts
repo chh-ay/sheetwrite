@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { WASM_PACK_VERSION } from "./install-wasm-pack.js";
 import {
   assertOutputDirectoryEmpty,
   RELEASE_ARTIFACT_MANIFEST,
@@ -28,6 +27,7 @@ import {
   NPM_VERSION,
   PUBLISHABLE_PACKAGE_ORDER,
   RUST_VERSION,
+  WASM_PACK_VERSION,
   WASM_TARGET,
 } from "./workspace-tooling.js";
 
