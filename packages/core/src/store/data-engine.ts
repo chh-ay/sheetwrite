@@ -3145,7 +3145,9 @@ export class StoreDataEngine {
     if (remoteLoad) this.wasm.beginRemoteLoad();
     try {
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
-      for (const [operation_index, patch] of patches.entries()) {
+      for (let operation_index = 0; operation_index < patches.length; operation_index++) {
+        const patch = patches[operation_index];
+        if (patch === undefined) continue;
         // Planned before the edit, from the same rule the undo inverse uses.
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
