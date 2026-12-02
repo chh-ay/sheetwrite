@@ -1,7 +1,9 @@
 import {
   isCellFontFamily,
+  isCellIndent,
   isCellNumberFormat,
   isCellVerticalAlign,
+  MAX_CELL_INDENT,
   MAX_FONT_FAMILY_LENGTH,
   MAX_NUMBER_FORMAT_LENGTH,
 } from "./cell-style-fields.js";
@@ -1157,6 +1159,11 @@ function validate_cell_style(
   const vertical_align = read(style, "verticalAlign");
   if (vertical_align !== undefined && !isCellVerticalAlign(vertical_align)) {
     invalid(errors, `${path}.verticalAlign`, "verticalAlign must be top, middle, or bottom");
+  }
+
+  const indent = read(style, "indent");
+  if (indent !== undefined && !isCellIndent(indent)) {
+    invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
   }
 
   const font_family = read(style, "fontFamily");

@@ -103,6 +103,7 @@ These `CellStyle` fields control text. All of them are optional.
 | `color` | `string` | Hex text color, for example `"#111111"`. |
 | `align` | `"left" \| "center" \| "right"` | Horizontal alignment. |
 | `verticalAlign` | `"top" \| "middle" \| "bottom"` | Vertical alignment. Omitted means centered. |
+| `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, or right-aligned text left, by about one character (9 px at 100 % zoom). Centered text ignores it. XLSX files keep it as `<alignment indent>`. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |
 
 Paint, column auto-fit, snapshots, the clipboard and hyperlink styles all honor `fontFamily`, `verticalAlign` and `numberFormat`.
