@@ -190,10 +190,10 @@ describe("pinned external XLSX behavioral vectors", () => {
     );
     const styles = stylesXml(
       `<numFmts count="${vectors.length}">${num_fmts.join("")}</numFmts>` +
-      BASE_STYLES_BODY.replace(
-        /<cellXfs[\s\S]*<\/cellXfs>/,
-        `<cellXfs count="${vectors.length}">${xfs.join("")}</cellXfs>`,
-      ),
+        BASE_STYLES_BODY.replace(
+          /<cellXfs[\s\S]*<\/cellXfs>/,
+          `<cellXfs count="${vectors.length}">${xfs.join("")}</cellXfs>`,
+        ),
     );
     const cells = vectors.map(
       (_, index) => `<c r="${String.fromCharCode(65 + index)}1" s="${index}"><v>1</v></c>`,
@@ -728,7 +728,7 @@ describe("column types of an imported sheet", () => {
     const imported = await backend.fromXlsxWorkbook(
       one_sheet(
         '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>North</t></is></c><c r="B1"><v>5</v></c></row>' +
-        '<row r="2"><c r="A2" t="inlineStr"><is><t>007</t></is></c><c r="B2" t="inlineStr"><is><t>x</t></is></c></row></sheetData>',
+          '<row r="2"><c r="A2" t="inlineStr"><is><t>007</t></is></c><c r="B2" t="inlineStr"><is><t>x</t></is></c></row></sheetData>',
       ),
     );
     expect(sheetAt(imported).columns.map((column) => column.type)).toEqual(["general", "general"]);
