@@ -847,7 +847,12 @@ function measures_model_check(): BuiltCheck {
 function dashboard_check(): BuiltCheck {
   const name = "dashboard";
   return {
-    info: { sheet: name, check: "dashboard (#231): a dashboard in Excel", issues: "#231", seconds: 0 },
+    info: {
+      sheet: name,
+      check: "dashboard (#231): a dashboard in Excel",
+      issues: "#231",
+      seconds: 0,
+    },
     dashboards: [dashboard_sheet(name)],
   };
 }
