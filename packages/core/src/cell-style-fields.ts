@@ -32,6 +32,15 @@ export function isCellVerticalAlign(value: unknown): value is CellVerticalAlign 
   return value === "top" || value === "middle" || value === "bottom";
 }
 
+/** Excel's largest Format Cells › Alignment › Indent level. */
+export const MAX_CELL_INDENT = 250;
+
+export function isCellIndent(value: unknown): value is number {
+  return (
+    typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_CELL_INDENT
+  );
+}
+
 export function isCellNumberFormat(value: string): boolean {
   if (value.length === 0 || value.length > MAX_NUMBER_FORMAT_LENGTH) return false;
   for (let index = 0; index < value.length; index += 1) {
@@ -62,6 +71,7 @@ const STYLE_KEYS = new Set<string>([
   "backgroundColor",
   "align",
   "verticalAlign",
+  "indent",
   "border",
 ]);
 const BORDER_SIDES = new Set<string>(BORDER_SIDE_KEYS);
@@ -151,6 +161,7 @@ export function sanitizeCellStyle(value: unknown): CellStyle | null {
     numberFormat: number_format,
     align,
     verticalAlign: vertical_align,
+    indent,
     border,
   } = style;
   if (font_size !== undefined) {
@@ -182,6 +193,11 @@ export function sanitizeCellStyle(value: unknown): CellStyle | null {
   if (vertical_align !== undefined) {
     if (!isCellVerticalAlign(vertical_align)) return null;
     result.verticalAlign = vertical_align;
+  }
+
+  if (indent !== undefined) {
+    if (!isCellIndent(indent)) return null;
+    result.indent = indent;
   }
 
   if (border !== undefined) {

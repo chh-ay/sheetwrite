@@ -215,7 +215,7 @@ import {
   tableSortState,
   tableWithBody,
 } from "./permute-rows.js";
-import { type PivotStatusRecord, pivotStatusAt } from "./pivot-status.js";
+import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import {
   cellRange,
   deleteRemap,
@@ -2050,6 +2050,41 @@ export class StoreDataEngine {
   /** The source number format of each row and column field of `pivot`; null when all are General. */
   pivotAxisFormats(pivot: PivotDefinition): PivotAxisFormats | null {
     return this.window_reader.axisFormatsOf(pivot);
+  }
+
+  /**
+   * Where each computed pivot of `sheet` placed its output, with the axis
+   * depths of its data rows inside sheet rows `rows`: what drawing its
+   * PivotTable style needs. One status call, and one depth read per pivot
+   * those rows cross. Empty on the default engine.
+   */
+  pivotStyleLayouts(sheet: SheetId, rows: { start: number; end: number }): PivotStyleLayout[] {
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    if (!pivots?.length || !this.wasm.pivotStatus) return [];
+
+    const handle = this.sheets.handleOf(sheet);
+    const status = this.wasm.pivotStatus(handle);
+    const layouts: PivotStyleLayout[] = [];
+    for (const [index, pivot] of pivots.entries()) {
+      const record = pivotStatusAt(status, index);
+      if (!record || record.error !== 0 || record.rows === 0) continue;
+
+      const body = record.row + record.headerRows;
+      const first = Math.max(0, rows.start - body);
+      const end = Math.min(record.rows - record.headerRows, rows.end - body);
+      const depths =
+        end > first && this.wasm.pivotRowDepths
+          ? this.wasm.pivotRowDepths(handle, index, first, end)
+          : new Uint32Array(0);
+      layouts.push({
+        pivot,
+        row: record.row,
+        col: record.col,
+        shape: record,
+        depthAt: (data_row) => depths[data_row - first],
+      });
+    }
+    return layouts;
   }
 
   /**

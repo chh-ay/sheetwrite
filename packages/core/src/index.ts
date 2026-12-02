@@ -397,6 +397,7 @@ export type {
   PivotSort,
   PivotSource,
   PivotSourceField,
+  PivotStyle,
   PivotValueField,
   PivotValueFilter,
   PivotValueOp,

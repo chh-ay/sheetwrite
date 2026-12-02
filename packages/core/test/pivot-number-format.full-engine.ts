@@ -16,6 +16,7 @@ import {
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import type { CellStyle, Renderer } from "../src/types.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 
 beforeAll(async () => {
@@ -307,5 +308,82 @@ it("passes each label's source number format with the pivot's output to the XLSX
     "yyyy-mm-dd",
     null,
     null,
+  ]);
+});
+
+it("paints Excel's default PivotTable style: an accent header row, bold subtotals and Grand Total, indented compact levels", () => {
+  const grid = createGridFromSnapshot(
+    document.body.appendChild(document.createElement("div")),
+    sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [] })]),
+  );
+  grids.push(grid);
+  // The styles the grid paints in G1:H7, row by row.
+  let painted: (CellStyle | undefined)[][] = [];
+  const recorder: Renderer = {
+    mount() {},
+    setLayout() {},
+    setViewport() {},
+    paint(view) {
+      painted = [0, 1, 2, 3, 4, 5, 6].map((row) =>
+        [6, 7].map((col) => {
+          const at = (row - view.rows.start) * view.cols.length + view.cols.indexOf(col);
+          return view.styles[view.styleIds[at] ?? 0];
+        }),
+      );
+    },
+    setTheme() {},
+    setRenderers() {},
+    destroy() {},
+  };
+  expect(Reflect.set(grid, "renderer", recorder)).toBe(true);
+  // An edit away from the pivot makes the next frame read the window again.
+  const edit = {
+    op: "set" as const,
+    addr: { sheet: "sales", row: 9, col: 0 },
+    value: { kind: "literal" as const, value: 1 },
+  };
+  expect(grid.store.applyTransaction({ patches: [edit] }).status).toBe("applied");
+  grid.refresh();
+
+  // Accent 1 at Lighter 80 % fills and Lighter 40 % lines, on the white sheet.
+  const fill = "#dae3f3";
+  const line = { color: "#8faadc" };
+  const look = (style: CellStyle | undefined) => ({
+    bold: style?.bold,
+    fill: style?.backgroundColor,
+    top: style?.border?.top,
+    bottom: style?.border?.bottom,
+    indent: style?.indent,
+  });
+  const plain = {
+    bold: undefined,
+    fill: undefined,
+    top: undefined,
+    bottom: undefined,
+    indent: undefined,
+  };
+  expect(painted.map((row) => row.map(look))).toEqual([
+    // Header row.
+    [
+      { ...plain, bold: true, fill, bottom: line },
+      { ...plain, bold: true, fill, bottom: line },
+    ],
+    // A date and its subtotal, then its regions one level in.
+    [
+      { ...plain, bold: true },
+      { ...plain, bold: true },
+    ],
+    [{ ...plain, indent: 1 }, plain],
+    [{ ...plain, indent: 1 }, plain],
+    [
+      { ...plain, bold: true },
+      { ...plain, bold: true },
+    ],
+    [{ ...plain, indent: 1 }, plain],
+    // Grand Total.
+    [
+      { ...plain, bold: true, fill, top: line },
+      { ...plain, bold: true, fill, top: line },
+    ],
   ]);
 });
