@@ -7,8 +7,7 @@
  * white background the tints are Excel's ("Lighter 80%").
  */
 
-import { parseRgbColor } from "./color-contrast.js";
-import type { StyledRegion } from "./region-styles.js";
+import { OFFICE_ACCENT_1, type StyledRegion, themeTint } from "./region-styles.js";
 import type { CellBorder, CellStyle } from "./types/cell.js";
 import type { Theme } from "./types/render.js";
 import type { WorkbookTable } from "./types/table.js";
@@ -17,7 +16,7 @@ import type { WorkbookTable } from "./types/table.js";
 export const DEFAULT_TABLE_STYLE = "TableStyleMedium2";
 
 /** The Office theme's accents 1 to 6, as Excel's table styles use them. */
-const ACCENTS = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"] as const;
+const ACCENTS = [OFFICE_ACCENT_1, "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"] as const;
 
 /** Style counts per family, as Excel's gallery shows them. */
 export const TABLE_STYLE_FAMILIES = [
@@ -180,29 +179,19 @@ function style_pattern(name: string): { pattern: Pattern; color: number } | null
   return { pattern: pattern(family, Math.floor((number - 1) / 7), color, color), color };
 }
 
-/** Mix two `#rrggbb` or `rgb()` colours: `amount` of the way from `from` to `to`. */
-function mix(from: string, to: string, amount: number): string {
-  const a = parseRgbColor(from);
-  const b = parseRgbColor(to);
-  if (a === undefined || b === undefined) return from;
-  const channel = (x: number, y: number) =>
-    Math.round(x + (y - x) * amount)
-      .toString(16)
-      .padStart(2, "0");
-  return `#${channel(a.red, b.red)}${channel(a.green, b.green)}${channel(a.blue, b.blue)}`;
-}
-
 /** The colours a pattern's tones take in `theme`. */
 function resolver(theme: Theme, pattern_color: number): (value: Tone) => string {
   const base = (color: number) => (color === 0 ? theme.fg : (ACCENTS[color - 1] ?? theme.fg));
+  // A shade mixes toward the text colour, the way a tint mixes toward the background.
+  const shading = { ...theme, bg: theme.fg };
   return (value) => {
     if (value === "background") return theme.bg;
     // Text on the pattern's own colour: the background on Text 1, white on an accent.
     if (value === "on") return pattern_color === 0 ? theme.bg : "#ffffff";
     const color = base(value.color);
     const tint = value.tint ?? 0;
-    if (tint > 0) return mix(color, theme.bg, tint);
-    if (tint < 0) return mix(color, theme.fg, -tint);
+    if (tint > 0) return themeTint(color, theme, tint);
+    if (tint < 0) return themeTint(color, shading, -tint);
     return color;
   };
 }

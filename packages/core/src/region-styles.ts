@@ -5,9 +5,30 @@
  * only the window the grid paints, never the document.
  */
 
+import { parseRgbColor } from "./color-contrast.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { CellBorders, CellStyle } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
+import type { Theme } from "./types/render.js";
+
+/** The Office theme's Accent 1, the colour of Excel's default table and PivotTable styles. */
+export const OFFICE_ACCENT_1 = "#4472c4";
+
+/**
+ * `color` tinted `amount` of the way toward the grid's background, so a
+ * style reads in a light and a dark theme alike. On a white background it
+ * is Excel's tint: 0.8 is "Lighter 80%".
+ */
+export function themeTint(color: string, theme: Theme, amount: number): string {
+  const from = parseRgbColor(color);
+  const to = parseRgbColor(theme.bg);
+  if (from === undefined || to === undefined) return color;
+  const channel = (start: number, end: number) =>
+    Math.round(start + (end - start) * amount)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(from.red, to.red)}${channel(from.green, to.green)}${channel(from.blue, to.blue)}`;
+}
 
 /** A rectangle of a sheet drawn in a region style. */
 export interface StyledRegion {

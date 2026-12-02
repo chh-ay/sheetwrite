@@ -60,11 +60,17 @@ export const REVENUE_FIELD = field("revenue");
 const HEADER_ROWS = 1;
 const REVENUE_FORMAT = "$#,##0";
 
-/** Summary columns: the pivot's labels, four regions and the total, then room for the chart. */
+/**
+ * Summary columns: the pivot's labels, four regions and the total, then room
+ * for the chart. The label column fits "Row Labels" and its filter button,
+ * as Excel's autofit does.
+ */
 const SUMMARY_COLUMNS = 16;
 const SUMMARY_ROWS = 40;
-const SUMMARY_LABEL_WIDTH = 88;
+const SUMMARY_LABEL_WIDTH = 110;
 const SUMMARY_VALUE_WIDTH = 84;
+/** The first value column fits "Column Labels" and its filter button. */
+const SUMMARY_COLUMN_LABELS_WIDTH = 112;
 
 /**
  * The chart starts 12 px right of the pivot's last column. 400 px shows 24
@@ -126,8 +132,14 @@ export function analysisWorkbook(orders: StoryOrders): Workbook {
         columns: Array.from({ length: SUMMARY_COLUMNS }, (_, index) => ({
           key: `c${index}`,
           header: "",
-          width: index === 0 ? SUMMARY_LABEL_WIDTH : SUMMARY_VALUE_WIDTH,
-          type: index === 0 ? ("text" as const) : ("number" as const),
+          width:
+            index === 0
+              ? SUMMARY_LABEL_WIDTH
+              : index === 1
+                ? SUMMARY_COLUMN_LABELS_WIDTH
+                : SUMMARY_VALUE_WIDTH,
+          // General: numbers right-align and the "Column Labels" caption left-aligns, as in Excel.
+          type: index === 0 ? ("text" as const) : ("general" as const),
           ...(index === 0 ? {} : { numberFormat: REVENUE_FORMAT }),
         })),
       },

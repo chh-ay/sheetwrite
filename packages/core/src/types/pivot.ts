@@ -54,6 +54,75 @@ export interface PivotFilter {
   values: CellScalar[];
 }
 
+/**
+ * A Label Filters condition, as Excel's PivotTable dropdown offers it: equal,
+ * begins with, ends with or contains (each also negated), an order
+ * comparison, or between two values, ends included.
+ */
+export type PivotLabelOp =
+  | "eq"
+  | "neq"
+  | "beginsWith"
+  | "notBeginsWith"
+  | "endsWith"
+  | "notEndsWith"
+  | "contains"
+  | "notContains"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "between"
+  | "notBetween";
+
+/**
+ * Excel's Label Filters on one row or column field: only items whose caption
+ * passes show. Text conditions compare without case and read `*` and `?` as
+ * wildcards (`~` escapes them); order conditions compare as the field sorts
+ * its items. A blank item's caption is `(blank)`. A filter on a field that
+ * groups neither axis does nothing.
+ */
+export interface PivotLabelFilter {
+  /** Zero-based index of the source field whose items are filtered. */
+  field: number;
+  op: PivotLabelOp;
+  /** The text or number the caption is compared with; the lower end of a range. */
+  value: string | number;
+  /** The upper end of `between` and `notBetween`. */
+  to?: string | number;
+}
+
+/** A Value Filters comparison: equal, an order comparison, or between two numbers, ends included. */
+export type PivotValueOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between" | "notBetween";
+
+/**
+ * Excel's Value Filters on one row or column field: only items whose
+ * aggregate of value field `valueField` (an index into `values`) passes show,
+ * and totals count only the items shown. An item's aggregate is its total
+ * over the other axis. Top 10 ranks an item among the items under the same
+ * outer item and keeps `count` of them, or those that reach `count` percent
+ * of their total, or a running sum of `count`. A filter on a field that
+ * groups neither axis, or on a measure or a missing value field, does
+ * nothing.
+ */
+export type PivotValueFilter =
+  | {
+      field: number;
+      valueField: number;
+      op: PivotValueOp;
+      value: number;
+      /** The upper end of `between` and `notBetween`. */
+      to?: number;
+    }
+  | {
+      field: number;
+      valueField: number;
+      /** Top 10: the largest or the smallest items. */
+      top: "top" | "bottom";
+      count: number;
+      by: "items" | "percent" | "sum";
+    };
+
 /** Sort of one axis field by its labels. Fields without a sort key sort ascending. */
 export interface PivotSort {
   /** Whether the field is on the row or the column axis. */
@@ -66,6 +135,28 @@ export interface PivotSort {
 
 /** Layout of row labels: one indented label column, or one label column per row field. */
 export type PivotLayout = "compact" | "tabular";
+
+/**
+ * A pivot's PivotTable style and its PivotTable Style Options, as Excel's
+ * PivotTable Design tab sets them (OOXML `pivotTableStyleInfo`). Absent
+ * options take Excel's defaults: row and column headers on, bands off.
+ */
+export interface PivotStyle {
+  /**
+   * The style's name, such as `PivotStyleLight16`, Excel's default. A name
+   * from a file is kept and saved again; the grid draws every name in the
+   * default style's look. Absent is Excel's None: the pivot draws plain.
+   */
+  name?: string;
+  /** Special formatting for the row labels: bold subtotal rows. Default `true`. */
+  rowHeaders?: boolean;
+  /** Special formatting for the header rows: the accent fill and bold. Default `true`. */
+  columnHeaders?: boolean;
+  /** Every other data row tinted. Default `false`. */
+  bandedRows?: boolean;
+  /** Every other value column tinted. Default `false`. */
+  bandedColumns?: boolean;
+}
 
 /**
  * Serializable pivot-table definition, owned by the sheet that holds its
@@ -92,8 +183,14 @@ export interface PivotDefinition {
   values: PivotValueField[];
   /** Keep-lists that limit which source rows contribute; at most one per field. */
   filters?: PivotFilter[];
+  /** Label Filters of row and column fields; at most one per field. */
+  labelFilters?: PivotLabelFilter[];
+  /** Value Filters of row and column fields; at most one per field. */
+  valueFilters?: PivotValueFilter[];
   /** Label order of grouped fields; each key names a field that groups its axis. */
   sort?: PivotSort[];
+  /** PivotTable style and Style Options. Default: `PivotStyleLight16` with Excel's default options. */
+  style?: PivotStyle;
   /**
    * Grand-total row at the bottom (PIVOTBY `row_total_depth`; OOXML
    * `colGrandTotals`). Default `true`.

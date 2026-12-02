@@ -3,15 +3,19 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createCodecContext } from "../packages/xlsx/src/resources.js";
+import { writeZip } from "../packages/xlsx/src/zip.js";
 import {
   type ConformanceCorpus,
   type ConformanceManifest,
   canonicalJson,
   compareResults,
   compatibilityCheckSummary,
+  excelDifferences,
   type FormulaInventory,
   generatedConformanceEvidence,
   loadCorpus,
+  readExcelWorkbook,
   readFormulaInventory,
   runOffline,
   runSheetwriteCase,
@@ -21,7 +25,9 @@ import {
   validateExcelCapture,
   validateResult,
   verifyCaptureArtifacts,
+  writeExcelWorkbook,
 } from "./conformance.js";
+import { XlsxPackage } from "./excel-checks/ooxml.js";
 
 const [{ manifest: CHECKED_MANIFEST }, CHECKED_INVENTORY, CORPUS] = await Promise.all([
   generatedConformanceEvidence(),
@@ -32,6 +38,60 @@ const NO_ARTIFACTS = new Set<string>();
 
 function clone(corpus: ConformanceCorpus): ConformanceCorpus {
   return structuredClone(corpus);
+}
+
+/** A result as Excel caches it in a formula cell, and the text `TEXT` gives for a number format. */
+interface ExcelCell {
+  readonly type: "" | "b" | "e" | "str";
+  readonly value: string;
+  readonly shows?: string;
+}
+
+/**
+ * `written` as Excel saves it after calculating: each listed check's cell
+ * holds its cached result, and the document properties name Excel.
+ */
+async function save_as_excel(
+  written: Uint8Array,
+  corpus: ConformanceCorpus,
+  cached: ReadonlyMap<string, ExcelCell>,
+): Promise<Uint8Array> {
+  const pkg = new XlsxPackage(written);
+  const parts = new Map(pkg.paths.map((path) => [path, pkg.text(path) ?? ""]));
+  const cache = (sheet: string, cell: string, type: string, value: string) => {
+    const path = pkg.sheetPath(sheet);
+    if (path === undefined) throw new Error(`The workbook has no sheet ${sheet}`);
+    const result = `${type ? ` t="${type}"` : ""}>$2<v>${value}</v></c>`;
+    parts.set(
+      path,
+      (parts.get(path) ?? "").replace(
+        new RegExp(`<c r="${cell}"([^>]*)>(<f[^<]*</f>)</c>`, "u"),
+        `<c r="${cell}"$1${result}`,
+      ),
+    );
+  };
+  const index = pkg.cells("Checks");
+  for (let row = 2; index.has(`A${row}`); row++) {
+    const id = index.get(`A${row}`)?.value ?? "";
+    const result = cached.get(id);
+    const target = corpus.cases.find((entry) => entry.id === id)?.target;
+    if (result === undefined || target === undefined) continue;
+    cache(index.get(`B${row}`)?.value ?? "", target, result.type, result.value);
+    if (result.shows !== undefined) cache("Checks", `G${row}`, "str", result.shows);
+  }
+  parts.set(
+    "docProps/app.xml",
+    '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application><AppVersion>16.0300</AppVersion></Properties>',
+  );
+  parts.set(
+    "docProps/core.xml",
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/"><dcterms:modified>2026-12-01T10:00:00Z</dcterms:modified></cp:coreProperties>',
+  );
+  const encoder = new TextEncoder();
+  return writeZip(
+    [...parts].map(([name, text]) => ({ name, data: encoder.encode(text) })),
+    createCodecContext("export"),
+  );
 }
 
 function expect_issue(issues: readonly string[], text: string): void {
@@ -319,6 +379,53 @@ describe("captures and the offline run", () => {
     const issues = validateExcelCapture(capture, corpus, capture.producerVersion, "runner-sha");
     expect_issue(issues, "runner drift");
     expect_issue(issues, "missing, extra, or reordered");
+  });
+
+  it("records the results Excel saved in the formula-check workbook, and refuses one it did not calculate", async () => {
+    const excel_cached = new Map<string, ExcelCell>([
+      ["canary.arithmetic.1-plus-1", { type: "", value: "2" }],
+      ["canary.date.serial-60", { type: "", value: "60", shows: "1900-02-29" }],
+      ["canary.lookup.not-found", { type: "e", value: "#N/A" }],
+      ["formula.function.info.normal.1", { type: "b", value: "0" }],
+    ]);
+    const corpus = clone(CORPUS);
+    corpus.cases = corpus.cases.filter((entry) => excel_cached.has(entry.id));
+    const written = await writeExcelWorkbook(corpus);
+    expect(() => readExcelWorkbook(corpus, written)).toThrow("not Excel");
+
+    const saved = await save_as_excel(written, corpus, excel_cached);
+    const { artifact, stale, missing } = readExcelWorkbook(corpus, saved);
+    expect(artifact).toMatchObject({
+      producer: "excel-desktop",
+      producerVersion: "Microsoft Excel 16.0300",
+      capturedAt: "2026-12-01T10:00:00.000Z",
+    });
+    expect(artifact.observations).toEqual([
+      { caseId: "canary.arithmetic.1-plus-1", result: { type: "number", value: 2 } },
+      {
+        caseId: "canary.date.serial-60",
+        result: { type: "number", value: 60, displayedText: "1900-02-29" },
+      },
+      { caseId: "canary.lookup.not-found", result: { type: "error", error: "#N/A" } },
+      { caseId: "formula.function.info.normal.1", result: { type: "boolean", value: false } },
+    ]);
+    expect([stale, missing]).toEqual([[], []]);
+    const differences = await excelDifferences(corpus, artifact);
+    expect(differences.map((difference) => difference.entry.id)).toEqual([
+      "formula.function.info.normal.1",
+    ]);
+
+    // A check whose formula changed after the file was written is not recorded.
+    const changed = clone(corpus);
+    changed.cases = changed.cases.map((entry) =>
+      entry.id === "canary.arithmetic.1-plus-1" ? { ...entry, formula: "=1+2" } : entry,
+    );
+    expect(readExcelWorkbook(changed, saved).stale).toEqual(["canary.arithmetic.1-plus-1"]);
+
+    const uncalculated = new Map(excel_cached);
+    uncalculated.delete("canary.lookup.not-found");
+    const saved_early = await save_as_excel(written, corpus, uncalculated);
+    expect(() => readExcelWorkbook(corpus, saved_early)).toThrow("before Excel calculated");
   });
 
   it("rejects an array result whose matrix does not match its shape", () => {

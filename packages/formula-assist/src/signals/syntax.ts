@@ -2,7 +2,7 @@
 // letters leave only one, a sheet name with its `!`, and the brackets that
 // close calls which have all the arguments they can take.
 
-import type { FormulaEdit } from "@sheetwrite/core";
+import { type FormulaEdit, labelToCol } from "@sheetwrite/core";
 import type {
   FormulaAnalysis,
   FormulaFunctionMetadata,
@@ -19,16 +19,6 @@ const COLUMN_LETTERS = /^[A-Z]{1,3}$/i;
 const CONSTANTS: Readonly<Record<string, true>> = { TRUE: true, FALSE: true };
 /** Sheet names a formula can name without quotes; others need the `'` the user types first. */
 const PLAIN_NAME = /^[A-Z_][A-Z0-9_.]*$/i;
-const LETTERS = 26;
-/** Char code before `A`, so `A` counts as 1. */
-const BEFORE_A = 64;
-
-function column_index(letters: string): number {
-  let index = 0;
-  for (const letter of letters.toUpperCase())
-    index = index * LETTERS + letter.charCodeAt(0) - BEFORE_A;
-  return index - 1;
-}
 
 /** An open bracket at the caret: the function it calls, if any, and its arguments so far. */
 interface OpenCall {
@@ -129,7 +119,10 @@ class Syntax implements Signal {
     const workbook = this.edit.reads.workbook();
     const sheet = workbook.sheets.find((entry) => entry.id === this.edit.cell.sheet);
     // Letters that name a column in use are as likely the start of a reference.
-    if (COLUMN_LETTERS.test(typed) && column_index(typed) < (sheet?.columns.length ?? 0))
+    if (
+      COLUMN_LETTERS.test(typed) &&
+      labelToCol(typed.toUpperCase()) < (sheet?.columns.length ?? 0)
+    )
       return null;
 
     const names = [

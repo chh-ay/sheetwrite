@@ -311,7 +311,7 @@ describe("canonical workbook tables", () => {
       store.applyTransaction({
         patches: [{ op: "moveColumns", sheet: "data", from: 0, count: 1, to: 1 }],
       }).status,
-    ).toBe("noop");
+    ).toBe("rejected");
     const sheet = store.getWorkbook().sheets[0];
     if (!sheet) throw new Error("data sheet is missing");
     expect(() => assertWorkbookTables([sheet])).not.toThrow();

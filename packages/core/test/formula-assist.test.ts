@@ -265,6 +265,46 @@ describe("result preview", () => {
     type(textarea, "=AVERAGE(1,3)");
     await wait_for(() => preview() === "= 2", "the preview once the call is written");
   });
+
+  // A host may delete the edited cell's sheet or dispose the store while the
+  // preview waits for the typing pause. The preview then shows nothing; the
+  // DOM reports an error thrown from its timer as a window `error` event.
+  it("shows no result for a sheet deleted, or a store disposed, while typing pauses", async () => {
+    const base = makeWorkbook(2);
+    const first = base.sheets[0];
+    if (!first) throw new Error("the fixture has no sheet");
+    const preview = () => document.querySelector(".sheetwrite-formula-preview")?.textContent ?? "";
+    const errors: unknown[] = [];
+    const on_error = (event: ErrorEvent) => errors.push(event.error);
+    window.addEventListener("error", on_error);
+
+    try {
+      for (const ending of ["delete the sheet", "dispose the store"] as const) {
+        const source = new SheetwriteStore({
+          ...base,
+          sheets: [first, { ...first, id: "s2", name: "Other" }],
+        });
+        const { textarea } = begin_edit(source);
+        type(textarea, "=1+2");
+        await wait_for(() => preview() === "= 3", "the first preview");
+
+        type(textarea, "=1+3");
+        if (ending === "delete the sheet") {
+          const tx = { patches: [{ op: "removeSheet" as const, sheet: "s1" }] };
+          expect(source.applyTransaction(tx).status).toBe("applied");
+        } else {
+          source.dispose();
+        }
+        await wait_for(() => preview() === "", `no preview once ${ending} is done`);
+        expect(errors).toEqual([]);
+
+        if (ending === "delete the sheet") source.dispose();
+        document.body.innerHTML = "";
+      }
+    } finally {
+      window.removeEventListener("error", on_error);
+    }
+  });
 });
 
 describe("fixes for live errors", () => {

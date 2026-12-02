@@ -7,7 +7,7 @@ Use Bun 1.4.4, Rust 1.99.0 with `wasm32-unknown-unknown`, Node 26.12.1, and npm 
 ```sh
 rustup toolchain install
 bun install --frozen-lockfile
-bun scripts/install-wasm-pack.ts
+bun scripts/install-tools.ts wasm-pack
 ```
 
 ## Development checks
