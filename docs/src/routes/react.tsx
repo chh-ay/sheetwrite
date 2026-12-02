@@ -56,7 +56,8 @@ const panels: readonly FrameworkPanel[] = [
   },
   {
     title: "Find & replace",
-    detail: "Search the accounts, step through the matches, and replace one match or all of them.",
+    detail:
+      "Host UI that drives grid.search: search the accounts, step through the matches, and replace one match or all of them. Or press Ctrl/⌘ F in the grid for its own find bar.",
     controls: [
       "Search accounts",
       "Find",

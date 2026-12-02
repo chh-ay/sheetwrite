@@ -104,7 +104,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::LetName { name, .. } => out.push_str(name),
         Ast::DefinedName(id, _) => {
             if let Some(table) = names.names {
-                table.write_spelling(*id, out);
+                table.write_spelling(*id, names.sheets, out);
             }
         }
         Ast::UnresolvedStructured(reference) => write_structured_ref(
@@ -284,6 +284,22 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 }
             }
         }
+        Ast::Func(Func::Single, args, _) if args.len() == 1 => {
+            out.push('@');
+            // `@` takes the operand right after it, so a signed, percent or
+            // intersection operand needs its own parentheses.
+            let grouped = matches!(
+                args[0],
+                Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
+            );
+            if grouped {
+                out.push('(');
+            }
+            write_ast_with_names(&args[0], out, names);
+            if grouped {
+                out.push(')');
+            }
+        }
         Ast::Func(func, args, _) => {
             out.push_str(func_name(*func));
             out.push('(');
@@ -376,7 +392,8 @@ fn write_text(value: &str, out: &mut String) {
     out.push('"');
 }
 
-fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
+/// Write the sheet `name` of a reference, between quotes when `quoted`.
+pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
     if quoted {
         out.push('\'');
         out.push_str(&name.replace('\'', "''"));

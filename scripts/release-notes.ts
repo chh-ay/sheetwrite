@@ -54,7 +54,7 @@ export interface ChangelogEntry {
   readonly authors: readonly string[];
 }
 
-export interface ChangelogGroup {
+interface ChangelogGroup {
   /** The changesets heading, such as `Minor Changes`. */
   readonly heading: string;
   readonly entries: readonly ChangelogEntry[];

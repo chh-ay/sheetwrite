@@ -38,6 +38,7 @@ interface CompatibilityTestSet {
   localPassed: number;
   unsupported: number;
   reviewedResults: number;
+  excelRecordedChecks: number;
   knownDifferences: number;
   checksum: string;
 }
@@ -97,6 +98,10 @@ test("a link to #<lab> opens that lab; the evidence vault reports the served che
   await expect(figure).toContainText(test_set.localPassed.toLocaleString("en-US"));
   await expect(figure).toContainText(
     `/ ${(test_set.totalTests - test_set.unsupported).toLocaleString("en-US")}`,
+  );
+  // The expected values are generated, so the figure shows how many checks Excel recorded beside it.
+  await expect(figure).toContainText(
+    `${test_set.excelRecordedChecks.toLocaleString("en-US")} recorded from Excel`,
   );
   if (test_set.knownDifferences === 0) await expect(figure).not.toContainText("known difference");
   for (const count of [test_set.formulaTests, test_set.editSequenceTests, test_set.workbookTests]) {

@@ -281,7 +281,7 @@ function table_pivot(id: string, name: string, row_field: number): PivotDefiniti
     anchor: { row: 0, col: 0 },
     rows: [row_field],
     columns: [],
-    values: [{ field: REVENUE_COL, aggregation: "SUM", name: "Revenue", numberFormat: MONEY }],
+    values: [{ field: REVENUE_COL, aggregation: "SUM", numberFormat: MONEY }],
   };
 }
 
@@ -425,7 +425,7 @@ export function modelWorkbook(rows: number): { workbook: Workbook; data: Columna
     rows: [0],
     columns: [],
     values: [
-      { field: 1, aggregation: "SUM", name: "Revenue", numberFormat: MONEY },
+      { field: 1, aggregation: "SUM", numberFormat: MONEY },
       { measure: "share", numberFormat: "0.0%" },
     ],
   };
