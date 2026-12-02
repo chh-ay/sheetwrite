@@ -1934,7 +1934,7 @@ impl DistinctColumn {
     /// Surrenders the distinct strings aligned with the `takeKinds` tags, one
     /// string each. [`Self::take_text_joined`] with
     /// [`Self::take_text_lengths`] gives the same texts in one string.
-    /// @enginePublic Published DistinctColumn API, kept beside the joined form for engine hosts.
+    /// @enginePublic Published `DistinctColumn` API, kept beside the joined form for engine hosts.
     #[wasm_bindgen(js_name = takeTexts)]
     pub fn take_texts(&mut self) -> Vec<String> {
         let text = std::mem::take(&mut self.text);
