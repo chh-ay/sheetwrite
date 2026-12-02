@@ -20,7 +20,8 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
 
-const NOINDEX_ROUTES = [/^\/test\//, /^\/docs\/proof\/$/, /^\/404\/$/];
+/** Fixture, proof and error pages: `noindex`, and left out of the sitemap. */
+export const NOINDEX_ROUTES = [/^\/test\//, /^\/docs\/proof\//, /^\/404\/$/];
 /** A last path segment with an extension (`llms.txt`) is a file, not an HTML page. */
 const FILE_PATH = /\.[a-z0-9]+$/i;
 const repository_root = resolve(import.meta.dir, "..");
