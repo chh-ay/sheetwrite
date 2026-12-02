@@ -2456,8 +2456,13 @@ function pivot_source_sheet(store: CellStore, rows: number): number {
   return sheet;
 }
 
-/** The packed definition `setPivots` takes, anchored at A1, with every total. */
-function pivot_definition(
+/**
+ * The packed definition `setPivots` takes, anchored at A1, with every total.
+ * It is the payload core's `encodePivotPayload` writes for the same pivot,
+ * which `bench/test/formula-fixtures.test.ts` checks, so a new wire field
+ * cannot leave the fixture behind.
+ */
+export function pivotFixturePayload(
   source: number,
   rows: number,
   axes: { rowFields: number[]; colFields: number[]; values: [number, number][] },
@@ -2478,9 +2483,13 @@ function pivot_definition(
     ...axes.colFields,
     axes.values.length,
     ...axes.values.flatMap(([field, aggregation]) => [field, aggregation, PIVOT_NO_NAME]),
+    // No filters, no sort keys.
     0,
     0,
     PIVOT_ALL_TOTALS,
+    // No label filters, no value filters.
+    0,
+    0,
   ]);
 }
 
@@ -2504,16 +2513,20 @@ function pivot_rebuild_fixture(rows: number): TimedFixture {
   const source = pivot_source_sheet(store, rows);
   const output = store.addSheet(PIVOT_OUTPUT_COLS, PIVOT_OUTPUT_ROWS);
   store.commitSources();
-  const definition = pivot_definition(source, rows, {
-    rowFields: [0, 1, 2],
+  const row_fields = [0, 1, 2];
+  const definition = pivotFixturePayload(source, rows, {
+    rowFields: row_fields,
     colFields: [3],
     values: [
       [PIVOT_SUM_FIELD, PIVOT_SUM],
       [PIVOT_AVERAGE_FIELD, PIVOT_AVERAGE],
     ],
   });
-  // The first leaf group's SUM: below the column and value headers.
-  const leaf_row = PIVOT_DIGIT_FIELDS;
+  // The first leaf group's SUM. Excel's compact layout heads the pivot with
+  // three rows: "Column Labels", the column field's items, then "Row Labels"
+  // beside the value captions. Each row field below nests one row deeper.
+  const header_rows = 3;
+  const leaf_row = header_rows + row_fields.length - 1;
   return {
     store,
     run: () => {
@@ -2583,7 +2596,7 @@ function get_pivot_data_many_fixture(count: number, edit: "unrelated" | "source"
   assert(
     store.setPivots(
       pivot,
-      pivot_definition(source, PIVOT_DATA_SOURCE_ROWS, {
+      pivotFixturePayload(source, PIVOT_DATA_SOURCE_ROWS, {
         rowFields: [0, 1],
         colFields: [],
         values: [[PIVOT_SUM_FIELD, PIVOT_SUM]],
