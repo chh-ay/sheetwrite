@@ -103,6 +103,10 @@ As in Excel, each of these keys checks a formula before it stores it ([How to av
 
 An unknown function name is not a syntax error: `=SUMM(A1:A3)` is stored and the cell shows `#NAME?`, as in Excel.
 
+### Typing an error value
+
+As in Excel, typing one of the seven error constants, `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`, in any letter case, stores that error value, not text: `=ISNA(A1)` is `TRUE` for a typed `#N/A`, and `=SUM(A1:A3)` returns it. A leading apostrophe (`'#N/A`) or the Text format (`@`) keeps it as text. Excel's newer errors, such as `#SPILL!`, stay text when typed. Copy and paste, Paste Values, the fill handle and Ctrl+D keep a typed error an error, and pasting `#N/A` from another app reads it as typed.
+
 ### AutoComplete
 
 As in Excel, typing a text entry completes it from the entries in the same column ([Turn automatic completion of cell entries on or off](https://support.microsoft.com/en-us/excel/turn-automatic-completion-of-cell-entries-on-or-off)). The grid reads the distinct text values of the filled cells directly above and below the edited cell, up to the first empty cell each way and at most 100,000 rows each way. The engine reads them once per edit, on the first typed character. When exactly one of them begins with what you typed, ignoring letter case, the editor shows the rest of it selected:

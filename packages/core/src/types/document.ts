@@ -2,6 +2,7 @@
 // No runtime values live here.
 
 import type {
+  CellErrorCode,
   CellHyperlink,
   CellScalar,
   CellStyle,
@@ -598,7 +599,7 @@ export interface SnapshotCell {
   rowOffset: number;
   /** Column of the cell, counted from the block's first column. */
   colOffset: number;
-  /** The cell's content: a literal value, a formula, or a reference. */
+  /** The cell's content: a literal value, a typed error, a formula, or a reference. */
   value: CellValue;
   /** The cell's own style, over its column's default. */
   style?: CellStyle;
@@ -619,6 +620,11 @@ export interface PackedCellBlock {
   formulas?: Array<[offset: number, source: string]>;
   /** Cells that refer to another cell, as row-major offset and the cell they show. */
   refs?: Array<[offset: number, target: CellAddress]>;
+  /**
+   * Cells that hold a typed error constant, such as `#N/A`, as row-major
+   * offset and the error. Its entry in `values` is the error's text.
+   */
+  errors?: Array<[offset: number, error: CellErrorCode]>;
   /** The distinct styles the block uses; `styleIds` points into it. */
   styleTable?: CellStyle[];
   /** One index into `styleTable` per cell, in the same order as `values`. */

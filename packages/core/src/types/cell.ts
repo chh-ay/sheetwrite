@@ -126,12 +126,27 @@ export type CellFormat = "general" | "text" | "number" | "date" | "currency";
 export type CellScalar = string | number | boolean | null;
 
 /**
- * A cell's persisted input: a literal, a cross-reference, or a formula.
- * References resolve through the store's reference graph; formulas resolve in
- * the WASM calculation engine.
+ * An error constant a user can type into a cell, as in Excel: `#NULL!`,
+ * `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`.
+ */
+export type CellErrorCode =
+  | "#NULL!"
+  | "#DIV/0!"
+  | "#VALUE!"
+  | "#REF!"
+  | "#NAME?"
+  | "#NUM!"
+  | "#N/A";
+
+/**
+ * A cell's persisted input: a literal, an error constant, a cross-reference,
+ * or a formula. An error constant is an error value, as a typed `#N/A` is in
+ * Excel; text that reads `#N/A` is a literal. References resolve through the
+ * store's reference graph; formulas resolve in the WASM calculation engine.
  */
 export type CellValue =
   | { kind: "literal"; value: CellScalar }
+  | { kind: "error"; error: CellErrorCode }
   | { kind: "ref"; target: CellAddress }
   | { kind: "formula"; src: string };
 

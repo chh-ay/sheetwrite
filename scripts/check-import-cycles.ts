@@ -66,6 +66,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   "wasm-contract.ts": [],
   "wire-tags.ts": [],
   "window-reader.ts": [
+    // Reads a persisted typed error's code back from its engine slot.
+    "../cell-error.ts",
     "../conditional-format.ts",
     "../errors.ts",
     "../style-dictionary.ts",
@@ -206,6 +208,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "CellAlign",
       "CellBorder",
       "CellBorders",
+      "CellErrorCode",
       "CellFormat",
       "CellScalar",
       "CellHyperlink",
