@@ -241,7 +241,8 @@ impl Fixture {
         for month in KEPT_MONTHS {
             numbers.extend([FILTER_NUMBER, month]);
         }
-        numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS)]);
+        // No sort, the flags, and no label or value filters.
+        numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS), 0.0, 0.0]);
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),
@@ -258,7 +259,7 @@ impl Fixture {
     }
 
     fn expected(&self, measure: usize, region: &Value, month: &Value) -> Value {
-        let total = Value::text("Total");
+        let total = Value::text("Grand Total");
         let in_region = |candidate: &str| {
             KEPT_REGIONS.contains(&candidate)
                 && (*region == total || Value::text(candidate) == *region)
@@ -332,11 +333,12 @@ impl Fixture {
         assert_eq!(status[0], 0, "the pivot shows output");
         let (rows, cols) = (status[3] as usize, status[4] as usize);
         let mut checked = 0;
-        for row in 2..rows {
+        // "Column Labels", the column labels, then the value captions.
+        for row in 3..rows {
             let row_label = settled(&self.store, self.output, row, 0);
             for col in 1..cols {
                 let slot = (col - 1) % VALUES.len();
-                let col_label = settled(&self.store, self.output, 0, col - slot);
+                let col_label = settled(&self.store, self.output, 1, col - slot);
                 let (region, month) = if self.transposed {
                     (&col_label, &row_label)
                 } else {
@@ -405,9 +407,9 @@ fn getpivotdata_reads_measure_cells() {
         let region = if measure == CREDIT {
             north.clone()
         } else {
-            Value::text("Total")
+            Value::text("Grand Total")
         };
-        let expected = fixture.expected(measure, &region, &Value::text("Total"));
+        let expected = fixture.expected(measure, &region, &Value::text("Grand Total"));
         assert_eq!(settled(&fixture.store, report, 0, 0), expected, "{formula}");
     }
 }
@@ -426,7 +428,7 @@ fn getpivotdata_follows_related_table_edits() {
     fixture.store.set_formula(report, 0, 0, formula, 0);
     fixture.store.recompute(report);
     let north = Value::text("North");
-    let total = Value::text("Total");
+    let total = Value::text("Grand Total");
     let before = fixture.expected(CREDIT, &north, &total);
     assert_eq!(settled(&fixture.store, report, 0, 0), before);
 

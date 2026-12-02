@@ -1,6 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
+import { runInherited } from "./script-io.js";
+
 /**
  * Runs Clippy over every Rust crate and target that ships, and compares the
  * warnings with scripts/rust-lint-baseline.json, one count per crate and lint.
@@ -58,33 +60,22 @@ interface CompilerMessage {
   };
 }
 
-/** The `[lints...]` tables of a manifest, from the first one to the end of the file. */
-function lint_tables(manifest: string): string {
-  const start = manifest.search(/^\[lints[.\]]/m);
-  if (start < 0) return "";
-  const rest = manifest.slice(start);
-  const next_table = rest.search(/^\[(?!lints[.\]])/m);
-  return (next_table < 0 ? rest : rest.slice(0, next_table)).trim();
-}
-
-/** Fails unless the three crates carry the same, non-empty lint tables. */
+/** Fails unless every crate's Cargo.toml ends with the `[lints]` tables of the first crate's. */
 async function check_lint_tables_match(): Promise<void> {
-  const tables = await Promise.all(
-    Object.entries(CRATES).map(async ([name, dir]) => ({
-      name,
-      table: lint_tables(await readFile(resolve(root, dir, "Cargo.toml"), "utf8")),
-    })),
+  const [source = "", ...copies] = await Promise.all(
+    Object.values(CRATES).map(async (dir) => {
+      const manifest = await readFile(resolve(root, dir, "Cargo.toml"), "utf8");
+      const start = manifest.search(/^\[lints[.\]]/m);
+      return start < 0 ? "" : manifest.slice(start).trim();
+    }),
   );
-  const [first] = tables;
-  if (first === undefined || first.table === "") {
-    throw new Error(`${CRATES.wasm}/Cargo.toml has no [lints] tables`);
-  }
-
-  const differing = tables.filter(({ table }) => table !== first.table).map(({ name }) => name);
+  const differing = Object.values(CRATES)
+    .slice(1)
+    .filter((_, index) => source === "" || copies[index] !== source);
   if (differing.length > 0) {
     throw new Error(
-      `The [lints] tables of ${differing.join(", ")} differ from ${first.name}; ` +
-        "the three Cargo.toml files must carry the same lint set, kept last in each file.",
+      `The [lints] tables of ${differing.join(", ")} differ from ${CRATES.wasm}; ` +
+        "every Cargo.toml must end with the same, non-empty lint set.",
     );
   }
 }
@@ -204,7 +195,7 @@ function markdown_report(counts: Counts): string {
 
 /**
  * Spelling in the crates (typos.toml) and the licenses, bans and sources of
- * their dependencies (deny.toml). `bun scripts/install-rust-checks.ts`
+ * their dependencies (deny.toml). `bun scripts/install-tools.ts rust-checks`
  * installs both tools at their reviewed versions.
  */
 async function run_supply_checks(): Promise<void> {
@@ -228,14 +219,12 @@ async function run_supply_checks(): Promise<void> {
     ]),
   ];
   for (const command of commands) {
-    const child = Bun.spawn(command, { cwd: root, stdout: "inherit", stderr: "inherit" });
-    const exit_code = await child.exited;
-    if (exit_code !== 0) {
+    await runInherited(command, { cwd: root }).catch((error: unknown) => {
       throw new Error(
-        `${command.slice(0, 2).join(" ")} failed (exit ${exit_code}); ` +
-          "install the reviewed tools with `bun scripts/install-rust-checks.ts`.",
+        `${error instanceof Error ? error.message : String(error)}; ` +
+          "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
       );
-    }
+    });
   }
 }
 

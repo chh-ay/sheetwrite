@@ -262,7 +262,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/functions/",
     routeFile: "docs/src/routes/showcases.functions.tsx",
     responsibility:
-      "The function families 0.7.0 adds: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks.",
+      "Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
   },
   {
@@ -496,7 +496,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "analysis",
     interaction:
-      "A line chart reads the pivot output and redraws after an edit; select it to move, resize or delete it, or insert a chart from a selection.",
+      "A line PivotChart plots the pivot's months without its totals and redraws after an edit or a filter; select it to move, resize or delete it, or insert a chart from a selection.",
     scope: "browser",
     accessibility:
       "A chart is an image named by its title and kind, with its series listed; selected charts move with the arrow keys.",

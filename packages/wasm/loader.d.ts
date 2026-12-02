@@ -267,31 +267,39 @@ export declare function formulasToXlsx(
 
 /**
  * The XLSX formulas in editor spelling, without the `_xlfn.` and `_xlpm.`
- * prefixes, in input order. It calls `convertXlsxFormulas` once for the whole
- * list; only the changed formulas come back from WASM.
+ * prefixes and with `@` for `_xlfn.SINGLE`, in input order. It calls
+ * `convertXlsxFormulas` once for the whole list; only the changed formulas
+ * come back from WASM.
  *
  * @see /docs/start/choose-an-engine/#call-the-engine-directly
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas as an XLSX file holds them.
+ * @param legacy - `true` for cell formulas that the file does not mark as
+ *   dynamic arrays (no `cm` attribute). Excel reads those with implicit
+ *   intersection and shows `@` where it applies, so `=A1:A10` comes back as
+ *   `=@A1:A10`, one value instead of a spill. Defaults to `false`.
  * @returns One formula for each input; an unchanged formula is the input string.
  */
 export declare function formulasFromXlsx(
   engine: Pick<typeof WasmExports, "convertXlsxFormulas">,
   formulas: readonly string[],
+  legacy?: boolean,
 ): string[];
 
 /**
- * The indices of the formulas whose result is an array, such as
- * `=SEQUENCE(3)` or `=A1:A3`, which an XLSX file marks so that Excel spills
- * them. It calls `xlsxArrayFormulas` once for the whole list. Each formula is
- * read without a workbook, so a name never counts.
+ * The indices of the formulas that an XLSX file must mark as dynamic arrays:
+ * those whose result is an array, such as `=SEQUENCE(3)` or `=A1:A3`, which
+ * Excel spills, and those that read a range as an array where Excel's legacy
+ * evaluation would intersect it, such as `=SUM(A1:A3*B1:B3)`. It calls
+ * `xlsxArrayFormulas` once for the whole list. Each formula is read without
+ * a workbook, so a name never counts.
  *
  * @see /docs/start/choose-an-engine/#call-the-engine-directly
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas in editor spelling.
- * @returns The input index of each array formula, ascending.
+ * @returns The input index of each dynamic-array formula, ascending.
  */
 export declare function arrayFormulaIndices(
   engine: Pick<typeof WasmExports, "xlsxArrayFormulas">,

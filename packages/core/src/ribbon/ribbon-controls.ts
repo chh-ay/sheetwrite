@@ -135,25 +135,11 @@ function tied_to_previous(words: readonly string[], index: number): boolean {
 }
 
 /**
- * A label's shown text, with each one-letter word tied by a no-break space to
- * the word after it, or to the word before it when it ends the label. A large
- * button's label then breaks only between whole phrases, as Excel's two-line
- * labels do: "Sort" / "A to Z", never "Sort A to" / "Z".
- */
-function wrapped_label(label: string): string {
-  const words = label.split(" ");
-  let text = words[0] ?? "";
-  for (let index = 1; index < words.length; index += 1) {
-    text += `${tied_to_previous(words, index) ? "\u00a0" : " "}${words[index] ?? ""}`;
-  }
-  return text;
-}
-
-/**
- * A folded group's name on at most two lines, joined by a line feed: broken
- * at the space that keeps the longer line shortest, never at a space
- * {@link wrapped_label} ties. "Get & Transform Data" reads "Get & Transform" /
- * "Data"; a one-word name stays on one line.
+ * A large button's label or a folded group's name on at most two lines,
+ * joined by a line feed, as Excel's large buttons show them: broken at the
+ * space that keeps the longer line shortest, never at a space that would
+ * strand a one-letter word. "Get & Transform Data" reads "Get & Transform" /
+ * "Data" and "Sort A to Z" reads "Sort" / "A to Z"; one word stays on one line.
  */
 export function twoLineLabel(label: string): string {
   const words = label.split(" ");
@@ -171,15 +157,25 @@ export function twoLineLabel(label: string): string {
   return `${words.slice(0, break_at).join(" ")}\n${words.slice(break_at).join(" ")}`;
 }
 
+/**
+ * A command's button. A large one shows its label on up to two lines; when it
+ * `opens_menu`, its chevron ends the second line, as in Excel: after "Panes"
+ * in "Freeze" / "Panes", and on a line of its own under a one-line label
+ * such as "Insert", which the trailing line feed gives it.
+ */
 function command_button(
   label: string,
   icon_name: IconName,
   large: boolean,
   overrides: IconOverrides | undefined,
+  opens_menu = false,
 ): HTMLButtonElement {
   const button = icon_button(label, icon_name, overrides);
   if (large) button.dataset.large = "";
-  button.append(buttonLabel(wrapped_label(label)));
+  let shown = large ? twoLineLabel(label) : label;
+  if (large && opens_menu && !shown.includes("\n")) shown += "\n";
+  button.append(buttonLabel(shown));
+  if (opens_menu) button.append(chevron());
   return button;
 }
 
@@ -265,8 +261,7 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
   };
 
   if (spec.run === undefined) {
-    const trigger = command_button(spec.label, spec.icon, large, context.icons);
-    trigger.appendChild(chevron());
+    const trigger = command_button(spec.label, spec.icon, large, context.icons, true);
     trigger.setAttribute("aria-haspopup", "menu");
     trigger.setAttribute("aria-expanded", "false");
     trigger.addEventListener("click", (event) => open(trigger, from_keyboard(event)));
@@ -284,6 +279,8 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
   const face = command_button(spec.label, spec.icon, large, context.icons);
   face.addEventListener("click", () => context.run(spec.id, () => run(context.grid), face));
   const arrow = split_arrow(spec.label);
+  // Large, the label and caret are the arrow half, as in Excel; the face is the icon.
+  if (large) arrow.prepend(buttonLabel(face.querySelector(".sheetwrite-label")?.textContent ?? ""));
   arrow.addEventListener("click", (event) => open(arrow, from_keyboard(event)));
   arrow.addEventListener("keydown", arrow_key_opens(arrow));
   face.addEventListener("keydown", arrow_key_opens(arrow));
@@ -300,7 +297,8 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
 
 /**
  * The arrow half of a split button: it opens the list of the face's command.
- * An icon button, so the chevron alone sets its width.
+ * An icon button, so the chevron alone sets its width; a large one also shows
+ * the label, which ribbon.css shows instead of the face's.
  */
 function split_arrow(label: string): HTMLButtonElement {
   const arrow = ribbonButton("sheetwrite-ribbon-split-arrow");
