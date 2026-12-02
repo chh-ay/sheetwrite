@@ -16,6 +16,8 @@ export interface CopiedNote {
   readonly row: number;
   readonly col: number;
   readonly text: string;
+  /** Whether the note stays shown beside its cell; the pasted note keeps it. */
+  readonly visible: boolean;
 }
 
 /**
@@ -76,7 +78,12 @@ export function copyNotes(sheet: Sheet, block: Range): CopiedNote[] {
   for (const note of sheet.notes ?? []) {
     const { row, col } = note.addr;
     if (row < b.r0 || row > b.r1 || col < b.c0 || col > b.c1) continue;
-    notes.push({ row: row - b.r0, col: col - b.c0, text: note.text });
+    notes.push({
+      row: row - b.r0,
+      col: col - b.c0,
+      text: note.text,
+      visible: note.visible === true,
+    });
   }
   return notes;
 }
@@ -154,6 +161,7 @@ export function notePastePatches(
         op: "setNote",
         addr: { sheet: area.sheet, row: at.r0, col: at.c0 },
         text: note.text,
+        visible: note.visible,
       });
     }
   }

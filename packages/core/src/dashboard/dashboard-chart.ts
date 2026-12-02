@@ -77,18 +77,22 @@ function categories_of(
 }
 
 /**
- * The series name of data column `col`: its first `name_rows` header cells,
- * joined from the top.
+ * The series name of data column `col`: its header cells, joined from the
+ * top. With column fields, the first header row holds only Excel's captions
+ * ("Column Labels"), and column field `k`'s labels are in header row `k + 1`;
+ * the value captions follow only when several value fields share a column
+ * item, so a one-value pivot's names are its column items, as Excel's legend
+ * lists them.
  */
 function series_name_of(
   output: PivotOutputRead,
   col: number,
-  name_rows: number,
   column_formats: readonly (string | undefined)[],
 ): string {
   const parts: string[] = [];
-  for (let row = 0; row < name_rows; row += 1) {
-    const text = label_text(output.cells[row * output.cols + col], column_formats[row]);
+  const first = output.headerRows > 1 ? 1 : 0;
+  for (let row = first; row < output.headerRows; row += 1) {
+    const text = label_text(output.cells[row * output.cols + col], column_formats[row - first]);
     if (text !== "") parts.push(text);
   }
   return parts.join(" / ");
@@ -119,11 +123,6 @@ export function pivotChartView(
     row_formats,
   );
   const category_format = row_formats[output.labelCols - 1] ?? null;
-  // The last header row holds the value captions. With one value field and
-  // column fields, Excel's legend lists only the column items, so the
-  // caption is left out of the names.
-  const name_rows =
-    formats.length === 1 && output.headerRows > 1 ? output.headerRows - 1 : output.headerRows;
   const plotted = chart.pivotValues;
   const series: ChartSeriesView[] = [];
   for (let index = 0; index < output.cols - output.labelCols; index += 1) {
@@ -138,7 +137,7 @@ export function pivotChartView(
     }
     const format = formats[slot];
     series.push({
-      name: series_name_of(output, col, name_rows, axis_formats?.columns ?? []),
+      name: series_name_of(output, col, axis_formats?.columns ?? []),
       values,
       categories,
       categoryLevels: category_levels,

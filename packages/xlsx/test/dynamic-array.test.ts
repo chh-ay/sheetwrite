@@ -73,6 +73,24 @@ describe("dynamic arrays in XLSX", () => {
     );
     expect(partText(plain, "xl/worksheets/sheet1.xml")).not.toContain("cm=");
     expect(partNames(plain)).not.toContain("xl/metadata.xml");
+
+    // Excel would intersect A2:A3 in a plain `<f>`, so a formula that reads
+    // it as an array is a dynamic array too; an `@` where Excel intersects
+    // anyway is left for Excel to show, and any other is `_xlfn.SINGLE`.
+    const mixed = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      book([
+        sheet(
+          "s1",
+          "Mixed",
+          [[formula("=SUM(A2:A3*B2:B3)"), formula("=@A2:A3"), formula("=SUM(@A2:A3)")]],
+          { rowCount: 3 },
+        ),
+      ]),
+    );
+    const mixed_xml = partText(mixed, "xl/worksheets/sheet1.xml");
+    expect(mixed_xml).toContain('<c r="A1" cm="1"><f t="array" ref="A1">SUM(A2:A3*B2:B3)</f></c>');
+    expect(mixed_xml).toContain('<c r="B1"><f>A2:A3</f></c>');
+    expect(mixed_xml).toContain('<c r="C1"><f>SUM(_xlfn.SINGLE(A2:A3))</f></c>');
   });
 
   it("writes a grid's spill with Excel's range and cached values, and reads it back as the same spill", async () => {
@@ -121,13 +139,14 @@ describe("dynamic arrays in XLSX", () => {
     expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(expected);
   });
 
-  it("reads Excel's dynamic arrays as spills and keeps legacy array formulas as they were", async () => {
+  it("reads Excel's array formulas as spills, legacy formulas with Excel's @, and data tables as their saved values", async () => {
     const bytes = rawXlsx({
       sheets: [
         {
           xml: worksheet(
-            '<sheetData><row r="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c><c r="C1"><f t="array" ref="C1:C2">ROW(A1:A2)</f><v>1</v></c></row>' +
-              '<row r="2"><c r="A2"><v>2</v></c><c r="C2"><v>2</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData>',
+            '<sheetData><row r="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c><c r="C1"><f t="array" ref="C1:C2">ROW(A1:A2)</f><v>1</v></c>' +
+              '<c r="E1"><f>A1:A3</f><v>1</v></c><c r="F1"><f>SUM(_xlfn.SINGLE(A1:A3))</f><v>1</v></c><c r="G1"><f t="dataTable" ref="G1:G2" dt2D="0" dtr="0" r1="A1"/><v>7</v></c></row>' +
+              '<row r="2"><c r="A2"><v>2</v></c><c r="C2"><v>2</v></c><c r="G2"><v>8</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData>',
           ),
         },
       ],
@@ -143,14 +162,21 @@ describe("dynamic arrays in XLSX", () => {
       onWarning: on_warning,
     });
 
-    // The covered cells A2:A3 keep no value: the spill fills them again.
+    // The covered cells A2:A3 and C2 keep no value: the spills fill them again.
     expect(filled_cells(imported)).toEqual([
       { row: 0, col: 0, value: formula("=SEQUENCE(3)") },
-      { row: 0, col: 2, value: { kind: "literal", value: "=ROW(A1:A2)" } },
-      { row: 1, col: 2, value: { kind: "literal", value: 2 } },
+      { row: 0, col: 2, value: formula("=ROW(A1:A2)") },
+      { row: 0, col: 4, value: formula("=@A1:A3") },
+      { row: 0, col: 5, value: formula("=SUM(@A1:A3)") },
+      { row: 0, col: 6, value: { kind: "literal", value: 7 } },
+      { row: 1, col: 6, value: { kind: "literal", value: 8 } },
     ]);
     expect(warnings.map((warning) => [warning.cell, warning.message])).toEqual([
-      ["C1", "Excel array formula was neutralized because its range semantics are unsupported"],
+      [
+        "C1",
+        "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
+      ],
+      ["G1", "Excel data table was kept as the values it saved, which do not recalculate"],
     ]);
   });
 

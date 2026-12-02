@@ -98,7 +98,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     ]);
   });
 
-  it("ports case 15: neutralizes array and data-table formulas with exact warnings", async () => {
+  it("ports case 15: reads an array formula as a spill and a data table as its saved values, with exact warnings", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       one_sheet(
@@ -106,7 +106,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    expect(valuesOf(imported)).toEqual([literal("=A2"), literal("=B2")]);
+    expect(valuesOf(imported)).toEqual([{ kind: "formula", src: "=A2" }, literal(null)]);
     expect(warnings).toEqual([
       expect.objectContaining({ code: "unsupported-feature", cell: "A1" }),
       expect.objectContaining({ code: "unsupported-feature", cell: "B1" }),
@@ -686,13 +686,19 @@ describe("local deterministic and adversarial XLSX gates", () => {
         "xl/styles.xml": (xml) => xml.replace("<b/>", "<i/>"),
         "xl/workbook.xml": (xml) => xml.replace('name="OldName"', 'name="NewName"'),
         "xl/comments1.xml": (xml) => xml.replace("old note", "new note"),
+        // Shown in Excel: the note's client data gains `<x:Visible/>`, here between line breaks.
+        "xl/drawings/vmlDrawing1.vml": (vml) =>
+          vml.replace(
+            "</x:Column></x:ClientData>",
+            "</x:Column>\n   <x:Visible/>\n  </x:ClientData>",
+          ),
       }),
     );
     const imported_sheet = sheetAt(imported);
     expect(valuesOf(imported)).toEqual([literal("native")]);
     expect(imported_sheet.cells[0]?.cells[0]?.style).toEqual({ italic: true });
     expect(imported.workbook.namedRanges?.[0]?.name).toBe("NewName");
-    expect(imported_sheet.notes?.[0]?.text).toBe("new note");
+    expect(imported_sheet.notes?.[0]).toMatchObject({ text: "new note", visible: true });
     expect([imported_sheet.frozenRows, imported_sheet.frozenCols]).toEqual([undefined, 1]);
   });
 

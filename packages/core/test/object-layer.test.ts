@@ -19,7 +19,8 @@ const NAME_WIDTH = 160;
 
 const original_raf = globalThis.requestAnimationFrame;
 let restore_stubs: () => void;
-const grids: GridImpl[] = [];
+/** Each mounted grid and the host it was mounted in, destroyed after its test. */
+const hosts = new Map<GridImpl, HTMLElement>();
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -35,7 +36,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const grid of grids.splice(0)) grid.destroy();
+  for (const grid of hosts.keys()) grid.destroy();
+  hosts.clear();
   setChartRendererFactory(null);
   restore_stubs();
   globalThis.requestAnimationFrame = original_raf;
@@ -66,13 +68,17 @@ function mount_grid(options: Partial<GridOptions> = {}, workbook = makeWorkbook(
   Object.defineProperty(host, "clientHeight", { value: 400, configurable: true });
   document.body.appendChild(host);
   const grid = new GridImpl(host, { workbook, config: { tabs: false }, ...options });
-  grids.push(grid);
+  hosts.set(grid, host);
   return grid;
 }
 
+/**
+ * The host this file mounted `grid` in. Not the document's first
+ * `.sheetwrite`: a file that ran before this one may have left its grid.
+ */
 function host_of(grid: GridImpl): HTMLElement {
-  const host = document.querySelector<HTMLElement>(".sheetwrite");
-  if (!host || grids.at(-1) !== grid) throw new Error("expected the grid host");
+  const host = hosts.get(grid);
+  if (!host) throw new Error("expected the grid host");
   return host;
 }
 

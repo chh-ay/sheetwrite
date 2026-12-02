@@ -126,13 +126,14 @@ export function tableXml(
   sheetName: string,
   context: XlsxCodecContext,
   styles: StylesRegistry,
-  queryTable: boolean,
+  /** The `queryTableFieldId` of each column when a query fills the table. */
+  queryTableFieldIds: readonly number[] | undefined,
 ): Uint8Array {
   const ref = areaA1(table.range);
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${queryTable ? ' tableType="queryTable"' : ""} headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}">`,
+    `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${queryTableFieldIds ? ' tableType="queryTable"' : ""} headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}">`,
   );
   const warn_rule_loss = (message: string): void => {
     emitWarning(context, { code: "unsupported-feature", message, sheet: sheetName });
@@ -145,7 +146,7 @@ export function tableXml(
       column.totalsRowFormula !== undefined &&
       formulaContainsExternalReference(column.totalsRowFormula.text);
     xml.append(
-      `<tableColumn id="${index + 1}"${queryTable ? ` queryTableFieldId="${index + 1}"` : ""} name="${escapeXml(encodeXstring(column.name))}"${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !external_totals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
+      `<tableColumn id="${index + 1}"${queryTableFieldIds ? ` queryTableFieldId="${queryTableFieldIds[index] ?? index + 1}"` : ""} name="${escapeXml(encodeXstring(column.name))}"${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !external_totals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
     );
     for (const formula of [column.calculatedColumnFormula, column.totalsRowFormula]) {
       if (!formula) continue;

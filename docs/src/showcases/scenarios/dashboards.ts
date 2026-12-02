@@ -55,7 +55,8 @@ function pivot(id: string, name: string, row_field: string): PivotDefinition {
     anchor: { row: 0, col: 0 },
     rows: [field(row_field)],
     columns: [],
-    values: [{ field: field("revenue"), aggregation: "SUM", name: "Revenue", numberFormat: MONEY }],
+    // "Sum of Revenue", as Excel names it: a value named like its field is refused.
+    values: [{ field: field("revenue"), aggregation: "SUM", numberFormat: MONEY }],
   };
 }
 

@@ -490,15 +490,17 @@ export interface GridActions {
   nextNote(): void;
   /**
    * Excel's Show/Hide Note: keep the focus cell's note on screen beside its
-   * cell, or stop keeping it there. As Excel for the web pins a note, this
-   * lasts for the session; it is not saved in the workbook. Does nothing on a
-   * cell without a note. Its command state is `showHideNote`.
+   * cell, or stop keeping it there, as one undoable step. The note's
+   * `visible` is saved in the workbook and in XLSX, as Excel saves it. Does
+   * nothing on a cell without a note or on a read-only grid. Its command
+   * state is `showHideNote`.
    */
   showHideNote(): void;
   /**
    * Excel's Show All Notes: show every note beside its cell, on every sheet,
-   * or go back to the notes shown one by one. Like {@link GridActions.showHideNote},
-   * it lasts for the session. Its command state is `showAllNotes`.
+   * or only the notes shown with {@link GridActions.showHideNote}. Like
+   * Excel's, it is a display setting for the session, not saved in the
+   * workbook. Its command state is `showAllNotes`.
    */
   showAllNotes(): void;
   /**
@@ -1353,9 +1355,11 @@ export interface Grid {
    * stay on its row. Typing, F2 and Backspace edit it in the spreadsheet
    * shell's formula bar; a grid without a formula bar does nothing on them,
    * as the cell has no place on screen for its editor. A spreadsheet accepts
-   * any column up to Excel's XFD and widens to it, however narrow the grid;
-   * a data grid only its own columns. Returns false, changing nothing, for a
-   * cell outside the sheet.
+   * any column up to Excel's XFD and widens to it, however narrow the grid,
+   * and any row up to Excel's 1,048,576: rows past the sheet's last row are
+   * added as one undoable change, which a read-only grid or the store's row
+   * limit refuses. A data grid accepts only its own rows and columns. Returns
+   * false, changing nothing, for a cell outside the sheet.
    */
   goToCell(addr: CellAddress): boolean;
   /**
@@ -1819,7 +1823,10 @@ export interface Grid {
    * whole transaction (`"atomic"`) or only itself (`"partial"`).
    */
   setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
-  /** Set the plain-text note on `addr`; null or an empty string removes it. */
+  /**
+   * Set the plain-text note on `addr`; null or an empty string removes it. A
+   * note keeps its visibility (`CellNote.visible`); a new note is hidden.
+   */
   setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
   /** The note on `addr`, or null. */
   getNote(addr: CellAddress): string | null;

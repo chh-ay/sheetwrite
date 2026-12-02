@@ -135,9 +135,9 @@ impl CellStore {
         }
 
         self.sheet_lookup.retain(|_, handle| *handle != sheet);
-        self.sheet_names[sheet] = name.to_owned();
+        let old_name = std::mem::replace(&mut self.sheet_names[sheet], name.to_owned());
         self.sheet_lookup.insert(name_key, sheet);
-        self.rename_sheet_in_named_formulas(sheet as u32, name);
+        self.rename_sheet_in_named_formulas(sheet as u32, &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(id, name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -187,6 +187,9 @@ impl CellStore {
             !removed
         });
         self.remove_sheet_from_named_formulas(sheet as u32, &mut changed_names);
+        self.bindings
+            .names
+            .forget_qualifying_sheet(sheet as u32, &mut changed_names);
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
