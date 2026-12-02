@@ -291,6 +291,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "WorkbookSnapshot",
       "XlsxSourceDependency",
       "XlsxSourceGraph",
+      "XlsxSourceLinks",
       "XlsxSourcePart",
       "XlsxSourceSnapshot",
       "XlsxUnsupportedQuery",
