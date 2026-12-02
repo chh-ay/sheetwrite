@@ -1,7 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreWorkspaces": ["bench", "docs", "packages/wasm", "packages/formulas"],
+  "ignoreWorkspaces": ["docs", "packages/wasm", "packages/formulas"],
   "ignoreIssues": {
+    "bench/src/dataset.ts": ["exports"],
+    "bench/src/render-gate.ts": ["exports", "types"],
+    "bench/src/render-protocol.ts": ["exports", "types"],
+    "bench/src/render-scenarios.ts": ["exports", "types"],
     "scripts/conformance/*.ts": ["exports", "types"],
     "scripts/docs-performance.ts": ["exports"],
     "scripts/excel-checks/*.ts": ["exports", "types"]
@@ -72,6 +76,15 @@
         "bench/enron/build.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.ts", "bench/**/*.ts"]
+    },
+    "bench": {
+      "entry": [
+        "test/**/*.test.ts",
+        "src/{render-bench,analytics-page,forced-layout-page,grid-lifetime-page}.ts",
+        "src/xlsx-bench-worker.ts",
+        "src/{adapter-lifetime-bench,engine-memory-release-bench,grid-lifetime-browser-bench,release-comparison}.ts"
+      ],
+      "project": ["src/**/*.{ts,mjs}", "test/**/*.ts"]
     }
   }
 }

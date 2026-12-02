@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 
 import { optionValue } from "./cli-options.js";
+import { finite, record } from "./harness.js";
 import {
   INTERACTION_CEILING_KEYS,
   INTERACTION_CEILINGS,
@@ -90,20 +91,6 @@ interface ProfileSample {
   readonly pid: number;
   readonly tid: number;
   readonly url: string | undefined;
-}
-
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
-function finite(value: unknown, path: string, minimum = Number.NEGATIVE_INFINITY): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
-    throw new TypeError(`${path} must be a finite number >= ${minimum}`);
-  }
-  return value;
 }
 
 /** Run one isolated worker process and read the artifact it prints last. */

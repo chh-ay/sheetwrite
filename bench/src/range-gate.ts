@@ -48,7 +48,7 @@ export interface RangeGateArtifact extends GateIdentity {
   readonly results: readonly RangeStructuralResult[];
 }
 
-export const STRUCTURAL_METRICS = [
+const STRUCTURAL_METRICS = [
   "addressedCells",
   "heapDeltaBytes",
   "wasmDeltaBytes",
@@ -67,7 +67,7 @@ export const STRUCTURAL_METRICS = [
   "historyBytes",
 ] as const;
 
-export function rangeResultKey(result: Pick<RangeStructuralResult, "rows" | "workload">): string {
+function range_result_key(result: Pick<RangeStructuralResult, "rows" | "workload">): string {
   return `${result.rows}:${result.workload}`;
 }
 
@@ -83,11 +83,11 @@ export function validateRangeArtifact(
   validateExactMatrix(
     "range",
     expected,
-    artifact.results.map((result) => rangeResultKey(result)),
+    artifact.results.map((result) => range_result_key(result)),
   );
 
   for (const result of artifact.results) {
-    const path = `range.${rangeResultKey(result)}`;
+    const path = `range.${range_result_key(result)}`;
     if (!Number.isInteger(result.rows) || result.rows <= 0) {
       throw new Error(`${path}.rows must be a positive integer`);
     }
