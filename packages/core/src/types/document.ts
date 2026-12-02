@@ -729,6 +729,23 @@ export interface XlsxSourceDependency {
   readonly digest: string;
 }
 
+/**
+ * Workbook objects that a kept part names by the numbers Excel gave them. A
+ * save writes the numbers they have in the new file, and drops the part once
+ * one of them is gone.
+ */
+export interface XlsxSourceLinks {
+  /** `WorkbookTable.id` of the table the part belongs to or filters. */
+  readonly table?: string;
+  /**
+   * Column IDs of `table`, in the order the part names them: the columns a
+   * query table fills, or the column a table slicer lists.
+   */
+  readonly columns?: readonly string[];
+  /** Sheets in the order the part names them, such as those of the PivotTables a slicer filters. */
+  readonly sheets?: readonly SheetId[];
+}
+
 /** One relationship from the package, workbook, or a sheet to a retained part graph. */
 export interface XlsxSourceGraph {
   /** Which part holds the relationship: the package root, the workbook, or a sheet. */
@@ -760,6 +777,8 @@ export interface XlsxSourceGraph {
    * a member that the next XLSX save would drop.
    */
   readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
+  /** Tables, columns and sheets that the kept parts name by Excel's numbers. */
+  readonly links?: XlsxSourceLinks;
   /** Every retained part reached from `target`, including `.rels` parts. */
   readonly parts: readonly string[];
   /** Sheets the graph reads; a change to any of them drops the graph on save. */

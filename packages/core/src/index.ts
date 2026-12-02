@@ -479,6 +479,7 @@ export type {
   WorkbookTableXmlElement,
   XlsxSourceDependency,
   XlsxSourceGraph,
+  XlsxSourceLinks,
   XlsxSourcePart,
   XlsxSourceSnapshot,
   XlsxUnsupportedQuery,
