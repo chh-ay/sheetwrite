@@ -2,8 +2,13 @@ import ReactSnippet from "@docs/components/landing/snippets/react.mdx";
 import SvelteSnippet from "@docs/components/landing/snippets/svelte.mdx";
 import VanillaSnippet from "@docs/components/landing/snippets/vanilla.mdx";
 import VueSnippet from "@docs/components/landing/snippets/vue.mdx";
-// Named imports, so only these three numbers are read.
-import { localPassed, regressions, totalTests } from "@docs/generated/compatibility-summary.json";
+// Named imports, so only these four numbers are read.
+import {
+  excelRecordedChecks,
+  localPassed,
+  totalTests,
+  unsupported,
+} from "@docs/generated/compatibility-summary.json";
 import landingBench from "@docs/generated/landing-bench.json";
 // The speed story: markup the docs generator built from the committed captures.
 import speedStory from "@docs/generated/landing-story.html?raw";
@@ -274,16 +279,17 @@ function Landing() {
                     </div>
                   )}
                 </Show>
+                {/* The expected values come from Sheetwrite's check generator, so the
+                    pass count says nothing about Excel; the Excel count stands beside it. */}
                 <div>
                   <dt>
-                    {localPassed.toLocaleString("en")} / {totalTests.toLocaleString("en")}
+                    {localPassed.toLocaleString("en")} /{" "}
+                    {(totalTests - unsupported).toLocaleString("en")}
                   </dt>
                   <dd>
-                    checks{" "}
-                    <a href="/docs/reference/compatibility-results/">
-                      match Excel's documented results
-                    </a>
-                    , {regressions} regressions
+                    <a href="/showcases/interoperability/#vault">generated checks</a> pass;{" "}
+                    <strong>{excelRecordedChecks.toLocaleString("en")} recorded from Excel</strong>{" "}
+                    so far
                   </dd>
                 </div>
                 <Show when={downloads}>

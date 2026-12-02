@@ -20,7 +20,7 @@ import {
 } from "../editor-textarea.js";
 import { FormulaAssist } from "../formula-assist.js";
 import { dialogHostOf } from "../grid-dialogs.js";
-import { formulaNameKey } from "../name-key.js";
+import { formulaNameKey, sheetNameKey } from "../name-key.js";
 import { parseRangeText } from "../panels/range-text.js";
 import { Scope } from "../scope.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
@@ -114,21 +114,32 @@ function defined_range(
 /**
  * Where the defined name or table `text` goes on the active sheet, as Excel's
  * name box looks it up: a name scoped to the active sheet, then a workbook
- * name, then a table, whose name stands for its data rows. `null` for a name
- * that holds a formula other than one reference, such as a constant;
- * `undefined` when nothing has the name.
+ * name, then a table, whose name stands for its data rows. A name qualified
+ * by a sheet (`Sheet2!Rate`, `'5 Day Roll'!RollLiquids`) is looked up as on
+ * that sheet: its own name, then a workbook name. `null` for a name that
+ * holds a formula other than one reference, such as a constant; `undefined`
+ * when nothing has the name.
  */
 function name_target(grid: Grid, text: string): Range | null | undefined {
   const workbook = grid.store.getWorkbook();
-  const active = grid.getActiveSheet();
-  const key = formulaNameKey(text);
+  const bang = text.lastIndexOf("!");
+  const qualifier = bang < 0 ? undefined : unquoted_sheet_name(text.slice(0, bang));
+  const qualifying_sheet =
+    qualifier === undefined
+      ? undefined
+      : workbook.sheets.find((sheet) => sheetNameKey(sheet.name) === sheetNameKey(qualifier));
+  if (bang >= 0 && qualifying_sheet === undefined) return undefined;
+  const scope = qualifying_sheet?.id ?? grid.getActiveSheet();
+  const key = formulaNameKey(text.slice(bang + 1));
   const names = (workbook.namedRanges ?? []).filter(
     (definition) => formulaNameKey(definition.name) === key,
   );
   const named =
-    names.find((definition) => definition.scope === active) ??
+    names.find((definition) => definition.scope === scope) ??
     names.find((definition) => definition.scope === undefined);
-  if (named !== undefined) return defined_range(named, workbook.sheets, named.scope ?? active);
+  if (named !== undefined) return defined_range(named, workbook.sheets, named.scope ?? scope);
+  // A table's name is the workbook's; a sheet never qualifies it.
+  if (qualifying_sheet !== undefined) return undefined;
 
   for (const sheet of workbook.sheets) {
     const table = sheet.tables?.find((candidate) => formulaNameKey(candidate.name) === key);
@@ -141,6 +152,13 @@ function name_target(grid: Grid, text: string): Range | null | undefined {
       : { ...table.range, start: { ...start, row: first }, end: { ...end, row: last } };
   }
   return undefined;
+}
+
+/** The sheet name a qualifier writes, without its quotes: `'5 Day Roll'` is `5 Day Roll`. */
+function unquoted_sheet_name(qualifier: string): string {
+  return qualifier.length > 1 && qualifier.startsWith("'") && qualifier.endsWith("'")
+    ? qualifier.slice(1, -1).replaceAll("''", "'")
+    : qualifier;
 }
 
 /**

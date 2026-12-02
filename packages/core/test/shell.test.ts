@@ -395,6 +395,8 @@ describe("createNameBox", () => {
     const cases: [typed: string, outcome: "defines" | "refuses" | [Selection, shows: string]][] = [
       ["Region", [{ kind: "range", range: range(1, 1, 3, 2) }, "Region"]],
       ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      // A sheet-qualified name, as Excel writes one scoped to a sheet.
+      ["'Sheet 1'!Totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
       ["Orders", [{ kind: "range", range: range(10, 0, 12, 1) }, "A11"]],
       ["Budget", "defines"],
       // Not cell references: SALES and XFE are past column XFD.

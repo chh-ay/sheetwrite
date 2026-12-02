@@ -65,6 +65,8 @@ The payload is base64-encoded for JSON-safe persistence: about four thirds of it
 | VBA project (`.xlsm`), customXml items, XML maps, data connections, theme, core and custom document properties | Always: they do not read cells. Macro workbooks retain the macro content type. |
 | Images and other drawings without charts, single-cell XML tables | Their sheet still exists and no row or column on it was inserted, removed, moved, resized, hidden or merged. |
 | Charts that the chart model cannot hold, and pivot tables that Sheetwrite cannot represent, with their caches | No cell on any sheet changed, no sheet was renamed or removed, and no defined name changed. |
+| Excel slicers and timelines, with their caches | What they filter is still kept, and so is their sheet's drawing. See [Excel slicers and timelines](#excel-slicers-and-timelines). |
+| Query tables | Their table still has the columns the query fills, and the data connections are kept. See [Query tables](#query-tables). |
 
 Shared parts such as a pivot and its cache form one graph: they are kept or dropped together.
 
@@ -78,15 +80,29 @@ and reports a `query-loss` warning. With a Power Query codec, export writes new
 parts for the current queries instead. See
 [Power Query in XLSX](/docs/features/data/data-operations/#power-query-in-xlsx).
 
+### Excel slicers and timelines
+
+Excel slicers and timelines ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.1.4, 2.1.5 and 2.3.2) are kept parts. A slicer or timeline cache names the table column or the PivotTables it filters, a slicers or timelines part holds the slicers of one sheet, and the sheet's drawing holds one shape for each slicer. Export lists the caches and the slicers parts again in the `extLst` of `workbook.xml` and of the sheet, and writes the table, column and sheet numbers of the saved file into the caches. Sheetwrite does not show the slicers or apply their filters; they work again when Excel opens the file.
+
+A slicer or timeline is dropped with an `unsupported-feature` warning that names it, and its shape is removed from the drawing, when:
+
+- It filters a pivot table that imports as a [pivot definition](/docs/features/analysis/pivot-tables/#xlsx-saves), because export writes that pivot table anew. It will be kept once Sheetwrite writes slicers with the pivot tables it writes.
+- The table column it lists was removed, or a kept pivot table it filters was dropped. A kept pivot table is dropped when any cell changes.
+- Its sheet's drawing was dropped, for example because a row was inserted on that sheet.
+
+The `Slicer_*` and `NativeTimeline_*` defined names that Excel writes for them import as names that hold `#N/A`, so formulas that refer to them still resolve; see [Defined names](/docs/import-export/xlsx-import/#defined-names). Sheetwrite's own slicers are [dashboard slicers](/docs/features/analysis/dashboards/#slicers), which only a dashboard sheet holds, so Excel slicers on a worksheet do not become Sheetwrite slicers.
+
+### Query tables
+
+A query table is a table that a data connection fills ([ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 1, section 18.12). Import keeps its `queryTable` part, and export writes the table as a query table again, with the part's fields renumbered to the table's columns, so Excel can [refresh it](https://support.microsoft.com/en-us/office/refresh-an-external-data-connection-in-excel-1524175f-777a-48fc-8fc7-c8514b984440) from the kept `xl/connections.xml`. Sheetwrite does not refresh it. The part is dropped with a warning when the data connections were dropped, or when the table was removed or gained or lost a column that the query fills.
+
 ## Drops and warnings
 
 Parts reached through a relationship into worksheet, table, styles or workbook parts are dropped because Sheetwrite rewrites those parts. External links that are not workbooks (DDE and OLE links), chart sheets, digital signatures and graphs whose relationships point outside the kept parts are also dropped with warnings.
 
-Excel slicers and timelines are dropped with an `unsupported-feature` warning for each slicer cache, slicer, timeline cache and timeline part. Sheetwrite does not model them, and Excel lists their caches in `workbook.xml`, which Sheetwrite rewrites. The `Slicer_*` and `NativeTimeline_*` defined names that Excel writes for them import as names that hold `#N/A`, so formulas that refer to them still resolve; see [Defined names](/docs/import-export/xlsx-import/#defined-names). Sheetwrite's own slicers are [dashboard slicers](/docs/features/analysis/dashboards/#slicers).
-
 `resourceLimits.maxPreservedBytes` defaults to 64 MiB of compressed data. A graph over this kept-part budget is dropped with a warning rather than making preservation unbounded. This is distinct from hard input/decompression resource failures.
 
-Kept parts retain their names and their own `.rels` bytes. New workbook, sheet and package relationship IDs point at them. Pivot caches are re-listed in `workbook.xml`; each kept part receives its content-type override. Relationship and content-type validity does not mean the graph is editable in Sheetwrite.
+Kept parts retain their names and their own `.rels` bytes. New workbook, sheet and package relationship IDs point at them. Pivot caches are re-listed in `workbook.xml`, and slicer and timeline parts in the `extLst` of the workbook and their sheet; each kept part receives its content-type override. Relationship and content-type validity does not mean the graph is editable in Sheetwrite.
 
 ### Excel data model
 
