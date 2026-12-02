@@ -23,6 +23,8 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
+import { storeFunctions } from "./functions/registry.js";
+import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import { listButtonRect } from "./overlay-painter.js";
@@ -977,6 +979,7 @@ export class InteractionSessions {
       complete: this.completion(edit_cell.row, edit_cell.col, initial !== undefined),
       onMode: () => this.report_cell_mode(),
       onRefuse: (message) => this.refuse_formula(message),
+      functions: this.call_functions(),
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
@@ -1000,6 +1003,25 @@ export class InteractionSessions {
       decoration: lines.filter(Boolean).join(" ") || "none",
       pad: cellPadding(this.deps.zoom()),
     };
+  }
+
+  /**
+   * The functions an edit's formula can call, by upper-case name, for the
+   * argument counts Enter checks. The list loads with each edit, since host
+   * functions can change between edits; until it arrives the map is empty.
+   */
+  private call_functions(): () => ReadonlyMap<string, FormulaFunctionMetadata> {
+    let by_name: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
+    storeFunctions(this.deps.store).then(
+      (functions) => {
+        by_name = new Map(functions.map((fn) => [fn.name.toUpperCase(), fn]));
+      },
+      (error: unknown) => {
+        // Enter still refuses syntax errors and values where a reference must be.
+        console.warn("Sheetwrite: the function list for argument counts did not load", error);
+      },
+    );
+    return () => by_name;
   }
 
   /** Excel's message for a formula that does not parse, with what is wrong with it. */

@@ -98,6 +98,8 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=PI(1/0)", "#VALUE!"),
             ("=COUNTIF(A1:A2)", "#VALUE!"),
             ("=COUNTIF(1,\">0\")", "#VALUE!"),
+            // A value where a reference must be, which Excel refuses at entry.
+            ("=COUNTBLANK(0)", "#VALUE!"),
             ("=COUNTIF(A1:A2,1/0)", "#DIV/0!"),
             ("=COUNTIFS()", "#VALUE!"),
             ("=COUNTIFS(A1:A2,\">0\",B1:B3,\">0\")", "#VALUE!"),

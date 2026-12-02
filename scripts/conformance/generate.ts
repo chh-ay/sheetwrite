@@ -274,7 +274,10 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: 'TRIMRANGE(C1)="2"',
     boundary: "TRIMRANGE(C1)=0",
   },
+  // The halving of LOOKUP compares the text "2" with no number, so it finds
+  // nothing.
   LOOKUP: {
+    mixed: "ISNA(LOOKUP(C1,A1:A3,B1:B3))",
     "range-array": "ISERROR(LOOKUP(C1:C2,A1:A3,B1:B3))=ISERROR(VLOOKUP(C1:C2,A1:B3,2))",
   },
   "ERROR.TYPE": {
@@ -329,7 +332,12 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   // The COUNT page: error values are not counted. The COUNTA page: they are.
   COUNT: { error: "COUNT(1/0,2,3)=2" },
   COUNTA: { mixed: "COUNTA(C1,2,3)=3", error: "COUNTA(1/0,2,3)=3" },
-  COUNTBLANK: { empty: "COUNTBLANK(C1)=1", mixed: "COUNTBLANK(C1)=0" },
+  // COUNTBLANK(0) is refused at entry, so the boundary states the count.
+  COUNTBLANK: {
+    empty: "COUNTBLANK(C1)=1",
+    mixed: "COUNTBLANK(C1)=0",
+    boundary: "COUNTBLANK(C1)=0",
+  },
   // The SUMPRODUCT page: a non-numeric entry, such as the text in C1, is 0.
   SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=0" },
   SUBTOTAL: { mixed: "SUBTOTAL(C1,A1:A3)=3" },
@@ -352,7 +360,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     empty: "OFFSET(A1,C1,1)=1",
     mixed: "OFFSET(A1,C1,1)=3",
     error:
-      'AND(ISERROR(OFFSET(A1,1/0,0)),ISERROR(OFFSET(A1,-1,0)),ISERROR(OFFSET(A1,0,0,0)),ISERROR(OFFSET(1,0,0)),ISERROR(OFFSET(A1,"bad",0)))',
+      'AND(ISERROR(OFFSET(A1,1/0,0)),ISERROR(OFFSET(A1,-1,0)),ISERROR(OFFSET(A1,0,0,0)),ISERROR(OFFSET(A1,"bad",0)))',
     boundary: "OFFSET(A1,C1,C1)=-100",
     "range-array": "SUM(OFFSET(C1:C2,0,0))=3",
   },
@@ -367,11 +375,18 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   AREAS: {
     empty: "AREAS(C1)=1",
     mixed: "AREAS((C1,C2))=2",
-    error: "AND(ISERROR(AREAS(1/0)),ISERROR(AREAS(1)))",
     boundary: "AREAS(C1:C1048576)=1",
     "range-array": "AREAS((C1:C2,C1:C2,C1))=3",
   },
-  T: { "range-array": "TYPE(T(C1:C2))=16" },
+  // N and T read the top-left cell of a range: 1, which T shows as "".
+  N: { "range-array": "N(C1:C2)=1" },
+  T: { "range-array": 'T(C1:C2)=""' },
+  // SEQUENCE and HYPERLINK lift over a range; each SEQUENCE element keeps
+  // the top-left value of its own sequence, 1.
+  SEQUENCE: { "range-array": "AND(ROWS(SEQUENCE(C1:C2,2))=2,SUM(SEQUENCE(C1:C2,2))=2)" },
+  HYPERLINK: {
+    "range-array": 'AND(ROWS(HYPERLINK(C1:C2,"Docs"))=2,INDEX(HYPERLINK(C1:C2,"Docs"),2)="Docs")',
+  },
   // Random results cannot equal a baseline call, so each category pins an
   // interval with one integer instead.
   RANDBETWEEN: {
@@ -477,6 +492,18 @@ const REFUSED_ARGUMENT_CATEGORY: Readonly<
   NA: "boundary",
 };
 
+/**
+ * Functions whose first argument must be a reference. Excel refuses the
+ * error category's call, which gives it `1/0`, when the formula is entered
+ * (`=COUNTIF(1/0,">1")`); Sheetwrite's formula bar refuses it too, and a
+ * loaded file's cell shows #VALUE!.
+ */
+const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
+  "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS".split(
+    " ",
+  ),
+);
+
 /** The input each category passes to the function it checks. */
 const CATEGORY_ARGUMENT: Readonly<
   Record<Exclude<SemanticCategory, "mutation" | "normal">, string>
@@ -512,7 +539,7 @@ const DIRECT_ERROR_EXPECTATIONS: Readonly<
     ),
   ),
   "range-array": new Set(
-    "N DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH SEQUENCE IRR".split(
+    "DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH IRR".split(
       " ",
     ),
   ),
@@ -752,6 +779,21 @@ function category_formula(
       ...subject.inputs,
       ...category_inputs,
     ]);
+  }
+  if (
+    category === "error" &&
+    subject.subject.kind === "function" &&
+    REFUSED_REFERENCE_ARGUMENT.has(subject.subject.name)
+  ) {
+    // The second variant wraps the value in parentheses, so the two cases differ.
+    const value = variant === 0 ? "1/0" : "(1/0)";
+    return {
+      formula: `=${subject.subject.name}(${replace_first_argument(subject.argumentsSource, value)})`,
+      inputs: subject.inputs,
+      oracle:
+        "Excel refuses a value where the argument must be a reference when the formula is entered; Sheetwrite's formula bar refuses it too, and the cell of a loaded file shows #VALUE!.",
+      expected: { type: "error", error: "#VALUE!" },
+    };
   }
   const direct_override =
     subject.subject.kind === "function"

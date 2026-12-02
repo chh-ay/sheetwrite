@@ -1367,8 +1367,12 @@ function coercion_check(): BuiltCheck {
     `LARGE(${text},1)`,
     `PERCENTILE.INC(${text},0.5)`,
     `LOOKUP(${text},{-100;60;60},{1;2;3})`,
+    'LOOKUP(2,1/({1;0;1}=1),{"a";"b";"c"})',
+    "MATCH(1,{1,1,1},1)",
     `N(${numbers})`,
     `T(${numbers})`,
+    `SUM(SEQUENCE(${numbers},2))`,
+    `ROWS(HYPERLINK(${numbers},"Docs"))`,
   ];
   sheet.results(
     INPUT_ROW,
