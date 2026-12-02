@@ -56,7 +56,12 @@ function path_key(values: readonly CellScalar[]): string {
   return values.map(item_key).join("\u0000");
 }
 
-/** The data rows of `range` on its sheet, with their header names. */
+/**
+ * The data rows of `range` on its sheet, with their header names. Each
+ * cell keeps the number format it shows: its own, else its column's (a date
+ * column without one shows `m/d/yyyy`), so dates list as dates, as Excel's
+ * Show Details copies them.
+ */
 function read_block(
   grid: Grid,
   range: { sheet: string; start: { row: number; col: number }; end: { row: number; col: number } },
@@ -65,6 +70,16 @@ function read_block(
   const width = range.end.col - range.start.col + 1;
   const rows = range.end.row - range.start.row + 1;
   const columns = Array.from({ length: width }, (_, offset) => range.start.col + offset);
+  const sheet_columns =
+    grid.store.getWorkbook().sheets.find((sheet) => sheet.id === range.sheet)?.columns ?? [];
+  const column_formats = columns.map((col) => {
+    const column = sheet_columns[col];
+    return (
+      column?.cellStyle?.numberFormat ??
+      column?.numberFormat ??
+      (column?.type === "date" ? "m/d/yyyy" : undefined)
+    );
+  });
   const values: CellScalar[] = [];
   const formats: (string | undefined)[] = [];
   for (let start = range.start.row; start <= range.end.row; start += READ_CHUNK_ROWS) {
@@ -75,7 +90,9 @@ function read_block(
         if (window) {
           const index = (row - start) * width + offset;
           values.push(window.values[index] ?? null);
-          formats.push(window.styles[window.styleIds[index] ?? 0]?.numberFormat);
+          formats.push(
+            window.styles[window.styleIds[index] ?? 0]?.numberFormat ?? column_formats[offset],
+          );
         } else {
           const cell = grid.store.getCell({
             sheet: range.sheet,
@@ -83,7 +100,7 @@ function read_block(
             col: range.start.col + offset,
           });
           values.push(cell.resolved);
-          formats.push(cell.style.numberFormat);
+          formats.push(cell.style.numberFormat ?? column_formats[offset]);
         }
       }
     }
