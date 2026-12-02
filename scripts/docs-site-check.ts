@@ -21,10 +21,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { SITE_URL } from "../docs/src/lib/seo.js";
+import { NOINDEX_ROUTES } from "./normalize-sitemap.js";
 
 const repository_root = resolve(import.meta.dir, "..");
 const PUBLISHED_URLS = join(repository_root, "docs/published-urls.txt");
-const NOINDEX_ROUTES = [/^\/test\//, /^\/docs\/proof\//, /^\/404\/$/];
 /** Fewer characters of main text than this is a page whose content renders only in the browser. */
 const MIN_MAIN_TEXT = 200;
 const PERMANENT = new Set([301, 308]);

@@ -21,6 +21,7 @@ const FORMULA_OVERVIEW_ROUTE = "reference/formula-functions.md";
  * Where each old heading of the single-page formula reference lives now. An
  * old heading forwards only when exactly one family page holds it; shared
  * headings ("Signature profiles") stay on the overview.
+ * @public `docs/src/lib/moved-headings.ts` reads it.
  */
 export function formulaHeadingTargets(
   formulaPages: readonly FormulaReferencePage[],

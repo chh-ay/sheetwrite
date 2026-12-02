@@ -117,21 +117,62 @@
   border-color: var(--sheetwrite-color-danger-ink);
 }
 
+/* Excel's default PivotStyleLight16 draws in Office Accent 1: Lighter 80 %
+   fills and Lighter 40 % lines, tinted toward the surface as the grid's
+   pivots are, so they read in a light and a dark theme alike. */
 .sheetwrite-dashboard-pivot {
+  --sheetwrite-pivot-fill: color-mix(
+    in srgb,
+    var(--sheetwrite-pivot-accent) 20%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-pivot-line: color-mix(
+    in srgb,
+    var(--sheetwrite-pivot-accent) 60%,
+    var(--sheetwrite-color-surface)
+  );
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
 
+/* Labels are bold only where the style makes them so, as in Excel. A
+   compact row label moves one indent step in per level. */
 .sheetwrite-dashboard-pivot th,
 .sheetwrite-dashboard-pivot td {
   padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  padding-inline-start: calc(
+    var(--sheetwrite-space-3) + var(--sheetwrite-pivot-indent, 0) * var(--sheetwrite-indent-step)
+  );
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  font-weight: normal;
   text-align: start;
   white-space: nowrap;
 }
 
 .sheetwrite-dashboard-pivot td {
   text-align: end;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-band {
+  background: var(--sheetwrite-pivot-fill);
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-header,
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-grand-total {
+  background: var(--sheetwrite-pivot-fill);
+  font-weight: bold;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-total {
+  font-weight: bold;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-header-edge {
+  border-bottom-color: var(--sheetwrite-pivot-line);
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-grand-total {
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-pivot-line);
 }
 
 /* A slicer's body: Clear, then its values, on one wrapping line, so a short

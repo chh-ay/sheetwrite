@@ -267,7 +267,7 @@ export function adapterContractIssues(manifest: PublicApiManifest): string[] {
   return failures;
 }
 
-export async function expectedGeneratedFiles(manifest: PublicApiManifest): Promise<ExpectedFile[]> {
+async function expected_generated_files(manifest: PublicApiManifest): Promise<ExpectedFile[]> {
   const compatibility_issues = [
     ...collectCompatibilityIssues(
       COMPATIBILITY_INVENTORY,
@@ -730,7 +730,7 @@ export async function generateDocs(analysis: PublicApiAnalysis): Promise<string>
   );
   if (fatal_issues.length > 0)
     throw new Error(fatal_issues.map((issue) => issue.message).join("\n"));
-  const expected = await expectedGeneratedFiles(analysis.manifest);
+  const expected = await expected_generated_files(analysis.manifest);
   await remove_stale_generated_files(expected);
   for (const file of expected) await writeIfChanged(file.path, file.content);
   const entry_count = analysis.manifest.packages.reduce(
@@ -825,7 +825,7 @@ function require_api_examples(manifest: PublicApiManifest): void {
  */
 export async function verifyDocs(analysis: PublicApiAnalysis): Promise<string> {
   require_api_examples(analysis.manifest);
-  const expected = await expectedGeneratedFiles(analysis.manifest);
+  const expected = await expected_generated_files(analysis.manifest);
   const failures = await check_docs(analysis.manifest, expected, analysis.issues);
 
   // The showcase capability contract gates the docs build: a capability
