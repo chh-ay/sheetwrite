@@ -118,11 +118,19 @@ export interface Viewport {
    */
   filteredRows?: { start: number; end: number };
   /**
-   * The AutoFilter header cells in view: their view row and their first and
-   * last columns. Their text lays out in a box that ends before the filter
-   * button, as in Excel.
+   * The header cells in view that hold a filter button: an AutoFilter's
+   * header row and a pivot's field captions, each as a view row and its
+   * first and last columns. Their text lays out in a box that ends before
+   * the filter button, as in Excel.
    */
-  filterHeader?: { row: number; start: number; end: number };
+  filterHeaders?: readonly FilterHeaderSpan[];
+}
+
+/** A run of header cells with filter buttons: one view row, from `start` to `end` columns. */
+export interface FilterHeaderSpan {
+  readonly row: number;
+  readonly start: number;
+  readonly end: number;
 }
 
 /** One frozen-pane paint: a window plus the clip rect and scroll offsets it paints with. */
@@ -141,8 +149,8 @@ export interface PanePaint {
   rowNumbers?: Uint32Array;
   /** The filtered list's rows, like `Viewport.filteredRows`. */
   filteredRows?: { start: number; end: number };
-  /** The AutoFilter header cells, like `Viewport.filterHeader`. */
-  filterHeader?: { row: number; start: number; end: number };
+  /** The filter button header cells, like `Viewport.filterHeaders`. */
+  filterHeaders?: readonly FilterHeaderSpan[];
 }
 
 export interface Renderer {

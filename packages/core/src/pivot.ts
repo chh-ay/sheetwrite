@@ -11,10 +11,14 @@ import type {
   PivotAggregation,
   PivotDefinition,
   PivotFilter,
+  PivotLabelFilter,
+  PivotLabelOp,
   PivotResultView,
   PivotSort,
   PivotSource,
   PivotValueField,
+  PivotValueFilter,
+  PivotValueOp,
 } from "./types/pivot.js";
 
 /** Most pivots one workbook may hold; each one owns an engine cache. */
@@ -47,6 +51,59 @@ const AGGREGATION_CODES: Readonly<Record<PivotAggregation, number>> = {
   COUNTA: 5,
   DISTINCTCOUNT: 6,
 };
+
+/** Label filter operators on the wire; twin of `LABEL_*` in the engine's `pivot.rs`. */
+const LABEL_OP_CODES: Readonly<Record<PivotLabelOp, number>> = {
+  eq: 0,
+  neq: 1,
+  beginsWith: 2,
+  notBeginsWith: 3,
+  endsWith: 4,
+  notEndsWith: 5,
+  contains: 6,
+  notContains: 7,
+  gt: 8,
+  gte: 9,
+  lt: 10,
+  lte: 11,
+  between: 12,
+  notBetween: 13,
+};
+
+/** Value filter operators on the wire; twin of `ValueRule::from_code` in the engine. */
+const VALUE_OP_CODES: Readonly<Record<PivotValueOp, number>> = {
+  eq: 0,
+  neq: 1,
+  gt: 2,
+  gte: 3,
+  lt: 4,
+  lte: 5,
+  between: 6,
+  notBetween: 7,
+};
+
+/** Top 10 filters on the wire, after the comparisons. */
+const TOP_CODES: Readonly<
+  Record<"top" | "bottom", Readonly<Record<"items" | "percent" | "sum", number>>>
+> = {
+  top: { items: 8, percent: 9, sum: 10 },
+  bottom: { items: 11, percent: 12, sum: 13 },
+};
+
+/** Excel's message when a value field's name is a source field's name. */
+export const PIVOT_FIELD_NAME_EXISTS = "PivotTable field name already exists.";
+
+/**
+ * The index of the first value field whose custom name equals, without case,
+ * one of `fieldNames` (the source field names), or -1. Excel refuses such a
+ * name with {@link PIVOT_FIELD_NAME_EXISTS}.
+ */
+export function pivotValueNameClash(pivot: PivotDefinition, fieldNames: readonly string[]): number {
+  const names = new Set(fieldNames.map((name) => name.toLowerCase()));
+  return pivot.values.findIndex(
+    (value) => value.name !== undefined && names.has(value.name.toLowerCase()),
+  );
+}
 
 /** Path-qualified pivot problem; structurally a `DocumentValidationError`. */
 export interface PivotIssue {
@@ -300,6 +357,87 @@ function validate_filters_shape(pivot: PlainRecord, path: string, issues: PivotI
   });
 }
 
+/** A label filter operand: text no longer than a cell's, or a finite number. */
+function is_label_operand(value: unknown): value is string | number {
+  return (
+    (typeof value === "string" && value.length <= MAX_PIVOT_FILTER_TEXT_LENGTH) ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+/** Each field takes at most one label filter and one value filter. */
+function validate_condition_filters_shape(
+  pivot: PlainRecord,
+  path: string,
+  issues: PivotIssueSink,
+): void {
+  const labelled = new Set<unknown>();
+  bounded_array(pivot, "labelFilters", path, issues, false)?.forEach((entry, index) => {
+    const filter_path = `${path}.labelFilters[${index}]`;
+    if (!isPlainRecord(entry)) {
+      issue(issues, filter_path, "Label filter must be an object");
+      return;
+    }
+    const field = ownValue(entry, "field");
+    if (!is_index(field, MAX_PIVOT_FIELD_INDEX) || labelled.has(field)) {
+      issue(issues, `${filter_path}.field`, "field must be a source column without a label filter");
+    }
+    labelled.add(field);
+    const op = ownValue(entry, "op");
+    if (typeof op !== "string" || !Object.hasOwn(LABEL_OP_CODES, op)) {
+      issue(issues, `${filter_path}.op`, "Unknown label filter operator");
+    }
+    if (!is_label_operand(ownValue(entry, "value"))) {
+      issue(issues, `${filter_path}.value`, "value must be text or a finite number");
+    }
+    const to = ownValue(entry, "to");
+    if (op === "between" || op === "notBetween" ? !is_label_operand(to) : to !== undefined) {
+      issue(issues, `${filter_path}.to`, "to must end a between filter, and only it");
+    }
+  });
+
+  const valued = new Set<unknown>();
+  bounded_array(pivot, "valueFilters", path, issues, false)?.forEach((entry, index) => {
+    const filter_path = `${path}.valueFilters[${index}]`;
+    if (!isPlainRecord(entry)) {
+      issue(issues, filter_path, "Value filter must be an object");
+      return;
+    }
+    const field = ownValue(entry, "field");
+    if (!is_index(field, MAX_PIVOT_FIELD_INDEX) || valued.has(field)) {
+      issue(issues, `${filter_path}.field`, "field must be a source column without a value filter");
+    }
+    valued.add(field);
+    if (!is_index(ownValue(entry, "valueField"), MAX_PIVOT_FIELD_ENTRIES)) {
+      issue(issues, `${filter_path}.valueField`, "valueField must be a value field index");
+    }
+    const finite = (key: string): boolean => Number.isFinite(ownValue(entry, key));
+    const top = ownValue(entry, "top");
+    if (top !== undefined) {
+      const by = ownValue(entry, "by");
+      if (
+        (top !== "top" && top !== "bottom") ||
+        (by !== "items" && by !== "percent" && by !== "sum")
+      ) {
+        issue(issues, filter_path, "A Top 10 filter needs top or bottom and items, percent or sum");
+      }
+      if (!finite("count") || (ownValue(entry, "count") as number) < 0) {
+        issue(issues, `${filter_path}.count`, "count must be a non-negative number");
+      }
+      return;
+    }
+    const op = ownValue(entry, "op");
+    if (typeof op !== "string" || !Object.hasOwn(VALUE_OP_CODES, op)) {
+      issue(issues, `${filter_path}.op`, "Unknown value filter operator");
+    }
+    if (!finite("value")) issue(issues, `${filter_path}.value`, "value must be a finite number");
+    const range = op === "between" || op === "notBetween";
+    if (range ? !finite("to") : ownValue(entry, "to") !== undefined) {
+      issue(issues, `${filter_path}.to`, "to must end a between filter, and only it");
+    }
+  });
+}
+
 /** A sort key must name a field that groups its axis. */
 function validate_sort_shape(
   pivot: PlainRecord,
@@ -368,6 +506,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
   });
 
   validate_filters_shape(value, path, issues);
+  validate_condition_filters_shape(value, path, issues);
   validate_sort_shape(value, path, { rows, columns }, issues);
 
   for (const key of ["rowTotals", "columnTotals", "subtotals"]) {
@@ -444,6 +583,8 @@ function highest_field(pivot: PivotDefinition): number {
   for (const field of pivot.columns) highest = Math.max(highest, field);
   for (const value of pivot.values) if ("field" in value) highest = Math.max(highest, value.field);
   for (const filter of pivot.filters ?? []) highest = Math.max(highest, filter.field);
+  for (const filter of pivot.labelFilters ?? []) highest = Math.max(highest, filter.field);
+  for (const filter of pivot.valueFilters ?? []) highest = Math.max(highest, filter.field);
   return highest;
 }
 
@@ -593,6 +734,8 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
       values: filter.values.slice(),
     }));
   }
+  if (pivot.labelFilters) clone.labelFilters = pivot.labelFilters.map((filter) => ({ ...filter }));
+  if (pivot.valueFilters) clone.valueFilters = pivot.valueFilters.map((filter) => ({ ...filter }));
   if (pivot.sort) clone.sort = pivot.sort.map((sort) => ({ ...sort }));
   if (pivot.rowTotals !== undefined) clone.rowTotals = pivot.rowTotals;
   if (pivot.columnTotals !== undefined) clone.columnTotals = pivot.columnTotals;
@@ -804,19 +947,26 @@ function remap_fields(
     pivot.rows.some((field) => map_field(field) !== field) ||
     pivot.columns.some((field) => map_field(field) !== field) ||
     pivot.values.some((value) => "field" in value && map_field(value.field) !== value.field) ||
-    (pivot.filters?.some((filter) => map_field(filter.field) !== filter.field) ?? false);
+    (pivot.filters?.some((filter) => map_field(filter.field) !== filter.field) ?? false) ||
+    (pivot.labelFilters?.some((filter) => map_field(filter.field) !== filter.field) ?? false) ||
+    (pivot.valueFilters?.some((filter) => map_field(filter.field) !== filter.field) ?? false);
   if (!changed) return pivot;
 
   // A deleted source column leaves the pivot, as Excel drops a deleted field.
   const map_list = (fields: readonly number[]): number[] =>
     fields.map(map_field).filter((field): field is number => field !== null);
+  // Value filters name a value field by its index, which a dropped value shifts.
+  const value_index: (number | null)[] = [];
+  let kept_values = 0;
   const next: PivotDefinition = {
     ...pivot,
     rows: map_list(pivot.rows),
     columns: map_list(pivot.columns),
     values: pivot.values.flatMap((value): PivotValueField[] => {
+      const field = "measure" in value ? null : map_field(value.field);
+      const kept = "measure" in value || field !== null;
+      value_index.push(kept ? kept_values++ : null);
       if ("measure" in value) return [value];
-      const field = map_field(value.field);
       return field === null ? [] : [{ ...value, field }];
     }),
   };
@@ -824,6 +974,21 @@ function remap_fields(
     next.filters = pivot.filters.flatMap((filter): PivotFilter[] => {
       const field = map_field(filter.field);
       return field === null ? [] : [{ ...filter, field }];
+    });
+  }
+  if (pivot.labelFilters) {
+    next.labelFilters = pivot.labelFilters.flatMap((filter): PivotLabelFilter[] => {
+      const field = map_field(filter.field);
+      return field === null ? [] : [{ ...filter, field }];
+    });
+  }
+  if (pivot.valueFilters) {
+    next.valueFilters = pivot.valueFilters.flatMap((filter): PivotValueFilter[] => {
+      const field = map_field(filter.field);
+      const value_field = value_index[filter.valueField] ?? null;
+      return field === null || value_field === null
+        ? []
+        : [{ ...filter, field, valueField: value_field }];
     });
   }
   if (pivot.sort) {
@@ -1152,16 +1317,17 @@ export function encodePivotPayload(
       );
     }
 
+    const push_scalar = (value: CellScalar): void => {
+      if (value === null) numbers.push(FILTER_NULL, 0);
+      else if (typeof value === "number") numbers.push(FILTER_NUMBER, value);
+      else if (typeof value === "string") numbers.push(FILTER_TEXT, text(value));
+      else numbers.push(FILTER_BOOLEAN, value ? 1 : 0);
+    };
     const filters = pivot.filters ?? [];
     numbers.push(filters.length);
     for (const filter of filters) {
       numbers.push(filter.field, filter.values.length);
-      for (const value of filter.values) {
-        if (value === null) numbers.push(FILTER_NULL, 0);
-        else if (typeof value === "number") numbers.push(FILTER_NUMBER, value);
-        else if (typeof value === "string") numbers.push(FILTER_TEXT, text(value));
-        else numbers.push(FILTER_BOOLEAN, value ? 1 : 0);
-      }
+      for (const value of filter.values) push_scalar(value);
     }
 
     const sort = pivot.sort ?? [];
@@ -1180,6 +1346,31 @@ export function encodePivotPayload(
         ((pivot.subtotals ?? true) ? FLAG_SUBTOTALS : 0) |
         (pivot.layout === "tabular" ? FLAG_TABULAR : 0),
     );
+
+    const label_filters = pivot.labelFilters ?? [];
+    numbers.push(label_filters.length);
+    for (const filter of label_filters) {
+      numbers.push(filter.field, LABEL_OP_CODES[filter.op]);
+      push_scalar(filter.value);
+      push_scalar(filter.to ?? filter.value);
+    }
+
+    const value_filters = pivot.valueFilters ?? [];
+    numbers.push(value_filters.length);
+    for (const filter of value_filters) {
+      if ("top" in filter) {
+        numbers.push(
+          filter.field,
+          filter.valueField,
+          TOP_CODES[filter.top][filter.by],
+          filter.count,
+          0,
+        );
+      } else {
+        const to = filter.to ?? filter.value;
+        numbers.push(filter.field, filter.valueField, VALUE_OP_CODES[filter.op], filter.value, to);
+      }
+    }
   }
 
   return { numbers: Float64Array.from(numbers), strings };

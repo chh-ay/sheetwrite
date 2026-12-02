@@ -291,6 +291,15 @@ describe("pivot document operations", () => {
       grid.setPivot(range_pivot({ id: "p-wide", values: [{ field: 3, aggregation: "MAX" }] }))
         .status,
     ).not.toBe("applied");
+    // Excel refuses a value field named like a source field, in any case.
+    const clash = grid.setPivot({
+      ...table_pivot(),
+      values: [{ field: 2, aggregation: "SUM", name: "amount" }],
+    });
+    expect(clash.status).toBe("rejected");
+    expect(clash.status === "rejected" ? clash.issues[0]?.message : "").toBe(
+      "PivotTable field name already exists.",
+    );
     expect(grid.getPivots().map((pivot) => pivot.id)).toEqual(["p-range"]);
 
     expect(grid.removePivot("p-range").status).toBe("applied");
