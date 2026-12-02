@@ -44,7 +44,7 @@ import {
   type XlsxCodecContext,
 } from "./resources.js";
 import { StylesRegistry } from "./styles.js";
-import { quotedSheet, type SpillOutput } from "./writer-cells.js";
+import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
 import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { writeZip, zipChunks, type ZipPart } from "./zip.js";
@@ -403,6 +403,8 @@ export interface EngineContent {
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
   /** The installed spills of each worksheet, by sheet; Excel keeps their values in the covered cells. */
   readonly spills?: ReadonlyMap<SheetId, readonly SpillOutput[]>;
+  /** The current value of each worksheet formula, by sheet; Excel caches them in `<v>`. */
+  readonly formulaValues?: ReadonlyMap<SheetId, readonly FormulaValue[]>;
 }
 
 /**
@@ -506,6 +508,7 @@ function* write_workbook_parts(
         dashboard?.charts ?? worksheet_pivot_charts(sheet, content, pivots?.nativeIds),
         content.filteredRows?.get(sheet.id),
         content.spills?.get(sheet.id),
+        content.formulaValues?.get(sheet.id),
       );
     }
     const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);

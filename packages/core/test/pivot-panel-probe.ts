@@ -67,11 +67,12 @@ const last_op = (): PivotDefinition => {
 try {
   assert.equal(storeEngine(grid.store)?.computesPivots, true);
 
+  // Date holds serials in a date format; Shipped holds serials in a date column.
   const data = [
-    ["Region", "Month", "Amount"],
-    ["East", "Jan", 10],
-    ["West", "Jan", 20],
-    ["East", "Feb", 5],
+    ["Region", "Month", "Amount", "Date", "Shipped"],
+    ["East", "Jan", 10, 45662, 45663],
+    ["West", "Jan", 20, 45663, 45664],
+    ["East", "Feb", 5, 45694, 45695],
   ];
   const patches = data.flatMap((row, r) =>
     row.map((value, col): DocumentOp => ({
@@ -80,8 +81,16 @@ try {
       value: { kind: "literal", value },
     })),
   );
+  patches.push(
+    {
+      op: "setRangeStyle",
+      range: { sheet: "data", start: { row: 1, col: 3 }, end: { row: 3, col: 3 } },
+      style: { numberFormat: "m/d/yyyy" },
+    },
+    { op: "setColumn", sheet: "data", col: 4, patch: { type: "date" } },
+  );
   assert.equal(grid.applyTransaction({ patches }).status, "applied");
-  const source = { sheet: "data", start: { row: 0, col: 0 }, end: { row: 3, col: 2 } };
+  const source = { sheet: "data", start: { row: 0, col: 0 }, end: { row: 3, col: 4 } };
   grid.setSelection({ kind: "range", range: source });
 
   // Insert › PivotTable at a typed cell.
@@ -123,7 +132,7 @@ try {
     "Enter a cell for the pivot table, for example Sheet1!H2.",
   );
 
-  location.value = "E2";
+  location.value = "H2";
   form.dispatchEvent(new Event("submit", { cancelable: true }));
   await loadPanels(grid);
   await Promise.resolve();
@@ -131,55 +140,99 @@ try {
     id: "pivot-1",
     name: "PivotTable1",
     source: { range: source },
-    anchor: { row: 1, col: 4 },
+    anchor: { row: 1, col: 7 },
     rows: [],
     columns: [],
     values: [],
   });
   assert.equal(find(".sheetwrite-panel-title").textContent, "PivotTable Fields");
+
+  // Ticking a field puts it where Excel does: text and dates in Rows,
+  // numbers in Values as a Sum. Unticking takes it out of every area.
+  const tick = (name: string, checked: boolean): void => {
+    const box = [...host.querySelectorAll<HTMLInputElement>('[aria-label="Fields"] input')].find(
+      (candidate) => candidate.closest("label")?.textContent === name,
+    );
+    if (box === undefined) throw new Error(`no ${name} checkbox in the field list`);
+    box.checked = checked;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  tick("Region", true);
+  assert.deepEqual(last_op().rows, [0]);
+  tick("Amount", true);
+  assert.deepEqual(last_op().values, [{ field: 2, aggregation: "SUM" }]);
+  tick("Date", true);
+  tick("Shipped", true);
   assert.deepEqual(
-    [...host.querySelectorAll(".sheetwrite-panel-fields .sheetwrite-panel-badge")].map(
-      (badge) => badge.textContent,
-    ),
-    ["Text", "Text", "Number"],
+    [last_op().rows, last_op().values.length],
+    [[0, 3, 4], 1],
+    "a date field goes to Rows, by its format or its column's type",
   );
+  run_menu("Region field actions", "Add to Report Filter");
+  tick("Region", false);
+  assert.deepEqual([last_op().rows, last_op().filters], [[3, 4], []]);
+  for (const name of ["Amount", "Date", "Shipped"]) tick(name, false);
+  assert.deepEqual([last_op().rows, last_op().values], [[], []]);
+
+  // Search hides the fields whose names do not contain it.
+  const search = by_label<HTMLInputElement>("Search fields");
+  const shown_fields = (): string[] =>
+    [...host.querySelectorAll<HTMLElement>('[aria-label="Fields"] li')]
+      .filter((item) => !item.hidden)
+      .map((item) => item.querySelector("label")?.textContent ?? "");
+  search.value = "on";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  assert.deepEqual(shown_fields(), ["Region", "Month"]);
+  search.value = "";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  assert.deepEqual(shown_fields(), ["Region", "Month", "Amount", "Date", "Shipped"]);
 
   // Each menu action sets the expected definition.
-  run_menu("Region field actions", "Add to Rows");
+  const actions_before_menus = ops.length;
+  run_menu("Region field actions", "Add to Row Labels");
   assert.deepEqual(last_op().rows, [0]);
 
   run_menu("Amount field actions", "Add to Values");
   assert.deepEqual(last_op().values, [{ field: 2, aggregation: "SUM" }]);
 
-  run_menu("Month field actions", "Add to Rows");
+  run_menu("Month field actions", "Add to Row Labels");
   assert.deepEqual(last_op().rows, [0, 1]);
   run_menu("Month in Rows actions", "Move Up");
   assert.deepEqual(last_op().rows, [1, 0]);
+  run_menu("Region in Rows actions", "Move to Beginning");
+  assert.deepEqual(last_op().rows, [0, 1]);
 
-  run_menu("Month in Rows actions", "Move to Columns");
+  run_menu("Month in Rows actions", "Move to Column Labels");
   assert.deepEqual([last_op().rows, last_op().columns], [[0], [1]]);
 
-  const aggregation = by_label<HTMLSelectElement>("Summarize Amount by");
-  aggregation.value = "AVERAGE";
-  aggregation.dispatchEvent(new Event("change", { bubbles: true }));
+  // Settings forms commit once, on OK.
+  const submit_settings = (): void => {
+    find<HTMLFormElement>("form.sheetwrite-pivot-settings").dispatchEvent(
+      new Event("submit", { cancelable: true }),
+    );
+  };
+  run_menu("Sum of Amount in Values actions", "Value Field Settings…");
+  by_label<HTMLSelectElement>("Summarize Amount by").value = "AVERAGE";
+  submit_settings();
   assert.deepEqual(last_op().values, [{ field: 2, aggregation: "AVERAGE" }]);
 
-  const sort = by_label<HTMLSelectElement>("Sort Region");
-  sort.value = "descending";
-  sort.dispatchEvent(new Event("change", { bubbles: true }));
+  run_menu("Region in Rows actions", "Field Settings…");
+  by_label<HTMLSelectElement>("Sort Region").value = "descending";
+  submit_settings();
   assert.deepEqual(last_op().sort, [{ axis: "rows", field: 0, descending: true }]);
 
-  run_menu("Region field actions", "Add to Filters");
+  run_menu("Region field actions", "Add to Report Filter");
   assert.deepEqual(last_op().filters, [{ field: 0, values: ["East", "West"] }]);
-  const west = [...host.querySelectorAll<HTMLInputElement>(".sheetwrite-panel-check input")][1];
+  run_menu("Region in Filters actions", "Field Settings…");
+  const [, west] = host.querySelectorAll<HTMLInputElement>(".sheetwrite-pivot-settings input");
   assert.ok(west);
   west.checked = false;
-  west.dispatchEvent(new Event("change", { bubbles: true }));
+  submit_settings();
   assert.deepEqual(last_op().filters, [{ field: 0, values: ["East"] }]);
 
-  run_menu("Region in Filters actions", "Remove");
+  run_menu("Region in Filters actions", "Remove Field");
   assert.deepEqual([last_op().filters, last_op().rows], [[], [0]]);
-  run_menu("Region in Rows actions", "Remove");
+  run_menu("Region in Rows actions", "Remove Field");
   assert.deepEqual(last_op().rows, []);
 
   // Drag and drop: a source field onto Rows, then out of its area.
@@ -194,9 +247,10 @@ try {
   by_label("Region in Rows actions")
     .closest("li")
     ?.dispatchEvent(new Event("dragstart", { bubbles: true }));
-  drop(find(".sheetwrite-panel-fields"));
+  drop(find('[aria-label="Fields"]'));
   assert.deepEqual(last_op().rows, []);
-  assert.equal(ops.length, 14, "one setPivot per action");
+  const menu_and_drag_actions = 14;
+  assert.equal(ops.length - actions_before_menus, menu_and_drag_actions, "one setPivot per action");
 
   // Undo from elsewhere updates the list in place.
   grid.undo();
@@ -233,10 +287,6 @@ try {
     return field_reads - before;
   };
   const field_list = (): Element => find(".sheetwrite-panel-fields");
-  const badges = (): (string | null)[] =>
-    [...host.querySelectorAll(".sheetwrite-panel-fields .sheetwrite-panel-badge")].map(
-      (badge) => badge.textContent,
-    );
   const shown = field_list();
   write("data", 20, 9, "elsewhere");
   assert.equal(field_list(), shown, "a cell edit outside the source keeps the list");
@@ -290,9 +340,9 @@ try {
 
   write("data", 1, 2, "ten");
   assert.notEqual(field_list(), shown, "a source edit that changes a field type rebuilds the list");
-  assert.deepEqual(badges(), ["Text", "Text", "Mixed"]);
+  const mixed = field_list();
   write("data", 1, 2, 10);
-  assert.deepEqual(badges(), ["Text", "Text", "Number"]);
+  assert.notEqual(field_list(), mixed, "a field's type returning rebuilds the list");
   write("data", 0, 0, "Area");
   assert.ok(by_label("Area field actions"), "a header edit renames the field");
   write("data", 0, 0, "Region");
@@ -302,7 +352,7 @@ try {
   // Selecting a cell of the output opens the field list.
   grid.openPanel(null);
   assert.equal(host.querySelector(".sheetwrite-panel"), null);
-  grid.setSelection({ kind: "cell", addr: { sheet: "data", row: 1, col: 4 } });
+  grid.setSelection({ kind: "cell", addr: { sheet: "data", row: 1, col: 7 } });
   assert.equal(find(".sheetwrite-panel-title").textContent, "PivotTable Fields");
   grid.setSelection({ kind: "cell", addr: { sheet: "data", row: 0, col: 0 } });
   assert.equal(host.querySelector(".sheetwrite-panel"), null, "leaving the output closes it");

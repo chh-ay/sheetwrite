@@ -31,7 +31,7 @@ export function DashboardsStage(props: DashboardsStageProps) {
     ),
   );
   const action = createScenarioAction(live.scenario);
-  createEffect(() => setItemCount(live.snapshot()?.items.length ?? 0));
+  createEffect(() => setItemCount(live.snapshot()?.items.length ?? null));
   const place_of = (id: string) =>
     live.snapshot()?.items.find((item) => item.id === id)?.place ?? "";
 
@@ -75,7 +75,7 @@ export function DashboardsStage(props: DashboardsStageProps) {
             icon="plus"
             label="Add a product pivot"
             onClick={() => void action.run("The new pivot", (current) => current.addProductPivot())}
-            result={`${live.snapshot()?.items.length ?? 0} items`}
+            result={`${live.snapshot()?.items.length ?? "…"} items`}
           />
           <ShowcaseAction
             hint="Drag an item's header to move it, or its corner to resize it."

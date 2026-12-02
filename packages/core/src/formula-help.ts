@@ -677,9 +677,19 @@ export class FormulaHelp {
       const engine = storeEngine(this.deps.store);
       const cell = this.deps.cell();
       if (this.field?.value !== text || engine === null || cell === null) return;
+      // The host may have disposed the store, or deleted the cell's sheet,
+      // while typing paused: a cell that is gone has no result to show.
+      if (engine.isDisposed || !this.has_sheet(cell.sheet)) {
+        this.show_preview("");
+        return;
+      }
 
       this.show_preview(preview_line(engine.previewFormula(cell, text)));
     }, PREVIEW_DELAY_MS);
+  }
+
+  private has_sheet(sheet: SheetId): boolean {
+    return this.deps.store.getWorkbook().sheets.some((candidate) => candidate.id === sheet);
   }
 
   private cancel_preview(): void {

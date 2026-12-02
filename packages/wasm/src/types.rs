@@ -50,8 +50,12 @@ pub(crate) const fn is_source_kind(kind: u8) -> bool {
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
 pub(crate) const FORMULA_RECURSION_LIMIT: usize = 256;
-/// Bounds one materialized formula range; larger ranges resolve to `#NUM!`.
-pub(crate) const RANGE_CELL_LIMIT: u64 = 1_000_000;
+/// Bounds the cells one formula reads from ranges; past it the formula
+/// resolves to `#NUM!`. Excel has no such limit; this one bounds the memory
+/// a range copied into a list takes (24 MB per million cells on WASM). Four
+/// whole columns at Excel's 1,048,576-row limit fit, so `SUM(A:D)` works on a
+/// sheet as tall as Excel's.
+pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// The most arguments one function call takes. Excel's specifications and
 /// limits give 255; Excel refuses a formula with more, and so does the
 /// parser.
@@ -1074,12 +1078,21 @@ impl FormulaEntry {
         })
     }
 
+    /// Follow the rename of the sheet `handle` to `name`. A name qualified
+    /// by that sheet (`Sheet2!Rate`) keeps reading it and is written with
+    /// the new name.
     pub(crate) fn rename_sheet(&mut self, handle: u32, name: &str, names: NameScope<'_>) -> bool {
-        self.rewrite_ast(names, |ast| rename_sheet_refs(ast, handle, name))
+        self.rewrite_ast(names, |ast| {
+            rename_sheet_refs(ast, handle, name) | names.table().uses_qualifying_sheet(ast, handle)
+        })
     }
 
+    /// Make the references to the removed sheet `handle` `#REF!`, as Excel
+    /// does; a name qualified by it reads and is written as `#REF!` too.
     pub(crate) fn invalidate_sheet(&mut self, handle: u32, names: NameScope<'_>) -> bool {
-        self.rewrite_ast(names, |ast| invalidate_sheet_refs(ast, handle))
+        self.rewrite_ast(names, |ast| {
+            invalidate_sheet_refs(ast, handle) | names.table().uses_qualifying_sheet(ast, handle)
+        })
     }
 
     /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,

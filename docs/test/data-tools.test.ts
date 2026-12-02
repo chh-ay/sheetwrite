@@ -56,8 +56,9 @@ test("mutation receipts distinguish rejected, warned and host-authorized stored 
   expect(scenario.snapshot().error).toBeNull();
   scenario.filter("APAC", "Atlas");
   scenario.probe("units");
+  // Row 1 is the AutoFilter header; the first order is in row 2.
   const cell = (col: number) =>
-    scenario?.grid()?.store.getCell({ sheet: DATA_SHEET, row: 0, col }).resolved;
+    scenario?.grid()?.store.getCell({ sheet: DATA_SHEET, row: 1, col }).resolved;
   expect(cell(4)).toBe(1);
   expect(scenario.snapshot().probes.units).toMatchObject({ outcome: "rejected", stored: "1" });
   scenario.probe("freight");

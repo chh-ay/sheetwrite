@@ -13,6 +13,7 @@ import {
   toXlsxWorkbookStream,
   type Workbook,
 } from "@sheetwrite/core";
+import { colToA1 } from "@sheetwrite/core/codec";
 import { deflateSync, strToU8, unzipSync, Zip, ZipDeflate, type ZipInputFile } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
@@ -561,6 +562,10 @@ describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
         { length: 100 },
         (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>1</v></c></row>`,
       );
+      const wide_row = Array.from(
+        { length: 100 },
+        (_, index) => `<c r="${colToA1(index)}1"><v>1</v></c>`,
+      );
       const cases: [string, string, Record<string, number>][] = [
         ["maxXmlDepth", `${SMALL_SHEET_DATA}${"<a>".repeat(depth)}${"</a>".repeat(depth)}`, {}],
         [
@@ -569,7 +574,11 @@ describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
           { maxXmlTextBytes: 1_999 },
         ],
         // The other parts of this package have far fewer elements than the limit.
-        ["maxXmlElements", `<sheetData>${rows.join("")}</sheetData>`, { maxXmlElements: 100 }],
+        [
+          "maxXmlElements",
+          `<sheetData><row r="1">${wide_row.join("")}</row></sheetData>`,
+          { maxXmlElements: 100 },
+        ],
         ["maxEntryUncompressedBytes", SMALL_SHEET_DATA, { maxEntryUncompressedBytes: size - 1 }],
       ];
       for (const [resource, body, resource_limits] of cases) {
@@ -580,6 +589,12 @@ describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
           resource,
         });
       }
+      // A row's elements are released once it is read, so only one row counts.
+      const many_rows = await fromXlsxWorkbook(
+        sized_package(size, `<sheetData>${rows.join("")}</sheetData>`),
+        { resourceLimits: { maxXmlElements: 100 } },
+      );
+      expect(sheetAt(many_rows).rowCount).toBeGreaterThanOrEqual(100);
     });
 
     it("rejects worksheet data longer or shorter than the declared size", async () => {

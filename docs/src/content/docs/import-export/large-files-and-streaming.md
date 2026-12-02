@@ -78,7 +78,7 @@ Every XLSX table/workbook path shares `XlsxWorkbookOptions`:
 
 | Option | Meaning |
 | --- | --- |
-| `maxCells` | Logical accepted cells; default `1_000_000`. |
+| `maxCells` | Logical accepted cells; default `4_194_304`, four whole columns at Excel's 1,048,576-row limit. |
 | `resourceLimits` | Override specific input, archive, XML, dimension, preservation and output budgets. |
 | `signal` | Checked before the work and once per ZIP entry, worksheet and chunk of XML elements or cells, never once per cell. |
 | `onWarning` | Surface structured fidelity losses; one conversion reports at most 64 warnings. |
@@ -92,8 +92,8 @@ Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
 | Input bytes | 32 MiB |
 | Output bytes | 128 MiB |
 | Archive entries | 1,024 |
-| Per-entry uncompressed bytes | 64 MiB |
-| Total uncompressed bytes | 256 MiB |
+| Per-entry uncompressed bytes | 256 MiB |
+| Total uncompressed bytes | 512 MiB |
 | Kept unmodelled part bytes | 64 MiB compressed |
 | Compression ratio | ×100 |
 | Sheets | 256 |
@@ -102,12 +102,12 @@ Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
 | Merges | 100,000 |
 | Shared strings | 1,000,000 |
 | Style records | 65,536 |
-| XML elements | 2,000,000 |
+| XML elements held at once (a worksheet's rows are released once read) | 2,000,000 |
 | XML depth | 64 |
 | XML attributes per element | 128 |
 | XML text bytes | 16 MiB |
 
-Hard resource bounds are checked before unsafe decompression or allocation. Exceeding one rejects with `XlsxResourceError`, which names the resource, limit and observed value. The [kept-part budget](/docs/import-export/kept-parts-and-round-trips/#drops-and-warnings) instead drops over-budget graphs with warnings. Do not raise limits merely to suppress failures; budget for the resulting snapshot as well as the codec.
+Hard resource bounds are checked before unsafe decompression or allocation. Exceeding one rejects with `XlsxResourceError`, which names the resource, limit and observed value. The [kept-part budget](/docs/import-export/kept-parts-and-round-trips/#drops-and-warnings) instead drops over-budget graphs with warnings. Do not raise limits merely to suppress failures; budget for the resulting snapshot as well as the codec. Measured under Bun on a Linux laptop, importing a worksheet of 1,048,576 numbers and loading it in a store takes about 7 seconds and peaks at 0.5 GB of memory; 4,194,304 numbers (1,048,576 rows by 4 columns) take 20 to 30 seconds and peak at 1.6 GB.
 
 ## Abort
 
