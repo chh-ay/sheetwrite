@@ -40,13 +40,20 @@ const SALES: usize = 2;
 /// its work does not grow with the source.
 const WORK_FIXTURE_ROWS: [usize; 2] = [60, 600];
 
+/// A label filter with number operands: `(field, op, first, second)`.
+pub(super) type NumberLabelFilter = (usize, u32, f64, f64);
+
+/// A value filter on the first value field: `(field, op, first)`.
+pub(super) type FirstValueFilter = (usize, u32, f64);
+
 /// One pivot in the `setPivots` wire layout: `[id, sourceKind, sourceSheet,
 /// r0, c0, r1, c1, anchorRow, anchorCol, nRows, ...rowFields, nCols,
 /// ...colFields, nValues, ...(field, aggregation, name), nFilters,
 /// ...(field, nValues, ...(kind, value)), nSort, ...(axis, field,
-/// descending), flags]`. The source is a range from A1 whose row 0 holds the
-/// field headers; every value field reads `value_field` without a custom
-/// name.
+/// descending), flags, nLabelFilters, ...(field, op, kind, value, kind,
+/// value), nValueFilters, ...(field, slot, op, first, second)]`. The source
+/// is a range from A1 whose row 0 holds the field headers; every value field
+/// reads `value_field` without a custom name.
 pub(super) struct PivotPayload<'a> {
     /// Index of the pivot id in the strings sent alongside.
     pub(super) id: u32,
@@ -64,6 +71,10 @@ pub(super) struct PivotPayload<'a> {
     /// Row fields sorted descending; the rest sort ascending.
     pub(super) descending_rows: &'a [usize],
     pub(super) flags: u32,
+    /// Label filters with number operands.
+    pub(super) label_filters: &'a [NumberLabelFilter],
+    /// Value filters on the first value field.
+    pub(super) value_filters: &'a [FirstValueFilter],
 }
 
 impl Default for PivotPayload<'_> {
@@ -81,6 +92,8 @@ impl Default for PivotPayload<'_> {
             filters: &[],
             descending_rows: &[],
             flags: ROW_TOTALS | COLUMN_TOTALS,
+            label_filters: &[],
+            value_filters: &[],
         }
     }
 }
@@ -123,6 +136,17 @@ impl PivotPayload<'_> {
         }
 
         numbers.push(f64::from(self.flags));
+
+        numbers.push(self.label_filters.len() as f64);
+        for &(field, op, first, second) in self.label_filters {
+            numbers.extend([field as f64, f64::from(op), FILTER_NUMBER, first]);
+            numbers.extend([FILTER_NUMBER, second]);
+        }
+
+        numbers.push(self.value_filters.len() as f64);
+        for &(field, op, first) in self.value_filters {
+            numbers.extend([field as f64, 0.0, f64::from(op), first, 0.0]);
+        }
         numbers
     }
 }
@@ -234,6 +258,104 @@ fn pivot_formula_free_output_survives_edits() {
     assert_eq!(store.get_cell(output, 2, 1).num(), 30_400.0);
     assert_eq!(store.formula_source(output, 0, 0), None);
     assert!(store.sheets[output].formulas.is_empty());
+}
+
+/// Wire operators of the label and value filters the test uses.
+const LABEL_GREATER: u32 = 8;
+const LABEL_BETWEEN: u32 = 12;
+const VALUE_GREATER: u32 = 2;
+const VALUE_TOP_ITEMS: u32 = 8;
+
+/// The output's cell text, or its number as text.
+fn shown(store: &CellStore, sheet: usize, row: usize, col: usize) -> String {
+    let cell = store.get_cell(sheet, row, col);
+    cell.string().unwrap_or_else(|| cell.num().to_string())
+}
+
+/// Excel's header captions ("Sum of Sales" in the corner, "Column Labels"
+/// above the column items, "Row Labels" above the row items, "Grand
+/// Total"), and its Label Filters and Value Filters, which leave items out
+/// of the totals too. Row `r` of the fixture is in region `r % 2` and
+/// quarter `r % 3` and sells `r`.
+#[test]
+fn pivot_shows_excel_captions_and_applies_label_and_value_filters() {
+    let (mut store, source, output) = fixture(12);
+    let install_with = |store: &mut CellStore, payload: PivotPayload<'_>| {
+        assert!(store.set_pivots(output, &payload.numbers(), vec!["pivot".into()]));
+        store.recompute(output);
+    };
+    let header = |store: &CellStore| {
+        [(0, 0), (0, 1), (1, 0), (1, 1), (1, 4), (4, 0)]
+            .map(|(row, col)| shown(store, output, row, col))
+    };
+
+    install_with(&mut store, fixture_pivot(source, 12, &[SUM]));
+    assert_eq!(
+        header(&store),
+        [
+            "Sum of Sales",
+            "Column Labels",
+            "Row Labels",
+            "0",
+            "Grand Total",
+            "Grand Total"
+        ]
+    );
+    assert_eq!(store.get_cell(output, 4, 4).num(), 78.0);
+
+    // Quarter labels above 0: quarters 1 and 2 leave 3 + 6 + 9 + 12 out.
+    let label_filters = [(QUARTER, LABEL_GREATER, 0.0, 0.0)];
+    install_with(
+        &mut store,
+        PivotPayload {
+            label_filters: &label_filters,
+            ..fixture_pivot(source, 12, &[SUM])
+        },
+    );
+    assert_eq!(shown(&store, output, 1, 1), "1");
+    assert_eq!(shown(&store, output, 1, 3), "Grand Total");
+    assert_eq!(store.get_cell(output, 4, 3).num(), 48.0);
+
+    // Between 1 and 1 keeps quarter 1 only: 1 + 4 + 7 + 10.
+    let between = [(QUARTER, LABEL_BETWEEN, 1.0, 1.0)];
+    install_with(
+        &mut store,
+        PivotPayload {
+            label_filters: &between,
+            ..fixture_pivot(source, 12, &[SUM])
+        },
+    );
+    assert_eq!(store.get_cell(output, 4, 2).num(), 22.0);
+
+    // Top 1 region by Sum of Sales: region 0 (42) beats region 1 (36), and
+    // the grand total counts region 0 only.
+    let top = [(REGION, VALUE_TOP_ITEMS, 1.0)];
+    install_with(
+        &mut store,
+        PivotPayload {
+            value_filters: &top,
+            ..fixture_pivot(source, 12, &[SUM])
+        },
+    );
+    assert_eq!(shown(&store, output, 2, 0), "0");
+    assert_eq!(shown(&store, output, 3, 0), "Grand Total");
+    assert_eq!(store.get_cell(output, 3, 4).num(), 42.0);
+
+    // Greater than 40 keeps region 0 too, and follows a source edit: region 1
+    // passes once it sells 36 - 1 + 10 = 45.
+    let greater = [(REGION, VALUE_GREATER, 40.0)];
+    install_with(
+        &mut store,
+        PivotPayload {
+            value_filters: &greater,
+            ..fixture_pivot(source, 12, &[SUM])
+        },
+    );
+    assert_eq!(shown(&store, output, 3, 0), "Grand Total");
+    store.set_number(source, 1, SALES, 10.0, 0);
+    store.recompute(source);
+    assert_eq!(shown(&store, output, 3, 0), "1");
+    assert_eq!(store.get_cell(output, 4, 4).num(), 87.0);
 }
 
 #[test]
@@ -486,7 +608,11 @@ fn pivot_text_key_labels_follow_first_remaining_row_like_pivotby() {
             for col in 0..5 {
                 let pivot = store.get_cell(output, row + 2, col);
                 let formula = store.get_cell(formula_sheet, row + 1, col);
-                assert_eq!(pivot.string(), formula.string(), "{step}, {row}, {col}");
+                assert_eq!(
+                    as_pivotby(pivot.string()),
+                    formula.string(),
+                    "{step}, {row}, {col}"
+                );
                 assert_eq!(pivot.num(), formula.num(), "{step}, {row}, {col}");
             }
         }
@@ -539,7 +665,7 @@ fn pivot_batch_moving_label_rows_together_keeps_groups_consistent() {
             Some("Apple".into()),
             Some("banana".into()),
             Some("Pear".into()),
-            Some("Total".into())
+            Some("Grand Total".into())
         ]
     );
 
@@ -555,7 +681,7 @@ fn pivot_batch_moving_label_rows_together_keeps_groups_consistent() {
             Some("Apple".into()),
             Some("kiwi".into()),
             Some("Pear".into()),
-            Some("Total".into())
+            Some("Grand Total".into())
         ]
     );
 }
@@ -830,6 +956,18 @@ fn level_store() -> LevelStore {
     }
 }
 
+/// A pivot label as `PIVOTBY` shows it: the pivot's "Grand Total" is
+/// `PIVOTBY`'s `Total`.
+fn as_pivotby(label: Option<String>) -> Option<String> {
+    label.map(|text| {
+        if text == "Grand Total" {
+            "Total".into()
+        } else {
+            text
+        }
+    })
+}
+
 /// The compact label that a `PIVOTBY` row shows across its label columns:
 /// `Total` in the first column is the grand total; `Total` after a key marks
 /// that key's subtotal; otherwise the row is a leaf.
@@ -870,7 +1008,7 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
     let status = store.pivot_status(output);
     assert_eq!(status[STATUS_ERROR], 0, "{label}, {step}");
 
-    // The pivot's two header rows (column keys, value caption) precede its
+    // The pivot's two header rows (captions, column keys) precede its
     // data rows; PIVOTBY shows one header row.
     let data_rows = status[STATUS_ROWS] as usize - 2;
     let formula_rows = (1..LEVEL_SHEET_ROWS)
@@ -887,13 +1025,13 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
 
     let pivot_label_cols = if case.tabular { depth } else { 1 };
     let value_cols = LEVEL_SHEET_COLS - depth;
-    // Pivot row 0 holds column keys; row 1 the value caption, which
-    // PIVOTBY without field headers does not show.
+    // Pivot row 0 holds "Column Labels", row 1 the column keys; PIVOTBY
+    // without field headers shows only the keys.
     for col in 0..value_cols {
-        let pivot = store.get_cell(output, 0, pivot_label_cols + col);
+        let pivot = store.get_cell(output, 1, pivot_label_cols + col);
         let formula = store.get_cell(formula_sheet, 0, depth + col);
         assert_eq!(
-            pivot.string(),
+            as_pivotby(pivot.string()),
             formula.string(),
             "{label}, {step}, header {col}"
         );
@@ -921,7 +1059,7 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
             })
             .collect();
         let pivot_labels: Vec<_> = (0..pivot_label_cols)
-            .map(|col| store.get_cell(output, row + 2, col).string())
+            .map(|col| as_pivotby(store.get_cell(output, row + 2, col).string()))
             .collect();
         let expected = if case.tabular {
             formula_labels

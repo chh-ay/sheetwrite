@@ -5,6 +5,7 @@ import {
   popupPosition,
 } from "./menu-surface.js";
 import type { CellAddress } from "./types/coordinates.js";
+import type { CellNote } from "./types/document.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -45,10 +46,13 @@ interface NotePopoverDependencies {
   readonly scroller: HTMLElement;
   readonly theme: Theme;
   cellAt(clientX: number, clientY: number): NoteCell | null;
-  noteAt(address: CellAddress): string | null;
+  noteAt(address: CellAddress): CellNote | null;
   cellRect(cell: NoteCell): ClientBox;
-  /** The active sheet's notes on rows and columns that show, in no particular order. */
-  sheetNotes(): readonly NotedCell[];
+  /**
+   * The active sheet's shown notes (`CellNote.visible`), or with `all` every
+   * note, on rows and columns that show, in no particular order.
+   */
+  shownNotes(all: boolean): readonly NotedCell[];
   /** The cell area in window coordinates, headers left out: where shown notes stay. */
   cellsRect(): ClientBox;
   /** Accessible name of the editor for this cell. */
@@ -65,10 +69,6 @@ function same_cell(a: NoteCell | null, b: NoteCell): boolean {
     a.address.row === b.address.row &&
     a.address.col === b.address.col
   );
-}
-
-function address_key(address: CellAddress): string {
-  return `${address.row}:${address.col}:${address.sheet}`;
 }
 
 /**
@@ -110,8 +110,9 @@ function under_cell(
 /**
  * Excel-style cell notes: a read-only card that shows when the pointer rests
  * on a noted cell, a text box that edits the focus cell's note, and the notes
- * Show/Hide Note and Show All Notes keep on screen. Cards never take focus or
- * pointer events, so the grid under them stays usable.
+ * kept on screen: those shown with Show/Hide Note (`CellNote.visible`, saved
+ * in the workbook), or all of them with Show All Notes. Cards never take
+ * focus or pointer events, so the grid under them stays usable.
  */
 export class NotePopover {
   private readonly card: HTMLDivElement;
@@ -127,13 +128,9 @@ export class NotePopover {
   private hovered: NoteCell | null = null;
   /** Cell whose note is open in the editor, with the text it had at open. */
   private editing: { readonly cell: NoteCell; readonly original: string | null } | null = null;
-  /**
-   * Notes Show/Hide Note keeps on screen, by data address. Like Excel for the
-   * web's pinned notes, they last for the session, not in the workbook.
-   */
-  private readonly pinned = new Set<string>();
-  /** Show All Notes: every note on screen, on every sheet. */
+  /** Show All Notes: every note on screen, on every sheet, for the session. */
   private all_shown = false;
+  private closed = false;
 
   constructor(private readonly deps: NotePopoverDependencies) {
     seedWidgetTheme(deps.host, deps.theme);
@@ -170,7 +167,7 @@ export class NotePopover {
     this.hideCard();
     this.close_editor();
 
-    const original = this.deps.noteAt(cell.address);
+    const original = this.deps.noteAt(cell.address)?.text ?? null;
     this.editing = { cell, original };
     this.editor.value = original ?? "";
     this.editor.setAttribute("aria-label", this.deps.editorLabel(cell));
@@ -191,34 +188,14 @@ export class NotePopover {
     this.show(cell);
   }
 
-  /** Whether `address`'s note stays on screen: Show/Hide Note or Show All Notes. */
-  isShown(address: CellAddress): boolean {
-    return this.all_shown || this.pinned.has(address_key(address));
-  }
-
   get allShown(): boolean {
     return this.all_shown;
   }
 
-  /** Show/Hide Note: keep `cell`'s note on screen, or stop keeping it there. */
-  toggleShown(cell: NoteCell): void {
-    const key = address_key(cell.address);
-    if (this.pinned.has(key)) this.pinned.delete(key);
-    else this.pinned.add(key);
-    this.hideCard();
-    this.render_shown();
-  }
-
-  /** Show All Notes: show every note, or go back to the notes shown one by one. */
+  /** Show All Notes: show every note, or only those shown with Show/Hide Note. */
   toggleAllShown(): void {
     this.all_shown = !this.all_shown;
     this.hideCard();
-    this.render_shown();
-  }
-
-  /** Forget the notes shown one by one, whose data addresses a structure change moves. */
-  forgetShown(): void {
-    this.pinned.clear();
     this.render_shown();
   }
 
@@ -228,17 +205,21 @@ export class NotePopover {
     this.render_shown();
   }
 
-  /** Re-read the shown note after a note change; hide the card when it was removed. */
+  /**
+   * Re-read the notes after a note change: redraw the shown notes, and update
+   * the hover card, which hides when its note was removed or is now shown.
+   */
   refresh(): void {
+    this.render_shown();
     if (!this.card.isConnected || !this.hovered) return;
 
-    const text = this.deps.noteAt(this.hovered.address);
-    if (text === null) {
+    const note = this.deps.noteAt(this.hovered.address);
+    if (note === null || note.visible === true) {
       this.hideCard();
       return;
     }
 
-    this.card.textContent = text;
+    this.card.textContent = note.text;
     this.place(this.card, this.hovered);
   }
 
@@ -257,10 +238,9 @@ export class NotePopover {
   }
 
   destroy(): void {
-    // Nothing stays shown, so closing the editor reads no geometry of a grid
-    // being torn down.
-    this.pinned.clear();
-    this.all_shown = false;
+    // Closing the editor redraws the shown notes; a grid being torn down has
+    // no geometry to read for them.
+    this.closed = true;
     this.shown_cards.length = 0;
     this.shown_layer.remove();
     this.dismiss();
@@ -272,10 +252,10 @@ export class NotePopover {
   }
 
   private show(cell: NoteCell): void {
-    const text = this.deps.noteAt(cell.address);
-    if (text === null) return;
+    const note = this.deps.noteAt(cell.address);
+    if (note === null) return;
 
-    this.card.textContent = text;
+    this.card.textContent = note.text;
     this.deps.host.appendChild(this.card);
     this.place(this.card, cell);
   }
@@ -338,11 +318,13 @@ export class NotePopover {
    * measured, then placed, so the layout is read once.
    */
   private render_shown(): void {
-    const kept = this.all_shown || this.pinned.size > 0;
-    if (!kept && this.shown_cards.length === 0) return;
+    if (this.closed) return;
+
+    const shown = this.deps.shownNotes(this.all_shown);
+    if (shown.length === 0 && this.shown_cards.length === 0) return;
 
     const bounds = this.deps.cellsRect();
-    const notes = kept ? this.visible_shown_notes(bounds) : [];
+    const notes = this.on_screen(shown, bounds);
     for (const [index, note] of notes.entries()) {
       const card = this.shown_cards[index] ?? this.add_shown_card();
       if (card.textContent !== note.text) card.textContent = note.text;
@@ -371,11 +353,10 @@ export class NotePopover {
     }
   }
 
-  /** The shown notes whose cells are in `bounds`, the one being edited left out. */
-  private visible_shown_notes(bounds: ClientBox): NotedCell[] {
-    return this.deps.sheetNotes().filter(({ cell }) => {
-      if (!this.isShown(cell.address) || (this.editing && same_cell(this.editing.cell, cell)))
-        return false;
+  /** The `notes` whose cells are in `bounds`, the one being edited left out. */
+  private on_screen(notes: readonly NotedCell[], bounds: ClientBox): NotedCell[] {
+    return notes.filter(({ cell }) => {
+      if (this.editing && same_cell(this.editing.cell, cell)) return false;
 
       const rect = this.deps.cellRect(cell);
       return (
@@ -407,10 +388,11 @@ export class NotePopover {
 
     this.hideCard();
     this.hovered = cell;
-    if (!cell || this.deps.noteAt(cell.address) === null) return;
+    const note = cell ? this.deps.noteAt(cell.address) : null;
+    if (!cell || note === null) return;
     if (this.editing && same_cell(this.editing.cell, cell)) return;
     // A note already on screen needs no second card.
-    if (this.isShown(cell.address)) return;
+    if (this.all_shown || note.visible === true) return;
 
     this.hover_timer = window.setTimeout(() => {
       this.hover_timer = undefined;

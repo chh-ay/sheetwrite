@@ -227,7 +227,8 @@ impl MeasureFixture {
         for channel in KEPT_CHANNELS {
             numbers.extend([FILTER_NUMBER, channel]);
         }
-        numbers.extend([0.0, f64::from(flags)]);
+        // No sort, the flags, and no label or value filters.
+        numbers.extend([0.0, f64::from(flags), 0.0, 0.0]);
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),
@@ -266,7 +267,7 @@ impl MeasureFixture {
         assert_eq!(status[0], 0, "the pivot shows output");
         let (out_rows, out_cols) = (status[3] as usize, status[4] as usize);
         let label_cols = if flags & TABULAR != 0 { rows.len() } else { 1 };
-        let header_rows = columns.len() + 1;
+        let header_rows = status[5] as usize;
         let mut cells = Vec::new();
         let mut outer = Value::Blank;
 
@@ -280,8 +281,9 @@ impl MeasureFixture {
             };
             for out_col in label_cols..out_cols {
                 let slot = (out_col - label_cols) % self.measures;
+                // Row 0 holds "Column Labels"; column field `k` labels row `k + 1`.
                 let col_labels = (0..columns.len())
-                    .map(|row| self.output_value(row, out_col - slot))
+                    .map(|row| self.output_value(row + 1, out_col - slot))
                     .collect();
                 cells.push(LabeledCell {
                     slot,
@@ -372,7 +374,7 @@ fn field_value(order: &Order, field: usize) -> Value {
 
 fn matches_path(order: &Order, fields: &[usize], labels: &[Value]) -> bool {
     for (&field, label) in fields.iter().zip(labels) {
-        if *label == Value::Blank || *label == Value::text("Total") {
+        if *label == Value::Blank || is_total(label) {
             return true;
         }
         if field_value(order, field) != *label {
@@ -382,12 +384,17 @@ fn matches_path(order: &Order, fields: &[usize], labels: &[Value]) -> bool {
     true
 }
 
+/// Whether `label` names a subtotal ("Total") or the grand total.
+fn is_total(label: &Value) -> bool {
+    *label == Value::text("Total") || *label == Value::text("Grand Total")
+}
+
 /// The full label path of a compact row. Compact rows name only their own
 /// level and list each outer group before its children, so the last outer
 /// label is the parent of an inner one.
 fn compact_path(rows: &[usize], label: Value, outer: &mut Value) -> Vec<Value> {
     let is_outer = REGIONS.iter().any(|region| Value::text(*region) == label);
-    if rows.len() == 1 || is_outer || label == Value::text("Total") {
+    if rows.len() == 1 || is_outer || is_total(&label) {
         *outer = label.clone();
         let mut path = vec![label];
         path.resize(rows.len(), Value::Blank);
@@ -475,9 +482,7 @@ fn select_without(
                 fields
                     .iter()
                     .zip(labels.iter())
-                    .take_while(|(_, label)| {
-                        **label != Value::Blank && **label != Value::text("Total")
-                    })
+                    .take_while(|(_, label)| **label != Value::Blank && !is_total(label))
                     .all(|(&field, label)| {
                         removed.contains(&field) || field_value(&data[row], field) == *label
                     })

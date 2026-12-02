@@ -346,6 +346,79 @@ fn names_follow_a_sheet_rename_and_removal() {
     }
 }
 
+/// `data_store` and a sheet `5 Day Roll` whose own names are `RollLiquids`
+/// (7) and `Rate` (10); the workbook's `Rate` is 1, and `Doubled` is
+/// `'5 Day Roll'!RollLiquids*2`. Data!D1:D5 read them through the sheet.
+fn roll_store() -> (CellStore, usize, usize) {
+    let (mut store, data) = data_store();
+    let roll = store.add_sheet(6, 6);
+    store.set_sheet_name(roll, "roll", "5 Day Roll");
+    for (name, scope, source) in [
+        ("RollLiquids", roll as i32, "=7"),
+        ("Rate", roll as i32, "=10"),
+        ("Rate", -1, "=1"),
+        ("Doubled", -1, "='5 Day Roll'!RollLiquids*2"),
+    ] {
+        assert!(
+            store.set_named_formula(name, scope, source),
+            "{name} {source}"
+        );
+    }
+    store.set_formula(data, 0, 3, "='5 Day Roll'!RollLiquids*2", 0);
+    store.set_formula(data, 1, 3, "='5 Day Roll'!Rate+Rate", 0);
+    store.set_formula(data, 2, 3, "=Data!Rate", 0);
+    store.set_formula(data, 3, 3, "='5 Day Roll'!Missing", 0);
+    store.set_formula(data, 4, 3, "=Doubled", 0);
+    store.recompute(data);
+    (store, data, roll)
+}
+
+/// `Sheet!Name` reads the name as a formula on that sheet does, its own
+/// definition first, then the workbook's, as in Excel; also inside a name.
+#[test]
+fn sheet_qualified_names_read_that_sheets_definition() {
+    let (mut store, data, roll) = roll_store();
+    assert_eq!(number(&store, data, 0, 3), 14.0);
+    assert_eq!(number(&store, data, 1, 3), 11.0);
+    assert_eq!(
+        number(&store, data, 2, 3),
+        1.0,
+        "Data has no Rate of its own"
+    );
+    assert_eq!(text(&store, data, 3, 3).as_deref(), Some("#NAME?"));
+    assert_eq!(number(&store, data, 4, 3), 14.0);
+
+    assert!(store.set_named_formula("Rate", roll as i32, "=20"));
+    store.recompute(data);
+    assert_eq!(number(&store, data, 1, 3), 21.0);
+}
+
+/// A sheet-qualified name follows a rename of its sheet, in a cell and in a
+/// name, and is `#REF!` once the sheet is removed, as in Excel.
+#[test]
+fn sheet_qualified_names_follow_their_sheet() {
+    let (mut store, data, roll) = roll_store();
+    assert!(store.rename_sheet(roll, "roll", "Roll"));
+    store.recompute(data);
+    assert_eq!(number(&store, data, 0, 3), 14.0);
+    assert_eq!(
+        store.formula_source(data, 0, 3).as_deref(),
+        Some("=Roll!RollLiquids*2")
+    );
+    assert_eq!(
+        store.named_formula_source("Doubled", -1).as_deref(),
+        Some("=Roll!RollLiquids*2")
+    );
+
+    assert!(store.remove_sheet(roll));
+    store.recompute(data);
+    assert_eq!(text(&store, data, 0, 3).as_deref(), Some("#REF!"));
+    assert_eq!(
+        store.formula_source(data, 1, 3).as_deref(),
+        Some("=#REF!+Rate")
+    );
+}
+
 #[cfg(not(feature = "analysis"))]
 #[test]
 fn the_default_engine_keeps_a_named_lambda_and_calling_it_is_a_name_error() {

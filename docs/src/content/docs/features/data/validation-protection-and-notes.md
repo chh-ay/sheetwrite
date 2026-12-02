@@ -119,10 +119,12 @@ Review › Notes has Excel's note commands:
 
 - **New Note** opens the note editor on the active cell.
 - **Previous Note** and **Next Note** select the note before or after the active cell and open its editor. They go through each sheet by rows, then on to the next sheet, and wrap around at the end of the workbook. Hidden sheets are skipped. A read-only grid shows the note instead.
-- **Show/Hide Note** keeps the active cell's note on screen beside its cell. It is also on the context menu of a cell with a note.
+- **Show/Hide Note** keeps the active cell's note on screen beside its cell, or stops keeping it there. It is also on the context menu of a cell with a note.
 - **Show All Notes** keeps every note on screen.
 
-Hosts run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `showHideNote()` and `showAllNotes()`. The command states `showHideNote` and `showAllNotes` say whether the notes are shown. As with Excel for the web's pinned notes, shown notes last for the session: they are not saved in the workbook. An insert or delete on the sheet moves cells, so it also hides the notes shown with Show/Hide Note; Show All Notes stays on.
+Hosts run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `showHideNote()` and `showAllNotes()`. The command states `showHideNote` and `showAllNotes` say whether the notes are shown.
+
+As in Excel, a shown note is saved with the workbook. Show/Hide Note sets the note's `visible` (`CellNote.visible`) as one undoable change, which collaborators receive. XLSX export writes it as Excel does, with `<x:Visible/>` in the note's VML shape, and import reads it, so a note shown in Excel shows here. Editing a note's text keeps it shown or hidden. Show All Notes is a display setting, as in Excel: it lasts for the session and is not saved.
 
 ## Options
 
@@ -140,7 +142,8 @@ Hosts run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `
 | `ProtectedRange.label` / `permissionKey` | `string` | Optional metadata for the resolver and UI. |
 | `GridOptions.protectionResolver` / `grid.setProtectionResolver(resolver, mode?)` | `(request) => "allow" \| "deny"` | Decides each local write to a protected range. |
 | `GridOptions.mutationPolicy` | `"atomic"`, `"partial"` | Reject the whole transaction, or skip only the denied operations. |
-| `grid.setNote(addr, text)` | `string`, or `null` to remove | Set or remove a cell's note. |
+| `grid.setNote(addr, text)` | `string`, or `null` to remove | Set or remove a cell's note; a note keeps its visibility. |
+| `{ op: "setNote", addr, text, visible }` | `visible`: `boolean` | Show or hide the note beside its cell; left out, the note keeps its visibility and a new note is hidden. |
 
 Sheets can also carry `validationRules`, `protectedRanges` and `notes` in the workbook. See [DataValidationRule](/docs/api/core/data-validation-rule/), [ProtectedRange](/docs/api/core/protected-range/) and [ProtectionResolver](/docs/api/core/protection-resolver/).
 

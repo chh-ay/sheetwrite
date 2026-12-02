@@ -25,8 +25,8 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource,
-    PivotValue,
+    source_fields, Aggregation, LabelFilter, PivotCache, PivotDefinition, PivotFilter, PivotLayout,
+    PivotSource, PivotValue, ValueFilter, ValueRule,
 };
 use crate::sheet::SheetData;
 use crate::spill::SpillRange;
@@ -81,6 +81,8 @@ const VALUE_NUMBERS: usize = 3;
 const FILTER_NUMBERS: usize = 2;
 const FILTER_VALUE_NUMBERS: usize = 2;
 const SORT_NUMBERS: usize = 3;
+const LABEL_FILTER_NUMBERS: usize = 6;
+const VALUE_FILTER_NUMBERS: usize = 5;
 
 /// The wire value of a value field without a custom name.
 const NO_NAME: f64 = -1.0;
@@ -176,6 +178,11 @@ impl Payload<'_> {
         let filters = self.filters()?;
         let (row_descending, column_descending) = self.sort(&rows, &columns)?;
         let flags = self.index()?;
+        let on_axis = |field: &usize| rows.contains(field) || columns.contains(field);
+        let mut label_filters = self.label_filters()?;
+        label_filters.retain(|filter| on_axis(&filter.field));
+        let mut value_filters = self.value_filters()?;
+        value_filters.retain(|filter| on_axis(&filter.field) && filter.slot < values.len());
 
         Some(SheetPivot {
             id,
@@ -186,6 +193,8 @@ impl Payload<'_> {
                 columns,
                 values,
                 filters,
+                label_filters,
+                value_filters,
                 row_descending,
                 column_descending,
                 row_totals: flags & FLAG_ROW_TOTALS != 0,
@@ -302,6 +311,35 @@ impl Payload<'_> {
             FILTER_BOOL => Some(Value::Bool(self.index()? != 0)),
             _ => None,
         }
+    }
+
+    /// Label filters: a field, an operator, and two operands as kept values
+    /// (see [`LabelFilter::new`]).
+    fn label_filters(&mut self) -> Option<Vec<LabelFilter>> {
+        let count = self.count(LABEL_FILTER_NUMBERS)?;
+        (0..count)
+            .map(|_| {
+                let field = self.index()? as usize;
+                let op = self.index()?;
+                let operands = [self.filter_value()?, self.filter_value()?];
+                LabelFilter::new(field, op, operands)
+            })
+            .collect()
+    }
+
+    /// Value filters: a field, a value field slot, an operator and two
+    /// numbers (see [`ValueRule::from_code`]).
+    fn value_filters(&mut self) -> Option<Vec<ValueFilter>> {
+        let count = self.count(VALUE_FILTER_NUMBERS)?;
+        (0..count)
+            .map(|_| {
+                let field = self.index()? as usize;
+                let slot = self.index()? as usize;
+                let op = self.index()?;
+                let rule = ValueRule::from_code(op, self.number()?, self.number()?)?;
+                Some(ValueFilter { field, slot, rule })
+            })
+            .collect()
     }
 
     /// The descending flag of each row and column level. A sort on a field
@@ -1388,7 +1426,12 @@ impl CellStore {
 
         let pending = &mut pivot.pending;
         match pivot.cache.as_mut() {
-            Some(cache) if !pending.rebuild && pivot.source == Some(rect) => {
+            // A value filter ranks every item again, so its cache is rebuilt.
+            Some(cache)
+                if !pending.rebuild
+                    && pivot.source == Some(rect)
+                    && pivot.saved.definition.value_filters.is_empty() =>
+            {
                 if pending.headers {
                     cache.update_headers(&source);
                 }

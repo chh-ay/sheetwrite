@@ -28,6 +28,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use crate::eval::analysis::grouping::{
     compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL,
 };
+use crate::eval::Wildcard;
 use crate::float_text::NumberText;
 use crate::sorting::sort_indices_by;
 use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
@@ -239,6 +240,301 @@ impl PivotFilter {
     }
 }
 
+/// The caption Excel shows for a blank item, which label filters match.
+const BLANK_CAPTION: &str = "(blank)";
+
+/// The label of the grand-total row and column, as Excel shows it.
+const GRAND_TOTAL_LABEL: &str = "Grand Total";
+
+/// The header caption above the row labels in a compact layout.
+const ROW_LABELS_CAPTION: &str = "Row Labels";
+
+/// The header caption above the column labels in a compact layout.
+const COLUMN_LABELS_CAPTION: &str = "Column Labels";
+
+/// What a label filter asks of an item's caption.
+#[derive(Clone, Debug)]
+enum LabelRule {
+    /// Equals, Begins With, Ends With and Contains: a whole-caption Excel
+    /// wildcard pattern (`*`, `?`, `~`), compared without case.
+    Pattern(Rc<Wildcard>),
+    /// Greater Than, or Greater Than Or Equal To with `inclusive`.
+    Above { bound: Value, inclusive: bool },
+    /// Less Than, or Less Than Or Equal To with `inclusive`.
+    Below { bound: Value, inclusive: bool },
+    /// Between, both ends included.
+    Between(Value, Value),
+}
+
+/// Excel's Label Filters condition on one row or column field: a source row
+/// stays when its item passes. A "does not" condition is its positive rule
+/// with `negated`. Order conditions compare as the axis sorts its items.
+#[derive(Clone, Debug)]
+pub(crate) struct LabelFilter {
+    pub(crate) field: usize,
+    rule: LabelRule,
+    negated: bool,
+    /// The wire operator and operands, which alone decide equality, as the
+    /// rule derives from them.
+    op: u32,
+    operands: [Value; 2],
+}
+
+impl PartialEq for LabelFilter {
+    fn eq(&self, other: &Self) -> bool {
+        self.field == other.field && self.op == other.op && self.operands == other.operands
+    }
+}
+
+/// Label filter operators on the wire, in pairs of a rule and its negation:
+/// equals, begins with, ends with, contains, greater than, greater than or
+/// equal to, less than, less than or equal to (whose negations are the
+/// other order rules, so they have none), between.
+const LABEL_EQUALS: u32 = 0;
+const LABEL_NOT_EQUALS: u32 = 1;
+const LABEL_BEGINS_WITH: u32 = 2;
+const LABEL_NOT_BEGINS_WITH: u32 = 3;
+const LABEL_ENDS_WITH: u32 = 4;
+const LABEL_NOT_ENDS_WITH: u32 = 5;
+const LABEL_CONTAINS: u32 = 6;
+const LABEL_NOT_CONTAINS: u32 = 7;
+const LABEL_GREATER: u32 = 8;
+const LABEL_GREATER_OR_EQUAL: u32 = 9;
+const LABEL_LESS: u32 = 10;
+const LABEL_LESS_OR_EQUAL: u32 = 11;
+const LABEL_BETWEEN: u32 = 12;
+const LABEL_NOT_BETWEEN: u32 = 13;
+
+/// The caption text of an item: its text, a number in General, TRUE or
+/// FALSE, or Excel's "(blank)".
+fn caption_text(value: &Value) -> Cow<'_, str> {
+    match value {
+        Value::Text(text) if !text.is_empty() => Cow::Borrowed(text),
+        Value::Number(number) => Cow::Owned(NumberText::of(*number).as_str().to_owned()),
+        Value::Bool(true) => Cow::Borrowed("TRUE"),
+        Value::Bool(false) => Cow::Borrowed("FALSE"),
+        Value::Text(_) | Value::Blank | Value::Error(_) => Cow::Borrowed(BLANK_CAPTION),
+    }
+}
+
+impl LabelFilter {
+    /// The filter of wire operator `op` on `field`; `None` for an unknown
+    /// operator or a pattern too long to parse. Text conditions read the
+    /// first operand's caption as the pattern.
+    pub(crate) fn new(field: usize, op: u32, operands: [Value; 2]) -> Option<Self> {
+        let pattern = |prefix: &str, suffix: &str| -> Option<LabelRule> {
+            let text = caption_text(&operands[0]);
+            let wildcard = Wildcard::parse(&format!("{prefix}{text}{suffix}")).ok()?;
+            Some(LabelRule::Pattern(Rc::new(wildcard)))
+        };
+        let rule = match op {
+            LABEL_EQUALS | LABEL_NOT_EQUALS => pattern("", "")?,
+            LABEL_BEGINS_WITH | LABEL_NOT_BEGINS_WITH => pattern("", "*")?,
+            LABEL_ENDS_WITH | LABEL_NOT_ENDS_WITH => pattern("*", "")?,
+            LABEL_CONTAINS | LABEL_NOT_CONTAINS => pattern("*", "*")?,
+            LABEL_GREATER | LABEL_GREATER_OR_EQUAL => LabelRule::Above {
+                bound: operands[0].clone(),
+                inclusive: op == LABEL_GREATER_OR_EQUAL,
+            },
+            LABEL_LESS | LABEL_LESS_OR_EQUAL => LabelRule::Below {
+                bound: operands[0].clone(),
+                inclusive: op == LABEL_LESS_OR_EQUAL,
+            },
+            LABEL_BETWEEN | LABEL_NOT_BETWEEN => {
+                LabelRule::Between(operands[0].clone(), operands[1].clone())
+            }
+            _ => return None,
+        };
+        let negated = matches!(
+            op,
+            LABEL_NOT_EQUALS
+                | LABEL_NOT_BEGINS_WITH
+                | LABEL_NOT_ENDS_WITH
+                | LABEL_NOT_CONTAINS
+                | LABEL_NOT_BETWEEN
+        );
+        Some(Self {
+            field,
+            rule,
+            negated,
+            op,
+            operands,
+        })
+    }
+
+    /// Whether the item `value` passes.
+    fn keeps(&self, value: &Value) -> bool {
+        let passes = match &self.rule {
+            LabelRule::Pattern(pattern) => pattern.matches_with_case(&caption_text(value), false),
+            LabelRule::Above { bound, inclusive } => {
+                let order = compare_group_values(value, bound);
+                order.is_gt() || (*inclusive && order.is_eq())
+            }
+            LabelRule::Below { bound, inclusive } => {
+                let order = compare_group_values(value, bound);
+                order.is_lt() || (*inclusive && order.is_eq())
+            }
+            LabelRule::Between(low, high) => {
+                compare_group_values(value, low).is_ge()
+                    && compare_group_values(value, high).is_le()
+            }
+        };
+        passes != self.negated
+    }
+}
+
+/// How Excel's Top 10 filter counts: items, a percent of the parent's
+/// total, or a running sum.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TopBy {
+    Items,
+    Percent,
+    Sum,
+}
+
+/// What a value filter asks of an item's aggregate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ValueRule {
+    Equal(f64),
+    NotEqual(f64),
+    Greater(f64),
+    GreaterOrEqual(f64),
+    Less(f64),
+    LessOrEqual(f64),
+    /// Both ends included.
+    Between(f64, f64),
+    NotBetween(f64, f64),
+    /// Excel's Top 10: the largest items (or the smallest, `bottom`) among
+    /// their siblings, `count` of them or up to `count` percent or sum.
+    Top {
+        bottom: bool,
+        by: TopBy,
+        count: f64,
+    },
+}
+
+impl ValueRule {
+    /// The rule of wire operator `op` with operands `first` and `second`:
+    /// 0 to 7 compare (equal, not equal, greater, greater or equal, less,
+    /// less or equal, between, not between); 8 to 10 keep the top items,
+    /// percent or sum and 11 to 13 the bottom ones.
+    pub(crate) fn from_code(op: u32, first: f64, second: f64) -> Option<Self> {
+        let top = |bottom: bool, by: TopBy| Self::Top {
+            bottom,
+            by,
+            count: first,
+        };
+        Some(match op {
+            0 => Self::Equal(first),
+            1 => Self::NotEqual(first),
+            2 => Self::Greater(first),
+            3 => Self::GreaterOrEqual(first),
+            4 => Self::Less(first),
+            5 => Self::LessOrEqual(first),
+            6 => Self::Between(first.min(second), first.max(second)),
+            7 => Self::NotBetween(first.min(second), first.max(second)),
+            8 => top(false, TopBy::Items),
+            9 => top(false, TopBy::Percent),
+            10 => top(false, TopBy::Sum),
+            11 => top(true, TopBy::Items),
+            12 => top(true, TopBy::Percent),
+            13 => top(true, TopBy::Sum),
+            _ => return None,
+        })
+    }
+
+    /// Whether a comparison keeps `number`; a Top 10 rule ranks siblings
+    /// instead (see [`keep_top`]).
+    fn compares(self, number: f64) -> bool {
+        match self {
+            Self::Equal(operand) => number == operand,
+            Self::NotEqual(operand) => number != operand,
+            Self::Greater(operand) => number > operand,
+            Self::GreaterOrEqual(operand) => number >= operand,
+            Self::Less(operand) => number < operand,
+            Self::LessOrEqual(operand) => number <= operand,
+            Self::Between(low, high) => number >= low && number <= high,
+            Self::NotBetween(low, high) => number < low || number > high,
+            Self::Top { .. } => true,
+        }
+    }
+}
+
+/// Excel's Value Filters on one row or column field: an item stays when its
+/// aggregate of value field `slot` (in output order) passes `rule`. Items
+/// are compared with their siblings under one parent item, and totals then
+/// count only the items that stay, as in Excel.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ValueFilter {
+    pub(crate) field: usize,
+    pub(crate) slot: usize,
+    pub(crate) rule: ValueRule,
+}
+
+/// One item of a value-filtered field: its axis group, that group's parent,
+/// and its aggregate when it is a number.
+struct RankedItem {
+    parent: u32,
+    group: u32,
+    number: Option<f64>,
+}
+
+/// The items of one value-filtered field, and whether the field groups the rows.
+struct RankedField {
+    on_rows: bool,
+    items: Vec<RankedItem>,
+}
+
+/// Marks in `hidden` the groups of `items` that `rule` leaves out. A Top 10
+/// rule ranks each item among its siblings under one parent. An item
+/// without a number never stays.
+fn hide_failing(items: &mut [RankedItem], rule: ValueRule, hidden: &mut [bool]) {
+    let ValueRule::Top { bottom, by, count } = rule else {
+        for item in items.iter() {
+            hidden[item.group as usize] |= !item.number.is_some_and(|number| rule.compares(number));
+        }
+        return;
+    };
+    items.sort_by(|first, second| {
+        first
+            .parent
+            .cmp(&second.parent)
+            .then_with(|| match (first.number, second.number) {
+                (Some(low), Some(high)) if bottom => low.total_cmp(&high),
+                (Some(low), Some(high)) => high.total_cmp(&low),
+                (low, high) => high.is_some().cmp(&low.is_some()),
+            })
+    });
+    for siblings in items.chunk_by(|left, right| left.parent == right.parent) {
+        keep_top(siblings, by, count, hidden);
+    }
+}
+
+/// Marks in `hidden` the ranked `siblings` a Top 10 rule leaves out: all
+/// but the first `count` items, or the items after the running total
+/// reaches `count` (a sum) or `count` percent of the siblings' total.
+fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool]) {
+    let total: f64 = siblings.iter().filter_map(|item| item.number).sum();
+    let limit = match by {
+        TopBy::Items => count.floor(),
+        TopBy::Percent => total.abs() * count / 100.0,
+        TopBy::Sum => count,
+    };
+    let mut reached = 0.0;
+    for (rank, item) in siblings.iter().enumerate() {
+        let Some(number) = item.number else {
+            hidden[item.group as usize] = true;
+            continue;
+        };
+        let keeps = match by {
+            TopBy::Items => (rank as f64) < limit,
+            TopBy::Percent | TopBy::Sum => reached < limit,
+        };
+        reached += number.abs();
+        hidden[item.group as usize] |= !keeps;
+    }
+}
+
 /// What a pivot table shows: its row and column fields, value fields,
 /// filters, sort directions and layout options. The source and anchor are
 /// the store's; this is all the cache needs to group and aggregate.
@@ -248,6 +544,10 @@ pub(crate) struct PivotDefinition {
     pub(crate) columns: Vec<usize>,
     pub(crate) values: Vec<PivotValue>,
     pub(crate) filters: Vec<PivotFilter>,
+    /// Label filters on row and column fields.
+    pub(crate) label_filters: Vec<LabelFilter>,
+    /// Value filters on row and column fields.
+    pub(crate) value_filters: Vec<ValueFilter>,
     /// Sort direction of each row level; `true` is descending.
     pub(crate) row_descending: Vec<bool>,
     pub(crate) column_descending: Vec<bool>,
@@ -281,6 +581,8 @@ impl PivotDefinition {
                 .sum::<usize>()
             + self.row_descending.capacity()
             + self.column_descending.capacity()
+            + self.label_filters.capacity() * size_of::<LabelFilter>()
+            + self.value_filters.capacity() * size_of::<ValueFilter>()
     }
 }
 
@@ -584,7 +886,8 @@ impl Axis {
     }
 
     /// The label of `group` in the header cell of axis level `level`: its own
-    /// key or an ancestor's, `Total` just below a subtotal, or blank.
+    /// key or an ancestor's, `Total` just below a subtotal, `Grand Total` for
+    /// the root, or blank.
     fn level_label(&self, group: u32, level: usize) -> Value {
         let depth = self.groups[group as usize].depth as usize;
         if level < depth {
@@ -592,10 +895,25 @@ impl Axis {
                 .label
                 .clone()
         } else if level == depth {
-            Value::text(TOTAL_LABEL)
+            Value::text(if depth == 0 {
+                GRAND_TOTAL_LABEL
+            } else {
+                TOTAL_LABEL
+            })
         } else {
             Value::Blank
         }
+    }
+
+    /// Whether `group` or one of its ancestors is marked in `hidden`.
+    fn hides(&self, mut group: u32, hidden: &[bool]) -> bool {
+        while group != ROOT && group != NO_GROUP {
+            if hidden[group as usize] {
+                return true;
+            }
+            group = self.groups[group as usize].parent;
+        }
+        false
     }
 
     /// The displayed groups in output order. Siblings sort by key in the
@@ -1312,6 +1630,10 @@ pub(crate) struct PivotCache {
     row_path: Vec<u32>,
     col_path: Vec<u32>,
     folded: String,
+    /// Source rows a value filter leaves out, by row; empty without value
+    /// filters. A value filter ranks aggregates, so a cache with one is
+    /// built again for every source change instead of updated.
+    value_filtered: Vec<bool>,
     #[cfg(test)]
     pub(crate) aggregate_updates: usize,
     #[cfg(test)]
@@ -1766,10 +2088,29 @@ impl PivotCache {
 
     /// Groups and aggregates every source row. Fails with `#REF!` when a
     /// field is past the source width, and with `#NUM!` as soon as the groups
-    /// pass [`MAX_PIVOT_GROUPS`], before memory grows further.
+    /// pass [`MAX_PIVOT_GROUPS`], before memory grows further. With value
+    /// filters, a first build without them ranks the items, and the cache
+    /// then leaves out the rows of the items they hide, so totals count only
+    /// the items shown, as in Excel.
     pub(crate) fn build(
         definition: &PivotDefinition,
         source: &impl PivotSource,
+    ) -> Result<Self, FormulaError> {
+        if definition.value_filters.is_empty() {
+            return Self::build_leaving_out(definition, source, Vec::new());
+        }
+        let mut unfiltered = definition.clone();
+        unfiltered.value_filters.clear();
+        let left_out = Self::build_leaving_out(&unfiltered, source, Vec::new())?
+            .value_filtered_rows(&definition.value_filters);
+        Self::build_leaving_out(definition, source, left_out)
+    }
+
+    /// [`Self::build`] without the source rows marked in `value_filtered`.
+    fn build_leaving_out(
+        definition: &PivotDefinition,
+        source: &impl PivotSource,
+        value_filtered: Vec<bool>,
     ) -> Result<Self, FormulaError> {
         if definition
             .max_field()
@@ -1805,6 +2146,7 @@ impl PivotCache {
             row_path: Vec::new(),
             col_path: Vec::new(),
             folded: String::new(),
+            value_filtered,
             outputs,
             definition,
             #[cfg(test)]
@@ -1823,6 +2165,83 @@ impl PivotCache {
         }
         cache.roll_up();
         Ok(cache)
+    }
+
+    /// The source rows `filters` leave out: those of each item whose
+    /// aggregate fails its field's filter, ranked among its siblings. A
+    /// filter on a measure or on a field off both axes keeps every item.
+    fn value_filtered_rows(&self, filters: &[ValueFilter]) -> Vec<bool> {
+        let mut row_hidden = vec![false; self.row_axis.groups.len()];
+        let mut col_hidden = vec![false; self.col_axis.groups.len()];
+        for filter in filters {
+            let Some(ranked) = self.ranked_items(filter) else {
+                continue;
+            };
+            let hidden = if ranked.on_rows {
+                &mut row_hidden
+            } else {
+                &mut col_hidden
+            };
+            let mut items = ranked.items;
+            hide_failing(&mut items, filter.rule, hidden);
+        }
+
+        self.row_leaf
+            .iter()
+            .zip(&self.col_leaf)
+            .map(|(&row_leaf, &col_leaf)| {
+                row_leaf != NO_GROUP
+                    && (self.row_axis.hides(row_leaf, &row_hidden)
+                        || self.col_axis.hides(col_leaf, &col_hidden))
+            })
+            .collect()
+    }
+
+    /// The items of `filter`'s field with their aggregate of its value
+    /// field over every item of the other axis; `None` for a measure or a
+    /// field off both axes.
+    fn ranked_items(&self, filter: &ValueFilter) -> Option<RankedField> {
+        let value = self
+            .outputs
+            .get(filter.slot)
+            .filter(|value| value.measure.is_none())?;
+        let aggregated_slot = self.outputs[..filter.slot]
+            .iter()
+            .filter(|value| value.measure.is_none())
+            .count();
+        let level_of = |fields: &[usize]| fields.iter().position(|&field| field == filter.field);
+        let (on_rows, level) = match level_of(&self.definition.rows) {
+            Some(level) => (true, level),
+            None => (false, level_of(&self.definition.columns)?),
+        };
+
+        let depth = level as u32 + 1;
+        let values = self.definition.values.len();
+        let items = (0u32..)
+            .zip(&self.axis(on_rows).groups)
+            .filter(|(_, entry)| entry.depth == depth && entry.rows > 0)
+            .map(|(group, entry)| {
+                let key = if on_rows {
+                    pair_key(group, ROOT)
+                } else {
+                    pair_key(ROOT, group)
+                };
+                let number = self.pairs.get(&key).and_then(|&pair| {
+                    match self.partials[pair as usize * values + aggregated_slot]
+                        .result(value.aggregation)
+                    {
+                        Value::Number(number) => Some(number),
+                        Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
+                    }
+                });
+                RankedItem {
+                    parent: entry.parent,
+                    group,
+                    number,
+                }
+            })
+            .collect();
+        Some(RankedField { on_rows, items })
     }
 
     /// Adds the aggregates of every leaf pair, which the build filled, to
@@ -2044,10 +2463,18 @@ impl PivotCache {
     }
 
     fn passes_filters(&mut self, row: usize, source: &impl PivotSource) -> bool {
+        if self.value_filtered.get(row).copied().unwrap_or(false) {
+            return false;
+        }
         self.definition
             .filters
             .iter()
             .all(|filter| filter.keeps(&source.value(row, filter.field), &mut self.folded))
+            && self
+                .definition
+                .label_filters
+                .iter()
+                .all(|filter| filter.keeps(&source.value(row, filter.field)))
     }
 
     /// Replaces the values `row` contributes when its keys and filter fields
@@ -2290,7 +2717,16 @@ impl PivotCache {
             .checked_mul(value_slots)
             .ok_or(FormulaError::Num)?;
         let cols = label_cols + value_cols;
-        let header_rows = col_width + 1;
+        // Excel's header: with column fields, a row for their captions
+        // ("Column Labels") above their labels, then a caption row when
+        // several value fields share each column item, or when no label
+        // column holds the one value caption; without them, one row.
+        let caption_row = self.outputs.len() > 1 || label_cols == 0;
+        let header_rows = if col_width == 0 {
+            1
+        } else {
+            1 + col_width + usize::from(caption_row && !self.outputs.is_empty())
+        };
         let rows = header_rows + row_groups.len();
         let cells = rows.checked_mul(cols).ok_or(FormulaError::Num)?;
         if cells > MAX_PIVOT_OUTPUT_CELLS {
@@ -2344,33 +2780,63 @@ impl PivotCache {
         }
     }
 
-    /// A header cell: the row field names in the first header row above the
-    /// label columns, then the column group labels and the value captions
-    /// above the value columns.
+    /// A header cell, as Excel lays out a pivot's header. With column
+    /// fields, the first row holds the one value field's caption in the
+    /// corner and "Column Labels" (compact) or each column field's name
+    /// (tabular) above the value columns; the column labels follow, one row
+    /// per column field, then the value captions when there is a row for
+    /// them. The last header row holds "Row Labels" (compact) or each row
+    /// field's name (tabular) above the label columns.
     fn header_cell(&self, layout: &PivotLayout, row: usize, col: usize) -> Value {
         let definition = &self.definition;
+        let columns = definition.columns.len();
         if col < layout.label_cols {
-            if row != 0 {
+            if row == 0 && col == 0 && columns > 0 && self.outputs.len() == 1 {
+                return Value::text(self.value_caption(0));
+            }
+            if row + 1 != layout.header_rows {
                 return Value::Blank;
             }
-
-            let field = definition.rows[if definition.tabular { col } else { 0 }];
-            return match &self.headers[field] {
-                Value::Blank => Value::text(field_name(&Value::Blank, field)),
-                header => header.clone(),
-            };
+            if !definition.tabular {
+                return Value::text(ROW_LABELS_CAPTION);
+            }
+            return self.field_caption(definition.rows[col]);
         }
 
-        let position = (col - layout.label_cols) / layout.value_slots;
-        let slot = (col - layout.label_cols) % layout.value_slots;
-        if row < definition.columns.len() {
-            return self.col_axis.level_label(layout.col_groups[position], row);
+        let offset = col - layout.label_cols;
+        let position = offset / layout.value_slots;
+        let slot = offset % layout.value_slots;
+        if columns > 0 && row == 0 {
+            if definition.tabular {
+                return definition
+                    .columns
+                    .get(offset)
+                    .map_or(Value::Blank, |&field| self.field_caption(field));
+            }
+            return if offset == 0 {
+                Value::text(COLUMN_LABELS_CAPTION)
+            } else {
+                Value::Blank
+            };
+        }
+        if columns > 0 && row <= columns {
+            return self
+                .col_axis
+                .level_label(layout.col_groups[position], row - 1);
         }
 
         if slot < self.outputs.len() {
             Value::text(self.value_caption(slot))
         } else {
             Value::Blank
+        }
+    }
+
+    /// A field's caption in a header cell: its header, or `ColumnN` when blank.
+    fn field_caption(&self, field: usize) -> Value {
+        match &self.headers[field] {
+            Value::Blank => Value::text(field_name(&Value::Blank, field)),
+            header => header.clone(),
         }
     }
 
@@ -2386,7 +2852,7 @@ impl PivotCache {
             }
 
             return match group.depth {
-                0 => Value::text(TOTAL_LABEL),
+                0 => Value::text(GRAND_TOTAL_LABEL),
                 _ => group.label.clone(),
             };
         }
@@ -2666,6 +3132,8 @@ mod tests {
                 measure: None,
             }],
             filters: Vec::new(),
+            label_filters: Vec::new(),
+            value_filters: Vec::new(),
             row_descending: vec![false],
             column_descending: vec![false],
             row_totals: true,

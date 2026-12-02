@@ -542,7 +542,14 @@
   height: auto;
 }
 
-/* A large split button: the face over its arrow, the joint across. */
+/* A large split button, as in Excel: the face shows the icon, and the arrow
+   half under it shows the label over the caret, where a large button shows
+   its label, so it is at least the pointer's target tall (WCAG 2.5.8). Anywhere else the face keeps its label and the
+   arrow is the caret alone. The joint runs across. */
+.sheetwrite-ribbon-split-arrow > .sheetwrite-label {
+  display: none;
+}
+
 .sheetwrite-ribbon-split[data-large]:not(
     :is(
         .sheetwrite-ribbon-group[data-size="medium"],
@@ -555,6 +562,7 @@
   ) {
   flex-direction: column;
   grid-row: span 3;
+  height: calc(3 * var(--sheetwrite-control-height));
 }
 
 .sheetwrite-ribbon-split[data-large]:not(
@@ -568,7 +576,10 @@
       *
   )
   > .sheetwrite-ribbon-button {
-  height: calc(2.25 * var(--sheetwrite-control-height));
+  flex: none;
+  height: auto;
+  min-height: 0;
+  padding-block-end: 0;
   border-radius: var(--sheetwrite-radius) var(--sheetwrite-radius) 0 0;
 }
 
@@ -582,18 +593,56 @@
       )
       *
   )
-  > .sheetwrite-ribbon-split-arrow {
-  width: auto;
-  min-height: 0;
-  height: calc(0.75 * var(--sheetwrite-control-height));
-  margin: calc(-1 * var(--sheetwrite-hairline)) 0 0;
-  border-radius: 0 0 var(--sheetwrite-radius) var(--sheetwrite-radius);
+  > .sheetwrite-ribbon-button
+  > .sheetwrite-label {
+  display: none;
 }
 
-/* A split arrow is half the control wide (the pill), and at least the dense
-   target (WCAG 2.5.8), like a chip. */
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-split-arrow {
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: auto;
+  height: auto;
+  min-height: var(--sheetwrite-target, var(--sheetwrite-chip-min));
+  margin: calc(-1 * var(--sheetwrite-hairline)) 0 0;
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  border-radius: 0 0 var(--sheetwrite-radius) var(--sheetwrite-radius);
+  line-height: 1.15;
+  text-align: center;
+}
+
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-split-arrow
+  > .sheetwrite-label {
+  --sheetwrite-edge: 0;
+  display: block;
+  white-space: pre-line;
+}
+
+/* A split arrow is half the control wide (the pill), and at least the
+   pointer's target: the dense one (WCAG 2.5.8), or a touch screen's. */
 .sheetwrite-split > .sheetwrite-ribbon-split-arrow {
-  min-width: max(var(--sheetwrite-pill), var(--sheetwrite-chip-min));
+  min-width: max(var(--sheetwrite-pill), var(--sheetwrite-target, var(--sheetwrite-chip-min)));
 }
 
 /* The colour a colour button applies, as a bar under its icon. */
@@ -617,6 +666,17 @@
 
 .sheetwrite-ribbon-combo > .sheetwrite-field-input {
   text-overflow: ellipsis;
+}
+
+/* The box's list button is a square of the box's height at its end, so it is
+   at least the pointer's target (WCAG 2.5.8), not the 16 px chevron. */
+.sheetwrite-ribbon-combo > .sheetwrite-icon-slot {
+  --sheetwrite-edge: calc(-1 * var(--sheetwrite-space-3));
+  align-self: stretch;
+  width: var(--sheetwrite-control-height);
+  height: auto;
+  margin-block: calc(-1 * var(--sheetwrite-hairline));
+  cursor: pointer;
 }
 
 /* One stepper, [−] [percent] [+], in the zoom group's three rows. The

@@ -8,7 +8,7 @@ import type { Range } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
 
 /** A worksheet pivot and the cells its output covers. */
-interface PlacedPivot {
+export interface PlacedPivot {
   readonly id: string;
   readonly range: Range;
 }

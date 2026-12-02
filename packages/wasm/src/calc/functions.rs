@@ -225,6 +225,10 @@ pub(crate) enum Func {
     /// `A1:C3 B2:D4`: the cells that every reference covers. Only a space
     /// between two references makes it; the name is not in the function table.
     Intersect,
+    /// `@A1:A10`: implicit intersection, one value from a range or array.
+    /// Only `@` makes it; XLSX files write it as `_xlfn.SINGLE`, and the name
+    /// is not in the function table.
+    Single,
     #[cfg(feature = "analysis")]
     Analysis(u16),
 }
@@ -267,8 +271,10 @@ macro_rules! define_function_registry {
             $(($alias, Func::$alias_variant),)*
         ];
 
+        /// The function a name calls, in any letter case; `None` for a name
+        /// that is not a function of this engine.
         #[inline(never)]
-        pub(super) fn lookup_func(name: &str) -> Option<Func> {
+        pub(crate) fn lookup_func(name: &str) -> Option<Func> {
             if let Ok(index) = FUNCTION_NAMES
                 .binary_search_by(|(registered, _)| registered_name_cmp(registered, name))
             {
@@ -292,6 +298,7 @@ macro_rules! define_function_registry {
                 Func::AnchorArray => "ANCHORARRAY",
                 Func::Union => "UNION",
                 Func::Intersect => "INTERSECT",
+                Func::Single => "SINGLE",
                 #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }

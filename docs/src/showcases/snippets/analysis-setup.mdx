@@ -25,11 +25,11 @@ grid.setPivot(
   {
     id: "revenue-pivot",
     name: "Revenue by month and region",
-    source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 480, col: 9 } } },
+    source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 4800, col: 9 } } },
     anchor: { row: 0, col: 0 },
     rows: [MONTH],
     columns: [REGION],
-    values: [{ field: REVENUE, aggregation: "SUM", name: "Revenue" }],
+    values: [{ field: REVENUE, aggregation: "SUM" }],
   },
   "summary",
 );

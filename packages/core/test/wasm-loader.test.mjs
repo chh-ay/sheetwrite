@@ -297,12 +297,12 @@ for (const name of ["wasm", "formulas"]) {
     it("converts formulas to and from XLSX as convertXlsxFormulas does, keeping unchanged ones", async () => {
       const { loader, engine } = await loaded();
       const formulas = ['=CONCAT("東京😀", A1)', "=SUM(A1:A3)", '=TEXTJOIN("😀", TRUE, A1:A3)'];
-      const raw = (sources, exporting) => {
+      const raw = (sources, exporting, legacy = false) => {
         const { joined, ends } = joined_by_hand(sources);
         const indices = new Uint32Array(sources.length);
         const converted = sources.slice();
         engine
-          .convertXlsxFormulas(joined, ends, exporting, indices)
+          .convertXlsxFormulas(joined, ends, exporting, legacy, indices)
           .forEach((formula, position) => (converted[indices[position]] = formula));
         return converted;
       };
@@ -317,6 +317,12 @@ for (const name of ["wasm", "formulas"]) {
       expect(saved[1]).toBe(formulas[1]);
       expect(loader.formulasFromXlsx(engine, saved)).toEqual(raw(saved, false));
       expect(loader.formulasFromXlsx(engine, saved)).toEqual(formulas);
+      const legacy = ['=A1:A3&"😀"', "=SUM(A1:A3)"];
+      expect(loader.formulasFromXlsx(engine, legacy, true)).toEqual(raw(legacy, false, true));
+      expect(loader.formulasFromXlsx(engine, legacy, true)).toEqual([
+        '=@A1:A3&"😀"',
+        "=SUM(A1:A3)",
+      ]);
       expect(loader.formulasToXlsx(engine, [])).toEqual([]);
     });
 
