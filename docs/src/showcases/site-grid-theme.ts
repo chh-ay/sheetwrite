@@ -29,7 +29,8 @@ function siteGridTheme(parent: HTMLElement = document.body): Partial<Theme> {
     fg: token("--sw-fg"),
     gridLine: token("--sw-border"),
     headerBg: token("--sw-surface-2"),
-    headerFg: token("--sw-accent-strong"),
+    // Excel's column letters and row numbers are neutral grey, not the accent.
+    headerFg: token("--sw-fg-muted"),
     accent: token("--sw-accent-strong"),
     selection: mix("--sw-accent", 14),
     selectionBorder: token("--sw-accent"),
