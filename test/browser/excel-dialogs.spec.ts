@@ -62,6 +62,33 @@ test("Move or Copy is a modal dialog whose Before sheet list uses the widget fon
   await expect(dialog).toHaveCount(0);
 });
 
+// A drop-down list opens over the panel rather than inside its scroll box,
+// and closes when the panel scrolls its field away, as Windows' drop-down
+// lists do: https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-drop
+test("a panel's dropdown lists over the panel and closes when the panel scrolls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1_000, height: 520 });
+  await open(page);
+  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+  const body = page.locator(".sheetwrite-panel-body");
+  for (let level = 0; level < 4; level += 1) {
+    await body.getByRole("button", { name: "Add Level" }).click();
+  }
+  const field = body.getByRole("combobox", { name: "Sort by" });
+  await field.click();
+  await expect(field).toHaveAttribute("aria-expanded", "true");
+  const list = page.getByRole("listbox");
+  await expect(list.getByRole("option").first()).toBeVisible();
+  expect(await list.evaluate((element) => element.closest(".sheetwrite-panel-body"))).toBeNull();
+  const [field_box, list_box] = await Promise.all([field.boundingBox(), list.boundingBox()]);
+  expect(list_box?.y).toBeGreaterThanOrEqual((field_box?.y ?? 0) + (field_box?.height ?? 0));
+
+  await body.evaluate((element) => element.scrollBy(0, 40));
+  await expect(list).toHaveCount(0);
+  await expect(field).toHaveAttribute("aria-expanded", "false");
+});
+
 test("a dialog is centred in the window, whatever the page's scroll bar", async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());

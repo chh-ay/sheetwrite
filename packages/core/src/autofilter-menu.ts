@@ -7,6 +7,7 @@
 // module the first time a dropdown opens.
 
 import { serialToDate } from "./date-serial.js";
+import { dropdown, type Dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
 import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { formatNumber } from "./number-format.js";
@@ -766,27 +767,17 @@ export class AutoFilterMenu {
   private field_choice(pivot: PivotFieldMenu): HTMLElement {
     const row = document.createElement("label");
     row.className = "sheetwrite-autofilter-field";
-    const select = document.createElement("select");
-    for (const [index, name] of pivot.fields.entries()) select.append(option(name, String(index)));
-    select.value = String(pivot.field);
+    const select = dropdown(
+      pivot.fields.map((name, index) => [String(index), name] as const),
+      String(pivot.field),
+    );
+    select.dataset.size = "sm";
     select.addEventListener("change", () => {
       this.dismiss();
       pivot.selectField(Number(select.value));
     });
-    row.append("Select field:", this.select_box(select));
+    row.append("Select field:", select);
     return row;
-  }
-
-  /** The select primitive: a box around the native select and its chevron. */
-  private select_box(select: HTMLSelectElement): HTMLElement {
-    const box = document.createElement("span");
-    box.className = "sheetwrite-select";
-    box.dataset.size = "sm";
-    const chevron = document.createElement("span");
-    chevron.className = "sheetwrite-chevron";
-    chevron.setAttribute("aria-hidden", "true");
-    box.append(select, chevron);
-    return box;
   }
 
   /**
@@ -831,18 +822,15 @@ export class AutoFilterMenu {
       options: readonly (readonly [string, string])[],
       value: string,
     ) => {
-      const select = document.createElement("select");
+      const select = dropdown(options, value);
+      select.dataset.size = "sm";
       select.setAttribute("aria-label", label);
-      for (const [key, text] of options) select.append(option(text, key));
-      select.value = value;
       return select;
     };
     const line = (...parts: (Node | string)[]): HTMLElement => {
       const row = document.createElement("div");
       row.className = "sheetwrite-autofilter-condition";
-      row.append(
-        ...parts.map((part) => (part instanceof HTMLSelectElement ? this.select_box(part) : part)),
-      );
+      row.append(...parts);
       return row;
     };
     const value_fields = pivot.valueFields.map((name, index) => [String(index), name] as const);
@@ -1061,18 +1049,18 @@ export class AutoFilterMenu {
     op: Op | null,
     optional: boolean,
     condition: FilterCondition | undefined,
-  ): { row: HTMLElement; op: HTMLSelectElement; value: HTMLInputElement } {
+  ): { row: HTMLElement; op: Dropdown; value: HTMLInputElement } {
     const session = this.session;
     const kind = session?.request.kind ?? "text";
     const row = document.createElement("div");
     row.className = "sheetwrite-autofilter-condition";
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `Condition ${index}`);
-    if (optional) select.append(option("", ""));
+    const choices: DropdownOption[] = optional ? [["", ""]] : [];
     for (const [value, label] of Object.entries(OP_LABELS) as [Op, string][]) {
-      select.append(option((kind === "date" && DATE_OP_LABELS[value]) || label, value));
+      choices.push([value, (kind === "date" && DATE_OP_LABELS[value]) || label]);
     }
-    select.value = op ?? "";
+    const select = dropdown(choices, op ?? "");
+    select.dataset.size = "sm";
+    select.setAttribute("aria-label", `Condition ${index}`);
     const input = document.createElement("input");
     input.type = "text";
     input.className = "sheetwrite-input";
@@ -1084,7 +1072,7 @@ export class AutoFilterMenu {
           ? session.request.format(condition.value)
           : condition.value;
     }
-    row.append(this.select_box(select), input);
+    row.append(select, input);
     return { row, op: select, value: input };
   }
 
@@ -1533,11 +1521,4 @@ function blanks_last(a: CellScalar, b: CellScalar): number {
   const blank_b = b === null || b === "";
   if (blank_a || blank_b) return Number(blank_a) - Number(blank_b);
   return compareScalars(a, b);
-}
-
-function option(label: string, value: string): HTMLOptionElement {
-  const element = document.createElement("option");
-  element.value = value;
-  element.textContent = label;
-  return element;
 }
