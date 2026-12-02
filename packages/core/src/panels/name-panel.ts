@@ -1,4 +1,5 @@
 import { colToA1 } from "../a1.js";
+import { isExcelName } from "../defined-name.js";
 import { dropdown } from "../dropdown.js";
 import { formulaNameKey } from "../name-key.js";
 import type { Range } from "../types/coordinates.js";
@@ -130,6 +131,12 @@ export function namePanel(grid: Grid, define = false): GridPanel {
         const same_identity = (definition: NamedRangeSnapshot): boolean =>
           formulaNameKey(definition.name) === formulaNameKey(next_name) &&
           definition.scope === next_scope;
+        // A new name follows Excel's rule; a name an older document kept
+        // (such as `R`) can still be edited under its own name.
+        if (!isExcelName(next_name) && (editing === undefined || !same_identity(editing))) {
+          formula.setError("The name that you entered is not valid.");
+          return;
+        }
         const collision = grid.store.getWorkbook().namedRanges?.find(same_identity);
         if (collision !== undefined && (editing === undefined || !same_identity(editing))) {
           formula.setError("A name already exists in this scope. Edit that name instead.");

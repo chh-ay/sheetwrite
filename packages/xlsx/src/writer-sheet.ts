@@ -18,7 +18,7 @@ import {
 import { DRAWING_REL } from "./chart-xml.js";
 import { columnWidthCharacters, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
-import { QUERY_TABLE_REL, queryTableXml } from "./query-table.js";
+import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
   assertResource,
   boundedErrorText,
@@ -551,7 +551,7 @@ function append_sheet_relationships(
   hook: WorkbookWriteHook | undefined,
   pivot_relationships: readonly ExtraRelationship[],
   pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
-): Omit<SheetWriteResult, "dynamicArrays"> {
+): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
   const relationship_entries: {
@@ -616,6 +616,7 @@ function append_sheet_relationships(
   const sheet_hook = hook?.sheet?.(sheet, {
     sheetNumber: sheet_number,
     name: `xl/worksheets/sheet${sheet_number}.xml`,
+    firstTableId: table_start_id,
   });
   const extra_ids = (sheet_hook?.relationships ?? []).map((relationship) => {
     const id = `rId${next_relationship_id++}`;
@@ -659,14 +660,15 @@ function append_sheet_relationships(
       target: `../tables/table${native_id}.xml`,
     });
     const binding = hook?.queryTable?.(table);
+    const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet.name, context, styles, binding !== undefined),
-      ...(binding
+      xml: tableXml(table, native_id, sheet.name, context, styles, query_table?.fieldIds),
+      ...(query_table
         ? {
             queryTable: {
               part: `xl/queryTables/queryTable${native_id}.xml`,
-              xml: queryTableXml(table, native_id, binding),
+              xml: query_table.xml,
               rels: relationshipsXml(
                 [
                   {
@@ -698,6 +700,7 @@ function append_sheet_relationships(
     tables,
     chartParts: chart_parts,
     chartOverrides: chart_overrides,
+    extensions: sheet_hook?.extensions?.(extra_ids) ?? [],
   };
 }
 
@@ -757,7 +760,7 @@ export function* writeSheet(
 
   append_sheet_formats(xml, sheet, styles, context);
 
-  const result = append_sheet_relationships(
+  const { extensions, ...result } = append_sheet_relationships(
     xml,
     snapshot,
     sheet,
@@ -769,6 +772,8 @@ export function* writeSheet(
     pivotRelationships,
     pivotCharts,
   );
+  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`.
+  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
   xml.append("</worksheet>");
   const chunk = xml.drain(true);
   if (chunk) yield* chunk;

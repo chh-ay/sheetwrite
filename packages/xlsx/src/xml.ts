@@ -702,6 +702,37 @@ export function xmlChild(element: XmlElement, localName: string): XmlElement | u
   return element.children.find((child) => xmlLocalName(child.name) === localName);
 }
 
+/** Elements below `element` with local name `localName`, in document order. */
+export function* xmlDescendants(element: XmlElement, localName: string): Generator<XmlElement> {
+  for (const child of element.children) {
+    if (xmlLocalName(child.name) === localName) yield child;
+    yield* xmlDescendants(child, localName);
+  }
+}
+
+/**
+ * `element` with the attributes `edit` returns set on each element of its
+ * tree. Untouched subtrees are shared, and `element` itself comes back when
+ * nothing changes.
+ */
+export function withXmlAttributes(
+  element: XmlElement,
+  edit: (element: XmlElement) => Readonly<Record<string, string>> | undefined,
+): XmlElement {
+  const children = element.children.map((child) => withXmlAttributes(child, edit));
+  const set = edit(element);
+  const changed =
+    set !== undefined &&
+    Object.entries(set).some(([name, value]) => element.attributes[name] !== value);
+  if (!changed && children.every((child, index) => child === element.children[index]))
+    return element;
+  return {
+    ...element,
+    attributes: changed ? { ...element.attributes, ...set } : element.attributes,
+    children,
+  };
+}
+
 export function xmlAttribute(element: XmlElement, localName: string): string | undefined {
   // Same first-match order as walking the attribute entries, but without
   // allocating an entry array or slicing each name: cell attributes are read

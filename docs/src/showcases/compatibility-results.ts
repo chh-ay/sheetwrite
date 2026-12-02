@@ -82,6 +82,12 @@ export interface CompatibilityResults {
     readonly workbookTests: number;
     readonly localPassed: number;
     readonly reviewedResults: number;
+    /**
+     * Checks that apply with a reviewed result recorded from Excel. The
+     * expected values are written by Sheetwrite's check generator, so only
+     * these checks compare Sheetwrite with Excel itself.
+     */
+    readonly excelRecordedChecks: number;
     readonly missingReviewedResults: number;
     readonly unsupported: number;
     /** Why the unsupported checks are not counted: one entry per reason. */
@@ -339,6 +345,15 @@ export function buildCompatibilityResults({
       workbookTests: manifest.counts.workbook,
       localPassed: offline.checked - offline.unsupported.length,
       reviewedResults: offline.reviewed,
+      excelRecordedChecks: all_cases.filter(
+        (entry) =>
+          !entry.unsupported &&
+          entry.observations.some(
+            (observation) =>
+              observation.reviewStatus === "reviewed" &&
+              (observation.testedApp === "excel-desktop" || observation.testedApp === "excel-web"),
+          ),
+      ).length,
       missingReviewedResults: offline.deferred,
       unsupported: offline.unsupported.length,
       unsupportedReasons: unsupported_reasons(corpus.cases),

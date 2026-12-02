@@ -123,7 +123,7 @@
       "id": 15,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/cell-xform.spec.js#Array Formula",
-      "testName": "pinned external XLSX behavioral vectors > ports case 15: neutralizes array and data-table formulas with exact warnings"
+      "testName": "pinned external XLSX behavioral vectors > ports case 15: reads an array formula as a spill and a data table as its saved values, with exact warnings"
     },
     {
       "id": 16,

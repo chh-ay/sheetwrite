@@ -146,10 +146,14 @@ it("manages formula names through undo and remote changes", async () => {
   press(control("Name Manager"));
   await loadPanels(grid);
   await Promise.resolve();
-  field("Name").value = "Rate";
-  field("Refers to").value = "=0.2";
   const save = host.querySelector<HTMLButtonElement>('[data-focus-key="save-name"]');
   if (save === null) throw new Error("missing name save button");
+  // Excel refuses a cell reference as a new name, though the store keeps one from a 0.7 document.
+  field("Name").value = "R1C1";
+  field("Refers to").value = "=0.2";
+  press(save);
+  expect(grid.store.getWorkbook().namedRanges ?? []).toEqual([]);
+  field("Name").value = "Rate";
   press(save);
   expect(grid.store.getWorkbook().namedRanges).toEqual([{ name: "Rate", formula: "=0.2" }]);
 

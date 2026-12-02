@@ -10,9 +10,15 @@ import {
 
 export const DATA_ROWS = 4800;
 export const DATA_SHEET = "operations";
-const GROUP_END = 23;
+/** Row 1 holds the column names, as Excel's AutoFilter needs; orders start in row 2. */
+const FIRST_ORDER = 1;
+const LAST_ORDER = DATA_ROWS;
+/** The first dispatch batch: sheet rows 2–25. */
+const GROUP_START = FIRST_ORDER;
+const GROUP_END = 24;
 const TRACE_LIMIT = 24;
-const HIDDEN_ROWS = [24, 25, 26] as const;
+/** Sheet rows 26–28, just below the batch. */
+const HIDDEN_ROWS = [25, 26, 27] as const;
 
 const COLUMN = {
   order: 0,
@@ -48,7 +54,7 @@ export const DATA_RULES = {
   freight: {
     key: "freight",
     column: DATA_COLUMNS[COLUMN.freight],
-    rule: "Above $200 is saved, with a warning to review it.",
+    rule: "Above $200 shows Excel's Warning alert, “Continue?”; Yes keeps the value.",
     value: 350,
   },
   order: {
@@ -75,15 +81,16 @@ const CUSTOMERS = [
   "Harbor Supply",
 ] as const;
 
+/** The header row, then 4,800 orders, by column key. */
 export function buildOperationsData() {
   const columns = {
-    order: [] as string[],
-    region: [] as string[],
-    customer: [] as string[],
-    status: [] as string[],
-    units: [] as number[],
-    freight: [] as number[],
-    owner: [] as string[],
+    order: ["Order ID"] as string[],
+    region: ["Region"] as string[],
+    customer: ["Customer"] as string[],
+    status: ["Status"] as string[],
+    units: ["Units"] as (string | number)[],
+    freight: ["Freight"] as (string | number)[],
+    owner: ["Owner"] as string[],
   };
   for (let row = 0; row < DATA_ROWS; row += 1) {
     columns.order.push(`ORD-${String(row + 10001)}`);
@@ -94,7 +101,7 @@ export function buildOperationsData() {
     columns.freight.push(20 + ((row * 13) % 180));
     columns.owner.push(["Maya", "Leo", "Aisha", "Noah"][row % 4] ?? "Maya");
   }
-  return { rowCount: DATA_ROWS, columns };
+  return { rowCount: DATA_ROWS + 1, columns };
 }
 
 export type DataAction = "clear" | "group" | "rows" | "columns" | "operator" | "manager";
@@ -180,9 +187,9 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
     if (grid) {
       state = {
         ...state,
-        visible: grid.store.viewRowCount(DATA_SHEET),
-        total:
-          grid.store.getWorkbook().sheets.find((sheet) => sheet.id === DATA_SHEET)?.rowCount ?? 0,
+        // The header row is never filtered; the counts are orders.
+        visible: grid.store.viewRowCount(DATA_SHEET) - FIRST_ORDER,
+        total: DATA_ROWS,
         manager,
         filters: [...grid.getColumnFilters()].map(
           ([col, filter]) =>
@@ -214,7 +221,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         patches: [
           {
             op: "set",
-            addr: { sheet: DATA_SHEET, row: 0, col },
+            addr: { sheet: DATA_SHEET, row: FIRST_ORDER, col },
             value: { kind: "literal", value },
           },
         ],
@@ -232,7 +239,9 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
     const message = issues[0]?.message ?? null;
     const outcome: ProbeResult["outcome"] =
       result.status !== "applied" ? "rejected" : issues.length > 0 ? "warned" : "saved";
-    const stored = String(grid.store.getCell({ sheet: DATA_SHEET, row: 0, col }).resolved);
+    const stored = String(
+      grid.store.getCell({ sheet: DATA_SHEET, row: FIRST_ORDER, col }).resolved,
+    );
     const label = DATA_COLUMNS[col].header;
 
     if (outcome === "rejected") {
@@ -264,22 +273,30 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
             {
               id: DATA_SHEET,
               name: "Dispatch operations",
-              rowCount: DATA_ROWS,
+              rowCount: DATA_ROWS + FIRST_ORDER,
               columns,
+              frozenRows: FIRST_ORDER,
+              // Excel's AutoFilter: filter buttons on the header row, which never filters.
+              autoFilter: {
+                range: {
+                  sheet: DATA_SHEET,
+                  start: { row: 0, col: 0 },
+                  end: { row: LAST_ORDER, col: DATA_COLUMNS.length - 1 },
+                },
+              },
             },
           ],
         },
         data: buildOperationsData(),
-        // The column names in the headers, so filters and rules name what they guard.
-        presentation: "data-grid",
         theme: siteGridTheme(host),
-        config: { toolbar: false, tabs: false },
+        // The ribbon's Data tab: Filter, and Data Validation for the rules below.
+        config: { toolbar: true, ribbon: { mode: "auto" }, tabs: false },
       });
       openAtTopLeft(grid);
       const range = (col: number) => ({
         sheet: DATA_SHEET,
-        start: { row: 0, col },
-        end: { row: DATA_ROWS - 1, col },
+        start: { row: FIRST_ORDER, col },
+        end: { row: LAST_ORDER, col },
       });
       grid.setValidationRule({
         id: "units-positive",
@@ -292,7 +309,9 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         id: "freight-review",
         range: range(COLUMN.freight),
         condition: { kind: "number", min: 0, max: 200 },
+        // Excel's Warning alert: "Continue?" with Yes, No and Cancel.
         policy: "warn",
+        errorStyle: "warning",
         helpText: "Freight above $200 needs review.",
       });
       grid.setProtectedRange({
@@ -306,7 +325,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         if (operation.op === "setRowMeta" || operation.op === "setSheetMeta") return "allow";
         return protected_range.permissionKey === "dispatch-manager" && manager ? "allow" : "deny";
       });
-      grid.groupRows(0, GROUP_END);
+      grid.groupRows(GROUP_START, GROUP_END);
       unsubscribes.push(
         grid.on("change", (event) => {
           // Edits typed into the Grid; the buttons below report their own changes.
@@ -331,7 +350,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         }),
         observeSiteTheme(() => grid?.setTheme(siteGridTheme(host))),
       );
-      state = { ...state, ready: true, regions: grid.distinctValues(COLUMN.region).map(String) };
+      state = { ...state, ready: true, regions: [...REGIONS] };
       record(
         "Rules installed: unit limits, freight review and locked order IDs.",
         "setValidationRule, setProtectedRange",
@@ -381,7 +400,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
           record(`Now acting as ${action}.`, "Host role state");
           break;
         case "group":
-          grid.setGroupCollapsed(0, !state.collapsed);
+          grid.setGroupCollapsed(GROUP_START, !state.collapsed);
           record(
             grid.rowGroups().some((group) => group.collapsed)
               ? "Collapsed the first dispatch batch."
