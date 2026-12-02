@@ -209,6 +209,8 @@
   /* The canvas painter's cell padding at zoom 1 (cellPadding in src); the
      editor sets its own when the zoom changes it. */
   --sheetwrite-cell-pad: 6px;
+  /* One cell indent level, CellStyle.indent's step on the canvas. */
+  --sheetwrite-indent-step: 9px;
 
   --sheetwrite-width-sm: 18em;
   --sheetwrite-width-md: 32em;
@@ -243,6 +245,9 @@
   --sheetwrite-chart-6: #0e7490;
   --sheetwrite-chart-7: #a16207;
   --sheetwrite-chart-8: #be185d;
+  /* Office Accent 1, the colour of Excel's default PivotTable style; tinted
+     toward the surface, it reads in both themes. */
+  --sheetwrite-pivot-accent: #4472c4;
 }
 
 [data-theme="dark"] .sheetwrite,
@@ -285,7 +290,8 @@
   --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
 }
 
-.sheetwrite-check {
+.sheetwrite-check,
+.sheetwrite-dropdown {
   --sheetwrite-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --sheetwrite-check-mixed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
 }

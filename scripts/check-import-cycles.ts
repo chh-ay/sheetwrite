@@ -173,6 +173,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "PivotSort",
       "PivotSource",
       "PivotSourceField",
+      "PivotStyle",
       "PivotValueField",
       "PivotValueFilter",
       "PivotValueOp",

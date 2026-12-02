@@ -339,7 +339,7 @@ This makes every control roomier and squarer, and gives the chrome a blue accent
 
 An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-color-*`, `--sheetwrite-control-height` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
 
-`@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it.
+`@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it. `.sheetwrite-select` is the button of Sheetwrite's dropdown, holding a `.sheetwrite-label` and a `.sheetwrite-chevron`; its list is a `.sheetwrite-dropdown` menu. The built-in dialogs and panels use no native `<select>`, so the list looks the same in every browser and stays inside the window on a phone.
 
 The tokens use the `lh` and `cap` units and `color-mix()`, which the browsers Sheetwrite supports all have.
 
@@ -367,6 +367,7 @@ interface CellStyle {
   backgroundColor?: string;  // hex fill, e.g. "#ffffff"
   align?: "left" | "center" | "right";
   verticalAlign?: "top" | "middle" | "bottom"; // omitted = centered
+  indent?: number;           // 0-250 levels from the text's edge
   numberFormat?: string;     // overrides the column's numberFormat
   wrap?: boolean;
   border?: CellBorders;

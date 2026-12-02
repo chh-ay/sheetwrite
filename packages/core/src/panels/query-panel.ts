@@ -3,7 +3,7 @@
 // goes through the session's `define`, which checks the plan in the query
 // engine first, and refresh goes through the session's host fetch callback.
 
-import { selectBox } from "../dialog-fields.js";
+import { dropdown, type Dropdown } from "../dropdown.js";
 import {
   onQueryCommandsChange,
   queryCommandsOf,
@@ -28,7 +28,6 @@ import {
   panelSubmit,
   panelTextInput as text_input,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 import {
   columnsAfter,
@@ -62,7 +61,7 @@ const KEPT_IN_FILE =
 
 /** One step row of the editor: a kind and its one-line text. */
 interface StepRow {
-  readonly kind: HTMLSelectElement;
+  readonly kind: Dropdown;
   readonly text: HTMLInputElement;
   readonly error: HTMLParagraphElement;
 }
@@ -108,7 +107,7 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
       const form = document.createElement("form");
       form.className = "sheetwrite-panel-form";
       const name = panelField("Name", text_input(), "query-name");
-      const kind = panelField("Source", selectOf(SOURCE_KINDS, "csv"), "query-source-kind");
+      const kind = panelField("Source", dropdown(SOURCE_KINDS, "csv"), "query-source-kind");
       const source_id = panelField("Source name", text_input(), "query-source-id");
       const locator = panelField("Web address", text_input(), "query-locator");
       const locator_hint = note("Use a public address. Don't put a password or key in it.");
@@ -184,7 +183,7 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
       const append_step = (step_kind: StepKind, text: string): void => {
         const item = document.createElement("li");
         item.className = "sheetwrite-panel-card";
-        const kind_select = selectOf(
+        const kind_select = dropdown(
           STEP_KINDS.map(([value, label]) => [value, label] as const),
           step_kind,
         );
@@ -211,7 +210,7 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
           input.focus();
         };
         item.append(
-          selectBox(kind_select),
+          kind_select,
           input,
           panelActions(
             button("Move up", () => move(-1)),

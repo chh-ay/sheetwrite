@@ -5,9 +5,11 @@
 
 import { errorDetail } from "../action-feedback.js";
 import { isDashboard } from "../dashboard.js";
+import { dropdown } from "../dropdown.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import { isKeyboardAction } from "../keymap.js";
+import { showInSurface } from "../menu-surface.js";
 import { selectionCell } from "../selection.js";
 import type { Grid, GridCommandName, GridCommandState, IconOverrides } from "../types/grid.js";
 import {
@@ -25,7 +27,7 @@ import {
 } from "./command-spec.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon-colors.js";
 import { steppedZoom, ZOOM_RESET, zoomLabel } from "./ribbon-model.js";
-import { focusInSurface, type RibbonPopup, showInSurface } from "./ribbon-popup.js";
+import { focusInSurface, type RibbonPopup } from "./ribbon-popup.js";
 
 /**
  * Command state lookup: backed by an event's snapshot when one arrived, else
@@ -641,16 +643,11 @@ function open_table_picker(
 
   const label = document.createElement("label");
   label.textContent = "Choose the table to analyze";
-  const select = document.createElement("select");
-  for (const table of tables) select.add(new Option(table.name, table.id));
-  // The select primitive: a box around the native select and its chevron.
-  const box = document.createElement("span");
-  box.className = "sheetwrite-select";
-  const chevron = document.createElement("span");
-  chevron.className = "sheetwrite-chevron";
-  chevron.setAttribute("aria-hidden", "true");
-  box.append(select, chevron);
-  label.appendChild(box);
+  const select = dropdown(
+    tables.map((table) => [table.id, table.name] as const),
+    tables[0]?.id ?? "",
+  );
+  label.appendChild(select);
 
   const error = document.createElement("p");
   error.className = "sheetwrite-ribbon-form-error";
