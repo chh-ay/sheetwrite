@@ -153,6 +153,10 @@ function ProtocolActions() {
   return (
     <ShowcaseActions>
       <ShowcaseAction
+        hint="Ana's grid marks his selection in his color, with a flag on its top border. His name shows for a moment when he moves; point at his selection to see it again."
+        label="Select a range in Bram's grid"
+      />
+      <ShowcaseAction
         disabled={!ready() || !views.b.online}
         icon="cloud-off"
         label="Take Bram offline"

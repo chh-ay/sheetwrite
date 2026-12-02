@@ -38,6 +38,21 @@ export async function captureProcess(
   return stdout;
 }
 
+/** Run `command` with this process's output streams; a nonzero exit throws. */
+export async function runInherited(
+  command: readonly string[],
+  options: { cwd?: string; env?: Record<string, string | undefined> } = {},
+): Promise<void> {
+  const child = Bun.spawn([...command], {
+    ...options,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  const exit_code = await child.exited;
+  if (exit_code !== 0) throw new Error(`${command.join(" ")} failed with exit code ${exit_code}`);
+}
+
 export async function readJson<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, "utf8")) as T;
 }

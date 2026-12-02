@@ -391,7 +391,7 @@ impl<'a> Parser<'a, '_> {
                 && matches!(self.cursor.peek_at(1), Some(Tok::Ident(_, false)));
             if names_name {
                 let _ = self.next();
-                return self.external_name_at(raw);
+                return self.qualified_name_at(raw);
             }
             return self.structured_ref(&raw, None);
         }
@@ -510,16 +510,19 @@ impl<'a> Parser<'a, '_> {
                 return self.sheet_span_at(first.to_owned(), last.to_owned(), true);
             }
         }
+        // `Sheet2!Rate`, a name scoped to a sheet, or `Budget.xlsx!Total`, a
+        // name of another workbook: anything after `!` that is no cell or
+        // column. The store binds it to a sheet of its own workbook, when
+        // one has that name, else to the linked workbook.
         let names_name = matches!(self.peek(), Some(Tok::Ident(name, false)) if parse_a1(name).is_none())
-            && !matches!(self.cursor.peek_at(1), Some(Tok::Colon))
-            && names_workbook(&sheet_name);
+            && !matches!(self.cursor.peek_at(1), Some(Tok::Colon));
         if names_name {
             let qualifier = if quoted {
                 format!("'{}'", sheet_name.replace('\'', "''"))
             } else {
                 sheet_name.into_owned()
             };
-            return self.external_name_at(qualifier);
+            return self.qualified_name_at(qualifier);
         }
         // Excel writes a reference whose cells were deleted as `Sheet!#REF!`.
         if matches!(self.peek(), Some(Tok::Error(FormulaError::Ref))) {
@@ -622,11 +625,13 @@ impl<'a> Parser<'a, '_> {
         Ok(Ast::SheetSpan(Box::new(span)))
     }
 
-    /// The defined name after `qualifier!`, where `qualifier` names another
-    /// workbook as the formula writes it. The name keeps that text, which
-    /// `external_name_key` reads to find the name in the link.
+    /// The defined name after `qualifier!`, as the formula writes it: a sheet
+    /// of this workbook (`Sheet2!Rate`) or another workbook
+    /// (`Budget.xlsx!Total`). The name keeps that text, which the store
+    /// binds (`CellStore::bind_formula_names`) and `external_name_key` reads
+    /// to find a linked workbook's name.
     #[cold]
-    fn external_name_at(&mut self, qualifier: String) -> Result<Ast, String> {
+    fn qualified_name_at(&mut self, qualifier: String) -> Result<Ast, String> {
         let Some(Tok::Ident(name, _)) = self.next() else {
             return Err(NOT_EXPECTED.into());
         };
@@ -729,14 +734,6 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
         format!("[{book}]!{name}")
     };
     Some(key.to_uppercase())
-}
-
-/// Whether the text before `!` names another workbook: a sheet of it
-/// (`[Budget.xlsx]Annual`), or its file (`Budget.xlsx`,
-/// `C:\Reports\Budget.xlsx`). A file name has an extension, and a path
-/// has a folder; Excel sheet names hold neither `\` nor `/`.
-fn names_workbook(qualifier: &str) -> bool {
-    is_external_sheet(qualifier) || qualifier.contains(['.', '\\', '/'])
 }
 
 /// Whether a sheet reference names a sheet of another workbook:

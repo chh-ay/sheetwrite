@@ -77,10 +77,8 @@ jobs:
         run: bun -e 'await import("./scripts/release-github.ts")'
       - name: Changeset status
         run: bun run changeset:ci
-      - name: Install checksum-pinned wasm-pack
-        run: bun scripts/install-wasm-pack.ts
-      - name: Install checksum-pinned typos and cargo-deny
-        run: bun scripts/install-rust-checks.ts
+      - name: Install checksum-pinned wasm-pack, typos and cargo-deny
+        run: bun scripts/install-tools.ts wasm-pack rust-checks
       - name: Tooling contracts
         run: bun run test:tooling
       - name: Import cycles
@@ -465,7 +463,7 @@ jobs:
       - name: Install dependencies and wasm-pack
         run: |
           bun install --frozen-lockfile
-          bun scripts/install-wasm-pack.ts
+          bun scripts/install-tools.ts wasm-pack
       - name: Validate compatibility test set
         run: bun run compatibility:validate
       # Any rustc warning in an engine build fails the job (docs/contributing/rust.md).

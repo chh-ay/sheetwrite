@@ -15,7 +15,7 @@ import {
   scoredRuntimePaths,
   serialiseNormalizedLcov,
 } from "./coverage-check.js";
-import { captureProcess } from "./script-io.js";
+import { captureProcess, runInherited } from "./script-io.js";
 import { COVERED_PACKAGE_TEST_ROOTS } from "./workspace-tooling.js";
 
 const CARGO_LLVM_COV_VERSION = "0.8.7";
@@ -93,16 +93,7 @@ export async function discoverRuntimePaths(
   return paths.sort();
 }
 
-async function run(command: readonly string[], root: string): Promise<void> {
-  const child = Bun.spawn([...command], {
-    cwd: root,
-    stdin: "ignore",
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  const exit_code = await child.exited;
-  if (exit_code !== 0) throw new Error(`${command.join(" ")} failed with exit code ${exit_code}`);
-}
+const run = (command: readonly string[], root: string) => runInherited(command, { cwd: root });
 
 async function output_of(command: readonly string[], root: string): Promise<string> {
   const stdout = await captureProcess(command, {

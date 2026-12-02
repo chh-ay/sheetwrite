@@ -35,8 +35,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
-  (`deny.toml`). `bun scripts/install-rust-checks.ts` installs both at the
-  versions CI uses.
+  (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
+  the versions CI uses.
 
 The existing Type Checks & Generated Docs job checks engine exports. Every
 exported Rust function and method names its JavaScript binding with an

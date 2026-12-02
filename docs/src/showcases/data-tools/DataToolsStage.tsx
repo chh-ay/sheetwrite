@@ -100,7 +100,7 @@ function HideControls(props: {
       <div class="sw-data-actions">
         <Button disabled={props.disabled} onClick={() => props.run("rows")}>
           <Icon name={props.snapshot()?.hiddenRows ? "eye" : "eye-off"} />
-          {props.snapshot()?.hiddenRows ? "Unhide rows" : "Hide rows 25–27"}
+          {props.snapshot()?.hiddenRows ? "Unhide rows" : "Hide rows 26–28"}
         </Button>
         <Button disabled={props.disabled} onClick={() => props.run("columns")}>
           <Icon name={props.snapshot()?.hiddenColumns ? "eye" : "eye-off"} />
@@ -165,6 +165,11 @@ export function DataToolsStage(props: DataToolsStageProps) {
           }
         >
           <ShowcaseAction
+            hint={
+              <>
+                Or press a filter button in row 1: Excel's AutoFilter, from <b>Data › Filter</b>.
+              </>
+            }
             label="Filter the queue"
             result={
               <span data-testid="data-visible">
@@ -196,9 +201,19 @@ export function DataToolsStage(props: DataToolsStageProps) {
           <ShowcaseAction
             disabled={disabled()}
             icon="layers"
-            label={live.snapshot()?.collapsed ? "Expand rows 1–24" : "Collapse rows 1–24"}
+            label={live.snapshot()?.collapsed ? "Expand rows 2–25" : "Collapse rows 2–25"}
             onClick={() => run("group")}
             result={hidden()}
+          />
+          <ShowcaseAction
+            hint={
+              <>
+                Select E2, then <b>Data › Data Validation</b> (on phones:{" "}
+                <b>Data › Data Tools › Data Validation</b>): a whole number between 1 and 250, with
+                a Stop alert. Type 350 in F2 to see Freight's Warning alert.
+              </>
+            }
+            label="Open Data Validation on Units"
           />
           <ShowcaseAction
             hint="Managers may edit locked order IDs; operators may not."

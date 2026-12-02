@@ -62,7 +62,7 @@ jobs:
             printf '::error::@sheetwrite/core@%s has no release tag; npm has not published it\n' "$version"
             exit 1
           fi
-          bun scripts/pending-changesets.ts
+          bun scripts/changeset-ci.ts pending
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -75,7 +75,7 @@ jobs:
       - name: Install dependencies and wasm-pack
         run: |
           bun install --frozen-lockfile
-          bun scripts/install-wasm-pack.ts
+          bun scripts/install-tools.ts wasm-pack
       # CI artifacts expire after 7 days, so a redeploy of an older release
       # builds the packages again from the same commit.
       - name: Build packages
