@@ -277,11 +277,26 @@ function place_style(pattern: Pattern, place: number, color: (value: Tone) => st
   return style;
 }
 
+/** Each table's region for the theme it was last drawn in; tables are replaced, never changed. */
+const regions = new WeakMap<
+  WorkbookTable,
+  { readonly theme: Theme; readonly region: StyledRegion | null }
+>();
+
 /**
  * The region `table` draws in `theme`, or null when its style is none or one
  * Excel doesn't build in (a custom style from a file stays saved, undrawn).
+ * The grid asks for it on every painted window, so it is kept per table.
  */
 export function tableRegion(table: WorkbookTable, theme: Theme): StyledRegion | null {
+  const kept = regions.get(table);
+  if (kept?.theme === theme) return kept.region;
+  const region = built_region(table, theme);
+  regions.set(table, { theme, region });
+  return region;
+}
+
+function built_region(table: WorkbookTable, theme: Theme): StyledRegion | null {
   const name = table.style?.name;
   if (name === undefined) return null;
   const built_in = style_pattern(name);
@@ -294,7 +309,8 @@ export function tableRegion(table: WorkbookTable, theme: Theme): StyledRegion | 
   const last_body = rows - 1 - (table.totalsRow ? 1 : 0);
   const show = options(table);
   const color = resolver(theme, built_in.color);
-  const cache = new Map<number, CellStyle>();
+  // One style per place bits, indexed directly: a cell costs no hashing.
+  const styles: (CellStyle | undefined)[] = [];
   return {
     range,
     styleAt(row, col) {
@@ -313,12 +329,7 @@ export function tableRegion(table: WorkbookTable, theme: Theme): StyledRegion | 
       if (row === rows - 1) place |= BOTTOM;
       if (col === 0) place |= LEFT;
       if (col === cols - 1) place |= RIGHT;
-      let style = cache.get(place);
-      if (style === undefined) {
-        style = place_style(pattern, place, color);
-        cache.set(place, style);
-      }
-      return style;
+      return (styles[place] ??= place_style(pattern, place, color));
     },
   };
 }
