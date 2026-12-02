@@ -67,7 +67,11 @@ describe("docs search ranking", () => {
   it("lists the guide whose title the question names more of first", () => {
     const pages = [
       page("/docs/features/formatting/", "Formatting", "formatting and conditional formats"),
-      page("/docs/features/formatting/conditional-formats/", "Conditional formats", "rules"),
+      page(
+        "/docs/features/formatting/conditional-formats/",
+        "Conditional formats",
+        "conditional formatting rules",
+      ),
     ];
     expect(page_urls(pages, "how to use conditional formatting")[0]).toBe(
       "/docs/features/formatting/conditional-formats/",

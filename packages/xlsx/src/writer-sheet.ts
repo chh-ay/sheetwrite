@@ -717,7 +717,9 @@ export function* writeSheet(
   );
   // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the
   // conditional formats' extension before slicers and timelines.
-  const sheet_extensions = conditional_extension ? [conditional_extension, ...extensions] : extensions;
+  const sheet_extensions = conditional_extension
+    ? [conditional_extension, ...extensions]
+    : extensions;
   if (sheet_extensions.length > 0) xml.append(`<extLst>${sheet_extensions.join("")}</extLst>`);
   xml.append("</worksheet>");
   const chunk = xml.drain(true);
