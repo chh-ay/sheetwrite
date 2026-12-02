@@ -2181,6 +2181,37 @@ function measure_pivot_output(rows: number): number {
 }
 
 /**
+ * Excel's compact header above the measure pivot: "Column Labels", the
+ * quarters, then "Row Labels" beside the measure names.
+ */
+const MEASURE_PIVOT_HEADER_ROWS = 3;
+
+/**
+ * The packed `setPivots` arguments of pivot "pivot", from a model source over
+ * `orders`, every column a field by table and column string, anchored at A1:
+ * regions down, quarters across, each measure a value field; no filters,
+ * sorts or totals. `bench/test/formula-fixtures.test.ts` checks it against
+ * core's `encodePivotPayload`.
+ */
+export function measurePivotFixturePayload(): { numbers: Float64Array; strings: string[] } {
+  const strings = [
+    "pivot",
+    "orders",
+    ...ORDER_COLUMNS,
+    ...ORDER_MEASURES.map((_, index) => `m${index}`),
+  ];
+  const numbers = [0, 3, 1, ORDER_COLUMNS.length];
+  for (const col of ORDER_COLUMNS.keys()) numbers.push(1, 2 + col);
+  numbers.push(0, 0, 1, 0, 1, 1, ORDER_MEASURES.length);
+  for (const index of ORDER_MEASURES.keys()) {
+    numbers.push(2 + ORDER_COLUMNS.length + index, 7, -1);
+  }
+  // No filters, sort keys or totals; no label filters, no value filters.
+  numbers.push(0, 0, 0, 0, 0);
+  return { numbers: new Float64Array(numbers), strings };
+}
+
+/**
  * Table `orders` with `count` body rows on one sheet, and on another a model
  * pivot over it: regions down, quarters across, both measures in each cell.
  * The timed run changes the first order's amount, so every cell updates.
@@ -2189,7 +2220,10 @@ function measure_pivot_fixture(count: number): TimedFixture {
   // Only the full engine has pivots and measures.
   const store = new CellStore() as unknown as InstanceType<formulas.EngineInstance["CellStore"]>;
   const orders = store.addSheet(ORDER_COLUMNS.length, count + 1);
-  const output = store.addSheet(1 + 4 * ORDER_MEASURES.length, ORDER_REGIONS + 2);
+  const output = store.addSheet(
+    1 + 4 * ORDER_MEASURES.length,
+    MEASURE_PIVOT_HEADER_ROWS + ORDER_REGIONS,
+  );
   for (const [col, header] of ORDER_COLUMNS.entries()) {
     store.setString(orders, 0, col, header, 0);
   }
@@ -2228,23 +2262,8 @@ function measure_pivot_fixture(count: number): TimedFixture {
     ),
     "measures set",
   );
-  // Pivot "pivot" from a model source (kind 3) over `orders`, every column a
-  // field by table and column string, anchored at A1: regions down, quarters
-  // across, each measure a value field; no filters, sorts or totals.
-  const strings = [
-    "pivot",
-    "orders",
-    ...ORDER_COLUMNS,
-    ...ORDER_MEASURES.map((_, index) => `m${index}`),
-  ];
-  const definition = [0, 3, 1, ORDER_COLUMNS.length];
-  for (const col of ORDER_COLUMNS.keys()) definition.push(1, 2 + col);
-  definition.push(0, 0, 1, 0, 1, 1, ORDER_MEASURES.length);
-  for (const index of ORDER_MEASURES.keys()) {
-    definition.push(2 + ORDER_COLUMNS.length + index, 7, -1);
-  }
-  definition.push(0, 0, 0);
-  assert(store.setPivots(output, new Float64Array(definition), strings), "pivot set");
+  const { numbers, strings } = measurePivotFixturePayload();
+  assert(store.setPivots(output, numbers, strings), "pivot set");
   store.recompute(orders);
   const edit = (value: number) => {
     store.setNumber(orders, 1, 2, value, 0);
@@ -2253,8 +2272,10 @@ function measure_pivot_fixture(count: number): TimedFixture {
   return {
     store,
     run: () => edit(ORDER_EDITED_AMOUNT),
-    // Below the quarter labels and the measure names: region R0 in quarter 1.
-    check: () => number_at(store, output, 2, 1) + number_at(store, output, 2, 2),
+    // Below the header: region R0 in quarter 1.
+    check: () =>
+      number_at(store, output, MEASURE_PIVOT_HEADER_ROWS, 1) +
+      number_at(store, output, MEASURE_PIVOT_HEADER_ROWS, 2),
     dispose: () => store.free(),
     restore: () => edit(order_amount(0)),
   };

@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 
 import { encodePivotPayload } from "../../packages/core/src/pivot.js";
-import { pivotFixturePayload } from "../src/formula-fixtures.js";
+import { measurePivotFixturePayload, pivotFixturePayload } from "../src/formula-fixtures.js";
 
 const SOURCE_HANDLE = 3;
 const SOURCE_ROWS = 100;
@@ -45,4 +45,34 @@ it("packs the pivot fixture as core packs the same pivot for setPivots", () => {
       ],
     }),
   ]).toEqual([...numbers]);
+});
+
+it("packs the measure pivot fixture as core packs the same model pivot", () => {
+  const columns = ["region", "quarter", "amount", "qty"];
+  const expected = encodePivotPayload(
+    [
+      {
+        id: "pivot",
+        name: "Pivot",
+        source: {
+          model: {
+            table: "orders",
+            fields: columns.map((column) => ({ table: "orders", column })),
+          },
+        },
+        anchor: { row: 0, col: 0 },
+        rows: [0],
+        columns: [1],
+        values: [{ measure: "m0" }, { measure: "m1" }],
+        rowTotals: false,
+        columnTotals: false,
+        subtotals: false,
+      },
+    ],
+    () => undefined,
+  );
+  const actual = measurePivotFixturePayload();
+
+  expect(actual.strings).toEqual(expected.strings);
+  expect([...actual.numbers]).toEqual([...expected.numbers]);
 });
