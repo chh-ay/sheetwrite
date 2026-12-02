@@ -131,6 +131,19 @@
   margin-block: var(--sheetwrite-inset);
 }
 
+/* A pivot dropdown's Select field: its caption, then the choice of field. */
+.sheetwrite-autofilter-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-2);
+  margin-block-end: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
+}
+
+.sheetwrite-autofilter-field > .sheetwrite-select {
+  flex: 1 1 auto;
+}
+
 /* The value list draws only the rows in view (src/autofilter-menu.ts). Each
    row's place is its index times the row height, below the list's inset;
    the script sets the index, the row count and the rows in view. The rows

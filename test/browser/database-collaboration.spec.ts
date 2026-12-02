@@ -401,3 +401,27 @@ test("a manual retry of a commit whose acknowledgement was lost applies it once"
   await expect(page.getByTestId("dbx-version")).toHaveText("1");
   await expect(page.getByTestId("dbx-total")).toHaveText(committed_total);
 });
+
+test("a range Bram selects shows in Ana's grid as his flag, as the Try it step says", async ({
+  page,
+}) => {
+  await open_collaboration(page);
+  await expect(page.getByText("Select a range in Bram's grid")).toBeVisible();
+  const bram = page.getByTestId("clb-b-grid");
+  await bram.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const box = await bram.boundingBox();
+  if (!box) throw new Error("Bram's grid is not in view");
+  // Drag across a few cells below the headers.
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 4 });
+  await page.mouse.up();
+  const label = page.locator(
+    '[data-testid="clb-a-grid"] [data-sheetwrite-presence-label="actor-bram"]',
+  );
+  await expect(
+    page.locator('[data-testid="clb-a-grid"] [data-sheetwrite-presence="actor-bram"]').first(),
+  ).toBeVisible({ timeout: 10_000 });
+  // His name shows for a moment, then folds into the flag.
+  await expect(label).toHaveAttribute("data-presence-kind", "flag", { timeout: 10_000 });
+});

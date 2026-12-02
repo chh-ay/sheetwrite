@@ -113,7 +113,7 @@ function FormulaModel() {
       </summary>
       <p class="sw-si-model__evidence" data-testid="interop-model-evidence">
         The local engine evaluates the model now; the compatibility results below compare Sheetwrite
-        with cited expected values
+        with expected values its check generator wrote from cited sources
         {reviewedResults === 0
           ? ", and no other app's results are recorded yet."
           : ` and ${reviewedResults.toLocaleString("en-US")} recorded results from other spreadsheet apps.`}

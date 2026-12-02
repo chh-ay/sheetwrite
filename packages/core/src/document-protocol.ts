@@ -21,6 +21,7 @@ import {
   validateMeasureShape,
   validateRelationshipShape,
 } from "./data-model.js";
+import { isStoredName } from "./defined-name.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -1940,6 +1941,7 @@ function validate_sheet_shape(
     if (!note) return;
     validate_address(ownValue(note, "addr"), `${note_path}.addr`, errors);
     require_string(note, "text", note_path, errors, true);
+    optional_boolean(note, "visible", note_path, errors);
   });
 
   const sort_keys = optional_array(sheet, "sortKeys", path, errors);
@@ -2260,14 +2262,10 @@ function validate_named_range_shape(
   const named_range = record_at(entry, path, errors);
   if (!named_range) return;
   const name = require_string(named_range, "name", path, errors, true);
-  if (
-    name !== undefined &&
-    (name !== name.normalize("NFC") ||
-      !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) ||
-      /^[A-Za-z]+\d+$/.test(name) ||
-      /^(TRUE|FALSE)$/i.test(name))
-  ) {
-    invalid(errors, `${path}.name`, "Named range name must be formula-safe");
+  // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
+  // as names are compared.
+  if (name !== undefined && (name !== name.normalize("NFC") || !isStoredName(name))) {
+    invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
   optional_string(named_range, "scope", path, errors);
 
@@ -2793,6 +2791,7 @@ export function validateDocumentOperationShape(
       if (text !== null && typeof text !== "string") {
         invalid(errors, `${path}.text`, "Note text must be a string or null");
       }
+      optional_boolean(operation, "visible", path, errors);
 
       break;
     }
@@ -3230,6 +3229,22 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       if (reason && reason.length > MAX_QUERY_REASON_LENGTH)
         invalid(errors, `${entry_path}.reason`, "reason is too long");
     });
+
+    const links_path = `${graph_path}.links`;
+    const links = ownValue(graph, "links");
+    const link_record = links === undefined ? undefined : record_at(links, links_path, errors);
+    if (link_record) {
+      optional_string(link_record, "table", links_path, errors);
+      for (const key of ["columns", "sheets"]) {
+        const ids = optional_array(link_record, key, links_path, errors);
+        if (
+          ids &&
+          (ids.length > MAX_XLSX_SOURCE_ENTRIES || !ids.every((id) => typeof id === "string"))
+        ) {
+          invalid(errors, `${links_path}.${key}`, `${key} must list at most 10000 IDs`);
+        }
+      }
+    }
 
     const members = array_at(ownValue(graph, "parts"), `${graph_path}.parts`, errors);
     if (

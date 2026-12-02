@@ -1,5 +1,6 @@
-//! The reference operators: intersection (space), union (comma inside
-//! parentheses) and 3-D references across a span of sheet tabs.
+//! The reference operators: intersection (space), implicit intersection
+//! (`@`), union (comma inside parentheses) and 3-D references across a span
+//! of sheet tabs.
 
 use super::*;
 
@@ -74,6 +75,30 @@ fn an_intersection_with_a_deleted_operand_parses_back_as_ref_error() {
     store.set_formula(main, 0, 6, &source, 0);
     store.recompute(main);
     assert_eq!(string(&store, main, 0, 6).as_deref(), Some("#REF!"));
+}
+
+/// `@` reads the cell of a range in the formula's row or column, `#VALUE!`
+/// when there is none, and an array's top-left value, as Excel's implicit
+/// intersection operator does.
+#[test]
+fn an_at_sign_reads_one_value_in_the_formula_row_or_column() {
+    let cases = [
+        ("=@A1:A4", "11"),
+        ("=@A:A*2", "42"),
+        ("=@OFFSET(A1,0,1,4,1)", "32"),
+        ("=@A1:E1", "#VALUE!"),
+        ("=@B1:B4", "#VALUE!"),
+        ("=@SEQUENCE(3,1,7)", "7"),
+        ("=SUM(@C1,@{5,6})", "18"),
+    ];
+    let mut store = CellStore::new();
+    let sheet = grid_sheet(&mut store, cases.len());
+    set_formulas(&mut store, sheet, 6, &cases);
+    assert_results(&store, sheet, 6, &cases);
+    assert_eq!(
+        store.formula_source(sheet, 1, 6).as_deref(),
+        Some("=@A:A*2")
+    );
 }
 
 #[test]

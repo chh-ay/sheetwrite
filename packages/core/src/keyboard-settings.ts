@@ -23,7 +23,7 @@ import {
   ownersOf,
   readKeys,
   refusedKeys,
-  unreachableKeys,
+  unreachableKey,
   withBindings,
   withKeys,
 } from "./keyboard-settings-model.js";
@@ -336,9 +336,18 @@ class KeyboardSettingsPanel {
     const keys_cell = table_part("td", "sheetwrite-keys-current", "cell");
     const keys = keysOf(action, this.bindings);
     const editable = !this.fixed && !this.locked.has(action);
+    // A key the browser keeps stays listed, struck through, with the reason
+    // under the keys, so the user sees why it does nothing and binds another.
+    const unreachable = new Set<string>();
     keys.forEach((key, index) => {
       const text = keysLabel(key);
       const chip = element("span", "sheetwrite-kbd sheetwrite-keys-chip");
+      const reason = unreachableKey(key);
+      if (reason !== null) {
+        chip.dataset.unavailable = "";
+        chip.title = reason;
+        unreachable.add(reason);
+      }
       if (editable) {
         const change = button(
           "sheetwrite-label sheetwrite-keys-change",
@@ -372,9 +381,9 @@ class KeyboardSettingsPanel {
       add.addEventListener("click", () => this.start_recording(action, null, add));
       keys_cell.append(add);
     }
-    const unreachable = unreachableKeys(action, this.bindings);
-    if (unreachable !== null)
-      keys_cell.append(element("p", "sheetwrite-keys-warning", unreachable));
+    for (const reason of unreachable) {
+      keys_cell.append(element("p", "sheetwrite-keys-warning", reason));
+    }
 
     // Excel's default and Reset show only where the keys differ from it, so
     // an unchanged list does not repeat every binding twice.
