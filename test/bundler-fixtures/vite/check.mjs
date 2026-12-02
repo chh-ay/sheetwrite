@@ -94,7 +94,6 @@ const entry_roles = {
   "queries.html": "queries-loader-initial",
   "shell.html": "shell-initial",
   "addons.html": "addons-initial",
-  "sync.html": "sync-initial",
 };
 const default_initial_chunks = new Set();
 const static_graphs_by_html = new Map();
@@ -171,7 +170,9 @@ for (const key of static_graphs_by_html.get("addons.html") ?? []) {
 }
 
 // Sync, collaboration and rebase live behind `@sheetwrite/core/sync`. A page
-// that imports only the root must not carry them; the sync page must.
+// that imports only the root must not carry them. No page here imports the
+// sync entry: a second entry would share chunks with the core page and change
+// the first-paint bytes this fixture measures.
 const SYNC_ENTRY_MARKERS = {
   "sync coordinator": "Sheetwrite sync conflict did not identify a pending mutation",
   "comment coordinator": "Comment adapter returned an invalid thread",
@@ -184,12 +185,6 @@ for (const key of static_graphs_by_html.get("index.html") ?? []) {
       throw new Error(`The ${name} is in the root-only core chunk ${manifest[key].file}`);
     }
   }
-}
-const sync_page_sources = await Promise.all(
-  [...(static_graphs_by_html.get("sync.html") ?? [])].map(chunk_source),
-);
-if (!sync_page_sources.some((code) => code.includes(SYNC_ENTRY_MARKERS["sync coordinator"]))) {
-  throw new Error("The sync page did not bundle SyncCoordinator from @sheetwrite/core/sync");
 }
 
 // Opt-in chrome (the ribbon, the toolbar and the command model they share)
