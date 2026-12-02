@@ -1,6 +1,6 @@
 ---
 title: Conditional formats
-description: Style cells from their values with Excel's comparison, text, date, top, average, duplicate and formula rules, and draw colour scales, data bars and icon sets.
+description: Conditional formatting as in Excel. Style cells by comparison, text, date, top, average, duplicate and formula rules, and draw colour scales, data bars and icon sets.
 ---
 
 A conditional format is an ordered rule on a sheet: when a cell in the rule's range matches the predicate, the rule's `CellStyle` paints over the cell's own style.
