@@ -5,7 +5,6 @@ import {
   type Column,
   type DocumentOp,
   initSheetwrite,
-  rebaseDocumentOperations,
   SheetwriteError,
   SheetwriteStore,
   validateWorkbookSnapshot,
@@ -14,6 +13,7 @@ import {
   type WorkbookTable,
   type WorkbookTableXmlElement,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
 
 /** A table-rule XML element, as XLSX import keeps it. */
 const xml = (

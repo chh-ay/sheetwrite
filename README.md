@@ -176,7 +176,8 @@ Snapshots are the authoritative, JSON-safe persistence boundary. Hosts own
 storage; core never embeds a database or endpoint:
 
 ```ts
-import { createGridFromSnapshot, SyncCoordinator } from "@sheetwrite/core";
+import { createGridFromSnapshot } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 const snapshot = await adapter.load("products");
 const grid = createGridFromSnapshot(document.querySelector("#grid")!, snapshot);

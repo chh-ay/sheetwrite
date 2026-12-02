@@ -1,12 +1,8 @@
 ```ts compile title="database.ts"
 import "@sheetwrite/core/styles.css";
-import {
-  createGridFromSnapshot,
-  initSheetwrite,
-  SyncCoordinator,
-  type PersistenceAdapter,
-} from "@sheetwrite/core";
+import { createGridFromSnapshot, initSheetwrite, type PersistenceAdapter } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 // Your adapter: it loads snapshots from your database and commits changes to it
 declare const adapter: PersistenceAdapter;

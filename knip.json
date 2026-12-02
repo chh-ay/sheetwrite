@@ -31,6 +31,7 @@
         "src/history-indexeddb.ts",
         "src/indexeddb.ts",
         "src/shell.ts",
+        "src/sync-entry.ts",
         "src/testing.ts",
         "src/worker.ts",
         "test/**/*.test.ts",
