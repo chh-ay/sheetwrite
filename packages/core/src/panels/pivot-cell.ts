@@ -9,7 +9,7 @@ import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
-import type { PivotDefinition, PivotResultView } from "../types/pivot.js";
+import type { PivotDefinition } from "../types/pivot.js";
 
 /** One row or column item: source field `field` holds `value`. */
 export interface PivotItem {
@@ -44,10 +44,25 @@ interface PivotCellField {
   readonly level: number;
 }
 
+/**
+ * Where a computed pivot's output sits, and the cells that name its items:
+ * the header rows and the label columns, read without its value cells.
+ */
+interface PivotOutputLayout {
+  /** Top-left cell of the output. */
+  readonly anchor: CellAddress;
+  readonly rows: number;
+  readonly cols: number;
+  readonly headerRows: number;
+  readonly labelCols: number;
+  /** The header rows, row-major: `headerRows * cols` values. */
+  readonly header: readonly CellScalar[];
+}
+
 export interface PivotCell {
   readonly sheet: SheetId;
   readonly pivot: PivotDefinition;
-  readonly result: PivotResultView;
+  readonly result: PivotOutputLayout;
   readonly area: PivotCellArea;
   /** The row items of the cell's output row, outermost first; empty in a header or a grand total row. */
   readonly rowItems: readonly PivotItem[];
@@ -71,44 +86,76 @@ const GRAND_TOTAL_LABEL = "Grand Total";
  * for an item of the `n`th column field. A subtotal shows "Total" at its own
  * depth with blanks below it, the grand total "Grand Total" at the top.
  */
-function column_depth(pivot: PivotDefinition, result: PivotResultView, col: number): number {
+function column_depth(pivot: PivotDefinition, result: PivotOutputLayout, col: number): number {
   const width = pivot.columns.length;
   for (let level = 0; level < width; level++) {
-    const label = result.cells[(1 + level) * result.cols + col];
+    const label = result.header[(1 + level) * result.cols + col];
     const caption = level === 0 ? GRAND_TOTAL_LABEL : TOTAL_LABEL;
     if (label !== caption) continue;
     let below = level + 1;
-    while (below < width && (result.cells[(1 + below) * result.cols + col] ?? "") === "") below++;
+    while (below < width && (result.header[(1 + below) * result.cols + col] ?? "") === "") below++;
     if (below === width) return level;
   }
   return width;
 }
 
 /** The column items of output column `col`, a value column. */
-function column_items(pivot: PivotDefinition, result: PivotResultView, col: number): PivotItem[] {
+function column_items(pivot: PivotDefinition, result: PivotOutputLayout, col: number): PivotItem[] {
   const depth = column_depth(pivot, result, col);
   const items: PivotItem[] = [];
   for (let level = 0; level < depth; level++) {
     const field = pivot.columns[level];
     if (field === undefined) break;
-    items.push({ field, value: result.cells[(1 + level) * result.cols + col] ?? null });
+    items.push({ field, value: result.header[(1 + level) * result.cols + col] ?? null });
+  }
+  return items;
+}
+
+/** Reads the label of data row `row` (counted below the header) in label column `col`. */
+type LabelReader = (row: number, col: number) => CellScalar;
+
+/**
+ * The row items of data row `row` (counted below the header): a tabular row
+ * repeats its outer labels in its label columns; a compact row shows its own
+ * label, and each outer item is the nearest row above it one depth up, as
+ * subtotals come before their items. It reads one label per level.
+ */
+function row_items(output: PivotOutput, row: number): PivotItem[] {
+  const { pivot, depths, label } = output;
+  const depth = depths[row] ?? 0;
+  const items: PivotItem[] = [];
+  if (pivot.layout === "tabular") {
+    for (let level = 0; level < depth; level++) {
+      const field = pivot.rows[level];
+      if (field !== undefined) items.push({ field, value: label(row, level) });
+    }
+    return items;
+  }
+
+  let wanted = depth;
+  for (let at = row; at >= 0 && wanted > 0; at--) {
+    if (depths[at] !== wanted) continue;
+    const field = pivot.rows[wanted - 1];
+    if (field !== undefined) items.unshift({ field, value: label(at, 0) });
+    wanted--;
   }
   return items;
 }
 
 /**
- * The row items of every data row (counted below the header): a tabular row
- * repeats its outer labels in its label columns; a compact row shows its own
- * label, and each outer item is the row above it one depth up, as subtotals
- * come before their items.
+ * The row items of every data row of `output`, top to bottom: one read of
+ * its label columns and one pass, for Show Details, which needs them all.
  */
-function row_paths(
-  pivot: PivotDefinition,
-  result: PivotResultView,
-  depths: Uint32Array,
-): PivotItem[][] {
+export function pivotRowPaths(grid: Grid, output: PivotOutput): PivotItem[][] {
+  const { pivot, result, depths } = output;
+  const labels = read_cells(
+    grid,
+    output.sheet,
+    { start: result.anchor.row + result.headerRows, end: result.anchor.row + result.rows },
+    Array.from({ length: result.labelCols }, (_, offset) => result.anchor.col + offset),
+  );
   const label = (row: number, col: number): CellScalar =>
-    result.cells[(result.headerRows + row) * result.cols + col] ?? null;
+    labels[row * result.labelCols + col] ?? null;
   const tabular = pivot.layout === "tabular";
   const paths: PivotItem[][] = [];
   let open: PivotItem[] = [];
@@ -135,15 +182,35 @@ function row_paths(
 export interface PivotOutput {
   readonly sheet: SheetId;
   readonly pivot: PivotDefinition;
-  readonly result: PivotResultView;
-  /** The row items of each data row, top to bottom below the header. */
-  readonly rowPaths: readonly (readonly PivotItem[])[];
+  readonly result: PivotOutputLayout;
+  /** The axis depth of each data row (see `pivotRowLayout` in data-engine.ts). */
+  readonly depths: Uint32Array;
+  /** Reads one label of a data row; the cell reader `pivotOutputCell` uses. */
+  readonly label: LabelReader;
+}
+
+/** The values of rows `start` to `end` (exclusive) in columns `cols` of `sheet`, row-major. */
+function read_cells(
+  grid: Grid,
+  sheet: SheetId,
+  rows: { start: number; end: number },
+  cols: readonly number[],
+): CellScalar[] {
+  if (rows.end <= rows.start || cols.length === 0) return [];
+  const window = grid.store.getDataWindow?.(sheet, rows, cols);
+  if (window) return Array.from(window.values);
+  const values: CellScalar[] = [];
+  for (let row = rows.start; row < rows.end; row++) {
+    for (const col of cols) values.push(grid.store.getCell({ sheet, row, col }).resolved);
+  }
+  return values;
 }
 
 /**
  * The computed worksheet pivot whose output holds `address`, or null outside
  * every pivot's output, on the default engine, and on a pivot that shows an
- * error or nothing.
+ * error or nothing. It reads the header rows only; labels are read as asked,
+ * so a long pivot costs neither its labels nor its values.
  */
 export function pivotOutputAt(grid: Grid, address: CellAddress): PivotOutput | null {
   const engine = storeEngine(grid.store);
@@ -157,15 +224,28 @@ export function pivotOutputAt(grid: Grid, address: CellAddress): PivotOutput | n
         address.col <= range.end.col,
     );
   const pivot = grid.getPivots(address.sheet).find((candidate) => candidate.id === hit?.id);
-  const result = pivot ? grid.getPivotResult(address.sheet, pivot.id) : null;
-  if (!engine || !pivot || result?.status !== "ok" || result.headerRows === 0) return null;
+  const placed = pivot ? engine?.pivotRowLayout(address.sheet, pivot.id) : null;
+  if (!pivot || !placed || placed.record.headerRows === 0) return null;
 
-  const depths =
-    pivot.rows.length > 0
-      ? engine.pivotRowDepths(address.sheet, pivot.id)
-      : new Uint32Array(Math.max(0, result.rows - result.headerRows));
-  if (depths === null) return null;
-  return { sheet: address.sheet, pivot, result, rowPaths: row_paths(pivot, result, depths) };
+  const { record, depths } = placed;
+  const { sheet } = address;
+  const result: PivotOutputLayout = {
+    anchor: { sheet, row: record.row, col: record.col },
+    rows: record.rows,
+    cols: record.cols,
+    headerRows: record.headerRows,
+    labelCols: record.labelCols,
+    header: read_cells(
+      grid,
+      sheet,
+      { start: record.row, end: record.row + record.headerRows },
+      Array.from({ length: record.cols }, (_, offset) => record.col + offset),
+    ),
+  };
+  const label: LabelReader = (row, col) =>
+    grid.store.getCell({ sheet, row: record.row + record.headerRows + row, col: record.col + col })
+      .resolved;
+  return { sheet, pivot, result, depths, label };
 }
 
 /** The cell at output row `row`, column `col` (from the anchor) of `output`. */
@@ -237,7 +317,7 @@ export function pivotOutputCell(output: PivotOutput, row: number, col: number): 
     };
   }
 
-  const items = output.rowPaths[row - result.headerRows] ?? [];
+  const items = row_items(output, row - result.headerRows);
   if (col < result.labelCols) {
     const level = tabular ? col : items.length - 1;
     const field = level >= 0 && level < items.length ? pivot.rows[level] : undefined;

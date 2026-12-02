@@ -19,9 +19,9 @@ import {
   type PivotCell,
   type PivotItem,
   type PivotOutput,
-  pivotCellAt,
   pivotOutputAt,
   pivotOutputCell,
+  pivotRowPaths,
 } from "./pivot-cell.js";
 import { sourceDataRange } from "./pivot-model.js";
 
@@ -196,15 +196,20 @@ function source_of(grid: Grid, pivot: PivotDefinition): DetailSource | null {
  * counts only under a shown innermost item, which leaves out the rows of
  * items a label or value filter hides. Null for an axis without fields.
  */
-function shown_paths(output: PivotOutput): {
+function shown_paths(
+  grid: Grid,
+  output: PivotOutput,
+): {
   rows: Set<string> | null;
   columns: Set<string> | null;
 } {
   const { pivot, result } = output;
   const rows = pivot.rows.length > 0 ? new Set<string>() : null;
   const columns = pivot.columns.length > 0 ? new Set<string>() : null;
-  for (const path of output.rowPaths) {
-    if (path.length === pivot.rows.length) rows?.add(path_key(path.map((item) => item.value)));
+  if (rows) {
+    for (const path of pivotRowPaths(grid, output)) {
+      if (path.length === pivot.rows.length) rows.add(path_key(path.map((item) => item.value)));
+    }
   }
   if (columns) {
     for (let col = result.labelCols; col < result.cols; col++) {
@@ -242,7 +247,12 @@ function next_table_identity(tables: readonly WorkbookTable[]): { id: string; na
  * The source rows behind the value of `cell`, by row number in the source
  * block, top to bottom.
  */
-function detail_rows(output: PivotOutput, cell: PivotCell, source: DetailSource): number[] {
+function detail_rows(
+  grid: Grid,
+  output: PivotOutput,
+  cell: PivotCell,
+  source: DetailSource,
+): number[] {
   const { pivot } = cell;
   const wanted = (items: readonly PivotItem[]) =>
     items.map((item) => ({ field: item.field, key: item_key(item.value) }));
@@ -251,7 +261,7 @@ function detail_rows(output: PivotOutput, cell: PivotCell, source: DetailSource)
     field: filter.field,
     keys: new Set(filter.values.map(item_key)),
   }));
-  const shown = shown_paths(output);
+  const shown = shown_paths(grid, output);
 
   const rows: number[] = [];
   for (let row = 0; row < source.block.rows; row++) {
@@ -268,15 +278,6 @@ function detail_rows(output: PivotOutput, cell: PivotCell, source: DetailSource)
 function alert(grid: Grid, message: string): void {
   const dialogs = dialogHostOf(grid);
   if (dialogs) void alertDialog(dialogs, { title: "PivotTable", message });
-}
-
-/**
- * Whether Show Details applies to the cell at `address`: a value of a
- * computed pivot whose Enable Show Details option is on.
- */
-export function canShowPivotDetails(grid: Grid, address: CellAddress): boolean {
-  const cell = pivotCellAt(grid, address);
-  return cell?.area === "value" && cell.value !== null && cell.pivot.enableShowDetails !== false;
 }
 
 /**
@@ -300,7 +301,7 @@ export function showPivotDetails(grid: Grid, address: CellAddress): void {
     return;
   }
 
-  const rows = detail_rows(output, cell, source);
+  const rows = detail_rows(grid, output, cell, source);
   const { block } = source;
   const names = unique_names(block.headers);
   const sheets = grid.store.getWorkbook().sheets;

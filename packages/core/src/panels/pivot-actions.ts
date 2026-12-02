@@ -17,7 +17,7 @@ import type { ContextMenuItem, Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { rejectionMessage } from "./panel-dom.js";
 import { type PivotCell, pivotCellAt, pivotOutputAt, pivotOutputCell } from "./pivot-cell.js";
-import { canShowPivotDetails, PIVOT_CANNOT_CHANGE, showPivotDetails } from "./pivot-drill.js";
+import { PIVOT_CANNOT_CHANGE, showPivotDetails } from "./pivot-drill.js";
 import {
   AGGREGATION_LABELS,
   type PivotPlacement,
@@ -57,8 +57,9 @@ function commit(grid: Grid, cell: PivotCell, next: PivotDefinition): void {
   if (message !== null) alert(grid, message);
 }
 
+/** The source field names of the pivot of `cell`, read without scanning its rows for types. */
 function source_names(grid: Grid, cell: PivotCell): string[] {
-  return grid.getPivotFields(cell.sheet, cell.pivot.id).map((field) => field.header);
+  return storeEngine(grid.store)?.pivotSourceFieldNames(cell.pivot) ?? [];
 }
 
 /** The caption of value field `index`: its custom name, or "Sum of Field". */
@@ -374,7 +375,7 @@ export function pivotMenuItems(
       id: "pivotShowDetails",
       label: "Show Details",
       icon: "pivotShowDetails",
-      disabled: !canShowPivotDetails(grid, address),
+      disabled: cell.value === null || pivot.enableShowDetails === false,
       onClick: () => showPivotDetails(grid, address),
     });
   }

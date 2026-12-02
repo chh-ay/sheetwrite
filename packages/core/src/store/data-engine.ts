@@ -2013,12 +2013,16 @@ export class StoreDataEngine {
   }
 
   /**
-   * The axis depth of each data row of the pivot with `id` on `sheet`, top
-   * to bottom below its header: 0 for the grand total, `n` for an item of
-   * its `n`th row field. Null on the default engine and for a pivot that
-   * shows an error.
+   * Where the computed output of the pivot with `id` on `sheet` sits (its
+   * status record), and the axis depth of each of its data rows, top to
+   * bottom below the header: 0 for the grand total, `n` for an item of its
+   * `n`th row field. Reads no output cells. Null on the default engine and
+   * for a pivot that shows an error.
    */
-  pivotRowDepths(sheet: SheetId, id: string): Uint32Array | null {
+  pivotRowLayout(
+    sheet: SheetId,
+    id: string,
+  ): { record: PivotStatusRecord; depths: Uint32Array } | null {
     const index =
       this.workbook.sheets
         .find((candidate) => candidate.id === sheet)
@@ -2026,7 +2030,8 @@ export class StoreDataEngine {
     const record = index < 0 ? null : this.pivot_status_record(sheet, index);
     if (!record || record.error !== 0 || !this.wasm.pivotRowDepths) return null;
     const rows = Math.max(0, record.rows - record.headerRows);
-    return this.wasm.pivotRowDepths(this.sheets.handleOf(sheet), index, 0, rows);
+    const depths = this.wasm.pivotRowDepths(this.sheets.handleOf(sheet), index, 0, rows);
+    return { record, depths };
   }
 
   /**
