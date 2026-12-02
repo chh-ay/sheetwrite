@@ -66,9 +66,10 @@ describe("pinned external XLSX behavioral vectors", () => {
       },
     );
 
-    expect(valuesOf(imported)).toEqual(
-      [
-        "#N/A",
+    // A cached #N/A is an error value, as in Excel.
+    expect(valuesOf(imported)).toEqual([
+      { kind: "error", error: "#N/A" },
+      ...[
         "6E1000",
         null,
         "Foo",
@@ -78,7 +79,7 @@ describe("pinned external XLSX behavioral vectors", () => {
         "漢字",
         "Hello,\nWorld!",
       ].map(literal),
-    );
+    ]);
     expect(sheetAt(imported).cells[0]?.cells[2]?.style).toEqual({
       bold: true,
       verticalAlign: "bottom",
@@ -89,11 +90,6 @@ describe("pinned external XLSX behavioral vectors", () => {
         part: "xl/sharedStrings.xml",
       }),
       expect.objectContaining({ code: "rich-text" }),
-      expect.objectContaining({
-        code: "unsupported-cell-value",
-        sheet: "Raw1",
-        cell: "A1",
-      }),
       expect.objectContaining({ code: "rich-text", sheet: "Raw1", cell: "E1" }),
     ]);
   });
@@ -194,10 +190,10 @@ describe("pinned external XLSX behavioral vectors", () => {
     );
     const styles = stylesXml(
       `<numFmts count="${vectors.length}">${num_fmts.join("")}</numFmts>` +
-        BASE_STYLES_BODY.replace(
-          /<cellXfs[\s\S]*<\/cellXfs>/,
-          `<cellXfs count="${vectors.length}">${xfs.join("")}</cellXfs>`,
-        ),
+      BASE_STYLES_BODY.replace(
+        /<cellXfs[\s\S]*<\/cellXfs>/,
+        `<cellXfs count="${vectors.length}">${xfs.join("")}</cellXfs>`,
+      ),
     );
     const cells = vectors.map(
       (_, index) => `<c r="${String.fromCharCode(65 + index)}1" s="${index}"><v>1</v></c>`,
@@ -732,7 +728,7 @@ describe("column types of an imported sheet", () => {
     const imported = await backend.fromXlsxWorkbook(
       one_sheet(
         '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>North</t></is></c><c r="B1"><v>5</v></c></row>' +
-          '<row r="2"><c r="A2" t="inlineStr"><is><t>007</t></is></c><c r="B2" t="inlineStr"><is><t>x</t></is></c></row></sheetData>',
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>007</t></is></c><c r="B2" t="inlineStr"><is><t>x</t></is></c></row></sheetData>',
       ),
     );
     expect(sheetAt(imported).columns.map((column) => column.type)).toEqual(["general", "general"]);
