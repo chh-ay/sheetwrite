@@ -25,6 +25,8 @@
     "compatibility:check": "bun scripts/conformance.ts offline",
     "compatibility:capture:excel": "bun scripts/conformance.ts capture-excel",
     "compatibility:capture:google": "bun scripts/conformance.ts capture-google",
+    "compatibility:excel:workbook": "bun scripts/conformance.ts excel-workbook",
+    "compatibility:excel:read": "bun scripts/conformance.ts excel-read",
     "compatibility:roundtrip:libreoffice": "bun scripts/conformance.ts roundtrip-libreoffice",
     "docs:generate": "bun scripts/docs-cli.ts generate",
     "docs:check": "bun scripts/docs-cli.ts check",

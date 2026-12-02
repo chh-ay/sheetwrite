@@ -89,6 +89,8 @@ export interface FileCell {
   /** SpreadsheetML cell type: `s`, `str`, `inlineStr`, `b`, `e` or `n`. */
   readonly type: string;
   readonly formula?: string;
+  /** The range a dynamic-array or array formula covers, such as `D4:D6`. */
+  readonly arrayRef?: string;
 }
 
 interface Relationship {
@@ -247,8 +249,16 @@ export class XlsxPackage {
                 ? "TRUE"
                 : "FALSE"
               : raw;
-      const formula = childOf(cell, "f")?.text;
-      cells.set(ref, { value, type, ...(formula ? { formula } : {}) });
+      const formula_element = childOf(cell, "f");
+      const formula = formula_element?.text;
+      const array_ref =
+        formula_element?.attributes.t === "array" ? formula_element.attributes.ref : undefined;
+      cells.set(ref, {
+        value,
+        type,
+        ...(formula ? { formula } : {}),
+        ...(array_ref ? { arrayRef: array_ref } : {}),
+      });
     }
     return cells;
   }

@@ -72,6 +72,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../utf8.ts",
     // Paints pivot labels in their source field's number format.
     "../pivot-labels.ts",
+    // Shows a Show Values As share as a percentage, as Excel does.
+    "../pivot-calculations.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",

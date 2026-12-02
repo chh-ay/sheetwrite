@@ -616,10 +616,12 @@ impl PivotDefinition {
 
     /// Whether a source edit rebuilds the cache instead of updating it:
     /// value filters rank every item again, an automatic grouping bound
-    /// moves every key, and a calculated field resolves its names when built.
-    pub(crate) fn rebuilds_on_edit(&self) -> bool {
+    /// moves every key, and a calculated field resolves its names against
+    /// the headers, so an edit that changes them (`headers_changed`)
+    /// resolves them again.
+    pub(crate) fn rebuilds_on_edit(&self, headers_changed: bool) -> bool {
         !self.value_filters.is_empty()
-            || !self.calculated.is_empty()
+            || (headers_changed && !self.calculated.is_empty())
             || self.groups.iter().any(FieldGroup::has_auto_bounds)
     }
 

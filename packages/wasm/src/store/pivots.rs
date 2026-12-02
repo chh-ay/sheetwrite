@@ -172,6 +172,17 @@ impl Payload<'_> {
         (count.saturating_mul(numbers_per_item) <= self.numbers.len() - self.at).then_some(count)
     }
 
+    /// [`Self::count`] of a section after the value filters, 0 at the end of
+    /// the payload: the last pivot may stop after its value filters, as a
+    /// payload written before groups, calculated fields, Show Values As and
+    /// value sorts does (the benchmark fixtures encode one pivot by hand).
+    fn trailing_count(&mut self, numbers_per_item: usize) -> Option<usize> {
+        if self.at == self.numbers.len() {
+            return Some(0);
+        }
+        self.count(numbers_per_item)
+    }
+
     fn text(&mut self) -> Option<String> {
         let index = self.index()?;
         self.strings.get(index as usize).cloned()
@@ -381,7 +392,7 @@ impl Payload<'_> {
     /// Grouped fields: a base field, a kind, a name (or `NO_NAME`), then the
     /// rule (see [`Self::group_rule`]).
     fn groups(&mut self) -> Option<Vec<FieldGroup>> {
-        let count = self.count(GROUP_NUMBERS)?;
+        let count = self.trailing_count(GROUP_NUMBERS)?;
         (0..count)
             .map(|_| {
                 let base = self.index()? as usize;
@@ -458,7 +469,7 @@ impl Payload<'_> {
 
     /// Calculated fields: a name and a formula, both strings.
     fn calculated_fields(&mut self) -> Option<Vec<CalculatedField>> {
-        let count = self.count(CALCULATED_NUMBERS)?;
+        let count = self.trailing_count(CALCULATED_NUMBERS)?;
         (0..count)
             .map(|_| {
                 Some(CalculatedField {
@@ -480,7 +491,7 @@ impl Payload<'_> {
         rows: &[usize],
         columns: &[usize],
     ) -> Option<()> {
-        let count = self.count(SHOW_AS_NUMBERS)?;
+        let count = self.trailing_count(SHOW_AS_NUMBERS)?;
         if count == 0 {
             return Some(());
         }
@@ -517,7 +528,7 @@ impl Payload<'_> {
         columns: &[usize],
         values: usize,
     ) -> Option<Vec<ValueSort>> {
-        let count = self.count(VALUE_SORT_NUMBERS)?;
+        let count = self.trailing_count(VALUE_SORT_NUMBERS)?;
         let mut sorts = Vec::with_capacity(count);
         for _ in 0..count {
             let (axis, field, slot) = (self.index()?, self.index()? as usize, self.index()?);
@@ -1677,12 +1688,13 @@ impl CellStore {
 
         let pending = &mut pivot.pending;
         match pivot.cache.as_mut() {
-            // Value filters, automatic grouping bounds and calculated fields
-            // depend on the whole source, so their caches are rebuilt.
+            // Value filters and automatic grouping bounds depend on the whole
+            // source, and a calculated field resolves its names against the
+            // headers, so those caches are rebuilt.
             Some(cache)
                 if !pending.rebuild
                     && pivot.source == Some(rect)
-                    && !pivot.saved.definition.rebuilds_on_edit() =>
+                    && !pivot.saved.definition.rebuilds_on_edit(pending.headers) =>
             {
                 if pending.headers {
                     cache.update_headers(&source);

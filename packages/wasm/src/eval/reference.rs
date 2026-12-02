@@ -686,6 +686,7 @@ impl CellStore {
 
         match func {
             Func::Intersect => return self.eval_intersection(args, sheet, pass, depth),
+            Func::Single => return self.eval_implicit_intersection(args, sheet, pass, depth),
             // A union has several areas, and a value position takes one.
             Func::Union => return Value::Error(FormulaError::Value),
             Func::Areas => return self.eval_areas(args, sheet, pass, depth),
