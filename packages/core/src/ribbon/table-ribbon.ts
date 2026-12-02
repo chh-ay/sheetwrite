@@ -180,8 +180,8 @@ const row_option = (id: string, label: string, part: "header" | "total"): Ribbon
   apply: (grid, checked) =>
     run_table_command(grid, async (host, table) => {
       // The commands load the first time one runs.
-      const { tableRowCommand } = await import("../table-commands.js");
-      tableRowCommand(host, table, part, checked);
+      const { tableRowCommand: table_row_command } = await import("../table-commands.js");
+      table_row_command(host, table, part, checked);
     }),
 });
 
@@ -226,8 +226,9 @@ export const TABLE_DESIGN_TAB: RibbonTabSpec = {
           availability: "edit",
           run: (grid) =>
             run_table_command(grid, async (host, table) => {
-              const { resizeTableCommand } = await import("../table-commands.js");
-              await resizeTableCommand(host, table);
+              const { resizeTableCommand: resize_table_command } =
+                await import("../table-commands.js");
+              await resize_table_command(host, table);
             }),
         },
       ],
