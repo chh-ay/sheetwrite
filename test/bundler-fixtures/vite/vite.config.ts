@@ -21,6 +21,7 @@ export default defineConfig({
         queries: resolve(import.meta.dirname, "queries.html"),
         shell: resolve(import.meta.dirname, "shell.html"),
         addons: resolve(import.meta.dirname, "addons.html"),
+        sync: resolve(import.meta.dirname, "sync.html"),
       },
     },
   },

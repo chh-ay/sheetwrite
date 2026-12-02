@@ -744,6 +744,7 @@ export async function generateDocs(analysis: PublicApiAnalysis): Promise<string>
 }
 
 // Keep this starter surface explicit: removing a symbol must not silently remove its docs gate.
+// Keyed by import specifier: a package name, or a package name and its subpath.
 const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
   "@sheetwrite/core": [
     "initSheetwrite",
@@ -764,8 +765,6 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
     "Transaction",
     "DataSource",
     "createRowBridge",
-    "SyncCoordinator",
-    "SyncCoordinator.recoverConflict",
     "PersistenceAdapter",
     "releaseEngineMemory",
     "fromXlsxTable",
@@ -773,6 +772,7 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
     "fromXlsxWorkbook",
     "toXlsxWorkbook",
   ],
+  "@sheetwrite/core/sync": ["SyncCoordinator", "SyncCoordinator.recoverConflict"],
   "@sheetwrite/react": ["Sheetwrite", "SheetwriteGrid"],
   "@sheetwrite/vue": ["Sheetwrite", "SheetwriteGrid"],
   "@sheetwrite/svelte": ["Sheetwrite", "SheetwriteGrid"],
@@ -786,10 +786,13 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
 
 function require_api_examples(manifest: PublicApiManifest): void {
   const failures: string[] = [];
-  for (const [package_name, names] of Object.entries(REQUIRED_API_EXAMPLES)) {
+  for (const [specifier, names] of Object.entries(REQUIRED_API_EXAMPLES)) {
+    const [scope, package_base, ...subpath] = specifier.split("/");
+    const package_name = `${scope}/${package_base}`;
+    const entry_subpath = subpath.length === 0 ? "." : `./${subpath.join("/")}`;
     const entry = manifest.packages
       .find((pkg) => pkg.name === package_name)
-      ?.entryPoints.find((candidate) => candidate.subpath === ".");
+      ?.entryPoints.find((candidate) => candidate.subpath === entry_subpath);
     for (const name of names) {
       const [symbol_name, member_name] = name.split(".");
       const api_export = entry?.exports.find((candidate) => candidate.name === symbol_name);
@@ -798,7 +801,7 @@ function require_api_examples(manifest: PublicApiManifest): void {
           ? api_export?.documentation
           : api_export?.memberDocs.find((member) => member.name === member_name)?.documentation;
       if (!/(?:^|\n)@example\s*\n[\s\S]*?```(?:ts|tsx)\s*\n[\s\S]+?```/.test(documentation ?? "")) {
-        failures.push(`${package_name} ${name} requires an @example with a TypeScript code block`);
+        failures.push(`${specifier} ${name} requires an @example with a TypeScript code block`);
       }
     }
   }

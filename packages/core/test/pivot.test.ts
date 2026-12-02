@@ -9,16 +9,15 @@ import {
   initSheetwrite,
   MemoryPersistenceAdapter,
   type PivotDefinition,
-  rebaseDocumentOperations,
   releaseEngineMemory,
   SheetwriteStore,
-  SyncCoordinator,
   type Range,
   validateWorkbookSnapshot,
   type Workbook,
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "../src/index.js";
+import { rebaseDocumentOperations, SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {

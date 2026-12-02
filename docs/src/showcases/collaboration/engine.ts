@@ -36,12 +36,14 @@ import {
   type HighlightRange,
   initSheetwrite,
   type PersistenceCommitResponse,
-  PresenceCoordinator,
-  rebaseDocumentOperations,
-  SyncCoordinator,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import {
+  PresenceCoordinator,
+  rebaseDocumentOperations,
+  SyncCoordinator,
+} from "@sheetwrite/core/sync";
 
 import { fitColumnsToHost, openAtTopLeft } from "../lib/grid-view.js";
 import {

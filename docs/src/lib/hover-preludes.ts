@@ -12,7 +12,7 @@ import { lineStartOffsets } from "./source-offsets.js";
  */
 
 const CORE_TYPES =
-  'import type { AddSheetInput, AggregateOp, ApplyTransactionResult, AutoFilter, CellAddress, CellBorders, CellEditor, CellHyperlink, CellInputSnapshot, CellMode, CellPaintContext, CellRenderer, CellScalar, CellStyle, ChangeEvent, ChartDefinition, Column, ColumnarData, ColumnFilter, ConditionalFormatRule, DataSource, DataValidationRule, DocumentOp, Grid, GridActions, GridCommandName, GridCommandState, GridConfig, GridEvents, GridOptions, GridPanel, GridTransaction, HighlightRange, KeyBindings, KeyboardAction, MutationPolicyMode, PersistenceAdapter, PivotDefinition, PivotResultView, PivotSourceField, PresenceOverlay, ProtectedRange, ProtectionResolver, Range, RemoteOperationOptions, ReplacePreview, ReplaceResult, ResolvedCell, RowGroup, RuntimeMemoryObservation, RuntimeResourceOperation, RuntimeResourcePhase, RuntimeResourceSnapshot, SearchOptions, SearchResult, Selection, SelectionSummary, SheetId, SheetLifecycleResult, SheetVisibility, SortKey, Store, SyncCoordinator, Theme, Transaction, VisibleWindowView, Workbook, WorkbookSnapshot } from "@sheetwrite/core";';
+  'import type { AddSheetInput, AggregateOp, ApplyTransactionResult, AutoFilter, CellAddress, CellBorders, CellEditor, CellHyperlink, CellInputSnapshot, CellMode, CellPaintContext, CellRenderer, CellScalar, CellStyle, ChangeEvent, ChartDefinition, Column, ColumnarData, ColumnFilter, ConditionalFormatRule, DataSource, DataValidationRule, DocumentOp, Grid, GridActions, GridCommandName, GridCommandState, GridConfig, GridEvents, GridOptions, GridPanel, GridTransaction, HighlightRange, KeyBindings, KeyboardAction, MutationPolicyMode, PersistenceAdapter, PivotDefinition, PivotResultView, PivotSourceField, PresenceOverlay, ProtectedRange, ProtectionResolver, Range, RemoteOperationOptions, ReplacePreview, ReplaceResult, ResolvedCell, RowGroup, RuntimeMemoryObservation, RuntimeResourceOperation, RuntimeResourcePhase, RuntimeResourceSnapshot, SearchOptions, SearchResult, Selection, SelectionSummary, SheetId, SheetLifecycleResult, SheetVisibility, SortKey, Store, Theme, Transaction, VisibleWindowView, Workbook, WorkbookSnapshot } from "@sheetwrite/core";\nimport type { SyncCoordinator } from "@sheetwrite/core/sync";';
 const CORE_VALUES =
   'import { createGrid, createGridFromSnapshot, initSheetwrite, validateWorkbookSnapshot } from "@sheetwrite/core";';
 const CORE_PRELUDE = [
@@ -72,7 +72,8 @@ const HOVER_PRELUDES: ReadonlyMap<string, string> = new Map([
     "collaboration",
     [
       CORE_PRELUDE,
-      'import type { PendingCommitStorage, VersionedOperation } from "@sheetwrite/core";',
+      'import type { VersionedOperation } from "@sheetwrite/core";',
+      'import type { PendingCommitStorage } from "@sheetwrite/core/sync";',
       "declare const adapter: PersistenceAdapter;",
       "declare const persistenceAdapter: PersistenceAdapter;",
       "declare const sync: SyncCoordinator;",
