@@ -250,6 +250,10 @@ export class InteractionSessions {
   /** Pick From Drop-down List, made when it first opens. */
   private pick_list: PickList | null = null;
   private generation = 0;
+  /** The function list's load for Enter's argument counts, started by the first edit. */
+  private function_load: Promise<void> | null = null;
+  /** The functions by upper-case name, empty until `function_load` resolves. */
+  private function_map: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
   private fill_target: SelRect | null = null;
   /** The value tip of the fill handle's drag. */
   private tip: FillTip | null = null;
@@ -1007,21 +1011,24 @@ export class InteractionSessions {
 
   /**
    * The functions an edit's formula can call, by upper-case name, for the
-   * argument counts Enter checks. The list loads with each edit, since host
-   * functions can change between edits; until it arrives the map is empty.
+   * argument counts Enter checks. The list loads once, on the first edit,
+   * and is shared by every later edit; until it arrives the map is empty.
+   * A host function registered after that is unknown to the check, so its
+   * argument count is not refused, as an unknown name never is.
    */
   private call_functions(): () => ReadonlyMap<string, FormulaFunctionMetadata> {
-    let by_name: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
-    storeFunctions(this.deps.store).then(
-      (functions) => {
-        by_name = new Map(functions.map((fn) => [fn.name.toUpperCase(), fn]));
-      },
-      (error: unknown) => {
-        // Enter still refuses syntax errors and values where a reference must be.
-        console.warn("Sheetwrite: the function list for argument counts did not load", error);
-      },
-    );
-    return () => by_name;
+    if (this.function_load === null) {
+      this.function_load = storeFunctions(this.deps.store).then(
+        (functions) => {
+          this.function_map = new Map(functions.map((fn) => [fn.name.toUpperCase(), fn]));
+        },
+        (error: unknown) => {
+          // Enter still refuses syntax errors and values where a reference must be.
+          console.warn("Sheetwrite: the function list for argument counts did not load", error);
+        },
+      );
+    }
+    return () => this.function_map;
   }
 
   /** Excel's message for a formula that does not parse, with what is wrong with it. */
