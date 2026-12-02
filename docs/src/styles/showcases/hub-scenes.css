@@ -305,7 +305,8 @@
    does; each group's `data-fold` is the width, in rem, below which it goes.
    The scene's text scales with the card, so the ribbon keeps the same share
    of it between the size limits: Editing fits only once the text stops
-   growing, and Number and Alignment go once it stops shrinking. */
+   growing, Number needs room for the font box's long name, and Alignment
+   goes once the text stops shrinking. */
 @container sw-hub-art (width < 40rem) {
   .sw-hub-app__group[data-fold="40"] {
     display: none;
@@ -316,8 +317,8 @@
   }
 }
 
-@container sw-hub-art (width < 26rem) {
-  .sw-hub-app__group[data-fold="26"] {
+@container sw-hub-art (width < 36rem) {
+  .sw-hub-app__group[data-fold="36"] {
     display: none;
   }
 }
@@ -342,6 +343,18 @@
   border-radius: 0;
 }
 
+/* The app's sheet has the workbook's seven columns, so it drops Rep and
+   Unit price on a mid-width card already, not only on a narrow one. */
+@container sw-hub-art (width < 36rem) {
+  .sw-hub-app__sheet {
+    grid-template-columns: var(--hub-narrow-columns);
+  }
+
+  .sw-hub-app__sheet .sw-hub-sheet__cell[data-wide] {
+    display: none;
+  }
+}
+
 /* Column letters and row numbers, centred on the grid's header fill. */
 .sw-hub-sheet[data-letters] > .sw-hub-sheet__row:first-child > .sw-hub-sheet__cell,
 .sw-hub-sheet[data-letters] .sw-hub-sheet__cell:first-child {
@@ -359,12 +372,7 @@
   font-weight: var(--sw-weight-semibold);
 }
 
-/* The total: the last row before the spare ones. */
-.sw-hub-app__sheet > .sw-hub-sheet__row:nth-last-child(1 of :not([data-tone="spare"])) {
-  font-weight: var(--sw-weight-semibold);
-}
-
-/* Empty rows under the total, for a pane taller than the scene (hub.css). */
+/* Empty rows under the orders, for a pane taller than the scene (hub.css). */
 .sw-hub-app__sheet > .sw-hub-sheet__row[data-tone="spare"] {
   display: none;
 }

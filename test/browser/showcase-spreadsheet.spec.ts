@@ -1574,8 +1574,12 @@ async function walk_name_and_chart_steps(page: Page, how: SalesSelection): Promi
   await select(page, "G50");
   await page.keyboard.type("=SUM(Revenue)");
   await page.keyboard.press("Enter");
-  const total = await cell(page, "sales", 49, 6);
-  expect(total.resolved).toBe((await cell(page, "summary", 5, 2)).resolved);
+  // SUM and the Summary's SUMIFs add the same orders in another order.
+  const total = (await cell(page, "sales", 49, 6)).resolved;
+  const summary = (await cell(page, "summary", 5, 2)).resolved;
+  if (typeof total !== "number" || typeof summary !== "number")
+    throw new Error(`G50 and the Summary total must be numbers: ${total}, ${summary}`);
+  expect(total).toBeCloseTo(summary, 2);
 
   await insert_sales_chart(page, how, { reference: "A1:A49,G1:G49", kind: "Line" });
   const charts = await page.evaluate(() =>

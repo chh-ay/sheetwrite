@@ -164,11 +164,12 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
   const ready = () => scenario() !== null;
   const last = () => props.salesLastRow;
   const frame_width = () => WIDTHS.find((option) => option.id === width())?.width ?? null;
+  // Default sets no token, so each part keeps the inputs the stylesheets give it.
   const frame_style = (): JSX.CSSProperties => ({
     "max-width": frame_width() === null ? undefined : `${frame_width()}px`,
-    "--sheetwrite-py": density().py,
-    "--sheetwrite-px": density().px,
-    "--sheetwrite-radius-policy": radius().policy,
+    "--sheetwrite-py": density().id === "default" ? undefined : density().py,
+    "--sheetwrite-px": density().id === "default" ? undefined : density().px,
+    "--sheetwrite-radius-policy": radius().id === "default" ? undefined : radius().policy,
   });
   const select_revenue = () => {
     scenario()?.selectRevenue();

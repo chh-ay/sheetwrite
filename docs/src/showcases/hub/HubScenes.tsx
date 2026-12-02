@@ -238,7 +238,8 @@ function SpreadsheetScene() {
           </span>
           <span class="sw-hub-app__group">
             <span class="sw-hub-app__tools">
-              <u>Instrument Sans</u>
+              {/* The font box cuts the page's font name short, as the real ribbon does. */}
+              <u>Instrument…</u>
               <b>
                 <strong>B</strong>
               </b>
@@ -259,7 +260,7 @@ function SpreadsheetScene() {
             </span>
             <small>Alignment</small>
           </span>
-          <span class="sw-hub-app__group" data-fold="26">
+          <span class="sw-hub-app__group" data-fold="36">
             <span class="sw-hub-app__tools">
               <b>$</b>
               <b>%</b>
