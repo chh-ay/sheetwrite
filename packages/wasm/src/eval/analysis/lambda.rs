@@ -727,7 +727,7 @@ fn fold_rows(store: &CellStore, slot: &Slot, fold: &mut ReductionFold) -> Result
         if let Some((KIND_NUMBER, payload)) = source {
             let number = payload_num(payload);
             if number.is_finite() {
-                fold.push_number(number)?;
+                fold.push_number(number);
                 continue;
             }
         }
