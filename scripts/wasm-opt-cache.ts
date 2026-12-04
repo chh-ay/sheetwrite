@@ -149,8 +149,8 @@ async function resolve_wasm_opt(): Promise<string> {
   if (!existsSync(pinned)) {
     // Loaded only on first use: install-tools.ts imports this module and
     // loads Playwright, which every cached wasm-opt call would otherwise pay for.
-    const { installBinaryen } = await import("./install-tools.js");
-    await installBinaryen();
+    const install_tools = await import("./install-tools.js");
+    await install_tools.installBinaryen();
   }
   return pinned;
 }
