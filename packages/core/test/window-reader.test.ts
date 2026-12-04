@@ -26,7 +26,8 @@ function make_packed_window(): Uint8Array {
   const string_index = new Int32Array([-1, -1, 0, -1]);
   const style_ids = new Uint32Array([0, 1, 1, 0]);
   const style_dict = new Uint32Array([4, 9]);
-  const cond_matches = new Uint32Array([0, 2, 1, 0]);
+  // Rules 0 and 1 reach the window; then one mask word per cell.
+  const cond_matches = new Uint32Array([2, 0, 1, 0, 2, 1, 0]);
   const numbers_start = (HEADER_BYTES + kinds.length + 7) & ~7;
   const string_ids_start = numbers_start + numbers.byteLength;
   const string_index_start = string_ids_start + string_ids.byteLength;
@@ -38,7 +39,7 @@ function make_packed_window(): Uint8Array {
   const header = new DataView(packed.buffer);
   for (const [index, value] of [
     0x3157_4e53,
-    1,
+    2,
     HEADER_BYTES,
     total_bytes,
     2,

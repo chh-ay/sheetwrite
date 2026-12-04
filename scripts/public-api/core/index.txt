@@ -130,6 +130,7 @@ interface CellBorders
     right?: CellBorder;
     bottom?: CellBorder;
     left?: CellBorder;
+    diagonal?: CellDiagonalBorder;
   }
 
 interface CellChange
@@ -139,6 +140,17 @@ interface CellChange
     newValue: CellValue;
     oldStyle?: CellStyle;
     newStyle?: CellStyle;
+  }
+
+interface CellDiagonalBorder
+  export interface CellDiagonalBorder {
+    up?: boolean;
+    down?: boolean;
+    color?: string;
+    style?: "solid"
+      | "dashed"
+      | "dotted";
+    width?: number;
   }
 
 interface CellEditor
@@ -202,6 +214,24 @@ type CellFormat
     | "date"
     | "currency";
 
+interface CellGradientFill
+  export interface CellGradientFill {
+    type?: "linear"
+      | "path";
+    degree?: number;
+    left?: number;
+    right?: number;
+    top?: number;
+    bottom?: number;
+    stops: CellGradientStop[];
+  }
+
+interface CellGradientStop
+  export interface CellGradientStop {
+    position: number;
+    color: string;
+  }
+
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
@@ -248,6 +278,26 @@ interface CellPaintContext
     style: CellStyle;
   }
 
+type CellPatternStyle
+  export type CellPatternStyle =
+    | "darkGray"
+    | "mediumGray"
+    | "lightGray"
+    | "gray125"
+    | "gray0625"
+    | "darkHorizontal"
+    | "darkVertical"
+    | "darkDown"
+    | "darkUp"
+    | "darkGrid"
+    | "darkTrellis"
+    | "lightHorizontal"
+    | "lightVertical"
+    | "lightDown"
+    | "lightUp"
+    | "lightGrid"
+    | "lightTrellis";
+
 interface CellRef
   export interface CellRef {
     row: number;
@@ -272,12 +322,15 @@ interface CellStyle
   export interface CellStyle {
     bold?: boolean;
     italic?: boolean;
-    underline?: boolean;
+    underline?: boolean | CellUnderline;
     strikethrough?: boolean;
     fontSize?: number;
     fontFamily?: string;
     color?: string;
     backgroundColor?: string;
+    patternStyle?: CellPatternStyle;
+    patternColor?: string;
+    gradientFill?: CellGradientFill;
     align?: CellAlign;
     verticalAlign?: CellVerticalAlign;
     indent?: number;
@@ -291,6 +344,11 @@ interface CellStyle
 type CellTextRotation
   export type CellTextRotation = number
     | "vertical";
+
+type CellUnderline
+  export type CellUnderline = "double"
+    | "singleAccounting"
+    | "doubleAccounting";
 
 type CellValue
   export type CellValue =
@@ -688,6 +746,33 @@ interface CompactRangeHistory
     dispose(): void;
   }
 
+interface ConditionalColorPoint
+  export interface ConditionalColorPoint {
+    color: string;
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
+  }
+
+type ConditionalDatePeriod
+  export type ConditionalDatePeriod =
+    | "yesterday"
+    | "today"
+    | "tomorrow"
+    | "last7Days"
+    | "lastWeek"
+    | "thisWeek"
+    | "nextWeek"
+    | "lastMonth"
+    | "thisMonth"
+    | "nextMonth";
+
 type ConditionalFormatPredicate
   export type ConditionalFormatPredicate =
     | {
@@ -710,6 +795,93 @@ type ConditionalFormatPredicate
     | {
     kind: "formula";
     source: string
+  }
+    | {
+    kind: "compare";
+    operator: "between"
+      | "notBetween";
+    min: ConditionalOperand;
+    max: ConditionalOperand;
+  }
+    | {
+    kind: "compare";
+    operator:
+      | "equal"
+      | "notEqual"
+      | "greaterThan"
+      | "lessThan"
+      | "greaterThanOrEqual"
+      | "lessThanOrEqual";
+    value: ConditionalOperand;
+  }
+    | {
+    kind: "text";
+    operator: "notContains"
+      | "beginsWith"
+      | "endsWith";
+    text: string
+  }
+    | {
+    kind: "noBlanks"
+  }
+    | {
+    kind: "errors"
+  }
+    | {
+    kind: "noErrors"
+  }
+    | {
+    kind: "date";
+    period: ConditionalDatePeriod
+  }
+    | {
+    kind: "top";
+    rank: number;
+    percent?: boolean;
+    bottom?: boolean
+  }
+    | {
+    kind: "average";
+    below?: boolean;
+    orEqual?: boolean;
+    stdDev?: number
+  }
+    | {
+    kind: "duplicates"
+  }
+    | {
+    kind: "unique"
+  }
+    | {
+    kind: "colorScale";
+    points: ConditionalColorPoint[]
+  }
+    | {
+    kind: "dataBar";
+    min: ConditionalThreshold;
+    max: ConditionalThreshold;
+    color: string;
+    gradient?: boolean;
+    borderColor?: string;
+    negativeColor?: string;
+    negativeBorderColor?: string;
+    axisColor?: string;
+    axisPosition?: "automatic"
+      | "middle"
+      | "none";
+    direction?: "leftToRight"
+      | "rightToLeft";
+    minLength?: number;
+    maxLength?: number;
+    showValue?: boolean;
+  }
+    | {
+    kind: "iconSet";
+    icons: ConditionalIconSetName;
+    thresholds: ConditionalIconThreshold[];
+    reverse?: boolean;
+    showValue?: boolean;
+    customIcons?: (ConditionalIcon | null)[];
   };
 
 interface ConditionalFormatRule
@@ -718,6 +890,67 @@ interface ConditionalFormatRule
     when: ConditionalFormatPredicate;
     style: CellStyle;
     stopIfTrue?: boolean;
+  }
+
+interface ConditionalIcon
+  export interface ConditionalIcon {
+    set: ConditionalIconSetName;
+    index: number;
+  }
+
+type ConditionalIconSetName
+  export type ConditionalIconSetName =
+    | "3Arrows"
+    | "3ArrowsGray"
+    | "3Flags"
+    | "3TrafficLights1"
+    | "3TrafficLights2"
+    | "3Signs"
+    | "3Symbols"
+    | "3Symbols2"
+    | "3Stars"
+    | "3Triangles"
+    | "4Arrows"
+    | "4ArrowsGray"
+    | "4RedToBlack"
+    | "4Rating"
+    | "4TrafficLights"
+    | "5Arrows"
+    | "5ArrowsGray"
+    | "5Rating"
+    | "5Quarters"
+    | "5Boxes";
+
+interface ConditionalIconThreshold
+  export interface ConditionalIconThreshold {
+    operator?: ">="
+      | ">";
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
+  }
+
+type ConditionalOperand
+  export type ConditionalOperand = number
+    | string;
+
+interface ConditionalThreshold
+  export interface ConditionalThreshold {
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
   }
 
 type ContextMenuActionName
@@ -1767,6 +2000,7 @@ interface GridActions
     nextNote(): void;
     showHideNote(): void;
     showAllNotes(): void;
+    sheetRightToLeft(): void;
     pickFromList(): void;
     showPivotFields(): void;
     undo(): void;
@@ -2137,7 +2371,8 @@ variable ICON_NAMES
     "selectPivotLabelsValues",
     "selectPivotValues",
     "selectPivotLabels",
-    "selectPivotEntire"]
+    "selectPivotEntire",
+    "sheetRightToLeft"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -2250,7 +2485,7 @@ variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
   8192
 
 variable MAX_CONDITIONAL_FORMAT_RULES
-  32
+  65536
 
 variable MAX_EXTERNAL_SHEET_AREA
   5000000
@@ -2524,6 +2759,13 @@ interface PivotCalculatedField
     formula: string;
   }
 
+interface PivotCollapsed
+  export interface PivotCollapsed {
+    field: number;
+    items?: CellScalar[];
+    all?: true;
+  }
+
 interface PivotDateFilter
   export interface PivotDateFilter {
     field: number;
@@ -2563,8 +2805,23 @@ interface PivotDefinition
     style?: PivotStyle;
     rowTotals?: boolean;
     columnTotals?: boolean;
-    subtotals?: boolean;
+    subtotals?: boolean
+      | "top"
+      | "bottom";
     layout?: PivotLayout;
+    repeatLabels?: boolean;
+    blankRows?: boolean;
+    fields?: PivotFieldSettings[];
+    valuesOnRows?: boolean;
+    valuesPosition?: number;
+    compactIndent?: number;
+    showFieldHeaders?: boolean;
+    emptyCellText?: string;
+    errorText?: string;
+    rowHeaderCaption?: string;
+    columnHeaderCaption?: string;
+    itemNames?: PivotItemName[];
+    collapsed?: PivotCollapsed[];
     autofitColumns?: boolean;
     preserveFormatting?: boolean;
     enableShowDetails?: boolean;
@@ -2599,6 +2856,19 @@ type PivotFieldGroup
     }[]
   } );
 
+interface PivotFieldSettings
+  export interface PivotFieldSettings {
+    field: number;
+    name?: string;
+    subtotals?: "automatic"
+      | "none";
+    layout?: PivotLayout;
+    subtotalsAtTop?: boolean;
+    repeatLabels?: boolean;
+    blankRowAfter?: boolean;
+    pageBreakAfter?: boolean;
+  }
+
 type PivotFieldType
   export type PivotFieldType = "number"
     | "text"
@@ -2610,6 +2880,13 @@ interface PivotFilter
   export interface PivotFilter {
     field: number;
     values: CellScalar[];
+  }
+
+interface PivotItemName
+  export interface PivotItemName {
+    field: number;
+    item: CellScalar;
+    name: string;
   }
 
 interface PivotLabelFilter
@@ -2639,6 +2916,7 @@ type PivotLabelOp
 
 type PivotLayout
   export type PivotLayout = "compact"
+    | "outline"
     | "tabular";
 
 interface PivotResultView
@@ -2652,6 +2930,7 @@ interface PivotResultView
     rows: number;
     cols: number;
     headerRows: number;
+    pageRows: number;
     labelCols: number;
     cells: CellScalar[];
   }
@@ -3670,6 +3949,9 @@ interface Sheet
       row: number;
       col: number
     };
+    zoom?: number;
+    rightToLeft?: boolean;
+    split?: SheetSplit;
     tables?: WorkbookTable[];
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
@@ -3741,6 +4023,9 @@ interface SheetSnapshot
       row: number;
       col: number
     };
+    zoom?: number;
+    rightToLeft?: boolean;
+    split?: SheetSplit;
     rowMeta?: Array<[row: number,
       meta: RowMetadata]>;
     merges?: MergeRange[];
@@ -3760,6 +4045,16 @@ interface SheetSnapshot
     pivots?: PivotDefinition[];
     slicers?: SheetSlicer[];
     cells: CellBlock[];
+  }
+
+interface SheetSplit
+  export interface SheetSplit {
+    x: number;
+    y: number;
+    topLeftCell?: {
+      row: number;
+      col: number
+    };
   }
 
 type SheetVisibility
@@ -4233,6 +4528,7 @@ interface Theme
     bg: string;
     fg: string;
     gridLine: string;
+    automaticBorder: string;
     headerBg: string;
     headerFg: string;
     accent: string;
@@ -4299,6 +4595,7 @@ type ToolbarActionName
     | "newDashboard"
     | "showHideNote"
     | "showAllNotes"
+    | "sheetRightToLeft"
     | "undo"
     | "redo"
     | "separator";

@@ -712,6 +712,10 @@
     "selectPivotEntire": {
       "column": 12,
       "row": 15
+    },
+    "sheetRightToLeft": {
+      "column": 13,
+      "row": 15
     }
   }
 }

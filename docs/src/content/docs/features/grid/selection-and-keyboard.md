@@ -99,7 +99,7 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 
 | Key | Action |
 | --- | --- |
-| Arrow keys | Move the active cell one cell. |
+| Arrow keys | Move the active cell one cell. On a [right-to-left sheet](/docs/features/grid/options-and-presentation/#right-to-left-sheets) Right Arrow and Left Arrow move toward the screen side they name, so Right Arrow goes from B1 to A1. |
 | Ctrl/Cmd + Arrow | Jump to the edge of the data region, or to the sheet edge. |
 | End, then an arrow key | Jump like Ctrl/Cmd + Arrow (End mode). |
 | Page Up / Page Down | Move by a viewport of rows. |

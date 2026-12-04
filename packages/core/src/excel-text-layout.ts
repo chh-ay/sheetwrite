@@ -86,6 +86,8 @@ export interface TextPaintKit {
     width: number,
     cy: number,
     fontPx: number,
+    /** The cell's text area, which accounting underlines span. */
+    span: { left: number; width: number },
   ): void;
 }
 
@@ -217,7 +219,7 @@ function paint_lines(ctx: Ctx, kit: TextPaintKit, cell: AlignedText, box_w: numb
   const lines = kit.layoutLines(ctx, cell.text, width, Math.floor(h / line_height) + 1);
   const rows = line_rows(kit, style.verticalAlign, y, h, lines.length, line_height, cell.zoom);
   const placed = line_align(align);
-  const decorated = style.underline === true || style.strikethrough === true;
+  const decorated = Boolean(style.underline) || style.strikethrough === true;
 
   for (let index = 0; index < lines.length; index++) {
     const line_top = rows.top + index * rows.step;
@@ -229,7 +231,7 @@ function paint_lines(ctx: Ctx, kit: TextPaintKit, cell: AlignedText, box_w: numb
       align === "distributed" ||
       (align === "justify" && index < lines.length - 1 && WRAPPED_LINE_END.test(line));
     if (spread && fill_spread_line(ctx, line, left, width, cy)) {
-      if (decorated) kit.decorateRun(ctx, style, left, width, cy, font_px);
+      if (decorated) kit.decorateRun(ctx, style, left, width, cy, font_px, { left, width });
       continue;
     }
 
@@ -281,7 +283,7 @@ function paint_rotated(
   ctx.rotate(-radians);
 
   const placed = align === "left" || align === "right" ? align : "center";
-  const decorated = style.underline === true || style.strikethrough === true;
+  const decorated = Boolean(style.underline) || style.strikethrough === true;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? "";
     const cy = (index + 0.5) * line_height - block_h / 2;

@@ -1,6 +1,5 @@
 import type {
   CellScalar,
-  ConditionalFormatRule,
   DataValidationOperand,
   DataValidationRule,
   SheetSnapshot,
@@ -16,7 +15,13 @@ import {
   writeCharts,
 } from "./chart-write.js";
 import { DRAWING_REL } from "./chart-xml.js";
-import { columnWidthCharacters, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
+import {
+  columnWidthCharacters,
+  FULL_ZOOM_PERCENT,
+  MAIN_NS,
+  RELATIONSHIPS_NS,
+  TWIPS_PER_PIXEL,
+} from "./format.js";
 import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
 import type { SheetSlicerWrite } from "./pivot-slicers.js";
 import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
@@ -38,6 +43,7 @@ import {
   type SpillOutput,
   spillKey,
 } from "./writer-cells.js";
+import { conditionalFormatsXml } from "./writer-conditional.js";
 import { appendTableRule, sortStateFits, tableXml } from "./writer-tables.js";
 import type { AbsoluteCell, WorkbookWriteHook, ExtraRelationship } from "./writer.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
@@ -199,51 +205,6 @@ function validation_xml(
   return `<dataValidation ${attributes}>${formulas.map((formula, index) => `<formula${index + 1}>${escapeXml(encodeXstring(String(formula)))}</formula${index + 1}>`).join("")}</dataValidation>`;
 }
 
-function conditional_scalar(value: unknown): string | null {
-  if (value === null) return null;
-  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-  if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
-  if (typeof value === "string") return `"${encodeXstring(value).replaceAll('"', '""')}"`;
-  return null;
-}
-
-function conditional_format_xml(
-  rule: ConditionalFormatRule,
-  dxf_id: number,
-  priority: number,
-): string | null {
-  const start_col = Math.min(rule.range.start.col, rule.range.end.col);
-  const start_row = Math.min(rule.range.start.row, rule.range.end.row);
-  const range = areaA1(rule.range);
-  const stop_if_true = rule.stopIfTrue ? ' stopIfTrue="1"' : "";
-  if (rule.when.kind === "formula") {
-    const source = rule.when.source.startsWith("=") ? rule.when.source.slice(1) : rule.when.source;
-    return `<conditionalFormatting sqref="${range}"><cfRule type="expression" dxfId="${dxf_id}" priority="${priority}"${stop_if_true}><formula>${escapeXml(encodeXstring(source))}</formula></cfRule></conditionalFormatting>`;
-  }
-  if (rule.when.kind === "contains") {
-    const text = rule.when.text;
-    const formula_text = text.replaceAll('"', '""');
-    const anchor = cellA1(start_row, start_col);
-    if (rule.when.matchCase) {
-      return `<conditionalFormatting sqref="${range}"><cfRule type="expression" dxfId="${dxf_id}" priority="${priority}"${stop_if_true}><formula>ISNUMBER(FIND("${escapeXml(encodeXstring(formula_text))}",${anchor}))</formula></cfRule></conditionalFormatting>`;
-    }
-    return `<conditionalFormatting sqref="${range}"><cfRule type="containsText" dxfId="${dxf_id}" priority="${priority}"${stop_if_true} operator="containsText" text="${escapeXml(encodeXstring(text))}"><formula>NOT(ISERROR(SEARCH("${escapeXml(encodeXstring(formula_text))}",${anchor})))</formula></cfRule></conditionalFormatting>`;
-  }
-  if (rule.when.kind === "equal" && rule.when.value === null) {
-    const anchor = cellA1(start_row, start_col);
-    return `<conditionalFormatting sqref="${range}"><cfRule type="containsBlanks" dxfId="${dxf_id}" priority="${priority}"${stop_if_true}><formula>LEN(TRIM(${anchor}))=0</formula></cfRule></conditionalFormatting>`;
-  }
-  const formula = conditional_scalar(rule.when.value);
-  if (formula === null) return null;
-  const operator =
-    rule.when.kind === "greaterThan"
-      ? "greaterThan"
-      : rule.when.kind === "lessThan"
-        ? "lessThan"
-        : "equal";
-  return `<conditionalFormatting sqref="${range}"><cfRule type="cellIs" dxfId="${dxf_id}" priority="${priority}"${stop_if_true} operator="${operator}"><formula>${escapeXml(formula)}</formula></cfRule></conditionalFormatting>`;
-}
-
 function index_sheet_rows(sheet: SheetSnapshot) {
   const by_row = new Map<number, AbsoluteCell[]>();
   // Blocks list their cells row by row, so most cells join the previous cell's row.
@@ -365,25 +326,42 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
   const max_row = Math.max(1, sheet.rowCount);
   const max_col = Math.max(0, sheet.columns.length - 1);
   xml.append(`<dimension ref="A1:${cellA1(max_row - 1, max_col)}"/>`);
-  xml.append('<sheetViews><sheetView workbookViewId="0">');
+  const zoom_percent =
+    sheet.zoom === undefined ? undefined : Math.round(sheet.zoom * FULL_ZOOM_PERCENT);
+  const zoom =
+    zoom_percent === undefined || zoom_percent === FULL_ZOOM_PERCENT
+      ? ""
+      : ` zoomScale="${zoom_percent}" zoomScaleNormal="${zoom_percent}"`;
+  xml.append(
+    `<sheetViews><sheetView${sheet.rightToLeft ? ' rightToLeft="1"' : ""}${zoom} workbookViewId="0">`,
+  );
   const frozen = (sheet.frozenRows ?? 0) > 0 || (sheet.frozenCols ?? 0) > 0;
+  // Frozen panes take the split's place, as Excel keeps one or the other.
+  const split = frozen ? undefined : sheet.split;
+  const split_x = split ? Math.round(split.x * TWIPS_PER_PIXEL) : 0;
+  const split_y = split ? Math.round(split.y * TWIPS_PER_PIXEL) : 0;
+  const rows_pane = frozen ? Boolean(sheet.frozenRows) : split_y > 0;
+  const cols_pane = frozen ? Boolean(sheet.frozenCols) : split_x > 0;
+  const has_pane = rows_pane || cols_pane;
   const active_pane =
-    sheet.frozenRows && sheet.frozenCols
-      ? "bottomRight"
-      : sheet.frozenRows
-        ? "bottomLeft"
-        : "topRight";
+    rows_pane && cols_pane ? "bottomRight" : rows_pane ? "bottomLeft" : "topRight";
   if (frozen) {
     const top_left = cellA1(sheet.frozenRows ?? 0, sheet.frozenCols ?? 0);
     xml.append(
       `<pane${sheet.frozenCols ? ` xSplit="${sheet.frozenCols}"` : ""}${sheet.frozenRows ? ` ySplit="${sheet.frozenRows}"` : ""} topLeftCell="${top_left}" activePane="${active_pane}" state="frozen"/>`,
     );
+  } else if (has_pane) {
+    // Excel writes a split without a state, which defaults to `split`.
+    const top_left = split?.topLeftCell;
+    xml.append(
+      `<pane${split_x ? ` xSplit="${split_x}"` : ""}${split_y ? ` ySplit="${split_y}"` : ""}${top_left ? ` topLeftCell="${cellA1(top_left.row, top_left.col)}"` : ""} activePane="${active_pane}"/>`,
+    );
   }
-  // The saved active cell, as Excel writes it: in the active pane when panes are frozen.
+  // The saved active cell, as Excel writes it: in the active pane when the window has panes.
   if (sheet.activeCell) {
     const active = cellA1(sheet.activeCell.row, sheet.activeCell.col);
     xml.append(
-      `<selection${frozen ? ` pane="${active_pane}"` : ""} activeCell="${active}" sqref="${active}"/>`,
+      `<selection${has_pane ? ` pane="${active_pane}"` : ""} activeCell="${active}" sqref="${active}"/>`,
     );
   }
   xml.append(
@@ -462,12 +440,14 @@ function* write_sheet_rows(
   xml.append("</sheetData>");
 }
 
+/** Appends the sheet's format elements; returns its conditional formats' x14 extension, if any. */
 function append_sheet_formats(
   xml: XmlBuffer,
   sheet: SheetSnapshot,
   styles: StylesRegistry,
   context: XlsxCodecContext,
-): void {
+  sheet_number: number,
+): string {
   const max_row = Math.max(1, sheet.rowCount);
   const max_col = Math.max(0, sheet.columns.length - 1);
   if (sheet.autoFilter) xml.append(autoFilterXml(sheet, sheet.autoFilter));
@@ -499,23 +479,8 @@ function append_sheet_formats(
     }
     xml.append("</mergeCells>");
   }
-  if (sheet.conditionalFormats?.length) {
-    for (const [index, rule] of sheet.conditionalFormats.entries()) {
-      const encoded = conditional_format_xml(
-        rule,
-        styles.registerDifferential(rule.style),
-        index + 1,
-      );
-      if (encoded) xml.append(encoded);
-      else
-        emitWarning(context, {
-          code: "format-loss",
-          message:
-            "Case-sensitive contains conditional formatting has no equivalent SpreadsheetML rule and remains in Sheetwrite metadata",
-          sheet: sheet.name,
-        });
-    }
-  }
+  const conditional = conditionalFormatsXml(sheet, styles, context, sheet_number);
+  xml.append(conditional.sheet);
   if (sheet.validationRules?.length) {
     const validations: string[] = [];
     for (const rule of sheet.validationRules) {
@@ -549,6 +514,7 @@ function append_sheet_formats(
       sheet: sheet.name,
     });
   }
+  return conditional.extension;
 }
 
 function append_sheet_relationships(
@@ -782,7 +748,7 @@ export function* writeSheet(
     arrays,
   );
 
-  append_sheet_formats(xml, sheet, styles, context);
+  const conditional_extension = append_sheet_formats(xml, sheet, styles, context, sheetNumber);
 
   const { extensions, ...result } = append_sheet_relationships(
     xml,
@@ -797,8 +763,12 @@ export function* writeSheet(
     pivotCharts,
     slicers,
   );
-  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`.
-  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
+  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the
+  // conditional formats' extension before slicers and timelines.
+  const sheet_extensions = conditional_extension
+    ? [conditional_extension, ...extensions]
+    : extensions;
+  if (sheet_extensions.length > 0) xml.append(`<extLst>${sheet_extensions.join("")}</extLst>`);
   xml.append("</worksheet>");
   const chunk = xml.drain(true);
   if (chunk) yield* chunk;

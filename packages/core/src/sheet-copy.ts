@@ -3,6 +3,7 @@
 // itself refer to the copy, the copy's tables and pivots get new identities,
 // and its sheet-scoped names are copied with it.
 
+import { mapPredicateFormulas } from "./conditional-format.js";
 import { getEngine } from "./engine.js";
 import { formulaTokens } from "./formula-syntax.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
@@ -173,8 +174,7 @@ function copy_sheet(
     }),
   }));
   for (const rule of sheet.conditionalFormats ?? []) {
-    if (rule.when.kind === "formula")
-      rule.when = { kind: "formula", source: rewrite(rule.when.source) };
+    rule.when = mapPredicateFormulas(rule.when, rewrite);
   }
   for (const rule of sheet.validationRules ?? []) {
     rule.condition = mapValidationFormulas(rule.condition, rewrite);
