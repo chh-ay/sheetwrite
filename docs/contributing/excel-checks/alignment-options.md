@@ -1,6 +1,5 @@
 ---
 id: alignment-options
-alias: 29
 issue: "#1463"
 input: "a workbook you export from Sheetwrite"
 result: "`alignment-options-excel.xlsx`"

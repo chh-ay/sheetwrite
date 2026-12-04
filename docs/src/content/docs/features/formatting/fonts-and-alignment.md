@@ -101,7 +101,7 @@ These `CellStyle` fields control text. All of them are optional.
 | `underline` | `boolean` | Underlined text. |
 | `strikethrough` | `boolean` | Struck-through text. |
 | `color` | `string` | Hex text color, for example `"#111111"`. |
-| `align` | `CellAlign` | Horizontal alignment, Excel's Format Cells › Alignment › Horizontal. Omitted is Excel's General: text on the left, numbers on the right, logical values centered. See [Horizontal alignment](#horizontal-alignment). |
+| `align` | `CellAlign` | Horizontal alignment, Excel's Format Cells › Alignment › Horizontal. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. See [Horizontal alignment](#horizontal-alignment). |
 | `verticalAlign` | `"top" \| "middle" \| "bottom" \| "justify" \| "distributed"` | Vertical alignment. Omitted means centered. `"justify"` puts the first line at the top of the cell and the last at the bottom; `"distributed"` leaves the same space above, between and below the lines. Both wrap the text. |
 | `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, right-aligned text left, and distributed text in from both edges, by about one character (9 px at 100 % zoom). Other alignments ignore it. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |

@@ -20,6 +20,7 @@ import {
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
 
 import { fitColumnsToHost, flashCells } from "../lib/grid-view.js";
+import { shareLiveWorkbook } from "../lib/live-workbook.js";
 
 declare global {
   interface Window {
@@ -60,6 +61,7 @@ export async function startFormattingBudget(
   const pieces = [createNameBox(formulaHost, grid), createFormulaBar(formulaHost, grid)];
   window.__sheetwriteFormattingGrid = grid;
   const stop_theme = observeSiteTheme(() => grid.replaceTheme(theme()));
+  const withdraw_workbook = shareLiveWorkbook(grid);
   return {
     styleTarget(style) {
       grid.styleRange(FORMATTING_TARGET, style);
@@ -71,6 +73,7 @@ export async function startFormattingBudget(
     },
     roundTrip: () => roundTripFormatting(grid),
     dispose() {
+      withdraw_workbook();
       stop_theme();
       for (const piece of pieces) piece.destroy();
       grid.destroy();

@@ -8,6 +8,7 @@
 
 import type { FormatSelection } from "./format-cells.js";
 import type { SelRect } from "./selection.js";
+import { currentRegion } from "./sort-target.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import type { CellStyle } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
@@ -70,6 +71,33 @@ type InsertDeleteOptions = {
   readonly shift?: "right" | "down";
   readonly ask?: boolean;
 };
+
+/**
+ * The range Excel's Sort and Create Table start with: the selected range, or
+ * the current region around the active cell, or the active cell alone.
+ */
+export function selectedRegion(host: CellCommandsHost): Range | null {
+  const rect = host.rect();
+  const deps = host.style;
+  if (rect === null) return null;
+  const sheet = deps.activeSheet();
+  const r0 = deps.toDataRow(rect.r0);
+  const r1 = deps.toDataRow(rect.r1);
+  if (rect.r0 !== rect.r1 || rect.c0 !== rect.c1) {
+    return {
+      sheet,
+      start: { row: Math.min(r0, r1), col: rect.c0 },
+      end: { row: Math.max(r0, r1), col: rect.c1 },
+    };
+  }
+  const focus = deps.selection().focusCell;
+  const addr = {
+    sheet,
+    row: deps.toDataRow(focus?.row ?? rect.r0),
+    col: focus?.col ?? rect.c0,
+  };
+  return currentRegion(deps.store, addr) ?? { sheet, start: addr, end: addr };
+}
 
 export function runCellCommand(host: CellCommandsHost, command: CellCommand): void {
   const { actions } = host.grid;

@@ -67,8 +67,12 @@ context menu) and `grid.sortBy(col, ascending)` run Excel's quick sort: they sor
 the table body that holds the focus cell, or else the selected range, or else
 the current region around the focus cell (the block bounded by empty rows and
 columns). A first row of text over numbers, logical values or blanks stays as a
-header. Data › Custom Sort opens the Sort panel: a range, a header row, up to 64
-sort levels, and "Sort view only".
+header. Data › Custom Sort opens Excel's Sort dialog for the selection or the
+current region: up to 64 sort levels, each a column and an order, with Add
+Level, Delete Level and Copy Level, and "My data has headers". OK sorts the
+cells as one undoable step. The engine sorts by cell values, case-insensitively
+and top to bottom, so Sort On offers Cell Values only and Options… holds no
+Case sensitive or Orientation choice; it holds "Sort view only" instead.
 
 ```ts compile title="Sort a range by its third column"
 import type { SheetwriteStore } from "@sheetwrite/core";
@@ -97,8 +101,8 @@ function sortByRevenue(store: SheetwriteStore) {
 ## Display views
 
 A view sort orders the displayed rows without moving any cell. It is saved
-with the sheet and exports to XLSX as `sortState`. The Sort panel calls it
-"Sort view only".
+with the sheet and exports to XLSX as `sortState`. The Sort dialog's Options…
+calls it "Sort view only".
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 grid.setViewSort([{ col: 4, ascending: false }]); // display largest first
