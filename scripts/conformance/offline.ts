@@ -27,6 +27,7 @@ export async function runOffline(
   const failures: string[] = [];
   const warnings: string[] = [];
   const unsupported: string[] = [];
+  const differences: string[] = [];
   let checked = 0;
   let reviewed = 0;
   let deferred = 0;
@@ -51,24 +52,30 @@ export async function runOffline(
     }
     for (const observation of reviewed_observations) {
       reviewed += 1;
-      const differences = compareReviewedObservation(
+      const observation_differences = compareReviewedObservation(
         entry.expected,
         observation,
         entry.knownDivergence,
       );
-      if (differences.length > 0) {
-        failures.push(`${entry.id} ${observation.producer}: ${differences.join("; ")}`);
+      if (observation_differences.length > 0) {
+        differences.push(
+          `${entry.id} ${observation.producer}: ${observation_differences.join("; ")}`,
+        );
       }
     }
   }
   if (failures.length > 0) throw new Error(failures.join("\n"));
   return {
-    status: deferred === 0 && unsupported.length === 0 ? "verified" : "blocked",
+    status:
+      deferred === 0 && unsupported.length === 0 && differences.length === 0
+        ? "verified"
+        : "blocked",
     checked,
     localCanaries: local_canaries,
     reviewed,
     deferred,
     warnings,
     unsupported,
+    differences,
   };
 }

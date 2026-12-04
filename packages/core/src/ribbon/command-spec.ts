@@ -4,6 +4,7 @@
 
 import type { IconName } from "../icons/icon-names.js";
 import type { PivotDestination } from "../panels/panel-controller.js";
+import type { PivotSourceChoice } from "../panels/pivot-source.js";
 import type { CellStyle } from "../types/cell.js";
 import type { CellAddress } from "../types/coordinates.js";
 import type { CommandFlags, Grid, GridCommandName } from "../types/grid.js";
@@ -73,12 +74,13 @@ export interface RibbonMenuSpec extends CommandIdentity {
 
 /**
  * What the value boxes show, read once per refresh instead of once per box:
- * the focus cell's effective style and the theme font unstyled cells use.
+ * the focus cell's effective style and the font unstyled cells use: the
+ * workbook default font, else the theme font.
  */
 export interface RibbonFocus {
   readonly style: CellStyle;
-  readonly themeFontFamily: string | undefined;
-  readonly themeFontPx: number | undefined;
+  readonly defaultFontFamily: string | undefined;
+  readonly defaultFontPx: number | undefined;
 }
 
 /** An editable dropdown (font, size, number format). */
@@ -121,8 +123,8 @@ export interface RibbonFormSpec extends CommandIdentity {
 }
 
 /**
- * A button that opens Excel's "Choose where to place" form: a new sheet, or a
- * cell typed as A1 (Insert › Pivot table).
+ * A button that opens Excel's Create PivotTable dialog: the data to analyze,
+ * then where to place it, a new sheet or a cell typed as A1 (Insert › Pivot table).
  */
 export interface RibbonPlacementSpec extends CommandIdentity {
   readonly kind: "placement";
@@ -130,8 +132,15 @@ export interface RibbonPlacementSpec extends CommandIdentity {
   readonly icon: IconName;
   /** Why the command cannot run at all here, shown as the tooltip; null when it can. */
   readonly unavailable: (grid: Grid) => string | null;
-  /** Run the command; returns an error message to show, or null on success. */
-  readonly submit: (grid: Grid, destination: PivotDestination) => Promise<string | null>;
+  /**
+   * Run the command on the data `source` names, by default the selection's;
+   * returns an error message to show, or null on success.
+   */
+  readonly submit: (
+    grid: Grid,
+    destination: PivotDestination,
+    source?: PivotSourceChoice,
+  ) => Promise<string | null>;
 }
 
 /** Zoom out / current percent / zoom in, as in Excel's View > Zoom group. */
