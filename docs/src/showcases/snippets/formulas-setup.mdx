@@ -1,12 +1,11 @@
 ```ts compile title="formulas.ts"
 import "@sheetwrite/core/styles.css";
 import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
 // Your workbook: its sheets, cells and formulas
 declare const workbook: Workbook;
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite();
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");

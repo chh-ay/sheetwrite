@@ -1,16 +1,14 @@
-import { engineFunctionNames } from "../engine.js";
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { SheetwriteError } from "../errors.js";
 import type { HostFunctionHooks } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type { RecomputingCellStore } from "../store/wasm-contract.js";
 import type { Store } from "../types/store.js";
 import { type HostCall, hostCall } from "./host-call.js";
 import type { FormulaFunction, FormulaFunctionMetadata } from "./types.js";
 
-/** Row flag bits; `scripts/formula-docs.ts` writes the same bits. */
+/** Row flag bit; `scripts/formula-docs.ts` writes the same bit. */
 const FUNCTION_FLAG_VOLATILE = 1;
-const FUNCTION_FLAG_DEFAULT_ENGINE = 2;
-const FUNCTION_FLAG_FULL_ENGINE = 4;
 
 /** The spelling that the formula parser reads as a function call. */
 const FUNCTION_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/u;
@@ -78,27 +76,20 @@ function frozen_metadata(metadata: FormulaFunctionMetadata): FormulaFunctionMeta
 }
 
 /**
- * The built-in functions of the active engine. A static import would put the
- * table in every bundle that includes the store, so it loads on the first
- * call and bundlers split it into its own chunk, with the values Excel's
- * Formula AutoComplete lists for some arguments.
+ * The engine's built-in functions. A static import would put the table in
+ * every bundle that includes the store, so it loads on the first call and
+ * bundlers split it into its own chunk, with the values Excel's Formula
+ * AutoComplete lists for some arguments.
  */
 async function built_in_functions(): Promise<FormulaFunctionMetadata[]> {
   const { BUILT_IN_FUNCTIONS, ARGUMENT_CHOICES } =
     await import("../generated/function-metadata.js");
-  const engine_flag =
-    engineFunctionNames === undefined ? FUNCTION_FLAG_DEFAULT_ENGINE : FUNCTION_FLAG_FULL_ENGINE;
 
   return BUILT_IN_FUNCTIONS.functions.flatMap(([name, family, profile, flags, names]) => {
     const family_title = BUILT_IN_FUNCTIONS.families[family];
     const signature = BUILT_IN_FUNCTIONS.profiles[profile];
     const argument_names = BUILT_IN_FUNCTIONS.argumentNames[names];
-    if (
-      (flags & engine_flag) === 0 ||
-      family_title === undefined ||
-      signature === undefined ||
-      argument_names === undefined
-    ) {
+    if (family_title === undefined || signature === undefined || argument_names === undefined) {
       return [];
     }
 
@@ -121,35 +112,14 @@ async function built_in_functions(): Promise<FormulaFunctionMetadata[]> {
 }
 
 /**
- * The built-in functions of the active engine, then the host functions of
- * `store` in registration order. A store without an engine has only the
- * built-in functions.
+ * The engine's built-in functions, then the host functions of `store` in
+ * registration order. A store without an engine has only the built-in
+ * functions.
  */
 export async function storeFunctions(store: Store): Promise<FormulaFunctionMetadata[]> {
   const host_functions = storeEngine(store)?.hostFunctions?.metadata() ?? [];
 
   return [...(await built_in_functions()), ...host_functions];
-}
-
-type HostFunctionSetter = (
-  name: string,
-  callback: HostCall | undefined,
-  volatile: boolean,
-  recalculate: boolean,
-) => boolean;
-
-/** Only the full engine (`@sheetwrite/formulas`) has the host function bridge. */
-function setter_of(wasm: RecomputingCellStore): HostFunctionSetter {
-  const set_host_function = wasm.setHostFunction;
-  if (set_host_function === undefined) {
-    throw new SheetwriteError(
-      "optional-backend-unavailable",
-      "host-function",
-      "Host functions need the full engine: call initSheetwrite({ engine: formulas }) with @sheetwrite/formulas",
-    );
-  }
-
-  return set_host_function.bind(wasm);
 }
 
 /**
@@ -160,7 +130,7 @@ function setter_of(wasm: RecomputingCellStore): HostFunctionSetter {
 export class HostFunctionRegistry implements HostFunctionHooks {
   private readonly entries = new Map<string, HostFunctionEntry>();
   private running_calls = 0;
-  private wasm: RecomputingCellStore | undefined;
+  private wasm: CellStore | undefined;
 
   /**
    * A host function runs inside recalculation, while the engine store is
@@ -180,7 +150,7 @@ export class HostFunctionRegistry implements HostFunctionHooks {
   }
 
   /** Later registrations change `wasm`; the engine calls this once `wasm` is live. */
-  adopt(wasm: RecomputingCellStore): void {
+  adopt(wasm: CellStore): void {
     this.wasm = wasm;
   }
 
@@ -189,12 +159,11 @@ export class HostFunctionRegistry implements HostFunctionHooks {
    * recalculating: it already holds the calculated values, and a
    * recalculation would draw new values for volatile formulas.
    */
-  restore(wasm: RecomputingCellStore): void {
+  restore(wasm: CellStore): void {
     if (this.entries.size === 0) return;
 
-    const set_host_function = setter_of(wasm);
     for (const { metadata, call } of this.entries.values()) {
-      if (!set_host_function(metadata.name, call, metadata.volatile === true, false)) {
+      if (!wasm.setHostFunction(metadata.name, call, metadata.volatile === true, false)) {
         throw invalidFunction(
           "The replacement engine refused a registered function",
           metadata.name,
@@ -212,7 +181,7 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     const call = hostCall(implementation, (running) => {
       this.running_calls += running ? 1 : -1;
     });
-    if (!this.adopted()(frozen.name, call, frozen.volatile === true, true)) {
+    if (!this.adopted().setHostFunction(frozen.name, call, frozen.volatile === true, true)) {
       throw invalidFunction(
         "Function name is a built-in function, a cell reference, or not a function name",
         frozen.name,
@@ -226,7 +195,7 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     const key = name.toUpperCase();
     if (!this.entries.delete(key)) return false;
 
-    return this.adopted()(key, undefined, false, true);
+    return this.adopted().setHostFunction(key, undefined, false, true);
   }
 
   /** Host function metadata in registration order. */
@@ -234,11 +203,11 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     return [...this.entries.values()].map((entry) => entry.metadata);
   }
 
-  private adopted(): HostFunctionSetter {
+  private adopted(): CellStore {
     if (this.wasm === undefined) {
       throw new SheetwriteError("unavailable", "host-function", "The registry has no engine");
     }
 
-    return setter_of(this.wasm);
+    return this.wasm;
   }
 }

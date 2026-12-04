@@ -55,8 +55,8 @@ async function document_digest(grid: Grid): Promise<string> {
   );
 }
 
-function cached_strings(grid: Grid): number {
-  const snapshot = grid.getRuntimeResourceSnapshot("scroll", "settled");
+async function cached_strings(grid: Grid): Promise<number> {
+  const snapshot = await grid.getRuntimeResourceSnapshot("scroll", "settled");
   const owner = snapshot.jsOwners.find((entry) => entry.owner === "js.window.string-cache");
 
   return owner?.entries ?? 0;
@@ -117,7 +117,7 @@ export function GridMemoryFixture() {
         grid = mounted_grid;
         await settled_frames();
         set_digest(await document_digest(mounted_grid));
-        set_string_entries(cached_strings(mounted_grid));
+        set_string_entries(await cached_strings(mounted_grid));
         set_status("ready");
       },
       (error: unknown) => {
@@ -143,7 +143,7 @@ export function GridMemoryFixture() {
     set_status("busy");
     await action(active_grid, host);
     set_digest(await document_digest(active_grid));
-    set_string_entries(cached_strings(active_grid));
+    set_string_entries(await cached_strings(active_grid));
     set_status(done);
   };
 

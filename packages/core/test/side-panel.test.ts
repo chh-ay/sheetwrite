@@ -4,7 +4,6 @@ import { listFunctions } from "../src/functions.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { SheetwriteStore } from "../src/store.js";
-import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, ChartDefinition, DocumentOp, Range, Workbook } from "../src/types.js";
 
@@ -567,16 +566,12 @@ it("disables Insert › Chart without a selection and on a read-only grid", asyn
   expect(control("Chart").disabled).toBe(true);
 });
 
-it("disables Insert › PivotTable on the default engine and says why", async () => {
-  const { grid, control, openTab: open_tab, selectRange: select_range } = await setup();
-  expect(storeEngine(grid.store)?.computesPivots).toBe(false);
+it("enables Insert › PivotTable over a selection on the engine's store", async () => {
+  const { control, openTab: open_tab, selectRange: select_range } = await setup();
   open_tab("Insert");
   select_range(0, 0, 2, 2);
 
-  const pivot = control("PivotTable");
-  expect(pivot.disabled).toBe(true);
-  expect(pivot.title).toBe("Pivot tables need the full engine (@sheetwrite/formulas).");
-  expect(pivot.getAttribute("aria-description")).toBe(pivot.title);
+  expect(control("PivotTable").disabled).toBe(false);
 });
 
 it("explains the formula in the focus cell from metadata and follows the selection", async () => {
@@ -613,15 +608,11 @@ it("explains the formula in the focus cell from metadata and follows the selecti
 it.each([
   ["loads panels only on first use", "./packages/core/test/panel-loading-probe.ts"],
   [
-    "edits the full-engine field list with one setPivot per action",
-    "./packages/core/test/pivot-panel-probe.ts",
-  ],
-  [
     "shows a failed ribbon load to the user and still reports it",
     "./packages/core/test/ribbon-fallback-probe.ts",
   ],
 ])("%s", async (_description, path) => {
-  // Isolate process-wide engine selection and module loading mocks.
+  // Isolate module loading mocks.
   const probe = Bun.spawn([process.execPath, "--preload", "./test-setup.ts", path], {
     cwd: new URL("../../..", import.meta.url).pathname,
     stdout: "pipe",

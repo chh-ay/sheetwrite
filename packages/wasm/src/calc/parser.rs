@@ -34,6 +34,10 @@ pub(crate) struct ParseFeatures {
     /// stored.
     #[cfg(feature = "analysis")]
     pub(crate) lambdas: bool,
+    /// A GETPIVOTDATA call, whose formula pivot updates recalculate. Without
+    /// one, and without names, no walk of the tree looks for it.
+    #[cfg(feature = "analysis")]
+    pub(crate) pivot_data: bool,
 }
 
 /// Binary operator levels, loosest first. A comparison does not chain.
@@ -486,6 +490,10 @@ impl<'a> Parser<'a, '_> {
         #[cfg(feature = "analysis")]
         if func == Some(Func::Analysis(crate::eval::analysis::LAMBDA_ID)) {
             self.features.lambdas = true;
+        }
+        #[cfg(feature = "analysis")]
+        if func == Some(Func::Analysis(crate::eval::analysis::GETPIVOTDATA_ID)) {
+            self.features.pivot_data = true;
         }
         let first = self.args.len();
         if !matches!(self.peek(), Some(Tok::RParen)) {

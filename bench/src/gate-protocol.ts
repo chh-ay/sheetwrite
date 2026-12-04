@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { cpus, release } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -312,7 +312,12 @@ export function fingerprintMismatches<T extends object>(
   );
 }
 
-export type BenchmarkEnginePackage = "wasm" | "formulas";
+/**
+ * The full engine's package before 0.8.0, when the engine shipped as two packages. Older captures
+ * and baselines file its files under `packages/formulas/`.
+ */
+export const LEGACY_FULL_ENGINE_PACKAGE = "formulas";
+export type BenchmarkEnginePackage = "wasm" | typeof LEGACY_FULL_ENGINE_PACKAGE;
 
 /**
  * The release whose engine `SHEETWRITE_BENCH_ENGINE_ROOT` holds when a capture
@@ -338,6 +343,10 @@ const ENGINE_RUNTIME_FILES = [
   "pkg/sheetwrite_wasm_factory.js",
   "pkg/sheetwrite_wasm_bg.wasm",
 ] as const;
+/** The family loader of an engine split into a primary module and families, from 0.8.0. */
+const SPLIT_ENGINE_RUNTIME_FILES = ["families.mjs", "pkg/sheetwrite_families.js"] as const;
+/** The one engine binary of this checkout, the counterpart of either older engine package. */
+const CURRENT_ENGINE_WASM = "packages/wasm/pkg/sheetwrite_wasm_bg.wasm";
 const BASELINE_LABEL = /^(\d+\.\d+\.\d+) engine \(WASM\) under (\d+\.\d+) core and harness$/u;
 const RELEASE_VERSION = /^(\d+)\.(\d+)\.\d+$/u;
 
@@ -348,10 +357,6 @@ export function parseEngineBaselineLabel(
   const match = BASELINE_LABEL.exec(label);
   if (match?.[1] === undefined || match[2] === undefined) return undefined;
   return { engineVersion: match[1], harnessVersion: match[2] };
-}
-
-export function benchmarkEnginePath(path: string): string {
-  return resolve(process.env.SHEETWRITE_BENCH_ENGINE_ROOT ?? REPOSITORY_ROOT, path);
 }
 
 export function validateEngineBaselineContext(
@@ -372,8 +377,9 @@ export function validateEngineBaselineContext(
   )
     throw new Error("Invalid baseline engine provenance");
 
+  const split = packages.some((name) => `packages/${name}/families.mjs` in context.engineFiles);
   const runtime_paths = packages.flatMap((name) =>
-    ENGINE_RUNTIME_FILES.map((path) => `packages/${name}/${path}`),
+    engine_runtime_files(split).map((path) => `packages/${name}/${path}`),
   );
   const wasm_paths = packages.map((name) => `packages/${name}/pkg/sheetwrite_wasm_bg.wasm`);
   validateExactMatrix("baseline engine files", runtime_paths, Object.keys(context.engineFiles));
@@ -393,6 +399,10 @@ export function validateEngineBaselineContext(
       throw new Error(`Baseline loaded the current WASM: ${path}`);
     }
   }
+}
+
+function engine_runtime_files(split: boolean): readonly string[] {
+  return split ? [...ENGINE_RUNTIME_FILES, ...SPLIT_ENGINE_RUNTIME_FILES] : ENGINE_RUNTIME_FILES;
 }
 
 export function captureEngineBaselineContext(
@@ -438,23 +448,25 @@ export function captureEngineBaselineContext(
   );
   if (engine_diff.exitCode !== 0)
     throw new Error("Baseline packages differ from the claimed engine ref");
+  const split = existsSync(resolve(root, "packages/wasm/families.mjs"));
   const context: EngineBaselineContext = {
     label: `${baseline_version} engine (WASM) under ${harness_release[1]}.${harness_release[2]} core and harness`,
     engineCommit: engine_commit,
     harnessCommit,
     engineFiles: Object.fromEntries(
       packages.flatMap((name) =>
-        ENGINE_RUNTIME_FILES.map((path) => {
+        engine_runtime_files(split).map((path) => {
           const key = `packages/${name}/${path}`;
           return [key, sha256(readFileSync(resolve(root, key)))];
         }),
       ),
     ),
+    // An older baseline's full engine has its counterpart in this checkout's one engine.
     currentWasmFiles: Object.fromEntries(
-      packages.map((name) => {
-        const key = `packages/${name}/pkg/sheetwrite_wasm_bg.wasm`;
-        return [key, sha256(readFileSync(resolve(REPOSITORY_ROOT, key)))];
-      }),
+      packages.map((name) => [
+        `packages/${name}/pkg/sheetwrite_wasm_bg.wasm`,
+        sha256(readFileSync(resolve(REPOSITORY_ROOT, CURRENT_ENGINE_WASM))),
+      ]),
     ),
   };
   validateEngineBaselineContext(context, harnessCommit, packages);
