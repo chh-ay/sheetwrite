@@ -21,8 +21,8 @@ import {
 } from "../chart-definition.js";
 import { capturedClearCells } from "../clear-capture.js";
 import {
-  mapPredicateFormulas,
   preloadConditionalModules,
+  ruleThroughEdit,
   validConditionalRules,
 } from "../conditional-format.js";
 import {
@@ -578,8 +578,9 @@ function rebase_hyperlinks(
 
 /**
  * Carry the conditional formats of `edited_sheet` through a row or column
- * edit: each range moves with `remap` and each formula rule's references
- * follow `formula_edit`. A rule whose range is removed is dropped.
+ * edit: each area moves with `remap` and each formula rule's references
+ * follow `formula_edit`. An area the edit removes goes, and a rule with no
+ * area left is dropped.
  */
 function rebase_conditional_formats(
   rules: readonly ConditionalFormatRule[],
@@ -594,14 +595,12 @@ function rebase_conditional_formats(
       rebased.push(rule);
       continue;
     }
-
-    const range = rebaseRangeSpan(rule.range, axis, remap);
-    if (!range) continue;
-
-    const when = mapPredicateFormulas(rule.when, (source) =>
-      remapFormulaA1Refs(source, axis, formula_edit),
+    const moved = ruleThroughEdit(
+      rule,
+      (area) => rebaseRangeSpan(area, axis, remap),
+      (source) => remapFormulaA1Refs(source, axis, formula_edit),
     );
-    rebased.push({ ...rule, range, when });
+    if (moved) rebased.push(moved);
   }
   return rebased;
 }

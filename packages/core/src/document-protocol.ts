@@ -23,6 +23,7 @@ import {
 } from "./chart-definition.js";
 import {
   conditionalPredicateProblem,
+  MAX_CONDITIONAL_FORMAT_AREAS,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
@@ -2288,6 +2289,18 @@ function validate_conditional_format_shape(
   const format = record_at(entry, path, errors);
   if (!format) return;
   validate_range_shape(ownValue(format, "range"), `${path}.range`, errors);
+  const ranges = optional_array(format, "ranges", path, errors);
+  if (ranges && ranges.length >= MAX_CONDITIONAL_FORMAT_AREAS) {
+    invalid(
+      errors,
+      `${path}.ranges`,
+      `A conditional format covers at most ${MAX_CONDITIONAL_FORMAT_AREAS} areas`,
+      "resource-limit",
+    );
+  }
+  ranges?.forEach((range, index) => {
+    validate_range_shape(range, `${path}.ranges[${index}]`, errors);
+  });
   validate_conditional_predicate(ownValue(format, "when"), `${path}.when`, errors);
   validate_cell_style(ownValue(format, "style"), `${path}.style`, errors);
   optional_boolean(format, "stopIfTrue", path, errors);
@@ -3830,6 +3843,16 @@ function validate_json_safe_snapshot(
           "Conditional format range lies outside the sheet",
           "out-of-bounds",
         );
+      }
+      for (const [area, range] of (rule.ranges ?? []).entries()) {
+        if (!range_in_sheet(range, sheet)) {
+          invalid(
+            errors,
+            `${path}.conditionalFormats[${index}].ranges[${area}]`,
+            "Conditional format range lies outside the sheet",
+            "out-of-bounds",
+          );
+        }
       }
     }
 

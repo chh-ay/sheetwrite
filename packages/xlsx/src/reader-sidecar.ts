@@ -231,19 +231,29 @@ function conditional_predicate_fingerprint(predicate: ConditionalFormatPredicate
   return sorted_json(predicate);
 }
 
+/** A rule's areas as row and column numbers, sheet left out. */
+function areas_fingerprint(rule: ConditionalFormatRule): string {
+  return JSON.stringify(
+    [rule.range, ...(rule.ranges ?? [])].map(({ start, end }) => [
+      start.row,
+      start.col,
+      end.row,
+      end.col,
+    ]),
+  );
+}
+
 export function reconcileConditionalFormats(
   nativeRules: readonly ConditionalFormatRule[],
   sidecarRules: readonly ConditionalFormatRule[] | undefined,
 ): ConditionalFormatRule[] {
   const remaining = new Set(sidecarRules?.map((_, index) => index) ?? []);
   return nativeRules.map((native) => {
+    const native_areas = areas_fingerprint(native);
     const match = sidecarRules?.findIndex(
       (sidecar, index) =>
         remaining.has(index) &&
-        sidecar.range.start.row === native.range.start.row &&
-        sidecar.range.start.col === native.range.start.col &&
-        sidecar.range.end.row === native.range.end.row &&
-        sidecar.range.end.col === native.range.end.col &&
+        areas_fingerprint(sidecar) === native_areas &&
         conditional_predicate_fingerprint(sidecar.when) ===
           conditional_predicate_fingerprint(native.when) &&
         sidecar.stopIfTrue === native.stopIfTrue &&

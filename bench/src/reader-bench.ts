@@ -238,6 +238,8 @@ interface Engine {
     flags: Uint8Array,
     thresholds: Float64Array,
     thresholdFormulas: string[],
+    /** Each rule's area count and areas; an older engine takes no such argument. */
+    areas: Uint32Array,
   ): void;
   recompute(sheet: number): void;
   getCell(sheet: number, row: number, col: number): CellHandle;
@@ -695,6 +697,7 @@ function build_reader_cases(store: Engine): ReaderCase[] {
     Uint8Array.of(0, 0, 0, 0),
     new Float64Array(0),
     [],
+    new Uint32Array(4),
   );
 
   const formula_rule_sheet = fixtures.dataSheet(MAIN_COLUMNS);
@@ -707,6 +710,7 @@ function build_reader_cases(store: Engine): ReaderCase[] {
     Uint8Array.of(0),
     new Float64Array(0),
     [],
+    new Uint32Array(1),
   );
 
   // Range scenarios build their sheets last, after the main and conditional sheets.

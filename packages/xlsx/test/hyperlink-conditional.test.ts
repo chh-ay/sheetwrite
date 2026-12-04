@@ -319,6 +319,30 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     expect(sheetAt(reimported).conditionalFormats?.map((format) => format.when)).toEqual([when]);
   });
 
+  it("keeps a rule over several areas as one rule, its areas in Applies to order", async () => {
+    const xml =
+      '<conditionalFormatting sqref="A2 A1"><cfRule type="expression" priority="1"><formula>A2&gt;1</formula></cfRule><cfRule type="top10" priority="2" rank="2"/></conditionalFormatting>';
+    const imported = await backend.fromXlsxWorkbook(authored_vector({ worksheetExtra: xml }));
+    const cell = (row: number) => ({
+      sheet: sheetAt(imported).id,
+      start: { row, col: 0 },
+      end: { row, col: 0 },
+    });
+    const areas = (formats = sheetAt(imported).conditionalFormats) =>
+      formats?.map(({ range, ranges }) => [range, ranges]);
+    expect(areas()).toEqual([
+      [cell(1), [cell(0)]],
+      [cell(1), [cell(0)]],
+    ]);
+    expect(sheetAt(imported).conditionalFormats?.[0]?.when).toEqual({
+      kind: "formula",
+      source: "=A2>1",
+    });
+
+    const reimported = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(imported));
+    expect(areas(sheetAt(reimported).conditionalFormats)).toEqual(areas());
+  });
+
   it("drops malformed, unsafe, and over-budget conditional rules independently", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const rules = [

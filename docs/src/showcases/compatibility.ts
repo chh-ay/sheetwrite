@@ -828,9 +828,9 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "warning",
     semantics:
-      "Excel's cell-value, text, blank, error, date, top/bottom, above/below average, duplicate, unique and formula rules evaluate dependency-scoped styles with stop-if-true precedence; colour scales, data bars (with x14 axes, negative bars and borders) and icon sets (including x14 and custom icons) draw in the cell; up to 65,536 rules per sheet.",
+      "Excel's cell-value, text, blank, error, date, top/bottom, above/below average, duplicate, unique and formula rules evaluate dependency-scoped styles with stop-if-true precedence; colour scales, data bars (with x14 axes, negative bars and borders) and icon sets (including x14 and custom icons) draw in the cell; a rule covers every area of its sqref, read together, with formulas written for the first area; up to 65,536 rules per sheet.",
     divergence:
-      "A rule whose sqref lists several areas becomes one rule per area, each anchored and read on its own. x14 rules other than data bars and icon sets, such as rules that read other sheets, are dropped with a warning.",
+      "x14 rules other than data bars and icon sets, such as rules that read other sheets, are dropped with a warning.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/conditional-format.test.ts",
