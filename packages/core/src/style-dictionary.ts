@@ -19,7 +19,9 @@ export function styleKey(style: CellStyle): string {
     style.backgroundColor ?? ""
   }|${style.patternStyle ?? ""}|${style.patternColor ?? ""}|${gradient}|${style.align ?? ""}|${
     style.verticalAlign ?? ""
-  }|${style.indent || ""}|${style.wrap ? 1 : 0}|${number_format}|${border}`;
+  }|${style.indent || ""}|${style.wrap ? 1 : 0}|${style.shrinkToFit ? 1 : 0}|${
+    style.textRotation || ""
+  }|${number_format}|${border}`;
 }
 
 const EMPTY_KEY = styleKey(EMPTY);
