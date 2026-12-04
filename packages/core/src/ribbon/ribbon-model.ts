@@ -316,7 +316,8 @@ const pivot_table: RibbonPlacementSpec = {
   label: "PivotTable",
   icon: "pivotTable",
   unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_FULL_ENGINE),
-  submit: async (grid, destination) => (await loadPanels(grid)).insertPivot(grid, destination),
+  submit: async (grid, destination, source) =>
+    (await loadPanels(grid)).insertPivot(grid, destination, source),
 };
 
 /** Insert › Tables › Recommended PivotTables: Excel's suggested layouts for the selection's data. */

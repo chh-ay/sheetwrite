@@ -899,6 +899,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       epoch: () => this.store_epoch,
       materializeVirtualColumns: (patches) => this.materialize_virtual_columns(patches),
+      fitPivotOutputs: (applied) => this.fit_pivot_outputs(applied),
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
       },
@@ -4693,19 +4694,35 @@ export class GridImpl implements Grid {
     for (const [sheet_id, missing] of missing_by_sheet) {
       const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
       if (!stored || missing <= 0) continue;
-      const used = new Set(stored.columns.map((column) => column.key));
-      const columns: Column[] = [];
-      for (let col = stored.columns.length; col < stored.columns.length + missing; col++) {
-        const base = `col_${col}`;
-        let key = base;
-        let suffix = 1;
-        while (used.has(key)) key = `${base}_${suffix++}`;
-        used.add(key);
-        columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
-      }
-      additions.push({ op: "addColumns", sheet: sheet_id, at: stored.columns.length, columns });
+      additions.push(trailing_columns(stored, missing));
     }
     return additions.length > 0 ? [...additions, ...patches] : patches;
+  }
+
+  /**
+   * The rows and columns that let each pivot `applied` set place its whole
+   * output, up to Excel's sheet limits. A data grid's size comes from its
+   * data, and a dashboard has no cells, so neither grows.
+   */
+  private fit_pivot_outputs(applied: readonly DocumentOp[]): DocumentOp[] {
+    if (this.presentation === "data-grid") return [];
+    const engine = storeEngine(this.store);
+    if (!engine) return [];
+    const sheets = new Set<SheetId>();
+    for (const patch of applied) if (patch.op === "setPivot") sheets.add(patch.sheet);
+
+    const growth: DocumentOp[] = [];
+    for (const sheet_id of sheets) {
+      const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
+      if (!stored || isDashboard(stored)) continue;
+      const extent = engine.pivotExtent(sheet_id);
+      const rows = Math.min(extent.rows, EXCEL_ROWS) - stored.rowCount;
+      if (rows > 0)
+        growth.push({ op: "addRows", sheet: sheet_id, at: stored.rowCount, count: rows });
+      const cols = Math.min(extent.cols, EXCEL_COLUMNS) - stored.columns.length;
+      if (cols > 0) growth.push(trailing_columns(stored, cols));
+    }
+    return growth;
   }
 
   /**
@@ -5938,4 +5955,22 @@ function auto_fit_cell(
   const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
   const style = column.cellStyle ? { ...column.cellStyle, ...cell_style } : cell_style;
   return { value, style, column };
+}
+
+/** Adds `count` blank columns after the last column of `sheet`, each with a key it does not use. */
+function trailing_columns(
+  sheet: Pick<Sheet, "id" | "columns">,
+  count: number,
+): Extract<DocumentOp, { op: "addColumns" }> {
+  const used = new Set(sheet.columns.map((column) => column.key));
+  const columns: Column[] = [];
+  for (let col = sheet.columns.length; col < sheet.columns.length + count; col++) {
+    const base = `col_${col}`;
+    let key = base;
+    let suffix = 1;
+    while (used.has(key)) key = `${base}_${suffix++}`;
+    used.add(key);
+    columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
+  }
+  return { op: "addColumns", sheet: sheet.id, at: sheet.columns.length, columns };
 }
