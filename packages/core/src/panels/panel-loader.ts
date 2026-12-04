@@ -160,10 +160,19 @@ function hit_in(rects: readonly OutputRect[], row: number, col: number): OutputR
   );
 }
 
-/** The pivot whose output holds `cell`, or null. */
-function pivot_at(grid: Grid, cell: { sheet: SheetId; row: number; col: number }): PivotHit | null {
-  const hit = hit_in(pivot_outputs(grid, cell.sheet), cell.row, cell.col);
-  return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
+/**
+ * The pivot whose output holds `cell`, or null: a placed output, or the
+ * anchor of a pivot that places none (an empty or failed pivot, or one the
+ * default engine keeps without output). It reads no cells, so a right-click
+ * on any cell can ask.
+ */
+function pivot_at(grid: Grid, cell: CellAddress): PivotHit | null {
+  const id =
+    placed_pivot_at(grid, cell) ??
+    grid
+      .getPivots(cell.sheet)
+      .find((pivot) => pivot.anchor.row === cell.row && pivot.anchor.col === cell.col)?.id;
+  return id === undefined ? null : { sheet: cell.sheet, id };
 }
 
 /**
@@ -220,22 +229,24 @@ export function pivotMenuAt(grid: Grid, cell: CellAddress): ContextMenuItem[] | 
 }
 
 /**
- * Whether a pivot's placed output holds `cell`, from the engine's output
- * rectangles alone: a double-click, an entry and a pointed formula reference
- * ask, so it reads no cells.
+ * The ID of the pivot whose placed output holds `cell`, from the engine's
+ * output rectangles alone: a right-click, a double-click, an entry and a
+ * pointed formula reference ask, so it reads no cells.
  */
+function placed_pivot_at(grid: Grid, cell: CellAddress): string | undefined {
+  return storeEngine(grid.store)
+    ?.pivotOutputs(cell.sheet)
+    .find(
+      ({ range }) =>
+        cell.row >= range.start.row &&
+        cell.row <= range.end.row &&
+        cell.col >= range.start.col &&
+        cell.col <= range.end.col,
+    )?.id;
+}
+
 function in_pivot_output(grid: Grid, cell: CellAddress): boolean {
-  return (
-    storeEngine(grid.store)
-      ?.pivotOutputs(cell.sheet)
-      .some(
-        ({ range }) =>
-          cell.row >= range.start.row &&
-          cell.row <= range.end.row &&
-          cell.col >= range.start.col &&
-          cell.col <= range.end.col,
-      ) ?? false
-  );
+  return placed_pivot_at(grid, cell) !== undefined;
 }
 
 /** A double-click on `cell`: true when a pivot's output holds it, which never opens the cell editor. */

@@ -1169,7 +1169,7 @@ export class GridImpl implements Grid {
       },
       icons: () => this.config?.icons,
     };
-    registerDialogHost(this, this.dialog_host);
+    registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
     registerTableCommands(this, {
       resize: (table) =>
         this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
