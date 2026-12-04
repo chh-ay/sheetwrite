@@ -276,8 +276,9 @@ test("in a pivot, the contextual PivotTable Analyze and Design tabs and their co
   await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
     timeout: 30_000,
   });
+  // The showcase opens on Summary, whose pivot starts at A1.
   const name_box = page.getByRole("textbox", { name: "Cell reference" });
-  await name_box.fill("Summary!B3");
+  await name_box.fill("B3");
   await name_box.press("Enter");
   await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Design", exact: true })).toBeVisible();
@@ -293,8 +294,8 @@ test("in a pivot, the contextual PivotTable Analyze and Design tabs and their co
   expect([...problems]).toEqual([]);
 
   // Leaving the pivot hides both tabs, as Excel does.
-  await name_box.fill("Orders!A1");
-  await name_box.press("Enter");
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.getByRole("tab", { name: "Orders sheet" }).click();
   await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeHidden();
 });
 
