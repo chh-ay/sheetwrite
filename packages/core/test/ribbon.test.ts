@@ -866,8 +866,9 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
   menu.open();
   press(menu.row("Highlight Cells Rules"));
   press(menu.row("Greater Than…"));
-  await import("../src/conditional-format-dialog.js");
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  // The rule dialog loads, then the grid's dialog shell, before it opens.
+  await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
+  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
   const dialog = host.querySelector("dialog");
   if (dialog === null) throw new Error("the Greater Than dialog did not open");
   expect(dialog.querySelector(".sheetwrite-dialog-title")?.textContent).toBe("Greater Than");

@@ -693,6 +693,12 @@
   height: auto;
   padding: 0 var(--sheetwrite-space-1);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  white-space: nowrap;
+}
+
+/* The Rules Manager's buttons, each as wide as its name; they wrap together. */
+.sheetwrite-rules-toolbar > * {
+  flex: none;
 }
 
 /* Excel's colour boxes in the rule editor. */
@@ -707,9 +713,12 @@
   align-items: end;
 }
 
-/* The Rules Manager's list: one row per rule, Excel's four columns. */
+/* The Rules Manager's list: one row per rule, Excel's four columns, which
+   every row shares. */
 .sheetwrite-rules-table {
   display: grid;
+  grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
+  align-content: start;
   max-height: calc(8 * var(--sheetwrite-control-height));
   overflow: auto;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
@@ -717,10 +726,16 @@
 
 .sheetwrite-rules-row {
   display: grid;
-  grid-template-columns: 2fr 1fr 2fr auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   gap: var(--sheetwrite-space-2);
   align-items: center;
   padding: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-rules-row .sheetwrite-input {
+  width: 100%;
+  min-width: 0;
 }
 
 .sheetwrite-rules-row[aria-selected="true"] {
