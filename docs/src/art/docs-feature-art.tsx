@@ -417,7 +417,7 @@ export function AnalysisSectionDiagram() {
     <FlowFigure
       steps={[
         { title: "Cells or a table", lines: ["Your rows, a range", "or a workbook table"] },
-        { title: "Pivot table", lines: ["Groups and sums,", "with the full engine"] },
+        { title: "Pivot table", lines: ["Groups and sums", "the rows"] },
         {
           title: "Chart",
           lines: ["Reads cells or a pivot,", "redraws when they change"],
@@ -428,7 +428,7 @@ export function AnalysisSectionDiagram() {
       text={{
         title: "How the Analysis features build on each other",
         description:
-          "A pivot table groups and sums the rows of a range or a workbook table; the full engine computes it. A chart reads cell ranges, or a pivot, and redraws when they change. Dashboards put pivots, slicers, charts and KPI cards on one sheet.",
+          "A pivot table groups and sums the rows of a range or a workbook table. A chart reads cell ranges, or a pivot, and redraws when they change. Dashboards put pivots, slicers, charts and KPI cards on one sheet.",
       }}
     />
   );
@@ -510,7 +510,7 @@ export function DataSectionDiagram() {
 export function GroupBySpillDiagram() {
   return (
     <FlowFigure
-      note="With the default engine these functions return `#NAME?`; they need the full engine."
+      note="The first GROUPBY loads the array family; the cell shows `#LOADING!` until it arrives."
       steps={[
         { title: "Orders A1:G12", lines: ["Region in column A,", "Revenue in column E"] },
         {
@@ -526,7 +526,7 @@ export function GroupBySpillDiagram() {
       text={{
         title: "A GROUPBY formula spills one row per region",
         description:
-          "Over 12 orders in A1:G12, with the region in column A and revenue in column E, =GROUPBY(A1:A12, E1:E12, SUM) spills East 1550, North 3090, South 2720 and a total of 7360. The function needs the full engine; with the default engine it returns #NAME?.",
+          "Over 12 orders in A1:G12, with the region in column A and revenue in column E, =GROUPBY(A1:A12, E1:E12, SUM) spills East 1550, North 3090, South 2720 and a total of 7360. The first GROUPBY of a page loads the engine's array family, and the cell shows #LOADING! until it arrives.",
       }}
     />
   );
@@ -572,7 +572,7 @@ export function FormulasSectionDiagram() {
       text={{
         title: "What the Formulas pages cover",
         description:
-          "Writing formulas and references, with formula help. Dynamic arrays and spills. Lookups, criteria, finance and the analysis functions of the full engine. Custom functions. Recalculation: iterative calculation and volatile functions.",
+          "Writing formulas and references, with formula help. Dynamic arrays and spills. Lookups, criteria, finance and the analysis functions. Custom functions. Recalculation: iterative calculation and volatile functions.",
       }}
       tiles={[
         { eyebrow: "Write", title: "References", lines: ["Point mode, help", "and operators"] },

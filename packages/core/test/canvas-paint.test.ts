@@ -102,7 +102,7 @@ function make_recording_ctx(): RecordingCtx {
     active_clips = state?.clips ?? [];
     if (state) ctx.font = state.font;
   };
-  for (const op of ["setTransform", "setLineDash", "roundRect", "fill", "translate"]) {
+  for (const op of ["setTransform", "setLineDash", "roundRect", "fill", "closePath", "translate"]) {
     ctx[op] = () => {};
   }
   return ctx;
@@ -326,9 +326,33 @@ it("lets a per-cell style override the column cellStyle", () => {
   expect(ctx.fillRects.filter((r) => r.fillStyle === "#ff0000").length).toBe(2);
 });
 
-it("right-aligns a date under General alignment, as Excel does with every number", () => {
-  expect(cellAlign({}, 46023, "date")).toBe("right");
-});
+it.each([
+  { name: "a date at the right, as every number", value: 46023, rightToLeft: false, at: "right" },
+  { name: "Hebrew text at the right", value: "שלום", rightToLeft: false, at: "right" },
+  {
+    name: "text whose first letter is Arabic at the right",
+    value: "12 مرحبا",
+    rightToLeft: false,
+    at: "right",
+  },
+  {
+    name: "a number at the left of a right-to-left sheet",
+    value: 42,
+    rightToLeft: true,
+    at: "left",
+  },
+  {
+    name: "Hebrew text at the right of a right-to-left sheet",
+    value: "סך הכול",
+    rightToLeft: true,
+    at: "right",
+  },
+] as const)(
+  "General alignment puts $name, as Excel does",
+  ({ value, rightToLeft: right_to_left, at }) => {
+    expect(cellAlign({}, value, "general", right_to_left)).toBe(at);
+  },
+);
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
   const view = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
@@ -794,6 +818,161 @@ it("paints a number in its section's color, over the font color", () => {
     "#123456",
   ]);
   expect(color_of("1,200")).not.toBe("#ff0000");
+});
+
+// https://support.microsoft.com/en-us/office/underline-cell-contents-entire-cells-or-rows-on-a-worksheet-417059bf-a786-4654-b7da-a9c7a337d5cb
+it("draws Excel's double underline and its accounting underlines across the cell", () => {
+  const ctx = paint_column(
+    [
+      { underline: true },
+      { underline: "double" },
+      { underline: "singleAccounting" },
+      { underline: "doubleAccounting" },
+    ],
+    ["ab", "ab", "ab", "ab"],
+  );
+  // Underlines are 1 px rects inside the 100 px cell; gridlines run the whole canvas.
+  const lines = (row: number) => {
+    const top = HEADER_HEIGHT + row * ROW_HEIGHT;
+    return ctx.fillRects
+      .filter(
+        (rect) =>
+          rect.h === 1 && rect.x + rect.w <= 100 && rect.y >= top && rect.y < top + ROW_HEIGHT,
+      )
+      .map((rect) => ({ x: rect.x, w: rect.w, dy: rect.y - top }));
+  };
+  // The stub measures "ab" as 14 px; the cell is 100 px wide with 6 px of padding.
+  const single = lines(0)[0];
+  const accounting = lines(2)[0];
+  if (!single || !accounting) throw new Error("a single underline was not drawn");
+  expect(single).toEqual({ x: 6, w: 14, dy: expect.any(Number) });
+  expect(lines(1)).toEqual([single, { ...single, dy: single.dy + 2 }]);
+  expect(accounting).toEqual({ x: 6, w: 88, dy: expect.any(Number) });
+  expect(accounting.dy).toBeGreaterThan(single.dy);
+  expect(lines(3)).toEqual([accounting, { ...accounting, dy: accounting.dy + 2 }]);
+});
+
+it("draws a cell's diagonal borders from corner to corner", () => {
+  const ctx = paint_column([
+    { border: { diagonal: { color: "#ff0000", up: true, down: true } } },
+    { border: { diagonal: { color: "#00ff00" } } },
+  ]);
+  const bottom = HEADER_HEIGHT + ROW_HEIGHT;
+  expect(ctx.strokes.filter((stroke) => stroke.style === "#ff0000")).toEqual([
+    {
+      style: "#ff0000",
+      segments: [
+        { x0: 0, y0: HEADER_HEIGHT, x1: 100, y1: bottom },
+        { x0: 0, y0: bottom, x1: 100, y1: HEADER_HEIGHT },
+      ],
+    },
+  ]);
+  // A diagonal line that names no corner draws nothing, as in Excel.
+  expect(ctx.strokes.some((stroke) => stroke.style === "#00ff00")).toBe(false);
+});
+
+it("fills a cell with Excel's 8-pixel pattern tile in its pattern color over its background", () => {
+  const tiles: RecordingCtx[] = [];
+  const offscreen = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+  Object.defineProperty(globalThis, "OffscreenCanvas", {
+    configurable: true,
+    value: class {
+      getContext() {
+        const tile = make_recording_ctx();
+        tiles.push(tile);
+        return tile;
+      }
+    },
+  });
+  try {
+    const ctx = make_recording_ctx();
+    ctx.createPattern = (tile: unknown) => ({ tile });
+    const view: VisibleWindowView = {
+      ...make_view(Uint32Array.from([1, 0, 0]), [
+        {},
+        { patternStyle: "darkVertical", patternColor: "#ff0000", backgroundColor: "#ffff00" },
+      ]),
+      cols: [0],
+    };
+    const canvas = ctx as unknown as CanvasRenderingContext2D;
+    paintFrame(
+      canvas,
+      view,
+      make_layout(text_columns([100])),
+      make_theme(),
+      UNIFORM_VIEWPORT,
+      1,
+      NO_RENDERERS,
+    );
+    const [tile] = tiles;
+    expect(ctx.fillRects).toContainEqual({
+      x: 0,
+      y: HEADER_HEIGHT,
+      w: 100,
+      h: ROW_HEIGHT,
+      fillStyle: expect.objectContaining({ tile: expect.anything() }),
+    });
+    // Vertical Stripe: two pattern-colored columns of every four, on a full yellow tile.
+    expect(tile?.fillRects[0]).toEqual({ x: 0, y: 0, w: 8, h: 8, fillStyle: "#ffff00" });
+    const stripes = tile?.fillRects.slice(1).filter((rect) => rect.fillStyle === "#ff0000") ?? [];
+    expect(stripes).toHaveLength(32);
+    expect(new Set(stripes.map((rect) => rect.x))).toEqual(new Set([0, 1, 4, 5]));
+  } finally {
+    if (offscreen) Object.defineProperty(globalThis, "OffscreenCanvas", offscreen);
+    else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+  }
+});
+
+it.each([
+  {
+    name: "runs a linear Fill Effects gradient at its angle across the cell",
+    gradient: { degree: 90 },
+    // 90° runs from the top edge to the bottom one.
+    lines: [[50, HEADER_HEIGHT, 50, HEADER_HEIGHT + ROW_HEIGHT]],
+  },
+  {
+    name: "shades a From center path gradient from the middle out to each edge",
+    gradient: { type: "path" as const, left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 },
+    lines: [
+      [0, HEADER_HEIGHT + 12, 0, HEADER_HEIGHT],
+      [0, HEADER_HEIGHT + 12, 0, HEADER_HEIGHT + ROW_HEIGHT],
+      [50, 0, 0, 0],
+      [50, 0, 100, 0],
+    ],
+  },
+])("$name", ({ gradient, lines }) => {
+  const stops = [
+    { position: 0, color: "#ffffff" },
+    { position: 1, color: "#4472c4" },
+  ];
+  const ctx = make_recording_ctx();
+  const gradients: { line: number[]; stops: [number, string][] }[] = [];
+  ctx.createLinearGradient = (...line: number[]) => {
+    const created = { line, stops: [] as [number, string][] };
+    gradients.push(created);
+    return { addColorStop: (offset: number, color: string) => created.stops.push([offset, color]) };
+  };
+  const view: VisibleWindowView = {
+    ...make_view(Uint32Array.from([1, 0, 0]), [{}, { gradientFill: { ...gradient, stops } }]),
+    cols: [0],
+  };
+  const canvas = ctx as unknown as CanvasRenderingContext2D;
+  paintFrame(
+    canvas,
+    view,
+    make_layout(text_columns([100])),
+    make_theme(),
+    UNIFORM_VIEWPORT,
+    1,
+    NO_RENDERERS,
+  );
+  expect(gradients.map((created) => created.line)).toEqual(lines.map((line) => [...line]));
+  for (const created of gradients) {
+    expect(created.stops).toEqual([
+      [0, "#ffffff"],
+      [1, "#4472c4"],
+    ]);
+  }
 });
 
 // Excel's Format Cells › Alignment options:

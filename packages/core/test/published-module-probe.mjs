@@ -2,22 +2,24 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const name = process.argv[2];
 const instantiated = [];
 const NativeInstance = WebAssembly.Instance;
 
+// Only the primary module exports the linear memory; engine family modules import it.
 function RecordingInstance(module, imports) {
-  instantiated.push(module);
+  if (WebAssembly.Module.exports(module).some((entry) => entry.kind === "memory")) {
+    instantiated.push(module);
+  }
   return new NativeInstance(module, imports);
 }
 
 RecordingInstance.prototype = NativeInstance.prototype;
 WebAssembly.Instance = RecordingInstance;
 
-const bytes = await readFile(new URL(`../../${name}/pkg/sheetwrite_wasm_bg.wasm`, import.meta.url));
+const bytes = await readFile(new URL("../../wasm/pkg/sheetwrite_wasm_bg.wasm", import.meta.url));
 const first = await WebAssembly.compile(bytes);
 const second = await WebAssembly.compile(bytes);
-const loader = await import(`../../${name}/loader-node.mjs`);
+const loader = await import("../../wasm/loader-node.mjs");
 
 await loader.createEngine(first);
 await loader.createEngine(second);
@@ -28,4 +30,4 @@ new loader.CellStore().free();
 assert.equal(instantiated.length, 1);
 assert.ok(instantiated[0] === first, "published exports must use the first adopted module");
 
-console.log(`${name}: published exports keep the first adopted module`);
+console.log("published exports keep the first adopted module");

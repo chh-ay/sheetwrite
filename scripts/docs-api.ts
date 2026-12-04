@@ -1415,9 +1415,7 @@ export function renderEntryPage(
 const PACKAGE_PURPOSES: Readonly<Record<string, string>> = {
   "@sheetwrite/core": "The grid and the workbook: create a grid, edit, format and listen to it.",
   "@sheetwrite/wasm":
-    "The default formula engine and cell store. `initSheetwrite` loads it; most apps never import it.",
-  "@sheetwrite/formulas":
-    "The full formula engine: the default engine plus pivots, the data model and the analysis functions.",
+    "The formula engine and cell store, loaded by family. `initSheetwrite` loads it; most apps never import it.",
   "@sheetwrite/xlsx": "Read and write Excel files.",
   "@sheetwrite/charts": "Draw charts over cell ranges.",
   "@sheetwrite/formula-assist":

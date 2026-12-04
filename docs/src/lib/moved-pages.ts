@@ -41,7 +41,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "reshape-arrays": "/docs/features/formulas/analysis-formulas/#reshape-arrays",
       "schedule-working-days-and-dates":
         "/docs/features/formulas/analysis-formulas/#schedule-working-days-and-dates",
-      "select-the-engine": "/docs/features/formulas/analysis-formulas/#select-the-engine",
+      "select-the-engine": "/docs/features/formulas/analysis-formulas/#when-the-functions-load",
       "summarize-groupby-pivotby-percentof":
         "/docs/features/formulas/analysis-formulas/#summarize-groupby-pivotby-percentof",
       "the-example-data": "/docs/features/formulas/analysis-formulas/#the-example-data",
@@ -129,7 +129,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "dynamic-references": "/docs/features/formulas/offset-and-indirect/#dynamic-references",
       "financial-functions":
         "/docs/features/formulas/lookup-criteria-and-financial/#financial-functions",
-      "full-formula-engine": "/docs/features/formulas/analysis-formulas/#full-formula-engine",
+      "full-formula-engine": "/docs/features/formulas/analysis-formulas/#function-families",
       intersection: "/docs/features/formulas/operators/#intersection",
       "let-bindings": "/docs/features/formulas/authoring-and-references/#let-bindings",
       "lookup-semantics": "/docs/features/formulas/lookup-criteria-and-financial/#lookup-semantics",
@@ -192,7 +192,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
   "/docs/guides/performance-resources/": {
     to: "/docs/performance/",
     anchors: {
-      "analysis-workloads": "/docs/performance/formula-engine/#analysis-workloads",
+      "analysis-workloads": "/docs/performance/formula-engine/#engine-download",
       "bench-data-1000": "/docs/performance/data-engine/#bench-data-1000",
       "bench-data-10000": "/docs/performance/data-engine/#bench-data-10000",
       "bench-metric-memory": "/docs/performance/render/#bench-metric-memory",
@@ -202,7 +202,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "bench-size-100000": "/docs/performance/render/#bench-size-100000",
       "bench-size-1000000": "/docs/performance/render/#bench-size-1000000",
       capture: "/docs/performance/benchmark-protocol/#capture",
-      "choose-a-formula-engine": "/docs/performance/formula-engine/#choose-a-formula-engine",
+      "choose-a-formula-engine": "/docs/performance/formula-engine/#engine-download",
       "core-write-path": "/docs/performance/core-write-path/",
       "correctness-checkpoints": "/docs/performance/core-write-path/#correctness-checkpoints",
       counters: "/docs/performance/core-write-path/#counters",
@@ -277,6 +277,16 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "typed-error-index": "/docs/concepts/error-handling/#typed-error-index",
     },
   },
+  "/docs/start/choose-an-engine/": {
+    to: "/docs/start/engine-families/",
+    anchors: {
+      "call-the-engine-directly": "/docs/start/engine-families/#call-the-engine-directly",
+      "compare-the-builds": "/docs/start/engine-families/#the-families",
+      "initialize-the-engine": "/docs/start/engine-families/#preload-families",
+      "see-also": "/docs/start/engine-families/#see-also",
+      "selection-rules": "/docs/start/engine-families/#while-a-family-loads",
+    },
+  },
 };
 
 /**
@@ -289,8 +299,9 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * API pages of exports that 0.7.0 removed, and of the exports that 0.8.0 moved
- * to `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`. The server answers each old URL with a
+ * API pages of exports that 0.7.0 removed, of the exports that 0.8.0 moved to
+ * `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`, and of `@sheetwrite/formulas`,
+ * which 0.8.0 merged into `@sheetwrite/wasm`. The server answers each old URL with a
  * permanent redirect to the page of what replaces the export; the upgrade
  * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
  * the page script, which forwards old headings, does not carry it; `docs:check`
@@ -319,6 +330,32 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/set-xlsx-table-export-backend/": "/docs/api/core/sheetwrite-addon-context/",
   "/docs/api/core/set-xlsx-table-import-backend/": "/docs/api/core/sheetwrite-addon-context/",
   "/docs/api/core/set-xlsx-workbook-backend/": "/docs/api/core/sheetwrite-addon-context/",
+  "/docs/api/core/sheetwrite-engine/": "/docs/api/core/engine-options/",
+  "/docs/api/formulas/": "/docs/api/wasm/",
+  "/docs/api/formulas/cell-out/": "/docs/api/wasm/cell-out/",
+  "/docs/api/formulas/cell-snapshot/": "/docs/api/wasm/cell-snapshot/",
+  "/docs/api/formulas/cell-store/": "/docs/api/wasm/cell-store/",
+  "/docs/api/formulas/check-formula-syntax/": "/docs/api/wasm/check-formula-syntax/",
+  "/docs/api/formulas/create-engine/": "/docs/api/wasm/create-engine/",
+  "/docs/api/formulas/distinct-column/": "/docs/api/wasm/distinct-column/",
+  "/docs/api/formulas/engine-instance/": "/docs/api/wasm/engine-instance/",
+  "/docs/api/formulas/formula-syntax-error/": "/docs/api/wasm/formula-syntax-error/",
+  "/docs/api/formulas/formula-tokens/": "/docs/api/wasm/formula-tokens/",
+  "/docs/api/formulas/function-names/": "/docs/api/wasm/function-names/",
+  "/docs/api/formulas/init-input/": "/docs/api/wasm/init-input/",
+  "/docs/api/formulas/init-output/": "/docs/api/wasm/init-output/",
+  "/docs/api/formulas/init-sync/": "/docs/api/wasm/init-sync/",
+  "/docs/api/formulas/is-loaded/": "/docs/api/wasm/is-loaded/",
+  "/docs/api/formulas/load/": "/docs/api/wasm/load/",
+  "/docs/api/formulas/move-formula-axis/": "/docs/api/wasm/move-formula-axis/",
+  "/docs/api/formulas/pivot-fields/": "/docs/api/wasm/pivot-fields/",
+  "/docs/api/formulas/range-snapshot/": "/docs/api/wasm/range-snapshot/",
+  "/docs/api/formulas/shift-formula-axis/": "/docs/api/wasm/shift-formula-axis/",
+  "/docs/api/formulas/source-snapshot/": "/docs/api/wasm/source-snapshot/",
+  "/docs/api/formulas/sync-init-input/": "/docs/api/wasm/sync-init-input/",
+  "/docs/api/formulas/translate-formula/": "/docs/api/wasm/translate-formula/",
+  "/docs/api/formulas/window-view/": "/docs/api/wasm/window-view/",
+  "/docs/api/formulas-wasm/": "/docs/api/wasm-wasm/",
   "/docs/api/xlsx-register/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx-register/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",

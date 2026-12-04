@@ -61,7 +61,7 @@ export {
   WORKBOOK_SCHEMA_VERSION,
 } from "./document-protocol.js";
 
-export type { SheetwriteEngine } from "./engine.js";
+export { type EngineFamily, type EngineOptions, loadEngineFamilies } from "./engine.js";
 
 export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
 
@@ -366,11 +366,14 @@ export type {
   PersistenceCommitResponse,
   PivotAggregation,
   PivotCalculatedField,
+  PivotCollapsed,
   PivotDateGroupBy,
   PivotDefinition,
   PivotFieldGroup,
+  PivotFieldSettings,
   PivotFieldType,
   PivotFilter,
+  PivotItemName,
   PivotLabelFilter,
   PivotLabelOp,
   PivotLayout,

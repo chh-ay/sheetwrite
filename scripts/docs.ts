@@ -790,7 +790,6 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
   "@sheetwrite/charts": ["createChartViewCache", "chartsAddon"],
   "@sheetwrite/formula-assist": ["formulaAssistAddon"],
   "@sheetwrite/wasm": ["load"],
-  "@sheetwrite/formulas": ["load"],
 };
 
 function require_api_examples(manifest: PublicApiManifest): void {

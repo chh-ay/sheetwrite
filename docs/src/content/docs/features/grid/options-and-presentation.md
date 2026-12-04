@@ -127,6 +127,20 @@ The semantic header occupies the same header band as `A/B/C`; it does **not** co
 
 Table exports use `Column.header` in both presentation modes. The data-first `Sheetwrite` components select `"data-grid"` automatically because every `SimpleColumn` requires a `title`.
 
+## Right-to-left sheets
+
+**Page Layout › Sheet Right-to-Left** shows the active sheet right to left, as Excel's command does, and turns it back. Hosts run it with `grid.actions.sheetRightToLeft()`; its command state is `sheetRightToLeft`, active on a right-to-left sheet. It sets `Sheet.rightToLeft`, which XLSX import reads from `<sheetView rightToLeft="1">` and export writes back. Like the sheet's zoom it is view state: it takes no undo step, and other sheets keep their own direction.
+
+On a right-to-left sheet, as Microsoft's [Advanced options](https://support.microsoft.com/en-us/excel/advanced-options) describe:
+
+- Column A is at the right edge and the columns run to the left. The row numbers are on the right and the vertical scroll bar on the left; the horizontal scroll bar starts at the right.
+- Frozen columns stay at the right edge. The selection, the fill handle (at a cell's lower left), the note mark (at a cell's upper left), the filter buttons and the list arrow of a validation rule (at a cell's left), charts, notes and the cell editor all follow the mirrored cells.
+- Right Arrow moves the active cell one column to the left on screen and Left Arrow one to the right, with Shift, Ctrl/Cmd and End mode too. Tab still moves to the next column, which is on the left.
+- Text, charts and [custom cell renderers](#custom-cell-renderers) are not mirrored: each cell's content draws as it does on any sheet.
+- General alignment puts numbers and dates at the left of the cell and aligns text by its own direction, as on any sheet; an explicit Align Left or Align Right keeps its side. See [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#font-and-alignment-fields).
+
+Excel's 2003 help, [About differences between right-to-left and left-to-right worksheets](https://documentation.help/MS-Office-Excel-2003/xlconbidiAboutDifferencesRTLAndLTRSheets.htm), lists the same layout. Where a General number sits, where Align Left puts text and which way the arrow keys move are an [Excel check](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/sheet-right-to-left.md).
+
 ## Custom cell renderers
 
 A `CellRenderer` paints or retains a DOM node for each cell in the rendered window. Register it in `renderers` or later with `grid.defineCellRenderer(name, renderer)`. When `dom` is present, it owns the cell content. The canvas still paints the cell background, border, headers, and grid lines.

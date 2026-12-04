@@ -1,0 +1,265 @@
+/**
+ * One engine family loading cold, in a fresh process: from the call that first
+ * needs the family to the right value once the family has loaded on demand.
+ * `formula-gate.ts --scenario cold-family` runs one process per case and fails
+ * on a wrong value.
+ *
+ *   SHEETWRITE_BENCH_ENGINE=cold-family bun run src/formula-cold-family.ts <case>
+ *
+ * A formula records the families it needs while they are missing, shows
+ * `#LOADING!`, and recalculates once `families.loadPending()` brings them. An
+ * engine call outside a formula (pivots, XLSX conversion, memory state) is
+ * refused instead, and its caller loads the family, as core does.
+ */
+import type { EngineFamily } from "@sheetwrite/wasm";
+
+import { CellStore, engine, ENGINE_SCENARIO } from "./formula-engine.js";
+import { assert, createFormulaFixture, expectedFormulaOutput } from "./formula-fixtures.js";
+import { now } from "./stats.js";
+
+interface FormulaCase {
+  readonly kind: "formula";
+  readonly formula: string;
+  readonly expected: number;
+  /** The families the formula loads, with the ones they require. */
+  readonly families: readonly EngineFamily[];
+}
+
+interface CallCase {
+  readonly kind: "pivot" | "xlsx" | "memory";
+  readonly families: readonly EngineFamily[];
+}
+
+type ColdFamilyCase = FormulaCase | CallCase;
+
+/**
+ * One case per family, plus the functions whose code moved into a family
+ * through a shared entry point: trigonometry and numerals, the array path of
+ * IF and TRANSPOSE, GROUPBY with its LAMBDA. Every formula rounds, so the
+ * expected value holds on every platform.
+ */
+export const COLD_FAMILY_CASES: Readonly<Record<string, ColdFamilyCase>> = {
+  stats: {
+    kind: "formula",
+    formula: "=ROUND(NORM.DIST(1,0,1,TRUE),9)",
+    expected: 0.841344746,
+    families: ["stats"],
+  },
+  "stats-gamma": {
+    kind: "formula",
+    formula: "=ROUND(GAMMA(-0.5),9)",
+    expected: -3.544907702,
+    families: ["stats"],
+  },
+  finance: {
+    kind: "formula",
+    formula: "=ROUND(NPER(0.05,-100,1000),9)",
+    expected: 14.206699083,
+    families: ["finance"],
+  },
+  engineering: {
+    kind: "formula",
+    formula: '=ROUND(CONVERT(1,"m","ft"),9)',
+    expected: 3.280839895,
+    families: ["engineering"],
+  },
+  "engineering-complex": {
+    kind: "formula",
+    formula: '=ROUND(IMREAL(IMSIN("1+i"))+BESSELJ(1.5,1),9)',
+    expected: 1.856394089,
+    families: ["engineering"],
+  },
+  math: { kind: "formula", formula: "=FACT(5)", expected: 120, families: ["math"] },
+  "math-trig-numerals": {
+    kind: "formula",
+    formula: "=ROUND(SIN(1),6)+LEN(ROMAN(4))",
+    expected: 2.841471,
+    families: ["math"],
+  },
+  lambda: {
+    kind: "formula",
+    formula: "=MAP(SEQUENCE(1),LAMBDA(x,x+1))",
+    expected: 2,
+    families: ["lambda"],
+  },
+  array: {
+    kind: "formula",
+    formula: "=ROWS(VSTACK(1,2,3))",
+    expected: 3,
+    families: ["array", "lambda"],
+  },
+  "array-branches": {
+    kind: "formula",
+    formula: "=SUM(TRANSPOSE({1,2,3}))+ROWS(CHOOSEROWS({1;2;3},1,2))+SUM(IF({1,0,1}=1,2,0))",
+    expected: 12,
+    families: ["array", "lambda"],
+  },
+  "array-groupby": {
+    kind: "formula",
+    formula: '=INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(v,SUM(v))),1,2)',
+    expected: 3,
+    families: ["array", "lambda"],
+  },
+  text: {
+    kind: "formula",
+    formula: '=LEN(TEXTBEFORE("abc-def","-"))',
+    expected: 3,
+    families: ["text"],
+  },
+  dates: {
+    kind: "formula",
+    formula: "=NETWORKDAYS.INTL(45000,45010)",
+    expected: 8,
+    families: ["dates"],
+  },
+  database: {
+    kind: "formula",
+    formula: '=DCOUNTA({"x";1;2},1,{"x";1})',
+    expected: 1,
+    families: ["database"],
+  },
+  pivot: { kind: "pivot", families: ["pivot", "lambda"] },
+  xlsx: { kind: "xlsx", families: ["xlsx"] },
+  memory: { kind: "memory", families: ["memory"] },
+};
+
+/** One case's result, as the gate reads it from the child's standard output. */
+export interface ColdFamilyResult {
+  readonly case: string;
+  /** The families that arrived, in the engine's order. */
+  readonly families: readonly string[];
+  /** What the cell showed, or the error the call raised, before the family arrived. */
+  readonly before: string;
+  readonly value: string;
+  readonly expected: string;
+  readonly correct: boolean;
+  /** From the call that first needs the family to the right value. */
+  readonly msToValue: number;
+}
+
+/** A small pivot-rebuild fixture: the family's load, not the pivot's size, is measured. */
+const PIVOT_ROWS = 1_000;
+const MEMORY_VALUE = 42;
+const XLSX_FORMULA = "_xlfn.NORM.DIST(1,0,1,TRUE)";
+const XLSX_EXPECTED = "NORM.DIST(1,0,1,TRUE)";
+
+/** A cold case before its family arrives, and how to read its value after. */
+interface ColdStart {
+  readonly started: number;
+  readonly before: string;
+  readonly loaded: Promise<number>;
+  readonly finish: () => { value: string; expected: string };
+}
+
+function refusal(call: () => unknown): string {
+  try {
+    call();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error("The engine ran a call whose family is not loaded");
+}
+
+function cell_text(store: CellStore, sheet: number): string {
+  const cell = store.getCell(sheet, 0, 0);
+  const value = cell.string ?? cell.num;
+  cell.free();
+  return String(value);
+}
+
+function start_formula(cold: FormulaCase): ColdStart {
+  const store = new CellStore();
+  const sheet = store.addSheet(1, 1);
+  const stop = engine.families.onResident((mask) => store.recalculateFamilies(mask));
+  const started = now();
+  store.setFormula(sheet, 0, 0, cold.formula, 0);
+  store.recompute(sheet);
+  return {
+    started,
+    before: cell_text(store, sheet),
+    loaded: engine.families.loadPending(),
+    finish: () => {
+      const value = cell_text(store, sheet);
+      stop();
+      store.free();
+      return { value, expected: String(cold.expected) };
+    },
+  };
+}
+
+/** A call outside a formula is refused while its family is missing; its caller loads the family. */
+function start_call(cold: CallCase): ColdStart {
+  const refused = (call: () => unknown, finish: ColdStart["finish"]): ColdStart => {
+    const started = now();
+    const before = refusal(call);
+    return { started, before, loaded: engine.families.load(cold.families), finish };
+  };
+  if (cold.kind === "pivot") {
+    const fixture = createFormulaFixture("pivot-rebuild", PIVOT_ROWS);
+    return refused(
+      () => fixture.run(),
+      () => {
+        fixture.run();
+        const value = String(fixture.check());
+        fixture.dispose();
+        return { value, expected: String(expectedFormulaOutput("pivot-rebuild", PIVOT_ROWS)) };
+      },
+    );
+  }
+  if (cold.kind === "xlsx") {
+    const convert = () =>
+      engine.convertXlsxFormulas(
+        XLSX_FORMULA,
+        new Uint32Array([XLSX_FORMULA.length]),
+        false,
+        false,
+        new Uint32Array(1),
+      );
+    return refused(convert, () => ({ value: convert().join(), expected: XLSX_EXPECTED }));
+  }
+  const store = new CellStore();
+  const sheet = store.addSheet(1, 1);
+  store.setNumber(sheet, 0, 0, MEMORY_VALUE, 0);
+  return refused(
+    () => store.exportMemoryState(),
+    () => {
+      const moved = CellStore.importMemoryState(store.exportMemoryState());
+      const value = cell_text(moved, sheet);
+      moved.free();
+      store.free();
+      return { value, expected: String(MEMORY_VALUE) };
+    },
+  );
+}
+
+if (import.meta.main) {
+  const name = process.argv[2];
+  const cold = name === undefined ? undefined : COLD_FAMILY_CASES[name];
+  if (name === undefined || cold === undefined) {
+    throw new Error(`Name one case: ${Object.keys(COLD_FAMILY_CASES).join(", ")}`);
+  }
+  assert(ENGINE_SCENARIO === "cold-family", "run with SHEETWRITE_BENCH_ENGINE=cold-family");
+  await engine.load();
+  const start = cold.kind === "formula" ? start_formula(cold) : start_call(cold);
+  const mask = await start.loaded;
+  const { value, expected } = start.finish();
+  const elapsed = now() - start.started;
+  const arrived = engine.FAMILY_NAMES.filter(
+    (family) => (mask & (1 << engine.FAMILY_BITS[family])) !== 0,
+  );
+  const wanted = engine.FAMILY_NAMES.filter((family) => cold.families.includes(family));
+  assert(
+    arrived.join() === wanted.join(),
+    `${name} loaded [${arrived.join()}], expected [${wanted.join()}]`,
+  );
+  const result: ColdFamilyResult = {
+    case: name,
+    families: arrived,
+    before: start.before,
+    value,
+    expected,
+    correct: value === expected,
+    msToValue: elapsed,
+  };
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+}

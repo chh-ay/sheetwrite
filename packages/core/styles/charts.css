@@ -120,7 +120,47 @@
 @media (pointer: coarse) {
   .sheetwrite-object[data-selected] .sheetwrite-object-edit {
     display: inline-flex;
+    /* Left of the Chart Elements button. */
+    right: calc(var(--sheetwrite-space-3) * 2 + var(--sheetwrite-target));
   }
+}
+
+/* Excel's Chart Elements button (+), on a selected chart's frame, inside its
+   top-right corner for the same reason as Edit chart. */
+.sheetwrite-object .sheetwrite-object-elements {
+  position: absolute;
+  top: var(--sheetwrite-space-3);
+  right: var(--sheetwrite-space-3);
+  display: none;
+  box-shadow: var(--sheetwrite-shadow-sm);
+}
+
+.sheetwrite-object[data-selected] .sheetwrite-object-elements {
+  display: inline-flex;
+}
+
+/* The Chart Elements flyout: one check box per element, then More Options…. */
+.sheetwrite-chart-elements {
+  position: fixed;
+  z-index: var(--sheetwrite-z-menu);
+  display: grid;
+  gap: var(--sheetwrite-space-1);
+  min-width: calc(var(--sheetwrite-width-sm) / 2);
+}
+
+/* On a right-to-left sheet the object layer is mirrored (grid.css); a
+   chart and its Edit chart button are mirrored back, and a corner handle
+   that now shows at the other side takes that side's cursor. */
+.sheetwrite-rtl .sheetwrite-object :is(.sheetwrite-object-host, .sheetwrite-object-edit) {
+  scale: -1 1;
+}
+
+.sheetwrite-rtl .sheetwrite-object-handle:is([data-handle="nw"], [data-handle="se"]) {
+  cursor: nesw-resize;
+}
+
+.sheetwrite-rtl .sheetwrite-object-handle:is([data-handle="ne"], [data-handle="sw"]) {
+  cursor: nwse-resize;
 }
 
 /* Bars on a baseline until the charts chunk draws (@sheetwrite/charts). */

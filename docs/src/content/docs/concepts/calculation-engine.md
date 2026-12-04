@@ -1,7 +1,7 @@
 ---
 title: Calculation engine
-description: Understand engine builds, incremental recalculation, spills, paged data, formula errors, volatility, and iteration.
-updated: "0.7.0"
+description: Understand the engine and its function families, incremental recalculation, spills, paged data, formula errors, volatility, and iteration.
+updated: "0.8.0"
 ---
 
 Sheetwrite calculates formulas in a Rust engine compiled to WebAssembly. The
@@ -9,17 +9,16 @@ TypeScript core sends edits to the engine as transactions, and the engine keeps
 every formula result current. This page explains the model. The
 [formulas guide](/docs/features/formulas/authoring-and-references/) has the exact syntax and semantics.
 
-## One engine, two builds
+## One engine, loaded by family
 
-| Build | Package | Use it when |
-| --- | --- | --- |
-| Default | `@sheetwrite/wasm` | The app needs the standard functions: math, lookup, text, logic, dates, dynamic arrays, and `LET`. It is the smallest download. |
-| Full | `@sheetwrite/formulas` | The app needs analysis functions: `GROUPBY`, `PIVOTBY`, `LAMBDA`, statistics, regression, finance, regex, and more. |
-
-Both builds compile from the same source and have the same API, storage, and
-limits. The full build only registers more functions.
-An app selects one build once, before it creates a Grid or a store, and cannot
-change it later. See [Choose an engine](/docs/start/choose-an-engine/) and the
+`@sheetwrite/wasm` is the one engine, and `@sheetwrite/core` installs it. Its
+primary module holds storage, recalculation, and the standard math, lookup,
+text, logic, date and dynamic array functions. Statistics, finance, `LAMBDA`,
+`GROUPBY` and `PIVOTBY`, pivot tables, the data model and the other areas are
+families that load the first time a formula needs them; until a family
+arrives, the formula shows `#LOADING!` (see [below](#paged-data-and-loading)).
+Node loads every family with the engine. See
+[Engine families](/docs/start/engine-families/) and the
 [analysis formulas guide](/docs/features/formulas/analysis-formulas/).
 
 ## What happens on an edit
@@ -70,13 +69,18 @@ they read and loads those cells with the window, within a cell budget. `INDEX`
 that returns one cell waits only for that cell, not for the rest of its area. See
 [Cells that visible formulas read](/docs/features/data/datasources/#cells-that-visible-formulas-read).
 
+A formula that calls a function of an [engine family](/docs/start/engine-families/)
+that has not loaded yet shows `#LOADING!` the same way. The family starts
+loading after the commit that entered the formula, or when the workbook loads,
+and the formula calculates again when it arrives.
+
 ## Errors are values
 
 A formula error is a result, not an exception: `#DIV/0!`, `#N/A`, `#NAME?`,
 `#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, `#CYCLE!`, and `#LOADING!`.
 Errors flow to dependent formulas, and `IFERROR` can replace them. An unknown
 function returns `#NAME?`, and its source stays in the document, so a later
-engine build can calculate it. See [Scalars, coercion, and errors](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
+engine version can calculate it. See [Scalars, coercion, and errors](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
 
 ## Limits
 
@@ -96,8 +100,10 @@ list every limit, its unit, and its behavior.
 
 ## No network, no code from the document
 
-Formula calculation makes no network request and runs no JavaScript from the
-document. It runs only the JavaScript functions that the host installs with
+Formula calculation reads no data over the network and runs no JavaScript from
+the document; the only file a formula can make the page fetch is one of the
+engine's own [families](/docs/start/engine-families/). It runs only the
+JavaScript functions that the host installs with
 `functionsAddon`; see [Custom functions](/docs/features/formulas/custom-functions/).
 Functions that need external data, such as `WEBSERVICE` or
 `GOOGLEFINANCE`, are not supported. `TODAY` and `NOW` read the clock once per

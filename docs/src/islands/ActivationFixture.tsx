@@ -1,7 +1,16 @@
 import { createSignal, Match, onMount, Switch } from "solid-js";
 
+import { Select } from "../components/Select.js";
+
 /** The control a fixture island holds, as the first thing a reader uses on it. */
-export type ActivationControl = "button" | "link" | "checkbox" | "text";
+export type ActivationControl = "button" | "link" | "checkbox" | "text" | "select";
+
+/** The select fixture's options, in the order its list shows them. */
+const CHOICES = [
+  { label: "First", value: "first" },
+  { label: "Second", value: "second" },
+  { label: "Third", value: "third" },
+] as const;
 
 /**
  * One control in an interaction island, for test/browser/island-activation.spec.ts:
@@ -16,6 +25,7 @@ export function ActivationFixture(props: {
   const [presses, set_presses] = createSignal(0);
   const [checked, set_checked] = createSignal(false);
   const [text, set_text] = createSignal("");
+  const [choice, set_choice] = createSignal<string>(CHOICES[0].value);
   // Text typed before the island hydrated is in the field already.
   onMount(() => set_text(field?.value ?? ""));
   return (
@@ -51,13 +61,24 @@ export function ActivationFixture(props: {
             type="text"
           />
         </Match>
+        <Match when={props.control === "select"}>
+          <Select
+            id={`activation-${props.name}`}
+            label="Choice"
+            onChange={set_choice}
+            options={CHOICES}
+            value={choice()}
+          />
+        </Match>
       </Switch>
       <output data-testid={`activation-${props.name}`}>
         {props.control === "checkbox"
           ? `checked: ${checked()}`
           : props.control === "text"
             ? `text: ${text()}`
-            : `presses: ${presses()}`}
+            : props.control === "select"
+              ? `chosen: ${choice()}`
+              : `presses: ${presses()}`}
       </output>
     </div>
   );
