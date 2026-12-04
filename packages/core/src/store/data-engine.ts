@@ -3062,14 +3062,15 @@ export class StoreDataEngine {
     // the order in which the dictionary assigns ids.
     const table_ids: Array<number | undefined> = new Array(style_table.length);
 
-    // A typed error's entry in `values` is its text; the engine takes its kind.
-    const errors = block.errors === undefined ? undefined : new Map(block.errors);
+    // A typed error's entry in `values` is its text; the engine takes its
+    // kind. Marking them first keeps the per-cell loop as it is without errors.
+    for (const [offset, error] of block.errors ?? []) {
+      write_error_wire(kinds, numbers, offset, error);
+    }
     const texts: string[] = [];
     for (let offset = 0; offset < cell_count; offset++) {
-      const value = values[offset];
-      const error = errors?.get(offset);
-      if (error !== undefined) write_error_wire(kinds, numbers, offset, error);
-      else {
+      if (kinds[offset] !== KIND_ERROR) {
+        const value = values[offset];
         write_scalar_wire(kinds, numbers, offset, value);
         if (typeof value === "string") texts.push(value);
       }
