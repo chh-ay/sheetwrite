@@ -1968,7 +1968,7 @@ export class StoreDataEngine {
     const index = pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
     if (index < 0) return false;
     const record = this.pivot_status_record(sheet, index);
-    return record !== null && PIVOT_ERRORS[record.error - 1] === "#SPILL!";
+    return record !== null && ERROR_SENTINELS[record.error - 1] === "#SPILL!";
   }
 
   /**
