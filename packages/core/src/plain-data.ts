@@ -1,6 +1,5 @@
-import type { CellScalar } from "./types/cell.js";
+import type { CellScalar, ColumnFilter } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
-import type { ColumnFilter } from "./types/document.js";
 
 /** NUL is forbidden in display text without excluding other text control characters. */
 export const NUL_CHARACTER = String.fromCharCode(0);
