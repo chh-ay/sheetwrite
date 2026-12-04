@@ -191,7 +191,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
     rows.replaceChildren(
       ...levels.map((level, index) => {
         const row = document.createElement("tr");
-        row.className = "sheetwrite-row";
+        row.className = "sheetwrite-sort-level";
         const label = document.createElement("th");
         label.id = `${id}-level-${index}`;
         label.scope = "row";

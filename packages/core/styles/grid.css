@@ -679,9 +679,15 @@
 }
 
 /* The Sort dialog (src/sort-dialog.ts), as Excel's: the level buttons and
-   "My data has headers" over a table of levels, one row each of Column, Sort
-   On and Order. The selected level, which Delete and Copy Level act on, is
-   the selected row. */
+   "My data has headers" over a list of levels under one header row, Column,
+   Sort On and Order, one compact row per level. The selected level, which
+   Delete and Copy Level act on, is a highlighted row.
+
+   A level is its own row, not the menu row primitive: that primitive gives a
+   table cell a fixed control height, which a table only treats as a minimum,
+   so on a phone, where a level is a grid card, a padded cell around a
+   coarse-pointer control was shorter than the control and the control spilled
+   out of the selected level. Here every box takes its content's height. */
 .sheetwrite-sort-dialog {
   display: grid;
   gap: var(--sheetwrite-space-3);
@@ -701,8 +707,15 @@
 
 .sheetwrite-sort-levels {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
+}
+
+.sheetwrite-sort-levels th,
+.sheetwrite-sort-levels td {
+  padding: var(--sheetwrite-space-1);
+  vertical-align: middle;
 }
 
 .sheetwrite-sort-levels th {
@@ -717,21 +730,32 @@
 }
 
 .sheetwrite-sort-levels thead th {
-  padding: 0 var(--sheetwrite-space-1) var(--sheetwrite-space-1);
+  padding-block: 0;
   color: var(--sheetwrite-color-muted);
   font-size: var(--sheetwrite-text-sm);
 }
 
-.sheetwrite-sort-levels tr.sheetwrite-row > * {
-  padding: var(--sheetwrite-space-1);
+.sheetwrite-sort-level[aria-current="true"] > * {
+  background-color: var(--sheetwrite-color-selected);
+}
+
+.sheetwrite-sort-level > :first-child {
+  border-start-start-radius: var(--sheetwrite-radius-surface);
+  border-end-start-radius: var(--sheetwrite-radius-surface);
+}
+
+.sheetwrite-sort-level > :last-child {
+  border-start-end-radius: var(--sheetwrite-radius-surface);
+  border-end-end-radius: var(--sheetwrite-radius-surface);
 }
 
 .sheetwrite-sort-levels .sheetwrite-select {
   width: 100%;
 }
 
-/* On a phone each level is a card: its label over Column, then Sort On beside
-   a wider Order, so "Smallest to Largest" fits. The column names stay the
+/* On a phone each level is a card that holds its fields: its label over
+   Column, then Sort On beside a wider Order, so "Smallest to Largest" fits.
+   The selected card is outlined in the accent. The column names stay the
    controls' accessible names. */
 @media (max-width: 37.5em) {
   .sheetwrite-sort-levels thead {
@@ -743,19 +767,27 @@
     gap: var(--sheetwrite-space-2);
   }
 
-  .sheetwrite-sort-levels tr.sheetwrite-row {
+  .sheetwrite-sort-level {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    border-radius: var(--sheetwrite-radius);
+    gap: var(--sheetwrite-space-2);
+    padding: var(--sheetwrite-space-2);
+    border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+    border-radius: var(--sheetwrite-radius-surface);
   }
 
-  .sheetwrite-sort-levels tr.sheetwrite-row > th {
-    height: auto;
-    padding-bottom: 0;
+  .sheetwrite-sort-level[aria-current="true"] {
+    border-color: var(--sheetwrite-color-accent);
   }
 
-  .sheetwrite-sort-levels tr.sheetwrite-row > th,
-  .sheetwrite-sort-levels tr.sheetwrite-row > td:nth-child(2) {
+  .sheetwrite-sort-levels .sheetwrite-sort-level > * {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .sheetwrite-sort-level > th,
+  .sheetwrite-sort-level > td:nth-child(2) {
     grid-column: 1 / -1;
   }
 }
