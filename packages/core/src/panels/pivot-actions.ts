@@ -7,9 +7,7 @@
 
 import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
-import { alertDialog } from "../dialog.js";
 import { numberFormatDateKind } from "../general-entry.js";
-import { dialogHostOf } from "../grid-dialogs.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
@@ -17,7 +15,7 @@ import type { ContextMenuItem, Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { rejectionMessage } from "./panel-dom.js";
 import { type PivotCell, pivotCellAt, pivotOutputAt, pivotOutputCell } from "./pivot-cell.js";
-import { PIVOT_CANNOT_CHANGE, showPivotDetails } from "./pivot-drill.js";
+import { PIVOT_CANNOT_CHANGE, pivotAlert, showPivotDetails } from "./pivot-drill.js";
 import {
   AGGREGATION_LABELS,
   type PivotPlacement,
@@ -46,15 +44,10 @@ export interface PivotFieldListHooks {
   setShown(grid: Grid, shown: boolean): void;
 }
 
-function alert(grid: Grid, message: string): void {
-  const dialogs = dialogHostOf(grid);
-  if (dialogs) void alertDialog(dialogs, { title: "PivotTable", message });
-}
-
 /** Commit `next` for the pivot of `cell` as one undo step; a refusal is shown. */
 function commit(grid: Grid, cell: PivotCell, next: PivotDefinition): void {
   const message = rejectionMessage(grid.setPivot(next, cell.sheet));
-  if (message !== null) alert(grid, message);
+  if (message !== null) pivotAlert(grid, message);
 }
 
 /** The source field names of the pivot of `cell`, read without scanning its rows for types. */
@@ -440,19 +433,19 @@ export function pivotDoubleClick(
 export function editPivotCell(grid: Grid, address: CellAddress, text: string): void {
   const cell = pivotCellAt(grid, address);
   if (cell === null || cell.area !== "valueHeader" || cell.value === null) {
-    alert(grid, PIVOT_CANNOT_CHANGE);
+    pivotAlert(grid, PIVOT_CANNOT_CHANGE);
     return;
   }
   const name = text.trim();
   if (name === "") {
-    alert(grid, PIVOT_CANNOT_CHANGE);
+    pivotAlert(grid, PIVOT_CANNOT_CHANGE);
     return;
   }
   const taken = source_names(grid, cell).some(
     (field) => field.toLowerCase() === name.toLowerCase(),
   );
   if (taken) {
-    alert(grid, NAME_EXISTS);
+    pivotAlert(grid, NAME_EXISTS);
     return;
   }
   commit(grid, cell, setValueName(cell.pivot, cell.value, name));

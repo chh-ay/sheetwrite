@@ -6,8 +6,7 @@
 // a label or value filter that hides an item leaves its rows out too.
 // https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart
 
-import { alertDialog } from "../dialog.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { gridAlert } from "../grid-dialogs.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import type { CellScalar, Column } from "../types/cell.js";
 import type { CellAddress } from "../types/coordinates.js";
@@ -292,9 +291,9 @@ function detail_rows(
   return rows;
 }
 
-function alert(grid: Grid, message: string): void {
-  const dialogs = dialogHostOf(grid);
-  if (dialogs) void alertDialog(dialogs, { title: "PivotTable", message });
+/** Excel's PivotTable alert, such as "Cannot change this part of a PivotTable report." */
+export function pivotAlert(grid: Grid, message: string): void {
+  gridAlert(grid, "PivotTable", message);
 }
 
 /**
@@ -314,7 +313,7 @@ export function showPivotDetails(grid: Grid, address: CellAddress): void {
     );
   const source = cell && cell.area === "value" ? source_of(grid, cell.pivot) : null;
   if (!output || !cell || !source || cell.pivot.enableShowDetails === false) {
-    alert(grid, PIVOT_CANNOT_CHANGE);
+    pivotAlert(grid, PIVOT_CANNOT_CHANGE);
     return;
   }
 
@@ -385,7 +384,7 @@ export function showPivotDetails(grid: Grid, address: CellAddress): void {
 
   const result = grid.applyTransaction({ patches: [{ op: "addSheet", sheet: snapshot }] });
   if (result.status !== "applied") {
-    alert(
+    pivotAlert(
       grid,
       result.status === "rejected"
         ? (result.issues[0]?.message ?? PIVOT_CANNOT_CHANGE)

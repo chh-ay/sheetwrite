@@ -1148,7 +1148,7 @@ export class GridImpl implements Grid {
       },
       icons: () => this.config?.icons,
     };
-    registerDialogHost(this, this.dialog_host);
+    registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
