@@ -305,8 +305,7 @@
    does; each group's `data-fold` is the width, in rem, below which it goes.
    The scene's text scales with the card, so the ribbon keeps the same share
    of it between the size limits: Editing fits only once the text stops
-   growing, Number needs room for the font box's long name, and Alignment
-   goes once the text stops shrinking. */
+   growing, and Number and Alignment need room for the font box's long name. */
 @container sw-hub-art (width < 40rem) {
   .sw-hub-app__group[data-fold="40"] {
     display: none;
@@ -323,9 +322,16 @@
   }
 }
 
-/* On the narrowest phones the menu also drops its last two tabs. */
+@container sw-hub-art (width < 24rem) {
+  .sw-hub-app__group[data-fold="24"] {
+    display: none;
+  }
+}
+
+/* On the narrowest phones the menu also drops its last two tabs, and Font
+   its font box. */
 @container sw-hub-art (width < 22rem) {
-  .sw-hub-app__group[data-fold="22"],
+  .sw-hub-app__tools > u,
   .sw-hub-app__menu i:nth-child(n + 5) {
     display: none;
   }
@@ -343,8 +349,8 @@
   border-radius: 0;
 }
 
-/* The app's sheet has the workbook's seven columns, so it drops Rep and
-   Unit price on a mid-width card already, not only on a narrow one. */
+/* The app's sheet has the workbook's seven columns, so a mid-width card
+   already drops the wide ones, not only a narrow card. */
 @container sw-hub-art (width < 36rem) {
   .sw-hub-app__sheet {
     grid-template-columns: var(--hub-narrow-columns);

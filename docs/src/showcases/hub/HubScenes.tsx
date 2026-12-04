@@ -173,28 +173,37 @@ const APP_ORDERS = [
 ] as const;
 
 /**
- * The Sales sheet's first orders, with G2 selected. Rep and Unit price are
- * `wide`, so a narrow card drops them and keeps Date, Product and Revenue.
+ * The Sales sheet's first orders, with G2 selected. Only Date, Product and
+ * Revenue are not `wide`, so a narrow card keeps just those three.
  */
 const APP_ROWS: readonly SheetRow[] = [
-  ["", "A", "B", { text: "C", wide: true }, "D", "E", { text: "F", wide: true }, "G"],
+  [
+    "",
+    "A",
+    { text: "B", wide: true },
+    { text: "C", wide: true },
+    "D",
+    { text: "E", wide: true },
+    { text: "F", wide: true },
+    "G",
+  ],
   [
     "1",
     "Date",
-    "Region",
+    { text: "Region", wide: true },
     { text: "Rep", wide: true },
     "Product",
-    { text: "Units", num: true },
+    { text: "Units", num: true, wide: true },
     { text: "Unit price", num: true, wide: true },
     { text: "Revenue", num: true },
   ],
   ...APP_ORDERS.map(([date, region, rep, product, units, price, revenue], index): SheetRow => [
     String(index + 2),
     { text: date, num: true },
-    region,
+    { text: region, wide: true },
     { text: rep, wide: true },
     product,
-    { text: units, num: true },
+    { text: units, num: true, wide: true },
     { text: price, num: true, wide: true },
     index === 0 ? { text: revenue, num: true, tone: "selected" } : { text: revenue, num: true },
   ]),
@@ -210,10 +219,10 @@ const APP_ROWS_WITH_SPARES: readonly SheetRow[] = [
   ...Array.from({ length: APP_SPARE_ROWS }, (_, index): SheetRow => [
     String(APP_ROWS.length + index),
     "",
-    "",
+    { text: "", wide: true },
     { text: "", wide: true },
     "",
-    "",
+    { text: "", wide: true },
     { text: "", wide: true },
     "",
   ]),
@@ -252,7 +261,7 @@ function SpreadsheetScene() {
             </span>
             <small>Font</small>
           </span>
-          <span class="sw-hub-app__group" data-fold="22">
+          <span class="sw-hub-app__group" data-fold="24">
             <span class="sw-hub-app__tools">
               <b data-glyph="left" />
               <b data-glyph="center" />
@@ -284,7 +293,7 @@ function SpreadsheetScene() {
           class="sw-hub-app__sheet"
           letters
           columns="auto 0.9fr 0.8fr 0.8fr 1.1fr 0.6fr 0.8fr 0.9fr"
-          narrow_columns="auto 0.9fr 0.8fr 1.1fr 0.6fr 0.9fr"
+          narrow_columns="auto 1fr 1.2fr 1fr"
           row_tones={APP_SPARE_TONES}
           rows={APP_ROWS_WITH_SPARES}
         />
