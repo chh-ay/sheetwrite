@@ -87,6 +87,10 @@ impl CellSink for SubtotalFold {
     fn other(&mut self) {
         self.push_other();
     }
+
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        self.push_error(error)
+    }
 }
 
 /// The function and hidden rows of a SUBTOTAL code, or the error a code that

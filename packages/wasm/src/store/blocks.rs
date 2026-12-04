@@ -8,6 +8,21 @@ pub(crate) const BLOCK_INVALID: u32 = 1;
 const BLOCK_SOURCE_INVALID: u32 = 2;
 pub(crate) const BLOCK_RESOURCE_LIMIT: u32 = 3;
 
+/// The source a packed entry writes: a number or boolean carries its number,
+/// text the pool id `string_id` gives, and an error its `FormulaError` slot as
+/// its number. Any other entry, and an error number that names no error,
+/// writes an empty cell. Blocks without text keep no ids, so only text reads one.
+fn packed_literal(kind: u8, number: f64, string_id: impl FnOnce() -> u32) -> (u8, u64) {
+    match kind {
+        KIND_NUMBER | KIND_BOOL => (kind, encode_num(number)),
+        KIND_STRING => (KIND_STRING, encode_str_id(string_id())),
+        KIND_ERROR => (0..FormulaError::COUNT as u64)
+            .find(|&slot| slot as f64 == number)
+            .map_or((KIND_EMPTY, 0), |slot| (KIND_ERROR, slot)),
+        _ => (KIND_EMPTY, 0),
+    }
+}
+
 /// Entry indexes of a sparse block grouped by block column: column `c` owns
 /// `entries[starts[c]..starts[c + 1]]`, in caller entry order.
 struct SparseColumns {
@@ -95,11 +110,9 @@ impl SparseLiteralBlock<'_> {
     }
 
     fn cell(&self, index: usize) -> (usize, u8, u64, u32) {
-        let (kind, payload) = match self.kinds[index] {
-            KIND_NUMBER | KIND_BOOL => (self.kinds[index], encode_num(self.numbers[index])),
-            KIND_STRING => (KIND_STRING, encode_str_id(self.string_ids[index])),
-            _ => (KIND_EMPTY, 0),
-        };
+        let (kind, payload) = packed_literal(self.kinds[index], self.numbers[index], || {
+            self.string_ids[index]
+        });
         (
             self.start.0 + self.offsets[index] as usize / self.dimensions.1,
             kind,
@@ -402,11 +415,7 @@ impl CellStore {
             let (kind, payload) = if source.is_some() {
                 (KIND_FORMULA, 0)
             } else {
-                match kinds[index] {
-                    KIND_NUMBER | KIND_BOOL => (kinds[index], encode_num(numbers[index])),
-                    KIND_STRING => (KIND_STRING, encode_str_id(string_ids[index])),
-                    _ => (KIND_EMPTY, 0),
-                }
+                packed_literal(kinds[index], numbers[index], || string_ids[index])
             };
 
             let accepted = self.replace_cell_source(CellSourceWrite {
@@ -720,11 +729,8 @@ impl CellStore {
                 if source_kinds.get(offset).is_some_and(|&source| source != 0) {
                     return (KIND_FORMULA, 0, styles[offset]);
                 }
-                let (kind, payload) = match kinds[offset] {
-                    KIND_NUMBER | KIND_BOOL => (kinds[offset], encode_num(numbers[offset])),
-                    KIND_STRING => (KIND_STRING, encode_str_id(string_ids[offset])),
-                    _ => (KIND_EMPTY, 0),
-                };
+                let (kind, payload) =
+                    packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
                 (kind, payload, styles[offset])
             },
         ) {

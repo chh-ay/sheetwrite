@@ -207,9 +207,9 @@ describe("Format Cells", () => {
     expect(dialog.contains(list)).toBe(true);
     expect(active()).toBe("General");
     key("ArrowDown");
-    expect(active()).toBe("Left");
+    expect(active()).toBe("Left (Indent)");
     key("End");
-    expect(active()).toBe("Right");
+    expect(active()).toBe("Distributed (Indent)");
     key("Home");
     expect(active()).toBe("General");
     key("c");
@@ -222,13 +222,57 @@ describe("Format Cells", () => {
     expect(dialog.open).toBe(true);
 
     key("r");
-    expect(active()).toBe("Right");
+    expect(active()).toBe("Right (Indent)");
     key("Enter");
     expect(horizontal.getAttribute("aria-expanded")).toBe("false");
     expect(horizontal.value).toBe("right");
-    expect(horizontal.textContent).toBe("Right");
+    expect(horizontal.textContent).toBe("Right (Indent)");
     await answerDialog(host, "OK");
     expect(cell(1, 1).style.align).toBe("right");
+  });
+
+  // Excel's Alignment tab: an indent for Left, Right and Distributed, Shrink
+  // to fit for text that does not wrap, and Orientation's Vertical Text or
+  // angle (https://support.microsoft.com/en-us/office/align-or-rotate-text-in-a-cell-8b9d6b3a-1a2f-4ab5-9e61-81e3fd4bbe39).
+  it("applies the Alignment tab's indent, Shrink to fit and orientation, and opens on it from Orientation", async () => {
+    grid.setSelection({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 1, col: 1 } },
+    });
+    grid.actions.formatCells({ tab: "alignment" });
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    const panels = [...dialog.querySelectorAll<HTMLElement>("[role=tabpanel]")];
+    expect(panels.map((panel) => panel.hidden)).toEqual([true, false, true, true, true]);
+
+    const indent = control(dialog, "Indent", HTMLInputElement);
+    const shrink = control(dialog, "Shrink to fit", HTMLInputElement);
+    const degrees = control(dialog, "Degrees", HTMLInputElement);
+    set_value(control(dialog, "Horizontal", HTMLButtonElement), "center");
+    expect(indent.disabled).toBe(true);
+    set_value(control(dialog, "Horizontal", HTMLButtonElement), "right");
+    expect(indent.disabled).toBe(false);
+    set_value(indent, "2");
+    const wrap = control(dialog, "Wrap text", HTMLInputElement);
+    wrap.click();
+    expect(shrink.disabled).toBe(true);
+    wrap.click();
+    expect(shrink.disabled).toBe(false);
+    shrink.click();
+    set_value(degrees, "-30");
+    await answerDialog(host, "OK");
+    expect(cell(1, 1).style).toEqual({
+      align: "right",
+      indent: 2,
+      shrinkToFit: true,
+      textRotation: -30,
+    });
+
+    const again = await open_format_cells();
+    show_tab(again, "Alignment");
+    press(again, "Vertical text");
+    expect(control(again, "Degrees", HTMLInputElement).disabled).toBe(true);
+    await answerDialog(host, "OK");
+    expect(cell(1, 1).style.textRotation).toBe("vertical");
   });
 
   it("shows a custom code's sample in its section's color, and keeps OK from closing while the code is empty", async () => {

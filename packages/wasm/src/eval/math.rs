@@ -476,6 +476,20 @@ impl SubtotalFold {
         }
     }
 
+    /// A reference cell holding `error`. SUBTOTAL 2 (COUNT) skips it and 3
+    /// (COUNTA) counts it, as COUNT and COUNTA do; any other function
+    /// returns it.
+    pub(super) const fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        match self.function {
+            2 => Ok(()),
+            3 => {
+                self.push_other();
+                Ok(())
+            }
+            _ => Err(error),
+        }
+    }
+
     fn add(&mut self, number: f64) {
         self.count += 1;
         match self.function {
