@@ -149,9 +149,13 @@ Supported native hyperlinks, conditional formats, tables, validation and notes a
 
 Import reads each workbook and sheet-level defined name. A name that refers to one range becomes a range name. Any other definition, such as a constant, an error value or an expression, becomes a formula name that holds it. Excel writes a name that holds `#N/A` for each slicer and timeline, such as `Slicer_Region` or `NativeTimeline_OrderDate`, and `Sheet1!#REF!` for a name whose cells were deleted. These import as names, and a formula that uses one returns the error, as in Excel. The slicer and timeline parts themselves are kept for Excel; see [Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines).
 
-Reserved `_xlnm.` names, names with external references and names with an invalid `localSheetId` are dropped with warnings. So is a name that a store would refuse: its formula does not parse (Sheetwrite does not read a name qualified with a sheet, such as `=Sheet1!Rate`), it refers to a sheet the workbook does not have, or Sheetwrite does not accept its spelling. That warning has the code `unsupported-feature`, the name in `name`, and the reason in `message`; the rest of the workbook imports.
+A sheet's print area and print titles (`_xlnm.Print_Area` and `_xlnm.Print_Titles`) import as names scoped to their sheet, `Print_Area` and `Print_Titles`, as Excel's Name Manager lists them, and export as Excel's names again. Other reserved `_xlnm.` names, names with external references and names with an invalid `localSheetId` are dropped with warnings. So is a name that a store would refuse: its formula does not parse (Sheetwrite does not read a name qualified with a sheet, such as `=Sheet1!Rate`), it refers to a sheet the workbook does not have, or Sheetwrite does not accept its spelling. That warning has the code `unsupported-feature`, the name in `name`, and the reason in `message`; the rest of the workbook imports.
 
 `SheetwriteStore.fromSnapshot` does not drop names. A snapshot that your code builds or saved with a name the engine refuses fails with an `invalid-snapshot` error whose `context.name` is that name, so a store never discards part of your data without telling you.
+
+## Sheet views
+
+Each sheet takes the view of the file's first window: its frozen panes, active cell, zoom (`Sheet.zoom`, from 0.1 to 4 for Excel's 10 % to 400 %), Sheet Right-to-Left (`Sheet.rightToLeft`) and split (`Sheet.split`: where the split bars sit, in CSS pixels, and the first cell of the pane below and right of them). Export writes them back in the sheet's `<sheetView>`. Frozen panes replace a split, as Excel keeps one or the other.
 
 ## Hyperlinks
 
@@ -165,7 +169,7 @@ Sheetwrite never calls `window.open`. Ctrl/Meta-click, the cell menu's **Open Hy
 
 Rules run in array order. Earlier rules have style precedence. A matching `stopIfTrue` rule stops later rules from applying to that cell. Formula predicates are anchored at the rule range's top-left: relative A1 references move per cell; `$`-absolute components stay fixed.
 
-A sheet supports at most 32 rules. One predicate formula is limited to 8,192 characters. SpreadsheetML `cellIs`, blank/text and expression rules round-trip with priority and stop behavior. Color scales, data bars, icon sets and unrepresentable differential styles enter neither the live model nor the renderer. Import emits a deterministic `format-loss` warning naming the dropped rule kind.
+A sheet supports at most 65,536 rules. One predicate formula is limited to 8,192 characters. Every SpreadsheetML rule type round-trips with priority and stop behavior: cell-value comparisons with all operators and reference operands, text, blank, error, date, top/bottom, average, duplicate and unique rules, colour scales, data bars and icon sets, with the Excel 2010 (x14) extensions of data bars and icon sets. x14 rules of other types and unrepresentable differential styles enter neither the live model nor the renderer; import emits a deterministic `format-loss` warning naming the dropped rule kind. See [Conditional formats](/docs/features/formatting/conditional-formats/#xlsx-import-and-export) for the mapping.
 
 ## Options and limits
 

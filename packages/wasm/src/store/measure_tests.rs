@@ -2,6 +2,7 @@
 //! test selects each cell's rows itself and evaluates the same formula as an
 //! ordinary cell formula over a scratch range holding only those rows.
 
+use super::pivot_tests::output_options;
 use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
@@ -227,9 +228,11 @@ impl MeasureFixture {
         for channel in KEPT_CHANNELS {
             numbers.extend([FILTER_NUMBER, channel]);
         }
-        // No sort, the flags, no label or value filters, groups,
-        // calculated fields, Show Values As or value sorts.
-        numbers.extend([0.0, f64::from(flags), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        // No sort, the flags, no label or value filters, groups, calculated
+        // fields, Show Values As or value sorts, and the layout.
+        numbers.extend([0.0, f64::from(flags & (ROW_TOTALS | COLUMN_TOTALS))]);
+        numbers.extend([0.0; 6]);
+        numbers.extend(output_options(rows.len(), columns.len(), flags));
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),
@@ -268,23 +271,26 @@ impl MeasureFixture {
         assert_eq!(status[0], 0, "the pivot shows output");
         let (out_rows, out_cols) = (status[3] as usize, status[4] as usize);
         let label_cols = if flags & TABULAR != 0 { rows.len() } else { 1 };
-        let header_rows = status[5] as usize;
+        let (header_rows, page_rows) = (status[5] as usize, status[7] as usize);
         let mut cells = Vec::new();
         let mut outer = Value::Blank;
+        let mut previous = Vec::new();
 
         for out_row in header_rows..out_rows {
             let row_labels = if flags & TABULAR != 0 {
-                (0..label_cols)
+                let labels = (0..label_cols)
                     .map(|col| self.output_value(out_row, col))
-                    .collect()
+                    .collect();
+                tabular_path(labels, &mut previous)
             } else {
                 compact_path(rows, self.output_value(out_row, 0), &mut outer)
             };
             for out_col in label_cols..out_cols {
                 let slot = (out_col - label_cols) % self.measures;
-                // Row 0 holds "Column Labels"; column field `k` labels row `k + 1`.
+                // The report filter rows, then "Column Labels"; column field
+                // `k` labels the next row `k`.
                 let col_labels = (0..columns.len())
-                    .map(|row| self.output_value(row + 1, out_col - slot))
+                    .map(|row| self.output_value(page_rows + row + 1, out_col - slot))
                     .collect();
                 cells.push(LabeledCell {
                     slot,
@@ -385,9 +391,15 @@ fn matches_path(order: &Order, fields: &[usize], labels: &[Value]) -> bool {
     true
 }
 
-/// Whether `label` names a subtotal ("Total") or the grand total.
+/// Whether `label` names a subtotal ("Total") or a grand total ("Grand
+/// Total", or "Total <caption>" for one of several value fields).
 fn is_total(label: &Value) -> bool {
-    *label == Value::text("Total") || *label == Value::text("Grand Total")
+    match label {
+        Value::Text(text) => {
+            &**text == "Total" || &**text == "Grand Total" || text.starts_with("Total ")
+        }
+        Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => false,
+    }
 }
 
 /// The full label path of a compact row. Compact rows name only their own
@@ -402,6 +414,38 @@ fn compact_path(rows: &[usize], label: Value, outer: &mut Value) -> Vec<Value> {
         return path;
     }
     vec![outer.clone(), label]
+}
+
+/// The full label path of a tabular row. An outer label shows on the first
+/// row of its block only, so a blank takes the label above it, and
+/// "<item> Total" is that item's subtotal.
+fn tabular_path(labels: Vec<Value>, previous: &mut Vec<Value>) -> Vec<Value> {
+    let width = labels.len();
+    let mut path = Vec::with_capacity(width + 1);
+    for (col, label) in labels.into_iter().enumerate() {
+        if is_total(&label) {
+            path.push(label);
+            break;
+        }
+        let subtotal = match &label {
+            Value::Text(text) => text.strip_suffix(" Total").map(Value::text),
+            _ => None,
+        };
+        if let Some(item) = subtotal {
+            path.extend([item, Value::text("Total")]);
+            break;
+        }
+        path.push(if label == Value::Blank {
+            previous.get(col).cloned().unwrap_or(Value::Blank)
+        } else {
+            label
+        });
+    }
+    path.resize(width, Value::Blank);
+    if !path.iter().any(is_total) {
+        previous.clone_from(&path);
+    }
+    path
 }
 
 #[test]
@@ -435,13 +479,15 @@ fn measure_errors_show_in_their_cells_and_a_missing_measure_at_the_anchor() {
         "=SUM(orders[qty])",
     ]);
     fixture.install(&[REGION], &[], ROW_TOTALS);
+    // Below the channel report filter's rows.
+    let top = fixture.store.pivot_status(fixture.output)[7] as usize;
     assert_eq!(
-        settled(&fixture.store, fixture.output, 0, 1),
+        settled(&fixture.store, fixture.output, top, 1),
         Value::text("Measure 0"),
         "the measure name heads its value column",
     );
     let errors: Vec<Value> = (1..=3)
-        .map(|col| settled(&fixture.store, fixture.output, 2, col))
+        .map(|col| settled(&fixture.store, fixture.output, top + 2, col))
         .collect();
     assert_eq!(
         errors,

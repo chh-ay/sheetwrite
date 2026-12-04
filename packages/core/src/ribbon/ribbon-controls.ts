@@ -209,11 +209,14 @@ function render_button(spec: RibbonButtonSpec, context: RibbonContext): RibbonCo
       const title = command_title(spec, context.grid);
       if (button.title !== title) button.title = title;
 
-      const pressed_by = spec.toggle ? spec.availability : "view";
-      if (pressed_by === "edit" || pressed_by === "view") return;
-
-      const activity = state(pressed_by).activity;
-      const next = activity === "mixed" ? "mixed" : String(activity === "active");
+      let next: string;
+      if (spec.pressed !== undefined) next = String(spec.pressed(context.grid));
+      else {
+        const pressed_by = spec.toggle ? spec.availability : "view";
+        if (pressed_by === "edit" || pressed_by === "view") return;
+        const activity = state(pressed_by).activity;
+        next = activity === "mixed" ? "mixed" : String(activity === "active");
+      }
       if (next === pressed) return;
       pressed = next;
       button.setAttribute("aria-pressed", next);
@@ -231,6 +234,7 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
     item.setAttribute("role", "menuitem");
     item.tabIndex = -1;
     if (entry.description !== undefined) item.title = entry.description;
+    if (entry.keyTip !== undefined) item.dataset.keyTip = entry.keyTip;
     if (entry.icon !== undefined) item.appendChild(iconSlot(entry.icon, context.icons));
     item.appendChild(row_label(entry.label));
     item.addEventListener("mousedown", keep_focus);
@@ -1008,6 +1012,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
 export function renderControl(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
   const view = render_spec(spec, context);
   view.element.dataset.command = spec.id;
+  if (spec.keyTip !== undefined) view.element.dataset.keyTip = spec.keyTip;
   return view;
 }
 

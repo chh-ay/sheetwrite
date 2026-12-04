@@ -1,6 +1,3 @@
-import { SheetwriteStore } from "@sheetwrite/core";
-import type * as formulas from "@sheetwrite/formulas";
-
 import type { FormulaOutput } from "./formula-artifact.js";
 import {
   dependencyClosureFormulas,
@@ -350,8 +347,12 @@ function constant_edit_fixture(count: number): TimedFixture {
   };
 }
 
-/** Measure the single-cell transaction used by Grid, not the scalar WASM adapter. */
-export function gridConstantEditSample(count: number) {
+/**
+ * Measure the single-cell transaction used by Grid, not the scalar WASM adapter. Core loads only
+ * after formula-engine.ts chose the engine families: a static import would load every family.
+ */
+export async function gridConstantEditSample(count: number) {
+  const { SheetwriteStore } = await import("@sheetwrite/core");
   const store = new SheetwriteStore(
     {
       activeSheet: "constant-edit",
@@ -1089,12 +1090,19 @@ function conditional_window_output(size: number): number {
   return matches;
 }
 
-/** Set bits in the conditional-match words at the end of a packed window. */
+/**
+ * Set bits in the conditional-match words at the end of a packed window.
+ * Version 2 lists the count of rules that reach the window and their
+ * indices first; a gate base built before it packs only the masks.
+ */
 function packed_conditional_matches(packed: Uint8Array): number {
   const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
-  const words = view.getUint32(32, true);
+  const section_words = view.getUint32(32, true);
+  const section_start = packed.byteLength - section_words * 4;
+  const lists_rules = view.getUint32(4, true) >= 2 && section_words > 0;
+  const list_words = lists_rules ? 1 + view.getUint32(section_start, true) : 0;
   let matches = 0;
-  for (let offset = packed.byteLength - words * 4; offset < packed.byteLength; offset += 4) {
+  for (let offset = section_start + list_words * 4; offset < packed.byteLength; offset += 4) {
     for (let word = view.getUint32(offset, true); word !== 0; word &= word - 1) matches++;
   }
   return matches;
@@ -1127,6 +1135,8 @@ function conditional_format_window_fixture(size: number): TimedFixture {
     ]),
     [...CONDITIONAL_WINDOW_FORMULAS, ""],
     new Uint8Array(rule_count),
+    new Float64Array(0),
+    [],
   );
   const cols = Uint32Array.from({ length: CONDITIONAL_WINDOW_COLS }, (_, col) => col);
   let packed: Uint8Array = new Uint8Array();
@@ -2217,8 +2227,7 @@ export function measurePivotFixturePayload(): { numbers: Float64Array; strings: 
  * The timed run changes the first order's amount, so every cell updates.
  */
 function measure_pivot_fixture(count: number): TimedFixture {
-  // Only the full engine has pivots and measures.
-  const store = new CellStore() as unknown as InstanceType<formulas.EngineInstance["CellStore"]>;
+  const store = new CellStore();
   const orders = store.addSheet(ORDER_COLUMNS.length, count + 1);
   const output = store.addSheet(
     1 + 4 * ORDER_MEASURES.length,
@@ -2516,21 +2525,13 @@ export function pivotFixturePayload(
 
 const PIVOT_ID = "pivot";
 
-/** A store whose engine has pivot tables: the full engine. */
-type PivotStore = CellStore &
-  Pick<InstanceType<typeof formulas.CellStore>, "setPivots" | "pivotStatus">;
-
-function has_pivots(store: CellStore): store is PivotStore {
-  return "setPivots" in store && "pivotStatus" in store;
-}
-
 /**
  * The pivot benchmark's pivot: three row fields, one column field, SUM and
  * AVERAGE. The timed run installs it and recalculates; restoring removes it.
  */
 function pivot_rebuild_fixture(rows: number): TimedFixture {
   const store = new CellStore();
-  assert(has_pivots(store), "the full engine has pivot tables");
+  assert(typeof store.setPivots === "function", "the engine has pivot tables");
   const source = pivot_source_sheet(store, rows);
   const output = store.addSheet(PIVOT_OUTPUT_COLS, PIVOT_OUTPUT_ROWS);
   store.commitSources();
@@ -2608,7 +2609,7 @@ function pivot_data_value(index: number): number {
  */
 function get_pivot_data_many_fixture(count: number, edit: "unrelated" | "source"): TimedFixture {
   const store = new CellStore();
-  assert(has_pivots(store), "the full engine has pivot tables");
+  assert(typeof store.setPivots === "function", "the engine has pivot tables");
   const source = pivot_source_sheet(store, PIVOT_DATA_SOURCE_ROWS);
   const pivot = store.addSheet(PIVOT_OUTPUT_COLS, PIVOT_OUTPUT_ROWS);
   const calc = store.addSheet(2, count);

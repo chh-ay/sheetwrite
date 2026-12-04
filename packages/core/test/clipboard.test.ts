@@ -373,15 +373,30 @@ describe("ClipboardController", () => {
     expect(await cut).toBe("empty");
   });
 
-  it("pasteValues writes the resolved literal and no formula", async () => {
+  // A typed #N/A is an error value in Excel; a paste, a paste of values and a
+  // paste from another app keep it one. A paste of values writes a formula's
+  // resolved value and no formula.
+  it("keeps a typed error constant an error, and a formula its value, through paste values", async () => {
     const h = clipboard_harness();
+    h.apply([{ op: "set", addr: h.at(0, 1), value: { kind: "error", error: "#N/A" } }]);
     h.set(0, 2, "=5*3");
-    await h.copy(0, 2);
+    const error_at = (row: number, col: number) => h.store.getCell(h.at(row, col)).error;
 
-    h.select(2, 2);
+    await h.copy(0, 1, 0, 2);
+    await h.paste(2, 1);
+    h.select(3, 1);
     await h.clipboard.pasteValues();
+    h.clip.items = [];
+    h.clip.text = "#DIV/0!\t'#N/A";
+    await h.paste(4, 1);
 
-    expect([h.value(2, 2), h.formula(2, 2)]).toEqual([15, null]);
+    expect([error_at(2, 1), error_at(3, 1), error_at(4, 1), error_at(4, 2)]).toEqual([
+      "#N/A",
+      "#N/A",
+      "#DIV/0!",
+      undefined,
+    ]);
+    expect([h.value(3, 2), h.formula(3, 2)]).toEqual([15, null]);
   });
 
   it("neutralizes injection prefixes in external text, never producing a formula", async () => {

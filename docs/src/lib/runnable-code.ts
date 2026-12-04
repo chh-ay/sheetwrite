@@ -14,7 +14,6 @@
 export const RUNNABLE_IMPORTS = [
   "@sheetwrite/core",
   "@sheetwrite/core/styles.css",
-  "@sheetwrite/formulas",
   "@sheetwrite/charts",
 ] as const;
 

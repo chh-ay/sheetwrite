@@ -98,10 +98,10 @@ These `CellStyle` fields control text. All of them are optional.
 | `fontSize` | `number` | Font size in CSS pixels. Without one, the cell uses the workbook default font's size, else the theme font's. |
 | `bold` | `boolean` | Bold text. |
 | `italic` | `boolean` | Italic text. |
-| `underline` | `boolean` | Underlined text. |
+| `underline` | `boolean \| "double" \| "singleAccounting" \| "doubleAccounting"` | Underlined text: `true` is Excel's Single underline, and the others are Excel's Double, Single Accounting and Double Accounting underlines. Single and Double underline the text; the accounting underlines sit lower and run across the cell. XLSX files keep them as `<u val>`. |
 | `strikethrough` | `boolean` | Struck-through text. |
 | `color` | `string` | Hex text color, for example `"#111111"`. |
-| `align` | `CellAlign` | Horizontal alignment, Excel's Format Cells › Alignment › Horizontal. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. See [Horizontal alignment](#horizontal-alignment). |
+| `align` | `CellAlign` | Horizontal alignment, Excel's Format Cells › Alignment › Horizontal. Left and Right keep their side on a [right-to-left sheet](/docs/features/grid/options-and-presentation/#right-to-left-sheets) too. Omitted follows Excel's General rule, whatever the column type: TRUE and FALSE centered, numbers and dates at the right (at the left of a right-to-left sheet), and text by its own direction on any sheet: at the left, or at the right when its first letter is in a right-to-left script such as Hebrew or Arabic. See [Horizontal alignment](#horizontal-alignment). |
 | `verticalAlign` | `"top" \| "middle" \| "bottom" \| "justify" \| "distributed"` | Vertical alignment. Omitted means centered. `"justify"` puts the first line at the top of the cell and the last at the bottom; `"distributed"` leaves the same space above, between and below the lines. Both wrap the text. |
 | `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, right-aligned text left, and distributed text in from both edges, by about one character (9 px at 100 % zoom). Other alignments ignore it. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |

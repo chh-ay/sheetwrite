@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { SheetRegistry } from "../src/store/sheet-registry.js";
-import type { RecomputingCellStore } from "../src/store/wasm-contract.js";
 import { decodePackedWindow, StoreWindowReader } from "../src/store/window-reader.js";
 import { KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING } from "../src/store/wire-tags.js";
 import { StyleDictionary } from "../src/style-dictionary.js";
@@ -26,7 +27,8 @@ function make_packed_window(): Uint8Array {
   const string_index = new Int32Array([-1, -1, 0, -1]);
   const style_ids = new Uint32Array([0, 1, 1, 0]);
   const style_dict = new Uint32Array([4, 9]);
-  const cond_matches = new Uint32Array([0, 2, 1, 0]);
+  // Rules 0 and 1 reach the window; then one mask word per cell.
+  const cond_matches = new Uint32Array([2, 0, 1, 0, 2, 1, 0]);
   const numbers_start = (HEADER_BYTES + kinds.length + 7) & ~7;
   const string_ids_start = numbers_start + numbers.byteLength;
   const string_index_start = string_ids_start + string_ids.byteLength;
@@ -38,7 +40,7 @@ function make_packed_window(): Uint8Array {
   const header = new DataView(packed.buffer);
   for (const [index, value] of [
     0x3157_4e53,
-    1,
+    2,
     HEADER_BYTES,
     total_bytes,
     2,
@@ -117,7 +119,7 @@ function make_epoch_reader() {
     persistedCellData: () => new Float64Array([1, 0, KIND_STRING, 0, 0, 0, 0, 0]),
   };
   const reader = new StoreWindowReader(
-    wasm as unknown as RecomputingCellStore,
+    wasm as unknown as CellStore,
     sheet_registry(makeWorkbook(2), [["s1", 0]]),
     new StyleDictionary(),
   );

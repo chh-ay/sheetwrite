@@ -63,7 +63,16 @@ fn store_with_rules() -> (CellStore, usize) {
     nums.push(4.0);
     let mut sources: Vec<String> = FORMULAS.iter().map(|source| (*source).to_owned()).collect();
     sources.push(String::new());
-    store.set_conditional_rules(sheet, &kinds, &bounds, &nums, sources, &vec![0; rules]);
+    store.set_conditional_rules(
+        sheet,
+        &kinds,
+        &bounds,
+        &nums,
+        sources,
+        &vec![0; rules],
+        &[],
+        Vec::new(),
+    );
     (store, sheet)
 }
 

@@ -303,9 +303,9 @@ describe("export", () => {
     expect(DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS).toEqual({
       maxInputBytes: 32 * 1024 * 1024,
       maxOutputBytes: 64 * 1024 * 1024,
-      maxRows: 1_000_000,
+      maxRows: 1_048_576,
       maxColumns: 16_384,
-      maxCells: 1_000_000,
+      maxCells: 4_194_304,
       maxFieldBytes: 1 * 1024 * 1024,
       maxWriterWindowRows: 4_096,
     });

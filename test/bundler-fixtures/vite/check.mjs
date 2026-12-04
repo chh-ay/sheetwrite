@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
+import { ENGINE_FAMILIES_ROLE, engineFamilyAssets } from "../engine-families.mjs";
 import { assertIconSheetEmitted } from "../icon-sheet.mjs";
 import { attributeEntry, attributionProvenance } from "../module-attribution.mjs";
 
@@ -30,6 +31,16 @@ async function walk(directory) {
   return nested.flat();
 }
 
+// The family modules are assets of the engine's first chunk, so the manifest lists
+// them under every entry; the engine fetches each one only when a formula needs it.
+const families = await engineFamilyAssets(
+  "Vite",
+  (await walk(root))
+    .map((path) => relative(root, path).replaceAll("\\", "/"))
+    .filter((path) => path.endsWith(".wasm")),
+  (file) => resolve(root, file),
+);
+
 function add_file(file, role) {
   const kind = file.endsWith(".js")
     ? "javascript"
@@ -43,7 +54,7 @@ function add_file(file, role) {
   if (previous_kind && previous_kind !== kind) throw new Error(`Vite asset ${file} changed kind`);
   kind_by_file.set(file, kind);
   const roles = roles_by_file.get(file) ?? new Set();
-  roles.add(role);
+  roles.add(families.has(file) ? ENGINE_FAMILIES_ROLE : role);
   roles_by_file.set(file, roles);
 }
 
@@ -264,11 +275,10 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
 }
 
 // The grid UI that loads on first use (packages/core/src/lazy-ui.ts): each
-// module is a dynamic entry of its own and in no framework's first load. The
-// shell imports the sheet tabs itself, so its first load is not checked.
-// Rolldown may emit a dynamic entry as a facade over a chunk it shares with a
-// static importer (the shell's tabs), so the marker is looked for in every
-// chunk that loading the entry loads.
+// module is a dynamic entry of its own and in no framework's or the shell's
+// first load. Rolldown may emit a dynamic entry as a facade over a chunk it
+// shares, so the marker is looked for in every chunk that loading the entry
+// loads.
 const LAZY_GRID_UI_MARKERS = {
   "context-menu.js": "sheetwrite-context-menu-item-disabled",
   "sheet-tabs.js": "data-tabs-cut-start",
@@ -278,7 +288,7 @@ const LAZY_GRID_UI_MARKERS = {
   "object-layer.js": "sheetwrite-object-fallback",
 };
 const grid_initial_chunks = new Set(
-  ["index.html", "react.html", "svelte.html", "vue.html"].flatMap((html) => [
+  ["index.html", "react.html", "svelte.html", "vue.html", "shell.html"].flatMap((html) => [
     ...static_graphs_by_html.get(html),
   ]),
 );
@@ -350,7 +360,8 @@ for (const file of history_wasm_files) {
 }
 
 const default_wasm_files = wasm_files.filter(
-  (file) => !query_wasm_files.includes(file) && !history_wasm_files.includes(file),
+  (file) =>
+    !query_wasm_files.includes(file) && !history_wasm_files.includes(file) && !families.has(file),
 );
 if (default_wasm_files.length !== 1) {
   throw new Error(`Expected one default Vite WASM asset, got ${default_wasm_files.length}`);
@@ -358,6 +369,9 @@ if (default_wasm_files.length !== 1) {
 
 if (!roles_by_file.has(default_wasm_files[0])) {
   for (const role of initial_roles) add_file(default_wasm_files[0], role);
+}
+for (const file of families.keys()) {
+  if (!roles_by_file.has(file)) add_file(file, ENGINE_FAMILIES_ROLE);
 }
 for (const file of public_files) {
   if (!roles_by_file.has(file)) throw new Error(`Unclassified Vite emitted asset: ${file}`);

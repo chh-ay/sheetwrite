@@ -7,9 +7,9 @@ import { scanColumnValues } from "../data-window-reads.js";
 import { compareScalars, sourceDataRange } from "../panels/pivot-model.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
-import { PIVOT_ERRORS } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
+import { ERROR_SENTINELS } from "../store/wire-tags.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -63,17 +63,24 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
     const kinds = output.takeKinds();
     const numbers = output.takeNumbers();
     const texts = output.takeTexts();
-    const [rows = 0, cols = 0, header_rows = 0, label_cols = 0] = output.layout();
+    const [rows = 0, cols = 0, header_rows = 0, label_cols = 0, page_rows = 0] = output.layout();
     let text = 0;
     const cells = Array.from(kinds, (kind, cell): CellScalar => {
       const number = numbers[cell] ?? 0;
       if (kind === 1) return number;
       if (kind === 2) return texts[text++] ?? "";
       if (kind === 3) return number !== 0;
-      if (kind === 4) return PIVOT_ERRORS[number] ?? "#VALUE!";
+      if (kind === 4) return ERROR_SENTINELS[number] ?? "#VALUE!";
       return null;
     });
-    return { cells, rows, cols, headerRows: header_rows, labelCols: label_cols };
+    return {
+      cells,
+      rows,
+      cols,
+      headerRows: header_rows,
+      labelCols: label_cols,
+      pageRows: page_rows,
+    };
   } finally {
     output.free();
   }

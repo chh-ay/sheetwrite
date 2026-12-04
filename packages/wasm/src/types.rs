@@ -50,11 +50,11 @@ pub(crate) const fn is_source_kind(kind: u8) -> bool {
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
 pub(crate) const FORMULA_RECURSION_LIMIT: usize = 256;
-/// Bounds the cells one formula reads from ranges; past it the formula
-/// resolves to `#NUM!`. Excel has no such limit; this one bounds the memory
-/// a range copied into a list takes (24 MB per million cells on WASM). Four
-/// whole columns at Excel's 1,048,576-row limit fit, so `SUM(A:D)` works on a
-/// sheet as tall as Excel's.
+/// Bounds the cells one formula copies from ranges into a list; past it the
+/// formula resolves to `#NUM!`. Excel has no such limit; this one bounds the
+/// memory of the copy (24 MB per million cells on WASM), four whole columns at
+/// Excel's 1,048,576-row limit. Reductions and criteria functions that read
+/// ranges in place (`SUM`, `COUNTIFS`, ...) don't copy, so it doesn't apply.
 pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// The most arguments one function call takes. Excel's specifications and
 /// limits give 255; Excel refuses a formula with more, and so does the
@@ -835,7 +835,8 @@ impl FormulaEntry {
         #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
-            crate::eval::analysis::ast_calls_pivot_data(&ast, names),
+            (features.pivot_data || features.names)
+                && crate::eval::analysis::ast_calls_pivot_data(&ast, names),
         );
         entry.set_flag(Self::TABLE_REFS, features.table_refs);
         entry.set_flag(Self::NAME_REFS, features.names);
@@ -888,10 +889,11 @@ impl FormulaEntry {
         #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
-            entry
-                .ast
-                .as_ref()
-                .is_some_and(|tree| crate::eval::analysis::ast_calls_pivot_data(tree, names)),
+            (features.pivot_data || features.names)
+                && entry
+                    .ast
+                    .as_ref()
+                    .is_some_and(|tree| crate::eval::analysis::ast_calls_pivot_data(tree, names)),
         );
         entry
     }
@@ -1046,6 +1048,8 @@ impl FormulaEntry {
             detached_sheets: true,
             table_refs: self.uses_tables(),
             names: self.uses_names(),
+            #[cfg(feature = "analysis")]
+            pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()
         };
         let mut replacement =

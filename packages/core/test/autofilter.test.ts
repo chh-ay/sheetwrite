@@ -10,6 +10,7 @@ import type {
   FilterCondition,
   Range,
   WorkbookSnapshot,
+  WorkbookTable,
 } from "../src/types.js";
 
 let restore_stubs: () => void;
@@ -40,8 +41,14 @@ const ROWS: (readonly CellScalar[])[] = [
   ["Total", 42],
 ];
 
-/** A title row, then A2:B7 with a header and five items, then a total row below. */
-function snapshot(): WorkbookSnapshot {
+/**
+ * By default a title row, then A2:B7 with a header and five items, then a
+ * total row below.
+ */
+function snapshot(
+  rows: readonly (readonly CellScalar[])[] = ROWS,
+  tables?: WorkbookTable[],
+): WorkbookSnapshot {
   return {
     schemaVersion: 1,
     workbook: { activeSheet: "s1" },
@@ -50,18 +57,21 @@ function snapshot(): WorkbookSnapshot {
         id: "s1",
         name: "Orders",
         order: 0,
-        rowCount: ROWS.length,
-        columns: [
-          { key: "item", header: "A", width: 80, type: "text" },
-          { key: "qty", header: "B", width: 80, type: "number" },
-        ],
+        rowCount: rows.length,
+        columns: (rows[0] ?? []).map((_value, col) => ({
+          key: `c${col}`,
+          header: String.fromCharCode(65 + col),
+          width: 80,
+          type: rows.some((row) => typeof row[col] === "number") ? "number" : "text",
+        })),
+        ...(tables ? { tables } : {}),
         cells: [
           {
             startRow: 0,
             startCol: 0,
-            rowCount: ROWS.length,
-            colCount: 2,
-            cells: ROWS.flatMap((row, row_offset) =>
+            rowCount: rows.length,
+            colCount: rows[0]?.length ?? 0,
+            cells: rows.flatMap((row, row_offset) =>
               row.flatMap((value, col_offset) =>
                 value === null
                   ? []
@@ -83,8 +93,8 @@ function snapshot(): WorkbookSnapshot {
 
 const RANGE: Range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 6, col: 1 } };
 
-function mount(): { grid: GridImpl; store: SheetwriteStore } {
-  const store = SheetwriteStore.fromSnapshot(snapshot());
+function mount(source: WorkbookSnapshot = snapshot()): { grid: GridImpl; store: SheetwriteStore } {
+  const store = SheetwriteStore.fromSnapshot(source);
   const host = document.createElement("div");
   Object.defineProperty(host, "clientWidth", { value: 640, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 320, configurable: true });
@@ -239,5 +249,100 @@ describe("AutoFilter", () => {
 
     // Excel ignores case for every letter, so both spellings match.
     expect(shown(store)).toEqual(["Title", "Item", "École", "école", "Total"]);
+  });
+});
+
+const FILTER_BUTTONS = { name: "autoFilter", attributes: {}, text: "", children: [] };
+
+/** Table1 on A2:B8 of the default rows: a header, five items and a totals row. */
+const TABLE: WorkbookTable = {
+  id: "t1",
+  name: "Table1",
+  range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 7, col: 1 } },
+  columns: [
+    { id: "c1", name: "Item" },
+    { id: "c2", name: "Qty" },
+  ],
+  headerRow: true,
+  totalsRow: true,
+  autoFilter: FILTER_BUTTONS,
+};
+
+/** Set the filter of the table's column `index` as one transaction. */
+function filter_table(grid: GridImpl, table: WorkbookTable, index: number, filter: ColumnFilter) {
+  const current = grid.store.getWorkbook().sheets[0]?.tables?.find(({ id }) => id === table.id);
+  if (!current) throw new Error(`no table ${table.id}`);
+  const columns = current.columns.map((column, at) =>
+    at === index ? { ...column, filter } : column,
+  );
+  return grid.applyTransaction({
+    patches: [{ op: "updateTable", sheet: "s1", tableId: table.id, patch: { columns } }],
+  });
+}
+
+describe("table AutoFilter", () => {
+  it("filters the table's data rows, keeps through undo and snapshots, and goes with its buttons", () => {
+    const { grid, store } = mount(snapshot(ROWS, [TABLE]));
+    expect(filter_table(grid, TABLE, 1, { kind: "compare", op: "gt", value: 5 }).status).toBe(
+      "applied",
+    );
+
+    // The title above, the header and the totals row always show.
+    const filtered = ["Title", "Item", "Apricot", "banana", "grape", "Total"];
+    expect(shown(store)).toEqual(filtered);
+    // The worksheet has no AutoFilter of its own.
+    expect(grid.getAutoFilter()).toBeNull();
+    expect(grid.getColumnFilters().size).toBe(0);
+
+    grid.undo();
+    expect(shown(store)).toHaveLength(ROWS.length);
+    grid.redo();
+    expect(shown(store)).toEqual(filtered);
+
+    const reloaded = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    disposers.push(() => reloaded.dispose());
+    expect(shown(reloaded)).toEqual(filtered);
+
+    // Filter Button off removes the AutoFilter and its filters, as Data › Filter does.
+    grid.applyTransaction({
+      patches: [{ op: "updateTable", sheet: "s1", tableId: "t1", patch: { autoFilter: null } }],
+    });
+    expect(shown(store)).toHaveLength(ROWS.length);
+    expect(store.getWorkbook().sheets[0]?.tables?.[0]?.columns[1]?.filter).toBeUndefined();
+  });
+
+  it("filters beside the sheet AutoFilter: a row either one hides is hidden", () => {
+    const rows: (readonly CellScalar[])[] = [
+      ["Item", "Qty", null, "Code"],
+      ["apple", 3, null, "x"],
+      ["fig", 9, null, "y"],
+      ["grape", 20, null, "x"],
+    ];
+    const table: WorkbookTable = {
+      ...TABLE,
+      range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 1 } },
+      totalsRow: false,
+    };
+    const { grid, store } = mount(snapshot(rows, [table]));
+    const code: Range = { sheet: "s1", start: { row: 0, col: 3 }, end: { row: 3, col: 3 } };
+    expect(grid.setAutoFilter(code).status).toBe("applied");
+    grid.setColumnFilter(3, { kind: "values", values: ["x"] });
+    filter_table(grid, table, 1, { kind: "compare", op: "gt", value: 5 });
+
+    expect(shown(store)).toEqual(["Item", "grape"]);
+    expect([...grid.getColumnFilters().keys()]).toEqual([3]);
+  });
+
+  it("refuses a sheet AutoFilter over a table, and Data › Filter in a table toggles the table's", () => {
+    const { grid, store } = mount(snapshot(ROWS, [TABLE]));
+    expect(grid.setAutoFilter(RANGE).status).toBe("rejected");
+
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 3, col: 1 } });
+    grid.actions.toggleAutoFilter();
+    const table = () => store.getWorkbook().sheets[0]?.tables?.[0];
+    expect(table()?.autoFilter).toBeUndefined();
+    expect(grid.getAutoFilter()).toBeNull();
+    grid.actions.toggleAutoFilter();
+    expect(table()?.autoFilter).toBeDefined();
   });
 });

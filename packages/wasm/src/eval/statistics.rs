@@ -231,7 +231,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
     if numbers.is_empty() {
-        return Ok(0.0);
+        return Err(FormulaError::Num);
     }
     let middle = numbers.len() / 2;
     let odd = middle * 2 != numbers.len();
@@ -361,8 +361,9 @@ fn quartile_inc(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     percentile(numbers, quartile as f64 * 0.25)
 }
 
-/// The `PERCENTILE.INC` of `numbers` at `fraction`.
-fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
+/// The `PERCENTILE.INC` of `numbers` at `fraction`, which it reorders;
+/// conditional-format percentile thresholds read it too.
+pub(crate) fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
     if numbers.is_empty() || !(0.0..=1.0).contains(&fraction) {
         return Err(FormulaError::Num);
     }

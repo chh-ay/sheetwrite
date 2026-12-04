@@ -103,18 +103,15 @@ function register_functions(store: Store, functions: readonly FormulaFunctionDef
  *
  * `createGrid` throws a `SheetwriteError` with code `invalid-function` when a
  * name is a built-in function, a cell reference or not a function name, or the
- * metadata is malformed, and `optional-backend-unavailable` on the default
- * engine, because only the full engine (`@sheetwrite/formulas`) has host
- * functions.
+ * metadata is malformed. `initSheetwrite` loads the engine's `functions`
+ * family for the add-on.
  *
  * @example
  * ```ts
  * import { initSheetwrite } from "@sheetwrite/core";
  * import { functionsAddon } from "@sheetwrite/core/functions";
- * import * as formulas from "@sheetwrite/formulas";
  *
  * await initSheetwrite({
- *   engine: formulas,
  *   addons: [
  *     functionsAddon([
  *       {
@@ -139,6 +136,7 @@ export function functionsAddon(
 ): SheetwriteAddon<readonly FormulaFunctionDefinition[]> {
   return {
     name: "functions",
+    engineFamilies: ["functions"],
     grid({ grid, settings }) {
       register_functions(grid.store, [...functions, ...(settings ?? [])]);
     },

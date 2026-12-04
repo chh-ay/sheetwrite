@@ -5,7 +5,7 @@ description: "Summarize a range or table into a pivot table with rows, columns, 
 
 A pivot table summarizes a range or table by the fields you choose, as Excel's PivotTable does. Users change it from the PivotTable Fields panel, and it updates when its source cells change.
 
-```ts prelude="core" partial="requires a full-engine grid with Month, Region and Revenue columns" title="Revenue by month and region"
+```ts prelude="core" partial="requires a grid with Month, Region and Revenue columns" title="Revenue by month and region"
 grid.setPivot({
   id: "revenue",
   name: "Revenue",
@@ -33,7 +33,7 @@ grid.setPivot({
 <details>
 <summary>Full setup</summary>
 
-```ts compile runnable title="A full-engine grid with a pivot of four orders"
+```ts compile runnable title="A grid with a pivot of four orders"
 import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
@@ -41,8 +41,8 @@ const host = document.querySelector<HTMLElement>("#grid");
 if (!host) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-// Pivot tables need the full engine.
-await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
+// The pivot computes once the engine's pivot family loads.
+await initSheetwrite();
 
 const workbook: Workbook = {
   activeSheet: "summary",
@@ -99,7 +99,7 @@ grid.setPivot({
 </details>
 
 A pivot table summarizes a source range or a workbook table into groups. The
-pivot definition is part of the document. The full engine calculates the
+pivot definition is part of the document. The engine's `pivot` family calculates the
 output, and updates it when source cells change: an edit updates only the
 groups that the edited rows belong to. `PIVOTBY` is a formula and is separate:
 it does not create a pivot table.
@@ -147,15 +147,12 @@ each with a checkbox, above the **Filters**, **Columns**, **Rows** and
   field sets its custom name, its aggregation and the number format of its
   value cells: a category (Number, Currency, Percentage, Scientific) or a
   custom format code. A new value field shows General, as in Excel.
-- Each change is one undo step. Select a cell in a pivot's output, or
-  right-click it and choose **Show Field List**, to open its PivotTable Fields panel again.
-  Hosts can do the same with `grid.actions.showPivotFields()`.
+- Each change is one undo step. Select a cell in a pivot's output to open its
+  PivotTable Fields panel again. Hosts can do the same with
+  `grid.actions.showPivotFields()`.
 - A pivot over a table also lists the columns of related tables. See
   [Pivots across related tables](/docs/features/analysis/data-model/#pivots-across-related-tables).
 - The pivot's header shows Excel's field buttons. See [Filter and sort from the header](#filter-and-sort-from-the-header).
-
-With the default engine, **Insert › PivotTable** is disabled, and its tooltip
-says that pivot tables need the full engine.
 
 ## Filter and sort from the header
 
@@ -184,6 +181,41 @@ A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
 shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
+
+## Right-click, double-click and type in a pivot
+
+A pivot's output is read-only, so the grid gives its cells Excel's PivotTable
+commands instead of the cell commands
+([Overview of PivotTables and PivotCharts](https://support.microsoft.com/en-us/excel/overview-of-pivottables-and-pivotcharts)):
+
+- **Right-click** a pivot cell for the PivotTable menu: **Copy**, **Format
+  Cells…**, **Number Format…** (on a value), **Refresh**, then on an item's
+  label **Sort**, **Filter** (**Clear Filter From "Field"**, **Keep Only
+  Selected Items**, **Hide Selected Items**), **Subtotal "Field"** and
+  **Move**; **Remove "Field"**; on a value **Summarize Values By** and **Show
+  Details**; **Field Settings…** or **Value Field Settings…**; and **Show
+  Field List** or **Hide Field List**. Insert, Delete and Clear Contents are
+  not offered. A read-only grid offers **Copy** only.
+- **Double-click** a value, or choose **Show Details**, to list the source
+  rows behind it on a new sheet, left of the pivot's, as a table
+  ([Expand, collapse, or show details](https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart)).
+  A row is listed when its items are those of the value, it passes the
+  pivot's filters, and the items it falls under are shown, so a label or
+  value filter leaves its rows out of a grand total's details too. Set
+  `enableShowDetails: false` on the definition (Excel's **Enable show
+  details**) to turn this off. Double-click a field's or a value's caption
+  for its settings. A double-click never opens the cell editor in a pivot.
+- **Type** over a value field's caption, such as **Sum of Revenue**, to give
+  it a custom name. As in Excel, a source field's name is refused. Other
+  output cells cannot be changed.
+- While entering a formula, **point** at a pivot value to insert
+  `GETPIVOTDATA(...)` for it, as Excel's **Generate GetPivotData** does. Set
+  `generateGetPivotData: false` in the grid's config to insert the plain cell
+  reference instead.
+
+**Refresh** keeps Excel's place in the menu, but a computed pivot is always
+current: it recomputes as its source changes. On a pivot that shows output a
+file saved, it replaces that output with the computed one.
 
 ## Styles
 
@@ -276,16 +308,15 @@ reads plain data and never reads engine structures.
   or `blank`.
 - `getPivotResult(sheet, id)` returns the output: `status`, `anchor`, `rows`,
   `cols`, `headerRows`, `labelCols` and the cell values in row-major order. The
-  status is `ok`, `saved`, `error` (with `error`, for example `#SPILL!`), or
+  status is `ok`, `error` (with `error`, for example `#SPILL!`), or
   `unavailable`.
 
-The store has the same methods. The full engine calculates pivots. Select it
-as shown in [Select the engine](/docs/features/formulas/analysis-formulas/#select-the-engine). With the
-default engine, the document keeps, saves, undoes and synchronizes the same
-definitions. It shows values saved by Excel without recalculating the pivot.
-`getPivotResult` reports `saved` for those values, or `unavailable` when no
-saved output exists. `getPivotFields` returns an empty list. `setPivot` removes
-saved output because it no longer matches the changed definition.
+The store has the same methods. The engine's [pivot family](/docs/start/engine-families/)
+calculates pivots; it loads as soon as a workbook has a pivot or a data model.
+Until it arrives, the document keeps, saves, undoes and synchronizes the
+definitions, the pivot's cells stay blank, `getPivotResult` reports
+`unavailable` with no rows or columns, and `getPivotFields` returns an empty
+list. When it arrives, the pivots compute and the grid sends a `change` event.
 
 ## Output
 
@@ -372,19 +403,23 @@ caches. Definitions that cannot be written natively are preserved in Sheetwrite
 metadata, with a warning. Export also writes their current output as cells with
 its number formats, so Excel shows the values but does not recalculate them.
 
-A value field's % of Row Total, % of Column Total, % of Grand Total and Index
-are written as Excel writes them: the data field's `showDataAs`, and for a share
-without its own format the built-in `0.00%` format. The other Show Values As
-calculations need a base field or Excel 2010 extensions, so a pivot that uses
-one stays in metadata.
+Show Values As is written as Excel writes it: the data field's `showDataAs`
+with its base field and base item, Excel 2010's calculations (% of Parent Row,
+Column or Total, % Running Total In and the ranks) in an `x14:dataField`, and
+for a share without its own format the built-in `0.00%` format. Grouped fields
+are the cache's `fieldGroup`: a date or number grouping that keeps its source
+field's name is that field's own grouping, as Excel's Group Field makes it, and
+other groupings and Group Selections get cache fields of their own. Calculated
+fields are cache fields with their `formula`, and a sort by value is the
+field's `autoSortScope`. Each cache carries the x14 `pivotCacheId` that slicer
+caches name.
 
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
-removes them from ordinary source cells. The default engine installs those
-values as read-only calculated output, so cell reads and formulas can use
-them. The full engine ignores saved values and calculates fresh output.
-Loading either engine does not change the document. Snapshots and
-collaboration carry the same saved output across engines. XLSX export writes
-saved output back when no fresh rendered values replace it.
+removes them from ordinary source cells. No engine shows those values: the
+pivot family calculates fresh output. Snapshots and collaboration carry the
+saved output, and XLSX export writes it back when no fresh rendered values
+replace it. `setPivot` removes saved output because it no longer matches the
+changed definition.
 
 Unsupported or opaque imported pivots are different: their original parts are
 preserved only while the workbook is unchanged. Editing the workbook drops those

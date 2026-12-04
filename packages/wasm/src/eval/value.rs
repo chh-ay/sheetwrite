@@ -10,7 +10,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::date::{format_date_serial, parse_date, parse_time_with_date};
+use super::date::{parse_date, parse_time_with_date};
 use super::number_format::{format_number, general_text};
 use super::text::{parse_number, InnerSpaces};
 
@@ -213,10 +213,6 @@ pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, F
 
     if !number.is_finite() {
         return Err(FormulaError::Num);
-    }
-
-    if let Some(text) = format_date_serial(*number, format) {
-        return Ok(text);
     }
     Ok(format_number(*number, format)?.unwrap_or_else(|| general_text(*number)))
 }

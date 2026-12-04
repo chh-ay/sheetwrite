@@ -26,6 +26,7 @@ use super::super::value::number_from_value;
 use super::super::{settled_cell_value, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::cells::payload_num;
+use crate::families::Module;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
@@ -727,7 +728,7 @@ fn fold_rows(store: &CellStore, slot: &Slot, fold: &mut ReductionFold) -> Result
         if let Some((KIND_NUMBER, payload)) = source {
             let number = payload_num(payload);
             if number.is_finite() {
-                fold.push_number(number)?;
+                fold.push_number(number);
                 continue;
             }
         }
@@ -864,7 +865,24 @@ fn source_shape(context: &mut Context<'_, '_>, expression: &Ast) -> Result<Shape
     }
 }
 
+/// The shape of a LAMBDA call; `#LOADING!` while the lambda family is not
+/// resident.
 pub(crate) fn shape(
+    store: &CellStore,
+    invocation: Invocation,
+    arguments: &[Ast],
+    sheet: usize,
+    pass: &mut EvalPass<'_>,
+) -> Result<Shape, FormulaError> {
+    if !crate::families::is_resident(Module::Lambda) {
+        return Err(FormulaError::Loading);
+    }
+    shape_family(store, invocation, arguments, sheet, pass)
+}
+
+/// [`shape`] once the family is resident; the suffix keeps it out of line.
+#[inline(never)]
+fn shape_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
@@ -954,7 +972,24 @@ fn helper_shape(
     Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 2, 0)?))
 }
 
+/// The cell bound of a LAMBDA call; `#LOADING!` while the lambda family is
+/// not resident.
 pub(crate) fn bound(
+    store: &CellStore,
+    invocation: Invocation,
+    arguments: &[Ast],
+    sheet: usize,
+    pass: &mut EvalPass<'_>,
+) -> Result<usize, FormulaError> {
+    if !crate::families::is_resident(Module::Lambda) {
+        return Err(FormulaError::Loading);
+    }
+    bound_family(store, invocation, arguments, sheet, pass)
+}
+
+/// [`bound`] once the family is resident; the suffix keeps it out of line.
+#[inline(never)]
+fn bound_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
@@ -1058,6 +1093,15 @@ impl<'a, 'p> Context<'a, 'p> {
     fn matrix(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
         self.store
             .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
+    }
+
+    /// The array a helper walks: a single value is a 1×1 array, as Excel
+    /// reads `MAP(3,LAMBDA(a,a+1))`. [`source_shape`] sizes it the same way.
+    fn source(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
+        if ast_produces_array(expression, self.shapes()) {
+            return self.matrix(expression);
+        }
+        Ok(EvalMatrix::new(1, 1, vec![self.scalar(expression)]))
     }
 
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
@@ -1214,7 +1258,29 @@ impl<'a, 'p> Context<'a, 'p> {
     }
 }
 
+/// Evaluates a LAMBDA call or helper; `#LOADING!` while the lambda family is
+/// not resident.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the residency guard forwards the evaluator's arguments unchanged"
+)]
 pub(crate) fn evaluate(
+    store: &CellStore,
+    invocation: Invocation,
+    arguments: &[Ast],
+    sheet: usize,
+    pass: &mut EvalPass<'_>,
+    depth: usize,
+) -> EvalResult {
+    if !crate::families::is_resident(Module::Lambda) {
+        return Value::Error(FormulaError::Loading);
+    }
+    evaluate_family(store, invocation, arguments, sheet, pass, depth)
+}
+
+/// [`evaluate`] once the family is resident; the suffix keeps it out of line.
+#[inline(never)]
+fn evaluate_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
@@ -1256,7 +1322,30 @@ pub(crate) fn evaluate(
     result.unwrap_or_else(Value::Error)
 }
 
+/// Evaluates a LAMBDA call as an array; `#LOADING!` while the lambda family
+/// is not resident.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the residency guard forwards the evaluator's arguments unchanged"
+)]
 pub(in crate::eval) fn evaluate_matrix(
+    store: &CellStore,
+    invocation: Invocation,
+    arguments: &[Ast],
+    sheet: usize,
+    pass: &mut EvalPass<'_>,
+    depth: usize,
+) -> Result<EvalMatrix, FormulaError> {
+    if !crate::families::is_resident(Module::Lambda) {
+        return Err(FormulaError::Loading);
+    }
+    evaluate_matrix_family(store, invocation, arguments, sheet, pass, depth)
+}
+
+/// [`evaluate_matrix`] once the family is resident; the suffix keeps it out
+/// of line.
+#[inline(never)]
+fn evaluate_matrix_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
@@ -1287,7 +1376,7 @@ fn reduce(
     if arguments.len() != 3 {
         return Err(FormulaError::Value);
     }
-    let array = context.matrix(&arguments[1])?;
+    let array = context.source(&arguments[1])?;
     let mut accumulator = context.scalar(&arguments[0]);
     let callee = context.callee(&arguments[2])?;
     let mut results = Vec::with_capacity(if scan { array.values.len() } else { 0 });
@@ -1341,7 +1430,7 @@ fn evaluate_with_context(
             let function = arguments.last().ok_or(FormulaError::Value)?;
             let arrays = arguments[..arguments.len() - 1]
                 .iter()
-                .map(|argument| context.matrix(argument))
+                .map(|argument| context.source(argument))
                 .collect::<Result<Vec<_>, _>>()?;
             let first = arrays.first().ok_or(FormulaError::Value)?;
             if arrays.iter().any(|array| !first.same_shape(array)) {
@@ -1373,7 +1462,7 @@ fn evaluate_with_context(
             if arguments.len() != 2 {
                 return Err(FormulaError::Value);
             }
-            let array = context.matrix(&arguments[0])?;
+            let array = context.source(&arguments[0])?;
             let by_row = helper == Function::BYROW;
             let count = if by_row { array.rows } else { array.cols };
             let callee = context.callee(&arguments[1])?;

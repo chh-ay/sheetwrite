@@ -18,14 +18,18 @@ import {
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { moveIndex, remapSpan } from "./store/ranges.js";
 import type { CellScalar } from "./types/cell.js";
-import type { Range, SheetId } from "./types/coordinates.js";
+import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type {
   PivotAggregation,
+  PivotCollapsed,
   PivotDefinition,
+  PivotFieldSettings,
   PivotFilter,
+  PivotItemName,
   PivotLabelFilter,
   PivotLabelOp,
+  PivotLayout,
   PivotResultView,
   PivotSort,
   PivotSource,
@@ -485,6 +489,177 @@ function validate_sort_shape(
   });
 }
 
+const PIVOT_LAYOUTS: Readonly<Record<PivotLayout, true>> = {
+  compact: true,
+  outline: true,
+  tabular: true,
+};
+/** Excel's limit of PivotTable Options' compact-form indent, in characters. */
+const MAX_COMPACT_INDENT = 127;
+/** Text keys of the definition: the Options captions. Empty text is allowed. */
+const PIVOT_CAPTION_KEYS = [
+  "emptyCellText",
+  "errorText",
+  "rowHeaderCaption",
+  "columnHeaderCaption",
+] as const;
+const PIVOT_LAYOUT_FLAGS = [
+  "repeatLabels",
+  "blankRows",
+  "valuesOnRows",
+  "showFieldHeaders",
+] as const;
+const FIELD_SETTING_FLAGS = [
+  "subtotalsAtTop",
+  "repeatLabels",
+  "blankRowAfter",
+  "pageBreakAfter",
+] as const;
+
+function is_layout(value: unknown): value is PivotLayout {
+  return typeof value === "string" && Object.hasOwn(PIVOT_LAYOUTS, value);
+}
+
+function is_caption(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_PIVOT_NAME_LENGTH;
+}
+
+/** The report layout, the Options captions, field settings, item names and collapsed items. */
+function validate_layout_shape(pivot: PlainRecord, path: string, issues: PivotIssueSink): void {
+  const subtotals = ownValue(pivot, "subtotals");
+  if (
+    subtotals !== undefined &&
+    typeof subtotals !== "boolean" &&
+    subtotals !== "top" &&
+    subtotals !== "bottom"
+  ) {
+    issue(issues, `${path}.subtotals`, "subtotals must be a boolean, top or bottom");
+  }
+  const layout = ownValue(pivot, "layout");
+  if (layout !== undefined && !is_layout(layout)) {
+    issue(issues, `${path}.layout`, "layout must be compact, outline or tabular");
+  }
+  for (const key of PIVOT_LAYOUT_FLAGS) {
+    const flag = ownValue(pivot, key);
+    if (flag !== undefined && typeof flag !== "boolean") {
+      issue(issues, `${path}.${key}`, `${key} must be a boolean`);
+    }
+  }
+  const position = ownValue(pivot, "valuesPosition");
+  if (position !== undefined && !is_index(position, MAX_PIVOT_FIELD_ENTRIES)) {
+    issue(issues, `${path}.valuesPosition`, "valuesPosition must be a field position");
+  }
+  const indent = ownValue(pivot, "compactIndent");
+  if (indent !== undefined && !is_index(indent, MAX_COMPACT_INDENT)) {
+    issue(issues, `${path}.compactIndent`, `compactIndent must be 0 to ${MAX_COMPACT_INDENT}`);
+  }
+  for (const key of PIVOT_CAPTION_KEYS) {
+    const caption = ownValue(pivot, key);
+    if (caption !== undefined && !is_caption(caption)) {
+      issue(
+        issues,
+        `${path}.${key}`,
+        `${key} must be a string of at most ${MAX_PIVOT_NAME_LENGTH}`,
+      );
+    }
+  }
+  validate_field_settings_shape(pivot, path, issues);
+  validate_items_shape(pivot, path, issues);
+}
+
+/** Field Settings: one entry per field. */
+function validate_field_settings_shape(
+  pivot: PlainRecord,
+  path: string,
+  issues: PivotIssueSink,
+): void {
+  const fields = new Set<unknown>();
+  bounded_array(pivot, "fields", path, issues, false)?.forEach((entry, index) => {
+    const entry_path = `${path}.fields[${index}]`;
+    if (!isPlainRecord(entry)) {
+      issue(issues, entry_path, "Pivot field settings must be an object");
+      return;
+    }
+    const field = ownValue(entry, "field");
+    if (!isPivotAxisField(field, pivotGroupCount(pivot))) {
+      issue(issues, `${entry_path}.field`, "field must be a source column index");
+    } else if (fields.has(field)) {
+      issue(issues, `${entry_path}.field`, "A field has at most one settings entry");
+    }
+    fields.add(field);
+    const name = ownValue(entry, "name");
+    if (name !== undefined && !is_bounded_name(name)) {
+      issue(issues, `${entry_path}.name`, `name must be 1 to ${MAX_PIVOT_NAME_LENGTH} characters`);
+    }
+    const subtotals = ownValue(entry, "subtotals");
+    if (subtotals !== undefined && subtotals !== "automatic" && subtotals !== "none") {
+      issue(issues, `${entry_path}.subtotals`, "subtotals must be automatic or none");
+    }
+    const layout = ownValue(entry, "layout");
+    if (layout !== undefined && !is_layout(layout)) {
+      issue(issues, `${entry_path}.layout`, "layout must be compact, outline or tabular");
+    }
+    for (const key of FIELD_SETTING_FLAGS) {
+      const flag = ownValue(entry, key);
+      if (flag !== undefined && typeof flag !== "boolean") {
+        issue(issues, `${entry_path}.${key}`, `${key} must be a boolean`);
+      }
+    }
+  });
+}
+
+/** Item names and collapsed items; collapsed items share one value budget. */
+function validate_items_shape(pivot: PlainRecord, path: string, issues: PivotIssueSink): void {
+  bounded_array(pivot, "itemNames", path, issues, false)?.forEach((entry, index) => {
+    if (
+      !isPlainRecord(entry) ||
+      !isPivotAxisField(ownValue(entry, "field"), pivotGroupCount(pivot)) ||
+      !isPivotScalar(ownValue(entry, "item")) ||
+      !is_bounded_name(ownValue(entry, "name"))
+    ) {
+      issue(
+        issues,
+        `${path}.itemNames[${index}]`,
+        "An item name needs a field, an item and a name",
+      );
+    }
+  });
+
+  let items = 0;
+  const fields = new Set<unknown>();
+  bounded_array(pivot, "collapsed", path, issues, false)?.forEach((entry, index) => {
+    const entry_path = `${path}.collapsed[${index}]`;
+    if (!isPlainRecord(entry)) {
+      issue(issues, entry_path, "Collapsed items must be an object");
+      return;
+    }
+    const field = ownValue(entry, "field");
+    if (!isPivotAxisField(field, pivotGroupCount(pivot)) || fields.has(field)) {
+      issue(issues, `${entry_path}.field`, "field must be a source column index, once");
+    }
+    fields.add(field);
+    const all = ownValue(entry, "all");
+    if (all !== undefined && all !== true) {
+      issue(issues, `${entry_path}.all`, "all must be true when present");
+    }
+    const list = ownValue(entry, "items");
+    if (list === undefined) return;
+    if (!Array.isArray(list) || !list.every(isPivotScalar)) {
+      issue(issues, `${entry_path}.items`, "items must be an array of cell values");
+      return;
+    }
+    items += list.length;
+    if (items > MAX_PIVOT_FILTER_VALUES) {
+      issue(
+        issues,
+        `${entry_path}.items`,
+        `Collapsed items may hold at most ${MAX_PIVOT_FILTER_VALUES} values`,
+        "resource-limit",
+      );
+    }
+  });
+}
+
 /** Shape and resource checks for one untrusted pivot definition. */
 export function validatePivotShape(value: unknown, path: string, issues: PivotIssueSink): void {
   if (!isPlainRecord(value)) {
@@ -532,16 +707,19 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     issue(issues, problem_path, message, limit ? "resource-limit" : "invalid-value"),
   );
 
-  for (const key of ["rowTotals", "columnTotals", "subtotals"]) {
+  for (const key of [
+    "rowTotals",
+    "columnTotals",
+    "autofitColumns",
+    "preserveFormatting",
+    "enableShowDetails",
+  ]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
       issue(issues, `${path}.${key}`, `${key} must be a boolean`);
     }
   }
-  const layout = ownValue(value, "layout");
-  if (layout !== undefined && layout !== "compact" && layout !== "tabular") {
-    issue(issues, `${path}.layout`, "layout must be compact or tabular");
-  }
+  validate_layout_shape(value, path, issues);
   const style = ownValue(value, "style");
   if (style !== undefined) validate_style_shape(style, `${path}.style`, issues);
   const saved_output = ownValue(value, "savedOutput");
@@ -640,6 +818,9 @@ function highest_field(pivot: PivotDefinition): number {
     ...(pivot.filters ?? []).map((filter) => filter.field),
     ...(pivot.labelFilters ?? []).map((filter) => filter.field),
     ...(pivot.valueFilters ?? []).map((filter) => filter.field),
+    ...(pivot.fields ?? []).map((settings) => settings.field),
+    ...(pivot.itemNames ?? []).map((name) => name.field),
+    ...(pivot.collapsed ?? []).map((entry) => entry.field),
   ].filter((field) => field < PIVOT_GROUP_FIELD_BASE);
   return Math.max(-1, ...fields, ...pivotGroupBaseFields(pivot));
 }
@@ -768,6 +949,36 @@ function clone_source(source: PivotSource): PivotSource {
   return clone;
 }
 
+/** Definition keys that hold a single value, which `clonePivot` copies as is. */
+const SCALAR_KEYS = [
+  "rowTotals",
+  "columnTotals",
+  "subtotals",
+  "layout",
+  "repeatLabels",
+  "blankRows",
+  "valuesOnRows",
+  "valuesPosition",
+  "compactIndent",
+  "showFieldHeaders",
+  "emptyCellText",
+  "errorText",
+  "rowHeaderCaption",
+  "columnHeaderCaption",
+  "autofitColumns",
+  "preserveFormatting",
+  "enableShowDetails",
+] as const satisfies readonly (keyof PivotDefinition)[];
+
+function copy_key<K extends keyof PivotDefinition>(
+  to: PivotDefinition,
+  from: PivotDefinition,
+  key: K,
+): void {
+  const value = from[key];
+  if (value !== undefined) to[key] = value;
+}
+
 /** Deep copy holding only the defined fields of a shape-valid definition. */
 export function clonePivot(pivot: PivotDefinition): PivotDefinition {
   const clone: PivotDefinition = {
@@ -809,10 +1020,17 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
     }
     clone.style = style;
   }
-  if (pivot.rowTotals !== undefined) clone.rowTotals = pivot.rowTotals;
-  if (pivot.columnTotals !== undefined) clone.columnTotals = pivot.columnTotals;
-  if (pivot.subtotals !== undefined) clone.subtotals = pivot.subtotals;
-  if (pivot.layout !== undefined) clone.layout = pivot.layout;
+  for (const key of SCALAR_KEYS) copy_key(clone, pivot, key);
+  if (pivot.fields) clone.fields = pivot.fields.map((settings) => ({ ...settings }));
+  if (pivot.itemNames) clone.itemNames = pivot.itemNames.map((name) => ({ ...name }));
+  if (pivot.collapsed) {
+    clone.collapsed = pivot.collapsed.map((entry) => {
+      const copy: PivotCollapsed = { field: entry.field };
+      if (entry.items) copy.items = entry.items.slice();
+      if (entry.all) copy.all = true;
+      return copy;
+    });
+  }
   if (pivot.savedOutput) {
     const { rows, cols, cells } = pivot.savedOutput;
     clone.savedOutput = { rows, cols, cells: cells.slice() };
@@ -1037,6 +1255,9 @@ function remap_fields(
     (pivot.filters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     (pivot.labelFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     (pivot.valueFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
+    [...(pivot.fields ?? []), ...(pivot.itemNames ?? []), ...(pivot.collapsed ?? [])].some(
+      (entry) => map_any(entry.field) !== entry.field,
+    ) ||
     groups.some((group) => map_field(group.field) !== group.field);
   if (!changed) return pivot;
 
@@ -1104,7 +1325,21 @@ function remap_fields(
       return value === null ? [] : [{ ...sort, field, byValue: { ...sort.byValue, value } }];
     });
   }
+  if (pivot.fields) next.fields = remap_entries<PivotFieldSettings>(pivot.fields, map_any);
+  if (pivot.itemNames) next.itemNames = remap_entries<PivotItemName>(pivot.itemNames, map_any);
+  if (pivot.collapsed) next.collapsed = remap_entries<PivotCollapsed>(pivot.collapsed, map_any);
   return next;
+}
+
+/** `entries` with their fields remapped; an entry of a deleted field goes. */
+function remap_entries<Entry extends { field: number }>(
+  entries: readonly Entry[],
+  map_field: (field: number) => number | null,
+): Entry[] {
+  return entries.flatMap((entry) => {
+    const field = map_field(entry.field);
+    return field === null ? [] : [{ ...entry, field }];
+  });
 }
 
 function invalidated(source: PivotSource): PivotSource {
@@ -1295,30 +1530,20 @@ export function clonePivots(sheets: readonly Sheet[], sheet?: SheetId): PivotDef
 }
 
 /**
- * Result view of a pivot whose engine computes no pivots (the default engine,
- * or a custom store): its saved output, or `unavailable` without one.
+ * Result view of a pivot that the engine has not computed: the engine's
+ * pivot family has not loaded yet, or the store has no engine. Its saved
+ * output is not shown.
  */
 export function uncomputedPivotResult(sheet: SheetId, pivot: PivotDefinition): PivotResultView {
-  const saved = pivot.savedOutput;
   return {
-    status: saved ? "saved" : "unavailable",
+    status: "unavailable",
     anchor: { sheet, row: pivot.anchor.row, col: pivot.anchor.col },
-    rows: saved?.rows ?? 0,
-    cols: saved?.cols ?? 0,
+    rows: 0,
+    cols: 0,
     headerRows: 0,
+    pageRows: 0,
     labelCols: 0,
-    cells: saved ? saved.cells.slice() : [],
-  };
-}
-
-/** The rectangle `pivot.savedOutput` covers on `sheet`, or null without saved output. */
-export function savedOutputRange(sheet: SheetId, pivot: PivotDefinition): Range | null {
-  const saved = pivot.savedOutput;
-  if (!saved) return null;
-  return {
-    sheet,
-    start: { row: pivot.anchor.row, col: pivot.anchor.col },
-    end: { row: pivot.anchor.row + saved.rows - 1, col: pivot.anchor.col + saved.cols - 1 },
+    cells: [],
   };
 }
 
@@ -1353,6 +1578,11 @@ const MEASURE_VALUE_CODE = 7;
 /** Flag bits in the engine payload. */
 const FLAG_ROW_TOTALS = 1;
 const FLAG_COLUMN_TOTALS = 2;
+/**
+ * Subtotals on and tabular form, as engines before the report layout
+ * options read them. The report layout options decide; these bits keep a
+ * payload one such engine reads the same, as the formula gate's base does.
+ */
 const FLAG_SUBTOTALS = 4;
 const FLAG_TABULAR = 8;
 
@@ -1365,12 +1595,15 @@ export interface PivotPayload {
 /**
  * Encode the pivots of one sheet in the wire format `setPivots` reads.
  * Defaults are resolved here so the engine never guesses. A range source on a
- * sheet without an engine handle is sent as invalid. The full engine computes
- * the output, so saved output is not sent.
+ * sheet without an engine handle is sent as invalid. The engine computes the
+ * output, so saved output is not sent. `reportFilterRows` shows the
+ * filters of fields off both axes as Excel's report filter rows: worksheet
+ * pivots show them, a dashboard's slicers filter without them.
  */
 export function encodePivotPayload(
   pivots: readonly PivotDefinition[],
   sheetHandle: (sheet: SheetId) => number | undefined,
+  reportFilterRows: boolean,
 ): PivotPayload {
   const numbers: number[] = [];
   const strings: string[] = [];
@@ -1450,7 +1683,7 @@ export function encodePivotPayload(
     numbers.push(
       ((pivot.rowTotals ?? true) ? FLAG_ROW_TOTALS : 0) |
         ((pivot.columnTotals ?? true) ? FLAG_COLUMN_TOTALS : 0) |
-        ((pivot.subtotals ?? true) ? FLAG_SUBTOTALS : 0) |
+        (pivot.subtotals !== false ? FLAG_SUBTOTALS : 0) |
         (pivot.layout === "tabular" ? FLAG_TABULAR : 0),
     );
 
@@ -1479,81 +1712,135 @@ export function encodePivotPayload(
       }
     }
 
-    encodePivotCalculations(pivot, numbers, text, push_scalar, pivot === pivots.at(-1));
+    // A last pivot with Excel's defaults ends its payload early, which
+    // the engine reads as those defaults.
+    const ends_early = pivot === pivots.at(-1) && is_default_layout(pivot, reportFilterRows);
+    const before = numbers.length;
+    encodePivotCalculations(pivot, numbers, text, push_scalar, ends_early);
+    if (!ends_early || numbers.length !== before) {
+      push_output_options(pivot, numbers, text, push_scalar, reportFilterRows);
+    }
   }
 
   return { numbers: Float64Array.from(numbers), strings };
 }
 
-/** Cell kinds in the `setSavedPivots` payload. */
-const SAVED_BLANK = 0;
-const SAVED_NUMBER = 1;
-const SAVED_TEXT = 2;
-const SAVED_BOOLEAN = 3;
-/** `layout` values per saved output: anchor row, anchor column, rows, cols. */
-const SAVED_LAYOUT_STRIDE = 4;
+/** Option bits of one axis level; twins of `LEVEL_*` in the engine's `pivot/layout.rs`. */
+const LEVEL_FORM: Readonly<Record<PivotLayout, number>> = { compact: 0, outline: 1, tabular: 2 };
+const LEVEL_SUBTOTAL = 1 << 2;
+const LEVEL_SUBTOTAL_TOP = 1 << 3;
+const LEVEL_REPEAT_LABELS = 1 << 4;
+const LEVEL_BLANK_AFTER = 1 << 5;
+/** Output option flags; twins of `OUTPUT_*` in `pivots.rs`. */
+const OUTPUT_VALUES_ON_ROWS = 1;
+const OUTPUT_FIELD_HEADERS = 2;
+const OUTPUT_REPORT_FILTER_ROWS = 4;
 
-/** Bulk `setSavedPivots` arguments for every saved output of one sheet. */
-export interface SavedPivotPayload {
-  readonly layout: Uint32Array;
-  readonly kinds: Uint8Array;
-  readonly numbers: Float64Array;
-  /** Text cells joined in order. */
-  readonly text: string;
-  /** Length of each text cell in UTF-16 code units, the unit of `string.length`. */
-  readonly textLengths: Uint32Array;
+/**
+ * The option bits of axis field `field`: its Field Settings over the
+ * pivot-wide Design settings, as Excel's Field Settings override them.
+ */
+function level_bits(pivot: PivotDefinition, field: number): number {
+  const settings = pivot.fields?.find((entry) => entry.field === field);
+  const pivot_subtotals = pivot.subtotals ?? true;
+  const subtotal =
+    settings?.subtotals !== undefined
+      ? settings.subtotals === "automatic"
+      : pivot_subtotals !== false;
+  const at_top = settings?.subtotalsAtTop ?? pivot_subtotals !== "bottom";
+  return (
+    LEVEL_FORM[settings?.layout ?? pivot.layout ?? "compact"] |
+    (subtotal ? LEVEL_SUBTOTAL : 0) |
+    (at_top ? LEVEL_SUBTOTAL_TOP : 0) |
+    ((settings?.repeatLabels ?? pivot.repeatLabels) ? LEVEL_REPEAT_LABELS : 0) |
+    ((settings?.blankRowAfter ?? pivot.blankRows) ? LEVEL_BLANK_AFTER : 0)
+  );
 }
 
 /**
- * Encode the saved output of one sheet's pivots for the default engine,
- * which computes no pivots and shows saved output only. Pivots without saved
- * output are not sent.
+ * Whether `pivot`'s report layout, as `push_output_options` encodes it, is
+ * the one the engine assumes when a payload ends before it: compact form
+ * with subtotals at the top, Σ Values innermost on the columns, field
+ * headers and report filter rows, no captions, names or collapsed items.
  */
-export function encodeSavedPivotPayload(pivots: readonly PivotDefinition[]): SavedPivotPayload {
-  const saved = pivots.filter((pivot) => pivot.savedOutput !== undefined);
-  const cell_count = saved.reduce(
-    (total, pivot) => total + (pivot.savedOutput?.cells.length ?? 0),
-    0,
+function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean): boolean {
+  const encoded: number[] = [];
+  push_output_options(
+    pivot,
+    encoded,
+    () => 0,
+    () => {},
+    report_filter_rows,
   );
+  const compact = LEVEL_SUBTOTAL | LEVEL_SUBTOTAL_TOP;
+  const expected = [
+    OUTPUT_FIELD_HEADERS | OUTPUT_REPORT_FILTER_ROWS,
+    pivot.columns.length,
+    LEVEL_FORM.compact,
+    ...Array.from({ length: 4 }, () => NO_STRING),
+    ...Array.from({ length: pivot.rows.length + pivot.columns.length }, () => compact),
+    0,
+    0,
+    0,
+  ];
+  return encoded.length === expected.length && encoded.every((value, at) => value === expected[at]);
+}
 
-  const layout = new Uint32Array(saved.length * SAVED_LAYOUT_STRIDE);
-  const kinds = new Uint8Array(cell_count);
-  const numbers = new Float64Array(cell_count);
-  const texts: string[] = [];
-  const text_lengths: number[] = [];
-
-  let cell = 0;
-  saved.forEach((pivot, index) => {
-    const output = pivot.savedOutput;
-    if (!output) return;
-    layout.set(
-      [pivot.anchor.row, pivot.anchor.col, output.rows, output.cols],
-      index * SAVED_LAYOUT_STRIDE,
-    );
-
-    for (const value of output.cells) {
-      if (value === null) kinds[cell] = SAVED_BLANK;
-      else if (typeof value === "number") {
-        kinds[cell] = SAVED_NUMBER;
-        numbers[cell] = value;
-      } else if (typeof value === "string") {
-        kinds[cell] = SAVED_TEXT;
-        texts.push(value);
-        text_lengths.push(value.length);
-      } else {
-        kinds[cell] = SAVED_BOOLEAN;
-        numbers[cell] = value ? 1 : 0;
-      }
-
-      cell += 1;
+/**
+ * The report layout and captions that follow a pivot's filters: flags, Σ
+ * Values' position and form, four optional captions, each row and column
+ * field's option bits, then custom field names, item names and collapsed
+ * items. See `Payload::output_options` in `pivots.rs`. The compact indent
+ * is core's: the grid indents the label cells.
+ */
+function push_output_options(
+  pivot: PivotDefinition,
+  numbers: number[],
+  text: (value: string) => number,
+  push_scalar: (value: CellScalar) => void,
+  report_filter_rows: boolean,
+): void {
+  const optional_text = (value: string | undefined): number =>
+    value === undefined ? NO_STRING : text(value);
+  const values_axis = pivot.valuesOnRows ? pivot.rows : pivot.columns;
+  numbers.push(
+    (pivot.valuesOnRows ? OUTPUT_VALUES_ON_ROWS : 0) |
+      (pivot.showFieldHeaders === false ? 0 : OUTPUT_FIELD_HEADERS) |
+      (report_filter_rows ? OUTPUT_REPORT_FILTER_ROWS : 0),
+    Math.min(pivot.valuesPosition ?? values_axis.length, values_axis.length),
+    LEVEL_FORM[pivot.layout ?? "compact"],
+    optional_text(pivot.emptyCellText),
+    optional_text(pivot.errorText),
+    optional_text(pivot.rowHeaderCaption),
+    optional_text(pivot.columnHeaderCaption),
+  );
+  // The innermost field of an axis has no subtotals, wherever they would
+  // go, so its bits say Excel's default.
+  for (const fields of [pivot.rows, pivot.columns]) {
+    for (const [index, field] of fields.entries()) {
+      const innermost = index === fields.length - 1;
+      const bits = level_bits(pivot, field);
+      numbers.push(innermost ? bits | LEVEL_SUBTOTAL | LEVEL_SUBTOTAL_TOP : bits);
     }
-  });
+  }
 
-  return {
-    layout,
-    kinds,
-    numbers,
-    text: texts.join(""),
-    textLengths: Uint32Array.from(text_lengths),
-  };
+  const named = (pivot.fields ?? []).filter((settings) => settings.name !== undefined);
+  numbers.push(named.length);
+  for (const settings of named) numbers.push(settings.field, optional_text(settings.name));
+
+  const item_names = pivot.itemNames ?? [];
+  numbers.push(item_names.length);
+  for (const name of item_names) {
+    numbers.push(name.field);
+    push_scalar(name.item);
+    numbers.push(text(name.name));
+  }
+
+  const collapsed = pivot.collapsed ?? [];
+  numbers.push(collapsed.length);
+  for (const entry of collapsed) {
+    const items = entry.items ?? [];
+    numbers.push(entry.field, entry.all ? 1 : 0, items.length);
+    for (const item of items) push_scalar(item);
+  }
 }

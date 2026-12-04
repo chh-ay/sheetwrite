@@ -5,7 +5,6 @@
 // The DOM side (ribbon-controls.ts) never decides behavior, so Excel parity
 // is checked here. Add a command together with the feature it runs.
 
-import { actionFeedbackFor } from "../action-feedback.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import {
@@ -33,7 +32,7 @@ import {
   showNameManager,
 } from "../panels/panel-loader.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
-import { queryCommandsOf, queryRefreshRunning, toggleQueryRefresh } from "../query-commands.js";
+import { queryCommandsOf } from "../query-commands.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellTextRotation } from "../types/cell.js";
@@ -52,6 +51,8 @@ import type {
   RibbonTabSpec,
 } from "./command-spec.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
+import { pivotChartMenu, recommendedPivotsButton } from "./pivot-ribbon.js";
+import { refreshAll, refreshAllAvailable } from "./refresh-all.js";
 import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
@@ -103,24 +104,6 @@ function show_query_panel(grid: Grid, create: boolean): void {
  */
 const queries_connected = (grid: Grid): boolean => queryCommandsOf(grid) !== undefined;
 
-const QUERIES_REFRESHED = "Queries refreshed.";
-const QUERIES_REFRESHING = "Refreshing queries. Select Refresh All again to cancel.";
-
-/** Data › Refresh All: one refresh of every output table; a second press cancels it. */
-function refresh_all_queries(grid: Grid): void {
-  const feedback = actionFeedbackFor(grid);
-  if (queryRefreshRunning(grid)) {
-    // The running refresh reports its own cancellation.
-    void toggleQueryRefresh(grid, null);
-    return;
-  }
-
-  feedback?.show(QUERIES_REFRESHING);
-  void toggleQueryRefresh(grid, null).then((outcome) =>
-    feedback?.show(outcome ?? QUERIES_REFRESHED),
-  );
-}
-
 const button = (
   label: string,
   icon: IconName,
@@ -130,6 +113,7 @@ const button = (
     toggle?: boolean;
     large?: boolean;
     flags?: readonly (keyof CommandFlags)[];
+    keyTip?: string;
   } = {},
 ): RibbonButtonSpec => ({
   kind: "button",
@@ -145,26 +129,34 @@ const toggle = (
   label: string,
   icon: IconName & GridCommandName,
   run: (grid: Grid) => unknown,
-  flags?: readonly (keyof CommandFlags)[],
-): RibbonButtonSpec =>
-  button(label, icon, run, icon, flags === undefined ? { toggle: true } : { toggle: true, flags });
+  options: { flags?: readonly (keyof CommandFlags)[]; keyTip?: string } = {},
+): RibbonButtonSpec => button(label, icon, run, icon, { toggle: true, ...options });
 
 const ALIGN: readonly (keyof CommandFlags)[] = ["align"];
 const SORT: readonly (keyof CommandFlags)[] = ["sort"];
 const EXPORT: readonly (keyof CommandFlags)[] = ["export"];
 
-const item = (label: string, run: (grid: Grid) => unknown, icon?: IconName): RibbonMenuItem =>
-  icon === undefined ? { label, run } : { label, icon, run };
+const item = (
+  label: string,
+  run: (grid: Grid) => unknown,
+  icon?: IconName,
+  key_tip?: string,
+): RibbonMenuItem => ({
+  label,
+  run,
+  ...(icon === undefined ? {} : { icon }),
+  ...(key_tip === undefined ? {} : { keyTip: key_tip }),
+});
 
-const BORDER_ITEMS: readonly [string, IconName, BorderPreset][] = [
-  ["Bottom Border", "borderBottom", "bottom"],
-  ["Top Border", "borderTop", "top"],
-  ["Left Border", "borderLeft", "left"],
-  ["Right Border", "borderRight", "right"],
-  ["No Border", "borderNone", "none"],
-  ["All Borders", "borderAll", "all"],
-  ["Outside Borders", "borderOutside", "outside"],
-  ["Thick Outside Borders", "borderThickOutside", "thickOutside"],
+const BORDER_ITEMS: readonly [string, IconName, BorderPreset, string][] = [
+  ["Bottom Border", "borderBottom", "bottom", "O"],
+  ["Top Border", "borderTop", "top", "P"],
+  ["Left Border", "borderLeft", "left", "L"],
+  ["Right Border", "borderRight", "right", "R"],
+  ["No Border", "borderNone", "none", "N"],
+  ["All Borders", "borderAll", "all", "A"],
+  ["Outside Borders", "borderOutside", "outside", "S"],
+  ["Thick Outside Borders", "borderThickOutside", "thickOutside", "T"],
 ];
 
 /**
@@ -186,50 +178,55 @@ const orientation: RibbonMenuSpec = {
   label: "Orientation",
   icon: "angleCounterclockwise",
   availability: "edit",
+  keyTip: "FQ",
   items: [
-    item("Angle Counterclockwise", turn_text(45), "angleCounterclockwise"),
-    item("Angle Clockwise", turn_text(-45), "angleClockwise"),
-    item("Vertical Text", turn_text("vertical"), "verticalText"),
-    item("Rotate Text Up", turn_text(90), "rotateTextUp"),
-    item("Rotate Text Down", turn_text(-90), "rotateTextDown"),
+    item("Angle Counterclockwise", turn_text(45), "angleCounterclockwise", "O"),
+    item("Angle Clockwise", turn_text(-45), "angleClockwise", "L"),
+    item("Vertical Text", turn_text("vertical"), "verticalText", "V"),
+    item("Rotate Text Up", turn_text(90), "rotateTextUp", "U"),
+    item("Rotate Text Down", turn_text(-90), "rotateTextDown", "D"),
     item(
       "Format Cell Alignment",
       (grid) => grid.actions.formatCells({ tab: "alignment" }),
       "formatCells",
+      "M",
     ),
   ],
 };
 
 const INSERT_ITEMS: readonly RibbonMenuItem[] = [
-  item("Insert Cells…", (grid) => grid.actions.insertCells({ ask: true }), "insertCells"),
-  item("Insert Rows Above", (grid) => grid.actions.insertRowAbove(), "insert"),
+  item("Insert Cells…", (grid) => grid.actions.insertCells({ ask: true }), "insertCells", "I"),
+  // Excel's Insert Sheet Rows and Insert Sheet Columns insert above and to the left.
+  item("Insert Rows Above", (grid) => grid.actions.insertRowAbove(), "insert", "R"),
   item("Insert Rows Below", (grid) => grid.actions.insertRowBelow(), "insert"),
-  item("Insert Columns Left", (grid) => grid.actions.insertColumnLeft(), "insertColumns"),
+  item("Insert Columns Left", (grid) => grid.actions.insertColumnLeft(), "insertColumns", "C"),
   item("Insert Columns Right", (grid) => grid.actions.insertColumnRight(), "insertColumns"),
 ];
 
 const DELETE_ITEMS: readonly RibbonMenuItem[] = [
-  item("Delete Cells…", (grid) => grid.actions.deleteCells({ ask: true }), "deleteCells"),
-  item("Delete Sheet Rows", (grid) => grid.actions.deleteRow(), "delete"),
-  item("Delete Sheet Columns", (grid) => grid.actions.deleteColumn(), "deleteColumns"),
+  item("Delete Cells…", (grid) => grid.actions.deleteCells({ ask: true }), "deleteCells", "D"),
+  item("Delete Sheet Rows", (grid) => grid.actions.deleteRow(), "delete", "R"),
+  item("Delete Sheet Columns", (grid) => grid.actions.deleteColumn(), "deleteColumns", "C"),
 ];
 
+// Excel lists these under Format › Hide & Unhide (U), so U and the item's
+// letter run them from the flat list as they do in Excel.
 const VISIBILITY_ITEMS: readonly RibbonMenuItem[] = [
-  item("Hide Rows", (grid) => grid.actions.hideRows(), "hideRows"),
-  item("Unhide Rows", (grid) => grid.actions.showRows(), "unhideRows"),
-  item("Hide Columns", (grid) => grid.actions.hideColumns(), "hideColumns"),
-  item("Unhide Columns", (grid) => grid.actions.showColumns(), "unhideColumns"),
+  item("Hide Rows", (grid) => grid.actions.hideRows(), "hideRows", "UR"),
+  item("Unhide Rows", (grid) => grid.actions.showRows(), "unhideRows", "UO"),
+  item("Hide Columns", (grid) => grid.actions.hideColumns(), "hideColumns", "UC"),
+  item("Unhide Columns", (grid) => grid.actions.showColumns(), "unhideColumns", "UL"),
 ];
 
 const SORT_ITEMS: readonly RibbonMenuItem[] = [
-  item("Sort A to Z", (grid) => grid.actions.sort(true), "sortAsc"),
-  item("Sort Z to A", (grid) => grid.actions.sort(false), "sortDesc"),
-  item("Custom Sort…", (grid) => grid.actions.customSort(), "sortCustom"),
+  item("Sort A to Z", (grid) => grid.actions.sort(true), "sortAsc", "S"),
+  item("Sort Z to A", (grid) => grid.actions.sort(false), "sortDesc", "O"),
+  item("Custom Sort…", (grid) => grid.actions.customSort(), "sortCustom", "U"),
   item("Sort View A to Z", (grid) => grid.actions.sortView(true), "sortView"),
   item("Sort View Z to A", (grid) => grid.actions.sortView(false), "sortView"),
-  item("Filter", (grid) => grid.actions.toggleAutoFilter(), "filter"),
-  item("Clear", (grid) => grid.actions.clearFilters(), "clearFilter"),
-  item("Reapply", (grid) => grid.actions.reapplyFilter(), "reapplyFilter"),
+  item("Filter", (grid) => grid.actions.toggleAutoFilter(), "filter", "F"),
+  item("Clear", (grid) => grid.actions.clearFilters(), "clearFilter", "C"),
+  item("Reapply", (grid) => grid.actions.reapplyFilter(), "reapplyFilter", "Y"),
 ];
 
 /** Sort the view only; the two orders share the glyph, so each names its own ID. */
@@ -243,6 +240,7 @@ const view_sort_button = (label: string, id: string, ascending: boolean): Ribbon
 const font_family: RibbonComboSpec = {
   kind: "combo",
   id: "fontFamily",
+  keyTip: "FF",
   label: "Font",
   chars: 14,
   availability: "edit",
@@ -260,6 +258,7 @@ const font_family: RibbonComboSpec = {
 const font_size: RibbonComboSpec = {
   kind: "combo",
   id: "fontSize",
+  keyTip: "FS",
   label: "Font Size",
   chars: 2,
   availability: "edit",
@@ -279,6 +278,7 @@ const font_size: RibbonComboSpec = {
 const number_format: RibbonComboSpec = {
   kind: "combo",
   id: "numberFormat",
+  keyTip: "N",
   label: "Number Format",
   chars: 11,
   availability: "edit",
@@ -295,6 +295,7 @@ const number_format: RibbonComboSpec = {
 const font_color: RibbonColorSpec = {
   kind: "color",
   id: "textColor",
+  keyTip: "FC",
   flags: ["textColor"],
   label: "Font Color",
   icon: "textColor",
@@ -306,6 +307,7 @@ const font_color: RibbonColorSpec = {
 const fill_color: RibbonColorSpec = {
   kind: "color",
   id: "fillColor",
+  keyTip: "H",
   flags: ["fillColor"],
   label: "Fill Color",
   icon: "fillColor",
@@ -319,6 +321,7 @@ const HYPERLINK_ERROR = "Enter a full http, https or mailto address.";
 const hyperlink: RibbonFormSpec = {
   kind: "form",
   id: "hyperlink",
+  keyTip: "I",
   label: "Link",
   icon: "hyperlink",
   field: "Address",
@@ -359,21 +362,29 @@ const note: RibbonFormSpec = {
   },
 };
 
-const PIVOT_NEEDS_FULL_ENGINE = "Pivot tables need the full engine (@sheetwrite/formulas).";
+/** A grid over a custom store has no engine to compute pivots. */
+const PIVOT_NEEDS_ENGINE = "PivotTables can't be inserted in this app.";
 
 const pivot_table: RibbonPlacementSpec = {
   kind: "placement",
   id: "pivotTable",
+  keyTip: "V",
   label: "PivotTable",
   icon: "pivotTable",
-  unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_FULL_ENGINE),
+  unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_ENGINE),
   submit: async (grid, destination, source) =>
     (await loadPanels(grid)).insertPivot(grid, destination, source),
 };
 
+/** Insert › Tables › Recommended PivotTables: Excel's suggested layouts for the selection's data. */
+const recommended_pivots = recommendedPivotsButton(pivotsAvailable, false);
+
 /** Insert › Tables › Table: Excel's Create Table dialog over the data around the selection. */
 const table: RibbonButtonSpec = {
-  ...button("Table", "table", (grid) => grid.actions.createTable(), "edit", { large: true }),
+  ...button("Table", "table", (grid) => grid.actions.createTable(), "edit", {
+    large: true,
+    keyTip: "T",
+  }),
   id: "createTable",
   description: "Table: organize and analyze related data",
 };
@@ -383,12 +394,6 @@ const insert_chart_of =
   (kind: ChartKind) =>
   async (grid: Grid): Promise<boolean> =>
     (await loadPanels(grid)).insertChart(grid, kind);
-
-/** Insert › Charts › PivotChart inserts a chart of `kind` over a dashboard or worksheet pivot. */
-const insert_pivot_chart_of =
-  (kind: ChartKind) =>
-  async (grid: Grid): Promise<boolean> =>
-    (await loadPanels(grid)).insertPivotChart(grid, kind);
 
 /** Insert › Dashboard › KPI Card opens the measure picker. */
 const insert_kpi = async (grid: Grid): Promise<void> => (await loadPanels(grid)).openKpiPanel(grid);
@@ -435,21 +440,9 @@ const chart: RibbonMenuSpec = {
  * Excel's PivotChart: on a dashboard with a pivot, or with the active cell in
  * a worksheet pivot, a chart over that pivot.
  */
-const pivot_chart: RibbonMenuSpec = {
-  kind: "menu",
-  id: "pivotChart",
-  label: "PivotChart",
-  icon: "pivotChart",
-  availability: "newDashboard",
-  large: true,
-  run: insert_pivot_chart_of("column"),
-  items: CHART_KINDS.map(({ kind, label, icon }) => ({
-    label,
-    icon,
-    run: insert_pivot_chart_of(kind),
-  })),
-  available: (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
-};
+const pivot_chart = pivotChartMenu(
+  (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
+);
 
 function outline(group: boolean): (grid: Grid) => void {
   return (grid) => {
@@ -460,7 +453,7 @@ function outline(group: boolean): (grid: Grid) => void {
   };
 }
 
-/** Functions the host registered on the grid's store; none without the full engine. */
+/** Functions the host registered on the grid's store. */
 function host_functions(grid: Grid): readonly FormulaFunctionMetadata[] {
   return storeEngine(grid.store)?.hostFunctions?.metadata() ?? [];
 }
@@ -477,12 +470,13 @@ function start_formula(grid: Grid, name: string): void {
 
 /**
  * Formulas › Insert Function lists the host functions with their signature
- * and description. It shows only while the store has host functions, which
- * needs the full engine; built-in functions stay with formula autocomplete.
+ * and description. It shows only while the store has host functions;
+ * built-in functions stay with formula autocomplete.
  */
 const insert_function: RibbonMenuSpec = {
   kind: "menu",
   id: "insertFunction",
+  keyTip: "F",
   label: "Insert Function",
   icon: "insertFunction",
   availability: "edit",
@@ -515,6 +509,7 @@ export function steppedZoom(zoom: number, direction: 1 | -1): number {
 export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "File",
+    keyTip: "F",
     reduceOrder: ["options", "import"],
     groups: [
       {
@@ -522,7 +517,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         label: "Import",
         icon: "importXlsx",
         layout: "flow",
-        controls: [xlsxImportCommand],
+        // Excel's File › Open.
+        controls: [{ ...xlsxImportCommand, keyTip: "O" }],
       },
       // Excel keeps its settings under File › Options; the host turns the
       // Keyboard shortcuts panel on with `keyboardSettings`.
@@ -537,7 +533,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             "keyboardShortcuts",
             (grid) => grid.openKeyboardSettings(),
             "view",
-            { large: true, flags: ["keyboardSettings"] },
+            { large: true, flags: ["keyboardSettings"], keyTip: "T" },
           ),
         ],
       },
@@ -545,6 +541,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "Home",
+    keyTip: "H",
     opensFirst: true,
     reduceOrder: ["styles", "editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
     groups: [
@@ -571,35 +568,46 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             icon: "paste",
             availability: "edit",
             large: true,
+            keyTip: "V",
             run: (grid) => grid.actions.paste(),
             items: [
-              item("Paste", (grid) => grid.actions.paste(), "paste"),
-              item("Values", (grid) => grid.actions.pasteValues(), "pasteValues"),
+              item("Paste", (grid) => grid.actions.paste(), "paste", "P"),
+              item("Values", (grid) => grid.actions.pasteValues(), "pasteValues", "V"),
               item(
                 "Formulas",
                 (grid) => grid.actions.pasteSpecial({ paste: "formulas" }),
                 "pasteFormulas",
+                "F",
               ),
               item(
                 "Formatting",
                 (grid) => grid.actions.pasteSpecial({ paste: "formats" }),
                 "pasteFormatting",
+                "R",
               ),
               item(
                 "Transpose",
                 (grid) => grid.actions.pasteSpecial({ transpose: true }),
                 "pasteTranspose",
+                "T",
               ),
-              item("Paste Link", (grid) => grid.actions.pasteSpecial({ link: true }), "pasteLink"),
+              item(
+                "Paste Link",
+                (grid) => grid.actions.pasteSpecial({ link: true }),
+                "pasteLink",
+                "N",
+              ),
               item(
                 "Paste Special…",
                 (grid) => grid.actions.pasteSpecial({ ask: true }),
                 "pasteSpecial",
+                "S",
               ),
             ],
           },
-          button("Cut", "cut", (grid) => grid.actions.cut()),
-          button("Copy", "copy", (grid) => grid.actions.copy(), "view"),
+          button("Cut", "cut", (grid) => grid.actions.cut(), "edit", { keyTip: "X" }),
+          // Excel's Copy is a split button, C then C copies.
+          button("Copy", "copy", (grid) => grid.actions.copy(), "view", { keyTip: "CC" }),
         ],
       },
       {
@@ -611,20 +619,40 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
           [
             font_family,
             font_size,
-            button("Increase Font Size", "fontGrow", (grid) => grid.actions.stepFontSize(1)),
-            button("Decrease Font Size", "fontShrink", (grid) => grid.actions.stepFontSize(-1)),
+            button(
+              "Increase Font Size",
+              "fontGrow",
+              (grid) => grid.actions.stepFontSize(1),
+              "edit",
+              {
+                keyTip: "FG",
+              },
+            ),
+            button(
+              "Decrease Font Size",
+              "fontShrink",
+              (grid) => grid.actions.stepFontSize(-1),
+              "edit",
+              { keyTip: "FK" },
+            ),
           ],
           [
-            toggle("Bold", "bold", (grid) => grid.actions.toggleBold(), ["bold"]),
-            toggle("Italic", "italic", (grid) => grid.actions.toggleItalic(), ["italic"]),
-            toggle("Underline", "underline", (grid) => grid.actions.toggleUnderline(), [
-              "bold",
-              "italic",
-            ]),
-            toggle("Strikethrough", "strikethrough", (grid) => grid.actions.toggleStrikethrough(), [
-              "bold",
-              "italic",
-            ]),
+            toggle("Bold", "bold", (grid) => grid.actions.toggleBold(), {
+              flags: ["bold"],
+              keyTip: "1",
+            }),
+            toggle("Italic", "italic", (grid) => grid.actions.toggleItalic(), {
+              flags: ["italic"],
+              keyTip: "2",
+            }),
+            toggle("Underline", "underline", (grid) => grid.actions.toggleUnderline(), {
+              flags: ["bold", "italic"],
+              keyTip: "3",
+            }),
+            // Excel's ribbon has no Strikethrough, so it has no KeyTip.
+            toggle("Strikethrough", "strikethrough", (grid) => grid.actions.toggleStrikethrough(), {
+              flags: ["bold", "italic"],
+            }),
             {
               kind: "menu",
               id: "border",
@@ -632,9 +660,10 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               label: "Borders",
               icon: "borderBottom",
               availability: "edit",
+              keyTip: "B",
               run: (grid) => grid.actions.setBorders("bottom"),
-              items: BORDER_ITEMS.map(([label, icon, preset]) =>
-                item(label, (grid) => grid.actions.setBorders(preset), icon),
+              items: BORDER_ITEMS.map(([label, icon, preset, key_tip]) =>
+                item(label, (grid) => grid.actions.setBorders(preset), icon, key_tip),
               ),
             },
             fill_color,
@@ -649,43 +678,51 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         layout: "rows",
         rows: [
           [
-            toggle("Top Align", "alignTop", (grid) => grid.actions.setVerticalAlign("top"), ALIGN),
+            toggle("Top Align", "alignTop", (grid) => grid.actions.setVerticalAlign("top"), {
+              flags: ALIGN,
+              keyTip: "AT",
+            }),
             toggle(
               "Middle Align",
               "alignMiddle",
               (grid) => grid.actions.setVerticalAlign("middle"),
-              ALIGN,
+              { flags: ALIGN, keyTip: "AM" },
             ),
             toggle(
               "Bottom Align",
               "alignBottom",
               (grid) => grid.actions.setVerticalAlign("bottom"),
-              ALIGN,
+              { flags: ALIGN, keyTip: "AB" },
             ),
             orientation,
-            toggle("Wrap Text", "wrap", (grid) => grid.actions.toggleWrap()),
+            toggle("Wrap Text", "wrap", (grid) => grid.actions.toggleWrap(), { keyTip: "W" }),
           ],
           [
-            toggle("Align Left", "alignLeft", (grid) => grid.actions.setAlign("left"), ALIGN),
-            toggle("Center", "alignCenter", (grid) => grid.actions.setAlign("center"), ALIGN),
-            toggle("Align Right", "alignRight", (grid) => grid.actions.setAlign("right"), ALIGN),
+            toggle("Align Left", "alignLeft", (grid) => grid.actions.setAlign("left"), {
+              flags: ALIGN,
+              keyTip: "AL",
+            }),
+            toggle("Center", "alignCenter", (grid) => grid.actions.setAlign("center"), {
+              flags: ALIGN,
+              keyTip: "AC",
+            }),
+            toggle("Align Right", "alignRight", (grid) => grid.actions.setAlign("right"), {
+              flags: ALIGN,
+              keyTip: "AR",
+            }),
             button(
               "Decrease Indent",
               "decreaseIndent",
               (grid) => grid.actions.stepIndent(-1),
               "edit",
-              {
-                flags: ALIGN,
-              },
+              { flags: ALIGN, keyTip: "AO" },
             ),
             button(
               "Increase Indent",
               "increaseIndent",
               (grid) => grid.actions.stepIndent(1),
               "edit",
-              {
-                flags: ALIGN,
-              },
+              { flags: ALIGN, keyTip: "AI" },
             ),
             {
               kind: "menu",
@@ -694,15 +731,17 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               label: "Merge & Center",
               icon: "mergeAndCenter",
               availability: "edit",
+              keyTip: "M",
               run: (grid) => grid.actions.mergeAndCenter({ ask: true }),
               items: [
                 item(
                   "Merge & Center",
                   (grid) => grid.actions.mergeAndCenter({ ask: true }),
                   "mergeAndCenter",
+                  "C",
                 ),
-                item("Merge Cells", (grid) => grid.actions.merge({ ask: true }), "merge"),
-                item("Unmerge Cells", (grid) => grid.actions.unmerge(), "unmerge"),
+                item("Merge Cells", (grid) => grid.actions.merge({ ask: true }), "merge", "M"),
+                item("Unmerge Cells", (grid) => grid.actions.unmerge(), "unmerge", "U"),
               ],
             },
           ],
@@ -716,15 +755,41 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         rows: [
           [number_format],
           [
-            button("Accounting Number Format", "currency", (grid) =>
-              grid.actions.setNumberFormat(ACCOUNTING_FORMAT),
+            button(
+              "Accounting Number Format",
+              "currency",
+              (grid) => grid.actions.setNumberFormat(ACCOUNTING_FORMAT),
+              "edit",
+              { keyTip: "AN" },
             ),
-            button("Percent Style", "percent", (grid) =>
-              grid.actions.setNumberFormat(PERCENT_FORMAT),
+            button(
+              "Percent Style",
+              "percent",
+              (grid) => grid.actions.setNumberFormat(PERCENT_FORMAT),
+              "edit",
+              { keyTip: "P" },
             ),
-            button("Comma Style", "comma", (grid) => grid.actions.setNumberFormat(COMMA_FORMAT)),
-            button("Increase Decimal", "decimalIncrease", (grid) => grid.actions.stepDecimals(1)),
-            button("Decrease Decimal", "decimalDecrease", (grid) => grid.actions.stepDecimals(-1)),
+            button(
+              "Comma Style",
+              "comma",
+              (grid) => grid.actions.setNumberFormat(COMMA_FORMAT),
+              "edit",
+              { keyTip: "K" },
+            ),
+            button(
+              "Increase Decimal",
+              "decimalIncrease",
+              (grid) => grid.actions.stepDecimals(1),
+              "edit",
+              { keyTip: "0" },
+            ),
+            button(
+              "Decrease Decimal",
+              "decimalDecrease",
+              (grid) => grid.actions.stepDecimals(-1),
+              "edit",
+              { keyTip: "9" },
+            ),
           ],
         ],
       },
@@ -735,7 +800,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         label: "Styles",
         icon: "formatAsTable",
         layout: "flow",
-        controls: [tableStyleGallery("formatAsTable", "Format as Table")],
+        controls: [{ ...tableStyleGallery("formatAsTable", "Format as Table"), keyTip: "T" }],
       },
       {
         id: "cells",
@@ -750,6 +815,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             icon: "insert",
             availability: "edit",
             large: true,
+            keyTip: "I",
             items: INSERT_ITEMS,
           },
           {
@@ -759,6 +825,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             icon: "delete",
             availability: "edit",
             large: true,
+            keyTip: "D",
             items: DELETE_ITEMS,
           },
           {
@@ -768,15 +835,22 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             icon: "format",
             availability: "edit",
             large: true,
+            keyTip: "O",
             items: [
-              item("AutoFit Row Height", (grid) => grid.actions.autoFitRows(), "autoFitRowHeight"),
+              item(
+                "AutoFit Row Height",
+                (grid) => grid.actions.autoFitRows(),
+                "autoFitRowHeight",
+                "A",
+              ),
               item(
                 "AutoFit Column Width",
                 (grid) => grid.actions.autoFitColumns(),
                 "autoFitColumnWidth",
+                "I",
               ),
               ...VISIBILITY_ITEMS,
-              item("Format Cells…", (grid) => grid.actions.formatCells(), "formatCells"),
+              item("Format Cells…", (grid) => grid.actions.formatCells(), "formatCells", "E"),
             ],
           },
         ],
@@ -787,7 +861,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "find",
         layout: "flow",
         controls: [
-          button("AutoSum", "autoSum", (grid) => grid.actions.autoSum()),
+          // Excel's AutoSum is a split button: U opens it and S picks Sum.
+          button("AutoSum", "autoSum", (grid) => grid.actions.autoSum(), "edit", { keyTip: "US" }),
           {
             kind: "menu",
             id: "clear",
@@ -795,10 +870,11 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             label: "Clear",
             icon: "clear",
             availability: "edit",
+            keyTip: "E",
             items: [
-              item("Clear All", (grid) => grid.actions.clearAll(), "clear"),
-              item("Clear Formats", (grid) => grid.actions.clearFormat(), "clearFormat"),
-              item("Clear Contents", (grid) => grid.actions.clearContents(), "clearContents"),
+              item("Clear All", (grid) => grid.actions.clearAll(), "clear", "A"),
+              item("Clear Formats", (grid) => grid.actions.clearFormat(), "clearFormat", "F"),
+              item("Clear Contents", (grid) => grid.actions.clearContents(), "clearContents", "C"),
             ],
           },
           {
@@ -808,15 +884,18 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             label: "Sort & Filter",
             icon: "sortFilter",
             availability: "edit",
+            keyTip: "S",
             items: SORT_ITEMS,
           },
-          button("Find", "find", (grid) => grid.actions.find(), "view"),
+          // Excel's Find & Select menu is FD, and its Find is F.
+          button("Find", "find", (grid) => grid.actions.find(), "view", { keyTip: "FDF" }),
         ],
       },
     ],
   },
   {
     label: "Insert",
+    keyTip: "N",
     reduceOrder: ["notes", "links", "filters", "dashboard", "charts", "tables", "rowsColumns"],
     groups: [
       {
@@ -850,7 +929,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         label: "Tables",
         icon: "pivotTable",
         layout: "flow",
-        controls: [pivot_table, table],
+        controls: [pivot_table, recommended_pivots, table],
       },
       {
         id: "charts",
@@ -893,7 +972,10 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         layout: "flow",
         controls: [
           {
-            ...button("Slicer", "slicer", insert_slicer, "newDashboard", { large: true }),
+            ...button("Slicer", "slicer", insert_slicer, "newDashboard", {
+              large: true,
+              keyTip: "SF",
+            }),
             // A slicer is a dashboard item, so the command shows on a dashboard.
             available: (grid) => active_sheet_is_dashboard(grid),
           },
@@ -904,7 +986,30 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
     ],
   },
   {
+    label: "Page Layout",
+    keyTip: "P",
+    reduceOrder: ["sheetOptions"],
+    groups: [
+      {
+        id: "sheetOptions",
+        label: "Sheet Options",
+        icon: "sheetRightToLeft",
+        layout: "flow",
+        controls: [
+          {
+            ...toggle("Sheet Right-to-Left", "sheetRightToLeft", (grid) =>
+              grid.actions.sheetRightToLeft(),
+            ),
+            large: true,
+            keyTip: "SR",
+          },
+        ],
+      },
+    ],
+  },
+  {
     label: "Formulas",
+    keyTip: "M",
     reduceOrder: ["formulaAuditing", "definedNames", "functionLibrary"],
     groups: [
       {
@@ -920,8 +1025,12 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "nameManager",
         layout: "flow",
         controls: [
-          button("Name Manager", "nameManager", showNameManager, "view", { large: true }),
-          button("Define Name", "defineName", showDefineName, "edit"),
+          button("Name Manager", "nameManager", showNameManager, "view", {
+            large: true,
+            keyTip: "N",
+          }),
+          // Excel's Define Name is a split button: M opens it and D picks Define Name.
+          button("Define Name", "defineName", showDefineName, "edit", { keyTip: "MD" }),
         ],
       },
       {
@@ -939,6 +1048,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "Data",
+    keyTip: "A",
     reduceOrder: [
       "export",
       "showHide",
@@ -958,6 +1068,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
           {
             ...button("Get Data", "getData", (grid) => show_query_panel(grid, true), "view", {
               large: true,
+              keyTip: "PN",
             }),
             available: queries_connected,
           },
@@ -970,8 +1081,12 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         layout: "flow",
         controls: [
           {
-            ...button("Refresh All", "refreshAll", refresh_all_queries, "view", { large: true }),
-            available: queries_connected,
+            // Excel's Refresh All is a split button: R opens it and A refreshes all.
+            ...button("Refresh All", "refreshAll", refreshAll, "view", {
+              large: true,
+              keyTip: "RA",
+            }),
+            available: refreshAllAvailable,
           },
           {
             ...button(
@@ -979,6 +1094,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               "queries",
               (grid) => show_query_panel(grid, false),
               "view",
+              { keyTip: "O" },
             ),
             available: queries_connected,
           },
@@ -988,6 +1104,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               "editLinks",
               (grid) => requestPanel(grid, (panels) => panels.openEditLinksPanel(grid)),
               "view",
+              { keyTip: "K" },
             ),
             // As in Excel, the command shows only for a workbook with links.
             available: (grid) => (grid.store.getWorkbook().externalLinks?.length ?? 0) > 0,
@@ -1003,14 +1120,17 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
           button("Sort A to Z", "sortAsc", (grid) => grid.actions.sort(true), "sortAsc", {
             large: true,
             flags: SORT,
+            keyTip: "SA",
           }),
           button("Sort Z to A", "sortDesc", (grid) => grid.actions.sort(false), "sortDesc", {
             large: true,
             flags: SORT,
+            keyTip: "SD",
           }),
           button("Custom Sort", "sortCustom", (grid) => grid.actions.customSort(), "edit", {
             large: true,
             flags: SORT,
+            keyTip: "SS",
           }),
           view_sort_button("Sort View A to Z", "sortViewAsc", true),
           view_sort_button("Sort View Z to A", "sortViewDesc", false),
@@ -1018,11 +1138,16 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             ...button("Filter", "filter", (grid) => grid.actions.toggleAutoFilter(), "filter", {
               toggle: true,
               large: true,
+              keyTip: "T",
             }),
             description: "Filter (Ctrl+Shift+L): filter buttons on the header row",
           },
-          button("Clear", "clearFilter", (grid) => grid.actions.clearFilters()),
-          button("Reapply", "reapplyFilter", (grid) => grid.actions.reapplyFilter()),
+          button("Clear", "clearFilter", (grid) => grid.actions.clearFilters(), "edit", {
+            keyTip: "C",
+          }),
+          button("Reapply", "reapplyFilter", (grid) => grid.actions.reapplyFilter(), "edit", {
+            keyTip: "Y",
+          }),
         ],
       },
       {
@@ -1037,9 +1162,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               "dataValidation",
               (grid) => grid.actions.dataValidation(),
               "edit",
-              {
-                large: true,
-              },
+              // Excel's Data Validation is a split button: V opens it and V picks Data Validation.
+              { large: true, keyTip: "VV" },
             ),
             description: "Data Validation: choose the values a cell takes",
           },
@@ -1067,8 +1191,9 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "groupRows",
         layout: "flow",
         controls: [
-          button("Group", "groupRows", outline(true), "edit", { large: true }),
-          button("Ungroup", "ungroupRows", outline(false), "edit", { large: true }),
+          // Excel's Group and Ungroup are split buttons: G then G groups, U then U ungroups.
+          button("Group", "groupRows", outline(true), "edit", { large: true, keyTip: "GG" }),
+          button("Ungroup", "ungroupRows", outline(false), "edit", { large: true, keyTip: "UU" }),
         ],
       },
       {
@@ -1098,6 +1223,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "Review",
+    keyTip: "R",
     reduceOrder: ["versionHistory", "notes"],
     groups: [
       // Excel's Review › Notes: Excel 365 lists these under one Notes
@@ -1152,6 +1278,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "View",
+    keyTip: "W",
     reduceOrder: ["zoom", "freeze"],
     groups: [
       {
@@ -1167,10 +1294,12 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             icon: "freeze",
             availability: "view",
             large: true,
+            keyTip: "F",
+            // Excel shows Unfreeze Panes in Freeze Panes' place, with its F.
             items: [
-              item("Freeze Panes", (grid) => grid.actions.freezePanes(), "freeze"),
-              item("Freeze Top Row", (grid) => grid.setFrozen(1, 0), "freezeTopRow"),
-              item("Freeze First Column", (grid) => grid.setFrozen(0, 1), "freezeFirstColumn"),
+              item("Freeze Panes", (grid) => grid.actions.freezePanes(), "freeze", "F"),
+              item("Freeze Top Row", (grid) => grid.setFrozen(1, 0), "freezeTopRow", "R"),
+              item("Freeze First Column", (grid) => grid.setFrozen(0, 1), "freezeFirstColumn", "C"),
               item("Unfreeze Panes", (grid) => grid.setFrozen(0, 0), "unfreezePanes"),
             ],
           },

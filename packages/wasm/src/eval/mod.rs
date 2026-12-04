@@ -46,7 +46,7 @@ mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
 mod statistic_args;
-mod statistics;
+pub(crate) mod statistics;
 mod subtotal;
 #[cfg(test)]
 mod subtotal_tests;
@@ -84,7 +84,7 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-use functions::{apply_func, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
@@ -2235,6 +2235,9 @@ impl CellStore {
 
         #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
+            if !analysis::resident(id) {
+                return Value::Error(FormulaError::Loading);
+            }
             let family = analysis::family(id);
             if let Some(hooks) = &family.array {
                 if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
@@ -2400,7 +2403,10 @@ impl CellStore {
         }
 
         if func == Func::SumProduct {
-            if let Some(result) = self.sum_product_range_family(args, sheet, depth + 1) {
+            if let Some(result) = self
+                .sum_product_range_family(args, sheet, depth + 1)
+                .or_else(|| self.sum_product_streamed_family(args, sheet, pass, depth + 1))
+            {
                 return result;
             }
         }
@@ -2546,7 +2552,7 @@ impl CellStore {
             }
         }
 
-        apply_func(func, &values)
+        apply_func_inline(func, &values)
     }
 
     /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in `eval_func`.
@@ -2660,7 +2666,7 @@ impl CellStore {
             ranges.push(range_from_ast(arg, self.name_scope(sheet))?);
         }
         for range in ranges {
-            if let Err(error) = self.fold_range(range, &mut fold, false, pass, depth) {
+            if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {
                 return Some(Value::Error(error));
             }
         }

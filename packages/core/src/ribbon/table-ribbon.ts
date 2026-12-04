@@ -5,6 +5,7 @@
 
 import { type GridTableCommands, tableCommandsOf } from "../grid-dialogs.js";
 import { selectionCell } from "../selection.js";
+import { EMPTY_TABLE_AUTO_FILTER } from "../store/autofilter.js";
 import { rangeContains } from "../store/ranges.js";
 import type { Grid } from "../types/grid.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableStyle } from "../types/table.js";
@@ -187,8 +188,9 @@ const row_option = (id: string, label: string, part: "header" | "total"): Ribbon
 });
 
 /**
- * Table Design › Filter Button: whether Excel shows the table's filter
- * buttons, saved with the table and written to XLSX.
+ * Table Design › Filter Button: the table's AutoFilter, whose buttons show
+ * on its header row. Off removes its filters and shows every row, as Data ›
+ * Filter does in a table.
  */
 const filter_button: RibbonCheckSpec = {
   kind: "check",
@@ -197,9 +199,7 @@ const filter_button: RibbonCheckSpec = {
   availability: "edit",
   read: (grid) => focus_table(grid)?.autoFilter !== undefined,
   apply: (grid, checked) =>
-    update_focus_table(grid, () => ({
-      autoFilter: checked ? { name: "autoFilter", attributes: {}, text: "", children: [] } : null,
-    })),
+    update_focus_table(grid, () => ({ autoFilter: checked ? EMPTY_TABLE_AUTO_FILTER : null })),
 };
 
 /**
@@ -209,6 +209,7 @@ const filter_button: RibbonCheckSpec = {
 export const TABLE_DESIGN_TAB: RibbonTabSpec = {
   label: "Table Design",
   shortLabel: "Table",
+  keyTip: "JT",
   contextual: (grid) => focus_table(grid) !== null,
   reduceOrder: ["tableStyles", "tableStyleOptions", "properties"],
   groups: [

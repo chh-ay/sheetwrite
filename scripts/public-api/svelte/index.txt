@@ -1,0 +1,303 @@
+interface CellEditor
+  export interface CellEditor {
+    mount(host: HTMLElement, context: CellEditorContext): CellEditorInstance;
+  }
+
+interface CellEditorContext
+  export interface CellEditorContext {
+    readonly grid: Grid;
+    readonly address: Readonly<CellAddress>;
+    readonly viewAddress: Readonly<CellAddress>;
+    readonly column: Readonly<Column>;
+    readonly value: CellScalar;
+    readonly text: string;
+    readonly initialInput: string | undefined;
+    readonly selectAll: boolean;
+    readonly label: string;
+    readonly signal: AbortSignal;
+    commit(value: string, navigation?: CellEditorNavigation): void;
+    cancel(): void;
+  }
+
+interface CellEditorInstance
+  export interface CellEditorInstance {
+    update(context: CellEditorContext): void;
+    reposition(rect: CellEditorRect): void;
+    commit(navigation: CellEditorNavigation): string | undefined | Promise<string | undefined>;
+    cancel(): void;
+    destroy(): void;
+  }
+
+type CellEditorNavigation
+  export type CellEditorNavigation = "down"
+    | "right"
+    | "left"
+    | "none";
+
+type CellScalar
+  export type CellScalar = string
+    | number
+    | boolean
+    | null;
+
+interface Grid
+  export interface Grid {
+    readonly store: Store;
+    readonly actions: GridActions;
+    getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;
+    getCommandState(command: GridCommandName): GridCommandState;
+    getFocusCellStyle(): CellStyle;
+    summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
+    setActiveSheet(id: SheetId): void;
+    scrollToCell(addr: CellAddress): void;
+    getCellAtPoint(clientX: number, clientY: number): CellAddress | null;
+    getActiveSheet(): SheetId;
+    getCellInput(row: number, col: number): CellInputSnapshot | null;
+    getActiveCellInput(): CellInputSnapshot | null;
+    goToCell(addr: CellAddress): boolean;
+    getActiveSheetCell(): CellAddress | null;
+    getCellText(addr: CellAddress): string;
+    getSelection(): Selection | null;
+    getCellMode(): CellMode;
+    setSelection(sel: Selection | null): void;
+    getTheme(): Theme;
+    getShortcutLabel(action: KeyboardAction): string;
+    openKeyboardSettings(): void;
+    setTheme(theme: Partial<Theme>): void;
+    replaceTheme(theme: Partial<Theme> | undefined): void;
+    getEffectiveTheme(): Theme;
+    setReadOnly(readOnly: boolean): void;
+    setConfig(config: GridConfig | undefined): void;
+    applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
+    exportSnapshot(): WorkbookSnapshot;
+    applyRemoteOperations(operations: readonly DocumentOp[], options?: RemoteOperationOptions): ApplyTransactionResult;
+    defineCellRenderer(name: string, renderer: CellRenderer): void;
+    aggregate(col: number, op: AggregateOp): number;
+    sortBy(col: number, ascending?: boolean): ApplyTransactionResult;
+    filterBy(col: number, needle: string): void;
+    setColumnFilter(col: number, filter: ColumnFilter | null): void;
+    setViewSort(keys: readonly SortKey[]): ApplyTransactionResult;
+    sortRange(range: Range, keys: readonly SortKey[], options?: {
+      hasHeader?: boolean;
+    }): ApplyTransactionResult;
+    getColumnFilters(): ReadonlyMap<number, ColumnFilter>;
+    setAutoFilter(range: Range | null): ApplyTransactionResult;
+    getAutoFilter(): AutoFilter | null;
+    reapplyFilter(): ApplyTransactionResult;
+    distinctValues(col: number, limit?: number): CellScalar[];
+    hideRows(rows: readonly number[]): void;
+    showRows(rows?: readonly number[]): void;
+    hiddenRows(): readonly number[];
+    canPasteVisibleRows(): boolean;
+    sheetRowOf(viewRow: number): number | null;
+    viewRowOf(sheetRow: number): number | null;
+    hideColumns(cols?: readonly number[]): void;
+    showColumns(cols?: readonly number[]): void;
+    hiddenColumns(): readonly number[];
+    groupRows(start: number, end: number): void;
+    ungroupRows(start: number, end: number): void;
+    setGroupCollapsed(start: number, collapsed: boolean): void;
+    rowGroups(): readonly RowGroup[];
+    clearView(): void;
+    undo(): void;
+    redo(): void;
+    exportCsv(filename: string): void;
+    exportXlsx(filename: string): Promise<void>;
+    importWorkbook(source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>), options?: {
+      signal?: AbortSignal;
+    }): Promise<void>;
+    search(query: string, opts?: SearchOptions): SearchResult;
+    findNext(): SearchResult;
+    findPrev(): SearchResult;
+    selectMatch(index: number): SearchResult;
+    clearSearch(): void;
+    replaceCurrent(replacement: string): SearchResult;
+    replaceAll(replacement: string): ReplaceResult;
+    previewReplaceAll(replacement: string, limit?: number): ReplacePreview;
+    insertRows(at: number, count?: number): void;
+    removeRows(at: number, count?: number): void;
+    insertColumns(at: number, count?: number): void;
+    removeColumns(at: number, count?: number): void;
+    addSheet(input: AddSheetInput): SheetLifecycleResult;
+    removeSheet(id: SheetId): SheetLifecycleResult;
+    renameSheet(id: SheetId, name: string): SheetLifecycleResult;
+    moveSheet(id: SheetId, toIndex: number): SheetLifecycleResult;
+    copySheet(id: SheetId, options?: {
+      index?: number;
+      name?: string;
+    }): SheetLifecycleResult;
+    setSheetTabColor(id: SheetId, color: string | null): SheetLifecycleResult;
+    setSheetVisibility(id: SheetId, visibility: SheetVisibility): SheetLifecycleResult;
+    setConditionalFormats(rules: readonly ConditionalFormatRule[]): void;
+    setHyperlink(hyperlink: CellHyperlink): ApplyTransactionResult;
+    removeHyperlink(id: string): ApplyTransactionResult;
+    getHyperlink(addr: CellAddress): CellHyperlink | null;
+    activateHyperlink(addr: CellAddress): boolean;
+    setValidationRule(rule: DataValidationRule): ApplyTransactionResult;
+    removeValidationRule(id: string): ApplyTransactionResult;
+    setProtectedRange(protectedRange: ProtectedRange): ApplyTransactionResult;
+    removeProtectedRange(id: string): ApplyTransactionResult;
+    getPivots(sheet?: SheetId): PivotDefinition[];
+    setPivot(pivot: PivotDefinition, sheet?: SheetId): ApplyTransactionResult;
+    removePivot(id: string, sheet?: SheetId): ApplyTransactionResult;
+    getPivotFields(sheet: SheetId, id: string): PivotSourceField[];
+    getPivotResult(sheet: SheetId, id: string): PivotResultView | null;
+    getCharts(sheet?: SheetId): readonly ChartDefinition[];
+    setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
+    removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
+    selectChart(id: string | null, sheet?: SheetId): void;
+    openPanel(panel: GridPanel | null): void;
+    setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
+    setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
+    getNote(addr: CellAddress): string | null;
+    setOverscan(overscan?: number): void;
+    setMinColumns(minColumns?: number): void;
+    highlightCells(ranges: readonly HighlightRange[] | null, color?: string): void;
+    setPresenceOverlays(overlays: readonly PresenceOverlay[] | null): void;
+    styleRange(range: Range, style: Partial<CellStyle> | null): void;
+    beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
+    dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
+    setRowHeight(row: number, height: number): void;
+    setColumnWidth(col: number, width: number): void;
+    autoFitRows(range?: Range): void;
+    autoFitColumns(cols?: readonly number[]): void;
+    setFrozen(rows: number, cols?: number): void;
+    setZoom(zoom: number): void;
+    getZoom(): number;
+    rendererKind(): "canvas"
+      | "worker";
+    on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
+    refresh(): void;
+    trimMemory(): void;
+    destroy(): void;
+  }
+
+type GridCommandName
+  export type GridCommandName = Exclude<ToolbarActionName, "separator">;
+
+interface GridCommandState
+  export interface GridCommandState {
+    readonly disabled: boolean;
+    readonly activity: "inactive"
+      | "active"
+      | "mixed";
+  }
+
+interface GridReadyEvent
+  export interface GridReadyEvent {
+    grid: Grid;
+    generation: number;
+    reason: GridReadyReason;
+  }
+
+class RowBridge
+  class RowBridge {
+    constructor<Id extends RowBridgeId = RowBridgeId, Row extends Record<string, CellScalar> = Record<string, CellScalar>>(options: RowBridgeOptions<Row, Id>);
+    columnKeys: (sheet?: SheetId) => readonly string[];
+    project: (event: ChangeEvent, requestedOperations?: readonly DocumentOp[], transactionId?: string) => RowBridgeProjection<Id>;
+    reconcile: (input: RowBridgeReconciliationInput<Id>) => RowBridgeProjection<Id>;
+    rowIds: (sheet?: SheetId) => readonly (Id | null)[]
+  }
+
+type RowBridgeDelta
+  export type RowBridgeDelta<Id extends RowBridgeId = RowBridgeId> = RowBridgeCellDelta<Id>
+    | RowBridgeRangeDelta<Id>
+    | RowBridgeClearDelta<Id>
+    | RowBridgePasteDelta<Id>
+    | RowBridgeFillDelta<Id>
+    | RowBridgeRowStructureDelta<Id>
+    | RowBridgeMetadataDelta<Id>
+    | RowBridgeHostActionDelta<Id>
+    | RowBridgeUnprojectableDelta<Id>;
+
+type RowBridgeHandler
+  export type RowBridgeHandler<Id extends RowBridgeId = RowBridgeId> = (projection: RowBridgeProjection<Id>) => void;
+
+type RowBridgeId
+  export type RowBridgeId = string
+    | number;
+
+interface RowBridgeProjection
+  export interface RowBridgeProjection<Id extends RowBridgeId = RowBridgeId> {
+    readonly status: RowBridgeReconciliationStatus;
+    readonly transaction: RowBridgeTransaction;
+    readonly deltas: readonly RowBridgeDelta<Id>[];
+  }
+
+variable Sheetwrite
+  <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(this: void, internals: ComponentInternals, props: SheetwriteProps<Row, Id>): {}
+
+variable SheetwriteGrid
+  (this: void, internals: ComponentInternals, props: SheetwriteGridProps<RowBridgeId>): {
+    $on?(type: string, callback: (e: any) => void): () => void;
+    $set?(props: Partial<SheetwriteGridProps<RowBridgeId>>): void;
+  }
+
+interface SheetwriteGridProps
+  export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> extends Omit<HTMLAttributes<HTMLDivElement>, keyof GridAdapterEventHandlers<Id> | "children"> {
+    workbook: GridOptions["workbook"];
+    data?: GridOptions["data"];
+    rowBridge?: RowBridge<Id>;
+    datasource?: GridOptions["datasource"];
+    datasourceStorage?: GridOptions["datasourceStorage"];
+    renderer?: GridOptions["renderer"];
+    workerUrl?: GridOptions["workerUrl"];
+    presentation?: GridOptions["presentation"];
+    theme?: GridOptions["theme"];
+    readOnly?: GridOptions["readOnly"];
+    protectionResolver?: GridOptions["protectionResolver"];
+    mutationPolicy?: GridOptions["mutationPolicy"];
+    transactionResourceLimits?: GridOptions["transactionResourceLimits"];
+    hyperlinkActivation?: GridOptions["hyperlinkActivation"];
+    addons?: GridOptions["addons"];
+    renderers?: GridOptions["renderers"];
+    editors?: GridOptions["editors"];
+    overscan?: GridOptions["overscan"];
+    minColumns?: GridOptions["minColumns"];
+    config?: GridOptions["config"];
+    height?: number | string;
+    fill?: true;
+    fallback?: Snippet;
+    skeleton?: boolean;
+    grid?: Grid;
+    onActiveSheetChange?: (event: GridEvents["active-sheet"]) => void;
+    onCommandStateChange?: (event: GridEvents["command-state-change"]) => void;
+    onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+    onEditBegin?: (event: GridEvents["edit-begin"]) => void;
+    onEditCommit?: (event: GridEvents["edit-commit"]) => void;
+    onExportError?: (event: GridEvents["export-error"]) => void;
+    onGridChange?: (event: ChangeEvent) => void;
+    onInitializationError?: (error: SheetwriteError) => void;
+    onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
+    onLoadingChange?: (event: GridEvents["loading-change"]) => void;
+    onMutationRejected?: (event: GridEvents["mutation-rejected"]) => void;
+    onReady?: (event: GridReadyEvent) => void;
+    onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
+    onRowDelta?: RowBridgeHandler<Id>;
+    onSearch?: (result: GridEvents["search"]) => void;
+    onSelectionChange?: (selection: Selection | null) => void;
+    onViewportChange?: (event: GridEvents["scroll"]) => void;
+    wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+  }
+
+type SheetwriteProps
+  export type SheetwriteProps< Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId, > = Omit< SheetwriteGridProps<Id>, "workbook" | "data" | "datasource" | "height" | "fill" | "rowBridge" > & GridSizeProps & {
+    columns: readonly SimpleColumn<Row>[];
+    defaultRows: readonly Row[];
+    sheetName?: string;
+    getRowId?: (row: Row, index: number) => Id;
+    createRowId?: (context: RowBridgeInsertContext) => Id;
+  };
+
+interface SimpleColumn
+  export interface SimpleColumn<Row extends Record<string, CellScalar>> {
+    key: keyof Row & string;
+    title: string;
+    width?: number;
+    type?: CellFormat;
+    numberFormat?: string;
+    headerStyle?: CellStyle;
+    editor?: string;
+    cellStyle?: CellStyle;
+    visible?: boolean;
+  }

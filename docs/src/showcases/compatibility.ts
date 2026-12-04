@@ -462,9 +462,9 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "evaluated",
     semantics:
-      "FILTER, SORT, UNIQUE, TRANSPOSE, SEQUENCE, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, direct range arrays, array constants, spill references (A1#), spill ownership, resizing, obstruction, read order between spills, history, and dependency invalidation are evaluated. The implicit-intersection operator (@) reads one value: a range's cell in the formula's row or column, or an array's top-left value. The full engine adds SORTBY, VSTACK, HSTACK, TOCOL, WRAPROWS, EXPAND, GROUPBY, PIVOTBY, and the LAMBDA array helpers.",
+      "FILTER, SORT, UNIQUE, TRANSPOSE, SEQUENCE, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, direct range arrays, array constants, spill references (A1#), spill ownership, resizing, obstruction, read order between spills, history, and dependency invalidation are evaluated. The implicit-intersection operator (@) reads one value: a range's cell in the formula's row or column, or an array's top-left value. SORTBY, VSTACK, HSTACK, TOCOL, WRAPROWS, EXPAND, GROUPBY, PIVOTBY, and the LAMBDA array helpers are evaluated too.",
     divergence:
-      "The functions only the full engine (@sheetwrite/formulas) evaluates return #NAME? in the default engine. A legacy formula that reads a defined name of several cells gets no @ on import, so it spills where Excel returns one value. The space intersection operator between references is supported.",
+      "A function whose engine family has not loaded shows #LOADING! until the family arrives, then calculates. A legacy formula that reads a defined name of several cells gets no @ on import, so it spills where Excel returns one value. The space intersection operator between references is supported.",
     source:
       "https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531",
     evidence: [
@@ -517,9 +517,9 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "evaluated",
     semantics:
-      "Both engines evaluate plain defined-name formulas, including relative references and sheet scope. The full engine also evaluates named LAMBDAs, immediate calls, LET-bound functions, ISOMITTED, and the MAP, REDUCE, SCAN, BYROW, BYCOL, and MAKEARRAY helpers.",
+      "Plain defined-name formulas are evaluated, including relative references and sheet scope, as are named LAMBDAs, immediate calls, LET-bound functions, ISOMITTED, and the MAP, REDUCE, SCAN, BYROW, BYCOL, and MAKEARRAY helpers.",
     divergence:
-      "LAMBDA calls require the full engine (@sheetwrite/formulas); the default engine stores the definitions but returns #NAME?. Calls nest at most 64 deep (#NUM! beyond that), unlike Excel's parameter-dependent recursion allowance. An uncalled LAMBDA returns #CALC!. No JavaScript execution fallback is provided.",
+      "Calls nest at most 64 deep (#NUM! beyond that), unlike Excel's parameter-dependent recursion allowance. An uncalled LAMBDA returns #CALC!. No JavaScript execution fallback is provided.",
     source:
       "https://support.microsoft.com/en-us/office/lambda-function-bd212d27-1cd1-4321-a34a-ccbf254b8b67",
     evidence: [
@@ -531,7 +531,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     ],
     fixtureIds: ["formula-engine-vectors", "ooxml-fidelity-vectors"],
     importBehavior:
-      "Native defined-name formulas are retained. Future-function and LAMBDA parameter prefixes are removed by the engine. Named LAMBDA source evaluates only with the full engine.",
+      "Native defined-name formulas are retained. Future-function and LAMBDA parameter prefixes are removed by the engine.",
     exportBehavior:
       "Native definedName elements keep formula names and scope, with Excel future-function and LAMBDA parameter prefixes and no fabricated cached result.",
     warningCode: null,
@@ -662,7 +662,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "A LibreOffice-produced workbook with a recorded file hash imports formulas, styles, merges, a decimal validation, a note, frozen panes, a named range, and a hidden worksheet, with one rich-text warning. Retyped exceljs and openpyxl vectors cover font flags, borders, fills, sheet views, merges, scoped and formula defined names, and multi-author notes.",
     divergence:
-      "Note text imports as plain text: its rich formatting is flattened with a rich-text warning. Double and accounting underlines become single underlines, and diagonal borders, patterned and gradient fills, split panes, right-to-left and zoomed views, print areas, and names that refer to a union of areas are dropped, each with a warning. Threaded comments have no test, so this page makes no claim about them.",
+      "Note text imports as plain text: its rich formatting is flattened with a rich-text warning. Double and accounting underlines, diagonal borders, and pattern and gradient fills import, export and draw; the Excel check fill-underline-look records how closely the drawing matches Excel's. Split panes, right-to-left and zoomed views, and print areas and titles import and export as Excel wrote them, but the grid does not show them yet. Threaded comments have no test, so this page makes no claim about them.",
     source: "packages/xlsx/test/fixtures/manifest.json",
     evidence: [
       "packages/xlsx/test/xlsx-import.test.ts",
@@ -828,16 +828,16 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "warning",
     semantics:
-      "Ordered formula, comparison, contains-text, and blank predicates evaluate dependency-scoped styles with stop-if-true precedence and a 32-rule sheet limit.",
+      "Excel's cell-value, text, blank, error, date, top/bottom, above/below average, duplicate, unique and formula rules evaluate dependency-scoped styles with stop-if-true precedence; colour scales, data bars (with x14 axes, negative bars and borders) and icon sets (including x14 and custom icons) draw in the cell; up to 65,536 rules per sheet.",
     divergence:
-      "Color scales, data bars, icon sets, extended conditional formatting, and other undeclared rule kinds are not approximated.",
+      "A rule whose sqref lists several areas becomes one rule per area, each anchored and read on its own. x14 rules other than data bars and icon sets, such as rules that read other sheets, are dropped with a warning.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/conditional-format.test.ts",
       "packages/wasm/src/tests/window.rs",
       "packages/xlsx/test/hyperlink-conditional.test.ts",
     ],
-    fixtureIds: ["hyperlink-conditional-vectors"],
+    fixtureIds: ["hyperlink-conditional-vectors", "excel-checks-pending"],
     importBehavior:
       "Supported rules import in priority order; unsupported and over-limit rules emit exact warnings.",
     exportBehavior:

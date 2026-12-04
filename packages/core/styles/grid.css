@@ -37,6 +37,13 @@
   pointer-events: none;
 }
 
+/* Tabs that show with the grid's first frame load their code first
+   (src/grid.ts): until then the grid stays hidden, under its covers if it
+   has them, so the cells never show without their tabs. */
+.sheetwrite-tabs-loading > :not(.sheetwrite-fallback, .sheetwrite-skeleton) {
+  visibility: hidden;
+}
+
 /* Toolbar and tab bands, header bar, row strip, then row and column lines,
    from gridSkeletonStyle(); each band hides the lines under it. */
 .sheetwrite-skeleton {
@@ -251,9 +258,48 @@
   height: 100%;
 }
 
+/* Sheet Right-to-Left (src/geometry-layout-controller.ts): the cell layers
+   lay out left to right and the screen mirrors them about the viewport, so
+   column A shows at the right edge. The canvas is as wide as the scroller's
+   client box, which the vertical scroll bar of a right-to-left scroller
+   leaves on the left, so the canvas keeps to the right. Text, icons and
+   charts on the mirrored layers are mirrored back, so they read as usual. */
+.sheetwrite-rtl
+  > :is(
+    .sheetwrite-canvas,
+    .sheetwrite-overlay,
+    .sheetwrite-overlay-popups,
+    .sheetwrite-dom-overlay,
+    .sheetwrite-object-layer
+  ) {
+  scale: -1 1;
+}
+
+.sheetwrite-rtl > .sheetwrite-canvas {
+  left: auto !important;
+  right: 0;
+}
+
+.sheetwrite-rtl > .sheetwrite-scroller {
+  direction: rtl;
+}
+
+.sheetwrite-rtl
+  > :is(.sheetwrite-overlay, .sheetwrite-overlay-popups)
+  :is(
+    .sheetwrite-icon,
+    .sheetwrite-presence-label,
+    .sheetwrite-pivot-placeholder-text,
+    .sheetwrite-fill-tip,
+    .sheetwrite-input-message
+  ),
+.sheetwrite-rtl > .sheetwrite-dom-overlay .sheetwrite-dom-cell-bounds {
+  scale: -1 1;
+}
+
 /* The fill handle's value tip and the Auto Fill Options button after a fill
    (src/overlay-painter.ts): a tooltip and an icon button, in the overlay,
-   positioned by transform. */
+   positioned by translate. */
 .sheetwrite-fill-tip,
 .sheetwrite-auto-fill-options {
   position: absolute;

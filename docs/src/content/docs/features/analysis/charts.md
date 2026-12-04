@@ -107,12 +107,13 @@ step and returns the transaction result, so a rejected chart reports why.
 | `id` | A stable ID, unique on its sheet. |
 | `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
 | `title` | Text above the chart. Without it, the chart has no title. |
-| `axes` | `{ xTitle, yTitle, multiLevelLabels }`: the axis titles, and `false` to draw category levels in one row. |
+| `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. See [Format a chart](#format-a-chart). |
 | `legend` | `none`, `top`, `right`, `bottom` or `left`. |
 | `anchor` | The top-left cell (`row`, `col`), the offset from that cell, and the size, all in CSS pixels. |
-| `series` | One entry for each series: `values`, optional `categories`, and a `name` or a `nameRange`. |
+| `series` | One entry for each series: `values`, optional `categories`, a `name` or a `nameRange`, and its format. |
 | `pivot` | The ID of a pivot on the same sheet. The chart then shows that pivot, as an Excel PivotChart does, and `series` is empty. See [Charts over pivots](#charts-over-pivots). |
 | `pivotValues` | With `pivot`, the value fields to plot, by position in the pivot's `values`. Without it, the chart plots every value field. |
+| `dataLabels`, `colors`, `style`, `legacyStyle`, `chartArea`, `plotArea` | The chart's format. See [Format a chart](#format-a-chart). |
 
 Ranges can be on any sheet. Pie and doughnut charts draw the first series.
 Scatter charts use numeric categories as x values.
@@ -123,6 +124,64 @@ Scatter charts use numeric categories as x values.
 
 Limits: 100 charts on a sheet, 32 series in a chart, and 10,000 points in a
 source range. A longer range draws its first 10,000 cells and shows a note.
+
+## Format a chart
+
+Every format field is optional; without it, the chart keeps Excel's
+automatic format. The names follow Excel's Format pane.
+
+| Field | Excel | Value |
+| --- | --- | --- |
+| `colors` | Chart Design › Change Colors | `colorful2` to `colorful4`, `monochromatic1` to `monochromatic13`. Without it, Colorful Palette 1. |
+| `style` | Chart Design › Chart Styles | The ID of the chart's Office chart style, such as 201, as Excel's Chart Style part names it. XLSX keeps it as it is. |
+| `legacyStyle` | — | The chart's `c:style`, 1 to 48, which XLSX keeps as it is. |
+| `dataLabels` | Chart Elements › Data Labels | `{ value, category, seriesName, percent, position, numberFormat }`; every series shows them. |
+| `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
+| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines }`. |
+| `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash }` for the line. |
+| `series[n].marker` | Format Data Series › Marker | `{ symbol, size }`, for line and scatter charts. |
+| `series[n].dataLabels` | Format Data Labels of one series | As `dataLabels`; it replaces the chart's labels for that series. |
+
+- A color is `#rrggbb`, or a theme color `accent1` to `accent6`, which
+  follows the theme. `none` is Excel's No fill (or No line).
+- Line widths are in points, from 0 to 1584. Dash types are `solid`,
+  `roundDot`, `squareDot`, `dash`, `dashDot`, `longDash`, `longDashDot` and
+  `longDashDotDot`.
+- Marker symbols are `none`, `circle`, `square`, `diamond`, `triangle`, `x`,
+  `star`, `dash`, `dot` and `plus`; sizes are whole points from 2 to 72.
+- Label positions follow the kind, as in Excel: `center`, `insideEnd`,
+  `insideBase` and `outsideEnd` for columns and bars; `center`, `left`,
+  `right`, `above` and `below` for lines and scatter; `center`, `insideEnd`,
+  `outsideEnd` and `bestFit` for pies. `percent` applies to pie and doughnut
+  charts.
+- `min`, `max` and `majorUnit` apply to value axes, which both axes of a
+  scatter chart are. Without `majorGridlines`, the value axis has major
+  gridlines and the category axis has none.
+
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with month names in A2:A4 and revenue in B2:B4" title="A formatted column chart"
+grid.setChart({
+  id: "revenue",
+  kind: "column",
+  anchor: { row: 0, col: 3, offsetX: 0, offsetY: 0, width: 480, height: 288 },
+  colors: "monochromatic1",
+  dataLabels: { value: true, position: "outsideEnd" },
+  axes: { y: { min: 0, max: 200, majorUnit: 50, numberFormat: "#,##0" } },
+  series: [{
+    values: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 3, col: 1 } },
+    categories: { sheet: "s", start: { row: 1, col: 0 }, end: { row: 3, col: 0 } },
+    fill: "#1f6fd1",
+    line: { color: "none" },
+  }],
+});
+```
+
+The chart draws each format. Palettes and the theme colors `accent1` to
+`accent6` read `--sheetwrite-chart-1` to `--sheetwrite-chart-6`, so they follow
+the light and dark themes. Data labels join their parts with commas, as Excel
+does; a series with more points than the plot has pixels draws no labels.
+
+XLSX export writes these as Excel's own chart XML, with a Chart Colors part for
+the palette, and the import reads them back.
 
 ## What the chart shows
 
@@ -257,9 +316,10 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   same way
   ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
-The chart keeps no values of its own. Charts over pivots need the full engine,
-which computes the pivot, and the code that reads them loads the first time
-such a chart is drawn. With the default engine, the chart has no series.
+The chart keeps no values of its own. The engine's `pivot` family computes the
+pivot; it loads as soon as the workbook has a pivot, and the chart has no
+series until it arrives. The code that reads pivots loads the first time such a
+chart is drawn.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
 PivotChart**. It adds a chart of the chosen kind over that pivot, to the right

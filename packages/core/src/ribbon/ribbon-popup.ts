@@ -90,6 +90,11 @@ export class RibbonPopup {
     return node !== null && this.stack.some((popup) => popup.surface.contains(node));
   }
 
+  /** The innermost open popup's surface. */
+  top(): HTMLElement | undefined {
+    return this.stack.at(-1)?.surface;
+  }
+
   /**
    * Open `surface` below `trigger`. Popups that contain the trigger stay open
    * as its parents; any others close first.
@@ -174,6 +179,11 @@ export class RibbonPopup {
   /** Close every popup, e.g. after a command ran. */
   closeAll(returnFocus: boolean): void {
     this.close_above(0, returnFocus);
+  }
+
+  /** Close the innermost popup only, as Esc does. */
+  closeTop(returnFocus: boolean): void {
+    this.close_above(Math.max(0, this.stack.length - 1), returnFocus);
   }
 
   destroy(): void {

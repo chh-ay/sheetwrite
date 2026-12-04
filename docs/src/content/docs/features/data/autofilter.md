@@ -3,13 +3,13 @@ title: AutoFilter
 description: "Filter rows from buttons on a header row, as with Excel's AutoFilter: value lists, number, text and date conditions, sorting, undo and XLSX."
 ---
 
-An AutoFilter puts a filter button on each cell of a range's first row, the header. Its filters hide only the rows below the header. The header row, and any rows above or below the range, always show. A sheet has one AutoFilter, as in Excel. As in Excel, a header cell's text, and its editor, end before the button, whatever the alignment, so the button never covers a right-aligned header.
+An AutoFilter puts a filter button on each cell of a range's first row, the header. Its filters hide only the rows below the header. The header row, and any rows above or below the range, always show. As in Excel, a sheet has one worksheet AutoFilter, and each [table](#tables) has its own beside it. As in Excel, a header cell's text, and its editor, end before the button, whatever the alignment, so the button never covers a right-aligned header.
 
 For example, Item and Qty are in A1:B5, with the Qty values 3, 7, 1 and 12. Turn the AutoFilter on, open the Qty dropdown and choose **Number Filters › Greater Than…** with 5. The rows of 3 and 1 hide. The rows of 7 and 12 and the header row stay.
 
 ## Turn it on and off
 
-Select a cell in your data and choose **Data › Filter**, or press Ctrl/Cmd + Shift + L. The filter covers the table the cell is in, the selected range, or the current region around the cell. Its first row becomes the header. The same command turns the AutoFilter off and shows every row again.
+Select a cell in your data and choose **Data › Filter**, or press Ctrl/Cmd + Shift + L. The filter covers the selected range, or the current region around the cell. Its first row becomes the header. The same command turns the AutoFilter off and shows every row again. In a table, the command turns the table's own AutoFilter on or off instead (see [Tables](#tables)).
 
 From code, `grid.setAutoFilter(range)` turns it on for a range, and `grid.setAutoFilter(null)` turns it off. `grid.actions.toggleAutoFilter()` does what the command does.
 
@@ -33,6 +33,8 @@ Click a header button, or press **Alt+Down** on a header cell, to open the colum
 A filtered column's button shows a funnel beside its arrow. While rows are hidden, the row headers show each row's number in the sheet, and while a filter is on, the numbers of the filtered list are blue (the theme's `selectionBorder`), as in Excel. After each filter change the spreadsheet shell's status bar says how many rows the filter keeps, for example "12 of 48 records found", until the next edit.
 
 The dropdown is a dialog named for its column. Tab moves between its parts and stays inside it. In the value list, the arrow keys, Home, End, Page Up and Page Down move, Space ticks or unticks, and Enter applies. Escape closes the dropdown and gives the focus back to the cell.
+
+On a phone (a window under 600 CSS px), the dropdown fills the screen, as a large dialog does there. Its value list takes the height the commands and the search leave, shows every value that fits, and scrolls the rest, with OK and Cancel at the bottom.
 
 ## Custom conditions
 
@@ -86,10 +88,35 @@ Beyond Excel, which does both without a word, the grid says so: a cut that cover
 
 After a paste that wrote into hidden rows, the context menu's Paste Options row offers **Paste into visible rows only**, and `grid.actions.pasteVisibleRows()` does the same: it pastes the same cells again on the rows the filter and Hide Rows show, skipping the hidden ones, as one undo step. `grid.canPasteVisibleRows()` tells whether the last change is such a paste; any other change ends the offer.
 
+## Tables
+
+As in Excel, each table has its own AutoFilter, beside the worksheet's. A new table has it on, with a button on each header cell. **Table Design › Filter Button**, or **Data › Filter** with a cell of the table selected, turns it off and on. Off removes the table's filters and shows its rows again, as Excel does.
+
+A table's filters work as the worksheet's do, with the same dropdown: sorting, value lists, Number, Text and Date Filters, Clear, Reapply and Filter by Selected Cell's Value. They hide only the table's data rows, between its header and its totals row; a sort from the dropdown sorts those rows. A row that any filter hides, the worksheet's or a table's, is hidden.
+
+Each column keeps its filter as `filter` on the table's column. From code, set it with an `updateTable` operation that replaces the columns:
+
+```ts prelude="core" partial="requires an initialized grid with an orders table named Orders, whose third column is Region" title="Filter a table's Region column"
+const table = grid.store
+  .getWorkbook()
+  .sheets.flatMap((sheet) => sheet.tables ?? [])
+  .find((candidate) => candidate.name === "Orders");
+if (table) {
+  const columns = table.columns.map((column, index) =>
+    index === 2 ? { ...column, filter: { kind: "values" as const, values: ["EMEA"] } } : column,
+  );
+  grid.applyTransaction({
+    patches: [{ op: "updateTable", sheet: table.range.sheet, tableId: table.id, patch: { columns } }],
+  });
+}
+```
+
+A table's filters need its AutoFilter and its header row: turning either off drops them, and undo brings them back. The worksheet's AutoFilter can't overlap a table, since Excel repairs a file where it does: `grid.setAutoFilter` refuses such a range, and making a table over the worksheet's AutoFilter replaces it with the table's.
+
 ## Undo, collaboration and XLSX files
 
 Turning the AutoFilter on or off is one undo step, and so is each filter change. Collaborators receive each step. The range follows inserted and deleted rows and columns. Deleting the header row removes the AutoFilter. It saves with the sheet's snapshot.
 
-An AutoFilter round-trips through XLSX. Export writes the worksheet's `autoFilter` with each column's conditions, and the `_xlnm._FilterDatabase` name Excel expects. A value list names each number by the text its cell shows, as Excel does. From a grid or store, export also marks the hidden rows, so Excel opens the file filtered. Import reads an Excel AutoFilter back: its range, value lists, custom filters, non-blank filters and dynamic date filters. Color, icon, top 10, above or below average and date group filters have no Sheetwrite equivalent, so import drops them with a warning.
+An AutoFilter round-trips through XLSX. Export writes the worksheet's `autoFilter` with each column's conditions, and the `_xlnm._FilterDatabase` name Excel expects; a table's goes in its table part, as Excel writes it. A value list names each number by the text its cell shows, as Excel does. From a grid or store, export also marks the hidden rows, so Excel opens the file filtered. Import reads an Excel AutoFilter back, the worksheet's and each table's: its range, value lists, custom filters, non-blank filters and dynamic date filters. Color, icon, top 10, above or below average and date group filters have no Sheetwrite equivalent: import drops a worksheet AutoFilter's with a warning, and keeps a table's in the file's form, written back on export but not applied.
 
 See [Data operations](/docs/features/data/data-operations/) for view sorts, hidden rows and filters without an AutoFilter.

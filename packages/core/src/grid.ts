@@ -6,8 +6,11 @@ import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
 import {
   type AutoFilterCommandsHost,
+  clearColumnFilter,
   clearFilters,
   filterBySelection,
+  reapplyFilter,
+  setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
@@ -53,7 +56,7 @@ import {
   isEngineLoaded as isLoaded,
   loadEngine,
   onEngineFailure,
-  type SheetwriteEngine,
+  type EngineOptions,
   stopEngine,
 } from "./engine.js";
 import {
@@ -77,14 +80,17 @@ import { registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
+import type { LazyModule } from "./lazy-module.js";
+import { onPaintModuleLoaded } from "./lazy-paint.js";
 import {
   customEditorModule,
-  type LazyModule,
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
+  preloadSheetTabs,
   schedulePreload,
   sheetTabsModule,
+  tabsShowAtOnce,
 } from "./lazy-ui.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
@@ -92,8 +98,16 @@ import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
-import { attachPanelTriggers, showPivotFields } from "./panels/panel-loader.js";
+import {
+  attachPanelTriggers,
+  pivotDoubleClickAt,
+  pivotEntryAt,
+  pivotReferenceAt,
+  showPivotFields,
+} from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import { registerPivotDialogs } from "./pivot-dialog-host.js";
+import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -130,7 +144,7 @@ import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
-import { autoFilterBody } from "./store/autofilter.js";
+import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
@@ -162,6 +176,7 @@ import type {
   CellScalar,
   CellStyle,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./types/cell.js";
 import type { ChartDefinition, ChartRef } from "./types/chart.js";
@@ -178,7 +193,6 @@ import type {
   AddSheetInput,
   AutoFilter,
   CellNote,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -308,6 +322,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "newDashboard",
   "showHideNote",
   "showAllNotes",
+  "sheetRightToLeft",
   "undo",
   "redo",
 ];
@@ -418,6 +433,7 @@ export const DEFAULT_THEME: Theme = {
   bg: "#ffffff",
   fg: "#111111",
   gridLine: "#eeeeee",
+  automaticBorder: "#000000",
   headerBg: "#f4ede1",
   headerFg: "#6b4a1f",
   accent: "#00744f",
@@ -449,8 +465,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
  * and the add-ons it installs.
  */
 export interface InitSheetwriteOptions {
-  /** Engine module; defaults to `@sheetwrite/wasm`. Pass `@sheetwrite/formulas` for the full engine. */
-  engine?: SheetwriteEngine;
+  /** Which engine families load with the engine; see {@link EngineOptions}. */
+  engine?: EngineOptions;
   /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
   source?: BufferSource | URL | string | Request | WebAssembly.Module;
   /**
@@ -467,21 +483,25 @@ export interface InitSheetwriteOptions {
 let addons: AddonRegistry | undefined;
 
 /**
- * Load one WASM engine and install add-ons before `createGrid`.
+ * Load the WASM engine and install add-ons before `createGrid`. Every
+ * function and pivot table computes; a family of functions loads when a
+ * formula first needs it, unless `engine.preload` names it.
  *
  * @example
  * ```ts
  * import { chartsAddon } from "@sheetwrite/charts";
  * import { initSheetwrite } from "@sheetwrite/core";
- * import * as formulas from "@sheetwrite/formulas";
  * import { xlsxAddon } from "@sheetwrite/xlsx";
  *
- * await initSheetwrite({ engine: formulas, addons: [chartsAddon(), xlsxAddon()] });
+ * await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
  * ```
- * @see /docs/start/choose-an-engine/
+ * @see /docs/start/engine-families/
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+  // The sheet tabs' code loads alongside the engine, and is here before a grid
+  // paints its first frame; the engine takes far longer.
+  const tabs = preloadSheetTabs();
   try {
     await loadEngine(options.source, options.engine);
   } catch (error) {
@@ -493,6 +513,7 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
     addons = registry.addonRegistry;
     await addons.install(options.addons);
   }
+  await tabs;
 }
 
 /**
@@ -523,6 +544,7 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
     ["bg", "--sheetwrite-bg"],
     ["fg", "--sheetwrite-fg"],
     ["gridLine", "--sheetwrite-grid-line"],
+    ["automaticBorder", "--sheetwrite-automatic-border"],
     ["headerBg", "--sheetwrite-header-bg"],
     ["headerFg", "--sheetwrite-header-fg"],
     ["accent", "--sheetwrite-accent"],
@@ -558,6 +580,9 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
  * worker renderer when its worker has started, which can take seconds.
  */
 const first_frame_waiters = new WeakMap<Grid, Array<() => void>>();
+
+/** On the host while tabs that show with the first frame load; grid.css hides the grid meanwhile. */
+const TABS_LOADING_CLASS = "sheetwrite-tabs-loading";
 
 /**
  * Calls `callback` once `grid` has painted its first frame, at once when it
@@ -717,6 +742,14 @@ export class GridImpl implements Grid {
   private readonly action_feedback: ActionFeedback;
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
+  /** The renderer has drawn the grid's first frame. */
+  private is_first_frame_drawn = false;
+  /**
+   * Tabs that show with the first frame hold it back while their code loads
+   * (see `render_tabs`): the host keeps its skeleton, or stays blank, until
+   * the frame and the tabs show together.
+   */
+  private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
   private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
@@ -807,6 +840,8 @@ export class GridImpl implements Grid {
   /** Set once the engine stopped; read-only stays on until the host recreates the grid. */
   private engine_failure: SheetwriteError | null = null;
   private readonly remove_engine_failure_listener: () => void;
+  /** Repaints with paint code that loaded after earlier frames (`lazy-paint.ts`). */
+  private readonly remove_paint_module_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
   private source_sheet: SheetId | null = null;
@@ -814,6 +849,8 @@ export class GridImpl implements Grid {
   /** The running auto-fit job; a new job or an edit closes it. */
   private readonly auto_fits = new ScopeSlot(this.lifetime);
   private measure_context: CanvasRenderingContext2D | null = null;
+  /** Text widths a pivot's autofit measured, by font and text; its labels repeat from edit to edit. */
+  private readonly fit_text_widths = new Map<string, number>();
   private imports: ScopeSlot | null = null;
   private document_operations: ScopeSlot | null = null;
   private readonly has_datasource: boolean;
@@ -1083,7 +1120,7 @@ export class GridImpl implements Grid {
       viewportAnchor: () =>
         this.geometry.viewportAnchor(
           this.geometry.toContent(this.scroller.scrollTop),
-          this.scroller.scrollLeft,
+          this.scroll_left(),
         ),
       scrollToCell: (addr) => this.scrollToCell(addr),
       selectCell: (addr) => this.setSelection({ kind: "cell", addr }),
@@ -1191,7 +1228,7 @@ export class GridImpl implements Grid {
       },
       icons: () => this.config?.icons,
     };
-    registerDialogHost(this, this.dialog_host);
+    registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
     registerTableCommands(this, {
       resize: (table) =>
         this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
@@ -1205,6 +1242,43 @@ export class GridImpl implements Grid {
         const { tableRegion: table_region } = await import("./table-styles.js");
         return (table) => table_region(table, this.theme);
       },
+    });
+    registerPivotFitHost(this, {
+      joinToken: () => this.document.historyJoin,
+      fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
+    });
+    // The pivot dialogs load as the grid's own chunk, as Format Cells does.
+    registerPivotDialogs(this, {
+      valueFieldSettings: (sheet, id, index) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openValueFieldSettings: open }) => {
+            if (!this.lifetime.closed) void open(this, sheet, id, index);
+          },
+        ),
+      options: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      changeDataSource: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openChangeDataSource: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      move: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openMovePivot: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      clearFilters: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ clearPivotFilters: clear }) => {
+          if (!this.lifetime.closed) void clear(this, sheet, id);
+        }),
+      recommended: (of, insert) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openRecommendedPivots: open }) => {
+            if (!this.lifetime.closed) void open(this, of, insert);
+          },
+        ),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
@@ -1271,6 +1345,7 @@ export class GridImpl implements Grid {
       host,
       scroller: this.scroller,
       viewportEl: this.viewport_el,
+      geometry: this.geometry,
       grid: this,
       customEditors: this.custom_editors,
       highlightCells: (ranges) => this.highlightCells(ranges),
@@ -1299,10 +1374,10 @@ export class GridImpl implements Grid {
           runSheetKey(this, command);
         else runCellCommand(this.cell_commands(), command);
       },
-      openAutoFilter: (col) =>
+      openAutoFilter: (row, col) =>
         this.with_filter_menu(
           () => import("./autofilter-actions.js"),
-          (filters, host) => filters.openAutoFilterMenu(host, col),
+          (filters, host) => filters.openAutoFilterMenu(host, row, col),
         ),
       pivotButtonAt: (row, col) => {
         const data_row = this.to_data_row(row);
@@ -1317,6 +1392,10 @@ export class GridImpl implements Grid {
           () => import("./pivot-dropdown.js"),
           (pivots, host) => pivots.openPivotDropdown(host, button),
         ),
+      pivotDoubleClick: (cell) => pivotDoubleClickAt(this, cell),
+      pivotEntry: (cell, text) => pivotEntryAt(this, cell, text),
+      pivotReference: (cell, from) =>
+        this.config?.generateGetPivotData === false ? null : pivotReferenceAt(this, cell, from),
       holdKey: (key) => this.command_loads > 0 && this.held_keys.push(key) > 0,
       autoComplete: () => this.config?.autoComplete !== false,
       store: this.store,
@@ -1405,8 +1484,8 @@ export class GridImpl implements Grid {
       scroller: this.scroller,
       cellAt: (client_x, client_y) => {
         // The row header column is not a cell, though hit-testing clamps it to the first one.
-        const left = this.viewport_el.getBoundingClientRect().left;
-        if (client_x - left < this.theme.rowHeaderWidth) return null;
+        const viewport = this.viewport_el.getBoundingClientRect();
+        if (this.geometry.viewportX(client_x, viewport) < this.theme.rowHeaderWidth) return null;
 
         const cell = this.interactions.cellAtPointer(client_x, client_y);
         return cell ? this.note_cell(cell.row, cell.col) : null;
@@ -1416,15 +1495,18 @@ export class GridImpl implements Grid {
       shownNotes: (all) => this.shown_notes(all),
       cellsRect: () => {
         const box = this.scroller.getBoundingClientRect();
-        const left = box.left + this.scroller.clientLeft;
         const top = box.top + this.scroller.clientTop;
+        const row_header = this.theme.rowHeaderWidth;
+        const width = this.scroller.clientWidth - row_header;
+        const left = box.left + this.geometry.mirrorX(row_header, width, box.width);
         return {
-          left: left + this.theme.rowHeaderWidth,
+          left,
           top: top + this.theme.headerHeight,
-          right: left + this.scroller.clientWidth,
+          right: left + width,
           bottom: top + this.scroller.clientHeight,
         };
       },
+      rightToLeft: () => this.geometry.rightToLeft,
       // A1 references and the row headers count sheet rows, not view rows.
       editorLabel: ({ address }) =>
         this.presentation === "spreadsheet"
@@ -1460,6 +1542,7 @@ export class GridImpl implements Grid {
       openAutoFillOptions: (client_x, client_y) => {
         this.interactions.openAutoFillOptions(client_x, client_y);
       },
+      viewportX: (client_x, viewport) => this.geometry.viewportX(client_x, viewport),
       icons: () => this.config?.icons,
       searchMatches: () => this.search_controller.matches,
       searchActive: () => this.search_controller.active,
@@ -1540,18 +1623,30 @@ export class GridImpl implements Grid {
         }
         return numbers;
       },
-      // A filtered list's row numbers are blue in Excel.
+      // A filtered list's row numbers are blue in Excel. With several
+      // filtered lists (the worksheet's and tables'), the rows from the first
+      // list's to the last's.
       filteredRows: () => {
-        const { autoFilter: auto_filter, filters } = this.sheet();
-        return auto_filter && (filters?.length ?? 0) > 0 ? autoFilterBody(auto_filter) : undefined;
+        let span: { start: number; end: number } | undefined;
+        for (const { autoFilter: auto_filter, filters } of filterScopes(this.sheet())) {
+          if (!auto_filter || filters.size === 0) continue;
+          const body = autoFilterBody(auto_filter);
+          span = span
+            ? { start: Math.min(span.start, body.start), end: Math.max(span.end, body.end) }
+            : body;
+        }
+        return span;
       },
-      // Header text ends before the filter buttons of an AutoFilter and of a
-      // pivot's fields, as in Excel.
+      // Header text ends before the filter buttons of an AutoFilter, a
+      // table's and of a pivot's fields, as in Excel.
       filterHeaders: () => {
         const spans: FilterHeaderSpan[] = [];
-        const range = this.sheet().autoFilter?.range;
-        const row = range ? this.to_view_row(range.start.row) : null;
-        if (range && row !== null) spans.push({ row, start: range.start.col, end: range.end.col });
+        for (const { autoFilter: auto_filter } of filterScopes(this.sheet())) {
+          const range = auto_filter?.range;
+          const row = range ? this.to_view_row(range.start.row) : null;
+          if (range && row !== null)
+            spans.push({ row, start: range.start.col, end: range.end.col });
+        }
         for (const button of this.pivot_field_buttons()) {
           const view_row = this.to_view_row(button.row);
           if (view_row !== null) spans.push({ row: view_row, start: button.col, end: button.col });
@@ -1575,7 +1670,7 @@ export class GridImpl implements Grid {
       viewportWidth: () => this.viewport_el.clientWidth,
       datasourceColumnCount: () => this.sheet_by_id(this.active_sheet)?.columns.length ?? 0,
       scrollTop: () => this.scroller.scrollTop,
-      scrollLeft: () => this.scroller.scrollLeft,
+      scrollLeft: () => this.scroll_left(),
       scrollerWidth: () => this.scroller.clientWidth,
       scrollerHeight: () => this.scroller.clientHeight,
       repositionEditor: (content_top, scroll_left) =>
@@ -1620,6 +1715,12 @@ export class GridImpl implements Grid {
     this.selection.set(this.start_selection());
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
+    // Paint code that arrives later (colour scales, data bars, icon sets)
+    // needs the windows read again: they carry what it draws.
+    this.remove_paint_module_listener = onPaintModuleLoaded(() => {
+      this.read_windows.invalidateData();
+      this.read_windows.schedule();
+    });
     // The lazy grid UI loads once this first frame has painted and the page is idle.
     schedulePreload(this.host, this.lifetime.signal, () => this.preload_ui());
     // Registered last: a constructor that throws earlier leaves no listener
@@ -1790,11 +1891,19 @@ export class GridImpl implements Grid {
       if (!annotates_sheet(patch)) effects |= GEOMETRY_CHANGED;
 
       if (
-        patch.op === "setSheetMeta" &&
-        (patch.patch.sortKeys !== undefined ||
-          patch.patch.filters !== undefined ||
-          patch.patch.autoFilter !== undefined ||
-          patch.patch.rowGroups !== undefined)
+        (patch.op === "setSheetMeta" &&
+          (patch.patch.sortKeys !== undefined ||
+            patch.patch.filters !== undefined ||
+            patch.patch.autoFilter !== undefined ||
+            patch.patch.rowGroups !== undefined)) ||
+        // A table's filters, AutoFilter or rows changed while it or the view filters.
+        (patch.op === "updateTable" &&
+          (patch.patch.columns !== undefined ||
+            patch.patch.autoFilter !== undefined ||
+            patch.patch.headerRow !== undefined ||
+            patch.patch.totalsRow !== undefined ||
+            patch.patch.range !== undefined) &&
+          (this.displayed_has_view || (this.loadable?.hasView(this.active_sheet) ?? false)))
       ) {
         effects |= RECONCILE_VIEW;
       } else if (patch.op === "setRowMeta") {
@@ -2033,6 +2142,8 @@ export class GridImpl implements Grid {
    * fade the skeleton off the host.
    */
   private first_frame_painted(): void {
+    this.is_first_frame_drawn = true;
+    if (this.is_first_frame_held) return;
     const waiters = first_frame_waiters.get(this);
     if (!waiters) return;
 
@@ -2040,6 +2151,14 @@ export class GridImpl implements Grid {
     const skeleton = this.skeleton;
     if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
     for (const waiter of waiters) waiter();
+  }
+
+  /** Show the first frame that tabs still loading held back, now that they are here or failed. */
+  private release_first_frame(): void {
+    if (!this.is_first_frame_held) return;
+    this.is_first_frame_held = false;
+    this.host.classList.remove(TABS_LOADING_CLASS);
+    if (this.is_first_frame_drawn) this.first_frame_painted();
   }
 
   private remove_skeleton(): void {
@@ -2153,18 +2272,29 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Show the sheets in the tab bar. The tabs' code loads at once for a
-   * workbook with several sheets or tabs the host asked for, else at idle.
+   * Show the sheets in the tab bar. Tabs that show with the grid (several
+   * sheets, or `tabs: true`) are part of its first frame: until their code
+   * arrives, that frame is held back. A single sheet's tabs load at idle.
    */
   private render_tabs(): void {
     if (this.sheet_tabs) {
       this.sheet_tabs.update(this.store.getWorkbook().sheets, this.active_sheet);
-    } else if (
-      this.tab_bar &&
-      (this.config?.tabs === true || this.store.getWorkbook().sheets.length > 1)
-    ) {
-      this.load_lazy_ui(sheetTabsModule);
+      return;
     }
+    if (!this.tab_bar) return;
+    if (!tabsShowAtOnce(this.store.getWorkbook().sheets.length, this.config?.tabs)) return;
+    if (!this.is_first_frame_drawn && !this.is_first_frame_held) {
+      this.is_first_frame_held = true;
+      this.host.classList.add(TABS_LOADING_CLASS);
+      this.lifetime.add(() => this.host.classList.remove(TABS_LOADING_CLASS));
+    }
+    sheetTabsModule.load().then(
+      () => this.mount_lazy_ui(),
+      (error: unknown) => {
+        this.release_first_frame();
+        reportError(error);
+      },
+    );
   }
 
   /** Load `module` at once, then build the grid UI it holds. */
@@ -2211,6 +2341,7 @@ export class GridImpl implements Grid {
       this.mount_tabs(tabs.SheetTabs);
       this.sync_tab_bar_theme();
       this.render_tabs();
+      this.release_first_frame();
     }
   }
 
@@ -2282,20 +2413,25 @@ export class GridImpl implements Grid {
     // scrollbars left out, drops out. clientWidth and clientHeight round to
     // whole pixels, so the scroller's own box bounds them.
     const box = scroller.getBoundingClientRect();
-    const cells_x = box.left + scroller.clientLeft + this.theme.rowHeaderWidth;
+    const client_left = box.left + scroller.clientLeft;
     const cells_y = box.top + scroller.clientTop + this.theme.headerHeight;
-    const docked_right =
-      Math.min(box.left + scroller.clientLeft + view.scrollerWidth, box.right) - opening;
+    const docked_right = Math.min(client_left + view.scrollerWidth, box.right) - opening;
     const cells_right = covers ? docked_right : docked_right - DOCKED_PANEL_GAP;
     const cells_bottom = Math.min(box.top + scroller.clientTop + view.scrollerHeight, box.bottom);
     const { clientWidth: window_width, clientHeight: window_height } =
       this.host.ownerDocument.documentElement;
+    // The window's part of the cells in layout x, whichever screen side column A is on.
+    const edges = { left: client_left, right: box.right };
+    const at_left = geometry.viewportX(Math.max(0, client_left), edges);
+    const at_right = geometry.viewportX(Math.min(cells_right, window_width), edges);
+    const near = Math.min(at_left, at_right) - this.theme.rowHeaderWidth;
+    const far = Math.max(at_left, at_right) - this.theme.rowHeaderWidth;
     const column_width = (col: number) =>
       this.sheet().columns[col]?.visible === false ? 0 : geometry.columnWidth(col) * zoom;
     return {
-      left: (view.scrollLeft + Math.max(this.frozen_width(), -cells_x)) / zoom,
+      left: (view.scrollLeft + Math.max(this.frozen_width(), near)) / zoom,
       top: (view.contentTop + Math.max(this.frozen_height(), -cells_y)) / zoom,
-      right: (view.scrollLeft + Math.min(cells_right, window_width) - cells_x) / zoom,
+      right: (view.scrollLeft + far) / zoom,
       bottom: (view.contentTop + Math.min(cells_bottom, window_height) - cells_y) / zoom,
       panelCovers: covers,
       columnLeft: (col) => geometry.columnLeft(col) / zoom,
@@ -2317,11 +2453,31 @@ export class GridImpl implements Grid {
       row,
       col,
       this.geometry.toContent(this.scroller.scrollTop),
-      this.scroller.scrollLeft,
+      this.scroll_left(),
     );
-    const left = viewport.left + rect.x;
+    const left = viewport.left + this.geometry.mirrorX(rect.x, rect.w, viewport.width);
     const top = viewport.top + rect.y;
     return { left, top, right: left + rect.w, bottom: top + rect.h };
+  }
+
+  /** The layout scroll of the scroller (see `GeometryLayoutController.scrollLeftOf`). */
+  private scroll_left(): number {
+    return this.geometry.scrollLeftOf(this.scroller);
+  }
+
+  /**
+   * Show the active sheet in its direction: on a right-to-left sheet the
+   * geometry mirrors the layout and the cell layers and the scroller follow
+   * (grid.css), keeping where the sheet is scrolled to.
+   */
+  private sync_direction(): void {
+    const right_to_left = this.sheet().rightToLeft === true;
+    if (right_to_left === this.geometry.rightToLeft) return;
+
+    const scroll_left = this.scroll_left();
+    this.geometry.rightToLeft = right_to_left;
+    this.viewport_el.classList.toggle("sheetwrite-rtl", right_to_left);
+    this.geometry.setScrollLeft(this.scroller, scroll_left);
   }
 
   private first_body_col(): number {
@@ -2354,7 +2510,7 @@ export class GridImpl implements Grid {
   private content_x_at(viewport_x: number): number {
     const content_x = viewport_x - this.theme.rowHeaderWidth;
     const frozen = this.frozen_col_count() > 0 && content_x < this.frozen_width();
-    return frozen ? content_x : content_x + this.scroller.scrollLeft;
+    return frozen ? content_x : content_x + this.scroll_left();
   }
 
   private content_y_at(viewport_y: number): number {
@@ -2397,7 +2553,9 @@ export class GridImpl implements Grid {
       merges: this.loadable?.hasView(this.active_sheet) ? [] : (sheet.merges ?? []),
 
       domRendererColumns: dom_renderer_columns,
+      rightToLeft: sheet.rightToLeft === true,
     };
+    this.sync_direction();
     this.renderer.setLayout(layout);
     this.dom_overlay.setLayout(layout);
     this.selection.setBounds(this.geometry.rowCount, this.first_col(), this.last_col());
@@ -3164,6 +3322,50 @@ export class GridImpl implements Grid {
     }
   }
 
+  /**
+   * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
+   * columns to the pivot: one bulk read of the range, measured by
+   * `fitted_widths`, and one commit that joins the undo step `join` names
+   * when it still may (see `DocumentController.commit`).
+   */
+  private fit_columns_to(range: Range, join: object | null, fitted_widths: FitWidths): void {
+    if (this.read_only || range.sheet !== this.active_sheet) return;
+    const context = this.measurement_context();
+    if (!context) return;
+    const sheet = this.sheet();
+    const targets: number[] = [];
+    for (let col = range.start.col; col <= Math.min(range.end.col, sheet.columns.length - 1); col++)
+      targets.push(col);
+    const rows = { start: range.start.row, end: Math.min(range.end.row + 1, sheet.rowCount) };
+    if (targets.length === 0 || rows.end <= rows.start) return;
+
+    const view = this.with_store_resource_operation("auto-fit", () =>
+      this.store.getVisibleWindow(range.sheet, rows, targets),
+    );
+    const widths = fitted_widths(
+      view,
+      targets.map((col) => sheet.columns[col]!),
+      {
+        context,
+        fontOf: (style) => fontFor(this.base_theme, style),
+        padding: CELL_TEXT_HORIZONTAL_PADDING,
+        cache: this.fit_text_widths,
+      },
+    );
+    const patches: DocumentOp[] = [];
+    for (let index = 0; index < targets.length; index++) {
+      const col = targets[index]!;
+      const width = Math.max(1, Math.ceil(widths[index]!));
+      if (sheet.columns[col]!.width !== width) {
+        patches.push({ op: "setColumn", sheet: range.sheet, col, patch: { width } });
+      }
+    }
+    if (patches.length === 0) return;
+    this.with_store_resource_operation("auto-fit", () =>
+      this.document.commit(patches, "structure", undefined, [], join),
+    );
+  }
+
   autoFitRows(range?: Range): void {
     if (this.read_only || (range && range.sheet !== this.active_sheet)) return;
     this.cancel_auto_fit();
@@ -3446,11 +3648,11 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.committedPatches = 0;
   }
 
-  getRuntimeResourceSnapshot(
+  async getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot {
+  ): Promise<RuntimeResourceSnapshot> {
     if (!this.loadable) {
       throw new SheetwriteError(
         "unavailable",
@@ -3458,7 +3660,7 @@ export class GridImpl implements Grid {
         "Runtime resource diagnostics require a SheetwriteStore",
       );
     }
-    const store = this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
+    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
     return createRuntimeResourceSnapshot({
       operation,
       phase,
@@ -3484,7 +3686,7 @@ export class GridImpl implements Grid {
         selection: this.getSelection(),
         active: this.getActiveSheetCell(),
         top: this.scroller.scrollTop,
-        left: this.scroller.scrollLeft,
+        left: this.scroll_left(),
       });
     }
 
@@ -3515,8 +3717,9 @@ export class GridImpl implements Grid {
     if (focus && (focus.row >= this.geometry.rowCount || focus.col > this.last_col())) {
       this.selection.set(first_cell);
     }
+    this.sync_direction();
     this.scroller.scrollTop = view?.top ?? 0;
-    this.scroller.scrollLeft = view?.left ?? 0;
+    this.geometry.setScrollLeft(this.scroller, view?.left ?? 0);
     this.read_windows.noteViewportMoved();
 
     this.sync_objects();
@@ -3617,6 +3820,7 @@ export class GridImpl implements Grid {
     // The text the cell editor opens with, so the formula bar reads it back the same.
     const text =
       formula ??
+      stored.error ??
       cellEditText(
         stored.resolved,
         column.type,
@@ -3638,7 +3842,7 @@ export class GridImpl implements Grid {
       const target = this.scroll_target(addr, this.measured_view());
       if (target !== null) {
         if (target.top !== null) this.scroller.scrollTop = this.geometry.toScroll(target.top);
-        if (target.left !== null) this.scroller.scrollLeft = target.left;
+        if (target.left !== null) this.geometry.setScrollLeft(this.scroller, target.left);
         this.read_windows.noteViewportMoved();
       }
     }
@@ -3649,7 +3853,7 @@ export class GridImpl implements Grid {
   private measured_view(): PaintedView {
     return {
       contentTop: this.geometry.toContent(this.scroller.scrollTop),
-      scrollLeft: this.scroller.scrollLeft,
+      scrollLeft: this.scroll_left(),
       scrollerWidth: this.scroller.clientWidth,
       scrollerHeight: this.scroller.clientHeight,
     };
@@ -3844,31 +4048,42 @@ export class GridImpl implements Grid {
 
   /**
    * Whether the selection can stay after `patches`, which changed the view:
-   * they change only the AutoFilter or column filters of the active sheet,
-   * and either no row was or is hidden (view rows are data rows on both
-   * sides), or the selection lies on or above the AutoFilter's header row,
-   * whose rows keep their view positions.
+   * they change only the AutoFilters or column filters of the active sheet,
+   * the worksheet's or its tables', and either no row was or is hidden (view
+   * rows are data rows on both sides), or the selection lies on or above the
+   * header rows of the AutoFilters they change, whose rows keep their view
+   * positions.
    */
   private selection_keeps_through_filter(
     patches: readonly DocumentOp[],
     had_view: boolean,
   ): boolean {
     if (this.selection.isEmpty) return false;
-    const filters_only = patches.every(
-      (patch) =>
-        patch.op === "setSheetMeta" &&
-        patch.sheet === this.active_sheet &&
-        Object.entries(patch.patch).every(
-          ([key, value]) => value === undefined || key === "filters" || key === "autoFilter",
-        ),
-    );
-    if (!filters_only) return false;
+    const sheet = this.sheet();
+    let header_row = Number.POSITIVE_INFINITY;
+    for (const patch of patches) {
+      if (patch.op !== "setSheetMeta" && patch.op !== "updateTable") return false;
+      const keys =
+        patch.op === "setSheetMeta" ? ["filters", "autoFilter"] : ["columns", "autoFilter"];
+      if (
+        patch.sheet !== this.active_sheet ||
+        !Object.entries(patch.patch).every(
+          ([key, value]) => value === undefined || keys.includes(key),
+        )
+      ) {
+        return false;
+      }
+      const range =
+        patch.op === "updateTable"
+          ? sheet.tables?.find((table) => table.id === patch.tableId)?.range
+          : sheet.autoFilter?.range;
+      header_row = Math.min(header_row, range?.start.row ?? -1);
+    }
     if (!had_view && !this.displayed_has_view) return true;
 
-    const range = this.sheet().autoFilter?.range;
-    const header = range ? this.to_view_row(range.start.row) : null;
+    const header = header_row >= 0 ? this.to_view_row(header_row) : null;
     // A view sort moves every row, those above the header too.
-    if (header === null || (this.sheet().sortKeys?.length ?? 0) > 0) return false;
+    if (header === null || (sheet.sortKeys?.length ?? 0) > 0) return false;
     let above = true;
     this.selection.forEachRect((rect) => {
       if (rect.r1 > header) above = false;
@@ -3895,6 +4110,8 @@ export class GridImpl implements Grid {
       },
       selectedRange: () => this.selected_sort_range(),
       commit: (op) => this.document.commit([op], "structure"),
+      setColumnFilter: (table_id, col, filter) =>
+        setColumnFilterIn(this.auto_filter(), table_id, col, filter),
       feedback: (message) => this.action_feedback.show(message),
       anchor: (row, col) => {
         const view_row = this.to_view_row(row);
@@ -4431,6 +4648,23 @@ export class GridImpl implements Grid {
       ],
       "structure",
     );
+  }
+
+  /**
+   * Excel's Sheet Right-to-Left on the active sheet. It is view state, saved
+   * with the sheet as its zoom is, so, as in Excel, it takes no undo step.
+   */
+  private set_right_to_left(right_to_left: boolean): void {
+    const stored = this.sheet_by_id(this.active_sheet);
+    if (!stored || isDashboard(stored)) return;
+
+    if (right_to_left) stored.rightToLeft = true;
+    else delete stored.rightToLeft;
+    this.active_sheet_cache = null;
+    this.notes?.hideCard();
+    this.apply_layout();
+    this.render();
+    this.emit_command_state_change();
   }
 
   defineCellRenderer(name: string, renderer: CellRenderer): void {
@@ -5018,8 +5252,14 @@ export class GridImpl implements Grid {
       toggleStrikethrough: () => this.style_actions.toggleStyle("strikethrough"),
       setAlign: (align) => this.style_actions.applyStyle({ align }),
       setTextColor: (color) => this.style_actions.applyStyle({ color: color ?? undefined }),
+      // Excel's Fill Color and No Fill replace a pattern or a gradient with the plain fill.
       setFillColor: (color) =>
-        this.style_actions.applyStyle({ backgroundColor: color ?? undefined }),
+        this.style_actions.applyStyle({
+          backgroundColor: color ?? undefined,
+          patternStyle: undefined,
+          patternColor: undefined,
+          gradientFill: undefined,
+        }),
       setFontFamily: (family) => this.style_actions.applyStyle({ fontFamily: family ?? undefined }),
       setFontSize: (px) => this.style_actions.applyStyle({ fontSize: px ?? undefined }),
       stepFontSize: (direction) => {
@@ -5169,13 +5409,11 @@ export class GridImpl implements Grid {
       autoFitColumns: (cols) => this.autoFitColumns(cols),
       clearFilter: (col) => {
         const target = col ?? this.selection.focusCell?.col;
-        if (target !== undefined) this.setColumnFilter(target, null);
+        if (target !== undefined) clearColumnFilter(this.auto_filter(), target);
       },
       toggleAutoFilter: () => toggleAutoFilter(this.auto_filter()),
       clearFilters: () => clearFilters(this.auto_filter()),
-      reapplyFilter: () => {
-        this.reapplyFilter();
-      },
+      reapplyFilter: () => reapplyFilter(this.auto_filter()),
       filterBySelection: () => filterBySelection(this.auto_filter()),
       copy: () => this.clipboard.copy(),
       cut: () => this.clipboard.cut(),
@@ -5255,6 +5493,7 @@ export class GridImpl implements Grid {
           this.emit_command_state_change();
         });
       },
+      sheetRightToLeft: () => this.set_right_to_left(!this.geometry.rightToLeft),
       pickFromList: () => {
         const focus = this.selection.focusCell;
         if (focus) this.interactions.pickFromList(focus.row, focus.col);
@@ -5425,6 +5664,12 @@ export class GridImpl implements Grid {
     }
     if (command === "showAllNotes") {
       return { disabled: false, activity: this.notes?.allShown ? "active" : "inactive" };
+    }
+    if (command === "sheetRightToLeft") {
+      return {
+        disabled: isDashboard(this.sheet()),
+        activity: this.geometry.rightToLeft ? "active" : "inactive",
+      };
     }
     if (command === "importXlsx") {
       return {
@@ -6007,6 +6252,7 @@ export class GridImpl implements Grid {
   destroy(): void {
     if (this.lifetime.closed) return;
     this.remove_engine_failure_listener();
+    this.remove_paint_module_listener();
     const failures = new FirstFailure();
     const cleanup = (operation: () => void): void => failures.run(operation);
 

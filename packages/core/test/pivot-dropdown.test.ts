@@ -12,9 +12,8 @@ import {
 import { openPivotDropdown } from "../src/pivot-dropdown.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
-// What a pivot field dropdown's choices write to the definition. The rule
-// that one field takes one filter, as in Excel, needs no computed output, so
-// the default engine runs it; `pivot-dropdown.full-engine.ts` covers the
+// What a pivot field dropdown's choices write to the definition, as in Excel,
+// where one field takes one filter; `pivot-field-buttons.test.ts` covers the
 // header buttons and the filtered output.
 
 beforeAll(async () => {
@@ -133,6 +132,9 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
     adopt: () => {},
     alert: (_title, message) => {
       throw new Error(message);
+    },
+    setColumnFilter: () => {
+      throw new Error("a pivot dropdown filters through the grid");
     },
   };
   return { grid, host };

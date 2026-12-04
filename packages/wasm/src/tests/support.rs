@@ -219,7 +219,7 @@ pub(super) struct DecodedWindow {
     pub(super) string_index: Vec<i32>,
     pub(super) style_index: Vec<u32>,
     pub(super) style_dict: Vec<u32>,
-    pub(super) cond_matches: Vec<u32>,
+    pub(super) cond_matches: Vec<u64>,
     pub(super) strings: Vec<String>,
 }
 
@@ -237,7 +237,7 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
         )
     };
     assert_eq!(word(0), 0x3157_4e53, "the packed window magic");
-    assert_eq!(word(1), 1, "the packed window version");
+    assert_eq!(word(1), 2, "the packed window version");
     assert_eq!(word(2), 40, "the packed window header length");
     assert_eq!(
         word(3) as usize,
@@ -248,16 +248,12 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let cols = word(5) as usize;
     let cells = word(6) as usize;
     let styles = word(7) as usize;
-    let cond_matches = word(8) as usize;
+    let cond_section = word(8) as usize;
     let strings = word(9) as usize;
     assert_eq!(
         rows.checked_mul(cols),
         Some(cells),
         "the cell count is rows times columns"
-    );
-    assert!(
-        cond_matches == 0 || cond_matches == cells,
-        "conditional matches are absent or one per cell"
     );
 
     let kinds_start = 40;
@@ -266,11 +262,11 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let string_index_start = string_ids_start + cells * 4;
     let style_index_start = string_index_start + cells * 4;
     let style_dict_start = style_index_start + cells * 4;
-    let cond_matches_start = style_dict_start + styles * 4;
+    let cond_start = style_dict_start + styles * 4;
     assert_eq!(
-        cond_matches_start + cond_matches * 4,
+        cond_start + cond_section * 4,
         packed.len(),
-        "the conditional matches end the buffer"
+        "the conditional section ends the buffer"
     );
 
     let decode_u32 = |start: usize, len: usize| {
@@ -298,7 +294,29 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
             .collect(),
         style_index: decode_u32(style_index_start, cells),
         style_dict: decode_u32(style_dict_start, styles),
-        cond_matches: decode_u32(cond_matches_start, cond_matches),
+        cond_matches: rule_masks(&decode_u32(cond_start, cond_section), cells),
         strings: decoded_strings,
     }
+}
+
+/// One mask per cell with bit `i` for rule `i`, from a packed conditional
+/// section: the count of rules that reach the window, those rules, then
+/// each cell's mask words over them. Empty when no rule reaches the window.
+fn rule_masks(section: &[u32], cells: usize) -> Vec<u64> {
+    let Some((&count, rest)) = section.split_first() else {
+        return Vec::new();
+    };
+    let (active, masks) = rest.split_at(count as usize);
+    let words = active.len().div_ceil(32);
+    assert_eq!(masks.len(), cells * words, "mask words for every cell");
+    masks
+        .chunks_exact(words)
+        .map(|cell| {
+            active
+                .iter()
+                .enumerate()
+                .filter(|(local, _)| cell[local / 32] & (1 << (local % 32)) != 0)
+                .fold(0, |mask, (_, &rule)| mask | (1u64 << rule))
+        })
+        .collect()
 }
