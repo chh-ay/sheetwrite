@@ -222,7 +222,7 @@ export function slicerPivots(
 }
 
 /** The items `slicer` keeps: its field's keep-list on its first PivotTable; undefined keeps every item. */
-export function slicerSelection(
+function slicer_selection(
   sheets: readonly SlicerSheet[],
   slicer: Slicer,
 ): readonly CellScalar[] | undefined {
@@ -263,7 +263,7 @@ export function slicerAdmitted(
 }
 
 /** The days `timeline` keeps: its field's date filter on its first PivotTable; undefined keeps every date. */
-export function timelineSelection(
+function timeline_selection(
   sheets: readonly SlicerSheet[],
   timeline: Timeline,
 ): PivotDateFilter | undefined {
@@ -319,7 +319,9 @@ export function reportConnectionOps(
   pivots: readonly string[],
 ): DocumentOp[] {
   const selection =
-    slicer.kind === "slicer" ? slicerSelection(sheets, slicer) : timelineSelection(sheets, slicer);
+    slicer.kind === "slicer"
+      ? slicer_selection(sheets, slicer)
+      : timeline_selection(sheets, slicer);
   const ops: DocumentOp[] = [
     { op: "setSlicer", sheet: owner, slicer: { ...slicer, pivots: [...pivots] } },
   ];
