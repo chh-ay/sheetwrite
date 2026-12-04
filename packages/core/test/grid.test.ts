@@ -25,6 +25,7 @@ import type {
   GridOptions,
   Store,
   Workbook,
+  WorkbookSnapshot,
 } from "../src/types.js";
 import { setXlsxTableExportBackend } from "../src/xlsx-slots.js";
 import {
@@ -835,6 +836,77 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
     expect(widget_color("--sheetwrite-toolbar-bg")).toBe("#f0f2f5");
 
     grid.destroy();
+  });
+
+  it("draws unstyled cells in the workbook default font, and in theme.font without one", () => {
+    // The font each text was drawn in, read from the context at `fillText`.
+    const drawn_fonts = new Map<string, string>();
+    const stubbed_get_context = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      const context: unknown = Reflect.apply(stubbed_get_context, this, args);
+      if (typeof context !== "object" || context === null) return context;
+      return new Proxy(context, {
+        get(target, property) {
+          if (property !== "fillText") return Reflect.get(target, property);
+          return (text: string) => drawn_fonts.set(text, String(Reflect.get(target, "font")));
+        },
+      });
+    } as typeof HTMLCanvasElement.prototype.getContext;
+    const theme_font = '13px "Inter Variable", sans-serif';
+    const paint = (workbook: Partial<WorkbookSnapshot["workbook"]>) => {
+      drawn_fonts.clear();
+      const store = SheetwriteStore.fromSnapshot({
+        schemaVersion: 1,
+        workbook: { activeSheet: "s1", ...workbook },
+        sheets: [
+          {
+            id: "s1",
+            name: "Sheet 1",
+            order: 0,
+            rowCount: 1,
+            columns: [
+              { key: "a", header: "A", width: 100, type: "text" },
+              { key: "b", header: "B", width: 100, type: "text" },
+            ],
+            cells: [
+              {
+                startRow: 0,
+                startCol: 0,
+                rowCount: 1,
+                colCount: 2,
+                cells: [
+                  { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "plain" } },
+                  {
+                    rowOffset: 0,
+                    colOffset: 1,
+                    value: { kind: "literal", value: "bold" },
+                    style: { bold: true },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const grid = new GridImpl(
+        mountHost(),
+        { workbook: store.getWorkbook(), theme: { font: theme_font } },
+        store,
+      );
+      grid.destroy();
+      return [drawn_fonts.get("plain"), drawn_fonts.get("bold")];
+    };
+
+    expect(paint({})).toEqual([theme_font, `bold ${theme_font}`]);
+    // 11pt Aptos Narrow, then fonts with close metrics for browsers without it, then the theme's.
+    const workbook_font =
+      '14.67px "Aptos Narrow", "Aptos", "Calibri", "Carlito", "Inter Variable", sans-serif';
+    expect(
+      paint({ defaultFont: { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 } }),
+    ).toEqual([workbook_font, `bold ${workbook_font}`]);
   });
 });
 

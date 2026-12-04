@@ -131,6 +131,14 @@ Table import reads boolean literals. It is not a workbook round-trip API. See th
 
 Workbook formulas import as source. `SheetwriteStore.fromSnapshot` recompiles them into the selected formula engine; no raw handles enter the serialized snapshot. Import also keeps eligible [opaque parts](/docs/import-export/kept-parts-and-round-trips/).
 
+## Default font
+
+Import keeps the workbook's default font, the font of Excel's Normal cell style, as `workbook.defaultFont`: its family and its size in CSS pixels (11pt is `11 * 96 / 72`). It is Aptos Narrow 11 in files from Excel 365, Calibri 11 from Excel 2007 to 2021, Arial 10 from Excel 97 to 2003, and 等线 11 or 宋体 11 from Chinese-locale Excel and WPS. Cells whose font has the same family and size get no `fontFamily` or `fontSize` of their own, so they follow it. The grid draws them in it, as Excel does; see [the workbook default font](/docs/features/formatting/styles/#the-workbook-default-font).
+
+Excel counts column widths in characters of the default font's widest digit, so import converts them with that font: a column 9 characters wide is 63 px in a Calibri 11 workbook and 72 px in an 等线 11 one, as Excel shows them.
+
+A file Sheetwrite wrote for a workbook without a default font imports without one, as long as its Normal font is still the Calibri 11 that export wrote. A family that a cell style cannot name, such as one with a comma, leaves the workbook without a default font.
+
 ## Warnings
 
 `onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
