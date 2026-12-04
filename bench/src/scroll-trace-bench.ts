@@ -34,6 +34,7 @@ import type {
   RowData,
   Workbook,
 } from "../../packages/core/src/types.js";
+import { optionValue } from "./cli-options.js";
 import { quantile } from "./stats.js";
 
 const FRAME_MS = 16.7;
@@ -575,17 +576,12 @@ export function scrollTraceMarkdown(report: ScrollTraceReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-function option_value(args: readonly string[], name: string): string | undefined {
-  const index = args.indexOf(name);
-  return index < 0 ? undefined : args[index + 1];
-}
-
 function list_option<T extends string | number>(
   args: readonly string[],
   name: string,
   allowed: readonly T[],
 ): readonly T[] {
-  const value = option_value(args, name);
+  const value = optionValue(args, name);
   if (value === undefined) return allowed;
   return value.split(",").map((entry) => {
     const match = allowed.find((candidate) => String(candidate) === entry);
@@ -601,7 +597,7 @@ if (import.meta.main) {
     list_option(args, "--traces", TRACE_IDS),
     list_option(args, "--fetch-ms", FETCH_TIMES_MS),
   );
-  const output = option_value(args, "--output");
+  const output = optionValue(args, "--output");
   if (output !== undefined) await Bun.write(output, `${JSON.stringify(report, null, 2)}\n`);
   process.stdout.write(scrollTraceMarkdown(report));
 }

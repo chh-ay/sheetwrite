@@ -212,12 +212,12 @@ try {
     );
   };
   run_menu("Sum of Amount in Values actions", "Value Field Settings…");
-  by_label<HTMLSelectElement>("Summarize Amount by").value = "AVERAGE";
+  by_label<HTMLButtonElement>("Summarize Amount by").value = "AVERAGE";
   submit_settings();
   assert.deepEqual(last_op().values, [{ field: 2, aggregation: "AVERAGE" }]);
 
   run_menu("Region in Rows actions", "Field Settings…");
-  by_label<HTMLSelectElement>("Sort Region").value = "descending";
+  by_label<HTMLButtonElement>("Sort Region").value = "descending";
   submit_settings();
   assert.deepEqual(last_op().sort, [{ axis: "rows", field: 0, descending: true }]);
 

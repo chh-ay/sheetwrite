@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 import { optionValue } from "./cli-options.js";
 import { mulberry32 } from "./dataset.js";
 import { validateExactMatrix } from "./gate-protocol.js";
+import { record } from "./harness.js";
 import {
   READER_CASE_NAMES,
   READER_GROUPS,
@@ -141,13 +142,6 @@ export interface ReaderGatePair {
   candidate: ReaderRunResult[];
 }
 
-function as_record(value: unknown, path: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
 function positive_number(value: unknown, path: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     throw new Error(`${path} must be a finite positive number`);
@@ -200,11 +194,11 @@ export function noiseFloorLimit(aaRatios: readonly number[]): number {
 
 /** Parse and validate the noise floor: one row per harness reader, no others. */
 export function parseReaderNoiseFloor(value: unknown, path: string): ReaderNoiseFloor {
-  const floor = as_record(value, path);
+  const floor = record(value, path);
   const measured_at = text(floor.measuredAt, `${path}.measuredAt`);
   if (Number.isNaN(Date.parse(measured_at))) throw new Error(`${path}.measuredAt is not a date`);
 
-  const raw_source = as_record(floor.source, `${path}.source`);
+  const raw_source = record(floor.source, `${path}.source`);
   const source = {
     sha: text(raw_source.sha, `${path}.source.sha`),
     engineSha256: text(raw_source.engineSha256, `${path}.source.engineSha256`),
@@ -215,12 +209,12 @@ export function parseReaderNoiseFloor(value: unknown, path: string): ReaderNoise
     throw new Error(`${path}.gatePairs is ${gate_pairs}; the gate resamples at ${GATE_PAIRS}`);
   }
 
-  const raw_rows = as_record(floor.rows, `${path}.rows`);
+  const raw_rows = record(floor.rows, `${path}.rows`);
   validateExactMatrix(`${path} rows`, READER_CASE_NAMES, Object.keys(raw_rows));
   const rows: Record<string, ReaderNoiseFloorRow> = {};
   for (const [name, raw_row] of Object.entries(raw_rows)) {
     const row_path = `${path}.rows[${JSON.stringify(name)}]`;
-    const row = as_record(raw_row, row_path);
+    const row = record(raw_row, row_path);
     const aa_ratios = array_of(row.aaRatios, `${row_path}.aaRatios`).map((ratio, index) =>
       positive_number(ratio, `${row_path}.aaRatios[${index}]`),
     );
@@ -248,15 +242,15 @@ export function parseReaderNoiseFloor(value: unknown, path: string): ReaderNoise
  * the floor.
  */
 export function noiseFloorFromAaResults(value: unknown, path: string): ReaderNoiseFloor {
-  const results = as_record(value, path);
+  const results = record(value, path);
   if (results.verdict !== null) throw new Error(`${path} has a verdict; it is not an A/A report`);
 
-  const meta = as_record(results.meta, `${path}.meta`);
+  const meta = record(results.meta, `${path}.meta`);
   const sha = text(meta.baseSha, `${path}.meta.baseSha`);
   if (text(meta.candidateSha, `${path}.meta.candidateSha`) !== sha) {
     throw new Error(`${path} compares two commits; a floor needs one commit against itself`);
   }
-  const engines = as_record(meta.engineSha256, `${path}.meta.engineSha256`);
+  const engines = record(meta.engineSha256, `${path}.meta.engineSha256`);
   const engine_sha256 = text(engines.base, `${path}.meta.engineSha256.base`);
   if (text(engines.candidate, `${path}.meta.engineSha256.candidate`) !== engine_sha256) {
     throw new Error(`${path} compares two engine builds; a floor needs one build against itself`);
@@ -267,10 +261,10 @@ export function noiseFloorFromAaResults(value: unknown, path: string): ReaderNoi
 
   const summary = array_of(results.summary, `${path}.summary`).map((raw_entry, index) => {
     const entry_path = `${path}.summary[${index}]`;
-    const entry = as_record(raw_entry, entry_path);
+    const entry = record(raw_entry, entry_path);
     const aa_ratios = array_of(entry.perPair, `${entry_path}.perPair`).map((pair, pair_index) =>
       positive_number(
-        as_record(pair, `${entry_path}.perPair[${pair_index}]`).ratio,
+        record(pair, `${entry_path}.perPair[${pair_index}]`).ratio,
         `${entry_path}.perPair[${pair_index}].ratio`,
       ),
     );
@@ -305,10 +299,10 @@ export function noiseFloorFromAaResults(value: unknown, path: string): ReaderNoi
 /** Median 0.5.x-vs-tip ratio per reader from the documentation-only reference summary. */
 function reference_ratios(path: string): Map<string, number> {
   if (!existsSync(path)) return new Map();
-  const reference = as_record(JSON.parse(readFileSync(path, "utf8")), path);
+  const reference = record(JSON.parse(readFileSync(path, "utf8")), path);
   return new Map(
     array_of(reference.summary, `${path}.summary`).map((raw_entry, index) => {
-      const entry = as_record(raw_entry, `${path}.summary[${index}]`);
+      const entry = record(raw_entry, `${path}.summary[${index}]`);
       return [
         text(entry.name, `${path}.summary[${index}].name`),
         positive_number(entry.medianRatio, `${path}.summary[${index}].medianRatio`),
@@ -322,7 +316,7 @@ function parse_calibration(
   side: Side,
   names: readonly string[],
 ): Record<string, number> {
-  const calibration = as_record(JSON.parse(line), `${side} calibration`);
+  const calibration = record(JSON.parse(line), `${side} calibration`);
   validateExactMatrix(`reader gate ${side} calibration`, names, Object.keys(calibration));
   const iterations: Record<string, number> = {};
   for (const [name, count] of Object.entries(calibration)) {
@@ -332,10 +326,10 @@ function parse_calibration(
 }
 
 function parse_run(line: string, side: Side, names: readonly string[]): ReaderRunResult[] {
-  const run = as_record(JSON.parse(line), `${side} run`);
+  const run = record(JSON.parse(line), `${side} run`);
   const results = array_of(run.results, `${side} run.results`).map((raw_result, index) => {
     const path = `${side} run.results[${index}]`;
-    const result = as_record(raw_result, path);
+    const result = record(raw_result, path);
     const group = READER_GROUPS.find((reader_group) => reader_group === result.group);
     if (group === undefined) throw new Error(`${path}.group is not a reader group`);
 
@@ -570,8 +564,8 @@ function capture_pairs(
 
 /** The stored 0.5.x reference names the only base an A/B run may use. */
 function assert_reference_base(base: string): void {
-  const stored = as_record(JSON.parse(readFileSync(REFERENCE_PATH, "utf8")), REFERENCE_PATH);
-  const meta = as_record(stored.meta, `${REFERENCE_PATH}.meta`);
+  const stored = record(JSON.parse(readFileSync(REFERENCE_PATH, "utf8")), REFERENCE_PATH);
+  const meta = record(stored.meta, `${REFERENCE_PATH}.meta`);
   const expected = text(meta.baseSha, `${REFERENCE_PATH}.meta.baseSha`);
   const actual = git_head(base);
   if (actual !== expected) {

@@ -31,8 +31,9 @@ import "@sheetwrite/vue/styles.css";
 `defaultRows` seeds an uncontrolled grid and is never mutated. A new array identity deliberately creates a new generation. Use `height` or `fill`; `fill` requires an already-sized ancestor.
 
 `grid-change` observes the complete transaction. Do not persist only
-`event.changes`; use `event.transaction.patches` or attach `SyncCoordinator` to
-the exposed `Grid` for mutation IDs, acknowledgements, retry, and remote ordering.
+`event.changes`; use `event.transaction.patches` or attach `SyncCoordinator` from
+`@sheetwrite/core/sync` to the exposed `Grid` for mutation IDs, acknowledgements,
+retry, and remote ordering.
 
 WASM initializes on client mount. Supply a `#fallback` slot while loading, observe `@initialization-error`, and use `wasm-source` only for explicit asset control.
 

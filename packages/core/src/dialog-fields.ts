@@ -1,53 +1,20 @@
 /**
- * The controls dialogs and panels share: a labelled field, a select, a text
- * box, a checkbox, a radio group, and the tabs of Format Cells and Data
- * Validation. They carry the shared control primitives (`primitives.css`)
- * and the dialog's layout classes, so every dialog lines up the same way.
- * They load with the dialogs and panels that use them.
+ * The controls dialogs and panels share: a labelled field, a text box, a
+ * checkbox, a radio group, and the tabs of Format Cells and Data Validation.
+ * They carry the shared control primitives (`primitives.css`) and the
+ * dialog's layout classes, so every dialog lines up the same way. They load
+ * with the dialogs and panels that use them; the dropdown is `dropdown.ts`.
  */
 
-/**
- * The select primitive's box around `select`, with its drawn chevron. A
- * select already in its box returns that box, so callers can wrap freely.
- */
-export function selectBox(select: HTMLSelectElement): HTMLElement {
-  const parent = select.parentElement;
-  if (parent?.classList.contains("sheetwrite-select")) return parent;
-  const box = document.createElement("span");
-  box.className = "sheetwrite-select";
-  const chevron = document.createElement("span");
-  chevron.className = "sheetwrite-chevron";
-  chevron.setAttribute("aria-hidden", "true");
-  box.append(select, chevron);
-  return box;
-}
-
-/** A label over its control; a select goes in its {@link selectBox}. */
+/** A label over its control. */
 export function dialogField(label: string, control: HTMLElement): HTMLLabelElement {
   const wrapper = document.createElement("label");
   wrapper.className = "sheetwrite-dialog-field";
   const text = document.createElement("span");
   text.className = "sheetwrite-dialog-label";
   text.textContent = label;
-  wrapper.append(text, control instanceof HTMLSelectElement ? selectBox(control) : control);
+  wrapper.append(text, control);
   return wrapper;
-}
-
-/** A `<select>` with `[value, label]` options; {@link dialogField} boxes it. */
-export function dialogSelect(
-  options: readonly (readonly [string, string])[],
-  value: string,
-): HTMLSelectElement {
-  const element = document.createElement("select");
-  element.className = "sheetwrite-dialog-control";
-  for (const [option_value, label] of options) {
-    const option = document.createElement("option");
-    option.value = option_value;
-    option.textContent = label;
-    element.append(option);
-  }
-  element.value = value;
-  return element;
 }
 
 /** A one-line text box, or a multi-line one. */
