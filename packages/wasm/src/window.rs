@@ -933,29 +933,9 @@ impl<'a> WindowRules<'a> {
     }
 
     /// Sets in `masks` the bit of each rule that holds at window cell `dst`,
-    /// which shows data cell `target`.
+    /// which shows data cell `target`. One loop over the rules, with the
+    /// fields borrowed once: it runs for every cell and rule of the window.
     fn mark_cell(&mut self, dst: usize, target: (u32, u32), masks: &mut [u32]) {
-        let (row, col) = target;
-        for local in 0..self.rules.len() {
-            let Some(&(rule, _)) = self.rules.get(local) else {
-                break;
-            };
-            let covered = row >= rule.r0 && row <= rule.r1 && col >= rule.c0 && col <= rule.c1;
-            if !covered || !self.holds(local, dst, target) {
-                continue;
-            }
-            if let Some(word) = masks.get_mut(local / MASK_BITS) {
-                *word |= 1 << (local % MASK_BITS);
-            }
-            if rule.stop_if_true {
-                break;
-            }
-        }
-    }
-
-    /// Whether active rule `local` holds at window cell `dst`, which shows
-    /// data cell `target` inside the rule's range.
-    fn holds(&mut self, local: usize, dst: usize, target: (u32, u32)) -> bool {
         let Self {
             store,
             sheet,
@@ -964,50 +944,53 @@ impl<'a> WindowRules<'a> {
             results,
             row_holds,
         } = self;
-        let Some((rule, stats)) = rules.get(local) else {
-            return false;
-        };
+        let (row, col) = target;
         let kind = cells.kind(dst);
-        match &rule.pred {
-            CondPred::Formula(formula) => {
-                let cell = CoveredCell {
-                    target,
-                    shift: (target.0 - rule.r0, target.1 - rule.c0),
-                };
-                let mut evaluate = || formula.holds(store, *sheet, cell, results);
-                match row_holds.get_mut(local) {
-                    Some(known) if rule.same_across_row => *known.get_or_insert_with(evaluate),
-                    _ => evaluate(),
+        for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
+            if row < rule.r0 || row > rule.r1 || col < rule.c0 || col > rule.c1 {
+                continue;
+            }
+            let hit = match &rule.pred {
+                CondPred::Formula(formula) => {
+                    let cell = CoveredCell {
+                        target,
+                        shift: (row - rule.r0, col - rule.c0),
+                    };
+                    if rule.same_across_row {
+                        *known.get_or_insert_with(|| formula.holds(store, *sheet, cell, results))
+                    } else {
+                        formula.holds(store, *sheet, cell, results)
+                    }
                 }
-            }
-            CondPred::Top { .. } | CondPred::Average { .. } => {
-                kind == KIND_NUMBER && stats.number_holds(cells.number(dst))
-            }
-            CondPred::Duplicate { unique } => {
-                let count = stats.count_at(cells, dst, &store.strings);
-                if *unique {
-                    count == 1
-                } else {
-                    count > 1
+                CondPred::Top { .. } | CondPred::Average { .. } => {
+                    kind == KIND_NUMBER && stats.number_holds(cells.number(dst))
                 }
-            }
-            CondPred::Scale(_) => kind == KIND_NUMBER,
-            predicate @ (CondPred::GtNum(_)
-            | CondPred::LtNum(_)
-            | CondPred::EqNum(_)
-            | CondPred::EqStr(_)
-            | CondPred::EqEmpty
-            | CondPred::Contains { .. }) => cond_pred_matches(
-                predicate,
-                kind,
-                cells.number(dst),
-                cell_text(
-                    cells.pool_string_id(dst),
-                    cells.local_string_id(dst),
-                    &store.strings,
-                    &cells.strings,
+                CondPred::Duplicate { unique } => {
+                    let count = stats.count_at(cells, dst, &store.strings);
+                    if *unique { count == 1 } else { count > 1 }
+                }
+                CondPred::Scale(_) => kind == KIND_NUMBER,
+                predicate => cond_pred_matches(
+                    predicate,
+                    kind,
+                    cells.number(dst),
+                    cell_text(
+                        cells.pool_string_id(dst),
+                        cells.local_string_id(dst),
+                        &store.strings,
+                        &cells.strings,
+                    ),
                 ),
-            ),
+            };
+            if !hit {
+                continue;
+            }
+            if let Some(word) = masks.get_mut(local / MASK_BITS) {
+                *word |= 1 << (local % MASK_BITS);
+            }
+            if rule.stop_if_true {
+                break;
+            }
         }
     }
 
