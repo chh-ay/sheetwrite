@@ -34,6 +34,8 @@ A filtered column's button shows a funnel beside its arrow. While rows are hidde
 
 The dropdown is a dialog named for its column. Tab moves between its parts and stays inside it. In the value list, the arrow keys, Home, End, Page Up and Page Down move, Space ticks or unticks, and Enter applies. Escape closes the dropdown and gives the focus back to the cell.
 
+On a phone (a window under 600 CSS px), the dropdown fills the screen, as a large dialog does there. Its value list takes the height the commands and the search leave, shows every value that fits, and scrolls the rest, with OK and Cancel at the bottom.
+
 ## Custom conditions
 
 `grid.setColumnFilter(col, filter)` sets a column's filter from code. An AutoFilter column takes a value list or Excel's custom filter of one or two conditions:
