@@ -76,7 +76,7 @@ function add_chunk(key, role) {
   add_file(chunk.file, role);
   for (const file of chunk.css ?? []) add_file(file, role);
   for (const file of chunk.assets ?? []) {
-    if (file.endsWith(".js") && !/(?:^|\/)worker-[^/]*\.js$/.test(file)) {
+    if (file.endsWith(".js") && !/(?:^|\/)(?:recipe-)?worker-[^/]*\.js$/.test(file)) {
       throw new Error(`Unclassified Vite JavaScript URL asset: ${file}`);
     }
     add_file(file, file.endsWith(".js") ? "worker-async" : role);
@@ -274,10 +274,17 @@ add_file(worker_files[0], "worker-async");
 
 // Core's own default worker (`renderer: "worker"` with no `workerUrl`) must be
 // bundled, not copied: a copied worker keeps relative imports that do not
-// exist beside it, so it fails to load and the grid falls back.
-const default_workers = public_files.filter((path) =>
-  /(?:^|\/)assets\/worker-[^/]*\.js$/.test(path),
-);
+// exist beside it, so it fails to load and the grid falls back. The grid's
+// chunk lists it among its assets. Vite 8 bundles it once, into the same file
+// as the `?worker&url` recipe, since both start from the same module.
+const default_workers = [
+  ...new Set(
+    Object.entries(manifest)
+      .filter(([key]) => key !== find_entry("worker.html"))
+      .flatMap(([, chunk]) => chunk.assets ?? [])
+      .filter((file) => file.endsWith(".js")),
+  ),
+];
 if (default_workers.length !== 1) {
   throw new Error(`Expected one bundled core default worker, got ${default_workers.length}`);
 }
@@ -374,14 +381,15 @@ const attribution = [
     root,
   }),
 ];
-const esbuild_version = package_lock.packages?.["node_modules/esbuild"]?.version;
-if (typeof esbuild_version !== "string") throw new Error("Vite fixture lock is missing esbuild");
+// Vite 8 minifies with the Oxc minifier built into Rolldown, so Rolldown's version names it.
+const rolldown_version = package_lock.packages?.["node_modules/rolldown"]?.version;
+if (typeof rolldown_version !== "string") throw new Error("Vite fixture lock is missing rolldown");
 const evidence = {
   schemaVersion: 2,
   bundler: "vite",
   version: package_manifest.dependencies.vite,
   assets,
-  provenance: attributionProvenance({ minifier: "esbuild", version: esbuild_version }),
+  provenance: attributionProvenance({ minifier: "oxc", version: rolldown_version }),
   attribution,
 };
 const evidence_path = resolve(repository_root, "test-results/bundlers/vite.json");
