@@ -253,7 +253,9 @@ export class StoreMutationPolicy {
   }
 
   /**
-   * Pivot output is derived, so a local value write into it is refused. Undo
+   * Pivot output is derived, so a local value write into it is refused, and
+   * so is a pivot anchored on another pivot's anchor or in its output, as
+   * in Excel. Dashboard pivots write no cells, so they never collide. Undo
    * and redo replay recorded history and stay exempt; the engine then shows
    * the collision as #SPILL!.
    */
@@ -266,19 +268,28 @@ export class StoreMutationPolicy {
     pivots_for: (sheet: SheetId) => readonly PivotDefinition[],
   ): MutationIssue[] {
     if (commit_reason === "undo" || commit_reason === "redo") return [];
-    if (patch.op !== "setPivot" && !this.sheet(sheet_id)?.pivots?.length) return [];
+    const sheet = this.sheet(sheet_id);
+    if (sheet?.kind === "dashboard") return [];
+    if (patch.op !== "setPivot" && !sheet?.pivots?.length) return [];
 
     const pivots = pivots_for(sheet_id);
     if (patch.op === "setPivot") {
-      const pivot = pivots.find(
-        (candidate) =>
-          candidate.id !== patch.pivot.id &&
-          candidate.anchor.row === patch.pivot.anchor.row &&
-          candidate.anchor.col === patch.pivot.anchor.col,
+      const id = patch.pivot.id;
+      const anchor = { sheet: sheet_id, ...patch.pivot.anchor };
+      const others = pivots.filter((candidate) => candidate.id !== id);
+      const shared = others.find(
+        (other) => other.anchor.row === anchor.row && other.anchor.col === anchor.col,
       );
-      if (!pivot) return [];
-      const anchor = cellRange({ sheet: sheet_id, ...pivot.anchor });
-      return [pivot_output_issue(pivot.id, anchor, operation_index)];
+      // Outputs were read before the batch; only a pivot still on the sheet blocks.
+      const covering =
+        shared === undefined
+          ? outputs_for(sheet_id).find(
+              (output) =>
+                rangeContains(output.range, anchor) &&
+                others.some((other) => other.id === output.id),
+            )
+          : { id: shared.id, range: cellRange({ sheet: sheet_id, ...shared.anchor }) };
+      return covering ? [pivot_overlap_issue(covering.id, covering.range, operation_index)] : [];
     }
 
     const written = pivotWrittenRange(patch);
@@ -631,5 +642,19 @@ function pivot_output_issue(
     range,
     operationIndex: operation_index,
     message: `Pivot table "${pivot_id}" owns these cells`,
+  };
+}
+
+/** Excel's refusal of a pivot placed on another pivot's anchor or in its output. */
+const PIVOT_OVERLAP_MESSAGE = "A PivotTable report cannot overlap another PivotTable report.";
+
+function pivot_overlap_issue(
+  pivot_id: string,
+  range: Range,
+  operation_index: number,
+): MutationIssue {
+  return {
+    ...pivot_output_issue(pivot_id, range, operation_index),
+    message: PIVOT_OVERLAP_MESSAGE,
   };
 }
