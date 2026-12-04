@@ -1,5 +1,6 @@
 import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
+import { cellErrorCode } from "../cell-error.js";
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../conditional-format.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import {
@@ -10,7 +11,7 @@ import {
   pivotNeedsRowDepths,
 } from "../pivot-labels.js";
 import type { StyleDictionary } from "../style-dictionary.js";
-import type { CellScalar, CellStyle, ConditionalFormatRule } from "../types/cell.js";
+import type { CellErrorCode, CellScalar, CellStyle, ConditionalFormatRule } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
@@ -19,7 +20,9 @@ import { pivotStatusAt } from "./pivot-status.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import type { RecomputingCellStore } from "./wasm-contract.js";
 import {
+  ERROR_SENTINELS,
   KIND_BOOL,
+  KIND_ERROR,
   KIND_EMPTY,
   KIND_NUMBER,
   KIND_STRING,
@@ -188,6 +191,8 @@ export interface PersistedCellView {
   readonly formulaSources: readonly string[];
   readonly referenceOffsets: Uint32Array;
   readonly referenceTargets: Uint32Array;
+  /** The typed error constant of each cell that holds one, by its offset. */
+  readonly errors: ReadonlyMap<number, CellErrorCode>;
 }
 
 /** Exact internal diagnostics attached to each decoded visible-window read. */
@@ -263,6 +268,7 @@ export class StoreWindowReader {
     const reference_targets: number[] = [];
     const string_ids: number[] = [];
     const string_offsets: number[] = [];
+    const errors = new Map<number, CellErrorCode>();
     let cursor = 0;
 
     while (cursor < packed.length) {
@@ -298,6 +304,12 @@ export class StoreWindowReader {
       const offset = values.length;
       coordinates.push(row, col);
       values.push(kind === KIND_NUMBER ? number : kind === KIND_BOOL ? number !== 0 : null);
+      if (kind === KIND_ERROR) {
+        const error = cellErrorCode(ERROR_SENTINELS[number] ?? "");
+        if (error === null) throw new Error("Sheetwrite: invalid persisted error constant");
+        values[offset] = error;
+        errors.set(offset, error);
+      }
       styles.push(this.styles.get(style_id));
 
       if (kind === KIND_STRING && string_id >= 0) {
@@ -376,6 +388,7 @@ export class StoreWindowReader {
       formulaSources: formula_sources,
       referenceOffsets: Uint32Array.from(reference_offsets),
       referenceTargets: Uint32Array.from(reference_targets),
+      errors,
     };
   }
 
