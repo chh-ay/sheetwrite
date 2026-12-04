@@ -372,15 +372,20 @@ The tokens use the `lh` and `cap` units and `color-mix()`, which the browsers Sh
 `Column.cellStyle` is a default, not a lock. A per-cell `set` style overrides the column default for that cell. A cell paints with its column's `cellStyle` until its own patch supplies styling.
 
 ```ts prelude="theming" partial="requires surrounding host state" title="CellStyle fields"
+import type { CellGradientFill, CellPatternStyle } from "@sheetwrite/core";
+
 interface CellStyle {
   bold?: boolean;
   italic?: boolean;
-  underline?: boolean;
+  underline?: boolean | "double" | "singleAccounting" | "doubleAccounting"; // true = Single
   strikethrough?: boolean;
   fontSize?: number;
   fontFamily?: string;       // e.g. "Calibri"; the workbook default font, else the theme font, is the fallback
   color?: string;            // hex text color, e.g. "#111111"
-  backgroundColor?: string;  // hex fill, e.g. "#ffffff"
+  backgroundColor?: string;  // hex fill, e.g. "#ffffff"; under a pattern, its background
+  patternStyle?: CellPatternStyle; // one of Excel's 17 patterns, e.g. "darkVertical"
+  patternColor?: string;     // hex color of the pattern; omitted = black (Excel's Automatic)
+  gradientFill?: CellGradientFill; // Excel's Fill Effects; replaces the fill color and pattern
   align?: "left" | "center" | "right";
   verticalAlign?: "top" | "middle" | "bottom"; // omitted = centered
   indent?: number;           // 0-250 levels from the text's edge
@@ -391,6 +396,8 @@ interface CellStyle {
 ```
 
 The font, alignment and wrap fields are on [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/). `numberFormat` is on [Number formats](/docs/features/formatting/number-formats/).
+
+`patternStyle` takes the XLSX names of Excel's Format Cells › Fill › Pattern Style: `darkGray`, `mediumGray`, `lightGray`, `gray125` and `gray0625` (75 % to 6.25 % gray), then `darkHorizontal`, `darkVertical`, `darkDown`, `darkUp`, `darkGrid`, `darkTrellis` and their `light` versions. `gradientFill` holds Excel's Fill Effects: a `linear` gradient at `degree` (0 runs left to right, 90 top to bottom), or a `path` gradient that runs from the inner rectangle `left`, `right`, `top`, `bottom` (fractions of the cell) out to its edges, with 1 to 16 `stops` of `{ position, color }`. XLSX files keep both.
 
 Apply a style to a cell with a transaction. A `set` replaces the value and the style, so pass the current value back when you only change the style:
 
@@ -409,7 +416,7 @@ grid.applyTransaction({
 
 ### Borders
 
-Borders are per side. `CellBorders.all` applies to each side that has no border of its own:
+Borders are per side. `CellBorders.all` applies to each side that has no border of its own. `diagonal` is Excel's diagonal line, drawn from corner to corner where `up` or `down` is set; `all` does not apply to it:
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Border types"
 interface CellBorders {
@@ -418,6 +425,7 @@ interface CellBorders {
   right?: CellBorder;
   bottom?: CellBorder;
   left?: CellBorder;
+  diagonal?: CellBorder & { up?: boolean; down?: boolean }; // CellDiagonalBorder
 }
 
 interface CellBorder {

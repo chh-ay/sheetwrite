@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { type CellValue, type WorkbookSnapshot, XlsxResourceError } from "@sheetwrite/core";
+import {
+  type CellStyle,
+  type CellValue,
+  type WorkbookSnapshot,
+  XlsxResourceError,
+} from "@sheetwrite/core";
 import { strToU8, unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
@@ -20,13 +25,17 @@ import {
 import {
   block,
   book,
+  cellsOf,
   collectWarnings,
   editParts,
+  partText,
   patchEntries,
   range,
   sheet,
   sheetAt,
+  sheetNamed,
   valuesOf,
+  withoutSidecar,
 } from "./workbook-fixtures.js";
 
 const TEST_DIRECTORY = new URL("./", import.meta.url);
@@ -113,62 +122,123 @@ describe("pinned external XLSX behavioral vectors", () => {
     ]);
   });
 
-  it("ports cases 16-17: maps false font flags and single and double underlines", async () => {
+  it("ports cases 16-17: maps false font flags and Excel's four underlines, and writes them back", async () => {
+    const fonts = [
+      '<b val="0"/><i/><strike/><u val="none"/>',
+      "<u/>",
+      '<u val="double"/>',
+      '<u val="false"/>',
+      '<u val="singleAccounting"/>',
+      '<u val="doubleAccounting"/>',
+    ];
+    // Font 0 is the Normal style's, which every column takes, so the vectors start at font 1.
     const styles = stylesXml(
-      '<fonts count="4"><font><b val="0"/><i/><strike/><u val="none"/></font><font><u/></font><font><u val="double"/></font><font><u val="false"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0"/></cellXfs>',
+      `<fonts count="${fonts.length + 1}"><font/>${fonts.map((font) => `<font>${font}</font>`).join("")}</fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="${fonts.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>${fonts.map((_, index) => `<xf numFmtId="0" fontId="${index + 1}" fillId="0" borderId="0"/>`).join("")}</cellXfs>`,
+    );
+    const cells = fonts.map(
+      (_, index) =>
+        `<c r="${String.fromCharCode(65 + index)}1" s="${index + 1}"><v>${index}</v></c>`,
     );
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
-      one_sheet(
-        '<dimension ref="A1:D1"/><sheetData><row r="1"><c r="A1" s="0"><v>1</v></c><c r="B1" s="1"><v>2</v></c><c r="C1" s="2"><v>3</v></c><c r="D1" s="3"><v>4</v></c></row></sheetData>',
-        { styles },
-      ),
+      one_sheet(`<sheetData><row r="1">${cells.join("")}</row></sheetData>`, { styles }),
       { onWarning: on_warning },
     );
-    expect(sheetAt(imported).cells[0]?.cells.map((cell) => cell.style)).toEqual([
+    const expected: CellStyle[] = [
       { italic: true, strikethrough: true, verticalAlign: "bottom" },
       { underline: true, verticalAlign: "bottom" },
-      { underline: true, verticalAlign: "bottom" },
+      { underline: "double", verticalAlign: "bottom" },
       { verticalAlign: "bottom" },
-    ]);
-    // Sheetwrite's underline is one line, so Excel's double underline is kept as single and reported.
-    expect(warnings).toEqual([
-      expect.objectContaining({ code: "format-loss", part: "xl/styles.xml" }),
-    ]);
+      { underline: "singleAccounting", verticalAlign: "bottom" },
+      { underline: "doubleAccounting", verticalAlign: "bottom" },
+    ];
+    expect(cellsOf(imported).map((cell) => cell.style)).toEqual(expected);
+    expect(warnings).toEqual([]);
+    const written = await backend.toXlsxWorkbook(imported);
+    expect(partText(written, "xl/styles.xml")).toContain('<u val="doubleAccounting"/>');
+    const reread = await backend.fromXlsxWorkbook(withoutSidecar(written));
+    expect(cellsOf(reread).map((cell) => cell.style)).toEqual(expected);
   });
 
-  it("ports cases 19-20: maps four borders and reports diagonal, patterned, and gradient loss", async () => {
+  it("ports cases 19-20: maps four and diagonal borders and pattern and gradient fills, and writes them back", async () => {
+    const stop = (position: number, rgb: string) =>
+      `<stop position="${position}"><color rgb="FF${rgb}"/></stop>`;
+    const fills = [
+      '<patternFill patternType="none"/>',
+      '<patternFill patternType="gray125"/>',
+      '<patternFill patternType="gray125"/>',
+      '<patternFill patternType="darkVertical"><fgColor rgb="FFFF0000"/></patternFill>',
+      `<gradientFill type="linear" degree="90">${stop(0, "FF0000")}${stop(1, "FFFFFF")}</gradientFill>`,
+      `<gradientFill type="path" left="0.5" right="0.5" top="0.5" bottom="0.5">${stop(0, "FFFFFF")}${stop(1, "4472C4")}</gradientFill>`,
+      '<patternFill patternType="lightGrid"><fgColor indexed="64"/><bgColor rgb="FFFFFF00"/></patternFill>',
+    ];
+    const xfs = [
+      [2, 0],
+      [3, 0],
+      [4, 0],
+      [0, 1],
+      [5, 0],
+      [6, 0],
+    ];
+    // Style 0 is the Normal style's, which every column takes, so the vectors start at style 1.
     const styles = stylesXml(
-      '<fonts count="1"><font/></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="darkVertical"><fgColor rgb="FFFF0000"/></patternFill></fill><fill><gradientFill type="linear"><stop position="0"><color rgb="FFFF0000"/></stop></gradientFill></fill></fills><borders count="2"><border/><border diagonalUp="1" diagonalDown="1"><left style="thin"><color rgb="FFFF0000"/></left><right style="thin"><color rgb="FFFF0000"/></right><top style="thin"><color rgb="FFFF0000"/></top><bottom style="thin"><color rgb="FFFF0000"/></bottom><diagonal style="thin"><color rgb="FF000000"/></diagonal></border></borders><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="2" borderId="0"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0"/><xf numFmtId="0" fontId="0" fillId="4" borderId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1"/></cellXfs>',
+      `<fonts count="1"><font/></fonts><fills count="${fills.length}">${fills.map((fill) => `<fill>${fill}</fill>`).join("")}</fills><borders count="2"><border/><border diagonalUp="1" diagonalDown="1"><left style="thin"><color rgb="FFFF0000"/></left><right style="thin"><color rgb="FFFF0000"/></right><top style="thin"><color rgb="FFFF0000"/></top><bottom style="thin"><color rgb="FFFF0000"/></bottom><diagonal style="thin"><color rgb="FF000000"/></diagonal></border></borders><cellXfs count="${xfs.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>${xfs.map(([fill, border]) => `<xf numFmtId="0" fontId="0" fillId="${fill}" borderId="${border}"/>`).join("")}</cellXfs>`,
+    );
+    const cells = xfs.map(
+      (_, index) =>
+        `<c r="${String.fromCharCode(65 + index)}1" s="${index + 1}"><v>${index}</v></c>`,
     );
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
-      one_sheet(
-        '<dimension ref="A1:D1"/><sheetData><row r="1"><c r="A1" s="0"><v>1</v></c><c r="B1" s="1"><v>2</v></c><c r="C1" s="2"><v>3</v></c><c r="D1" s="3"><v>4</v></c></row></sheetData>',
-        { styles },
-      ),
+      one_sheet(`<sheetData><row r="1">${cells.join("")}</row></sheetData>`, { styles }),
       { onWarning: on_warning },
     );
     const red_thin = { color: "#FF0000", width: 1, style: "solid" } as const;
-    expect(sheetAt(imported).cells[0]?.cells.map((cell) => cell.style)).toEqual([
-      { verticalAlign: "bottom" },
-      { verticalAlign: "bottom" },
-      { verticalAlign: "bottom" },
+    const expected: CellStyle[] = [
+      { patternStyle: "gray125", verticalAlign: "bottom" },
+      { patternStyle: "darkVertical", patternColor: "#FF0000", verticalAlign: "bottom" },
+      {
+        gradientFill: {
+          degree: 90,
+          stops: [
+            { position: 0, color: "#FF0000" },
+            { position: 1, color: "#FFFFFF" },
+          ],
+        },
+        verticalAlign: "bottom",
+      },
       {
         border: {
           top: red_thin,
           right: red_thin,
           bottom: red_thin,
           left: red_thin,
+          diagonal: { color: "#000000", width: 1, style: "solid", up: true, down: true },
         },
         verticalAlign: "bottom",
       },
-    ]);
-    expect(warnings).toEqual([
-      expect.objectContaining({ code: "format-loss", part: "xl/styles.xml" }),
-      expect.objectContaining({ code: "format-loss", part: "xl/styles.xml" }),
-      expect.objectContaining({ code: "format-loss", part: "xl/styles.xml" }),
-    ]);
+      {
+        gradientFill: {
+          type: "path",
+          left: 0.5,
+          right: 0.5,
+          top: 0.5,
+          bottom: 0.5,
+          stops: [
+            { position: 0, color: "#FFFFFF" },
+            { position: 1, color: "#4472C4" },
+          ],
+        },
+        verticalAlign: "bottom",
+      },
+      { backgroundColor: "#FFFF00", patternStyle: "lightGrid", verticalAlign: "bottom" },
+    ];
+    expect(cellsOf(imported).map((cell) => cell.style)).toEqual(expected);
+    expect(warnings).toEqual([]);
+    const reread = await backend.fromXlsxWorkbook(
+      withoutSidecar(await backend.toXlsxWorkbook(imported)),
+    );
+    expect(cellsOf(reread).map((cell) => cell.style)).toEqual(expected);
   });
 
   it("ports cases 21-22: preserves custom formats and classifies quoted and elapsed-time vectors", async () => {
@@ -246,7 +316,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(warnings).toEqual([expect.objectContaining({ code: "unsupported-feature" })]);
   });
 
-  it("ports case 26: reads the first window's view, frozen panes past the data, and reports split, right-to-left, and zoom loss", async () => {
+  it("ports case 26: reads the first window's view with its split, right-to-left and zoom, and frozen panes past the data, and writes them back", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
@@ -254,7 +324,7 @@ describe("pinned external XLSX behavioral vectors", () => {
           {
             name: "Split",
             xml: worksheet(
-              '<sheetViews><sheetView workbookViewId="0" rightToLeft="1" zoomScale="125"><pane xSplit="2" ySplit="3" state="split"/></sheetView><sheetView workbookViewId="1"><pane xSplit="1" ySplit="2" state="frozen"/></sheetView></sheetViews><dimension ref="A1"/><sheetData/>',
+              '<sheetViews><sheetView workbookViewId="0" rightToLeft="1" zoomScale="125" zoomScaleNormal="125"><pane xSplit="2415" ySplit="1500" topLeftCell="D6" activePane="bottomRight"/></sheetView><sheetView workbookViewId="1"><pane xSplit="1" ySplit="2" state="frozen"/></sheetView></sheetViews><dimension ref="A1"/><sheetData/>',
             ),
           },
           {
@@ -267,18 +337,41 @@ describe("pinned external XLSX behavioral vectors", () => {
       }),
       { onWarning: on_warning },
     );
-    expect(sheetAt(imported, 0).frozenRows).toBeUndefined();
-    expect(sheetAt(imported, 0).frozenCols).toBeUndefined();
-    expect(sheetAt(imported, 1)).toMatchObject({
-      frozenRows: 2,
-      frozenCols: 1,
-      rowCount: 2,
-    });
-    expect(warnings).toEqual([
-      expect.objectContaining({ code: "unsupported-feature", sheet: "Split" }),
-      expect.objectContaining({ code: "unsupported-feature", sheet: "Split" }),
-      expect.objectContaining({ code: "unsupported-feature", sheet: "Split" }),
-    ]);
+    // Excel keeps a split's position in twentieths of a point: 2415 is 161 px.
+    const views = (snapshot: WorkbookSnapshot) =>
+      ["Split", "Frozen"].map((name) => {
+        const entry = sheetNamed(snapshot, name);
+        return {
+          frozenRows: entry.frozenRows,
+          frozenCols: entry.frozenCols,
+          rightToLeft: entry.rightToLeft,
+          zoom: entry.zoom,
+          split: entry.split,
+        };
+      });
+    const expected = [
+      {
+        frozenRows: undefined,
+        frozenCols: undefined,
+        rightToLeft: true,
+        zoom: 1.25,
+        split: { x: 161, y: 100, topLeftCell: { row: 5, col: 3 } },
+      },
+      {
+        frozenRows: 2,
+        frozenCols: 1,
+        rightToLeft: undefined,
+        zoom: undefined,
+        split: undefined,
+      },
+    ];
+    expect(views(imported)).toEqual(expected);
+    expect(sheetAt(imported, 1).rowCount).toBe(2);
+    expect(warnings).toEqual([]);
+    const reread = await backend.fromXlsxWorkbook(
+      withoutSidecar(await backend.toXlsxWorkbook(imported)),
+    );
+    expect(views(reread)).toEqual(expected);
   });
 
   it("ports case 28: writes merged cells and refuses overlapping merges", async () => {
@@ -305,7 +398,7 @@ describe("pinned external XLSX behavioral vectors", () => {
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
   // https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64
-  it("ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read", async () => {
+  it("ports cases 30-31: imports scoped ranges, constant and dynamic names and print areas and titles, and reports the union name it cannot read", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
@@ -320,27 +413,32 @@ describe("pinned external XLSX behavioral vectors", () => {
           },
         ],
         workbookExtra:
-          '<definedNames><definedName name="GlobalRef">Sheet1!$A$1</definedName><definedName name="Sheet0Ref" localSheetId="0">Sheet1!$A$3</definedName><definedName name="Sheet1Ref" localSheetId="1">Sheet2!$A$1</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!$A$1:$A$3</definedName><definedName name="GlobalValue">9.99</definedName><definedName name="Dynamic">OFFSET(Sheet1!$A$1,0,0,2,1)</definedName><definedName name="Union">Sheet1!$A$1,Sheet1!$A$3</definedName></definedNames>',
+          '<definedNames><definedName name="GlobalRef">Sheet1!$A$1</definedName><definedName name="Sheet0Ref" localSheetId="0">Sheet1!$A$3</definedName><definedName name="Sheet1Ref" localSheetId="1">Sheet2!$A$1</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!$A$1:$A$3</definedName><definedName name="_xlnm.Print_Titles" localSheetId="1">Sheet2!$1:$2</definedName><definedName name="GlobalValue">9.99</definedName><definedName name="Dynamic">OFFSET(Sheet1!$A$1,0,0,2,1)</definedName><definedName name="Union">Sheet1!$A$1,Sheet1!$A$3</definedName></definedNames>',
       }),
       { onWarning: on_warning },
     );
     const [sheet1, sheet2] = [sheetAt(imported, 0).id, sheetAt(imported, 1).id];
+    // Name Manager lists a sheet's print area and titles as its Print_Area and Print_Titles.
     expect(imported.workbook.namedRanges).toEqual([
       { name: "GlobalRef", range: range(sheet1, 0, 0) },
       { name: "Sheet0Ref", scope: sheet1, range: range(sheet1, 2, 0) },
       { name: "Sheet1Ref", scope: sheet2, range: range(sheet2, 0, 0) },
+      { name: "Print_Area", scope: sheet1, range: range(sheet1, 0, 0, 2, 0) },
+      { name: "Print_Titles", scope: sheet2, formula: "=Sheet2!$1:$2" },
       { name: "GlobalValue", formula: "=9.99" },
       { name: "Dynamic", formula: "=OFFSET(Sheet1!$A$1,0,0,2,1)" },
     ]);
     // Excel keeps a union name; Sheetwrite reads a union only in parentheses, so it drops
-    // this one with a warning (#1482). It has no print setup, so the print area goes too.
-    expect(warnings).toHaveLength(2);
-    expect(warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "unsupported-feature", name: "_xlnm.Print_Area" }),
-        expect.objectContaining({ code: "unsupported-feature", name: "Union" }),
-      ]),
-    );
+    // this one with a warning (#1482).
+    expect(warnings).toEqual([
+      expect.objectContaining({ code: "unsupported-feature", name: "Union" }),
+    ]);
+    const written = await backend.toXlsxWorkbook(imported);
+    const workbook = partText(written, "xl/workbook.xml");
+    expect(workbook).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">');
+    expect(workbook).toContain('<definedName name="_xlnm.Print_Titles" localSheetId="1">');
+    const reread = await backend.fromXlsxWorkbook(withoutSidecar(written));
+    expect(reread.workbook.namedRanges).toEqual(imported.workbook.namedRanges);
   });
 
   it("ports cases 32 and 34: maps inline and multi-range lists and warns on validation-policy loss", async () => {

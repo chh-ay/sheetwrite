@@ -129,13 +129,13 @@
       "id": 16,
       "status": "ported",
       "source": "openpyxl:openpyxl/styles/tests/test_fonts.py#disabled/empty style flags",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and single and double underlines"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and Excel's four underlines, and writes them back"
     },
     {
       "id": 17,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/underline-xform.spec.js",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and single and double underlines"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and Excel's four underlines, and writes them back"
     },
     {
       "id": 18,
@@ -147,13 +147,13 @@
       "id": 19,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/border-xform.spec.js#Red Box/Cross",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four borders and reports diagonal, patterned, and gradient loss"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four and diagonal borders and pattern and gradient fills, and writes them back"
     },
     {
       "id": 20,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/fill-xform.spec.js#Gray 125/Red Dark Vertical/gradient",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four borders and reports diagonal, patterned, and gradient loss"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four and diagonal borders and pattern and gradient fills, and writes them back"
     },
     {
       "id": 21,
@@ -189,7 +189,7 @@
       "id": 26,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/sheet-view-xform.spec.js",
-      "testName": "pinned external XLSX behavioral vectors > ports case 26: reads the first window's view, frozen panes past the data, and reports split, right-to-left, and zoom loss"
+      "testName": "pinned external XLSX behavioral vectors > ports case 26: reads the first window's view with its split, right-to-left and zoom, and frozen panes past the data, and writes them back"
     },
     {
       "id": 27,
@@ -213,13 +213,13 @@
       "id": 30,
       "status": "ported",
       "source": "openpyxl:openpyxl/reader/tests/test_workbook.py#test_assign_names",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges, constant and dynamic names and print areas and titles, and reports the union name it cannot read"
     },
     {
       "id": 31,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/book/defined-name-xform.spec.js#range/OFFSET",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges, constant and dynamic names and print areas and titles, and reports the union name it cannot read"
     },
     {
       "id": 32,

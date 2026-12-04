@@ -44,6 +44,19 @@ export type SheetNameValidationResult =
 /** Native worksheet visibility preserved across workbook snapshots and tab rendering. */
 export type SheetVisibility = "visible" | "hidden" | "veryHidden";
 
+/**
+ * Excel's Split of a sheet's window into panes, as Excel saves it: where each
+ * split bar sits, and the first cell the pane right of and below them shows.
+ */
+export interface SheetSplit {
+  /** Position of the vertical split bar (Excel's `xSplit`), in CSS pixels; 0 for none. */
+  x: number;
+  /** Position of the horizontal split bar (Excel's `ySplit`), in CSS pixels; 0 for none. */
+  y: number;
+  /** The first row and column of the pane right of and below the split bars. */
+  topLeftCell?: { row: number; col: number };
+}
+
 /** Workbook sheet schema used when creating a live grid. */
 export interface Sheet {
   /** Stable identifier, unique within the workbook and used by every cell address. */
@@ -111,6 +124,22 @@ export interface Sheet {
    * its own active cell only when it saves (`exportSnapshot`, XLSX export).
    */
   activeCell?: { row: number; col: number };
+  /**
+   * Excel's Zoom for the sheet, from 0.1 (10 %) to 4 (400 %); absent is 1.
+   * It is view state, saved with the sheet as `activeCell` is.
+   */
+  zoom?: number;
+  /**
+   * Excel's Sheet Right-to-Left: column A sits at the right edge and the
+   * columns run leftward. It is view state, saved with the sheet.
+   */
+  rightToLeft?: boolean;
+  /**
+   * Excel's Split: the window divided into panes that scroll on their own.
+   * Frozen panes take its place when the sheet has both. It is view state,
+   * saved with the sheet.
+   */
+  split?: SheetSplit;
   /** Native workbook tables anchored to this stable worksheet identity. */
   tables?: WorkbookTable[];
   /** Charts anchored to this sheet; series sources use stable sheet IDs. */
@@ -688,6 +717,12 @@ export interface SheetSnapshot {
   frozenCols?: number;
   /** See `Sheet.activeCell`. */
   activeCell?: { row: number; col: number };
+  /** See `Sheet.zoom`. */
+  zoom?: number;
+  /** See `Sheet.rightToLeft`. */
+  rightToLeft?: boolean;
+  /** See `Sheet.split`. */
+  split?: SheetSplit;
   /** Height and hidden state of rows that differ from the default, as `[row, metadata]` pairs. */
   rowMeta?: Array<[row: number, meta: RowMetadata]>;
   /** Merged-cell regions; covered cells render and export from the top-left cell. */

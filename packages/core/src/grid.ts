@@ -4827,8 +4827,14 @@ export class GridImpl implements Grid {
       toggleStrikethrough: () => this.style_actions.toggleStyle("strikethrough"),
       setAlign: (align) => this.style_actions.applyStyle({ align }),
       setTextColor: (color) => this.style_actions.applyStyle({ color: color ?? undefined }),
+      // Excel's Fill Color and No Fill replace a pattern or a gradient with the plain fill.
       setFillColor: (color) =>
-        this.style_actions.applyStyle({ backgroundColor: color ?? undefined }),
+        this.style_actions.applyStyle({
+          backgroundColor: color ?? undefined,
+          patternStyle: undefined,
+          patternColor: undefined,
+          gradientFill: undefined,
+        }),
       setFontFamily: (family) => this.style_actions.applyStyle({ fontFamily: family ?? undefined }),
       setFontSize: (px) => this.style_actions.applyStyle({ fontSize: px ?? undefined }),
       stepFontSize: (direction) => {

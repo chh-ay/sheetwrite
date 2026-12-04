@@ -19,6 +19,17 @@ export interface CellBorder {
   style?: "solid" | "dashed" | "dotted";
 }
 
+/**
+ * The line of Excel's diagonal borders (Format Cells › Border › the two
+ * diagonal buttons). Excel keeps one diagonal line style for both diagonals.
+ */
+export interface CellDiagonalBorder extends CellBorder {
+  /** Draws the line from the bottom-left corner to the top-right corner. */
+  up?: boolean;
+  /** Draws the line from the top-left corner to the bottom-right corner. */
+  down?: boolean;
+}
+
 /** Per-side borders; `all` applies to any side not given its own border. */
 export interface CellBorders {
   /** Border for every side that has no border of its own. */
@@ -31,6 +42,68 @@ export interface CellBorders {
   bottom?: CellBorder;
   /** Border of the left edge; it overrides `all` there. */
   left?: CellBorder;
+  /** Diagonal lines across the cell; `all` does not apply to them. */
+  diagonal?: CellDiagonalBorder;
+}
+
+/**
+ * Excel's Format Cells › Font › Underline styles besides Single (`true`).
+ * Accounting underlines run the width of the cell, below the text.
+ */
+export type CellUnderline = "double" | "singleAccounting" | "doubleAccounting";
+
+/**
+ * Excel's Format Cells › Fill › Pattern Style, by its XLSX name: the grays
+ * (`darkGray` is 75 %, `mediumGray` 50 %, `lightGray` 25 %, `gray125` 12.5 %
+ * and `gray0625` 6.25 %), then the stripes, crosshatches and trellises.
+ */
+export type CellPatternStyle =
+  | "darkGray"
+  | "mediumGray"
+  | "lightGray"
+  | "gray125"
+  | "gray0625"
+  | "darkHorizontal"
+  | "darkVertical"
+  | "darkDown"
+  | "darkUp"
+  | "darkGrid"
+  | "darkTrellis"
+  | "lightHorizontal"
+  | "lightVertical"
+  | "lightDown"
+  | "lightUp"
+  | "lightGrid"
+  | "lightTrellis";
+
+/** One color of a gradient fill, at a position along it. */
+export interface CellGradientStop {
+  /** Where the color sits, from 0 (the start) to 1 (the end). */
+  position: number;
+  /** hex color, e.g. "#4472c4" */
+  color: string;
+}
+
+/**
+ * Excel's Format Cells › Fill › Fill Effects gradient. A `linear` gradient
+ * runs at `degree`; a `path` gradient runs from the rectangle `left`, `right`,
+ * `top` and `bottom` (fractions of the cell from its edges) out to the edges.
+ */
+export interface CellGradientFill {
+  /** `linear` (the default) or `path`. */
+  type?: "linear" | "path";
+  /** Angle of a linear gradient in degrees, clockwise from left to right; defaults to 0. */
+  degree?: number;
+  /** Left edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  left?: number;
+  /** Right edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  right?: number;
+  /** Top edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  top?: number;
+  /** Bottom edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  bottom?: number;
+  /** The gradient's colors in position order; 1 to 16 stops. */
+  stops: CellGradientStop[];
 }
 
 /** Serializable formatting applied to a cell or used as a column default. */
@@ -39,8 +112,11 @@ export interface CellStyle {
   bold?: boolean;
   /** Uses the italic variant of the theme font. */
   italic?: boolean;
-  /** Draws a line beneath each rendered text run. */
-  underline?: boolean;
+  /**
+   * Draws a line beneath the text: `true` is Excel's Single underline; the
+   * other Excel underlines are named.
+   */
+  underline?: boolean | CellUnderline;
   /** Draws a line through each rendered text run. */
   strikethrough?: boolean;
   /** Font size in unzoomed CSS pixels; zoom is applied during painting. */
@@ -53,8 +129,14 @@ export interface CellStyle {
   fontFamily?: string;
   /** hex color, e.g. "#111111" */
   color?: string;
-  /** hex color, e.g. "#ffffff" */
+  /** hex color, e.g. "#ffffff"; with a pattern, the color under it */
   backgroundColor?: string;
+  /** Pattern drawn in `patternColor` over `backgroundColor`. */
+  patternStyle?: CellPatternStyle;
+  /** hex color of `patternStyle`; absent draws it black, as Excel's Automatic. */
+  patternColor?: string;
+  /** Gradient that fills the cell in place of its background color and pattern. */
+  gradientFill?: CellGradientFill;
   /** Horizontal placement of cell text within its column. */
   align?: CellAlign;
   /** Vertical placement of cell text; omitted keeps text centered. */
