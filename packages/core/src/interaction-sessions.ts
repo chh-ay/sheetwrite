@@ -1519,10 +1519,7 @@ export class InteractionSessions {
   private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
     const focus = this.deps.selection().focusCell;
     const is_tap_again =
-      !additive &&
-      this.context_menu !== null &&
-      focus?.row === cell.row &&
-      focus.col === cell.col;
+      !additive && this.context_menu !== null && focus?.row === cell.row && focus.col === cell.col;
     if (!is_tap_again) {
       this.tap_menu.press(e, TAP_SLOP, null);
       return false;
