@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { captureExcel } from "./conformance/adapters/excel.js";
 import { captureGoogle } from "./conformance/adapters/google.js";
-import { persistCapture } from "./conformance/capture.js";
+import { recordCapture } from "./conformance/capture.js";
 import { loadCorpus } from "./conformance/corpus.js";
 import {
   EXCEL_WORKBOOK_NAME,
@@ -28,7 +28,7 @@ export {
   MAX_GOOGLE_CASES_PER_WORKBOOK,
 } from "./conformance/adapters/google.js";
 export { runSheetwriteCase } from "./conformance/adapters/sheetwrite.js";
-export { verifyCaptureArtifacts } from "./conformance/capture.js";
+export { checkSha256, recordCapture, verifyCaptureArtifacts } from "./conformance/capture.js";
 export { compareResults, compareReviewedObservation } from "./conformance/compare.js";
 export { loadCorpus } from "./conformance/corpus.js";
 export {
@@ -82,7 +82,7 @@ export function compatibilityCheckSummary(
   allowUnclaimed = false,
 ): string {
   if (result.status === "blocked") {
-    const detail = `tests=${result.checked} reviewed app results=${result.reviewed} missing app results=${result.deferred} unsupported tests=${result.unsupported.length}`;
+    const detail = `tests=${result.checked} reviewed app results=${result.reviewed} differing app results=${result.differences.length} missing app results=${result.deferred} unsupported tests=${result.unsupported.length}`;
     if (!allowUnclaimed) {
       throw new Error(
         `Compatibility release check BLOCKED: ${detail}; Sheetwrite's local checks passed, but Excel and Google Sheets compatibility is not claimed`,
@@ -115,6 +115,7 @@ async function read_excel_workbook(saved_path: string | undefined): Promise<void
   const capture = readExcelWorkbook(corpus, readFileSync(saved_path));
   const { artifact } = capture;
   print(`${artifact.producerVersion}, saved ${artifact.capturedAt}`);
+  if (capture.saveTimeNote !== undefined) print(capture.saveTimeNote);
   print(`Recorded ${artifact.observations.length} results from Excel.`);
   if (capture.stale.length > 0) {
     print(
@@ -146,7 +147,10 @@ async function read_excel_workbook(saved_path: string | undefined): Promise<void
     print(`  Excel:       ${resultText(excel)}`);
   }
   print();
-  print(`Capture: ${await persistCapture(artifact)}`);
+  print(`Capture: ${await recordCapture(artifact)}`);
+  print(
+    "Committing it publishes these results with the test set: the Evidence vault counts them and lists each check where Excel differs.",
+  );
 }
 
 async function main(): Promise<void> {

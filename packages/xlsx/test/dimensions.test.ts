@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
-import { rawXlsx, worksheet } from "./raw-opc.js";
+import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
 import { book, columns, partText, sheet, sheetAt } from "./workbook-fixtures.js";
 
 const one_sheet = (body: string) => rawXlsx({ sheets: [{ xml: worksheet(body) }] });
@@ -61,6 +61,32 @@ it("imports native padded widths without five-pixel growth and converges over by
   expect(
     matches(partText(bytes, "xl/worksheets/sheet1.xml"), /<col\b[^>]*\bwidth="([^"]+)"/g),
   ).toEqual(widths);
+});
+
+it("counts column widths in the maximum digit width of the workbook default font", async () => {
+  // Excel draws the digits of 11pt 等线 8 px wide, so a 9-character column is 72 px.
+  const stored_width = "9";
+  const pixel_width = 72;
+  const default_font = '<font><sz val="11"/><name val="等线"/></font>';
+  const bytes = rawXlsx({
+    styles: stylesXml(BASE_STYLES_BODY.replace("<font/>", default_font)),
+    sheets: [
+      {
+        xml: worksheet(
+          `<cols><col min="1" max="1" width="${stored_width}" customWidth="1"/></cols><sheetData/>`,
+        ),
+      },
+    ],
+  });
+
+  const imported = await backend.fromXlsxWorkbook(bytes);
+  expect(sheetAt(imported).columns.map((column) => column.width)).toEqual([pixel_width]);
+  expect(
+    matches(
+      partText(await backend.toXlsxWorkbook(imported), "xl/worksheets/sheet1.xml"),
+      /<col\b[^>]*\bwidth="([^"]+)"/g,
+    ),
+  ).toEqual([stored_width]);
 });
 
 it("only treats customHeight rows as fixed, retaining hidden automatic rows", async () => {

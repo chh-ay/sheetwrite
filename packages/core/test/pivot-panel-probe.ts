@@ -110,8 +110,14 @@ try {
   assert.equal(button.disabled, false, "the full engine enables Insert › PivotTable");
   press(button);
   const form = find<HTMLFormElement>("form.sheetwrite-ribbon-popup");
-  const [, existing] = [...form.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-  const location = find<HTMLInputElement>("form.sheetwrite-ribbon-popup .sheetwrite-input");
+  // The dialog lists the data choices first, as Excel's does, so fields are found by their labels.
+  const labelled = (text: string): HTMLInputElement | undefined =>
+    [...form.querySelectorAll("label")]
+      .find((label) => label.textContent?.trim().startsWith(text))
+      ?.querySelector("input") ?? undefined;
+  const existing = labelled("Existing worksheet");
+  const location = labelled("Location");
+  assert.ok(location);
   assert.ok(existing);
   existing.checked = true;
   existing.dispatchEvent(new Event("change", { bubbles: true }));

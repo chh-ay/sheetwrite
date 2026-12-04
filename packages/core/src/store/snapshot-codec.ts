@@ -46,6 +46,7 @@ export function decodeWorkbookSnapshot(
     xlsxSource: snapshot.workbook.xlsxSource,
     // The engine copies non-default settings and drops defaults, so re-encoding never grows the snapshot.
     calculation: snapshot.workbook.calculation,
+    defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
     // An empty model and no model are the same document, so only a non-empty one is kept.
     dataModel:
       snapshot.workbook.dataModel?.relationships.length ||
@@ -220,6 +221,7 @@ export class StoreSnapshotCodec {
         // Frozen by the store, so every snapshot shares it instead of copying the payloads.
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
+        ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),
         ...(this.workbook.queries ? { queries: cloneJsonValue(this.workbook.queries) } : {}),
         ...(this.workbook.externalLinks?.length

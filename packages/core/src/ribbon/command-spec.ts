@@ -79,12 +79,13 @@ export interface RibbonMenuSpec extends CommandIdentity {
 
 /**
  * What the value boxes show, read once per refresh instead of once per box:
- * the focus cell's effective style and the theme font unstyled cells use.
+ * the focus cell's effective style and the font unstyled cells use: the
+ * workbook default font, else the theme font.
  */
 export interface RibbonFocus {
   readonly style: CellStyle;
-  readonly themeFontFamily: string | undefined;
-  readonly themeFontPx: number | undefined;
+  readonly defaultFontFamily: string | undefined;
+  readonly defaultFontPx: number | undefined;
 }
 
 /** An editable dropdown (font, size, number format). */
