@@ -103,7 +103,9 @@ export function parseColumns(
     const type = format_type(style);
     spans.push(min - 1, max - 1);
     definitions.push({
-      ...(width_chars !== undefined ? { width: columnWidthPixels(width_chars) } : {}),
+      ...(width_chars !== undefined
+        ? { width: columnWidthPixels(width_chars, styles.digitWidth) }
+        : {}),
       ...(xmlAttribute(element, "hidden") !== undefined
         ? { visible: !xmlBoolean(xmlAttribute(element, "hidden")) }
         : {}),

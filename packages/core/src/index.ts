@@ -423,6 +423,7 @@ export type {
   VersionedOperation,
   VisibleWindowView,
   Workbook,
+  WorkbookFont,
   WorkbookSnapshot,
   WorkbookTable,
   WorkbookTableColumn,

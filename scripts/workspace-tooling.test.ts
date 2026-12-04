@@ -128,7 +128,10 @@ describe("canonical workspace graph", () => {
         readonly scripts?: { readonly build?: string };
       };
       for (const command of manifest.scripts?.build?.split("&&") ?? []) {
-        if (command.includes("wasm-pack build")) wasm_pack_builds.push([manifest.name, command]);
+        if (!command.includes("wasm-pack")) continue;
+        // Through the runner, so wasm-opt goes through its output cache.
+        expect(command).toContain("bun ../../scripts/wasm-pack.ts build");
+        wasm_pack_builds.push([manifest.name, command]);
       }
     }
 

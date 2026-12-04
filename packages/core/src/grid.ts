@@ -213,6 +213,7 @@ import type {
 import { hasInputMessage } from "./validation-rule.js";
 import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
 import { seedWidgetTheme } from "./widget-theme.js";
+import { withWorkbookFont } from "./workbook-font.js";
 import { WorkerRenderer } from "./worker-renderer.js";
 
 /** Platform fallback used when no reliable browser scroll clamp can be measured. */
@@ -663,6 +664,12 @@ export class GridImpl implements Grid {
   private zoom = 1;
   private base_theme: Theme;
   /**
+   * `base_theme` with the workbook default font as its font: what cells,
+   * headers and the editor draw in before zoom. Built once per theme or
+   * workbook change, so painting resolves no font per cell.
+   */
+  private content_theme: Theme;
+  /**
    * The grid's root scope. `destroy()` closes it, which closes every scope
    * below: chrome builds, the find bar, the side panel, auto-fit jobs,
    * clipboard actions, summaries and exports.
@@ -890,8 +897,9 @@ export class GridImpl implements Grid {
     this.session_sheets = workbook.sheets.map(({ id, visibility }) => ({ id, visibility }));
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
+    this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
     this.theme = this.with_adaptive_gutter(
-      this.base_theme,
+      this.content_theme,
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
 
@@ -1314,6 +1322,7 @@ export class GridImpl implements Grid {
           return false;
         }
       },
+      canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
       undo: () => this.undo(),
       redo: () => this.redo(),
@@ -1432,6 +1441,7 @@ export class GridImpl implements Grid {
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
       focusGrid: () => this.host.focus(),
+      icons: () => this.config?.icons,
       onSelect: (chart) => {
         for (const fn of this.listeners["chart-select"]) fn(chart);
       },
@@ -2920,7 +2930,7 @@ export class GridImpl implements Grid {
     merge_widths: ReadonlyMap<number, number>,
   ): void {
     const fallback_font_size =
-      Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.base_theme.font)?.[1] ?? "") || 12;
+      Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.content_theme.font)?.[1] ?? "") || 12;
     for (let row = view.rows.start; row < view.rows.end; row++) {
       const required_index = row - band_start;
       let required = required_heights[required_index] ?? this.base_theme.rowHeight;
@@ -2934,7 +2944,7 @@ export class GridImpl implements Grid {
         const width =
           merge_widths.get(row * sheet.columns.length + col) ?? sheet.columns[col]!.width;
         const font_size = style.fontSize ?? fallback_font_size;
-        context.font = fontFor(this.base_theme, style);
+        context.font = fontFor(this.content_theme, style);
         const line_count = layoutTextLines(
           context,
           text,
@@ -2960,7 +2970,7 @@ export class GridImpl implements Grid {
         const cell = auto_fit_cell(sheet, view, row, column_index, col);
         if (!cell) continue;
         const { value, style, column } = cell;
-        context.font = fontFor(this.base_theme, style);
+        context.font = fontFor(this.content_theme, style);
         let width = widths[target_offset + column_index]!;
         const text = cellDisplayText(
           value,
@@ -3124,7 +3134,7 @@ export class GridImpl implements Grid {
     const widths = new Float64Array(targets.length);
     for (let index = 0; index < targets.length; index++) {
       const column = sheet.columns[targets[index]!]!;
-      context.font = fontFor(this.base_theme, {
+      context.font = fontFor(this.content_theme, {
         ...column.headerStyle,
         bold: column.headerStyle?.bold ?? true,
       });
@@ -4157,7 +4167,8 @@ export class GridImpl implements Grid {
    * theme: zoom scales grid content only, like Sheets.
    */
   private apply_zoomed_theme(): void {
-    const base = this.base_theme;
+    this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
+    const base = this.content_theme;
     const z = this.zoom;
     const scaled =
       z === 1
@@ -4763,7 +4774,7 @@ export class GridImpl implements Grid {
       stepFontSize: (direction) => {
         const default_font_size = 13;
         const theme_font_size =
-          Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.base_theme.font)?.[1] ?? "") ||
+          Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.content_theme.font)?.[1] ?? "") ||
           default_font_size;
         this.style_actions.applyStyle({
           fontSize: stepFontSizePx(this.getFocusCellStyle().fontSize ?? theme_font_size, direction),

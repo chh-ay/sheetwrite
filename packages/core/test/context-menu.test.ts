@@ -163,6 +163,40 @@ describe("ContextMenu", () => {
     expect(open_at(0, 2)).not.toContain("pivotFields");
   });
 
+  it("offers Open Hyperlink on a linked active cell, which follows the link, unless the grid opens no links", () => {
+    const { host, grid, menu } = live_menu();
+    const linked = { sheet: "s1", row: 1, col: 1 };
+    const placed = grid.setHyperlink({
+      id: "l1",
+      range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
+      target: { kind: "external", url: "https://example.com/" },
+    });
+    expect(placed.status).toBe("applied");
+    const followed: string[] = [];
+    live.push(
+      grid.on("hyperlink-activate", ({ target }) => {
+        if (target.kind === "external") followed.push(target.href);
+      }),
+    );
+    /** Open `on` at a cell; returns its row ids. */
+    const open_at = (on: ContextMenu, cell: typeof linked) => {
+      grid.setSelection({ kind: "cell", addr: cell });
+      on.open({ cell, clientX: 10, clientY: 10 });
+      return row_ids(open_menu(host));
+    };
+
+    expect(open_at(menu, { ...linked, row: 0 })).not.toContain("openHyperlink");
+    menu.close();
+    expect(open_at(menu, linked)).toContain("openHyperlink");
+    open_menu(host).querySelector<HTMLElement>('[data-context-menu-item="openHyperlink"]')?.click();
+    expect(followed).toEqual(["https://example.com/"]);
+
+    // A grid whose hyperlinkActivation is "disabled".
+    const closed = new ContextMenu(host, {}, DEFAULT_THEME, grid.actions, grid, false);
+    live.push(() => closed.destroy());
+    expect(open_at(closed, linked)).not.toContain("openHyperlink");
+  });
+
   it("shows Excel's cell dialogs: Cells… first in Insert and Delete, and Format Cells…", () => {
     const { host, grid, menu } = live_menu();
     const cell = { sheet: "s1", row: 1, col: 1 };
