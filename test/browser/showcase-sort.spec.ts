@@ -29,12 +29,16 @@ test("an in-place sort moves the cells and a view sort does not", async ({ page 
 
   // Data › Custom Sort opens Sort; Add Level adds a Then by level, as in Excel.
   await page.getByRole("button", { name: /^Data › Custom Sort/ }).click();
-  const dialog = page.getByRole("complementary", { name: "Sort" });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Sort by").selectOption({ label: "Column B" });
-  await dialog.getByRole("button", { name: "Add Level" }).click();
-  await dialog.getByLabel("Then by").selectOption({ label: "Column C" });
-  await dialog.getByRole("button", { name: "Sort", exact: true }).click();
+  const sort = page.getByRole("complementary", { name: "Sort" });
+  await expect(sort).toBeVisible();
+  const pick = async (label: string, option: string) => {
+    await sort.getByRole("combobox", { name: label }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  await pick("Sort by", "Column B");
+  await sort.getByRole("button", { name: "Add Level" }).click();
+  await pick("Then by", "Column C");
+  await sort.getByRole("button", { name: "Sort", exact: true }).click();
   // Region, then Rep: ORD-1001 (Americas, Ana Ruiz) stays first, but other orders move.
   await expect(page.getByText(/orders on new rows/)).toBeVisible();
 });
