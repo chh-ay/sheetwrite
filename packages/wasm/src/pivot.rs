@@ -2407,16 +2407,34 @@ impl PivotCache {
         }
         let groups: Rc<[FieldGroup]> = bound.into();
         let resolved = definition.with_grouped_fields(source.width());
-        let grouped = GroupedSource::new(source, &groups);
-        if resolved.value_filters.is_empty() {
-            return Self::build_leaving_out(&resolved, &grouped, Rc::clone(&groups), Vec::new());
+        // A pivot without grouped fields reads its source directly: the
+        // wrapper's field check costs a few percent on every source read.
+        if groups.is_empty() {
+            return Self::build_filtered(&resolved, source, groups);
         }
-        let mut unfiltered = resolved.clone();
+        Self::build_filtered(
+            &resolved,
+            &GroupedSource::new(source, &groups),
+            Rc::clone(&groups),
+        )
+    }
+
+    /// [`Self::build`] of a `definition` resolved against `source`: with
+    /// value filters, a first build without them finds the rows they hide.
+    fn build_filtered(
+        definition: &PivotDefinition,
+        source: &impl PivotSource,
+        groups: Rc<[FieldGroup]>,
+    ) -> Result<Self, FormulaError> {
+        if definition.value_filters.is_empty() {
+            return Self::build_leaving_out(definition, source, groups, Vec::new());
+        }
+        let mut unfiltered = definition.clone();
         unfiltered.value_filters.clear();
         let left_out =
-            Self::build_leaving_out(&unfiltered, &grouped, Rc::clone(&groups), Vec::new())?
-                .value_filtered_rows(&resolved.value_filters);
-        Self::build_leaving_out(&resolved, &grouped, Rc::clone(&groups), left_out)
+            Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?
+                .value_filtered_rows(&definition.value_filters);
+        Self::build_leaving_out(definition, source, groups, left_out)
     }
 
     /// [`Self::build`] of a definition with grouped fields numbered after

@@ -1,5 +1,5 @@
 {
-  "candidateEngineDigest": "91d94e594bf376e72d288eab85c26acf2e60e5f1cc6a6448a486b4b03be11b8a",
+  "candidateEngineDigest": "cb5e571115f984b47f261a421b45a28922f78b2a3bb64913e5883bda0cfb3884",
   "rows": [
     {
       "key": "workload=getpivotdata-many;size=1000.allocation.retainedBytes",

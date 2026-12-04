@@ -465,14 +465,30 @@ fn general(number: f64) -> String {
 #[derive(Debug)]
 pub(crate) struct GroupedSource<'a, S> {
     source: &'a S,
+    /// The source's own width, read once: every value read compares with it.
+    width: usize,
     groups: &'a [FieldGroup],
 }
 
 impl<'a, S: PivotSource> GroupedSource<'a, S> {
     /// `source` with the fields of `groups`, which [`FieldGroup::bind`] has
     /// bound to `source`.
-    pub(crate) const fn new(source: &'a S, groups: &'a [FieldGroup]) -> Self {
-        Self { source, groups }
+    pub(crate) fn new(source: &'a S, groups: &'a [FieldGroup]) -> Self {
+        Self {
+            source,
+            width: source.width(),
+            groups,
+        }
+    }
+
+    /// The key of grouped field `field` in `row`, blank past the groups.
+    /// Out of line, so a pivot without groups reads its source as before.
+    #[inline(never)]
+    fn grouped_value(&self, row: usize, field: usize) -> Value {
+        match self.groups.get(field - self.width) {
+            Some(group) => group.key(&self.source.value(row, group.base)),
+            None => Value::Blank,
+        }
     }
 }
 
@@ -482,13 +498,12 @@ impl<S: PivotSource> PivotSource for GroupedSource<'_, S> {
     }
 
     fn width(&self) -> usize {
-        self.source.width() + self.groups.len()
+        self.width + self.groups.len()
     }
 
     fn header(&self, field: usize) -> Value {
-        let width = self.source.width();
         match field
-            .checked_sub(width)
+            .checked_sub(self.width)
             .and_then(|index| self.groups.get(index))
         {
             Some(group) => Value::text(group.caption(&self.source.header(group.base))),
@@ -496,14 +511,12 @@ impl<S: PivotSource> PivotSource for GroupedSource<'_, S> {
         }
     }
 
+    #[inline]
     fn value(&self, row: usize, field: usize) -> Value {
-        let width = self.source.width();
-        match field
-            .checked_sub(width)
-            .and_then(|index| self.groups.get(index))
-        {
-            Some(group) => group.key(&self.source.value(row, group.base)),
-            None => self.source.value(row, field),
+        if field < self.width {
+            self.source.value(row, field)
+        } else {
+            self.grouped_value(row, field)
         }
     }
 }
