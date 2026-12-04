@@ -1872,6 +1872,7 @@ interface Grid
     setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
+    getSelectedChart(): ChartRef | null;
     openPanel(panel: GridPanel | null): void;
     setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
     setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
@@ -2242,6 +2243,8 @@ variable ICON_NAMES
     "borderInside",
     "borderInsideHorizontal",
     "borderInsideVertical",
+    "borderDiagonalUp",
+    "borderDiagonalDown",
     "currency",
     "percent",
     "comma",
@@ -2320,6 +2323,12 @@ variable ICON_NAMES
     "kpiCard",
     "versionHistory",
     "saveVersion",
+    "chartAddElement",
+    "chartQuickLayout",
+    "chartChangeColors",
+    "chartStyles",
+    "chartElements",
+    "formatChartArea",
     "importXlsx",
     "settings",
     "keyboardShortcuts",
@@ -2722,7 +2731,7 @@ type PersistenceCommitResponse
 
 class PersistenceError
   class PersistenceError extends SheetwriteError {
-    constructor(code: PersistenceErrorCode, message: string, options?: ErrorOptions);
+    constructor(code: PersistenceErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
     code: PersistenceErrorCode;
     name: "PersistenceError"
   }
@@ -4072,7 +4081,7 @@ interface SheetwriteChartParts
 
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
-    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string, options?: SheetwriteErrorOptions);
+    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string | SheetwriteErrorMessage, options?: SheetwriteErrorOptions);
     code: "aborted"
       | "batch-limit"
       | "blocked"
@@ -4131,6 +4140,7 @@ class SheetwriteError
       | "xlsx-invalid-options"
       | "xlsx-resource-limit";
     context?: Readonly<Record<string, SheetwriteErrorContextValue>> | undefined;
+    messageId?: string | undefined;
     name: string;
     operation: "chart-view"
       | "comment"
@@ -4188,10 +4198,17 @@ interface SheetwriteErrorEnvelope
   export interface SheetwriteErrorEnvelope {
     readonly name: string;
     readonly message: string;
+    readonly messageId?: string;
     readonly code: SheetwriteErrorCode;
     readonly operation: SheetwriteErrorOperation;
     readonly context?: SheetwriteErrorContext;
     readonly retryable?: boolean;
+  }
+
+interface SheetwriteErrorMessage
+  export interface SheetwriteErrorMessage {
+    readonly id: string;
+    readonly text: string;
   }
 
 type SheetwriteErrorOperation

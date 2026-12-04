@@ -7,15 +7,15 @@
 import type { SelRect } from "./selection.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { BORDER_EDGE_LIMIT, type BorderPatchDeps, borderRuns } from "./style-borders.js";
-import type { CellBorder, CellBorders } from "./types/cell.js";
+import type { CellBorder, CellBorders, CellDiagonalBorder } from "./types/cell.js";
 import type { DocumentOp } from "./types/document.js";
 
 type BorderEdge = "top" | "bottom" | "left" | "right";
 
 /**
  * The lines Format Cells' Border tab sets on a selection: each outer edge,
- * and the lines between its rows and between its columns. An absent edge
- * keeps the lines it has; `null` removes them.
+ * the lines between its rows and between its columns, and every cell's
+ * diagonals. An absent edge keeps the lines it has; `null` removes them.
  */
 export interface BorderEdits {
   readonly top?: CellBorder | null;
@@ -26,6 +26,8 @@ export interface BorderEdits {
   readonly insideHorizontal?: CellBorder | null;
   /** The lines between the selection's columns. */
   readonly insideVertical?: CellBorder | null;
+  /** Each selected cell's diagonal lines. */
+  readonly diagonal?: CellDiagonalBorder | null;
 }
 
 /** Which sides of a cell lie on its selection's outer edges; the others are inside lines. */
@@ -48,16 +50,19 @@ function edge_edit(
   return edge === "top" || edge === "bottom" ? edits.insideHorizontal : edits.insideVertical;
 }
 
-/** Whether `edits` change any side of a cell whose sides lie on `edges`. */
+/** Whether `edits` change any line of a cell whose sides lie on `edges`. */
 function edits_reach(edits: BorderEdits, edges: CellEdges): boolean {
-  return BORDER_EDGES.some((edge) => edge_edit(edits, edges, edge) !== undefined);
+  return (
+    edits.diagonal !== undefined ||
+    BORDER_EDGES.some((edge) => edge_edit(edits, edges, edge) !== undefined)
+  );
 }
 
 /**
  * `border` after `edits`, for a cell whose sides lie on `edges`: an outer
- * side takes its edge's edit, an inner side the inside line's. A border's
- * `all` becomes its four sides first, so one side can change alone; the
- * diagonals stay. Undefined when no line is left.
+ * side takes its edge's edit, an inner side the inside line's, and the
+ * diagonals take the diagonal edit. A border's `all` becomes its four sides
+ * first, so one side can change alone. Undefined when no line is left.
  */
 export function editedBorder(
   border: CellBorders | undefined,
@@ -70,7 +75,8 @@ export function editedBorder(
     const side = edit === undefined ? (border?.[edge] ?? border?.all) : edit;
     if (side) result[edge] = side;
   }
-  if (border?.diagonal) result.diagonal = border.diagonal;
+  const diagonal = edits.diagonal === undefined ? border?.diagonal : edits.diagonal;
+  if (diagonal) result.diagonal = diagonal;
 
   return Object.keys(result).length > 0 ? result : undefined;
 }

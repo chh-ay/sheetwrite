@@ -128,6 +128,16 @@ export function showDefineName(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid, true));
 }
 
+/** A chart's Format Chart Area…: Excel's Format pane. */
+export function showFormatChart(grid: Grid, ref: ChartRef): void {
+  requestPanel(grid, (controller) => controller.openFormatChartPanel(grid, ref));
+}
+
+/** The Chart Elements button of a selected chart. */
+export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement): void {
+  requestPanel(grid, (controller) => controller.showChartElements(grid, ref, anchor));
+}
+
 /** Output cells of one pivot; an empty or failed pivot covers its anchor. */
 interface OutputRect {
   readonly id: string;

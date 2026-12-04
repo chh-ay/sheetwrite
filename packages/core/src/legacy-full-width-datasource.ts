@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { datasourceFailure } from "./errors.js";
 import type { DataSource, DataSourcePage, DataSourceRequest, RowData } from "./types/data.js";
 
@@ -23,18 +24,31 @@ export function legacyFullWidthDataSource(loadRows: LegacyRowLoader): DataSource
       return Promise.resolve(pending).then((page): DataSourcePage => {
         if (!page || !Number.isSafeInteger(page.start) || !Array.isArray(page.rows)) {
           throw datasourceFailure(
-            "Legacy datasource page must contain a safe start and rows array",
+            errorMessage(
+              "legacy-datasource-page-invalid",
+              "Legacy datasource page must contain a safe start and rows array",
+            ),
           );
         }
         const declared_keys = request.columns.flatMap((band) => [...band.keys]);
         const declared = new Set(declared_keys);
         const rows = page.rows.map((row) => {
           if (row === null || typeof row !== "object" || Array.isArray(row)) {
-            throw datasourceFailure("Legacy datasource rows must be keyed objects");
+            throw datasourceFailure(
+              errorMessage(
+                "legacy-datasource-row-not-object",
+                "Legacy datasource rows must be keyed objects",
+              ),
+            );
           }
           for (const key of Reflect.ownKeys(row)) {
             if (typeof key !== "string" || !declared.has(key)) {
-              throw datasourceFailure("Legacy datasource row contains an undeclared key");
+              throw datasourceFailure(
+                errorMessage(
+                  "legacy-datasource-row-key-undeclared",
+                  "Legacy datasource row contains an undeclared key",
+                ),
+              );
             }
           }
           const normalized: RowData = Object.create(null) as RowData;

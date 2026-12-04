@@ -10,7 +10,7 @@ class IndexedDbPendingCommitStorage
 
 class IndexedDbPendingCommitStorageError
   class IndexedDbPendingCommitStorageError extends SheetwriteError {
-    constructor(code: IndexedDbPendingCommitStorageErrorCode, message: string, options?: ErrorOptions);
+    constructor(code: IndexedDbPendingCommitStorageErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
     code: IndexedDbPendingCommitStorageErrorCode;
     name: "IndexedDbPendingCommitStorageError"
   }

@@ -1,6 +1,7 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
-import { SheetwriteError } from "../errors.js";
+import { errorMessage } from "../error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "../errors.js";
 import type { HostFunctionHooks } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { Store } from "../types/store.js";
@@ -19,7 +20,7 @@ interface HostFunctionEntry {
   readonly call: HostCall;
 }
 
-export function invalidFunction(message: string, name: string): SheetwriteError {
+export function invalidFunction(message: SheetwriteErrorMessage, name: string): SheetwriteError {
   return new SheetwriteError("invalid-function", "host-function", message, {
     context: { name },
   });
@@ -32,29 +33,53 @@ function is_string_array(value: unknown): value is readonly string[] {
 /** A copy that later changes to the caller's object cannot alter. */
 function frozen_metadata(metadata: FormulaFunctionMetadata): FormulaFunctionMetadata {
   if (typeof metadata !== "object" || metadata === null) {
-    throw invalidFunction("Function metadata must be an object", "");
+    throw invalidFunction(
+      errorMessage("host-function-metadata-not-object", "Function metadata must be an object"),
+      "",
+    );
   }
 
   const name = typeof metadata.name === "string" ? metadata.name : "";
   if (!FUNCTION_NAME.test(name)) {
     throw invalidFunction(
-      "Function name must start with a letter or _ and use letters, digits, _ or .",
+      errorMessage(
+        "host-function-name-invalid",
+        "Function name must start with a letter or _ and use letters, digits, _ or .",
+      ),
       name,
     );
   }
   if (typeof metadata.description !== "string" || typeof metadata.returnKind !== "string") {
-    throw invalidFunction("Function description and returnKind must be strings", name);
+    throw invalidFunction(
+      errorMessage(
+        "host-function-description-invalid",
+        "Function description and returnKind must be strings",
+      ),
+      name,
+    );
   }
   if (!Array.isArray(metadata.arguments)) {
-    throw invalidFunction("Function arguments must be an array", name);
+    throw invalidFunction(
+      errorMessage("host-function-arguments-not-array", "Function arguments must be an array"),
+      name,
+    );
   }
   if (metadata.examples !== undefined && !is_string_array(metadata.examples)) {
-    throw invalidFunction("Function examples must be strings", name);
+    throw invalidFunction(
+      errorMessage("host-function-examples-invalid", "Function examples must be strings"),
+      name,
+    );
   }
 
   const arguments_metadata = metadata.arguments.map((argument) => {
     if (typeof argument?.name !== "string" || !is_string_array(argument.types)) {
-      throw invalidFunction("Each argument needs a name and a types array", name);
+      throw invalidFunction(
+        errorMessage(
+          "host-function-argument-invalid",
+          "Each argument needs a name and a types array",
+        ),
+        name,
+      );
     }
 
     return Object.freeze({
@@ -145,7 +170,10 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     throw new SheetwriteError(
       "blocked",
       "host-function",
-      "A formula function cannot use the store while formulas calculate",
+      errorMessage(
+        "host-function-store-busy",
+        "A formula function cannot use the store while formulas calculate",
+      ),
     );
   }
 
@@ -165,7 +193,10 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     for (const { metadata, call } of this.entries.values()) {
       if (!wasm.setHostFunction(metadata.name, call, metadata.volatile === true, false)) {
         throw invalidFunction(
-          "The replacement engine refused a registered function",
+          errorMessage(
+            "host-function-refused-on-restore",
+            "The replacement engine refused a registered function",
+          ),
           metadata.name,
         );
       }
@@ -175,7 +206,13 @@ export class HostFunctionRegistry implements HostFunctionHooks {
   register(metadata: FormulaFunctionMetadata, implementation: FormulaFunction): void {
     const frozen = frozen_metadata(metadata);
     if (typeof implementation !== "function") {
-      throw invalidFunction("Function implementation must be a function", frozen.name);
+      throw invalidFunction(
+        errorMessage(
+          "host-function-implementation-invalid",
+          "Function implementation must be a function",
+        ),
+        frozen.name,
+      );
     }
 
     const call = hostCall(implementation, (running) => {
@@ -183,7 +220,10 @@ export class HostFunctionRegistry implements HostFunctionHooks {
     });
     if (!this.adopted().setHostFunction(frozen.name, call, frozen.volatile === true, true)) {
       throw invalidFunction(
-        "Function name is a built-in function, a cell reference, or not a function name",
+        errorMessage(
+          "host-function-name-refused",
+          "Function name is a built-in function, a cell reference, or not a function name",
+        ),
         frozen.name,
       );
     }
@@ -205,7 +245,11 @@ export class HostFunctionRegistry implements HostFunctionHooks {
 
   private adopted(): CellStore {
     if (this.wasm === undefined) {
-      throw new SheetwriteError("unavailable", "host-function", "The registry has no engine");
+      throw new SheetwriteError(
+        "unavailable",
+        "host-function",
+        errorMessage("host-function-registry-no-engine", "The registry has no engine"),
+      );
     }
 
     return this.wasm;

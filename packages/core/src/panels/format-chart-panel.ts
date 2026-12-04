@@ -1,0 +1,542 @@
+// Excel's Format pane for a chart: Chart Options picks an element (Chart
+// Area, Plot Area, an axis, Data Labels or a series), and the pane shows that
+// element's sections, Fill, Border (Line for a line), Marker, Axis Options,
+// Label Options and Number, under Excel's names. Each change is ONE
+// `grid.setChart`, so one undo step.
+
+import { dropdown, type DropdownOption } from "../dropdown.js";
+import type {
+  ChartAxis,
+  ChartDataLabels,
+  ChartDefinition,
+  ChartLabelPosition,
+  ChartLine,
+  ChartMarker,
+  ChartRef,
+  ChartShape,
+} from "../types/chart.js";
+import type { Grid, GridPanel } from "../types/grid.js";
+import {
+  committingInput,
+  panelCheckbox,
+  panelField,
+  type PanelField,
+  panelSection,
+  rebuildPanel,
+  rejectionMessage,
+} from "./panel-dom.js";
+
+/** The element the pane formats: Excel's Chart Options list. */
+export type ChartFormatElement =
+  | "chartArea"
+  | "plotArea"
+  | "x"
+  | "y"
+  | "dataLabels"
+  | `series-${number}`;
+
+const MISSING_CHART = "This chart no longer exists.";
+const NOT_A_NUMBER = "Enter a number.";
+const BAD_BOUNDS = "The Minimum must be less than the Maximum.";
+
+const AUTOMATIC = "";
+const NONE = "none";
+const SOLID = "solid";
+const CUSTOM = "custom";
+
+/** Excel's Theme Colors, Accent 1 to 6, then a custom color. */
+const COLOR_OPTIONS: readonly DropdownOption[] = [
+  ...Array.from({ length: 6 }, (_, index): DropdownOption => [
+    `accent${index + 1}`,
+    `Accent ${index + 1}`,
+  ]),
+  [CUSTOM, "Custom color"],
+];
+
+const DASH_OPTIONS: readonly DropdownOption[] = [
+  [AUTOMATIC, "Automatic"],
+  ["solid", "Solid"],
+  ["roundDot", "Round Dot"],
+  ["squareDot", "Square Dot"],
+  ["dash", "Dash"],
+  ["dashDot", "Dash Dot"],
+  ["longDash", "Long Dash"],
+  ["longDashDot", "Long Dash Dot"],
+  ["longDashDotDot", "Long Dash Dot Dot"],
+];
+
+const MARKER_OPTIONS: readonly DropdownOption[] = [
+  [AUTOMATIC, "Automatic"],
+  ["none", "None"],
+  ["square", "Square"],
+  ["diamond", "Diamond"],
+  ["triangle", "Triangle"],
+  ["x", "X"],
+  ["star", "Star"],
+  ["dash", "Dash"],
+  ["dot", "Dot"],
+  ["plus", "Plus"],
+  ["circle", "Circle"],
+];
+
+const POSITION_LABELS: Readonly<Record<ChartLabelPosition, string>> = {
+  center: "Center",
+  insideEnd: "Inside End",
+  insideBase: "Inside Base",
+  outsideEnd: "Outside End",
+  left: "Left",
+  right: "Right",
+  above: "Above",
+  below: "Below",
+  bestFit: "Best Fit",
+};
+
+/** The label positions Excel offers for `chart`'s kind. */
+function positions_of(chart: ChartDefinition): ChartLabelPosition[] {
+  switch (chart.kind) {
+    case "column":
+    case "bar":
+      return ["center", "insideEnd", "insideBase", "outsideEnd"];
+    case "line":
+    case "scatter":
+      return ["center", "left", "right", "above", "below"];
+    case "pie":
+      return ["center", "insideEnd", "outsideEnd", "bestFit"];
+    default:
+      return [];
+  }
+}
+
+/** Excel's names for the pane's title and its Chart Options list. */
+function element_options(chart: ChartDefinition): DropdownOption[] {
+  const round = chart.kind === "pie" || chart.kind === "doughnut";
+  const bar = chart.kind === "bar";
+  return [
+    ["chartArea", "Chart Area"],
+    ["plotArea", "Plot Area"],
+    ...(round
+      ? []
+      : ([
+          ["x", bar ? "Horizontal (Value) Axis" : "Horizontal (Category) Axis"],
+          ["y", bar ? "Vertical (Category) Axis" : "Vertical (Value) Axis"],
+        ] as DropdownOption[])),
+    ["dataLabels", "Data Labels"],
+    ...chart.series.map((series, index): DropdownOption => [
+      `series-${index}`,
+      `Series "${series.name ?? `Series${index + 1}`}"`,
+    ]),
+  ];
+}
+
+/** The pane's title, as Excel names it for the element. */
+function pane_title(element: ChartFormatElement): string {
+  if (element === "chartArea") return "Format Chart Area";
+  if (element === "plotArea") return "Format Plot Area";
+  if (element === "dataLabels") return "Format Data Labels";
+  if (element === "x" || element === "y") return "Format Axis";
+  return "Format Data Series";
+}
+
+/** `value` without its undefined keys, or undefined when it has none left. */
+function compact<T extends object>(value: T): T | undefined {
+  const entries = Object.entries(value).filter(([, entry]) => entry !== undefined);
+  return entries.length === 0 ? undefined : (Object.fromEntries(entries) as T);
+}
+
+/** Copy `target` with `key` set to `value`, or without `key` when `value` is undefined. */
+function with_key<T extends object, K extends keyof T>(
+  target: T,
+  key: K,
+  value: T[K] | undefined,
+): T {
+  const next = { ...target };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+/**
+ * The Format pane of chart `ref`, opened on `element`. Picking another
+ * element runs `reopen`, so the pane's title names it, as Excel's does.
+ */
+export function formatChartPanel(
+  grid: Grid,
+  ref: ChartRef,
+  element: ChartFormatElement,
+  reopen: (element: ChartFormatElement) => void,
+): GridPanel {
+  return {
+    title: pane_title(element),
+    render: (body) => {
+      const read = (): ChartDefinition | null =>
+        grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
+      const commit = (edit: (chart: ChartDefinition) => ChartDefinition): string | null => {
+        const chart = read();
+        if (chart === null) return MISSING_CHART;
+        return rejectionMessage(grid.setChart(edit(chart), ref.sheet));
+      };
+      const build = (target: HTMLElement): void => {
+        const chart = read();
+        if (chart === null) {
+          const missing = document.createElement("p");
+          missing.className = "sheetwrite-panel-note";
+          missing.textContent = MISSING_CHART;
+          target.appendChild(missing);
+          return;
+        }
+        target.append(...element_sections(chart, element, commit, reopen));
+      };
+      build(body);
+      return grid.on("change", () => rebuildPanel(body, build));
+    },
+  };
+}
+
+type Commit = (edit: (chart: ChartDefinition) => ChartDefinition) => string | null;
+
+function element_sections(
+  chart: ChartDefinition,
+  element: ChartFormatElement,
+  commit: Commit,
+  pick: (element: ChartFormatElement) => void,
+): HTMLElement[] {
+  const options = element_section(chart, element, pick);
+  if (element === "chartArea" || element === "plotArea") {
+    const edit_shape = (shape: ChartShape | undefined) =>
+      commit((target) => with_key(target, element, shape));
+    return [options, ...shape_sections(chart[element], edit_shape, "Border")];
+  }
+  if (element === "x" || element === "y")
+    return [options, ...axis_sections(chart, element, commit)];
+  if (element === "dataLabels") {
+    return [
+      options,
+      ...label_sections(chart, chart.dataLabels, (labels) =>
+        commit((target) => with_key(target, "dataLabels", labels)),
+      ),
+    ];
+  }
+  const index = Number(element.slice("series-".length));
+  const series = chart.series[index];
+  if (series === undefined) return [options];
+  const edit_series = (
+    edit: (series: ChartDefinition["series"][number]) => ChartDefinition["series"][number],
+  ) =>
+    commit((target) => ({
+      ...target,
+      series: target.series.map((entry, position) => (position === index ? edit(entry) : entry)),
+    }));
+  const line_kind = chart.kind === "line" || chart.kind === "scatter";
+  const sections = shape_sections(
+    series,
+    (shape) =>
+      edit_series((entry) => ({
+        ...with_key(with_key(entry, "fill", shape?.fill), "line", shape?.line),
+      })),
+    line_kind ? "Line" : "Border",
+    line_kind,
+  );
+  if (line_kind) {
+    sections.push(
+      marker_section(series.marker, (marker) =>
+        edit_series((entry) => with_key(entry, "marker", marker)),
+      ),
+    );
+  }
+  sections.push(
+    ...label_sections(chart, series.dataLabels, (labels) =>
+      edit_series((entry) => with_key(entry, "dataLabels", labels)),
+    ),
+  );
+  return [options, ...sections];
+}
+
+/** Excel's Chart Options list at the top of the pane. */
+function element_section(
+  chart: ChartDefinition,
+  element: ChartFormatElement,
+  pick: (element: ChartFormatElement) => void,
+): HTMLElement {
+  const section = panelSection("Chart Options");
+  const field = panelField("Element", dropdown(element_options(chart), element), "format-element");
+  field.control.addEventListener("change", () => pick(field.control.value as ChartFormatElement));
+  section.appendChild(field.element);
+  return section;
+}
+
+/**
+ * A color choice: Excel's Theme Colors Accent 1 to 6, or a custom color in a
+ * color input. `apply` receives the model color.
+ */
+function color_field(
+  label: string,
+  focus_key: string,
+  value: string | undefined,
+  apply: (color: string) => void,
+): HTMLElement {
+  const theme = value !== undefined && value.startsWith("accent");
+  const choice = panelField(label, dropdown(COLOR_OPTIONS, theme ? value : CUSTOM), focus_key);
+  const custom = document.createElement("input");
+  custom.type = "color";
+  custom.className = "sheetwrite-panel-control";
+  custom.setAttribute("aria-label", `${label}: custom color`);
+  custom.dataset.focusKey = `${focus_key}-custom`;
+  custom.value = !theme && value !== undefined && value !== NONE ? value : "#4472c4";
+  custom.hidden = theme;
+  choice.control.addEventListener("change", () => {
+    const picked = choice.control.value;
+    custom.hidden = picked !== CUSTOM;
+    apply(picked === CUSTOM ? custom.value : picked);
+  });
+  custom.addEventListener("change", () => apply(custom.value));
+  choice.element.appendChild(custom);
+  return choice.element;
+}
+
+/** A number box that commits on Enter or blur; empty is Automatic. */
+function number_field(
+  label: string,
+  focus_key: string,
+  value: number | undefined,
+  apply: (value: number | undefined) => string | null,
+): HTMLElement {
+  let field: PanelField<HTMLInputElement> | null = null;
+  const input = committingInput(
+    value === undefined ? "" : String(value),
+    (text) => {
+      if (text.trim() === "") return apply(undefined);
+      const parsed = Number(text);
+      return Number.isFinite(parsed) ? apply(parsed) : NOT_A_NUMBER;
+    },
+    (message) => field?.setError(message),
+  );
+  field = panelField(label, input.input, focus_key);
+  return field.element;
+}
+
+/** Fill and Border (or Line) sections of an area or series. */
+function shape_sections(
+  shape: ChartShape | undefined,
+  apply: (shape: ChartShape | undefined) => string | null,
+  border_title: "Border" | "Line",
+  without_fill = false,
+): HTMLElement[] {
+  const sections: HTMLElement[] = [];
+  const set_fill = (fill: string | undefined) => apply(compact({ ...shape, fill }));
+  if (!without_fill) {
+    const fill = panelSection("Fill");
+    const kind = shape?.fill === undefined ? AUTOMATIC : shape.fill === NONE ? NONE : SOLID;
+    const choice = panelField(
+      "Fill",
+      dropdown(
+        [
+          [AUTOMATIC, "Automatic"],
+          [NONE, "No fill"],
+          [SOLID, "Solid fill"],
+        ],
+        kind,
+      ),
+      "fill",
+    );
+    choice.control.addEventListener("change", () => {
+      const value = choice.control.value;
+      set_fill(value === AUTOMATIC ? undefined : value === NONE ? NONE : "accent1");
+    });
+    fill.appendChild(choice.element);
+    if (kind === SOLID) fill.appendChild(color_field("Color", "fill-color", shape?.fill, set_fill));
+    sections.push(fill);
+  }
+
+  const line = shape?.line;
+  const set_line = (next: ChartLine) => apply(compact({ ...shape, line: compact(next) }));
+  const border = panelSection(border_title);
+  const kind = line?.color === undefined ? AUTOMATIC : line.color === NONE ? NONE : SOLID;
+  const choice = panelField(
+    border_title,
+    dropdown(
+      [
+        [AUTOMATIC, "Automatic"],
+        [NONE, "No line"],
+        [SOLID, "Solid line"],
+      ],
+      kind,
+    ),
+    "line",
+  );
+  choice.control.addEventListener("change", () => {
+    const value = choice.control.value;
+    set_line({
+      ...line,
+      color: value === AUTOMATIC ? undefined : value === NONE ? NONE : "accent1",
+    });
+  });
+  border.appendChild(choice.element);
+  if (kind === SOLID) {
+    border.appendChild(
+      color_field("Color", "line-color", line?.color, (color) => set_line({ ...line, color })),
+    );
+  }
+  if (kind !== NONE) {
+    border.appendChild(
+      number_field("Width (pt)", "line-width", line?.width, (width) =>
+        width !== undefined && width < 0 ? NOT_A_NUMBER : set_line({ ...line, width }),
+      ),
+    );
+    const dash = panelField("Dash type", dropdown(DASH_OPTIONS, line?.dash ?? AUTOMATIC), "dash");
+    dash.control.addEventListener("change", () =>
+      set_line({
+        ...line,
+        dash:
+          dash.control.value === AUTOMATIC ? undefined : (dash.control.value as ChartLine["dash"]),
+      }),
+    );
+    border.appendChild(dash.element);
+  }
+  sections.push(border);
+  return sections;
+}
+
+/** Marker › Marker Options: Automatic, None or a built-in type, and its size. */
+function marker_section(
+  marker: ChartMarker | undefined,
+  apply: (marker: ChartMarker | undefined) => string | null,
+): HTMLElement {
+  const section = panelSection("Marker");
+  const type = panelField(
+    "Type",
+    dropdown(MARKER_OPTIONS, marker?.symbol ?? AUTOMATIC),
+    "marker-type",
+  );
+  type.control.addEventListener("change", () =>
+    apply(
+      compact({
+        ...marker,
+        symbol:
+          type.control.value === AUTOMATIC
+            ? undefined
+            : (type.control.value as ChartMarker["symbol"]),
+      }),
+    ),
+  );
+  section.append(
+    type.element,
+    number_field("Size", "marker-size", marker?.size, (size) =>
+      apply(compact({ ...marker, size: size === undefined ? undefined : Math.round(size) })),
+    ),
+  );
+  return section;
+}
+
+/** Label Options: Label Contains, Label Position and the number format. */
+function label_sections(
+  chart: ChartDefinition,
+  labels: ChartDataLabels | undefined,
+  apply: (labels: ChartDataLabels | undefined) => string | null,
+): HTMLElement[] {
+  const section = panelSection("Label Options");
+  const round = chart.kind === "pie" || chart.kind === "doughnut";
+  const parts: Array<[keyof ChartDataLabels, string]> = [
+    ["seriesName", "Series Name"],
+    ["category", "Category Name"],
+    ["value", "Value"],
+    ...(round ? ([["percent", "Percentage"]] as Array<[keyof ChartDataLabels, string]>) : []),
+  ];
+  for (const [key, label] of parts) {
+    const { element, box } = panelCheckbox(label, labels?.[key] === true, `label-${key}`);
+    box.addEventListener("change", () =>
+      apply(compact({ ...labels, [key]: box.checked || undefined })),
+    );
+    section.appendChild(element);
+  }
+  const positions = positions_of(chart);
+  if (positions.length > 0) {
+    const position = panelField(
+      "Label Position",
+      dropdown(
+        [
+          [AUTOMATIC, "Automatic"],
+          ...positions.map((name): DropdownOption => [name, POSITION_LABELS[name]]),
+        ],
+        labels?.position ?? AUTOMATIC,
+      ),
+      "label-position",
+    );
+    position.control.addEventListener("change", () =>
+      apply({
+        ...labels,
+        position:
+          position.control.value === AUTOMATIC
+            ? undefined
+            : (position.control.value as ChartLabelPosition),
+      }),
+    );
+    section.appendChild(position.element);
+  }
+  return [
+    section,
+    format_section(labels?.numberFormat, (code) => apply({ ...labels, numberFormat: code })),
+  ];
+}
+
+/** Number › Format Code; empty is Linked to source. */
+function format_section(
+  code: string | undefined,
+  apply: (code: string | undefined) => string | null,
+): HTMLElement {
+  const section = panelSection("Number");
+  let field: PanelField<HTMLInputElement> | null = null;
+  const input = committingInput(
+    code ?? "",
+    (text) => apply(text === "" ? undefined : text),
+    (message) => field?.setError(message),
+  );
+  field = panelField("Format Code", input.input, "number-format");
+  section.appendChild(field.element);
+  return section;
+}
+
+/** Axis Options: Bounds and Units on a value axis, the gridlines, and Number. */
+function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): HTMLElement[] {
+  const axis = chart.axes?.[key];
+  const apply = (next: ChartAxis | undefined): string | null => {
+    if (next?.min !== undefined && next.max !== undefined && next.min >= next.max)
+      return BAD_BOUNDS;
+    return commit((target) => ({
+      ...target,
+      axes: compact({ ...target.axes, [key]: next }),
+    }));
+  };
+  const set = <K extends keyof ChartAxis>(name: K, value: ChartAxis[K] | undefined) =>
+    apply(compact(with_key({ ...axis }, name, value)));
+  const sections: HTMLElement[] = [];
+  const value_axis = chart.kind === "scatter" || (chart.kind === "bar") === (key === "x");
+  if (value_axis) {
+    const bounds = panelSection("Axis Options");
+    bounds.append(
+      number_field("Bounds: Minimum", "axis-min", axis?.min, (value) => set("min", value)),
+      number_field("Bounds: Maximum", "axis-max", axis?.max, (value) => set("max", value)),
+      number_field("Units: Major", "axis-major", axis?.majorUnit, (value) =>
+        value !== undefined && value <= 0 ? NOT_A_NUMBER : set("majorUnit", value),
+      ),
+    );
+    sections.push(bounds);
+  }
+  const gridlines = panelSection("Gridlines");
+  const value_role = chart.kind !== "scatter" && value_axis;
+  const major = panelCheckbox(
+    "Major Gridlines",
+    axis?.majorGridlines ?? value_role,
+    "gridlines-major",
+  );
+  major.box.addEventListener("change", () =>
+    set("majorGridlines", major.box.checked === value_role ? undefined : major.box.checked),
+  );
+  const minor = panelCheckbox("Minor Gridlines", axis?.minorGridlines === true, "gridlines-minor");
+  minor.box.addEventListener("change", () => set("minorGridlines", minor.box.checked || undefined));
+  gridlines.append(major.element, minor.element);
+  sections.push(
+    gridlines,
+    format_section(axis?.numberFormat, (code) => set("numberFormat", code)),
+  );
+  return sections;
+}
