@@ -1426,8 +1426,7 @@ impl std::fmt::Debug for PivotCellPath {
 
 impl PivotCellPath {
     fn fill(&mut self, cache: &PivotCache, path: &CellPath) {
-        let index =
-            |value: Option<usize>| value.map_or(0, |value| u32::try_from(value + 1).unwrap_or(0));
+        let index = |value: Option<usize>| value.map_or(0, |at| u32::try_from(at + 1).unwrap_or(0));
         let (axis, depth) = match path.field {
             Some((true, depth)) => (1, depth),
             Some((false, depth)) => (2, depth),

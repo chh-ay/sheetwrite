@@ -16,6 +16,9 @@ use super::layout::{Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
 use super::{PivotCache, NO_GROUP};
 use crate::types::Value;
 
+/// Receives one +/- button: its level, its field's depth and whether the item is collapsed.
+type PushButton<'a> = dyn FnMut(u16, u32, bool) + 'a;
+
 /// The part of a pivot's report a cell shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CellArea {
@@ -119,8 +122,8 @@ impl PivotCache {
             .and_then(|&index| self.definition.filters.get(index))
             .map(|filter| filter.field);
         match field {
-            Some(field) if col < 2 => CellPath {
-                page_field: Some(field),
+            Some(page_field) if col < 2 => CellPath {
+                page_field: Some(page_field),
                 ..CellPath::area(CellArea::Page)
             },
             Some(_) | None => CellPath::area(CellArea::Blank),
@@ -163,8 +166,8 @@ impl PivotCache {
                 .slot()
                 .or_else(|| (self.outputs.len() == 1).then_some(0));
             return match slot {
-                Some(slot) if !layout.values_on_rows => CellPath {
-                    slot: Some(slot),
+                Some(value_slot) if !layout.values_on_rows => CellPath {
+                    slot: Some(value_slot),
                     col_group: Some(line.group),
                     ..CellPath::area(CellArea::ValueHeader)
                 },
@@ -233,11 +236,11 @@ impl PivotCache {
     }
 
     /// The label of column `line` in the header row of column level
-    /// `level` (`column_label` in layout.rs).
-    fn column_label_path(&self, layout: &PivotLayout, line: Line, level: Option<u16>) -> CellPath {
+    /// `shown` (`column_label` in layout.rs).
+    fn column_label_path(&self, layout: &PivotLayout, line: Line, shown: Option<u16>) -> CellPath {
         let mut path = CellPath::area(CellArea::Blank);
         path.col_group = Some(line.group);
-        let Some(level) = level else {
+        let Some(level) = shown else {
             return path;
         };
         if line.level == ROOT_LEVEL {
@@ -444,7 +447,7 @@ impl PivotCache {
         layout: &PivotLayout,
         on_rows: bool,
         line: Line,
-        push: &mut dyn FnMut(u16, u32, bool),
+        push: &mut PushButton<'_>,
     ) {
         if line.level == ROOT_LEVEL || !matches!(line.kind, LineKind::Item | LineKind::Label) {
             return;
