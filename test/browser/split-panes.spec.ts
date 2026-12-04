@@ -385,6 +385,28 @@ test("a split on a right-to-left sheet mirrors its bars and panes", async ({ pag
   expect(lead_cell?.row).toBeLessThan(11);
   expect(lead_cell?.col).toBeLessThan(4);
   expect(await cell_at(page, trailing)).toMatchObject({ row: 11, col: 4 });
+  // A chart across the bars shows in all four panes, mirrored with them.
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteSpreadsheetGrid;
+    if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+    const sheet = grid.getActiveSheet();
+    grid.setChart({
+      id: "rtl-chart",
+      kind: "column",
+      anchor: { row: 2, col: 1, offsetX: 0, offsetY: 0, width: 560, height: 420 },
+      series: [{ values: { sheet, start: { row: 1, col: 1 }, end: { row: 6, col: 1 } } }],
+    });
+  });
+  for (const point of [
+    { x: columns.x + columns.width + 12, y: rows.y - 8 },
+    { x: columns.x - 12, y: rows.y - 8 },
+    { x: columns.x + columns.width + 12, y: rows.y + rows.height + 8 },
+    { x: columns.x - 12, y: rows.y + rows.height + 8 },
+  ]) {
+    await expect.poll(() => chart_at(page, point, "rtl-chart")).toBe(true);
+  }
+  await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.removeChart("rtl-chart"));
+
   // The row bar spans the cells, which run from the right edge.
   const viewport = await box_of(page.locator(".sheetwrite-viewport").first());
   expect(rows.x + rows.width).toBeCloseTo(viewport.x + viewport.width, -1);
@@ -417,4 +439,51 @@ test("a split on a right-to-left sheet mirrors its bars and panes", async ({ pag
   expect((await saved_split(page))?.x).toBeCloseTo((start?.x ?? 0) + 60, 0);
   const moved = await box_of(column_bar);
   expect(moved.x).toBeCloseTo(columns.x - 60, 0);
+
+  // The keys scroll the active pane sideways in reading order: in the right
+  // pane, Right Arrow goes back toward column A and Left Arrow on past the bar.
+  const right_pane = { x: moved.x + moved.width + 12, y: rows.y - 10 };
+  const left_pane = { x: moved.x - 12, y: rows.y - 10 };
+  await page.mouse.click(right_pane.x, right_pane.y);
+  const clicked = await selected_cell(page);
+  const before_keys = await cell_at(page, left_pane);
+  for (let step = 0; step < 12; step++) await page.keyboard.press("ArrowLeft");
+  await nextFrames(page);
+  const moved_to = await selected_cell(page);
+  expect(moved_to?.row).toBe(clicked?.row);
+  expect(moved_to?.col).toBeGreaterThan((clicked?.col ?? 0) + 8);
+  // The right pane scrolled to show it; the left pane stayed.
+  const viewport_box = await box_of(page.locator(".sheetwrite-viewport").first());
+  const shown: number[] = [];
+  for (let x = right_pane.x; x < viewport_box.x + viewport_box.width; x += 16) {
+    const cell = await cell_at(page, { x, y: right_pane.y });
+    if (cell) shown.push(cell.col);
+  }
+  expect(shown).toContain(moved_to?.col);
+  expect(await cell_at(page, left_pane)).toEqual(before_keys);
+
+  // A double-click removes the vertical bar.
+  await column_bar.dblclick({ position: { x: 3, y: 10 } });
+  await expect(column_bar).toBeHidden();
+  expect((await saved_split(page))?.x).toBe(0);
+});
+
+test("the fill handle shows only while the active cell's corner shows in its pane", async ({
+  page,
+}) => {
+  await open(page);
+  await select(page, "E12");
+  await (await split_button(page)).click();
+  await expect(page.locator('.sheetwrite-split-bar[data-axis="rows"]')).toBeVisible();
+  const handle = page.locator(".sheetwrite-fill-handle");
+  await expect(handle).toBeVisible();
+
+  // Scrolled out of the bottom pane, E12 shows in no pane, and neither does its handle.
+  const { bottom_right } = await panes(page);
+  await page.mouse.move(bottom_right.x, bottom_right.y);
+  // A little: the corner would land in the top pane, which shows rows above E12.
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await cell_at(page, bottom_right))?.row).toBeGreaterThan(11);
+  await nextFrames(page);
+  await expect(handle).toBeHidden();
 });
