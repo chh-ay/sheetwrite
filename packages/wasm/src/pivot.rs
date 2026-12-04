@@ -341,18 +341,18 @@ fn filters_nest(old: &PivotDefinition, new: &PivotDefinition) -> bool {
     let days_within = |inner: &DateFilter, outer: &DateFilter| {
         inner.start >= outer.start && inner.end <= outer.end
     };
-    let keep_list = |definition: &'_ PivotDefinition, field: usize| {
+    fn keep_list(definition: &PivotDefinition, field: usize) -> Option<&PivotFilter> {
         definition
             .filters
             .iter()
             .find(|filter| filter.field == field)
-    };
-    let date_range = |definition: &'_ PivotDefinition, field: usize| {
+    }
+    fn date_range(definition: &PivotDefinition, field: usize) -> Option<&DateFilter> {
         definition
             .date_filters
             .iter()
             .find(|filter| filter.field == field)
-    };
+    }
     let keep_fields = old
         .filters
         .iter()
