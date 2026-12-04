@@ -75,6 +75,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
+import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -2156,10 +2157,12 @@ export class StoreDataEngine {
     try {
       const names = list.takeNames();
       const types = list.takeTypes();
+      const date_groups = list.takeDateGroups();
       return names.map((header, field) => ({
         index: field,
         header,
         type: PIVOT_FIELD_TYPES[types[field] ?? 0] ?? "mixed",
+        automaticDateGroups: automaticDateGroups(date_groups[field] ?? 0),
       }));
     } finally {
       list.free();
@@ -3119,11 +3122,21 @@ export class StoreDataEngine {
     const formula_sources: string[] = [];
     const reference_offsets: number[] = [];
     const reference_targets: number[] = [];
+    // Cells share style objects, so each one is interned (and keyed) once per block.
+    const style_ids = new Map<CellStyle, number>();
 
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
       offsets[index] = cell.offset;
-      styles[index] = this.styles.intern(cell.style);
+      const style = cell.style;
+      if (style !== undefined) {
+        let style_id = style_ids.get(style);
+        if (style_id === undefined) {
+          style_id = this.styles.intern(style);
+          style_ids.set(style, style_id);
+        }
+        styles[index] = style_id;
+      }
 
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);

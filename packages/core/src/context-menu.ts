@@ -2,7 +2,7 @@ import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
-import { fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
+import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
 import { pivotAt } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellAddress } from "./types/coordinates.js";
@@ -461,12 +461,6 @@ function action_handler(
 const SUBMENU_HOVER_MS = 120;
 /** How far a submenu overlaps its parent, so the pointer crosses without a gap. */
 const SUBMENU_OVERLAP_PX = 2;
-/**
- * Screens with no room for a submenu beside its parent: phone widths
- * (grid.css's phone breakpoint) and touch screens, where a fly-out would
- * cover the rows the finger just used. There a submenu drills down.
- */
-const DRILL_DOWN_QUERY = "(max-width: 37.5em), (pointer: coarse)";
 /** The class that lays the root menu out as the touch action bar (context-menu.css). */
 const BAR_CLASS = "sheetwrite-context-menu-bar";
 /** The action bar sits this far from the selection, above it unless there is no room. */
@@ -819,7 +813,7 @@ export class ContextMenu {
       // tap enters its row too, and so does the pointer left where a menu
       // shows again after Back, which must neither move the focus nor close
       // what the tap opened.
-      if (drills_down()) return;
+      if (drillsDown()) return;
       if (!is_disabled) row.focus({ preventScroll: true });
       window.clearTimeout(this.hover_timer);
       this.hover_timer = window.setTimeout(() => {
@@ -934,7 +928,7 @@ export class ContextMenu {
   ): void {
     const level = this.level_of(parent);
     // A list could not fly out of the bar beside a row, so it drills down there too.
-    const is_drill_down = drills_down() || parent.classList.contains(BAR_CLASS);
+    const is_drill_down = drillsDown() || parent.classList.contains(BAR_CLASS);
     if (this.submenus[level]?.parentRow !== row) {
       this.close_submenus_from(level);
       const element = this.create_menu_element(
@@ -1143,9 +1137,4 @@ export class ContextMenu {
     document.removeEventListener("keydown", this.on_key_down);
     window.removeEventListener("resize", this.on_dismiss);
   }
-}
-
-/** Whether a submenu drills down in place of its parent (`DRILL_DOWN_QUERY`). */
-function drills_down(): boolean {
-  return typeof matchMedia === "function" && matchMedia(DRILL_DOWN_QUERY).matches;
 }

@@ -54,7 +54,9 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Functions whose arguments are number lists. See
+/// Functions whose arguments are number lists, or whose first argument is
+/// one (the data of TRIMMEAN, PERCENTILE.EXC, QUARTILE.EXC and PERCENTRANK):
+/// text in a one-cell reference there is ignored, as in a range. See
 /// [`super::Family::reference_cells`] for what this changes.
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(
@@ -65,6 +67,11 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
             | Function::KURT
             | Function::SKEW
             | Function::SKEW_P
+            | Function::TRIMMEAN
+            | Function::PERCENTILE_EXC
+            | Function::QUARTILE_EXC
+            | Function::PERCENTRANK_EXC
+            | Function::PERCENTRANK_INC
     )
 }
 
@@ -234,9 +241,11 @@ fn standardized_sum(numbers: &[f64], mean: f64, deviation: f64, power: i32) -> f
         .sum()
 }
 
+/// SKEW and SKEW.P: Microsoft's pages give `#DIV/0!` for fewer than three
+/// points or no spread, for both.
 fn skewness(numbers: &[f64], sample: bool) -> NumberResult {
     let Moments { count, mean, m2 } = moments(numbers).map_err(|_| FormulaError::DivZero)?;
-    if (sample && count < 3.0) || m2 <= 0.0 {
+    if count < 3.0 || m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
     if sample {
