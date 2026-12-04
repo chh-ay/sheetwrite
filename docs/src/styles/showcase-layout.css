@@ -590,6 +590,14 @@ a.sw-showcase__call-name:hover {
   display: none;
 }
 
+/* The Download .xlsx section: the button, then what the export wrote. */
+.sw-showcase__download {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-2);
+  align-items: center;
+}
+
 .sw-showcase__try-extra {
   display: flex;
   flex: none;

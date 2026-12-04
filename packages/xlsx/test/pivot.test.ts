@@ -183,7 +183,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, totals, subtotals, sorting, layout, style, Enable Show Details, blank or logical filters, and label and value filters", async () => {
+  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -195,6 +195,7 @@ describe("XLSX pivot tables", () => {
         { field: 2, aggregation: "AVERAGE" },
         { field: 2, aggregation: "MIN" },
         { field: 2, aggregation: "MAX" },
+        { field: 2, aggregation: "SUM", showValuesAs: { calculation: "percentOfColumnTotal" } },
       ],
       filters: [
         { field: 0, values: ["East", "West"] },
@@ -221,6 +222,10 @@ describe("XLSX pivot tables", () => {
     expect(partText(saved, TABLE_ONE)).toContain(
       '<pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="0" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/>',
     );
+    // A share is written as Excel writes it: its calculation and the built-in 0.00% format.
+    expect(partText(saved, TABLE_ONE)).toContain(
+      'fld="2" showDataAs="percentOfCol" baseField="0" baseItem="0" numFmtId="10"/>',
+    );
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
 
@@ -237,15 +242,35 @@ describe("XLSX pivot tables", () => {
       anchor: { row: 10, col: 0 },
       values: [{ field: 1, aggregation: "SUM" }],
     });
+    // Excel keeps a rank's base field in an extension the export does not write.
+    const ranked = pivot_on({
+      id: "ranked",
+      name: "Ranked units",
+      anchor: { row: 15, col: 0 },
+      values: [
+        {
+          field: 2,
+          aggregation: "SUM",
+          showValuesAs: { calculation: "rankLargestToSmallest", baseField: 0 },
+        },
+      ],
+    });
     const { warnings, onWarning: on_warning } = collectWarnings();
-    const saved = await toXlsxWorkbook(authored([distinct, orphan]), { onWarning: on_warning });
+    const saved = await toXlsxWorkbook(authored([distinct, orphan, ranked]), {
+      onWarning: on_warning,
+    });
 
     expect(partNames(saved).some((part) => part.includes("pivot"))).toBe(false);
     expect(warnings.map((warning) => warning.message)).toEqual([
       expect.stringContaining("Distinct products was not written as a native pivot"),
       expect.stringContaining("Deleted source was not written as a native pivot"),
+      expect.stringContaining("Ranked units was not written as a native pivot"),
     ]);
-    expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([distinct, orphan]);
+    expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([
+      distinct,
+      orphan,
+      ranked,
+    ]);
   });
 
   it("restores only metadata-only pivots once another application deleted the native one", async () => {
@@ -272,7 +297,7 @@ describe("XLSX pivot tables", () => {
 
   it("gives new pivots part names and cache ids that preserved pivots do not use", async () => {
     const imported = await fromXlsxWorkbook(
-      await edited_sample('baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'),
+      await edited_sample('baseItem="0"/>', 'baseItem="0" showDataAs="percentDiff"/>'),
     );
     const source = sheetNamed(imported, "Tabelle1");
     source.pivots = [
@@ -290,7 +315,7 @@ describe("XLSX pivot tables", () => {
       ...partText(saved, "xl/workbook.xml").matchAll(/<pivotCache cacheId="(\d+)"/g),
     ].map((match) => match[1]);
     expect(new Set(cache_ids).size).toBe(3);
-    expect(partText(saved, TABLE_ONE)).toContain("percentOfTotal");
+    expect(partText(saved, TABLE_ONE)).toContain("percentDiff");
     const reopened = await fromXlsxWorkbook(saved);
     expect(sheetNamed(reopened, "Tabelle1").pivots?.map((pivot) => pivot.id)).toEqual(["added"]);
     expect(
@@ -299,7 +324,7 @@ describe("XLSX pivot tables", () => {
   });
 
   it.each([
-    ["values shown as a share", 'baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'],
+    ["values shown as a % difference", 'baseItem="0"/>', 'baseItem="0" showDataAs="percentDiff"/>'],
     ["a product summary", 'baseItem="0"/>', 'baseItem="0" subtotal="product"/>'],
     [
       "Show All Items",

@@ -103,6 +103,14 @@ export interface Sheet {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body (0/undefined = none). */
   frozenCols?: number;
+  /**
+   * The cell that was active when the workbook was saved (Excel's
+   * `<selection activeCell>`), as a sheet row and column. The grid opens the
+   * sheet on it; without it, on the top-left cell. It is view state: moving
+   * the selection never changes it through an operation, and a grid writes
+   * its own active cell only when it saves (`exportSnapshot`, XLSX export).
+   */
+  activeCell?: { row: number; col: number };
   /** Native workbook tables anchored to this stable worksheet identity. */
   tables?: WorkbookTable[];
   /** Charts anchored to this sheet; series sources use stable sheet IDs. */
@@ -678,6 +686,8 @@ export interface SheetSnapshot {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body; absent or 0 means none. */
   frozenCols?: number;
+  /** See `Sheet.activeCell`. */
+  activeCell?: { row: number; col: number };
   /** Height and hidden state of rows that differ from the default, as `[row, metadata]` pairs. */
   rowMeta?: Array<[row: number, meta: RowMetadata]>;
   /** Merged-cell regions; covered cells render and export from the top-left cell. */
@@ -850,6 +860,11 @@ export interface WorkbookSnapshot {
 
 /** Exhaustive serializable operation union for workbook mutations. */
 export type DocumentOp =
+  /**
+   * Write a cell's value, reference or formula. `style` replaces the cell's
+   * style; left out, the cell keeps its style, as entering a value or formula
+   * does in Excel, and `{}` removes it.
+   */
   | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
   | { op: "setBlock"; range: Range; block: PackedCellBlock }

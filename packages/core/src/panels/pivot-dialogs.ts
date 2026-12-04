@@ -16,8 +16,8 @@ import {
 } from "../dialog-fields.js";
 import { alertDialog, type DialogHost, openDialog } from "../dialog.js";
 import { formatCellsDialog } from "../format-cells.js";
-import { numberFormatDateKind } from "../general-entry.js";
 import { dialogHostOf } from "../grid-dialogs.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { checkStylePart } from "../style-parts.js";
 import type { CellScalar } from "../types/cell.js";

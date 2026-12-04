@@ -1,5 +1,6 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
+import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
 import type {
@@ -8,6 +9,7 @@ import type {
   CellFormat,
   CellScalar,
   CellStyle,
+  CellTextRotation,
   CellVerticalAlign,
 } from "./types/cell.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
@@ -120,6 +122,9 @@ const FONT_ANGLE_TOKEN_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|grad|rad|turn)$
 /** Gap between a top- or bottom-aligned text block and the cell edge, unzoomed. */
 const VERTICAL_TEXT_PAD = 2;
 
+/** A text line's height, in ems of its font size. */
+const LINE_HEIGHT_EM = 1.2;
+
 // Border dash patterns, hoisted so paint_borders allocates no array per cell.
 const SOLID_DASH: number[] = [];
 const DASHED_DASH: number[] = [4, 2];
@@ -223,8 +228,8 @@ function with_font_family(font: string, family: string): string {
 
 /**
  * Where a cell's text sits: its own alignment, else Excel's General rule,
- * which centres logical values and right-aligns numbers (and every value of
- * a number or currency column).
+ * which centres logical values and right-aligns numbers, dates included,
+ * whatever the column type (and every value of a number or currency column).
  */
 export function cellAlign(
   style: Pick<CellStyle, "align">,
@@ -233,11 +238,7 @@ export function cellAlign(
 ): CellAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
-  return type === "number" ||
-    type === "currency" ||
-    (type === "general" && typeof value === "number")
-    ? "right"
-    : "left";
+  return typeof value === "number" || type === "number" || type === "currency" ? "right" : "left";
 }
 
 /**
@@ -538,6 +539,18 @@ function paint_text_decoration(
   else if (align === "center") left = x + w / 2 - run_width / 2;
   else left = x + pad;
 
+  paint_decoration_run(ctx, style, left, run_width, cy, font_px);
+}
+
+/** Underline and strikethrough of a run `run_width` wide from `left`, on the line at `cy`. */
+function paint_decoration_run(
+  ctx: Ctx,
+  style: CellStyle,
+  left: number,
+  run_width: number,
+  cy: number,
+  font_px: number,
+): void {
   const effective_font_px = font_px || 12;
 
   if (style.underline) {
@@ -577,6 +590,13 @@ interface PaintState {
   headerTextOnFill: Map<string, string>;
   /** Text that spills across column edges this frame; no gridline is drawn under it. */
   textSpans: TextSpan[];
+  /**
+   * The frame's border lines, as x0, y0, x1, y1 runs per border side; equal
+   * sides share one object, so a frame strokes each kind of line once.
+   */
+  borders: Map<CellBorder, number[]>;
+  /** What excel-text-layout.ts needs from this frame; made by the first cell that uses it. */
+  textFrame: TextFrame | undefined;
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -620,6 +640,12 @@ export interface PaintDamage {
   y: number;
   w: number;
   h: number;
+  /**
+   * The side of a scroll blit's exposed strip that meets the shifted pixels.
+   * A border on a cell edge at that seam is a stroke the shift cut in half,
+   * so a frame with borders grows the strip past it (`grown_strip`).
+   */
+  seam?: "left" | "right" | "top" | "bottom";
 }
 
 /** Whether `value` is an empty cell, through which text spills. */
@@ -631,12 +657,15 @@ function empty_value(value: CellScalar | undefined): boolean {
  * Whether a frame of `view` can be shifted sideways and still match a full
  * repaint. Text spills only through the empty cells of the painted window, so
  * a text cell beside an empty one may paint differently once the window has
- * moved; and a cell border is a stroke across the cell edge, which a shift can
- * leave a pixel apart from a fresh stroke. Such frames repaint in full.
+ * moved, as may text centered across a selection; such frames repaint in
+ * full. Borders shift with their cells; the strip a shift exposes grows past
+ * its seam to repaint the strokes on it.
  */
 export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout): boolean {
-  for (const style of view.styles) if (style.border) return false;
-  for (const col of view.cols) if (layout.columns[col]?.cellStyle?.border) return false;
+  for (const style of view.styles) if (style.align === "centerAcrossSelection") return false;
+  for (const col of view.cols) {
+    if (layout.columns[col]?.cellStyle?.align === "centerAcrossSelection") return false;
+  }
   const n_cols = view.cols.length;
   for (let index = 0; index < view.values.length; index++) {
     const value = view.values[index];
@@ -740,6 +769,7 @@ function blit_rows(
       y: viewport.height - shift_px / dpr,
       w: viewport.width,
       h: shift_px / dpr,
+      seam: "top",
     };
   }
 
@@ -754,7 +784,7 @@ function blit_rows(
     width_px,
     copy_h,
   );
-  return { x: 0, y: body_top, w: viewport.width, h: shift_px / dpr };
+  return { x: 0, y: body_top, w: viewport.width, h: shift_px / dpr, seam: "bottom" };
 }
 
 /** {@link blitScroll} along the columns: the header and body right of the gutter move. */
@@ -794,6 +824,7 @@ function blit_columns(
       y: 0,
       w: shift_px / dpr,
       h: viewport.height,
+      seam: "left",
     };
   }
 
@@ -808,7 +839,7 @@ function blit_columns(
     copy_w,
     height_px,
   );
-  return { x: gutter, y: 0, w: shift_px / dpr, h: viewport.height };
+  return { x: gutter, y: 0, w: shift_px / dpr, h: viewport.height, seam: "right" };
 }
 
 /** Solid lines on the freeze boundaries, drawn over the pane seams (Sheets-style). */
@@ -837,6 +868,99 @@ export function paintFreezeDivider(
 }
 
 /**
+ * How far a border stroke reaches past the cell edge it is drawn on: half of
+ * the widest border (3 px) and a pixel of anti-aliasing, rounded up.
+ */
+const BORDER_REACH = 2;
+
+/** Whether any cell of `view` draws a border. */
+function frame_has_borders(view: VisibleWindowView, layout: RenderLayout): boolean {
+  for (const style of view.styles) if (style.border) return true;
+  for (const col of view.cols) if (layout.columns[col]?.cellStyle?.border) return true;
+  return false;
+}
+
+/** The frame geometry `grown_strip` places cell edges with. */
+interface StripGeometry {
+  view: VisibleWindowView;
+  col_x: readonly number[];
+  scroll_left: number;
+  scroll_top: number;
+  g: number;
+  header_height: number;
+  row_height: number;
+  row_tops: ArrayLike<number> | undefined;
+  row_heights: ArrayLike<number> | undefined;
+  width: number;
+  height: number;
+}
+
+/**
+ * A scroll blit's strip grown past its seam to a cell edge that no stroke on
+ * the seam reaches, with `BORDER_REACH` to spare on both sides. The shift
+ * copied pixels that the last frame painted with the seam at the canvas or
+ * gutter edge, where a border on it was half clipped; the grown strip
+ * repaints those strokes whole, and every cell it crosses, so it matches a
+ * full repaint. Without such an edge the strip grows to the whole body.
+ */
+function grown_strip(
+  strip: PaintDamage,
+  seam: NonNullable<PaintDamage["seam"]>,
+  geometry: StripGeometry,
+): PaintDamage {
+  const { view, col_x, scroll_left, scroll_top, g, header_height, row_height } = geometry;
+  const edges: number[] = [];
+  if (seam === "left" || seam === "right") {
+    for (const col of view.cols) {
+      edges.push(col_x[col]! - scroll_left + g, col_x[col + 1]! - scroll_left + g);
+    }
+  } else {
+    for (let ri = 0; ri < view.rows.end - view.rows.start; ri++) {
+      const row = view.rows.start + ri;
+      const top =
+        header_height +
+        (geometry.row_tops !== undefined ? geometry.row_tops[ri]! : row * row_height) -
+        scroll_top;
+      edges.push(top, top + (geometry.row_heights?.[ri] ?? row_height));
+    }
+  }
+  switch (seam) {
+    case "left": {
+      let x = g;
+      for (const edge of edges) {
+        if (edge + BORDER_REACH <= strip.x - BORDER_REACH) x = Math.max(x, edge + BORDER_REACH);
+      }
+      return { ...strip, x, w: strip.x + strip.w - x };
+    }
+    case "right": {
+      let right = geometry.width;
+      for (const edge of edges) {
+        if (edge - BORDER_REACH >= strip.x + strip.w + BORDER_REACH) {
+          right = Math.min(right, edge - BORDER_REACH);
+        }
+      }
+      return { ...strip, w: right - strip.x };
+    }
+    case "top": {
+      let y = header_height;
+      for (const edge of edges) {
+        if (edge + BORDER_REACH <= strip.y - BORDER_REACH) y = Math.max(y, edge + BORDER_REACH);
+      }
+      return { ...strip, y, h: strip.y + strip.h - y };
+    }
+    case "bottom": {
+      let bottom = geometry.height;
+      for (const edge of edges) {
+        if (edge - BORDER_REACH >= strip.y + strip.h + BORDER_REACH) {
+          bottom = Math.min(bottom, edge - BORDER_REACH);
+        }
+      }
+      return { ...strip, h: bottom - strip.y };
+    }
+  }
+}
+
+/**
  * Paint one visible window. Shared by the main-thread `CanvasRenderer` and the
  * worker backend. `renderers` is empty in the worker (custom cell renderers are
  * functions and cannot cross the worker boundary).
@@ -854,7 +978,7 @@ export function paintFrame(
   viewport: Viewport,
   dpr: number,
   renderers: ReadonlyMap<string, CellRenderer>,
-  damage?: PaintDamage,
+  blit_damage?: PaintDamage,
   pane?: PaintDamage,
 ): void {
   const {
@@ -871,6 +995,22 @@ export function paintFrame(
   const { rowHeight: row_height, headerHeight: header_height } = theme;
   const col_x = column_edges(layout);
   const g = theme.rowHeaderWidth;
+  const damage =
+    blit_damage?.seam !== undefined && frame_has_borders(view, layout)
+      ? grown_strip(blit_damage, blit_damage.seam, {
+          view,
+          col_x,
+          scroll_left,
+          scroll_top,
+          g,
+          header_height,
+          row_height,
+          row_tops,
+          row_heights,
+          width,
+          height,
+        })
+      : blit_damage;
 
   const state: PaintState = {
     lastFont: "",
@@ -882,6 +1022,8 @@ export function paintFrame(
     cellTextOnFill: new Map(),
     headerTextOnFill: new Map(),
     textSpans: [],
+    borders: new Map(),
+    textFrame: undefined,
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -903,6 +1045,13 @@ export function paintFrame(
     visible_merges === undefined
       ? undefined
       : build_merge_map(visible_merges, view.rows.start, view.rows.end, view.cols);
+
+  // Center Across Selection is rare, so the cells look for it only in a frame
+  // whose styles have it.
+  let centers_across = view.styles.some((style) => style.align === "centerAcrossSelection");
+  for (const col of view.cols) {
+    if (layout.columns[col]?.cellStyle?.align === "centerAcrossSelection") centers_across = true;
+  }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.save();
@@ -943,6 +1092,14 @@ export function paintFrame(
     pane ? pane.x + pane.w : width,
   );
 
+  // Each row paints in two passes: the fills of its cells, a run of equal
+  // fills side by side as one rectangle, and then their text. A frame then
+  // switches the fill colour once a run, not twice a cell.
+  const job_value: CellScalar[] = new Array(n_cols);
+  const job_style: CellStyle[] = new Array(n_cols);
+  const job_text_right: (number | undefined)[] = new Array(n_cols);
+  const job_col = new Int32Array(n_cols);
+  const job_geometry = new Float64Array(n_cols * 6);
   ctx.save();
   ctx.beginPath();
   ctx.rect(g, header_height, Math.max(0, width - g), Math.max(0, height - header_height));
@@ -953,6 +1110,7 @@ export function paintFrame(
     const row_h = row_heights !== undefined ? row_heights[ri]! : row_height;
     const y = header_height + row_top - scroll_top;
     if (y + row_h <= paint_top || y >= paint_bottom) continue;
+    let jobs = 0;
     for (let cj = 0; cj < n_cols; cj++) {
       const col = view.cols[cj]!;
       const x = col_x[col]! - scroll_left + g;
@@ -969,7 +1127,6 @@ export function paintFrame(
       const value = view.values[i] ?? null;
       const style_id = view.styleIds[i]!;
       const style = view.styles[style_id] ?? EMPTY_STYLE;
-      const style_key = col * style_stride + style_id;
       // A header cell with a filter button (an AutoFilter's or a pivot
       // field's) lays out its text in a box that ends a gap before the
       // button, for every alignment, as in Excel.
@@ -983,10 +1140,32 @@ export function paintFrame(
       // occupied cells. Compute the contiguous empty run around this cell; the
       // painter chooses the relevant side after resolving alignment. Numbers
       // and custom renderers deliberately keep their own cell bounds, and a
-      // filter header cell keeps its text in its box.
+      // filter header cell keeps its text in its box. Text centered across a
+      // selection, a number too, covers the empty cells to its right that have
+      // that alignment, as in Excel.
       let spill_x = x;
       let spill_right = x + cw;
-      if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
+      if (
+        centers_across &&
+        !merge &&
+        text_right === undefined &&
+        !empty_value(value) &&
+        (style.align ?? layout.columns[col]?.cellStyle?.align) === "centerAcrossSelection"
+      ) {
+        for (let k = cj + 1; k < n_cols; k++) {
+          const next_col = view.cols[k]!;
+          const next = ri * n_cols + k;
+          const next_align =
+            view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
+          if (
+            next_col !== view.cols[k - 1]! + 1 ||
+            !empty_value(view.values[next]) ||
+            next_align !== "centerAcrossSelection"
+          )
+            break;
+          spill_right = col_x[next_col + 1]! - scroll_left + g;
+        }
+      } else if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
         for (let k = cj - 1; k >= 0; k--) {
           const adjacent = view.cols[k]! + 1 === view.cols[k + 1]!;
           const neighbour = view.values[ri * n_cols + k];
@@ -1006,27 +1185,86 @@ export function paintFrame(
       if (Math.max(x + cw, spill_right) <= paint_left || Math.min(x, spill_x) >= paint_right)
         continue;
 
-      paint_cell(
+      job_value[jobs] = value;
+      job_style[jobs] = effective_style(
+        layout,
+        col,
+        style,
+        col * style_stride + style_id,
+        style_cache,
+      );
+      job_text_right[jobs] = text_right;
+      job_col[jobs] = col;
+      const at = jobs * 6;
+      job_geometry[at] = x;
+      job_geometry[at + 1] = y;
+      job_geometry[at + 2] = cw;
+      job_geometry[at + 3] = ch;
+      job_geometry[at + 4] = spill_x;
+      job_geometry[at + 5] = spill_right - spill_x;
+      jobs++;
+    }
+
+    // The fills, as runs of one colour.
+    let run_fill: string | undefined;
+    let run_x = 0;
+    let run_right = 0;
+    let run_y = 0;
+    let run_h = 0;
+    for (let job = 0; job < jobs; job++) {
+      const style = job_style[job]!;
+      const at = job * 6;
+      const x = job_geometry[at]!;
+      const cell_y = job_geometry[at + 1]!;
+      const w = job_geometry[at + 2]!;
+      const h = job_geometry[at + 3]!;
+      const fill = style.backgroundColor;
+      if (fill) {
+        if (fill === run_fill && x === run_right && cell_y === run_y && h === run_h) {
+          run_right = x + w;
+        } else {
+          if (run_fill !== undefined) {
+            apply_fill(ctx, state, run_fill);
+            ctx.fillRect(run_x, run_y, run_right - run_x, run_h);
+          }
+          run_fill = fill;
+          run_x = x;
+          run_right = x + w;
+          run_y = cell_y;
+          run_h = h;
+        }
+      }
+      queue_borders(state, style, x, cell_y, w, h);
+    }
+    if (run_fill !== undefined) {
+      apply_fill(ctx, state, run_fill);
+      ctx.fillRect(run_x, run_y, run_right - run_x, run_h);
+    }
+
+    // Then their content, over every fill of the row.
+    for (let job = 0; job < jobs; job++) {
+      const at = job * 6;
+      paint_cell_content(
         ctx,
         theme,
         layout,
-        col,
-        value,
-        style,
-        x,
-        y,
-        cw,
-        ch,
-        text_right,
-        spill_x,
-        spill_right - spill_x,
+        job_col[job]!,
+        job_value[job]!,
+        job_style[job]!,
+        job_geometry[at]!,
+        job_geometry[at + 1]!,
+        job_geometry[at + 2]!,
+        job_geometry[at + 3]!,
+        job_text_right[job],
+        job_geometry[at + 4]!,
+        job_geometry[at + 5]!,
         renderers,
         state,
-        style_key,
-        style_cache,
       );
     }
   }
+  // Over every cell's fill, as Excel draws borders.
+  stroke_borders(ctx, state);
 
   // Gridlines are filled one-pixel rectangles, not stroked lines: a long
   // stroked line is not rasterized the same at every offset, so a line copied
@@ -1232,13 +1470,79 @@ function narrow_general(
   return null;
 }
 
-function paint_cell(
+/**
+ * Share of the available width a number's digit-width estimate must pass
+ * before its run is measured: below it, the run surely fits.
+ */
+const OVERFLOW_ESTIMATE_SHARE = 0.8;
+
+/**
+ * A number's text as it fits `available` pixels: as formatted when it fits,
+ * else narrowed as Excel narrows a General number, else `#` marks.
+ */
+function fitted_number_text(
+  ctx: Ctx,
+  state: PaintState,
+  value: number,
+  text: string,
+  format: string | undefined,
+  locale: string | undefined,
+  available: number,
+): string {
+  if (state.measuredFont !== state.lastFont) {
+    state.measuredFont = state.lastFont;
+    state.digitWidth = ctx.measureText("0").width;
+    state.hashWidth = ctx.measureText("#").width || 1;
+  }
+
+  // Most numeric cells are comfortably wider than their formatted value.
+  // Only pay for exact measurement when a cached digit-width estimate says
+  // the run is close enough to the edge to plausibly overflow.
+  const may_overflow = text.length * state.digitWidth > available * OVERFLOW_ESTIMATE_SHARE;
+  if (!may_overflow || ctx.measureText(text).width <= available) return text;
+
+  return (
+    narrow_general(ctx, value, format, locale, available) ??
+    "#".repeat(Math.max(1, Math.floor(available / state.hashWidth)))
+  );
+}
+
+/** How far a style's indent moves its text, in canvas px at `zoom`. */
+function indent_width(style: CellStyle, zoom: number): number {
+  return style.indent ? style.indent * INDENT_STEP * zoom : 0;
+}
+
+/**
+ * The style a cell paints in: the column's `cellStyle` under the cell's own,
+ * which wins on any shared property. Without a column style there is no
+ * merge (and no allocation); otherwise one merge is kept per (column,
+ * view-local style id) in `style_cache`.
+ */
+function effective_style(
+  layout: RenderLayout,
+  col: number,
+  style: CellStyle,
+  style_key: number,
+  style_cache: Map<number, CellStyle>,
+): CellStyle {
+  const column_style = layout.columns[col]?.cellStyle;
+  if (column_style === undefined) return style;
+  let effective = style_cache.get(style_key);
+  if (effective === undefined) {
+    effective = { ...column_style, ...style };
+    style_cache.set(style_key, effective);
+  }
+  return effective;
+}
+
+/** A cell's content: a custom renderer's drawing, or its text. Its fill and borders are painted already. */
+function paint_cell_content(
   ctx: Ctx,
   theme: Theme,
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  style: CellStyle,
+  effective: CellStyle,
   x: number,
   y: number,
   w: number,
@@ -1249,34 +1553,8 @@ function paint_cell(
   spill_w: number,
   renderers: ReadonlyMap<string, CellRenderer>,
   state: PaintState,
-  style_key: number,
-  style_cache: Map<number, CellStyle>,
 ): void {
   const column = layout.columns[col];
-
-  // The column's `cellStyle` is the base layer and the per-cell style wins on any
-  // shared property. Skip the merge (and its allocation) when no column style
-  // exists; otherwise reuse a merge cached per (column, view-local style id).
-  const column_style = column?.cellStyle;
-  let effective: CellStyle;
-  if (column_style === undefined) {
-    effective = style;
-  } else {
-    const cached = style_cache.get(style_key);
-    if (cached !== undefined) {
-      effective = cached;
-    } else {
-      effective = { ...column_style, ...style };
-      style_cache.set(style_key, effective);
-    }
-  }
-
-  if (effective.backgroundColor) {
-    apply_fill(ctx, state, effective.backgroundColor);
-    ctx.fillRect(x, y, w, h);
-  }
-
-  paint_borders(ctx, effective, x, y, w, h);
 
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
   if (custom?.dom || layout.domRendererColumns?.[col] === 1) return;
@@ -1321,41 +1599,68 @@ function paint_cell(
 
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
+  const zoom = layout.zoom ?? 1;
+  const font_px =
+    effective.fontSize === undefined
+      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
+      : effective.fontSize * zoom;
+  // A rotation, Shrink to fit, or an alignment other than left, center and
+  // right goes to the Excel alignment painter (excel-text-layout.ts). The
+  // paths below handle every other cell, so this check is all those options
+  // cost them. Until the painter has loaded, such a cell paints as level
+  // text below, and the grid repaints it once the painter is in.
+  if (
+    Boolean(effective.textRotation) ||
+    effective.shrinkToFit === true ||
+    (align !== "left" && align !== "right" && align !== "center") ||
+    effective.verticalAlign === "justify" ||
+    effective.verticalAlign === "distributed"
+  ) {
+    if (excel_text_layout !== undefined) {
+      state.textFrame ??= text_frame(ctx, state, theme, zoom);
+      excel_text_layout.paint(ctx, TEXT_PAINT_KIT, state.textFrame, {
+        style: effective,
+        align,
+        value,
+        text,
+        numberFormat: number_format,
+        numberLocale: column?.numberLocale,
+        x,
+        y,
+        w,
+        h,
+        textRight: text_right,
+        spillX: spill_x,
+        spillW: spill_w,
+        zoom,
+        fontPx: font_px,
+      });
+      return;
+    }
+
+    load_excel_text_layout();
+  }
+
   // A filter header's text pads on the left as usual and ends at its text box.
   // An indent moves left-aligned text right and right-aligned text left.
-  const pad = cellPadding(layout.zoom ?? 1);
-  const indent_px =
-    align === "center" || !effective.indent
-      ? 0
-      : effective.indent * INDENT_STEP * (layout.zoom ?? 1);
+  const pad = cellPadding(zoom);
+  const indent_px = align === "center" ? 0 : indent_width(effective, zoom);
   const text_x = align === "left" ? x + indent_px : x;
   const text_w = (text_right === undefined ? w : text_right + pad - x) - indent_px;
   const available_text_width = Math.max(0, text_w - pad * 2);
   if (numeric) {
-    if (state.measuredFont !== state.lastFont) {
-      state.measuredFont = state.lastFont;
-      state.digitWidth = ctx.measureText("0").width;
-      state.hashWidth = ctx.measureText("#").width || 1;
-    }
-
-    // Most numeric cells are comfortably wider than their formatted value.
-    // Only pay for exact measurement when a cached digit-width estimate says
-    // the run is close enough to the edge to plausibly overflow.
-    const may_overflow = text.length * state.digitWidth > available_text_width * 0.8;
-    const exact_width = may_overflow ? ctx.measureText(text).width : 0;
-    if (exact_width > available_text_width) {
-      text =
-        narrow_general(ctx, value, number_format, column?.numberLocale, available_text_width) ??
-        "#".repeat(Math.max(1, Math.floor(available_text_width / state.hashWidth)));
-    }
+    text = fitted_number_text(
+      ctx,
+      state,
+      value,
+      text,
+      number_format,
+      column?.numberLocale,
+      available_text_width,
+    );
   }
 
-  const font_px =
-    effective.fontSize === undefined
-      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
-      : effective.fontSize * (layout.zoom ?? 1);
-  const zoom = layout.zoom ?? 1;
-  const line_height = font_px * 1.2;
+  const line_height = font_px * LINE_HEIGHT_EM;
 
   ctx.save();
   if (effective.wrap && !numeric) {
@@ -1428,6 +1733,126 @@ function paint_cell(
   ctx.restore();
 }
 
+const DEGREES_PER_HALF_TURN = 180;
+
+/** The Excel alignment painter (excel-text-layout.ts), once loaded. */
+let excel_text_layout: ExcelTextLayout | undefined;
+let excel_text_layout_loading = false;
+const excel_text_layout_listeners = new Set<() => void>();
+
+/**
+ * Installs the Excel alignment painter. The worker installs it as it starts;
+ * on the main thread the first cell that needs it loads it.
+ */
+export function installExcelTextLayout(layout: ExcelTextLayout): void {
+  excel_text_layout = layout;
+  for (const listener of excel_text_layout_listeners) listener();
+}
+
+/**
+ * Calls `listener` when the Excel alignment painter is installed, so a grid
+ * repaints the cells it painted as level text until then.
+ *
+ * @returns A function that removes the listener.
+ */
+export function onExcelTextLayoutInstalled(listener: () => void): () => void {
+  excel_text_layout_listeners.add(listener);
+  return () => excel_text_layout_listeners.delete(listener);
+}
+
+function load_excel_text_layout(): void {
+  if (excel_text_layout_loading) return;
+  excel_text_layout_loading = true;
+  void import("./excel-text-layout.js").then(
+    (module) => installExcelTextLayout(module.EXCEL_TEXT_LAYOUT),
+    (error: unknown) => {
+      // A chunk that fails to load (offline, a deploy in between) is asked
+      // for again by the next frame that needs it; the cells meanwhile paint
+      // as level text.
+      excel_text_layout_loading = false;
+      throw error;
+    },
+  );
+}
+
+export function resetExcelTextLayoutForTest(): void {
+  excel_text_layout = undefined;
+  excel_text_layout_loading = false;
+}
+
+/**
+ * Whether a cell's text wraps onto lines: Wrap text, or Justify or
+ * Distributed alignment, which Excel always lays out in lines.
+ */
+export function cellWrapsText(style: CellStyle): boolean {
+  return (
+    style.wrap === true ||
+    style.align === "justify" ||
+    style.align === "distributed" ||
+    style.verticalAlign === "justify" ||
+    style.verticalAlign === "distributed"
+  );
+}
+
+/**
+ * The box rotated or stacked cell text takes at the context's font, which
+ * row and column auto-fit make room for: a run turned by its angle, or the
+ * widest letter by one line per letter.
+ */
+export function turnedTextSize(
+  ctx: Ctx,
+  text: string,
+  rotation: CellTextRotation,
+  font_px: number,
+): { readonly width: number; readonly height: number } {
+  const line_height = font_px * LINE_HEIGHT_EM;
+  if (rotation === "vertical") {
+    let width = 0;
+    let count = 0;
+    for (const letter of text) {
+      width = Math.max(width, ctx.measureText(letter).width);
+      count += 1;
+    }
+    return { width, height: count * line_height };
+  }
+
+  let run = 0;
+  for (const line of text.split("\n")) run = Math.max(run, ctx.measureText(line).width);
+  const radians = (rotation * Math.PI) / DEGREES_PER_HALF_TURN;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  return { width: run * cos + line_height * sin, height: run * sin + line_height * cos };
+}
+
+/** The text primitives excel-text-layout.ts draws with; one object for every cell. */
+const TEXT_PAINT_KIT: TextPaintKit = {
+  lineHeightEm: LINE_HEIGHT_EM,
+  verticalTextPad: VERTICAL_TEXT_PAD,
+  padding: cellPadding,
+  indentWidth: indent_width,
+  wrapsText: cellWrapsText,
+  clip: clip_cell,
+  layoutLines: (ctx, text, width, max_lines) =>
+    layout_text_lines_into(ctx, text, width, max_lines, []),
+  blockTop: text_block_top,
+  fillAligned: fill_aligned_text,
+  decorate: paint_text_decoration,
+  decorateRun: paint_decoration_run,
+};
+
+/** The frame's side of excel-text-layout.ts, made once per frame that needs it. */
+function text_frame(ctx: Ctx, state: PaintState, theme: Theme, zoom: number): TextFrame {
+  return {
+    fontAt: (style, font_px) =>
+      fontFor(theme, { ...style, fontSize: font_px / zoom }, zoom, state.fontCache),
+    fitNumber: (value, text, format, locale, width) =>
+      fitted_number_text(ctx, state, value, text, format, locale, width),
+    hideGridlines: (top, bottom, left, right) => {
+      state.textSpans.push({ top, bottom, left, right });
+    },
+  };
+}
+
 /**
  * Paints a static bar where a loading cell's `#LOADING!` would be, in the
  * fill already applied for its text, at the `--sheetwrite-skeleton` mix. It
@@ -1455,8 +1880,9 @@ function paint_loading_placeholder(
   ctx.globalAlpha = 1;
 }
 
-function paint_borders(
-  ctx: Ctx,
+/** Queue the borders of the cell at `x`, `y`, `w`, `h` for `stroke_borders`. */
+function queue_borders(
+  state: PaintState,
   style: CellStyle,
   x: number,
   y: number,
@@ -1465,25 +1891,56 @@ function paint_borders(
 ): void {
   const b = style.border;
   if (!b) return;
-  const sides: Array<[CellBorder | undefined, number, number, number, number]> = [
-    [b.top ?? b.all, x, y, x + w, y],
-    [b.bottom ?? b.all, x, y + h, x + w, y + h],
-    [b.left ?? b.all, x, y, x, y + h],
-    [b.right ?? b.all, x + w, y, x + w, y + h],
-  ];
-  for (const [side, x0, y0, x1, y1] of sides) {
-    if (!side) continue;
+  queue_line(state, b.top ?? b.all, x, y, x + w, y);
+  queue_line(state, b.bottom ?? b.all, x, y + h, x + w, y + h);
+  queue_line(state, b.left ?? b.all, x, y, x, y + h);
+  queue_line(state, b.right ?? b.all, x + w, y, x + w, y + h);
+}
+
+function queue_line(
+  state: PaintState,
+  side: CellBorder | undefined,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): void {
+  if (!side) return;
+  const lines = state.borders.get(side);
+  if (lines === undefined) state.borders.set(side, [x0, y0, x1, y1]);
+  else lines.push(x0, y0, x1, y1);
+}
+
+/**
+ * Stroke the frame's queued border lines: one path per kind of line, by
+ * colour, width and dash, however many style objects describe that kind.
+ */
+function stroke_borders(ctx: Ctx, state: PaintState): void {
+  if (state.borders.size === 0) return;
+  const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
+  for (const [side, lines] of state.borders) {
+    const key = `${side.color ?? "#000000"} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const kind = kinds.get(key);
+    if (kind === undefined) kinds.set(key, { side, runs: [lines] });
+    else kind.runs.push(lines);
+  }
+  for (const { side, runs } of kinds.values()) {
     ctx.strokeStyle = side.color ?? "#000000";
     ctx.lineWidth = side.width ?? 1;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
     else ctx.setLineDash(SOLID_DASH);
     ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
+    for (const lines of runs) {
+      for (let index = 0; index < lines.length; index += 4) {
+        ctx.moveTo(lines[index]!, lines[index + 1]!);
+        ctx.lineTo(lines[index + 2]!, lines[index + 3]!);
+      }
+    }
     ctx.stroke();
   }
   ctx.setLineDash(SOLID_DASH);
+  state.borders.clear();
 }
 
 /** The canvas width, and the band from `left` to `right` that a frame paints. */

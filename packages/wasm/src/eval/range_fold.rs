@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use super::areas::has_areas;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
@@ -14,7 +15,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
-    KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
+    KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
 };
 
 impl CellStore {
@@ -193,7 +194,11 @@ impl CellStore {
             }
         }
         let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            while let Some(value) = reader.next(pass)? {
+            while let Some(value) = if fold.counts_errors() {
+                reader.next_allow_errors(pass)?
+            } else {
+                reader.next(pass)?
+            } {
                 fold.push(&value)?;
             }
             return Ok(false);
@@ -230,18 +235,18 @@ impl CellStore {
                         }
                         fold.push_number(number)?;
                     }
-                    kind @ (KIND_STRING | KIND_BOOL) => {
+                    kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
                         let value = literal_cell_value(&self.strings, kind, payloads[index]);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
                     _ => {
                         literal_only = false;
                         let value = reader.dense_value_at(row, col, pass);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
@@ -306,7 +311,8 @@ enum SumArg {
 
 /// The accumulator's reading of `arg`, its defined names read through
 /// `names`, or `None` for arguments the mixed path leaves to it: arrays,
-/// unions, sheet spans, intersections and missing arguments.
+/// unions and names that hold one, sheet spans, intersections and missing
+/// arguments.
 fn sum_scalar_or_range(arg: &Ast, names: NameScope<'_>, shapes: Shapes<'_>) -> Option<SumArg> {
     match arg {
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(_) => {
@@ -314,7 +320,7 @@ fn sum_scalar_or_range(arg: &Ast, names: NameScope<'_>, shapes: Shapes<'_>) -> O
         }
         Ast::DefinedName(id, _) => match names.range_family(*id) {
             Some(range) => Some(SumArg::Range(range)),
-            None if ast_produces_array(arg, shapes) => None,
+            None if ast_produces_array(arg, shapes) || has_areas(arg, names) => None,
             None => Some(SumArg::Scalar { reference: false }),
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {

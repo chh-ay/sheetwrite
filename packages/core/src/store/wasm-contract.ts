@@ -77,5 +77,7 @@ interface PivotFieldList {
   takeNames(): string[];
   /** 0 blank, 1 number, 2 text, 3 boolean, 4 mixed. */
   takeTypes(): Uint8Array;
+  /** Automatic date group bits per field: 4 months, 5 quarters, 6 years. */
+  takeDateGroups(): Uint8Array;
   free(): void;
 }

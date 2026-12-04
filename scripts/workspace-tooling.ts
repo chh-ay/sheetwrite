@@ -1,17 +1,22 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export const BUN_VERSION = "1.4.4";
-export const RUST_VERSION = "1.99.0";
-export const NODE_VERSION = "26.12.1";
-export const NPM_VERSION = "11.19.1";
+import { runEngineReleaseBuild } from "./engine-release-build.js";
+
+export const BUN_VERSION = "1.4.5";
+export const RUST_VERSION = "1.100.1";
+export const NODE_VERSION = "26.14.0";
+export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const WASM_PACK_VERSION = "0.15.0";
+export const WASM_PACK_VERSION = "0.15.1";
 export const MBX_VERSION = "1.32.0";
-/** The binaryen release wasm-pack 0.15.0 runs wasm-opt from; `install-tools.ts` pins its digests. */
-export const BINARYEN_VERSION = "version_117";
-export const CARGO_AUDIT_VERSION = "0.22.2";
-export const CARGO_LLVM_COV_VERSION = "0.8.7";
+/**
+ * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
+ * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
+ */
+export const BINARYEN_VERSION = "version_134.a";
+export const CARGO_AUDIT_VERSION = "0.23.0";
+export const CARGO_LLVM_COV_VERSION = "0.9.3";
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [
@@ -460,9 +465,21 @@ export async function runNodes(root: string, nodes: readonly CommandNode[]): Pro
   for (const node of nodes) await execute_node(root, node);
 }
 
-/** Runs independent nodes at once and fails after all of them finish. */
-async function run_concurrent_nodes(root: string, nodes: readonly CommandNode[]): Promise<void> {
-  const results = await Promise.allSettled(nodes.map((node) => execute_node(root, node)));
+/**
+ * Runs the Rust release builds at once, each without incremental compilation
+ * (`engine-release-build.ts`), and fails after all of them finish.
+ */
+async function run_rust_release_builds(root: string, nodes: readonly CommandNode[]): Promise<void> {
+  const results = await Promise.allSettled(
+    nodes.map(async (node) => {
+      console.log(`::workspace-node::${node.id}`);
+      const exit_code = await runEngineReleaseBuild(node.command, {
+        cwd: resolve(root, node.cwd ?? "."),
+        env: { ...process.env, CI: process.env.CI ?? "1" },
+      });
+      if (exit_code !== 0) throw new Error(`${node.id} failed with exit code ${exit_code}`);
+    }),
+  );
   const failures = results.flatMap((result) =>
     result.status === "rejected" ? [String(result.reason)] : [],
   );
@@ -514,7 +531,7 @@ export async function main(
     }
     return;
   }
-  if (mode === "build-rust") await run_concurrent_nodes(root, nodes);
+  if (mode === "build-rust") await run_rust_release_builds(root, nodes);
   else await runNodes(root, nodes);
 }
 

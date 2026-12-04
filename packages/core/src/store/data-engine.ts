@@ -75,6 +75,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
+import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -257,6 +258,7 @@ import type { PivotOutputCells, RecomputingCellStore } from "./wasm-contract.js"
 import { StoreWindowReader } from "./window-reader.js";
 import {
   KIND_BOOL,
+  KIND_ERROR,
   KIND_FORMULA,
   KIND_NUMBER,
   KIND_STRING,
@@ -2178,10 +2180,12 @@ export class StoreDataEngine {
     try {
       const names = list.takeNames();
       const types = list.takeTypes();
+      const date_groups = list.takeDateGroups();
       return names.map((header, field) => ({
         index: field,
         header,
         type: PIVOT_FIELD_TYPES[types[field] ?? 0] ?? "mixed",
+        automaticDateGroups: automaticDateGroups(date_groups[field] ?? 0),
       }));
     } finally {
       list.free();
@@ -3351,12 +3355,13 @@ export class StoreDataEngine {
     switch (patch.op) {
       case "set": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
-        const before = changes ? this.getCell(patch.addr) : null;
+        const before = changes || patch.style === undefined ? this.getCell(patch.addr) : null;
+        // A write without a style keeps the cell's own, as entering a value or
+        // formula does in Excel; `{}` removes it.
+        const style = patch.style ?? before?.style;
         const bounds: Range = cellRange(patch.addr);
 
-        if (
-          !this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, style: patch.style }])
-        ) {
+        if (!this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, style }])) {
           return false;
         }
 
@@ -3366,7 +3371,7 @@ export class StoreDataEngine {
             oldValue: literal_of(before.resolved),
             newValue: patch.value,
             oldStyle: before.style,
-            newStyle: patch.style,
+            newStyle: style,
           });
         }
 
@@ -4908,6 +4913,7 @@ export class StoreDataEngine {
       columns: snapshot.columns.map((column) => ({ ...column })),
       frozenRows: snapshot.frozenRows,
       frozenCols: snapshot.frozenCols,
+      activeCell: snapshot.activeCell && { ...snapshot.activeCell },
       merges,
       conditionalFormats: snapshot.conditionalFormats?.map((rule) => ({ ...rule })),
       hyperlinks: snapshot.hyperlinks?.map(cloneCellHyperlink),
@@ -5205,8 +5211,17 @@ export class StoreDataEngine {
     for (const operation of operations) {
       if (operation.op === "set") {
         // Read in operation order so a later invalid address cannot prevent earlier acknowledgements.
+        // A `set` without a style kept the cell's own, so only its value is compared.
+        const current = this.getCell(operation.addr);
         if (
-          !this.acknowledged_set_still_matches(operation.addr, operation.value, operation.style)
+          !this.acknowledged_set_still_matches(
+            operation.addr,
+            operation.value,
+            operation.style ?? current.style,
+            undefined,
+            0,
+            current,
+          )
         ) {
           continue;
         }
@@ -5758,7 +5773,8 @@ function write_columnar_value(
 function resolved_scalar(kind: number, num: number, text: string | null): CellScalar {
   if (kind === KIND_NUMBER || kind === KIND_FORMULA) return num;
   if (kind === KIND_BOOL) return num !== 0;
-  if (kind === KIND_STRING) return text;
+  // A typed error shows its code, as a formula's error does.
+  if (kind === KIND_STRING || kind === KIND_ERROR) return text;
   return null;
 }
 

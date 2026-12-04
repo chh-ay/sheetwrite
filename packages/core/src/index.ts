@@ -26,6 +26,8 @@ export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 
 export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
 
+export { shortDateFormat } from "./general-entry.js";
+
 export {
   DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS,
   type DelimitedTextOperation,
@@ -140,6 +142,8 @@ export {
   type SnapshotGridOptions,
 } from "./persistence.js";
 
+export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
+
 export { REF_CYCLE } from "./reference.js";
 
 export {
@@ -232,6 +236,7 @@ export type {
   CellRenderer,
   CellScalar,
   CellStyle,
+  CellTextRotation,
   CellValue,
   CellVerticalAlign,
   ChangeEvent,
@@ -295,6 +300,7 @@ export type {
   ExternalLinkSheet,
   ExternalLinkValue,
   FilterCondition,
+  FormatCellsTab,
   FormulaEdit,
   FormulaSheetReads,
   FormulaSuggester,
@@ -334,13 +340,18 @@ export type {
   PersistenceCommitRequest,
   PersistenceCommitResponse,
   PivotAggregation,
+  PivotCalculatedField,
+  PivotDateGroupBy,
   PivotDefinition,
+  PivotFieldGroup,
   PivotFieldType,
   PivotFilter,
   PivotLabelFilter,
   PivotLabelOp,
   PivotLayout,
   PivotResultView,
+  PivotShowValues,
+  PivotShowValuesAs,
   PivotSort,
   PivotSource,
   PivotSourceField,

@@ -1,5 +1,6 @@
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
+import { registerActiveCells, withActiveCells } from "./active-cells.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -11,11 +12,14 @@ import {
 } from "./autofilter-commands.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import {
+  cellWrapsText,
   fontFor,
   intersectingMerges,
   layoutTextLines,
   mergeAnchorAt,
+  onExcelTextLayoutInstalled,
   prepareMergeIndex,
+  turnedTextSize,
 } from "./canvas-paint.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
 import {
@@ -25,7 +29,7 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
-import { EMPTY_STYLE } from "./cell-style-fields.js";
+import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
@@ -73,11 +77,20 @@ import { registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
+import {
+  customEditorModule,
+  type LazyModule,
+  notePopoverModule,
+  objectLayerModule,
+  preloadGridUi,
+  schedulePreload,
+  sheetTabsModule,
+} from "./lazy-ui.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
-import { type NoteCell, type NotedCell, NotePopover } from "./note-popover.js";
+import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
-import { ObjectLayer } from "./object-layer.js";
+import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -85,7 +98,6 @@ import {
   pivotEntryAt,
   pivotReferenceAt,
   showPivotFields,
-  showSortPanel,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { registerPivotDialogs } from "./pivot-dialog-host.js";
@@ -114,6 +126,7 @@ import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
 import {
+  changesSheetTabs,
   insertSheet,
   registerSheetTabActions,
   runSheetKey,
@@ -121,7 +134,7 @@ import {
 } from "./sheet-commands.js";
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
-import { changesSheetTabs, SheetTabs } from "./sheet-tabs.js";
+import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
@@ -705,7 +718,10 @@ export class GridImpl implements Grid {
   private command_loads = 0;
   /** Keys pressed on the grid while they load, in order. */
   private readonly held_keys: KeyboardEvent[] = [];
-  private readonly notes: NotePopover;
+  /** The note popover, made once its code is here (see lazy-ui.ts). */
+  private notes: NotePopover | null = null;
+  /** What the note popover is made with, but its theme, which is the current one then. */
+  private readonly note_options: Omit<NotePopoverDependencies, "theme">;
   private readonly action_feedback: ActionFeedback;
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
@@ -778,10 +794,13 @@ export class GridImpl implements Grid {
   private table_styles_requested = false;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
-  /** Each sheet's selection and scroll when another sheet became active. */
+  /**
+   * Each sheet's selection and scroll when another sheet became active, with
+   * its active cell as a sheet address, which a save writes.
+   */
   private readonly sheet_views = new Map<
     SheetId,
-    { selection: Selection | null; top: number; left: number }
+    { selection: Selection | null; active: CellAddress | null; top: number; left: number }
   >();
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
@@ -835,7 +854,11 @@ export class GridImpl implements Grid {
     this.schedule_render();
   };
   private readonly dispose_store: () => void;
-  private readonly object_layer: ObjectLayer;
+  /** The object layer, made once its code is here; it loads with the first chart. */
+  private object_layer: ObjectLayer | null = null;
+  private readonly object_layer_options: ObjectLayerOptions;
+  /** The chart `selectChart` picked while the object layer's code was loading. */
+  private pending_chart: string | null = null;
   private readonly panel_host: HTMLDivElement;
   /** The side panel's width, kept for every panel this grid opens. */
   private readonly panel_width: PanelWidth;
@@ -941,6 +964,13 @@ export class GridImpl implements Grid {
     });
     registerGridDocument(this, this.document);
     this.lifetime.add(() => window.clearTimeout(this.flash_timer));
+    // Turned, stacked and spread text paints level until its painter loads.
+    this.lifetime.add(
+      onExcelTextLayoutInstalled(() => {
+        this.read_windows.invalidateData();
+        this.schedule_render();
+      }),
+    );
     registerEditDraft(this, {
       subscribe: (listener) => {
         this.edit_draft_listeners.add(listener);
@@ -966,6 +996,8 @@ export class GridImpl implements Grid {
     for (const [name, editor] of Object.entries(opts.editors ?? {})) {
       this.custom_editors.set(name, editor);
     }
+    // A grid with custom editors uses their host on the first edit of their cells.
+    if (this.custom_editors.size > 0) this.load_lazy_ui(customEditorModule);
 
     const sheet = this.sheet();
     this.max_element_height = measureMaxElementHeight();
@@ -1225,6 +1257,8 @@ export class GridImpl implements Grid {
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
     registerVisibleCells(this, () => this.visible_cells());
+    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell; it is view state.
+    registerActiveCells(this, () => this.active_cells());
 
     this.actions = this.build_actions();
 
@@ -1407,7 +1441,7 @@ export class GridImpl implements Grid {
       commit: (patches, reason) => this.document.commit(patches, reason),
       readOnly: () => this.read_only,
       onEditStart: () => {
-        this.notes.hideCard();
+        this.notes?.hideCard();
         // As in Excel, a new edit ends the cut that waits for a paste.
         this.clipboard.cancelCut();
       },
@@ -1415,12 +1449,11 @@ export class GridImpl implements Grid {
       dialogs: this.dialog_host,
     });
 
-    this.interactions.configureMenu(config, this.theme);
+    this.interactions.configureMenu(config);
 
-    this.notes = new NotePopover({
+    this.note_options = {
       host,
       scroller: this.scroller,
-      theme: this.base_theme,
       cellAt: (client_x, client_y) => {
         // The row header column is not a cell, though hit-testing clamps it to the first one.
         const left = this.viewport_el.getBoundingClientRect().left;
@@ -1450,7 +1483,7 @@ export class GridImpl implements Grid {
           : `Note for ${this.column_header(address.col)}, row ${address.row + 1}`,
       commit: (address, text) => this.setNote(address, text),
       returnFocus: () => this.host.focus(),
-    });
+    };
 
     this.overlay_painter = new OverlayPainter(this.viewport_el, {
       theme: () => this.theme,
@@ -1496,7 +1529,7 @@ export class GridImpl implements Grid {
     this.dom_overlay.setRenderers(this.custom_renderers);
     this.dom_overlay.setTheme(this.theme);
 
-    this.object_layer = new ObjectLayer({
+    this.object_layer_options = {
       viewport: this.viewport_el,
       scroller: this.scroller,
       store: this.store,
@@ -1526,9 +1559,7 @@ export class GridImpl implements Grid {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
       },
-    });
-
-    this.object_layer.sync();
+    };
     // The grid emits no selection at construction; start from the real one so
     // the first re-emit (an undo, say) does not count as a move.
     this.last_selection_key = JSON.stringify(this.getSelection());
@@ -1610,6 +1641,10 @@ export class GridImpl implements Grid {
       previewWindow: () => this.format_preview,
     });
 
+    // With their code here (a page that has preloaded it), the lazy parts are
+    // made at once, as when they were part of the first load.
+    this.mount_lazy_ui();
+    this.sync_objects();
     if (config?.tabs !== false) this.build_tab_bar();
 
     this.dispose_store = this.store.on("change", (event) => this.on_store_change(event));
@@ -1631,8 +1666,13 @@ export class GridImpl implements Grid {
     this.attach_panels();
     // A host store built before an engine stop starts this grid read-only.
     if (this.engine_generation !== engineGeneration()) this.on_engine_failed(engineFailedError());
+    // Excel always has an active cell, so selection commands work from the
+    // start. Setting it moves no focus; a host's own `setSelection` replaces it.
+    this.selection.set(this.start_selection());
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
+    // The lazy grid UI loads once this first frame has painted and the page is idle.
+    schedulePreload(this.host, this.lifetime.signal, () => this.preload_ui());
     // Registered last: a constructor that throws earlier leaves no listener
     // behind. A trap in the first paint reaches `on_engine_failed` through `onEngineTrap`.
     this.remove_engine_failure_listener = onEngineFailure((failure) =>
@@ -1718,8 +1758,8 @@ export class GridImpl implements Grid {
 
     // A note edit holds a data address that a structure change moves; geometry
     // changes move the shown card away from its cell.
-    if (change === "structure") this.notes.dismiss();
-    else if (change === "view") this.notes.hideCard();
+    if (change === "structure") this.notes?.dismiss();
+    else if (change === "view") this.notes?.hideCard();
 
     if (effects & (REBUILD_ROWS | RECONCILE_VIEW)) this.rebuild_index();
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
@@ -1769,11 +1809,11 @@ export class GridImpl implements Grid {
       )
     ) {
       this.aria_mirror.bumpVersion();
-      this.notes.refresh();
+      this.notes?.refresh();
     }
 
     // Chart edits, undo and sheet changes all arrive here.
-    this.object_layer.sync();
+    this.sync_objects();
     this.schedule_render();
     for (const fn of this.listeners.change) fn(event);
     this.queue_command_state_change();
@@ -2120,8 +2160,18 @@ export class GridImpl implements Grid {
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
+    const tabs = sheetTabsModule.loaded;
+    if (tabs) this.mount_tabs(tabs.SheetTabs);
+    this.sync_tab_bar_theme();
+    this.render_tabs();
+  }
+
+  /** Fill the tab bar with its tabs once their code is here. */
+  private mount_tabs(sheet_tabs: typeof SheetTabs): void {
+    const bar = this.tab_bar;
+    if (!bar) return;
     const tab_actions = this.sheet_tab_actions(() => this.sheet_tabs);
-    this.sheet_tabs = new SheetTabs(bar, {
+    this.sheet_tabs = new sheet_tabs(bar, {
       onActivate: (id) => this.setActiveSheet(id),
       focusSheet: () => this.host.focus({ preventScroll: true }),
       onAdd: (index) => insertSheet(this, index),
@@ -2134,8 +2184,6 @@ export class GridImpl implements Grid {
       readOnly: this.read_only,
       icons: () => this.config?.icons,
     });
-    this.sync_tab_bar_theme();
-    this.render_tabs();
   }
 
   /**
@@ -2155,8 +2203,87 @@ export class GridImpl implements Grid {
     this.panel_host.style.bottom = `${this.tab_bar_height}px`;
   }
 
+  /**
+   * Show the sheets in the tab bar. The tabs' code loads at once for a
+   * workbook with several sheets or tabs the host asked for, else at idle.
+   */
   private render_tabs(): void {
-    this.sheet_tabs?.update(this.store.getWorkbook().sheets, this.active_sheet);
+    if (this.sheet_tabs) {
+      this.sheet_tabs.update(this.store.getWorkbook().sheets, this.active_sheet);
+    } else if (
+      this.tab_bar &&
+      (this.config?.tabs === true || this.store.getWorkbook().sheets.length > 1)
+    ) {
+      this.load_lazy_ui(sheetTabsModule);
+    }
+  }
+
+  /** Load `module` at once, then build the grid UI it holds. */
+  private load_lazy_ui(module: LazyModule<unknown>): void {
+    if (module.loaded) return;
+    module.load().then(
+      () => this.mount_lazy_ui(),
+      (error: unknown) => reportError(error),
+    );
+  }
+
+  /** Load every lazy grid UI module, then build what this grid lacks. */
+  private preload_ui(): void {
+    preloadGridUi().then(
+      () => this.mount_lazy_ui(),
+      (error: unknown) => reportError(error),
+    );
+  }
+
+  /**
+   * Build the note popover, the object layer and the tabs that this grid
+   * lacks and whose code has arrived (see lazy-ui.ts).
+   */
+  private mount_lazy_ui(): void {
+    if (this.lifetime.closed) return;
+    const notes = notePopoverModule.loaded;
+    if (notes && !this.notes) {
+      // Made on first use, perhaps after a theme switch: it seeds the grid's
+      // widget theme, so it takes the grid's current one.
+      this.notes = new notes.NotePopover({ ...this.note_options, theme: this.base_theme });
+      this.schedule_render();
+    }
+    const objects = objectLayerModule.loaded;
+    if (objects && !this.object_layer) {
+      const layer = new objects.ObjectLayer(this.object_layer_options);
+      this.object_layer = layer;
+      layer.sync();
+      if (this.pending_chart !== null) layer.select(this.pending_chart);
+      this.pending_chart = null;
+      this.schedule_render();
+    }
+    const tabs = sheetTabsModule.loaded;
+    if (tabs && this.tab_bar && !this.sheet_tabs) {
+      this.mount_tabs(tabs.SheetTabs);
+      this.sync_tab_bar_theme();
+      this.render_tabs();
+    }
+  }
+
+  /** Match the object layer to the active sheet's charts; its code loads with the first chart. */
+  private sync_objects(): void {
+    if (this.object_layer) this.object_layer.sync();
+    else if (this.object_layer_options.charts().length > 0) this.load_lazy_ui(objectLayerModule);
+  }
+
+  /** Run `use` on the note popover now, or once its code arrives. */
+  private with_notes(use: (notes: NotePopover) => void): void {
+    if (this.notes) {
+      use(this.notes);
+      return;
+    }
+    notePopoverModule.load().then(
+      () => {
+        this.mount_lazy_ui();
+        if (this.notes) use(this.notes);
+      },
+      (error: unknown) => reportError(error),
+    );
   }
 
   private first_col(): number {
@@ -2670,8 +2797,10 @@ export class GridImpl implements Grid {
 
   private reposition_editor(content_top: number, scroll_left: number): void {
     this.interactions.reposition(content_top, scroll_left);
-    this.notes.reposition();
-    this.object_layer.place(content_top, scroll_left);
+    if (this.notes) this.notes.reposition();
+    // A sheet with notes shows their cards on hover, and some stay shown.
+    else if (this.sheet().notes?.length) this.load_lazy_ui(notePopoverModule);
+    this.object_layer?.place(content_top, scroll_left);
   }
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */
@@ -2740,8 +2869,10 @@ export class GridImpl implements Grid {
     if (row === null) return;
 
     const cell = this.note_cell(row, address.col);
-    if (this.read_only) this.notes.showCard(cell);
-    else this.notes.edit(cell);
+    this.with_notes((notes) => {
+      if (this.read_only) notes.showCard(cell);
+      else notes.edit(cell);
+    });
   }
 
   beginEdit(row: number, col: number, initial?: string, selectAll = false): void {
@@ -2842,7 +2973,8 @@ export class GridImpl implements Grid {
     const selection_key = JSON.stringify(selection);
     if (selection_key !== this.last_selection_key) {
       this.last_selection_key = selection_key;
-      this.object_layer.select(null);
+      this.object_layer?.select(null);
+      this.pending_chart = null;
     }
 
     const focus = this.selection.focusCell;
@@ -3028,17 +3160,19 @@ export class GridImpl implements Grid {
         if (!cell) continue;
         const { value, style } = cell;
         const text = cellScalarToText(value);
-        if (!style.wrap && !text.includes("\n")) continue;
+        const rotation = style.textRotation;
+        if (!rotation && !cellWrapsText(style) && !text.includes("\n")) continue;
         const width =
           merge_widths.get(row * sheet.columns.length + col) ?? sheet.columns[col]!.width;
         const font_size = style.fontSize ?? fallback_font_size;
         context.font = fontFor(this.content_theme, style);
-        const line_count = layoutTextLines(
-          context,
-          text,
-          Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING),
-        ).length;
-        required = Math.max(required, Math.ceil(line_count * font_size * 1.2 + 8));
+        const text_height = rotation
+          ? turnedTextSize(context, text, rotation, font_size).height
+          : layoutTextLines(context, text, Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING))
+              .length *
+            font_size *
+            1.2;
+        required = Math.max(required, Math.ceil(text_height + 8));
       }
       required_heights[required_index] = required;
     }
@@ -3052,6 +3186,8 @@ export class GridImpl implements Grid {
     target_offset: number,
     widths: Float64Array,
   ): void {
+    const fallback_font_size =
+      Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.content_theme.font)?.[1] ?? "") || 12;
     for (let row = view.rows.start; row < view.rows.end; row++) {
       for (let column_index = 0; column_index < columns.length; column_index++) {
         const col = columns[column_index]!;
@@ -3065,8 +3201,14 @@ export class GridImpl implements Grid {
           style.numberFormat ?? column.numberFormat,
           column.numberLocale,
         );
-        for (const line of text.split("\n")) {
-          width = Math.max(width, context.measureText(line).width + CELL_TEXT_HORIZONTAL_PADDING);
+        if (style.textRotation) {
+          const font_size = style.fontSize ?? fallback_font_size;
+          const turned = turnedTextSize(context, text, style.textRotation, font_size);
+          width = Math.max(width, turned.width + CELL_TEXT_HORIZONTAL_PADDING);
+        } else {
+          for (const line of text.split("\n")) {
+            width = Math.max(width, context.measureText(line).width + CELL_TEXT_HORIZONTAL_PADDING);
+          }
         }
         widths[target_offset + column_index] = width;
       }
@@ -3435,6 +3577,7 @@ export class GridImpl implements Grid {
     else {
       this.sheet_views.set(this.active_sheet, {
         selection: this.getSelection(),
+        active: this.getActiveSheetCell(),
         top: this.scroller.scrollTop,
         left: this.scroller.scrollLeft,
       });
@@ -3442,7 +3585,7 @@ export class GridImpl implements Grid {
 
     this.interactions.reconcile("sheet");
     this.hidden_active = null;
-    this.notes.dismiss();
+    this.notes?.dismiss();
     this.cancel_auto_fit();
     this.dom_overlay.reset();
     this.mutation_revisions.clear();
@@ -3458,12 +3601,9 @@ export class GridImpl implements Grid {
     this.datasource_controller.reset(sheet.rowCount);
 
     // As in Excel, a sheet shows the selection and scroll it was left with;
-    // a spreadsheet's sheet shown for the first time has A1 selected.
+    // a sheet shown for the first time opens on its saved active cell.
     const view = this.sheet_views.get(id);
-    const first_cell =
-      this.presentation === "spreadsheet" && !isDashboard(sheet) && this.geometry.rowCount > 0
-        ? { kind: "cell" as const, addr: { sheet: id, row: 0, col: this.first_col() } }
-        : null;
+    const first_cell = this.start_selection();
     this.selection.set(view ? view.selection : first_cell);
     // Rows or columns removed while the sheet was away can leave the old active cell outside it.
     const focus = this.selection.focusCell;
@@ -3474,12 +3614,48 @@ export class GridImpl implements Grid {
     this.scroller.scrollLeft = view?.left ?? 0;
     this.read_windows.noteViewportMoved();
 
-    this.object_layer.sync();
+    this.sync_objects();
     this.apply_layout();
     this.render_tabs();
     for (const fn of this.listeners["active-sheet"]) fn({ sheet: id });
     this.emit_selection();
     this.render();
+  }
+
+  /**
+   * The selection a sheet opens with. Excel always has an active cell: the
+   * one saved with the sheet (`Sheet.activeCell`) while its row and column
+   * show, else the top-left cell that shows. None on a dashboard or a sheet
+   * without rows.
+   */
+  private start_selection(): Selection | null {
+    const sheet = this.sheet();
+    const id = this.active_sheet;
+    if (isDashboard(sheet) || this.geometry.rowCount === 0) return null;
+
+    const saved = sheet.activeCell;
+    const row = saved ? this.to_view_row(saved.row) : null;
+    if (
+      saved &&
+      row !== null &&
+      saved.col >= this.first_col() &&
+      saved.col <= this.last_col() &&
+      sheet.columns[saved.col]?.visible !== false
+    ) {
+      return { kind: "cell", addr: { sheet: id, row, col: saved.col } };
+    }
+    return { kind: "cell", addr: { sheet: id, row: 0, col: this.first_col() } };
+  }
+
+  /** Each shown sheet's active cell, as sheet rows, for a save (see `registerActiveCells`). */
+  private active_cells(): Map<SheetId, { row: number; col: number }> {
+    const cells = new Map<SheetId, { row: number; col: number }>();
+    for (const [id, view] of this.sheet_views) {
+      if (view.active) cells.set(id, { row: view.active.row, col: view.active.col });
+    }
+    const current = this.getActiveSheetCell();
+    if (current) cells.set(this.active_sheet, { row: current.row, col: current.col });
+    return cells;
   }
 
   getActiveSheet(): SheetId {
@@ -3928,6 +4104,14 @@ export class GridImpl implements Grid {
     return { dialogs: this.dialog_host, cells: this.cell_commands() };
   }
 
+  /** Data › Custom Sort; the command and its dialog load the first time it opens. */
+  private custom_sort(): void {
+    this.load_command(import("./sort-dialog.js"), ({ sortDialogCommand: sort_dialog }) => {
+      if (this.lifetime.closed) return;
+      sort_dialog({ dialogs: this.dialog_host, cells: this.cell_commands() });
+    });
+  }
+
   /** What the commands of `cell-commands.ts` use; built on first use. */
   private cell_commands(): CellCommandsHost {
     this.cell_commands_host ??= {
@@ -3943,9 +4127,9 @@ export class GridImpl implements Grid {
           import("./dialog.js"),
           (dialogs, host) => dialogs.insertDeleteDialog(host, insert, wide).result,
         ),
-      formatCellsDialog: () =>
+      formatCellsDialog: (tab) =>
         this.open_dialog(import("./format-cells.js"), (dialogs, host) =>
-          dialogs.formatSelectionDialog(host, this.style_deps, this.theme.font, (preview) => {
+          dialogs.formatSelectionDialog(host, this.style_deps, this.theme.font, tab, (preview) => {
             this.format_preview = preview;
             this.read_windows.invalidateData();
             this.schedule_render();
@@ -4131,7 +4315,7 @@ export class GridImpl implements Grid {
     if (read_only) {
       this.cancel_auto_fit();
       this.interactions.reconcile("read-only");
-      this.notes.dismiss();
+      this.notes?.dismiss();
     }
     this.aria_mirror.setReadOnly(read_only);
 
@@ -4169,7 +4353,7 @@ export class GridImpl implements Grid {
     this.toolbar_height = 0;
     this.create_toolbar(config);
 
-    this.interactions.configureMenu(config, this.base_theme);
+    this.interactions.configureMenu(config);
 
     this.reset_find_bar();
 
@@ -4225,10 +4409,11 @@ export class GridImpl implements Grid {
         "Sheetwrite: the injected Store does not support snapshot export",
       );
     }
-    if (snapshot.workbook.activeSheet === this.active_sheet) return snapshot;
+    // The grid's own view state: the sheet it shows and each sheet's active cell.
     return {
       ...snapshot,
       workbook: { ...snapshot.workbook, activeSheet: this.active_sheet },
+      sheets: withActiveCells(this, snapshot.sheets),
     };
   }
 
@@ -4290,7 +4475,7 @@ export class GridImpl implements Grid {
     if (next === this.zoom) return;
     this.zoom = next;
     this.apply_zoomed_theme();
-    this.notes.hideCard();
+    this.notes?.hideCard();
   }
 
   getZoom(): number {
@@ -4319,7 +4504,7 @@ export class GridImpl implements Grid {
     this.theme = this.with_adaptive_gutter(scaled, this.sheet().rowCount);
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
-    this.object_layer.setTheme(this.theme);
+    this.object_layer?.setTheme(this.theme);
     this.sync_tab_bar_theme();
     this.rebuild_index();
     this.rebuild_column_index();
@@ -4672,7 +4857,9 @@ export class GridImpl implements Grid {
   selectChart(id: string | null, sheet: SheetId = this.active_sheet): void {
     if (id !== null && sheet !== this.active_sheet) this.setActiveSheet(sheet);
     // Charts on other sheets are never selected, so there is nothing to deselect there.
-    if (sheet === this.active_sheet) this.object_layer.select(id);
+    if (sheet !== this.active_sheet) return;
+    if (this.object_layer) this.object_layer.select(id);
+    else this.pending_chart = id;
   }
 
   /**
@@ -4718,7 +4905,14 @@ export class GridImpl implements Grid {
     // refuses focus. The host takes its width first: a focus in a host still
     // shrunk to its content would scroll the body and leave it scrolled.
     this.panel_host.hidden = !is_open;
-    if (is_open !== was_open) {
+    // A panel that replaces another opens at its own remembered width.
+    let width_changed = false;
+    if (panel) {
+      const old_width = was_open ? this.panel_width.value : 0;
+      this.panel_width.select(panel.title);
+      width_changed = was_open && this.panel_width.value !== old_width;
+    }
+    if (is_open !== was_open || width_changed) {
       this.place_panel();
       this.sync_sizer();
       this.render();
@@ -4934,6 +5128,20 @@ export class GridImpl implements Grid {
       },
       setVerticalAlign: (vertical_align) =>
         this.style_actions.applyStyle({ verticalAlign: vertical_align }),
+      stepIndent: (direction) => {
+        const { indent = 0, align } = this.getFocusCellStyle();
+        const next = indent + direction;
+        if (next < 0 || next > MAX_CELL_INDENT) return;
+
+        // Excel's Increase Indent keeps Right and Distributed (Indent) and
+        // makes every other alignment Left (Indent).
+        const keeps_align = direction < 0 || align === "right" || align === "distributed";
+        this.style_actions.applyStyle(
+          keeps_align ? { indent: next || undefined } : { indent: next, align: "left" },
+        );
+      },
+      setTextRotation: (rotation) =>
+        this.style_actions.applyStyle({ textRotation: rotation || undefined }),
       toggleWrap: () => this.style_actions.applyStyle({ wrap: !this.getFocusCellStyle().wrap }),
       setNumberFormat: (code) => this.style_actions.applyStyle({ numberFormat: code ?? undefined }),
       stepDecimals: (direction) => {
@@ -4980,7 +5188,7 @@ export class GridImpl implements Grid {
         const f = this.selection.focusCell;
         if (f) this.setViewSort([{ col: f.col, ascending }]);
       },
-      customSort: () => showSortPanel(this),
+      customSort: () => this.custom_sort(),
       // As in Excel, row and column commands act on every row or column of the
       // selection, not only the active cell's.
       insertRowAbove: () => {
@@ -5105,7 +5313,7 @@ export class GridImpl implements Grid {
 
         const cell = this.note_cell(focus.row, focus.col);
         this.scrollToCell({ sheet: this.active_sheet, row: cell.row, col: cell.col });
-        this.notes.edit(cell);
+        this.with_notes((notes) => notes.edit(cell));
       },
       deleteNote: () => {
         const focus = this.selection.focusCell;
@@ -5137,8 +5345,10 @@ export class GridImpl implements Grid {
         );
       },
       showAllNotes: () => {
-        this.notes.toggleAllShown();
-        this.emit_command_state_change();
+        this.with_notes((notes) => {
+          notes.toggleAllShown();
+          this.emit_command_state_change();
+        });
       },
       pickFromList: () => {
         const focus = this.selection.focusCell;
@@ -5309,7 +5519,7 @@ export class GridImpl implements Grid {
       };
     }
     if (command === "showAllNotes") {
-      return { disabled: false, activity: this.notes.allShown ? "active" : "inactive" };
+      return { disabled: false, activity: this.notes?.allShown ? "active" : "inactive" };
     }
     if (command === "importXlsx") {
       return {
@@ -5900,8 +6110,8 @@ export class GridImpl implements Grid {
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());
     cleanup(() => this.interactions.destroy());
-    cleanup(() => this.notes.destroy());
-    cleanup(() => this.object_layer.destroy());
+    cleanup(() => this.notes?.destroy());
+    cleanup(() => this.object_layer?.destroy());
     cleanup(() =>
       this.resolution_media_query?.removeEventListener("change", this.on_resolution_change),
     );
