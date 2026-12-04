@@ -10,6 +10,8 @@ import { canvasPainted, cellValue, expect, test } from "./fixtures.js";
 declare global {
   interface Window {
     __sheetwriteVueWorkbench?: { grid: Grid };
+    /** Set when a frame showed the grid's cells without its sheet tabs. */
+    __cellsWithoutTabs?: boolean;
   }
 }
 
@@ -130,27 +132,32 @@ test("sheet tabs and the command toolbar stay keyboard-operable at any width, an
 test("a workbook with several sheets shows its cells only with its tabs @portability", async ({
   page,
 }) => {
-  // The tabs' code loads on first use; hold it back to see what shows meanwhile.
-  const requested = Promise.withResolvers<void>();
+  // Each frame, note whether the cells show without their tabs.
+  await page.addInitScript(() => {
+    const frame = (): void => {
+      const canvas = document.querySelector<HTMLElement>(".sw-vuewb-app .sheetwrite-canvas");
+      const shown = canvas !== null && canvas.checkVisibility({ visibilityProperty: true });
+      const tabs = document.querySelector('.sw-vuewb-app .sheetwrite-tabbar [role="tab"]');
+      if (shown && !tabs) window.__cellsWithoutTabs = true;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  // The tabs' code loads with the engine; hold it back past the engine's load.
   const release = Promise.withResolvers<void>();
   await page.route(/\/sheet-tabs[.-][^/]*\.js$/, async (route) => {
-    requested.resolve();
     await release.promise;
     await route.continue();
   });
+  const engine = page.waitForResponse(/\.wasm$/);
   await page.goto("/vue/");
-  await requested.promise;
-  await expect
-    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteVueWorkbench?.grid)), {
-      timeout: 15_000,
-    })
-    .toBe(true);
-  const canvas = page.locator(`${GRID} .sheetwrite-canvas`);
-  await expect(canvas).toBeHidden();
+  await engine;
+  await page.waitForTimeout(1_000);
 
   release.resolve();
   await expect(page.getByRole("tab", { name: "Orders sheet" })).toBeVisible();
-  await expect(canvas).toBeVisible();
+  await expect(page.locator(`${GRID} .sheetwrite-canvas`)).toBeVisible();
+  expect(await page.evaluate(() => window.__cellsWithoutTabs)).toBeUndefined();
 });
 
 test("mutation policy is reset-bound, and read-only is a live option", async ({ page }) => {
