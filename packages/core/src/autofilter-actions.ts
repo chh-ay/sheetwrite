@@ -5,10 +5,10 @@ import { colToA1 } from "./a1.js";
 import { AutoFilterMenu, type AutoFilterMenuRequest } from "./autofilter-menu.js";
 import { parseCellInput } from "./cell-input.js";
 import { formatNumber } from "./number-format.js";
-import { autoFilterBody, lowerBound } from "./store/autofilter.js";
+import { autoFilterBody, type FilterScope, filterScopeAt, lowerBound } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { CellScalar, Column } from "./types/cell.js";
+import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { Sheet } from "./types/document.js";
 import type { Grid, IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -31,6 +31,12 @@ export interface AutoFilterHost {
   readonly adopt: (dispose: () => void) => void;
   /** Tell the user `message` in an alert dialog, as when Excel refuses a sort. */
   readonly alert: (title: string, message: string) => void;
+  /** Set or clear `col`'s filter in the table `tableId`, else in the worksheet AutoFilter. */
+  readonly setColumnFilter: (
+    tableId: string | undefined,
+    col: number,
+    filter: ColumnFilter | null,
+  ) => void;
 }
 
 /** Most values a dropdown lists, as Excel's list shows at most 10,000. */
@@ -55,9 +61,9 @@ export function filterMenuOf(host: AutoFilterHost): AutoFilterMenu {
   return built;
 }
 
-/** Open the dropdown of `col`'s header cell, as its button or Alt+Down does. */
-export function openAutoFilterMenu(host: AutoFilterHost, col: number): void {
-  const request = auto_filter_request(host, col);
+/** Open the dropdown of the header cell at sheet `row`, `col`, as its button or Alt+Down does. */
+export function openAutoFilterMenu(host: AutoFilterHost, row: number, col: number): void {
+  const request = auto_filter_request(host, row, col);
   if (request) filterMenuOf(host).open(request);
 }
 
@@ -91,13 +97,21 @@ export function filterColumnKind(
   return numbers >= texts ? "number" : "text";
 }
 
-/** What the dropdown of `col` shows and does; `null` without an AutoFilter there. */
-function auto_filter_request(host: AutoFilterHost, col: number): AutoFilterMenuRequest | null {
+/**
+ * What the dropdown of the header cell at sheet `row`, `col` shows and does;
+ * `null` without an AutoFilter, the worksheet's or a table's, there.
+ */
+function auto_filter_request(
+  host: AutoFilterHost,
+  row: number,
+  col: number,
+): AutoFilterMenuRequest | null {
   const { grid } = host;
   const sheet = host.sheet();
-  const range = sheet.autoFilter?.range;
+  const scope = filterScopeAt(sheet, row, col);
+  const range = scope?.autoFilter?.range;
   const engine = storeEngine(grid.store);
-  if (!range || !engine || col < range.start.col || col > range.end.col) return null;
+  if (!scope || !range || !engine) return null;
   const anchor = host.anchor(range.start.row, col);
   if (!anchor) return null;
 
@@ -105,6 +119,7 @@ function auto_filter_request(host: AutoFilterHost, col: number): AutoFilterMenuR
   const { values, formats, counts, kept, rows, total } = autoFilterValues(
     engine,
     sheet,
+    scope,
     col,
     AUTO_FILTER_VALUE_LIMIT,
   );
@@ -143,7 +158,7 @@ function auto_filter_request(host: AutoFilterHost, col: number): AutoFilterMenuR
     kept,
     rows,
     total,
-    filter: grid.getColumnFilters().get(col),
+    filter: scope.filters.get(col),
     format,
     parse: (text) => {
       const value = parseCellInput(text, kind === "date" ? "date" : "number");
@@ -152,27 +167,30 @@ function auto_filter_request(host: AutoFilterHost, col: number): AutoFilterMenuR
     // The header cell is selected, so this is off only while the grid is read-only.
     canSort: !grid.getCommandState("sortAsc").disabled,
     sort: (ascending) => {
-      const current = host.sheet().autoFilter?.range;
+      // As in Excel, a table sorts its data rows, never its totals row.
+      const current = filterScopeAt(host.sheet(), row, col)?.autoFilter?.range;
       if (!current) return;
       const result = grid.sortRange(current, [{ col, ascending }], { hasHeader: true });
       if (result.status === "rejected") host.alert("Sort", result.issues[0]?.message ?? "");
     },
-    apply: (filter) => grid.setColumnFilter(col, filter),
+    apply: (filter) => host.setColumnFilter(scope.table?.id, col, filter),
     closed: () => host.host.focus({ preventScroll: true }),
   };
 }
 
 /**
- * What the dropdown of `col` lists: the distinct values of the AutoFilter's
- * rows below its header that the other columns' filters keep, as Excel lists
- * them, with the number format of each one's first cell and how many of those
- * rows hold it; of those values, the ones the column's own filter keeps
- * (`null` when it has none, so every listed value is kept); how many rows the
- * other filters keep; and how many rows the list has below its header.
+ * What the dropdown of `col` lists: the distinct values of the rows below
+ * the header of `scope`'s AutoFilter that its other columns' filters keep,
+ * as Excel lists them, with the number format of each one's first cell and
+ * how many of those rows hold it; of those values, the ones the column's own
+ * filter keeps (`null` when it has none, so every listed value is kept); how
+ * many rows the other filters keep; and how many rows the list has below its
+ * header.
  */
 export function autoFilterValues(
   engine: StoreDataEngine,
   sheet: Sheet,
+  scope: FilterScope,
   col: number,
   limit: number,
 ): {
@@ -183,12 +201,12 @@ export function autoFilterValues(
   rows: number;
   total: number;
 } {
-  if (!sheet.autoFilter) {
+  if (!scope.autoFilter) {
     return { values: [], formats: [], counts: new Uint32Array(), kept: null, rows: 0, total: 0 };
   }
-  const body = autoFilterBody(sheet.autoFilter);
+  const body = autoFilterBody(scope.autoFilter);
   const total = body.end - body.start + 1;
-  const filters = new Map(sheet.filters ?? []);
+  const filters = new Map(scope.filters);
   const own = filters.get(col);
   filters.delete(col);
   const only = filters.size > 0 ? engine.filteredRows(sheet.id, filters) : undefined;

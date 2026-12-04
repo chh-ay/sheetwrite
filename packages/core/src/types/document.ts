@@ -2,11 +2,13 @@
 // No runtime values live here.
 
 import type {
+  CellErrorCode,
   CellHyperlink,
   CellScalar,
   CellStyle,
   CellValue,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition } from "./chart.js";
@@ -126,93 +128,6 @@ export interface SortKey {
   col: number;
   /** `true` sorts smallest first (A to Z for text); `false` the reverse. */
   ascending: boolean;
-}
-
-/**
- * One column's filter predicate. All active column filters AND together;
- * matching is against the cell's resolved value (text or number).
- */
-export type ColumnFilter =
-  | { kind: "values"; values: readonly CellScalar[] }
-  | { kind: "contains"; text: string; matchCase?: boolean }
-  | { kind: "compare"; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq"; value: number }
-  | { kind: "empty" }
-  | { kind: "nonEmpty" }
-  | CustomColumnFilter
-  | { kind: "dynamic"; type: DynamicDateFilter };
-
-/**
- * An Excel Date Filter that needs no value. It picks dates relative to today,
- * as the computer's clock gives it when the filter applies (`today`,
- * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates in a
- * quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as All Dates in
- * the Period. Weeks start on Sunday. The names are those of Excel's XLSX
- * `dynamicFilter`.
- */
-export type DynamicDateFilter =
-  | "tomorrow"
-  | "today"
-  | "yesterday"
-  | "nextWeek"
-  | "thisWeek"
-  | "lastWeek"
-  | "nextMonth"
-  | "thisMonth"
-  | "lastMonth"
-  | "nextQuarter"
-  | "thisQuarter"
-  | "lastQuarter"
-  | "nextYear"
-  | "thisYear"
-  | "lastYear"
-  | "yearToDate"
-  | "Q1"
-  | "Q2"
-  | "Q3"
-  | "Q4"
-  | "M1"
-  | "M2"
-  | "M3"
-  | "M4"
-  | "M5"
-  | "M6"
-  | "M7"
-  | "M8"
-  | "M9"
-  | "M10"
-  | "M11"
-  | "M12";
-
-/**
- * Excel's custom AutoFilter: one or two conditions joined by AND or OR. A
- * condition matches as a COUNTIF criterion does: text compares without case,
- * and `*` and `?` in text are wildcards (`~` escapes them).
- */
-export interface CustomColumnFilter {
-  kind: "custom";
-  /** How the two conditions combine; ignored with one condition. */
-  join: "and" | "or";
-  conditions: readonly [FilterCondition] | readonly [FilterCondition, FilterCondition];
-}
-
-/** One condition of a {@link CustomColumnFilter}. */
-export interface FilterCondition {
-  /**
-   * The comparison. `beginsWith`, `endsWith`, `contains` and `notContains`
-   * take text; the others take a number (a date is its serial) or text.
-   */
-  op:
-    | "eq"
-    | "neq"
-    | "gt"
-    | "gte"
-    | "lt"
-    | "lte"
-    | "beginsWith"
-    | "endsWith"
-    | "contains"
-    | "notContains";
-  value: number | string;
 }
 
 /** Excel's AutoFilter on a sheet: filter buttons on the first row of `range`. */
@@ -621,7 +536,7 @@ export interface SnapshotCell {
   rowOffset: number;
   /** Column of the cell, counted from the block's first column. */
   colOffset: number;
-  /** The cell's content: a literal value, a formula, or a reference. */
+  /** The cell's content: a literal value, a typed error, a formula, or a reference. */
   value: CellValue;
   /** The cell's own style, over its column's default. */
   style?: CellStyle;
@@ -642,6 +557,11 @@ export interface PackedCellBlock {
   formulas?: Array<[offset: number, source: string]>;
   /** Cells that refer to another cell, as row-major offset and the cell they show. */
   refs?: Array<[offset: number, target: CellAddress]>;
+  /**
+   * Cells that hold a typed error constant, such as `#N/A`, as row-major
+   * offset and the error. Its entry in `values` is the error's text.
+   */
+  errors?: Array<[offset: number, error: CellErrorCode]>;
   /** The distinct styles the block uses; `styleIds` points into it. */
   styleTable?: CellStyle[];
   /** One index into `styleTable` per cell, in the same order as `values`. */

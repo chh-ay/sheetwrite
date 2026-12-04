@@ -10,7 +10,7 @@ import {
 
 import { xlsxAddon } from "../src/addon.js";
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
-import { rawXlsx, worksheet } from "./raw-opc.js";
+import { rawXlsx, TRANSITIONAL_MAIN, TRANSITIONAL_REL, worksheet } from "./raw-opc.js";
 import { book, collectWarnings, partText, range, sheet, sheetAt } from "./workbook-fixtures.js";
 
 beforeAll(async () => {
@@ -223,5 +223,84 @@ describe("AutoFilter XLSX interchange", () => {
     expect(imported.filters).toEqual([
       [1, { kind: "custom", join: "and", conditions: [{ op: "gt", value: 5 }] }],
     ]);
+  });
+
+  it("round-trips a table's column filters through its table part and shows the rows they hid", async () => {
+    const source = orders([]);
+    const orders_sheet = sheetAt(source);
+    delete orders_sheet.autoFilter;
+    delete orders_sheet.filters;
+    const filters: (ColumnFilter | undefined)[] = [
+      { kind: "values", values: ["apple", "banana", "fig"] },
+      { kind: "custom", join: "and", conditions: [{ op: "gte", value: 5 }] },
+      undefined,
+    ];
+    orders_sheet.tables = [
+      {
+        id: "t1",
+        name: "Orders",
+        range: range("s1", 0, 0, 5, 2),
+        columns: ["Item", "Qty", "Rate"].map((name, index) => {
+          const filter = filters[index];
+          return { id: `c${index}`, name, ...(filter ? { filter } : {}) };
+        }),
+        headerRow: true,
+        totalsRow: true,
+        autoFilter: { name: "autoFilter", attributes: { ref: "A1:C5" }, text: "", children: [] },
+      },
+    ];
+    const store = SheetwriteStore.fromSnapshot(source);
+    const bytes = await toXlsxWorkbook(store);
+    store.dispose();
+    expect(partText(bytes, "xl/tables/table1.xml")).toContain(
+      '<autoFilter ref="A1:C5"><filterColumn colId="0"><filters><filter val="apple"/><filter val="banana"/><filter val="fig"/></filters></filterColumn><filterColumn colId="1"><customFilters><customFilter operator="greaterThanOrEqual" val="5"/></customFilters></filterColumn></autoFilter>',
+    );
+    const again = sheetAt(await backend.fromXlsxWorkbook(bytes));
+    expect(again.tables?.[0]?.columns.map((column) => column.filter)).toEqual(filters);
+    expect(again.tables?.[0]?.autoFilter?.children).toEqual([]);
+    expect(again.rowMeta ?? []).toEqual([]);
+    // apple (qty 3), Apricot and fig fail a filter; the totals row stays.
+    const xml = partText(bytes, "xl/worksheets/sheet1.xml");
+    const hidden = [...xml.matchAll(/<row r="(\d+)"[^>]* hidden="1"/g)].map((match) => match[1]);
+    expect(hidden).toEqual(["2", "3", "5"]);
+
+    // Excel's own table part: a top 10 filter Sheetwrite keeps as XML beside
+    // a value list it applies, and the row that value list hid.
+    const table_part = "xl/tables/table1.xml";
+    const excel = await backend.fromXlsxWorkbook(
+      rawXlsx({
+        sheets: [
+          {
+            name: "Raw",
+            xml: worksheet(
+              '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>Qty</t></is></c></row>' +
+                '<row r="2"><c r="A2" t="inlineStr"><is><t>apple</t></is></c><c r="B2"><v>7</v></c></row>' +
+                '<row r="3" hidden="1"><c r="A3" t="inlineStr"><is><t>fig</t></is></c><c r="B3"><v>3</v></c></row></sheetData>' +
+                '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>',
+            ),
+            relationships: `<Relationship Id="rId1" Type="${TRANSITIONAL_REL}/table" Target="../tables/table1.xml"/>`,
+          },
+        ],
+        extraOverrides: [
+          `<Override PartName="/${table_part}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`,
+        ],
+        extraFiles: {
+          [table_part]:
+            `<table xmlns="${TRANSITIONAL_MAIN}" id="1" displayName="Fruit" ref="A1:B3">` +
+            '<autoFilter ref="A1:B3"><filterColumn colId="1"><filters><filter val="7"/></filters></filterColumn><filterColumn colId="0"><top10 val="1"/></filterColumn></autoFilter>' +
+            '<tableColumns count="2"><tableColumn id="1" name="Item"/><tableColumn id="2" name="Qty"/></tableColumns></table>',
+        },
+      }),
+    );
+    const table = sheetAt(excel).tables?.[0];
+    expect(table?.columns.map((column) => column.filter)).toEqual([
+      undefined,
+      { kind: "values", values: [7] },
+    ]);
+    expect(table?.autoFilter?.children.map((child) => child.attributes.colId)).toEqual(["0"]);
+    expect(sheetAt(excel).rowMeta ?? []).toEqual([]);
+    expect(partText(await backend.toXlsxWorkbook(excel), table_part)).toContain(
+      '<autoFilter ref="A1:B3"><filterColumn colId="0"><top10 val="1"></top10></filterColumn><filterColumn colId="1"><filters><filter val="7"/></filters></filterColumn></autoFilter>',
+    );
   });
 });
