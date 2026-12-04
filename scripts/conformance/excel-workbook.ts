@@ -15,9 +15,11 @@
  * therefore Excel's own.
  *
  * `readExcelWorkbook` reads those results back as a capture artifact: the
- * results recorded from Excel. It finds each check by the ID and formula the
- * `Checks` sheet lists, so a file saved from an older test set still records
- * the checks that did not change.
+ * results recorded from Excel. It finds each check by the ID and the
+ * `checkSha256` the `Checks` sheet lists, so a file saved from an older test
+ * set still records the checks that did not change. Each observation carries
+ * that `checkSha256`, which binds it to its check once the capture is
+ * committed to `scripts/conformance/captures`.
  */
 import { cellA1, labelToCol } from "../../packages/core/src/a1.js";
 import type { CellScalar, CellValue, Column } from "../../packages/core/src/types/cell.js";
@@ -30,6 +32,7 @@ import { DEFAULT_XLSX_RESOURCE_LIMITS } from "../../packages/core/src/xlsx-resou
 import { sheetwriteWorkbookBackend } from "../../packages/xlsx/src/workbook.js";
 import { childOf, type FileCell, textOf, XlsxPackage } from "../excel-checks/ooxml.js";
 import { runSheetwriteCase } from "./adapters/sheetwrite.js";
+import { checkSha256 } from "./capture.js";
 import { compareResults } from "./compare.js";
 import { sha256Bytes } from "./normalize.js";
 import { validateResult } from "./schema.js";
@@ -53,11 +56,12 @@ const INDEX_COLUMNS = [
   { header: "Generated expectation", width: 170 },
   { header: "Excel result", width: 110 },
   { header: "Excel shows", width: 110 },
+  { header: "Check SHA-256", width: 120 },
 ] as const;
 const ID_COLUMN = 0;
 const SHEET_COLUMN = 1;
-const FORMULA_COLUMN = 3;
 const EXCEL_SHOWS_COLUMN = 6;
+const CHECK_SHA256_COLUMN = 7;
 
 /** Width of each column of a check's sheet, in CSS pixels. */
 const CASE_COLUMN_WIDTH = 100;
@@ -198,6 +202,7 @@ function index_row(entry: ConformanceCase, index: number): (CellValue | null)[] 
     entry.numberFormat === undefined
       ? null
       : { kind: "formula", src: `=TEXT(${at},"${entry.numberFormat.replaceAll('"', '""')}")` },
+    text(checkSha256(entry)),
   ];
 }
 
@@ -300,10 +305,12 @@ function cached_result(cells: ReadonlyMap<string, FileCell>, where: string, targ
 /** Excel's results from the file it saved, and the checks it could not record. */
 export interface ExcelWorkbookCapture {
   readonly artifact: CaptureArtifact;
-  /** Checks the file lists whose ID or formula the current test set no longer has. */
+  /** Checks the file lists that the current test set no longer has, or has changed. */
   readonly stale: readonly string[];
   /** Applicable checks of the current test set that the file does not hold. */
   readonly missing: readonly ConformanceCase[];
+  /** How the save time was found, when the document does not record it. */
+  readonly saveTimeNote?: string;
 }
 
 function excel_version(saved: XlsxPackage): string {
@@ -317,12 +324,25 @@ function excel_version(saved: XlsxPackage): string {
   return `${application} ${textOf(childOf(properties, "AppVersion"))}`.trim();
 }
 
-function saved_at(saved: XlsxPackage): string {
+/**
+ * When Excel saved the file: the document's modified time, else the newest
+ * time in the package's ZIP entries, which has no time zone.
+ */
+function saved_at(saved: XlsxPackage): { capturedAt: string; note?: string } {
   const modified = textOf(
     childOf(childOf(saved.xml("docProps/core.xml"), "coreProperties"), "modified"),
   );
-  if (Number.isNaN(Date.parse(modified))) throw new Error("The file has no valid save time");
-  return new Date(modified).toISOString();
+  if (!Number.isNaN(Date.parse(modified))) return { capturedAt: new Date(modified).toISOString() };
+  if (saved.newestEntryTime !== undefined) {
+    const captured_at = new Date(saved.newestEntryTime).toISOString();
+    return {
+      capturedAt: captured_at,
+      note: `docProps/core.xml has no modified time, so the save time is the newest time in the file's ZIP entries, ${captured_at}. ZIP times have no time zone: it is the saving computer's local time, read as UTC.`,
+    };
+  }
+  throw new Error(
+    "The file records no save time: docProps/core.xml has no modified time and its ZIP entries have none. Save it again from Excel's File › Save As.",
+  );
 }
 
 /** Read the results Excel saved into a capture of `excel-desktop` observations. */
@@ -342,11 +362,7 @@ export function readExcelWorkbook(
     const listed = (col: number) => index.get(cellA1(row, col))?.value ?? "";
     const id = listed(ID_COLUMN);
     const entry = by_id.get(id);
-    if (
-      entry?.kind !== "formula" ||
-      entry.unsupported === true ||
-      entry.formula !== listed(FORMULA_COLUMN)
-    ) {
+    if (entry?.kind !== "formula" || listed(CHECK_SHA256_COLUMN) !== checkSha256(entry)) {
       stale.push(id);
       continue;
     }
@@ -361,23 +377,25 @@ export function readExcelWorkbook(
     const shows = index.get(cellA1(row, EXCEL_SHOWS_COLUMN));
     if (shows !== undefined && result.type === "number") result.displayedText = shows.value;
     validateResult(result, `${id}.result`, issues);
-    observations.push({ caseId: id, result });
+    observations.push({ caseId: id, result, checkSha256: listed(CHECK_SHA256_COLUMN) });
   }
   if (issues.length > 0) throw new Error(issues.join("\n"));
 
   const recorded = new Set([...observations.map((observation) => observation.caseId), ...stale]);
   const { cases } = excelWorkbookChecks(corpus);
+  const { capturedAt: captured_at, note } = saved_at(saved);
   return {
     artifact: {
       protocol: 1,
       producer: "excel-desktop",
       producerVersion: producer_version,
-      capturedAt: saved_at(saved),
+      capturedAt: captured_at,
       workbookSha256: sha256Bytes(bytes),
       observations,
     },
     stale,
     missing: cases.filter((entry) => !recorded.has(entry.id)),
+    ...(note === undefined ? {} : { saveTimeNote: note }),
   };
 }
 

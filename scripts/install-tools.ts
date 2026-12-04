@@ -1,11 +1,13 @@
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { chromium } from "@playwright/test";
 
 import { runInherited } from "./script-io.js";
-import { WASM_PACK_VERSION } from "./workspace-tooling.js";
+import { pinnedBinaryenDirectory } from "./wasm-opt-cache.js";
+import { BINARYEN_VERSION, WASM_PACK_VERSION } from "./workspace-tooling.js";
 
 /**
  * Installs the reviewed tools that builds and checks run:
@@ -14,11 +16,16 @@ import { WASM_PACK_VERSION } from "./workspace-tooling.js";
  *   bun scripts/install-tools.ts rust-checks   checksum-pinned `typos` and `cargo-deny`, which
  *                                              `bun scripts/rust-lint.ts` runs, into the same place
  *   bun scripts/install-tools.ts chromium      the locked Playwright Chromium
+ *   bun scripts/install-tools.ts wasm-opt      checksum-pinned binaryen, where the wasm-opt cache
+ *                                              runs it (it also installs it on first use)
  */
 interface ToolRelease {
   readonly url: string;
   readonly sha256: string;
-  /** The executable's path inside the archive; the installed file takes its name. */
+  /**
+   * The executable's path inside the archive; the installed file takes its name.
+   * For binaryen, the release's top directory, which is unpacked whole.
+   */
   readonly member: string;
 }
 
@@ -48,6 +55,15 @@ const cargo_deny_release = (target: string, sha256: string): ToolRelease => ({
   sha256,
   member: `cargo-deny-${CARGO_DENY_VERSION}-${target}/cargo-deny`,
 });
+
+const binaryen_release = (target: string, sha256: string): ToolRelease => {
+  const name = `binaryen-${BINARYEN_VERSION}`;
+  return {
+    url: `https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/${name}-${target}.tar.gz`,
+    sha256,
+    member: name,
+  };
+};
 
 const WASM_PACK: ToolReleases = {
   "darwin-arm64": wasm_pack_release(
@@ -94,8 +110,34 @@ const CARGO_DENY: ToolReleases = {
   ),
 };
 
-/** Downloads a reviewed release, checks its digest and copies its executable into Cargo's bin. */
-async function install_binary(name: string, releases: ToolReleases): Promise<void> {
+/**
+ * The binaryen release the wasm-opt cache runs; wasm-pack's own download (binaryen 130
+ * for wasm-pack 0.15.1) is never used. No Windows entry: the wasm-opt cache does not run there.
+ */
+const BINARYEN: ToolReleases = {
+  "darwin-arm64": binaryen_release(
+    "arm64-macos",
+    "59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c",
+  ),
+  "darwin-x64": binaryen_release(
+    "x86_64-macos",
+    "d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac",
+  ),
+  "linux-arm64": binaryen_release(
+    "aarch64-linux",
+    "9dee1c7735f4aaff2a18bd62b6087147f49dff66e709de436ffa7560a208c4df",
+  ),
+  "linux-x64": binaryen_release(
+    "x86_64-linux",
+    "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd",
+  ),
+};
+
+/** Downloads this platform's reviewed release of `name` and checks its digest. */
+async function download_release(
+  name: string,
+  releases: ToolReleases,
+): Promise<{ readonly release: ToolRelease; readonly archive: Uint8Array }> {
   const platform = `${process.platform}-${process.arch}`;
   const release = releases[platform];
   if (release === undefined) throw new Error(`No reviewed ${name} binary for ${platform}`);
@@ -109,6 +151,12 @@ async function install_binary(name: string, releases: ToolReleases): Promise<voi
       `Checksum mismatch for ${release.url}: expected ${release.sha256}, received ${digest}`,
     );
   }
+  return { release, archive };
+}
+
+/** Downloads a reviewed release, checks its digest and copies its executable into Cargo's bin. */
+async function install_binary(name: string, releases: ToolReleases): Promise<void> {
+  const { release, archive } = await download_release(name, releases);
 
   const cargo_bin = join(process.env.CARGO_HOME ?? join(homedir(), ".cargo"), "bin");
   await mkdir(cargo_bin, { recursive: true });
@@ -124,6 +172,41 @@ async function install_binary(name: string, releases: ToolReleases): Promise<voi
   } finally {
     await rm(temporary_root, { recursive: true, force: true });
   }
+}
+
+/**
+ * Unpacks the reviewed binaryen release, every tool and library, into
+ * `pinnedBinaryenDirectory()`. It unpacks beside that directory and renames
+ * into place, so a concurrent build sees the whole release or none of it.
+ */
+export async function installBinaryen(): Promise<void> {
+  const { release, archive } = await download_release("binaryen", BINARYEN);
+  const destination = pinnedBinaryenDirectory();
+  const wasm_opt = join(destination, "bin", "wasm-opt");
+  await mkdir(dirname(destination), { recursive: true });
+  const temporary_root = await mkdtemp(`${destination}.partial-`);
+  try {
+    const archive_path = join(temporary_root, "release.tar.gz");
+    const unpacked = join(temporary_root, "release");
+    await writeFile(archive_path, archive);
+    await mkdir(unpacked);
+    await runInherited([
+      "tar",
+      "-xzf",
+      archive_path,
+      "-C",
+      unpacked,
+      "--strip-components=1",
+      release.member,
+    ]);
+    await rename(unpacked, destination).catch((error: unknown) => {
+      // A concurrent build installed the same release first.
+      if (!existsSync(wasm_opt)) throw error;
+    });
+  } finally {
+    await rm(temporary_root, { recursive: true, force: true });
+  }
+  await runInherited([wasm_opt, "--version"]);
 }
 
 /** Why Chromium cannot start, or undefined when it starts. */
@@ -167,6 +250,7 @@ const INSTALLERS: Readonly<Record<string, () => Promise<void>>> = {
     await install_binary("cargo-deny", CARGO_DENY);
   },
   chromium: install_chromium,
+  "wasm-opt": installBinaryen,
 };
 
 async function main(tools: readonly string[]): Promise<void> {

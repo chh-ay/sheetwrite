@@ -217,6 +217,11 @@ export interface ConformanceCorpus {
 export interface CaptureObservation {
   caseId: string;
   result: ConformanceResult;
+  /**
+   * `checkSha256` of the check the producer ran. A capture published with the
+   * test set needs it: the result attaches only while the check is unchanged.
+   */
+  checkSha256?: string;
 }
 
 export interface CaptureArtifact {
@@ -236,4 +241,10 @@ export interface OfflineConformanceResult {
   deferred: number;
   warnings: string[];
   unsupported: string[];
+  /**
+   * Where a reviewed producer result differs from the expected value, one line
+   * per producer and check. They block the release check without failing the
+   * run, so the published results list them.
+   */
+  differences: string[];
 }

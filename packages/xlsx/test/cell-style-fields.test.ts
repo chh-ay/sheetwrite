@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
-import type { CellStyle } from "@sheetwrite/core";
+import { type CellStyle, initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
@@ -35,6 +35,10 @@ const native_styled_workbook = () =>
       },
     ],
   });
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
 
 describe("XLSX cell font family, vertical alignment, and number formats", () => {
   it("imports native styles per cell, keeping mixed column formats and the default font out", async () => {
@@ -191,6 +195,47 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       expect(xfs?.[0]).toContain('vertical="center"');
       expect(xfs?.[cell_style_id]?.match(/\bvertical="([^"]+)"/)?.[1]).toBe(native_vertical);
       expect(styles.match(/<dxfs\b[^>]*>([\s\S]*?)<\/dxfs>/)?.[1]).not.toContain("<alignment");
+    },
+  );
+
+  it.each([
+    // Excel 365's default, from the report.
+    ["Aptos Narrow", 11, "15"],
+    ["Arial", 10, "12.75"],
+    // Chinese-locale Excel names its default by the local name.
+    ["等线", 11, "14.25"],
+  ] as const)(
+    "keeps the %s %fpt workbook default font through a grid round trip",
+    async (family, points, row_height) => {
+      const font_xml = `<sz val="${points}"/><name val="${family}"/>`;
+      const bytes = rawXlsx({
+        styles: stylesXml(
+          `<fonts count="2"><font><sz val="${points}"/><color theme="1"/><name val="${family}"/><family val="2"/><scheme val="minor"/></font><font><b/>${font_xml}</font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>`,
+        ),
+        sheets: [
+          {
+            xml: worksheet(
+              '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>plain</t></is></c><c r="B1" s="1" t="inlineStr"><is><t>bold</t></is></c></row></sheetData>',
+            ),
+          },
+        ],
+      });
+      const default_font = { fontFamily: family, fontSize: (points * 96) / 72 };
+
+      const imported = await backend.fromXlsxWorkbook(bytes);
+      expect(imported.workbook.defaultFont).toEqual(default_font);
+      expect(styleAt(imported, 0, 1)).toEqual({ bold: true, verticalAlign: "bottom" });
+
+      // The grid's store keeps the font; export writes it as font 0 and fills it in for every cell font.
+      const exported = await backend.toXlsxWorkbook(
+        SheetwriteStore.fromSnapshot(imported).exportSnapshot(),
+      );
+      const fonts = partText(exported, "xl/styles.xml").match(/<font>[\s\S]*?<\/font>/g);
+      expect(fonts).toEqual([`<font>${font_xml}</font>`, `<font><b/>${font_xml}</font>`]);
+      expect(partText(exported, "xl/worksheets/sheet1.xml")).toContain(
+        `<sheetFormatPr defaultRowHeight="${row_height}"/>`,
+      );
+      expect((await backend.fromXlsxWorkbook(exported)).workbook.defaultFont).toEqual(default_font);
     },
   );
 });

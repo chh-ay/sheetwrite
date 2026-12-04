@@ -1,7 +1,20 @@
-import type { CellBorder, CellStyle, CellVerticalAlign, SheetSnapshot } from "@sheetwrite/core";
+import type {
+  CellBorder,
+  CellStyle,
+  CellVerticalAlign,
+  SheetSnapshot,
+  WorkbookFont,
+} from "@sheetwrite/core";
 import { isCellFontFamily, isCellIndent } from "@sheetwrite/core/codec";
 
-import { DRAWINGML_NAMESPACES, MAIN_NAMESPACES, MAIN_NS } from "./format.js";
+import {
+  type DefaultFontMetrics,
+  defaultFontMetrics,
+  DRAWINGML_NAMESPACES,
+  FALLBACK_DEFAULT_FONT,
+  MAIN_NAMESPACES,
+  MAIN_NS,
+} from "./format.js";
 import { readerFailure } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
@@ -419,13 +432,6 @@ function imported_alignment(alignment: XmlElement | undefined, differential = fa
   return style;
 }
 
-// Column widths use the seven-pixel maximum digit width of Calibri 11pt.
-// An unnamed font lets producers choose a different metric and resize columns.
-const DEFAULT_CELL_FONT: FontRecord = {
-  fontFamily: "Calibri",
-  fontSize: (11 * 96) / 72,
-};
-
 function font_xml(font: FontRecord, defaults?: FontRecord): string {
   let xml = "<font>";
   if (font.bold) xml += "<b/>";
@@ -498,6 +504,10 @@ interface ColumnStyleIds {
 /** Deterministic style table shared by table and workbook writers. */
 export class StylesRegistry {
   readonly #context: XlsxCodecContext;
+  /** Font 0, which every cell font without a family or size takes them from. */
+  readonly #default_font: WorkbookFont;
+  /** Excel's metrics of the default font: the units of column widths and the default row height. */
+  readonly metrics: DefaultFontMetrics;
   readonly #styles: { style?: CellStyle; numberFormat?: string }[] = [{}];
   readonly #style_ids = new Map<string, number>([[style_key(undefined, undefined), 0]]);
   readonly #differentials: CellStyle[] = [];
@@ -506,8 +516,11 @@ export class StylesRegistry {
   readonly #custom_format_ids = new Map<string, number>();
   readonly #column_style_ids = new WeakMap<SheetColumn, ColumnStyleIds>();
 
-  constructor(context: XlsxCodecContext) {
+  /** `defaultFont` is the workbook's; a workbook without one is written in Calibri 11. */
+  constructor(context: XlsxCodecContext, defaultFont: WorkbookFont = FALLBACK_DEFAULT_FONT) {
     this.#context = context;
+    this.#default_font = defaultFont;
+    this.metrics = defaultFontMetrics(defaultFont);
   }
 
   /**
@@ -665,7 +678,7 @@ export class StylesRegistry {
       xml.append("</numFmts>");
     }
     xml.append(`<fonts count="${fonts.length}">`);
-    for (const font of fonts) xml.append(font_xml(font, DEFAULT_CELL_FONT));
+    for (const font of fonts) xml.append(font_xml(font, this.#default_font));
     xml.append("</fonts>");
     xml.append(
       `<fills count="${fills.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`,
@@ -806,10 +819,34 @@ function parsed_differential_style(
   return style;
 }
 
+/**
+ * The font of Excel's Normal cell style (`builtinId` 0): the font of its
+ * `cellStyleXfs` record. A file without one, or with a broken reference,
+ * gets font 0, which Excel writes for it.
+ */
+function normal_font_id(root: XmlElement): number {
+  const cell_styles = xmlChild(root, "cellStyles");
+  const normal = cell_styles
+    ? xmlChildren(cell_styles, "cellStyle").find(
+        (style) => xmlAttribute(style, "builtinId") === "0",
+      )
+    : undefined;
+  const style_xfs = xmlChild(root, "cellStyleXfs");
+  const xf = style_xfs
+    ? xmlChildren(style_xfs, "xf")[Number(normal ? xmlAttribute(normal, "xfId") : 0)]
+    : undefined;
+  const font_id = Number(xf ? xmlAttribute(xf, "fontId") : 0);
+  return Number.isInteger(font_id) && font_id >= 0 ? font_id : 0;
+}
+
 export class ParsedStyles {
   readonly #styles: ParsedCellStyle[];
   readonly #differentials: CellStyle[];
   readonly #formats = new Map<number, string>();
+  /** The Normal style font, when a cell style could name its family. */
+  readonly defaultFont: WorkbookFont | undefined;
+  /** Maximum digit width of the Normal style font: the unit of column widths. */
+  readonly digitWidth: number;
 
   /** The format code of `numFmtId`, or undefined for an unknown id or General. */
   numberFormat(numFmtId: number): string | undefined {
@@ -827,6 +864,7 @@ export class ParsedStyles {
     if (!root) {
       this.#styles = [{ date: false, style: { verticalAlign: "bottom" } }];
       this.#differentials = [];
+      this.digitWidth = defaultFontMetrics(FALLBACK_DEFAULT_FONT).digitWidth;
       return;
     }
     assertXmlRoot(root, "styleSheet", MAIN_NAMESPACES, part);
@@ -852,17 +890,32 @@ export class ParsedStyles {
       xmlChild(root, "fonts") ?? { attributes: {}, children: [], name: "", text: "" },
       "font",
     );
-    // Every XLSX font names a family and size, usually the workbook default.
+    // Every XLSX font names a family and size, usually the Normal style's.
     // Only a different family or size becomes a cell style, so ordinary text
-    // keeps the grid's theme font.
-    const default_name_element = fonts[0] ? xmlChild(fonts[0], "name") : undefined;
+    // keeps the workbook default font.
+    const normal_font = fonts[normal_font_id(root)] ?? fonts[0];
+    const default_name_element = normal_font ? xmlChild(normal_font, "name") : undefined;
     const default_font_name = default_name_element
       ? xmlAttribute(default_name_element, "val")
       : undefined;
-    const default_size_element = fonts[0] ? xmlChild(fonts[0], "sz") : undefined;
+    const default_size_element = normal_font ? xmlChild(normal_font, "sz") : undefined;
     const default_font_size = default_size_element
       ? Number(xmlAttribute(default_size_element, "val"))
       : undefined;
+    const default_font_px =
+      default_font_size !== undefined && Number.isFinite(default_font_size) && default_font_size > 0
+        ? (default_font_size * 96) / 72
+        : undefined;
+    this.defaultFont =
+      default_font_name !== undefined &&
+      isCellFontFamily(default_font_name) &&
+      default_font_px !== undefined
+        ? { fontFamily: default_font_name, fontSize: default_font_px }
+        : undefined;
+    this.digitWidth = defaultFontMetrics({
+      fontFamily: default_font_name ?? FALLBACK_DEFAULT_FONT.fontFamily,
+      fontSize: default_font_px ?? FALLBACK_DEFAULT_FONT.fontSize,
+    }).digitWidth;
     const fills = xmlChildren(
       xmlChild(root, "fills") ?? { attributes: {}, children: [], name: "", text: "" },
       "fill",
