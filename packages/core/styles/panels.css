@@ -286,11 +286,7 @@ button.sheetwrite-panel-card {
 }
 
 .sheetwrite-panel-card-title {
-  display: block;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sheetwrite-panel-meta {

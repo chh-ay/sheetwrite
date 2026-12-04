@@ -247,7 +247,6 @@ class HistoryPanel {
       const title = document.createElement("strong");
       title.className = "sheetwrite-panel-card-title";
       title.textContent = version.name ?? UNNAMED;
-      title.title = title.textContent;
       button.append(
         title,
         panelMeta(`${this.author(version.authorId)} · ${WHEN.format(version.time)}`),
