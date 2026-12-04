@@ -74,6 +74,7 @@ export {
   type SheetwriteErrorContext,
   type SheetwriteErrorContextValue,
   type SheetwriteErrorEnvelope,
+  type SheetwriteErrorMessage,
   type SheetwriteErrorOperation,
   type SheetwriteErrorOptions,
 } from "./errors.js";

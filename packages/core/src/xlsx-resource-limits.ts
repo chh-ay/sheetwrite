@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { XlsxResourceLimits } from "./types/xlsx.js";
 
@@ -55,7 +56,10 @@ export class XlsxResourceError extends SheetwriteError {
     super(
       "xlsx-resource-limit",
       `xlsx-${operation}`,
-      `Sheetwrite: XLSX ${operation} ${resource} limit is ${limit}; observed ${actual}`,
+      errorMessage(
+        "xlsx-limit-exceeded",
+        `Sheetwrite: XLSX ${operation} ${resource} limit is ${limit}; observed ${actual}`,
+      ),
       { context: { format: "xlsx", resource, limit, actual } },
     );
   }

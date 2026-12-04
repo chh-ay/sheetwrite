@@ -244,6 +244,42 @@ describe("XLSX pivot tables", () => {
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
 
+  // Excel: https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80
+  it.each<[string, Partial<PivotDefinition>]>([
+    [
+      "outline form with subtotals at the bottom, repeated labels and blank rows",
+      { rows: [0, 1], layout: "outline", subtotals: "bottom", repeatLabels: true, blankRows: true },
+    ],
+    [
+      "tabular form with Field Settings that differ from the pivot's",
+      {
+        rows: [0, 1, 3],
+        layout: "tabular",
+        repeatLabels: true,
+        fields: [
+          {
+            field: 0,
+            name: "Area",
+            repeatLabels: false,
+            blankRowAfter: true,
+            pageBreakAfter: true,
+          },
+          { field: 1, layout: "outline", subtotals: "none", subtotalsAtTop: false },
+        ],
+      },
+    ],
+    [
+      "compact form with one field's labels repeated",
+      { rows: [0, 1], columns: [3], fields: [{ field: 0, repeatLabels: true }] },
+    ],
+  ])("round-trips the report layout of %s", async (_layout, layout) => {
+    const pivot = pivot_on(layout);
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await toXlsxWorkbook(authored([pivot]), { onWarning: on_warning });
+    expect(warnings).toEqual([]);
+    expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
+  });
+
   it("keeps pivots that OOXML cannot express in Sheetwrite metadata, with a warning", async () => {
     const distinct = pivot_on({
       id: "distinct",
@@ -360,6 +396,12 @@ describe("XLSX pivot tables", () => {
       "<pivotTableDefinition ",
       '<pivotTableDefinition missingCaption="-" ',
       { emptyCellText: "-" },
+    ],
+    [
+      "Repeat All Item Labels",
+      '<x14:pivotTableDefinition hideValuesRow="1"',
+      '<x14:pivotTableDefinition hideValuesRow="1" fillDownLabelsDefault="1"',
+      { repeatLabels: true },
     ],
   ] as const)("imports a pivot with %s", async (_feature, find, replace, expected) => {
     const { warnings, onWarning: on_warning } = collectWarnings();
