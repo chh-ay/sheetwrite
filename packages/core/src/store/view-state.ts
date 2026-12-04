@@ -1,5 +1,6 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
 import { cloneColumnFilter } from "../plain-data.js";
 import type { CellScalar, ColumnFilter } from "../types/cell.js";
@@ -603,7 +604,10 @@ export class StoreViewState {
       throw new SheetwriteError(
         "resource-limit",
         "store",
-        `sheet ${sheet} exceeds the packed inverse row limit of ${ABSENT_VIEW_ROW}`,
+        errorMessage(
+          "store-packed-row-index-limit",
+          `sheet ${sheet} exceeds the packed inverse row limit of ${ABSENT_VIEW_ROW}`,
+        ),
         { context: { sheet, limit: ABSENT_VIEW_ROW } },
       );
     }

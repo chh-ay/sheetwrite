@@ -146,6 +146,7 @@ interface Grid
     setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
+    getSelectedChart(): ChartRef | null;
     openPanel(panel: GridPanel | null): void;
     setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
     setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;

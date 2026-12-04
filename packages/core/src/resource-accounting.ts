@@ -1,4 +1,5 @@
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import type { ResourceOwnerBytes } from "./types/store.js";
 
 export type { ResourceOwnerBytes } from "./types/store.js";
@@ -11,7 +12,7 @@ export const STORE_MEMORY_PROTOCOL_VERSION = 3 as const;
 export const STORE_MEMORY_HASH_ESTIMATE_VERSION = 1 as const;
 
 /** A resource report or store-memory encoding that breaks its protocol. */
-function invalid_resource_report(message: string): SheetwriteError {
+function invalid_resource_report(message: SheetwriteErrorMessage): SheetwriteError {
   return new SheetwriteError("invalid-argument", "resource-diagnostics", message);
 }
 
@@ -319,22 +320,38 @@ export function decodeStoreMemoryStats(
   const expected_length = 5 + WASM_MEMORY_OWNERS.length * 3;
   if (encoded.length !== expected_length) {
     throw invalid_resource_report(
-      `Store memory protocol length ${encoded.length}; expected ${expected_length}`,
+      errorMessage(
+        "resource-memory-protocol-length",
+        `Store memory protocol length ${encoded.length}; expected ${expected_length}`,
+      ),
     );
   }
 
   if (encoded[0] !== STORE_MEMORY_PROTOCOL_VERSION) {
-    throw invalid_resource_report(`Unsupported store memory protocol ${encoded[0]}`);
+    throw invalid_resource_report(
+      errorMessage(
+        "resource-memory-protocol-unsupported",
+        `Unsupported store memory protocol ${String(encoded[0])}`,
+      ),
+    );
   }
 
   if (encoded[1] !== WASM_MEMORY_OWNERS.length) {
     throw invalid_resource_report(
-      `Store memory owner count ${encoded[1]}; expected ${WASM_MEMORY_OWNERS.length}`,
+      errorMessage(
+        "resource-memory-owner-count",
+        `Store memory owner count ${String(encoded[1])}; expected ${WASM_MEMORY_OWNERS.length}`,
+      ),
     );
   }
 
   if (encoded[2] !== STORE_MEMORY_HASH_ESTIMATE_VERSION) {
-    throw invalid_resource_report(`Unsupported hash-table estimate ${encoded[2]}`);
+    throw invalid_resource_report(
+      errorMessage(
+        "resource-hash-estimate-unsupported",
+        `Unsupported hash-table estimate ${String(encoded[2])}`,
+      ),
+    );
   }
 
   const owners: ResourceOwnerBytes[] = [];
@@ -359,7 +376,10 @@ export function decodeStoreMemoryStats(
   const owner_allocated = sum_owner_bytes(owners, "allocatedBytes");
   if (logical_live_bytes !== owner_logical || allocated_capacity_bytes !== owner_allocated) {
     throw invalid_resource_report(
-      `Store memory totals drift: encoded ${logical_live_bytes}/${allocated_capacity_bytes}, owners ${owner_logical}/${owner_allocated}`,
+      errorMessage(
+        "resource-memory-totals-drift",
+        `Store memory totals drift: encoded ${logical_live_bytes}/${allocated_capacity_bytes}, owners ${owner_logical}/${owner_allocated}`,
+      ),
     );
   }
 
@@ -432,18 +452,33 @@ export function createRuntimeResourceSnapshot(input: {
 /** Reject overlap, negative values, and attempts to fold runtime observations into owner totals. */
 export function assertRuntimeResourceSnapshot(snapshot: RuntimeResourceSnapshot): void {
   if (snapshot.schemaVersion !== RUNTIME_RESOURCE_SCHEMA_VERSION) {
-    throw invalid_resource_report(`Unsupported runtime resource schema ${snapshot.schemaVersion}`);
+    throw invalid_resource_report(
+      errorMessage(
+        "resource-schema-unsupported",
+        `Unsupported runtime resource schema ${String(snapshot.schemaVersion)}`,
+      ),
+    );
   }
   const owners = [...snapshot.wasm.owners, ...snapshot.jsOwners];
   const seen = new Set<string>();
   for (const owner of owners) {
     if (seen.has(owner.owner))
-      throw invalid_resource_report(`Resource owner counted twice: ${owner.owner}`);
+      throw invalid_resource_report(
+        errorMessage(
+          "resource-owner-counted-twice",
+          `Resource owner counted twice: ${owner.owner}`,
+        ),
+      );
     seen.add(owner.owner);
     assert_owner_values(owner.owner, owner.logicalBytes, owner.allocatedBytes, owner.entries);
   }
   if (snapshot.wasm.unaccountedBytes !== 0) {
-    throw invalid_resource_report(`Unaccounted WASM bytes: ${snapshot.wasm.unaccountedBytes}`);
+    throw invalid_resource_report(
+      errorMessage(
+        "resource-wasm-bytes-unaccounted",
+        `Unaccounted WASM bytes: ${snapshot.wasm.unaccountedBytes}`,
+      ),
+    );
   }
   const logical = sum_owner_bytes(owners, "logicalBytes");
   const allocated = sum_owner_bytes(owners, "allocatedBytes");
@@ -452,7 +487,10 @@ export function assertRuntimeResourceSnapshot(snapshot: RuntimeResourceSnapshot)
     snapshot.totals.allocatedCapacityBytes !== allocated
   ) {
     throw invalid_resource_report(
-      `Runtime resource totals double-count or omit bytes: ${snapshot.totals.logicalLiveBytes}/${snapshot.totals.allocatedCapacityBytes} != ${logical}/${allocated}`,
+      errorMessage(
+        "resource-totals-mismatch",
+        `Runtime resource totals double-count or omit bytes: ${snapshot.totals.logicalLiveBytes}/${snapshot.totals.allocatedCapacityBytes} != ${logical}/${allocated}`,
+      ),
     );
   }
 }
@@ -469,7 +507,12 @@ export function diffRuntimeResourcePhases(
   after: RuntimeResourceSnapshot,
 ): RuntimeResourcePhaseDelta {
   if (before.operation !== after.operation) {
-    throw invalid_resource_report(`Cannot diff ${before.operation} against ${after.operation}`);
+    throw invalid_resource_report(
+      errorMessage(
+        "resource-diff-operation-mismatch",
+        `Cannot diff ${before.operation} against ${after.operation}`,
+      ),
+    );
   }
 
   assertRuntimeResourceSnapshot(before);
@@ -551,20 +594,31 @@ function assert_owner_values(
   allocated_bytes: number,
   entries: number,
 ): void {
-  if (!owner) throw invalid_resource_report("Resource owner name must not be empty");
+  if (!owner)
+    throw invalid_resource_report(
+      errorMessage("resource-owner-name-empty", "Resource owner name must not be empty"),
+    );
   assert_non_negative_safe_integer(logical_bytes, `${owner} logical bytes`);
   assert_non_negative_safe_integer(allocated_bytes, `${owner} allocated bytes`);
   assert_non_negative_safe_integer(entries, `${owner} entries`);
   if (allocated_bytes < logical_bytes) {
     throw invalid_resource_report(
-      `${owner} allocated bytes ${allocated_bytes} are below logical ${logical_bytes}`,
+      errorMessage(
+        "resource-owner-allocated-below-logical",
+        `${owner} allocated bytes ${allocated_bytes} are below logical ${logical_bytes}`,
+      ),
     );
   }
 }
 
 function assert_non_negative_safe_integer(value: number, name: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw invalid_resource_report(`${name} must be a non-negative safe integer; received ${value}`);
+    throw invalid_resource_report(
+      errorMessage(
+        "resource-value-invalid",
+        `${name} must be a non-negative safe integer; received ${value}`,
+      ),
+    );
   }
 }
 
@@ -575,7 +629,9 @@ function finite_observation(value: number | undefined): number | null {
 function safe_counter_sum(current: number, increment: number, name: string): number {
   const value = current + increment;
   if (!Number.isSafeInteger(value))
-    throw invalid_resource_report(`${name} exceeded Number.MAX_SAFE_INTEGER`);
+    throw invalid_resource_report(
+      errorMessage("resource-counter-overflow", `${name} exceeded Number.MAX_SAFE_INTEGER`),
+    );
   return value;
 }
 

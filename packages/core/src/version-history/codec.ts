@@ -1,6 +1,7 @@
 import { deflateSync, Inflate } from "fflate";
 
-import { SheetwriteError } from "../errors.js";
+import { errorMessage } from "../error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "../errors.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "../json-bytes.js";
 import type { HistoryLimits, HistoryStoredRecord } from "./types.js";
 
@@ -66,7 +67,11 @@ export class HistoryError extends SheetwriteError {
   declare readonly code: HistoryErrorCode;
 
   /** Creates the error; `options.cause` keeps the underlying error. */
-  constructor(code: HistoryErrorCode, message: string, options?: ErrorOptions) {
+  constructor(
+    code: HistoryErrorCode,
+    message: string | SheetwriteErrorMessage,
+    options?: ErrorOptions,
+  ) {
     super(code, "history", message, { cause: options?.cause });
   }
 }
@@ -102,14 +107,23 @@ export function resolveHistoryLimits(input: Partial<HistoryLimits> = {}): Readon
 
   for (const value of Object.values(limits)) {
     if (!Number.isSafeInteger(value) || value <= 0) {
-      throw new HistoryError("invalid-history", "History limits must be positive safe integers");
+      throw new HistoryError(
+        "invalid-history",
+        errorMessage(
+          "history-limits-must-positive-safe-integers",
+          "History limits must be positive safe integers",
+        ),
+      );
     }
   }
 
   if (limits.maxTransactionBytes > DEFAULT_HISTORY_LIMITS.maxTransactionBytes) {
     throw new HistoryError(
       "invalid-history",
-      "History cannot raise the atomic transaction ceiling",
+      errorMessage(
+        "history-cannot-raise-atomic-transaction-ceiling",
+        "History cannot raise the atomic transaction ceiling",
+      ),
     );
   }
 
@@ -150,9 +164,16 @@ export function historyJsonSize(value: unknown, limit: number): number {
     }
 
     const code = cause.code === "payload-limit" ? "capacity" : "invalid-history";
-    throw new HistoryError(code, "History JSON exceeds its byte ceiling or is not serializable", {
-      cause,
-    });
+    throw new HistoryError(
+      code,
+      errorMessage(
+        "history-json-exceeds-byte-ceiling-not-serializable",
+        "History JSON exceeds its byte ceiling or is not serializable",
+      ),
+      {
+        cause,
+      },
+    );
   }
 }
 
@@ -243,7 +264,10 @@ export async function checkRecord(
     RECORD_ENCODINGS.includes(record.encoding);
 
   if (!valid_envelope) {
-    throw new HistoryError("integrity", "Invalid history record envelope");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-record-envelope", "Invalid history record envelope"),
+    );
   }
 
   const oversized_segment =
@@ -252,11 +276,20 @@ export async function checkRecord(
       record.decodedBytes > limits.maxSegmentBytes);
 
   if (oversized_segment) {
-    throw new HistoryError("capacity", "History segment exceeds its byte ceiling");
+    throw new HistoryError(
+      "capacity",
+      errorMessage(
+        "history-segment-exceeds-byte-ceiling",
+        "History segment exceeds its byte ceiling",
+      ),
+    );
   }
 
   if ((await digest(record)) !== record.id) {
-    throw new HistoryError("integrity", "History record digest does not match");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-record-digest-not-match", "History record digest does not match"),
+    );
   }
 }
 
@@ -269,7 +302,13 @@ export async function decodeBytes(
 
   const reservation = record.decodedBytes * DECODE_RESERVATION_MULTIPLIER + record.bytes.length;
   if (reservation > limits.maxWorkingBytes) {
-    throw new HistoryError("capacity", "History decode exceeds the working-set reservation");
+    throw new HistoryError(
+      "capacity",
+      errorMessage(
+        "history-decode-exceeds-working-set-reservation",
+        "History decode exceeds the working-set reservation",
+      ),
+    );
   }
 
   const output = new Uint8Array(record.decodedBytes);
@@ -278,7 +317,13 @@ export async function decodeBytes(
   try {
     const decoder = new Inflate((chunk) => {
       if (offset + chunk.length > output.length) {
-        throw new HistoryError("integrity", "History expansion exceeds its declared size");
+        throw new HistoryError(
+          "integrity",
+          errorMessage(
+            "history-expansion-exceeds-declared-size",
+            "History expansion exceeds its declared size",
+          ),
+        );
       }
 
       output.set(chunk, offset);
@@ -294,11 +339,20 @@ export async function decodeBytes(
       throw cause;
     }
 
-    throw new HistoryError("integrity", "Invalid compressed history payload", { cause });
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-compressed-payload", "Invalid compressed history payload"),
+      {
+        cause,
+      },
+    );
   }
 
   if (offset !== output.length) {
-    throw new HistoryError("integrity", "History expansion has an invalid size");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-expansion-invalid-size", "History expansion has an invalid size"),
+    );
   }
 
   return output;
@@ -310,7 +364,10 @@ export async function decodeRecord(
   limits: Readonly<HistoryLimits>,
 ): Promise<unknown> {
   if (record.encoding !== "deflate-json-v1") {
-    throw new HistoryError("integrity", "History record is not JSON");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-record-not-json", "History record is not JSON"),
+    );
   }
 
   const bytes = await decodeBytes(record, limits);
@@ -320,7 +377,11 @@ export async function decodeRecord(
     const parsed: unknown = JSON.parse(text);
     return parsed;
   } catch (cause) {
-    throw new HistoryError("integrity", "Invalid history JSON", { cause });
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-json", "Invalid history JSON"),
+      { cause },
+    );
   }
 }
 

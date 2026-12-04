@@ -337,6 +337,13 @@ export function showChart(host: HTMLElement, view: ChartView) {
 }
 ```
 
+## Errors carry stable message ids
+
+A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
+`"addon-listed-twice"`, that names the exact failure. The [errors
+reference](/docs/reference/errors/) lists every id. This is additive: `code`
+and the English `message` are unchanged.
+
 ## Upgrade from earlier versions
 
 Upgrading from 0.6 or earlier, follow

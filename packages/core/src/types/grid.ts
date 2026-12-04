@@ -1872,6 +1872,8 @@ export interface Grid {
    * sheet first. Emits `chart-select`.
    */
   selectChart(id: string | null, sheet?: SheetId): void;
+  /** The selected chart object on the active sheet, or `null` when none is selected. */
+  getSelectedChart(): ChartRef | null;
   /**
    * Show `panel` on the grid's right edge and shrink the cells to make room;
    * `null` closes the open panel. One panel shows at a time: opening a panel
@@ -1940,9 +1942,13 @@ export interface Grid {
    * the body scrolls (0 = unfreeze that axis). Persisted on the active sheet.
    */
   setFrozen(rows: number, cols?: number): void;
-  /** Content zoom factor (0.5–2): scales row/column geometry and fonts. */
+  /**
+   * Zoom the active sheet's content (0.1–4, Excel's 10 %–400 %): scales
+   * row/column geometry and fonts. Each sheet keeps its own zoom, as in Excel;
+   * it is view state, which a save writes as `Sheet.zoom`.
+   */
   setZoom(zoom: number): void;
-  /** The content zoom factor, from 0.5 to 2. */
+  /** The active sheet's zoom factor, from 0.1 to 4. */
   getZoom(): number;
   /**
    * Which renderer is active. It is `"worker"` when the OffscreenCanvas worker
