@@ -415,8 +415,18 @@ export type ConditionalFormatPredicate =
 
 /** Ordered condition and style applied to a cell range. */
 export interface ConditionalFormatRule {
-  /** Cells the rule is tested on. */
+  /**
+   * Cells the rule is tested on: its first area. Its formulas are written
+   * for this range's top-left cell.
+   */
   range: Range;
+  /**
+   * Further areas the rule covers, after `range`, as Excel's Applies to
+   * (`sqref`) lists several, all on `range`'s sheet. A rule that reads its
+   * cells (top/bottom, average, duplicate and unique, colour scale, data
+   * bar, icon set) reads every area together.
+   */
+  ranges?: Range[];
   /** The test a cell's value must pass for `style` to apply. */
   when: ConditionalFormatPredicate;
   /**

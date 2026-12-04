@@ -17,5 +17,6 @@ Microsoft's pages list the rule types ([ConditionalFormatValues](https://learn.m
 6. **Top/Bottom Rules › Above Average**, then **More Rules › 1 std dev above**. Sheetwrite: A3, A5, A6 for the first (mean 3.83), A6 for the second (sample standard deviation 2.99, so above 6.82).
 7. **Highlight Cells Rules › Duplicate Values**, with `ABC` typed in A8. Sheetwrite: A2, A4, A7, A8 (text without case; a blank cell never counts).
 8. **Data Bars › Gradient Fill**, then type `-4` in A2. Sheetwrite: A2's bar is red and grows left from an axis at 4/13 of the cell's width; A6's bar fills the rest.
+9. Put `-4` back to `1` in A2. Select A5:A6, then Ctrl-select A1:A2, so A5 is the active cell. **New Rule › Use a formula** with `=A5>2`, then **Top/Bottom Rules › Top 10 Items** with 3 on the same selection. Open **Manage Rules** and record what Applies to shows and in which order. Sheetwrite: Applies to `=$A$5:$A$6,$A$1:$A$2`; the formula formats A1, A5 and A6 (each cell reads itself, A1:A2 above the first area too); Top 3 formats A1, A5 and A6 (3, 5 and 9 of A1:A2 and A5:A6 together, not A3's 4 between them). Save the workbook and record the `sqref` of the two rules and the cell their formula is written for.
 
 Record the formatted cells after each step.

@@ -73,6 +73,8 @@ export interface ObjectLayerOptions {
   icons: () => IconOverrides | undefined;
   onSelect: (chart: ChartRef | null) => void;
   onActivate: (chart: ChartRef) => void;
+  /** Open the Chart Elements flyout of a selected chart beside its button. */
+  onElements: (chart: ChartRef, anchor: HTMLElement) => void;
   /** Open the chart's own context menu at a client point. */
   onContextMenu: (chart: ChartRef, clientX: number, clientY: number) => void;
   /** Whether a key press is the grid's undo or redo shortcut, which works with an object focused. */
@@ -308,6 +310,19 @@ export class ObjectLayer {
     edit.append(iconNode("chart", this.options.icons()), "Edit chart");
     frame.appendChild(edit);
 
+    // Excel's Chart Elements button (+) beside a selected chart; styles show
+    // it on the selected frame of an editable grid only.
+    const elements = document.createElement("button");
+    elements.type = "button";
+    elements.className = "sheetwrite-button sheetwrite-object-elements";
+    elements.tabIndex = -1;
+    elements.title = "Chart Elements";
+    elements.setAttribute("aria-label", "Chart Elements");
+    elements.setAttribute("aria-haspopup", "dialog");
+    elements.setAttribute("aria-expanded", "false");
+    elements.append(iconNode("chartElements", this.options.icons()));
+    frame.appendChild(elements);
+
     // Charts paint in document order, so a later chart covers an earlier one.
     this.panes["bottom-right"].appendChild(frame);
     checkStylePart(frame, "charts", "The chart");
@@ -339,6 +354,14 @@ export class ObjectLayer {
     // A press on the button is not a move of the chart or a tap on it.
     edit.addEventListener("pointerdown", (event) => event.stopPropagation());
     edit.addEventListener("click", () => this.activate(entry));
+    elements.addEventListener("pointerdown", (event) => event.stopPropagation());
+    elements.addEventListener("click", () => {
+      if (this.options.readOnly()) return;
+      this.options.onElements(
+        { sheet: this.sheet ?? this.options.activeSheet(), id: entry.chart.id },
+        elements,
+      );
+    });
     frame.addEventListener("pointerdown", (event) => this.on_object_pointer_down(event, entry));
     frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
     frame.addEventListener("contextmenu", (event) => {

@@ -122,7 +122,8 @@ grid.setConditionalFormats([
 
 | Field | Type | Effect |
 | --- | --- | --- |
-| `range` | `Range` | The cells the rule checks. It must be on the sheet that holds the rule and inside the sheet's rows and columns. |
+| `range` | `Range` | The cells the rule checks: its first area. It must be on the sheet that holds the rule and inside the sheet's rows and columns. |
+| `ranges` | `Range[]` | Further areas the rule checks, after `range`, as Excel's Applies to lists several (`A5:A6,A1:A2`). Each must be on `range`'s sheet and inside it. At most 1,024 areas in all (`MAX_CONDITIONAL_FORMAT_AREAS`). |
 | `when` | `ConditionalFormatPredicate` | The condition. |
 | `style` | `CellStyle` | The style that paints when the condition matches. |
 | `stopIfTrue` | `boolean` | When the rule matches a cell, later rules are not checked for that cell. |
@@ -149,7 +150,9 @@ Rules live in `Sheet.conditionalFormats` (and `SheetSnapshot.conditionalFormats`
 | `"average"` | `below?`, `orEqual?`, `stdDev?` | The number is above (below) the mean of the range's numbers, or `stdDev` (1 to 3) sample standard deviations past it. |
 | `"duplicates"`, `"unique"` | none | The value occurs more than once in the range (or once). Text compares without case; blank cells never match. |
 
-A formula, and a formula operand, is anchored at the top-left cell of the rule's range. Relative A1 references move with each target cell; `$`-absolute parts stay fixed. Formula rules are calculated again when the cells they depend on change. Top, average and duplicate rules read every cell of their range, including the cells off screen.
+A formula, and a formula operand, is anchored at the top-left cell of the rule's first area (`range`). Relative A1 references move with each target cell, in every area, also an area above or left of the first; `$`-absolute parts stay fixed. Formula rules are calculated again when the cells they depend on change. Top, average and duplicate rules read every cell of their areas together, including the cells off screen.
+
+When rows or columns are inserted or deleted, each area moves on its own, and an area that is deleted goes; a rule with no area left goes. When the first area goes, the formulas are rewritten for the new first area. Cutting cells moves the areas inside the cut, and pasting over part of a rule leaves the rest of its areas as one rule, as Excel's Applies to keeps them.
 
 ## Colour scales, data bars and icon sets
 
@@ -236,7 +239,7 @@ Vertical alignment in a differential style maps as described in [Fonts and align
 - One formula predicate holds at most 8,192 characters (`MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH`).
 - The store rejects a rule list in which a range is on another sheet or outside the sheet, a formula does not start with `=`, `stopIfTrue` is not a boolean, or a predicate's fields are out of range (a `top` rank past 1,000, a colour scale without two or three points, an icon set with another number of thresholds than icons).
 - XLSX import drops these rules, each with a `format-loss` warning: rules whose type or fields Sheetwrite cannot represent (the warning names the type), x14 rules other than data bars and icon sets, rules with an invalid priority or differential style, formulas longer than 8,192 characters, formulas with external references, and rules past the limit. Unrepresentable differential styles do not enter the live model or the renderer.
-- A rule whose `sqref` lists several areas imports as one rule per area. Each area's formulas are anchored at its own top-left cell, and top, average, duplicate and scale rules read each area alone, where Excel reads them together.
+- A rule whose `sqref` lists several areas imports as one rule over them all, in the order `sqref` lists them, and exports the same `sqref`.
 - A rule that export cannot encode stays in Sheetwrite metadata, with a `format-loss` warning.
 - LibreOffice does not write `stopIfTrue`. A file saved by LibreOffice loses it; this is a recorded LibreOffice difference.
 

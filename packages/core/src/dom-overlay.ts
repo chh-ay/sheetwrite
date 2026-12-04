@@ -6,6 +6,7 @@ import {
   prepareMergeIndex,
 } from "./canvas-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FirstFailure } from "./scope.js";
@@ -506,7 +507,10 @@ export class DomOverlay {
       throw new SheetwriteError(
         "invalid-argument",
         "render",
-        "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+        errorMessage(
+          "cell-renderer-node-not-element",
+          "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+        ),
       );
     }
     this.claim_renderer_node(node);
@@ -587,7 +591,10 @@ export class DomOverlay {
         throw new SheetwriteError(
           "invalid-argument",
           "render",
-          "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+          errorMessage(
+            "cell-renderer-node-not-element",
+            "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+          ),
         );
       }
       this.claim_renderer_node(next);
@@ -675,14 +682,20 @@ export class DomOverlay {
       throw new SheetwriteError(
         "invalid-argument",
         "render",
-        "Sheetwrite: CellRenderer.dom() must return a unique HTMLElement for each cell",
+        errorMessage(
+          "cell-renderer-node-not-unique",
+          "Sheetwrite: CellRenderer.dom() must return a unique HTMLElement for each cell",
+        ),
       );
     }
     if (node.parentNode !== null || node.isConnected) {
       throw new SheetwriteError(
         "invalid-argument",
         "render",
-        "Sheetwrite: CellRenderer.dom() must return a fresh detached HTMLElement",
+        errorMessage(
+          "cell-renderer-node-attached",
+          "Sheetwrite: CellRenderer.dom() must return a fresh detached HTMLElement",
+        ),
       );
     }
     this.owned_nodes.add(node);

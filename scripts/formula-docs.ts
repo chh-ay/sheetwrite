@@ -31,7 +31,6 @@ interface SignatureProfile {
 interface FormulaRecord {
   readonly canonical: string;
   readonly aliases: readonly string[];
-  readonly builds: readonly string[];
   readonly family: string;
   readonly contractStatus: "required-supported" | "supported";
   readonly signature: string;
@@ -180,7 +179,6 @@ function parse_functions(value: unknown): FormulaRecord[] {
       canonical: string(formula.canonical, `functions[${index}].canonical`),
       aliases: string_array(formula.aliases, `functions[${index}].aliases`),
       family: string(formula.family, `functions[${index}].family`),
-      builds: string_array(formula.builds, `functions[${index}].builds`),
       contractStatus: contract_status,
       signature: string(formula.signature, `functions[${index}].signature`),
       semantics: string(formula.semantics, `functions[${index}].semantics`),
@@ -191,14 +189,8 @@ function parse_functions(value: unknown): FormulaRecord[] {
   });
 }
 
-/** Flag bits of one generated built-in function row; core reads the same bits. */
+/** Flag bit of one generated built-in function row; core reads the same bit. */
 const FUNCTION_FLAG_VOLATILE = 1;
-const FUNCTION_FLAG_DEFAULT_ENGINE = 2;
-const FUNCTION_FLAG_FULL_ENGINE = 4;
-const BUILD_FLAGS: Readonly<Record<string, number>> = {
-  "@sheetwrite/wasm": FUNCTION_FLAG_DEFAULT_ENGINE,
-  "@sheetwrite/formulas": FUNCTION_FLAG_FULL_ENGINE,
-};
 
 /** An argument name from a part of a syntax line: `[sum_range]` is `sum_range`; a repeating `number1` is `number`. */
 function excel_argument_name(part: string, repeating: boolean): string {
@@ -276,12 +268,7 @@ export function renderFunctionMetadata(
     const names_index = argument_names.get(names) ?? argument_names.size;
     argument_names.set(names, names_index);
 
-    let flags = volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0;
-    for (const build of formula.builds) {
-      const flag = BUILD_FLAGS[build];
-      if (flag === undefined) throw new Error(`${formula.canonical} has unknown build ${build}`);
-      flags |= flag;
-    }
+    const flags = volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0;
 
     return [formula.canonical, ...formula.aliases].map((name) =>
       JSON.stringify([name, family_index, profile_index, flags, names_index]),
@@ -455,7 +442,6 @@ export function renderFormulaFunctionPages(
     throw new Error(`duplicate formula names: ${duplicate_names.join(", ")}`);
 
   const required = functions.filter((formula) => formula.contractStatus === "required-supported");
-  const extension = functions.filter((formula) => !formula.builds.includes("@sheetwrite/wasm"));
   if (required.length !== REQUIRED_SUPPORTED_COUNT) {
     throw new Error(
       `formula documentation requires ${REQUIRED_SUPPORTED_COUNT} required-supported functions; found ${required.length}`,
@@ -505,40 +491,33 @@ export function renderFormulaFunctionPages(
   const family_route = (id: string): string => `${FORMULA_FUNCTIONS_ROUTE}${anchor(id)}/`;
   const entry_href = (formula: FormulaRecord): string =>
     `${family_route(formula.family)}#${function_anchor(formula.canonical)}`;
-  const in_default_engine = (formula: FormulaRecord): boolean =>
-    formula.builds.includes("@sheetwrite/wasm");
   const summary_of = (formula: FormulaRecord): string => entries[formula.canonical]?.summary ?? "";
 
   const overview = [
     "---",
     'title: "Formula functions"',
-    'description: "Every formula function Sheetwrite runs, by category and from A to Z, which engine has it, and the functions it does not run."',
+    'description: "Every formula function Sheetwrite runs, by category and from A to Z, and the functions it does not run."',
     "---",
     "",
-    `Sheetwrite runs **${functions.length} functions**. The default engine has ${functions.length - extension.length} of them; the full engine adds ${extension.length} analysis functions. [Excel function coverage](/docs/reference/excel-function-coverage/) compares this list with every function in Excel.`,
+    `Sheetwrite runs **${functions.length} functions**, all in the one engine, \`@sheetwrite/wasm\`. [Excel function coverage](/docs/reference/excel-function-coverage/) compares this list with every function in Excel.`,
     "",
     "## Functions by category",
     "",
-    family_cards(published_families, {
-      familyRoute: family_route,
-      entryHref: entry_href,
-      inDefaultEngine: in_default_engine,
-    }),
+    family_cards(published_families, { familyRoute: family_route, entryHref: entry_href }),
     "",
     "## Function index",
     "",
-    "Every function from A to Z. Type a name to narrow the list. **Full build** marks a function that only the full engine has.",
+    "Every function from A to Z. Type a name to narrow the list.",
     "",
     // The open tag alone on its line starts an HTML block, so the filter is
     // not wrapped in a paragraph.
     `<FormulaReference family="${FUNCTION_INDEX}">`,
     "</FormulaReference>",
     "",
-    "## Engine builds",
+    "## Engine families",
     "",
-    "- `@sheetwrite/wasm` is the default engine. Functions marked **Full build** are only in `@sheetwrite/formulas`.",
-    '- `@sheetwrite/formulas` is the full engine. It adds the analysis families marked on the family pages: distributions and statistics, regression, finance, dates, text and regex, database, math and matrices, reshaping, LAMBDA helpers, and grouping. Select it before creating any stores: `import * as formulas from "@sheetwrite/formulas"; await initSheetwrite({ engine: formulas });`.',
-    "- The active engine's registered names drive formula assist. Optional names are not suggested by the default engine and evaluate to `#NAME?` there; merely importing the optional package does not enable them.",
+    "- The engine loads its primary module first and each function family the first time a formula calls one of its functions. Until the family arrives, the formula shows `#LOADING!`; it then recalculates. To load families up front, see [Engine families](/docs/start/engine-families/).",
+    "- Formula assist suggests every function on this page, whether its family has loaded or not.",
     "- Numeric functions use binary64 arithmetic with function-specific domains and bounded numerical algorithms. Results do not promise unlimited tail accuracy or complete Excel, Google Sheets or OpenFormula parity.",
     "",
     "## Bounded evaluation contract",
@@ -563,7 +542,7 @@ export function renderFormulaFunctionPages(
 
   const index_html = function_index_html(
     [...functions].sort((left, right) => left.canonical.localeCompare(right.canonical)),
-    { entryHref: entry_href, inDefaultEngine: in_default_engine, summaryOf: summary_of },
+    { entryHref: entry_href, summaryOf: summary_of },
   );
 
   const family_pages = published_families.map((family): FormulaReferencePage => {
@@ -586,28 +565,24 @@ export function renderFormulaFunctionPages(
       ...family.functions.map((formula) => {
         const names = [formula.canonical, ...formula.aliases];
         const aliases = formula.aliases.map((name) => inline_code(name)).join(", ");
-        const is_default = in_default_engine(formula);
         const syntax = excel_syntax_html(
           formula.canonical,
           entries[formula.canonical]?.syntax ?? `${formula.canonical}()`,
         );
-        const badges = [
-          is_default ? "" : FULL_BUILD_BADGE,
-          differing.has(formula.dialects)
-            ? `<a class="sw-formula-differs" href="#${difference_anchor(formula.dialects)}">Differs from Excel</a>`
-            : "",
-        ].join("");
-        return `<tr id="${function_anchor(formula.canonical)}" data-formula-name="${html(names.join(" "))}" data-engine="${is_default ? "default" : "full"}"><td>${syntax}${aliases ? `<small>Also ${aliases}</small>` : ""}${badges === "" ? "" : `<span class="sw-formula-badges">${badges}</span>`}</td><td class="sw-formula-summary">${html(summary_of(formula))}</td></tr>`;
+        const badges = differing.has(formula.dialects)
+          ? `<a class="sw-formula-differs" href="#${difference_anchor(formula.dialects)}">Differs from Excel</a>`
+          : "";
+        return `<tr id="${function_anchor(formula.canonical)}" data-formula-name="${html(names.join(" "))}"><td>${syntax}${aliases ? `<small>Also ${aliases}</small>` : ""}${badges === "" ? "" : `<span class="sw-formula-badges">${badges}</span>`}</td><td class="sw-formula-summary">${html(summary_of(formula))}</td></tr>`;
       }),
       "</tbody></table></section>",
     ].join("");
     const lines = [
       "---",
       `title: ${JSON.stringify(`${family.title} functions`)}`,
-      `description: ${JSON.stringify(`Every ${family.title.toLowerCase()} formula function: its syntax, what it does, and which engine has it.`)}`,
+      `description: ${JSON.stringify(`Every ${family.title.toLowerCase()} formula function: its syntax and what it does.`)}`,
       "---",
       "",
-      `This page lists the ${family.functions.length} ${family.title.toLowerCase()} functions. **Full build** marks a function that only the full engine has; see [engine builds](${FORMULA_FUNCTIONS_ROUTE}#engine-builds). The [formula functions overview](${FORMULA_FUNCTIONS_ROUTE}) has every category and an A to Z index.`,
+      `This page lists the ${family.functions.length} ${family.title.toLowerCase()} functions. The [formula functions overview](${FORMULA_FUNCTIONS_ROUTE}) has every category and an A to Z index.`,
       "",
       "## Functions",
       "",
@@ -650,8 +625,6 @@ export function renderFormulaFunctionPages(
 /** The table name of the overview's A to Z index (`<FormulaReference family>`). */
 const FUNCTION_INDEX = "index";
 
-const FULL_BUILD_BADGE = '<span class="sw-formula-build" data-build="full">Full build</span>';
-
 /** The id of a function's row on its family page: `fn-sum`. */
 function function_anchor(name: string): string {
   return `fn-${anchor(name)}`;
@@ -665,7 +638,6 @@ function difference_anchor(dialect: string): string {
 interface FamilyLinks {
   readonly familyRoute: (id: string) => string;
   readonly entryHref: (formula: FormulaRecord) => string;
-  readonly inDefaultEngine: (formula: FormulaRecord) => boolean;
 }
 
 /** One card per family: what it is for, how many functions it has, and its most used ones. */
@@ -689,13 +661,6 @@ function family_cards(
       throw new Error(`docs/src/lib/formula-overview.ts has a card for unknown family ${id}`);
     }
     const total = family.functions.length;
-    const in_default = family.functions.filter(links.inDefaultEngine).length;
-    const builds =
-      in_default === 0
-        ? "full build only"
-        : in_default === total
-          ? "all in the default build"
-          : `${in_default} in the default build`;
     const common = card.common.map((name) => {
       const formula = family.functions.find((entry) => entry.canonical === name);
       if (formula === undefined)
@@ -704,7 +669,7 @@ function family_cards(
     });
     const href = links.familyRoute(id);
     return [
-      `<li class="sw-function-family"><a class="sw-function-family__title" href="${href}">${inlineIcon(card.icon, "md")}<span>${html(family.title)}</span></a><p class="sw-function-family__purpose">${html(card.purpose)}</p><p class="sw-function-family__count">${total} functions · ${builds}</p><p class="sw-function-family__common">${common.join("")}</p><a class="sw-function-family__more" href="${href}">See all ${total}<span aria-hidden="true"> →</span></a></li>`,
+      `<li class="sw-function-family"><a class="sw-function-family__title" href="${href}">${inlineIcon(card.icon, "md")}<span>${html(family.title)}</span></a><p class="sw-function-family__purpose">${html(card.purpose)}</p><p class="sw-function-family__count">${total} functions</p><p class="sw-function-family__common">${common.join("")}</p><a class="sw-function-family__more" href="${href}">See all ${total}<span aria-hidden="true"> →</span></a></li>`,
     ];
   });
   return `<ul class="sw-function-families">${cards.join("")}</ul>`;
@@ -728,10 +693,9 @@ function function_index_html(
       ([letter, group]) =>
         `<section class="sw-formula-family sw-function-index"><h3>${html(letter)}</h3><ul>${group
           .map((formula) => {
-            const is_default = links.inDefaultEngine(formula);
             // The first sentence is enough to tell functions apart.
             const [summary = ""] = links.summaryOf(formula).split(/(?<=\.)\s/u);
-            return `<li data-formula-name="${html([formula.canonical, ...formula.aliases].join(" "))}" data-engine="${is_default ? "default" : "full"}"><a href="${links.entryHref(formula)}">${html(formula.canonical)}</a><span>${html(summary)}</span>${is_default ? "" : FULL_BUILD_BADGE}</li>`;
+            return `<li data-formula-name="${html([formula.canonical, ...formula.aliases].join(" "))}"><a href="${links.entryHref(formula)}">${html(formula.canonical)}</a><span>${html(summary)}</span></li>`;
           })
           .join("")}</ul></section>`,
     )
@@ -809,26 +773,20 @@ function render_excel_coverage_row(value: unknown, context: ExcelCoverageContext
     context.summary.missing++;
     const exclusion = context.exclusions.get(name);
     const note =
-      exclusion === undefined
-        ? "Not registered in either engine."
-        : `Unsupported by design: ${exclusion}`;
-    return `| [\`${name}\`](${url}) | Not supported | Not supported | ${cell(note)} |`;
+      exclusion === undefined ? "Not registered." : `Unsupported by design: ${exclusion}`;
+    return `| [\`${name}\`](${url}) | Not supported | ${cell(note)} |`;
   }
 
   const dialect = context.dialects[formula.dialects];
   if (dialect === undefined) throw new Error(`${name} has unknown dialect ${formula.dialects}`);
   const { partial, notes } = excel_difference(formula, dialect);
   const status = partial ? "Partly supported" : "Supported";
-  const is_full = formula.builds.includes("@sheetwrite/formulas");
-  const is_lite = formula.builds.includes("@sheetwrite/wasm");
-  if (!is_full) throw new Error(`${name} is registered without full-engine support`);
   context.summary[partial ? "partial" : "supported"]++;
 
   const reference_link = `${FORMULA_FUNCTIONS_ROUTE}${anchor(formula.family)}/`;
   const alias = name === formula.canonical ? "" : `Alias of \`${formula.canonical}\`. `;
-  const availability = is_lite ? "" : "Lite engine: not registered. ";
   const detail = notes.length > 0 ? `${notes.join(" ")} ` : "";
-  return `| [\`${name}\`](${url}) | ${status} | ${is_lite ? status : "Not supported"} | ${cell(`${alias}${availability}${detail}[Reference](${reference_link})`)} |`;
+  return `| [\`${name}\`](${url}) | ${status} | ${cell(`${alias}${detail}[Reference](${reference_link})`)} |`;
 }
 
 function render_excel_coverage_families(
@@ -843,8 +801,8 @@ function render_excel_coverage_families(
     return [
       `## ${title}`,
       "",
-      "| Excel function | Full engine | Lite engine | Notes and differences |",
-      "| --- | --- | --- | --- |",
+      "| Excel function | Sheetwrite | Notes and differences |",
+      "| --- | --- | --- |",
       ...family.functions.map((entry) => render_excel_coverage_row(entry, context)),
       "",
     ];
@@ -897,20 +855,20 @@ export function renderExcelCoveragePage(
     content: [
       "---",
       'title: "Excel function coverage"',
-      'description: "Every function in the pinned Microsoft Excel catalog, with full and lite engine availability and known differences."',
+      'description: "Every function in the pinned Microsoft Excel catalog, whether Sheetwrite runs it, and known differences."',
       "---",
       "",
       `This table covers **${seen.size} distinct Excel function names** from [Microsoft's category catalog](${string(catalog.source, "Excel catalog source")}), updated ${string(catalog.sourceUpdated, "Excel catalog sourceUpdated")} and retrieved ${string(catalog.retrievedOn, "Excel catalog retrievedOn")}. It includes compatibility names and add-in functions. It is a pinned catalog, not a claim to cover functions Microsoft adds after that date.`,
       "",
-      `The full engine has **${summary.supported} supported**, **${summary.partial} partly supported**, and **${summary.missing} not supported** names in this catalog. Aliases count as separate Excel names. Functions outside the catalog remain in the [function contract](${FORMULA_FUNCTIONS_ROUTE}).`,
+      `Sheetwrite has **${summary.supported} supported**, **${summary.partial} partly supported**, and **${summary.missing} not supported** names in this catalog. Aliases count as separate Excel names. Functions outside the catalog remain in the [function contract](${FORMULA_FUNCTIONS_ROUTE}).`,
       "",
       "## How to read the table",
       "",
-      "- **Full engine** is `@sheetwrite/formulas`. **Lite engine** is the default `@sheetwrite/wasm` package. Importing the full package alone does not select it; see [engine builds](/docs/reference/formula-functions/#engine-builds).",
+      "- Every function is in the one engine, `@sheetwrite/wasm`, and loads with its family; see [Engine families](/docs/start/engine-families/).",
       "- **Supported** means registered and implemented as its reference page describes. It does not mean complete Excel parity, array broadcasting for every scalar function, unlimited numerical precision, or reviewed external results.",
       "- **Partly supported** means implemented with a known Excel difference, marked as divergent in the formula contract. The row states the difference. Shared resource limits are documented in the [bounded evaluation contract](/docs/reference/formula-functions/#bounded-evaluation-contract).",
-      "- **Not supported** means not registered in that engine; the call evaluates to `#NAME?`. A function that is only in the full engine is not a broken lite implementation. **Unsupported by design** marks a name that Sheetwrite leaves out on purpose; see [unsupported functions](/docs/reference/formula-functions/#unsupported-functions). Other missing names are open gaps.",
-      "- Availability and aliases come from the formula contract, checked against the Rust parser registry and the full engine's analysis registries every time this page is generated or checked. The Microsoft catalog stores names, categories and source links only.",
+      "- **Not supported** means not registered; the call evaluates to `#NAME?`. **Unsupported by design** marks a name that Sheetwrite leaves out on purpose; see [unsupported functions](/docs/reference/formula-functions/#unsupported-functions). Other missing names are open gaps.",
+      "- Availability and aliases come from the formula contract, checked against the Rust parser registry and the engine's analysis registries every time this page is generated or checked. The Microsoft catalog stores names, categories and source links only.",
       "- To refresh the baseline, update `scripts/excel-functions.json` from the linked Microsoft catalog. Keep one row per name, split compound names, omit the featured-function duplicates, and prefer a function's current category over its compatibility duplicate. Run `bun run docs:generate`, then `bun run docs:check`.",
       "- Reviewed external workbook results are separate from registry coverage; see [compatibility results](/docs/reference/compatibility-results/).",
       "",

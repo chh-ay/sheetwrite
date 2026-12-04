@@ -5,6 +5,7 @@
  */
 
 import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
+import { patternTileUrl } from "./cell-fill-paint.js";
 import {
   isCellAlign,
   isCellVerticalAlign,
@@ -21,6 +22,7 @@ import {
 } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
+import { fillEffectsDialog, gradientCss } from "./fill-effects.js";
 import {
   DATE_TYPES,
   FONT_FAMILIES,
@@ -44,12 +46,21 @@ import { formatNumber, numberFormatColor } from "./number-format.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";
-import type { CellBorder, CellScalar, CellStyle, CellTextRotation } from "./types/cell.js";
+import type {
+  CellBorder,
+  CellDiagonalBorder,
+  CellGradientFill,
+  CellPatternStyle,
+  CellScalar,
+  CellStyle,
+  CellTextRotation,
+  CellUnderline,
+} from "./types/cell.js";
 import type { DocumentOp } from "./types/document.js";
 import type { FormatCellsTab } from "./types/grid.js";
 
 /** A line the Border tab draws: an outer edge of the selection, or its inside lines. */
-type BorderLine = keyof BorderEdits;
+type BorderLine = Exclude<keyof BorderEdits, "diagonal">;
 
 /** What the dialog starts from: the active cell. */
 export interface FormatCellsInput {
@@ -63,6 +74,8 @@ export interface FormatCellsInput {
   readonly lineColor: string;
   /** The selection's lines the Border tab shows at first. */
   readonly borders?: { readonly [Line in BorderLine]?: CellBorder };
+  /** The diagonal lines of the selection's first cell. */
+  readonly diagonal?: CellDiagonalBorder;
   /** Whether the selection has lines between rows and between columns. */
   readonly inside?: { readonly rows: boolean; readonly columns: boolean };
   /** Called with what OK would change each time the user changes a setting. */
@@ -107,6 +120,38 @@ const FONT_STYLES = [
   ["bold", "Bold", true, false],
   ["boldItalic", "Bold Italic", true, true],
 ] as const;
+
+/** Excel's Underline list. */
+const UNDERLINES = [
+  ["none", "None"],
+  ["single", "Single"],
+  ["double", "Double"],
+  ["singleAccounting", "Single Accounting"],
+  ["doubleAccounting", "Double Accounting"],
+] as const;
+
+/** Excel's Pattern Style list: Solid, then each pattern by its name in Excel. */
+const PATTERN_STYLES: readonly (readonly [CellPatternStyle | "none" | "solid", string])[] = [
+  ["none", "None"],
+  ["solid", "Solid"],
+  ["darkGray", "75% Gray"],
+  ["mediumGray", "50% Gray"],
+  ["lightGray", "25% Gray"],
+  ["gray125", "12.5% Gray"],
+  ["gray0625", "6.25% Gray"],
+  ["darkHorizontal", "Horizontal Stripe"],
+  ["darkVertical", "Vertical Stripe"],
+  ["darkDown", "Reverse Diagonal Stripe"],
+  ["darkUp", "Diagonal Stripe"],
+  ["darkGrid", "Diagonal Crosshatch"],
+  ["darkTrellis", "Thick Diagonal Crosshatch"],
+  ["lightHorizontal", "Thin Horizontal Stripe"],
+  ["lightVertical", "Thin Vertical Stripe"],
+  ["lightDown", "Thin Reverse Diagonal Stripe"],
+  ["lightUp", "Thin Diagonal Stripe"],
+  ["lightGrid", "Thin Horizontal Crosshatch"],
+  ["lightTrellis", "Thin Diagonal Crosshatch"],
+];
 
 /** The Border tab's line styles, thinnest first: those a cell border and XLSX both keep. */
 const LINE_STYLES = [
@@ -300,9 +345,9 @@ function orientation_control(
 }
 
 /** Whether two lines look the same: style, weight and colour. */
-function same_line(a: CellBorder | null, b: CellBorder): boolean {
+function same_line(a: CellBorder | null | undefined, b: CellBorder): boolean {
   return (
-    a !== null &&
+    a != null &&
     (a.width ?? 1) === (b.width ?? 1) &&
     (a.style ?? "solid") === (b.style ?? "solid") &&
     hexColor(a.color) === hexColor(b.color)
@@ -385,6 +430,7 @@ export function formatSelectionDialog(
       insideHorizontal: inside.rows ? line(first.r0, first.c0, "bottom") : undefined,
       insideVertical: inside.columns ? line(first.r0, first.c0, "right") : undefined,
     },
+    diagonal: cell_at(first.r0, first.c0).style.border?.diagonal,
     inside,
     tab,
     onChange: preview && ((change) => preview(formatPreview(rects, change))),
@@ -647,13 +693,13 @@ export function formatCellsDialog(
     () => changed_font(),
   );
   for (const list of [family, face, size]) list.list.style.setProperty("--sheetwrite-rows", "7");
-  const underline = dropdown(
-    [
-      ["none", "None"],
-      ["single", "Single"],
-    ],
-    style.underline === true ? "single" : "none",
-  );
+  const start_underline =
+    style.underline === true
+      ? "single"
+      : typeof style.underline === "string"
+        ? style.underline
+        : "none";
+  const underline = dropdown(UNDERLINES, start_underline);
   const strikethrough = checkbox("Strikethrough", style.strikethrough === true);
   const start_color = style.color === undefined ? null : hexColor(style.color);
   const font_color = colorButton(
@@ -744,6 +790,31 @@ export function formatCellsDialog(
     line_buttons.set(line, button);
     return button;
   };
+  let diagonal_edit: CellDiagonalBorder | null | undefined;
+  const shown_diagonal = (): CellDiagonalBorder | null =>
+    diagonal_edit === undefined ? (input.diagonal ?? null) : diagonal_edit;
+  const diagonal_buttons = new Map<"up" | "down", HTMLButtonElement>();
+  const diagonal_button = (corner: "up" | "down"): HTMLButtonElement => {
+    const button =
+      corner === "up"
+        ? icon_button("borderDiagonalUp", "Diagonal up border")
+        : icon_button("borderDiagonalDown", "Diagonal down border");
+    button.addEventListener("click", () => {
+      // As a line button: a diagonal already drawn in the chosen style comes off.
+      // Excel keeps one line for both diagonals, so drawing one restyles the other.
+      const shown = shown_diagonal();
+      const next = chosen_line();
+      const off = shown?.[corner] === true && same_line(shown, next);
+      const up = corner === "up" ? !off : shown?.up === true;
+      const down = corner === "down" ? !off : shown?.down === true;
+      const { up: _up, down: _down, ...line } = off && shown ? shown : { ...next };
+      diagonal_edit =
+        up || down ? { ...line, ...(up ? { up } : {}), ...(down ? { down } : {}) } : null;
+      changed_border();
+    });
+    diagonal_buttons.set(corner, button);
+    return button;
+  };
   const presets = document.createElement("div");
   presets.className = "sheetwrite-format-cells-presets";
   for (const [icon, label, lines] of [
@@ -761,6 +832,8 @@ export function formatCellsDialog(
     button.disabled = applies.length === 0;
     button.addEventListener("click", () => {
       for (const line of applies) edits[line] = label === "None" ? null : chosen_line();
+      // None takes the diagonals off too.
+      if (label === "None") diagonal_edit = null;
       changed_border();
     });
     preset.append(button, caption);
@@ -786,7 +859,13 @@ export function formatCellsDialog(
   side.append(line_button("top"), line_button("insideHorizontal"), line_button("bottom"));
   const foot = document.createElement("div");
   foot.className = "sheetwrite-format-cells-border-foot";
-  foot.append(line_button("left"), line_button("insideVertical"), line_button("right"));
+  foot.append(
+    diagonal_button("up"),
+    line_button("left"),
+    line_button("insideVertical"),
+    line_button("right"),
+    diagonal_button("down"),
+  );
   const diagram = document.createElement("div");
   diagram.className = "sheetwrite-format-cells-border";
   diagram.append(side, preview_box, foot);
@@ -823,9 +902,27 @@ export function formatCellsDialog(
       text.style.borderTop = at >= columns ? css("insideHorizontal") : "";
       text.style.borderLeft = at % columns === 1 ? css("insideVertical") : "";
     }
-    const drawn = BORDER_LINE_NAMES.filter((line) => shown_line(line) !== null).map(
-      (line) => BORDER_LINES[line][1],
-    );
+    const diagonal = shown_diagonal();
+    for (const [corner, button] of diagonal_buttons) {
+      button.setAttribute("aria-pressed", String(diagonal?.[corner] === true));
+    }
+    const diagonal_css = (to: string, line: CellDiagonalBorder | null): string =>
+      line
+        ? `linear-gradient(to ${to}, transparent calc(50% - 0.5px), ${line.color ?? input.lineColor} calc(50% - 0.5px), ${line.color ?? input.lineColor} calc(50% + 0.5px), transparent calc(50% + 0.5px))`
+        : "";
+    cells.style.backgroundImage = [
+      diagonal_css("top right", diagonal?.down ? diagonal : null),
+      diagonal_css("bottom right", diagonal?.up ? diagonal : null),
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const drawn = [
+      ...BORDER_LINE_NAMES.filter((line) => shown_line(line) !== null).map(
+        (line) => BORDER_LINES[line][1],
+      ),
+      ...(diagonal?.up ? ["Diagonal up border"] : []),
+      ...(diagonal?.down ? ["Diagonal down border"] : []),
+    ];
     preview_box.setAttribute(
       "aria-label",
       drawn.length === 0 ? "Preview: no borders" : `Preview: ${drawn.join(", ")}`,
@@ -840,22 +937,81 @@ export function formatCellsDialog(
   const fill_panel = tabs.add("Fill");
   const start_fill = style.backgroundColor === undefined ? null : hexColor(style.backgroundColor);
   const fill = colorPalette("Background Color", "No Color", start_fill, () => {
+    gradient = undefined;
     refresh_fill();
     refresh_font();
     notify();
+  });
+  const start_pattern = style.patternStyle ?? "none";
+  const pattern = dropdown(PATTERN_STYLES, start_pattern);
+  const start_pattern_color =
+    style.patternColor === undefined ? null : hexColor(style.patternColor);
+  const pattern_color = colorButton(
+    `${id}-pattern-color`,
+    "Pattern Color",
+    "Automatic",
+    input.lineColor,
+    start_pattern_color,
+    () => {
+      refresh_fill();
+      notify();
+    },
+  );
+  pattern.addEventListener("change", () => {
+    gradient = undefined;
+    refresh_fill();
+  });
+  /** The Fill Effects gradient chosen in this dialog; `undefined` until then. */
+  let gradient: CellGradientFill | undefined;
+  const effects = document.createElement("button");
+  effects.type = "button";
+  effects.className = "sheetwrite-button";
+  effects.textContent = "Fill Effects…";
+  effects.addEventListener("click", () => {
+    void fillEffectsDialog(grid, gradient ?? style.gradientFill, dialog.result).then((chosen) => {
+      if (chosen === null) return;
+      gradient = chosen;
+      refresh_fill();
+      notify();
+    });
   });
   const fill_sample = document.createElement("div");
   fill_sample.className = "sheetwrite-format-cells-fill-sample";
   fill_sample.setAttribute("role", "img");
   // Excel's Fill tab: Background Color, its palette and More Colors…, and
-  // beside them the Sample, so the tab is no taller than the Number tab.
+  // Fill Effects…; beside them Pattern Color, Pattern Style and the Sample.
+  const fill_side = document.createElement("div");
+  fill_side.append(
+    pattern_color.element,
+    field("Pattern Style", pattern),
+    field("Sample", fill_sample),
+  );
   const fill_layout = document.createElement("div");
   fill_layout.className = "sheetwrite-format-cells-fill";
-  fill_layout.append(group("Background Color", fill.element), field("Sample", fill_sample));
+  fill_layout.append(group("Background Color", fill.element, effects), fill_side);
   fill_panel.append(fill_layout);
   const refresh_fill = (): void => {
     const color = fill.value();
-    fill_sample.style.backgroundColor = color ?? "";
+    const shown_gradient =
+      gradient ??
+      (fill.value() === start_fill && pattern.value === start_pattern
+        ? style.gradientFill
+        : undefined);
+    const style_value = pattern.value;
+    const tile =
+      shown_gradient === undefined && style_value !== "none" && style_value !== "solid"
+        ? patternTileUrl(
+            style_value as CellPatternStyle,
+            pattern_color.value() ?? input.lineColor,
+            color ?? undefined,
+          )
+        : null;
+    const solid = style_value === "solid" ? (pattern_color.value() ?? input.lineColor) : color;
+    fill_sample.style.background = shown_gradient
+      ? gradientCss(shown_gradient)
+      : tile
+        ? `url(${tile})`
+        : (solid ?? "");
     fill_sample.setAttribute("aria-label", color === null ? "No Color" : colorName(color));
   };
   refresh_fill();
@@ -868,11 +1024,16 @@ export function formatCellsDialog(
     preview.fontSize = `${pointsToPixels(Number(size.value()))}px`;
     preview.fontWeight = bold ? "bold" : "normal";
     preview.fontStyle = italic ? "italic" : "normal";
-    const lines = [
-      underline.value === "single" ? "underline" : "",
-      strikethrough.input.checked ? "line-through" : "",
-    ];
-    preview.textDecorationLine = lines.filter(Boolean).join(" ") || "none";
+    const underline_value = underline.value;
+    preview.textDecorationLine =
+      [
+        underline_value !== "none" ? "underline" : "",
+        strikethrough.input.checked ? "line-through" : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || "none";
+    preview.textDecorationStyle =
+      underline_value === "double" || underline_value === "doubleAccounting" ? "double" : "";
     preview.color = font_color.value() ?? "";
     preview.backgroundColor = fill.value() ?? "";
   };
@@ -922,14 +1083,54 @@ export function formatCellsDialog(
     const [, , bold, italic] = FONT_STYLES.find(([value]) => value === face.value())!;
     if (bold !== (style.bold === true)) next.bold = bold;
     if (italic !== (style.italic === true)) next.italic = italic;
-    const underlined = underline.value === "single";
-    if (underlined !== (style.underline === true)) next.underline = underlined;
+    if (underline.value !== start_underline) {
+      next.underline =
+        underline.value === "none"
+          ? false
+          : underline.value === "single"
+            ? true
+            : (underline.value as CellUnderline);
+    }
     if (strikethrough.input.checked !== (style.strikethrough === true)) {
       next.strikethrough = strikethrough.input.checked;
     }
     if (font_color.value() !== start_color) next.color = font_color.value() ?? undefined;
     if (fill.value() !== start_fill) next.backgroundColor = fill.value() ?? undefined;
-    return { style: next, borders: Object.keys(edits).length > 0 ? { ...edits } : null };
+    // Excel's fills replace one another: a gradient, a pattern, or a solid color.
+    const pattern_value = pattern.value;
+    if (gradient) {
+      Object.assign(next, {
+        gradientFill: gradient,
+        patternStyle: undefined,
+        patternColor: undefined,
+        backgroundColor: undefined,
+      });
+    } else if (pattern_value !== start_pattern || pattern_color.value() !== start_pattern_color) {
+      const chosen_color = pattern_color.value() ?? undefined;
+      if (pattern_value === "solid") {
+        Object.assign(next, {
+          backgroundColor: chosen_color ?? input.lineColor,
+          patternStyle: undefined,
+          patternColor: undefined,
+        });
+      } else {
+        Object.assign(next, {
+          patternStyle: pattern_value === "none" ? undefined : pattern_value,
+          patternColor: pattern_value === "none" ? undefined : chosen_color,
+        });
+      }
+      next.gradientFill = undefined;
+    } else if (fill.value() !== start_fill) {
+      next.gradientFill = undefined;
+    }
+    const border_edits: BorderEdits = {
+      ...edits,
+      ...(diagonal_edit !== undefined ? { diagonal: diagonal_edit } : {}),
+    };
+    return {
+      style: next,
+      borders: Object.keys(border_edits).length > 0 ? border_edits : null,
+    };
   };
 
   const dialog = openDialog(grid, {

@@ -13,7 +13,7 @@ import { FORMULA_FAMILY_CARDS, UNSUPPORTED_FORMULA_GROUPS } from "../src/lib/for
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 type FormulaInventory = {
-  functions: Array<{ canonical: string; family: string; builds: string[] }>;
+  functions: Array<{ canonical: string; family: string }>;
   unsupportedCategories: Array<{ id: string; examples: string[] }>;
 };
 
@@ -50,22 +50,13 @@ describe("generated formula documentation contract", () => {
     );
   });
 
-  it("shows each function's syntax and purpose, a Full build badge, and no internal contract", async () => {
-    const { inventory, families } = await generated();
+  it("shows each function's syntax and purpose, and no internal contract", async () => {
+    const { families } = await generated();
     for (const page of families) {
       const html = page.table?.html ?? "";
       expect(html).toContain("<th>Function and syntax</th><th>What it does</th></tr>");
       expect(html).not.toMatch(/Contract|Engine<\/th>|incumbent|required target|Default \+ full/u);
       expect(page.content).not.toMatch(/Signature:|Semantics:|Dialect:|Implementation:/u);
-    }
-    const tables = families.map((page) => page.table?.html ?? "").join("");
-    for (const formula of inventory.functions) {
-      const row =
-        new RegExp(
-          `<tr id="fn-[^"]+" data-formula-name="${formula.canonical.replaceAll(".", "\\.")}[ "].*?</tr>`,
-          "u",
-        ).exec(tables)?.[0] ?? "";
-      expect(row.includes("Full build")).toBe(!formula.builds.includes("@sheetwrite/wasm"));
     }
   });
 
@@ -82,15 +73,8 @@ describe("generated formula documentation contract", () => {
     for (const [family, card] of Object.entries(FORMULA_FAMILY_CARDS)) {
       const members = inventory.functions.filter((formula) => formula.family === family);
       const href = `/docs/reference/formula-functions/${family}/`;
-      const in_default = members.filter((formula) => formula.builds.includes("@sheetwrite/wasm"));
-      const builds =
-        in_default.length === 0
-          ? "full build only"
-          : in_default.length === members.length
-            ? "all in the default build"
-            : `${in_default.length} in the default build`;
       expect(overview.content).toContain(
-        `<p class="sw-function-family__count">${members.length} functions · ${builds}</p>`,
+        `<p class="sw-function-family__count">${members.length} functions</p>`,
       );
       expect(overview.content).toContain(
         `<a class="sw-function-family__more" href="${href}">See all ${members.length}`,
@@ -109,21 +93,17 @@ describe("generated formula documentation contract", () => {
     expect(overview.table?.family).toBe("index");
     expect(overview.content).toContain('\n<FormulaReference family="index">\n');
     const links = [
-      ...index.matchAll(
-        /<li data-formula-name="[^"]*" data-engine="(default|full)"><a href="([^"]+)">([^<]+)<\/a>/gu,
-      ),
+      ...index.matchAll(/<li data-formula-name="[^"]*"><a href="([^"]+)">([^<]+)<\/a>/gu),
     ];
-    expect(links.map((match) => match[3])).toEqual(
+    expect(links.map((match) => match[2])).toEqual(
       inventory.functions
         .map((formula) => formula.canonical)
         .sort((left, right) => left.localeCompare(right)),
     );
-    for (const [, engine, href = "", name] of links) {
+    for (const [, href = "", name] of links) {
       const [route, id] = href.split("#");
       const page = families.find((entry) => `/docs/${entry.route.replace(/\.md$/, "/")}` === route);
       expect(page?.table?.html).toContain(`<tr id="${id}" data-formula-name="${name}`);
-      const formula = inventory.functions.find((entry) => entry.canonical === name);
-      expect(engine).toBe(formula?.builds.includes("@sheetwrite/wasm") ? "default" : "full");
     }
   });
 

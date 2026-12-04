@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
+import { ENGINE_FAMILIES_ROLE, engineFamilyAssets } from "../engine-families.mjs";
 import { assertIconSheetEmitted } from "../icon-sheet.mjs";
 import { attributeEntry, attributionProvenance } from "../module-attribution.mjs";
 
@@ -26,9 +27,12 @@ const public_files = (await walk(root))
   .map((path) => relative(root, path).replaceAll("\\", "/"))
   .filter((path) => /\.(?:css|js|wasm)$/.test(path))
   .sort();
-const wasm = public_files.filter((path) => path.endsWith(".wasm"));
+const all_wasm = public_files.filter((path) => path.endsWith(".wasm"));
+const families = await engineFamilyAssets("webpack", all_wasm, (file) => resolve(root, file));
+const wasm = all_wasm.filter((path) => !families.has(path));
 const lazy_chunks = public_files.filter((path) => /(?:^|\/)worker-[^/]*\.js$/.test(path));
-if (wasm.length !== 1) throw new Error(`Expected one webpack WASM asset, got ${wasm.length}`);
+if (wasm.length !== 1)
+  throw new Error(`Expected one webpack engine WASM asset, got ${wasm.length}`);
 if (!public_files.includes("main.js")) throw new Error("webpack emitted no initial main.js");
 
 // The Worker chunk is the one webpack starts for `new Worker(new URL(...))`.
@@ -92,8 +96,8 @@ const DASHBOARD_MARKERS = ["sheetwrite-dashboard", 'kind:"dashboard"'];
 // Code that the dashboard view and the XLSX export share: the hidden-pivot IDs,
 // and the pivot field model, whose aggregation captions start like the function table.
 const DASHBOARD_SHARED_MARKERS = ["chart-data-", '["SUM","Sum"]'];
-// The add-on registry loads only when a page installs an add-on; its error text survives minifiers.
-const ADDON_REGISTRY_MARKER = "is listed more than once.";
+// The add-on registry loads only when a page installs an add-on; its error's message id survives minifiers.
+const ADDON_REGISTRY_MARKER = "addon-listed-twice";
 // The registry loads the XLSX slots, the query command seam and the formula suggester slot on
 // first use; webpack keeps the names of exports that a dynamic import reads.
 const ADDON_SEAM_MARKERS = [
@@ -103,7 +107,7 @@ const ADDON_SEAM_MARKERS = [
 ];
 const IMPORT_MARKER = "Import XLSX";
 const SUMMARY_MARKER = "numericCount";
-const REPLACEMENT_MARKER = "Disconnect collaboration before import";
+const REPLACEMENT_MARKER = "replace-needs-editable-grid";
 // The number formatter, which the grid, Format Cells and the AutoFilter share;
 // webpack may give it a chunk of its own. Its formatter cache key survives
 // minifiers.
@@ -333,6 +337,9 @@ const assets = public_files.map((file) => {
   if (file === "main.js" || file === wasm[0]) {
     owner = "core-initial";
     roles = ["core-initial"];
+  } else if (families.has(file)) {
+    owner = ENGINE_FAMILIES_ROLE;
+    roles = [ENGINE_FAMILIES_ROLE];
   } else if (workers.includes(file)) {
     owner = "worker-async";
     roles = ["worker-async"];

@@ -6,6 +6,7 @@ import {
   type PaneFrame,
   sidewaysBlitSafe,
 } from "./canvas-paint.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type {
   CellRenderer,
@@ -51,7 +52,7 @@ export class CanvasRenderer implements Renderer {
       throw new SheetwriteError(
         "unavailable",
         "create-grid",
-        "Sheetwrite: 2D canvas context is unavailable",
+        errorMessage("canvas-context-unavailable", "Sheetwrite: 2D canvas context is unavailable"),
       );
     }
     this.canvas = canvas;

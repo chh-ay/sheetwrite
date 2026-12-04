@@ -135,12 +135,10 @@ describe("explicit engine memory release", () => {
     await expect(release).resolves.toMatchObject({ wasmBytesAfter: expect.any(Number) });
   });
 
-  for (const engine of ["wasm", "formulas"]) {
-    it(`keeps ${engine} stores and history atomic on failure and waits for datasource loads`, async () => {
-      const report = await run_probe("./engine-memory-probe.ts", [engine]);
-      expect(report).toEqual({ engine, atomic: true, waitedForPage: true });
-    });
-  }
+  it("keeps stores and history atomic on failure and waits for datasource loads", async () => {
+    const report = await run_probe("./engine-memory-probe.ts");
+    expect(report).toEqual({ atomic: true, waitedForPage: true });
+  });
 
   it("frees the engine of a snapshot that fails after its sheets are installed", () => {
     const free = spyOn(getEngine().CellStore.prototype, "free");

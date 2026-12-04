@@ -5,9 +5,10 @@
 //! writes numbers as text. A result uses the suffix of its arguments, or `i`
 //! when no argument has one.
 
-use super::super::functions::{number_arg, require_arity, text_arg, FuncAccumulator};
+use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::number_format::general_text;
+use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {

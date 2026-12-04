@@ -1,5 +1,6 @@
 import { validVersionOperationCounts } from "./atomic-batch.js";
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { cloneJsonValue, compareCodeUnits } from "./plain-data.js";
 import type { PendingCommitLoadOptions, PendingCommitStorage } from "./sync.js";
@@ -32,7 +33,7 @@ export class IndexedDbPendingCommitStorageError extends SheetwriteError {
   /** Creates the error; `options.cause` keeps the browser's original error. */
   constructor(
     code: IndexedDbPendingCommitStorageErrorCode,
-    message: string,
+    message: string | SheetwriteErrorMessage,
     options?: ErrorOptions,
   ) {
     super(code, "pending-storage", message, { cause: options?.cause });
@@ -71,7 +72,10 @@ function assert_version_operation_counts(commit: PendingCommit): void {
 
   throw new IndexedDbPendingCommitStorageError(
     "transaction",
-    "Pending queue record has invalid atomic batch version operation counts",
+    errorMessage(
+      "persistence-indexeddb-batch-counts-invalid",
+      "Pending queue record has invalid atomic batch version operation counts",
+    ),
   );
 }
 
@@ -174,7 +178,13 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
 
       await transaction_done(transaction, signal);
     } catch (error) {
-      throw storage_error(error, "Unable to persist pending Sheetwrite commit");
+      throw storage_error(
+        error,
+        errorMessage(
+          "persistence-indexeddb-put-failed",
+          "Unable to persist pending Sheetwrite commit",
+        ),
+      );
     }
   }
 
@@ -187,7 +197,13 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     try {
       await transaction_done(transaction, signal);
     } catch (error) {
-      throw storage_error(error, "Unable to remove acknowledged Sheetwrite commit");
+      throw storage_error(
+        error,
+        errorMessage(
+          "persistence-indexeddb-remove-failed",
+          "Unable to remove acknowledged Sheetwrite commit",
+        ),
+      );
     }
   }
 
@@ -204,7 +220,10 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     ) {
       throw new IndexedDbPendingCommitStorageError(
         "transaction",
-        "Replacement commits must be unique and belong to the target document",
+        errorMessage(
+          "persistence-indexeddb-replacement-invalid",
+          "Replacement commits must be unique and belong to the target document",
+        ),
       );
     }
 
@@ -219,7 +238,12 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     const current_ids: string[] = [];
     const prepared = Promise.withResolvers<void>();
     request.onerror = () =>
-      prepared.reject(storage_error(request.error, "Unable to inspect pending queue"));
+      prepared.reject(
+        storage_error(
+          request.error,
+          errorMessage("persistence-indexeddb-inspect-failed", "Unable to inspect pending queue"),
+        ),
+      );
     request.onsuccess = () => {
       const cursor = request.result;
       if (cursor) {
@@ -235,7 +259,10 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
         ) {
           throw new IndexedDbPendingCommitStorageError(
             "conflict",
-            "Pending queue changed before atomic replacement",
+            errorMessage(
+              "persistence-indexeddb-queue-changed",
+              "Pending queue changed before atomic replacement",
+            ),
           );
         }
 
@@ -275,7 +302,13 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
       await completion;
     } catch (error) {
       void completion.catch(() => {});
-      throw storage_error(error, "Unable to atomically replace pending Sheetwrite commits");
+      throw storage_error(
+        error,
+        errorMessage(
+          "persistence-indexeddb-replace-failed",
+          "Unable to atomically replace pending Sheetwrite commits",
+        ),
+      );
     }
   }
 
@@ -292,7 +325,10 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
       attempt.reject(
         new IndexedDbPendingCommitStorageError(
           "aborted",
-          `IndexedDB open for ${this.database_name} was closed`,
+          errorMessage(
+            "persistence-indexeddb-open-closed",
+            `IndexedDB open for ${this.database_name} was closed`,
+          ),
         ),
       );
     }
@@ -390,7 +426,10 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
     if (typeof indexedDB === "undefined") {
       throw new IndexedDbPendingCommitStorageError(
         "unavailable",
-        "IndexedDB is unavailable; use a host PendingCommitStorage adapter",
+        errorMessage(
+          "persistence-indexeddb-unavailable",
+          "IndexedDB is unavailable; use a host PendingCommitStorage adapter",
+        ),
       );
     }
 
@@ -437,13 +476,22 @@ export class IndexedDbPendingCommitStorage implements PendingCommitStorage {
         attempt,
         new IndexedDbPendingCommitStorageError(
           "blocked",
-          `IndexedDB upgrade for ${this.database_name} is blocked by another tab`,
+          errorMessage(
+            "persistence-indexeddb-upgrade-blocked",
+            `IndexedDB upgrade for ${this.database_name} is blocked by another tab`,
+          ),
         ),
       );
     };
 
     request.onerror = () => {
-      this.reject_open_attempt(attempt, storage_error(request.error, "Unable to open IndexedDB"));
+      this.reject_open_attempt(
+        attempt,
+        storage_error(
+          request.error,
+          errorMessage("persistence-indexeddb-open-failed", "Unable to open IndexedDB"),
+        ),
+      );
     };
 
     request.onsuccess = () => {
@@ -494,7 +542,10 @@ function assert_load_options(options: PendingCommitLoadOptions): void {
   ) {
     throw new IndexedDbPendingCommitStorageError(
       "invalid-limits",
-      "Pending commit load limits must be nonnegative safe integers",
+      errorMessage(
+        "persistence-indexeddb-load-limits-invalid",
+        "Pending commit load limits must be nonnegative safe integers",
+      ),
     );
   }
 }
@@ -505,7 +556,10 @@ function account_stored_record(
   stats: LoadStats,
 ): asserts value is StoredPendingCommit {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new IndexedDbPendingCommitStorageError("transaction", "Pending queue record is invalid");
+    throw new IndexedDbPendingCommitStorageError(
+      "transaction",
+      errorMessage("persistence-indexeddb-record-invalid", "Pending queue record is invalid"),
+    );
   }
 
   const record = value as StoredPendingCommit;
@@ -513,14 +567,20 @@ function account_stored_record(
   if (version > RECORD_SCHEMA_VERSION) {
     throw new IndexedDbPendingCommitStorageError(
       "unsupported-schema",
-      `Pending queue record schema ${version} is newer than ${RECORD_SCHEMA_VERSION}`,
+      errorMessage(
+        "persistence-indexeddb-schema-newer",
+        `Pending queue record schema ${version} is newer than ${RECORD_SCHEMA_VERSION}`,
+      ),
     );
   }
 
   if (!Array.isArray(record.operations)) {
     throw new IndexedDbPendingCommitStorageError(
       "transaction",
-      "Pending queue record operations are invalid",
+      errorMessage(
+        "persistence-indexeddb-record-operations-invalid",
+        "Pending queue record operations are invalid",
+      ),
     );
   }
 
@@ -528,14 +588,20 @@ function account_stored_record(
   if (stats.records + 1 > options.maxRecords) {
     throw new IndexedDbPendingCommitStorageError(
       "limit",
-      `Pending queue exceeds the ${options.maxRecords} record limit`,
+      errorMessage(
+        "persistence-indexeddb-record-limit",
+        `Pending queue exceeds the ${options.maxRecords} record limit`,
+      ),
     );
   }
 
   if (stats.operations + record.operations.length > options.maxOperations) {
     throw new IndexedDbPendingCommitStorageError(
       "limit",
-      `Pending queue exceeds the ${options.maxOperations} operation limit`,
+      errorMessage(
+        "persistence-indexeddb-operation-limit",
+        `Pending queue exceeds the ${options.maxOperations} operation limit`,
+      ),
     );
   }
 
@@ -546,14 +612,20 @@ function account_stored_record(
     if (error instanceof JsonByteLengthError && error.code === "payload-limit") {
       throw new IndexedDbPendingCommitStorageError(
         "limit",
-        `Pending queue exceeds the ${options.maxBytes} byte limit`,
+        errorMessage(
+          "persistence-indexeddb-byte-limit",
+          `Pending queue exceeds the ${options.maxBytes} byte limit`,
+        ),
         { cause: error },
       );
     }
 
     throw new IndexedDbPendingCommitStorageError(
       "transaction",
-      "Pending queue record is not JSON-safe",
+      errorMessage(
+        "persistence-indexeddb-record-not-json",
+        "Pending queue record is not JSON-safe",
+      ),
       { cause: error },
     );
   }
@@ -587,9 +659,11 @@ async function walk_cursor(
 
   const abort = () =>
     fail(
-      new IndexedDbPendingCommitStorageError("aborted", "IndexedDB operation was aborted", {
-        cause: signal?.reason,
-      }),
+      new IndexedDbPendingCommitStorageError(
+        "aborted",
+        errorMessage("persistence-indexeddb-operation-aborted", "IndexedDB operation was aborted"),
+        { cause: signal?.reason },
+      ),
     );
   if (signal?.aborted) {
     abort();
@@ -597,7 +671,13 @@ async function walk_cursor(
   }
 
   signal?.addEventListener("abort", abort, { once: true });
-  request.onerror = () => fail(storage_error(request.error, "IndexedDB cursor failed"));
+  request.onerror = () =>
+    fail(
+      storage_error(
+        request.error,
+        errorMessage("persistence-indexeddb-cursor-failed", "IndexedDB cursor failed"),
+      ),
+    );
   request.onsuccess = () => {
     if (settled) return;
     const cursor = request.result;
@@ -632,9 +712,14 @@ function request_result<T>(
         // The transaction may already be complete; the signal still wins.
       }
       reject(
-        new IndexedDbPendingCommitStorageError("aborted", "IndexedDB operation was aborted", {
-          cause: signal?.reason,
-        }),
+        new IndexedDbPendingCommitStorageError(
+          "aborted",
+          errorMessage(
+            "persistence-indexeddb-operation-aborted",
+            "IndexedDB operation was aborted",
+          ),
+          { cause: signal?.reason },
+        ),
       );
     };
     if (signal?.aborted) {
@@ -648,7 +733,12 @@ function request_result<T>(
     };
     request.onerror = () => {
       signal?.removeEventListener("abort", abort);
-      reject(storage_error(request.error, "IndexedDB request failed"));
+      reject(
+        storage_error(
+          request.error,
+          errorMessage("persistence-indexeddb-request-failed", "IndexedDB request failed"),
+        ),
+      );
     };
   });
 }
@@ -662,9 +752,14 @@ function transaction_done(transaction: IDBTransaction, signal?: AbortSignal): Pr
         // The transaction may already be complete; the signal still wins.
       }
       reject(
-        new IndexedDbPendingCommitStorageError("aborted", "IndexedDB transaction was aborted", {
-          cause: signal?.reason,
-        }),
+        new IndexedDbPendingCommitStorageError(
+          "aborted",
+          errorMessage(
+            "persistence-indexeddb-transaction-aborted",
+            "IndexedDB transaction was aborted",
+          ),
+          { cause: signal?.reason },
+        ),
       );
     };
     if (signal?.aborted) {
@@ -678,20 +773,30 @@ function transaction_done(transaction: IDBTransaction, signal?: AbortSignal): Pr
     };
     transaction.onabort = transaction.onerror = () => {
       signal?.removeEventListener("abort", abort);
-      reject(storage_error(transaction.error, "IndexedDB transaction failed"));
+      reject(
+        storage_error(
+          transaction.error,
+          errorMessage("persistence-indexeddb-transaction-failed", "IndexedDB transaction failed"),
+        ),
+      );
     };
   });
 }
 
 function throw_if_aborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
-    throw new IndexedDbPendingCommitStorageError("aborted", "IndexedDB operation was aborted", {
-      cause: signal.reason,
-    });
+    throw new IndexedDbPendingCommitStorageError(
+      "aborted",
+      errorMessage("persistence-indexeddb-operation-aborted", "IndexedDB operation was aborted"),
+      { cause: signal.reason },
+    );
   }
 }
 
-function storage_error(error: unknown, message: string): IndexedDbPendingCommitStorageError {
+function storage_error(
+  error: unknown,
+  message: SheetwriteErrorMessage,
+): IndexedDbPendingCommitStorageError {
   if (error instanceof IndexedDbPendingCommitStorageError) return error;
   const name = error instanceof DOMException ? error.name : "";
   const code: IndexedDbPendingCommitStorageErrorCode =

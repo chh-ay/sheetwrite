@@ -180,8 +180,8 @@ async function main(): Promise<void> {
     routes: {
       "/": pageHtml,
       "/favicon.ico": new Response(null, { status: 204 }),
-      "/formulas.wasm": new Response(
-        Bun.file(resolve(REPOSITORY_ROOT, "packages/formulas/pkg/sheetwrite_wasm_bg.wasm")),
+      "/engine.wasm": new Response(
+        Bun.file(resolve(REPOSITORY_ROOT, "packages/wasm/pkg/sheetwrite_wasm_bg.wasm")),
         { headers: { "content-type": "application/wasm" } },
       ),
     },

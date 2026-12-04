@@ -29,6 +29,18 @@ const CELL_PAD = 6;
 const WIDEST_GLYPH_EM = 1.25;
 
 /**
+ * Below this rendered size, in CSS pixels, glyphs cannot be read (default text
+ * at 25 % zoom is about 3.7 px), so a text run paints as a mark: one 1 px line
+ * in the text color, as long as the run. It looks like the faint marks the
+ * glyphs would leave and skips shaping and `fillText`, which dominate a frame
+ * at low zoom, where a hundred times more cells are on screen. The Excel check
+ * `low-zoom-text` records what Excel shows, to tune this size.
+ */
+const TEXT_MARK_FONT_PX = 4;
+/** The average glyph width, in ems, that a text mark takes for its length. */
+const TEXT_MARK_GLYPH_EM = 0.5;
+
+/**
  * One indent level, in unzoomed CSS pixels: Excel moves text about one
  * character width per level, 9 pixels in its default font at 100 %.
  */
@@ -1665,6 +1677,49 @@ function indent_width(style: CellStyle, zoom: number): number {
   return style.indent ? style.indent * INDENT_STEP * zoom : 0;
 }
 
+/** The cell a text mark paints in, in canvas px. */
+interface MarkBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Text too small to read (see `TEXT_MARK_FONT_PX`) as one 1 px line in the
+ * current fill color: the run's estimated width at its alignment, within the
+ * cell's padding, on the line's middle, where the x-height sits. The width is
+ * estimated from the text's length, so no glyph is shaped or measured.
+ */
+function paint_text_mark(
+  ctx: Ctx,
+  style: CellStyle,
+  align: CellAlign,
+  text: string,
+  font_px: number,
+  box: MarkBox,
+  zoom: number,
+): void {
+  const pad = cellPadding(zoom);
+  const indent_px = align === "center" ? 0 : indent_width(style, zoom);
+  const room = box.w - pad * 2 - indent_px;
+  const width = Math.min(room, text.length * font_px * TEXT_MARK_GLYPH_EM);
+  if (width <= 0) return;
+
+  const left =
+    align === "right"
+      ? box.x + box.w - pad - indent_px - width
+      : align === "center"
+        ? box.x + (box.w - width) / 2
+        : box.x + pad + indent_px;
+  const line_height = font_px * LINE_HEIGHT_EM;
+  const cy =
+    style.verticalAlign === undefined || style.verticalAlign === "middle"
+      ? box.y + box.h / 2
+      : text_block_top(style.verticalAlign, box.y, box.h, line_height, zoom) + line_height / 2;
+  ctx.fillRect(left, Math.round(cy), width, 1);
+}
+
 /**
  * The style a cell paints in: the column's `cellStyle` under the cell's own,
  * which wins on any shared property. Without a column style there is no
@@ -1775,6 +1830,12 @@ function paint_cell_content(
     effective.fontSize === undefined
       ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
       : effective.fontSize * zoom;
+  // Text too small to read paints as a mark, before any layout or shaping.
+  if (font_px < TEXT_MARK_FONT_PX) {
+    paint_text_mark(ctx, effective, align, text, font_px, { x, y, w, h }, zoom);
+    return;
+  }
+
   // A rotation, Shrink to fit, or an alignment other than left, center and
   // right goes to the Excel alignment painter (excel-text-layout.ts). The
   // paths below handle every other cell, so this check is all those options

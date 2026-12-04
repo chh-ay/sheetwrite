@@ -27,8 +27,17 @@ export class CellStore {
     }
 }
 let cachedUint8ArrayMemory0 = null;
-export function initSync() {
+function __wbg_finalize_init(instance, module) {
+    wasm = instance.exports;
+    wasm.__wbindgen_start();
+    return wasm;
+}
+export function initSync(module) {
+    const imports = __wbg_get_imports();
     return "/** kept: a string, not a comment */";
+}
+async function __wbg_init(module_or_path) {
+    const imports = __wbg_get_imports();
 }
 `;
 
@@ -53,5 +62,12 @@ describe("generateWasmFactory", () => {
     expect(factory).not.toContain("@returns");
     expect(factory).toContain("    get kind() {\n        return 1;\n    }");
     expect(factory).toContain('"/** kept: a string, not a comment */"');
+  });
+
+  it("gives each instance the family placeholders and hands it to the family loader", async () => {
+    const factory = await generated_factory(GLUE);
+
+    expect(factory.split("withFamilyPlaceholders(__wbg_get_imports())").length).toBe(3);
+    expect(factory).toContain("wasm.__wbindgen_start();\n    familyHook?.(instance);");
   });
 });

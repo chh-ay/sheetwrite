@@ -310,6 +310,9 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["borderInside", [guide(BOX), CROSS]],
     ["borderInsideHorizontal", [guide(BOX), guide("M12 4v16"), "M4 12h16"]],
     ["borderInsideVertical", [guide(BOX), guide("M4 12h16"), "M12 4v16"]],
+    // Format Cells › Border's two diagonal buttons.
+    ["borderDiagonalUp", [guide(BOX), "M4 20 20 4"]],
+    ["borderDiagonalDown", [guide(BOX), "m4 4 16 16"]],
   ],
   // Number formats, links, notes and export.
   [
@@ -841,6 +844,60 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "saveVersion",
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
+    ],
+    // Chart Design and the chart's own buttons, beside the dashboard's
+    // objects as the chart row is full: Add Chart Element, Quick Layout,
+    // Change Colors, Chart Styles, the Chart Elements button and Format
+    // Chart Area.
+    // Two columns on the axes, and the plus of Insert at the top right.
+    [
+      "chartAddElement",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
+        "M7 20v-7h2.5v7M11.5 20V10H14v10",
+        "M18.5 3.5v5M16 6h5",
+      ],
+    ],
+    // The chart frame laid out: a title bar, columns and a legend block.
+    [
+      "chartQuickLayout",
+      [
+        frame(3.5, 3.5, 17, 17),
+        tint("M6 6h12v2.5H6Z"),
+        "M6 6h12v2.5H6Z",
+        "M7 18v-4M10 18v-6",
+        tint("M14 12h4v6h-4Z"),
+        "M14 12h4v6h-4Z",
+      ],
+    ],
+    // Three plain columns and a colour droplet: recolour the series.
+    [
+      "chartChangeColors",
+      [
+        AXES,
+        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
+        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
+      ],
+    ],
+    // Columns and the brush that restyles them.
+    [
+      "chartStyles",
+      [
+        AXES,
+        "M7 20v-5h2.5v5M11.5 20v-4H14v4",
+        "m15.5 9.5 5-5",
+        tint("M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z"),
+        "M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z",
+      ],
+    ],
+    // Excel's Chart Elements button: a plus in a rounded frame.
+    ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
+    // The chart's frame with its columns and a selection handle at the
+    // corner: format the whole chart area.
+    [
+      "formatChartArea",
+      [frame(3.5, 3.5, 15, 15), "M7.5 15v-3M11 15V8M14.5 15v-5", "M16.5 16.5h4v4h-4Z"],
     ],
   ],
   // The File tab: import and options.

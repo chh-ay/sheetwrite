@@ -19,6 +19,7 @@ import type { SheetSnapshot } from "../types/document.js";
 import type { ContextMenuItem, Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { visibleCellsOf } from "../visible-cells.js";
+import { openChartElements } from "./chart-elements.js";
 import {
   chartAnchorInView,
   chartFromRange,
@@ -30,6 +31,7 @@ import {
 } from "./chart-model.js";
 import { chartPanel } from "./chart-panel.js";
 import { explainPanel } from "./explain-panel.js";
+import { type ChartFormatElement, formatChartPanel } from "./format-chart-panel.js";
 import { kpiPanel } from "./kpi-panel.js";
 import { measurePanel } from "./measure-panel.js";
 import { namePanel } from "./name-panel.js";
@@ -52,7 +54,11 @@ import { slicerPanel } from "./slicer-panel.js";
 
 /** What the open panel shows, so selection changes can switch or close it. */
 type OpenPanel =
-  | { readonly kind: "chart" | "pivot"; readonly sheet: SheetId; readonly id: string }
+  | {
+      readonly kind: "chart" | "formatChart" | "pivot";
+      readonly sheet: SheetId;
+      readonly id: string;
+    }
   | {
       readonly kind:
         | "explain"
@@ -323,11 +329,37 @@ export function syncPivotPanel(
   }
 }
 
-/** An open Chart panel follows the selected chart; a selection alone never opens it. */
+/** An open Chart panel or Format pane follows the selected chart; a selection alone never opens it. */
 export function followChart(grid: Grid, ref: ChartRef | null): void {
   const open = state_of(grid).open;
-  if (ref === null || open?.kind !== "chart") return;
-  if (open.sheet !== ref.sheet || open.id !== ref.id) openChartPanel(grid, ref, false);
+  if (ref === null || (open?.kind !== "chart" && open?.kind !== "formatChart")) return;
+  if (open.sheet === ref.sheet && open.id === ref.id) return;
+  if (open.kind === "chart") openChartPanel(grid, ref, false);
+  else openFormatChartPanel(grid, ref, "chartArea", false);
+}
+
+/** Excel's Format pane of chart `ref`, on `element`. */
+export function openFormatChartPanel(
+  grid: Grid,
+  ref: ChartRef,
+  element: ChartFormatElement = "chartArea",
+  focus = true,
+): void {
+  const state = state_of(grid);
+  const open: OpenPanel = { kind: "formatChart", sheet: ref.sheet, id: ref.id };
+  const panel = formatChartPanel(grid, ref, element, (next) =>
+    openFormatChartPanel(grid, ref, next),
+  );
+  grid.openPanel({
+    title: panel.title,
+    focus,
+    render: (body) => track_open(state, open, panel.render(body)),
+  });
+}
+
+/** The Chart Elements flyout of chart `ref` beside `anchor`; More Options… opens the Format pane. */
+export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement): void {
+  openChartElements(grid, ref, anchor, () => openFormatChartPanel(grid, ref));
 }
 
 /**
