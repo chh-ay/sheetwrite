@@ -192,7 +192,9 @@ describe("ContextMenu", () => {
     expect(followed).toEqual(["https://example.com/"]);
 
     // A grid whose hyperlinkActivation is "disabled".
-    const closed = new ContextMenu(host, {}, DEFAULT_THEME, grid.actions, grid, false);
+    const closed = new ContextMenu(host, {}, DEFAULT_THEME, grid.actions, grid, {
+      canOpenHyperlinks: false,
+    });
     live.push(() => closed.destroy());
     expect(open_at(closed, linked)).not.toContain("openHyperlink");
   });
