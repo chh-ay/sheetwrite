@@ -343,7 +343,7 @@
     "@sheetwrite/core#.#SyncMutationStatus": "dde6274841af",
     "@sheetwrite/core#.#TableColumnRef": "bccc22174af0",
     "@sheetwrite/core#.#TableRelationship": "2cfbc99b5cff",
-    "@sheetwrite/core#.#Theme": "91d389d8794e",
+    "@sheetwrite/core#.#Theme": "73d687ffe19d",
     "@sheetwrite/core#.#ToolbarActionName": "4d5a4256c314",
     "@sheetwrite/core#.#ToolbarIcon": "9be24bdded03",
     "@sheetwrite/core#.#ToolbarItem": "624e026f8097",
