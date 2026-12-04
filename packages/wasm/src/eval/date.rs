@@ -355,11 +355,13 @@ fn week_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
         12..=16 => return_type - 10,
         _ => return Err(FormulaError::Num),
     };
-    let (year, _, _) = date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    // Serial 0 is 1900-01-00, the day before week 1 starts on Sunday,
+    // January 1, 1900, so it falls in week 0 when weeks start on Sunday.
+    let (year, _, _) = excel_date_parts(serial as f64).ok_or(FormulaError::Num)?;
     let year_start = exact_date(year, 1, 1).ok_or(FormulaError::Num)? as i64;
     let ordinal = serial - year_start;
     let offset = (sunday_zero_weekday(year_start)? - first_day).rem_euclid(7);
-    Ok((ordinal + offset) / 7 + 1)
+    Ok((ordinal + offset).div_euclid(7) + 1)
 }
 
 fn is_workday(serial: i64) -> Result<bool, FormulaError> {
