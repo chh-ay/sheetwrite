@@ -641,9 +641,9 @@ export class InteractionSessions {
             )
           : { value: input };
       const value = parsed.value;
-      // An entry keeps the cell's formatting, as in Excel; a `set` without a
-      // style would clear it. A General entry gives an unformatted cell the
-      // format that shows it as typed.
+      // An entry keeps the cell's formatting, as in Excel. A General entry
+      // gives an unformatted cell the format that shows it as typed, so the
+      // entry names its style.
       const patches: DocumentOp[] =
         navigate === "stay"
           ? this.selection_fill(address, view_row, value, parsed.numberFormat)

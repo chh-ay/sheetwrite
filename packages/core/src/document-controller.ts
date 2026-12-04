@@ -1205,7 +1205,8 @@ export class DocumentController {
         const cell = captured_range[offset];
         if (!cell) throw new Error("Missing captured dense inverse cell");
 
-        return { op: "set", addr: patch.addr, value: cell.value, style: cell.style };
+        // `{}` clears a style the write adds; an omitted style would keep it.
+        return { op: "set", addr: patch.addr, value: cell.value, style: cell.style ?? {} };
       });
     }
 

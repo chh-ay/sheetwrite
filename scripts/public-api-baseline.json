@@ -419,6 +419,7 @@
     "@sheetwrite/core#.#serialToDate": "abaf124406e1",
     "@sheetwrite/core#.#sheetNameKey": "be0ed76caa08",
     "@sheetwrite/core#.#shiftA1Refs": "4e819791780a",
+    "@sheetwrite/core#.#shortDateFormat": "e5617f2d537e",
     "@sheetwrite/core#.#subscribeChartChanges": "fe95d5dc38a5",
     "@sheetwrite/core#.#toCsv": "e718838536bb",
     "@sheetwrite/core#.#toCsvStream": "18b9f5e44afa",

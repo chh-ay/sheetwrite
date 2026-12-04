@@ -48,3 +48,19 @@ The persistence contract stays in `@sheetwrite/core`: `PersistenceAdapter`,
 `MemoryPersistenceAdapter`, `PendingCommit`, `VersionedOperation`,
 `SyncMutationRecord`, `RemoteOperationSource` and `grid.applyRemoteOperations`.
 `IndexedDbPendingCommitStorage` stays in `@sheetwrite/core/browser`.
+
+## A cell write keeps the cell's style
+
+A `set` operation without a `style` now keeps the cell's style, as entering a
+value or formula does in Excel. In 0.7 it removed the style, so a formula
+written over a `mmm yyyy` cell showed a serial such as `46023`. A `set` with a
+`style` still replaces the cell's style. To remove it with the write, pass
+`style: {}`.
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| `{ op: "set", addr, value }` removes the style | `{ op: "set", addr, value }` keeps the style |
+| | `{ op: "set", addr, value, style: {} }` removes the style |
+
+`setRange` and `setBlock` still write each cell's style as given, as a full
+Paste does. Operations saved or synced by 0.7 replay with the 0.8.0 meaning.
