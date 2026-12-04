@@ -1,7 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Grid, KeyBindings } from "../../packages/core/src/types.js";
-import { expect, fitsViewport, focusAt, nextFrames, screenshotPixels, test } from "./fixtures.js";
+import {
+  expect,
+  fitsViewport,
+  focusAt,
+  nextFrames,
+  screenshotPixels,
+  tabKey,
+  test,
+} from "./fixtures.js";
 
 // The spreadsheet showcase: the shell, the ribbon, and the grid's editors and
 // dialogs with each engine's real keys, focus, layout and clipboard. One boot
@@ -15,6 +23,10 @@ declare global {
     __keyBindingEvents?: KeyBindings[];
   }
 }
+
+// Playwright gives the engines the host's text editing keys. On macOS, End
+// scrolls a text field instead of moving the caret; ⌘→ moves it to the line end.
+const LINE_END = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
 
 async function open(page: Page, width = 1_600, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
@@ -538,6 +550,7 @@ test("sheet keys after a tab click, the name box on a filtered row, and Shift+F1
 
 test("the cell editor and the formula bar: result preview, one shared draft, multi-line source, AutoComplete and validation lists, validation alerts @portability", async ({
   page,
+  browserName: browser_name,
 }) => {
   await open(page);
   const bar = page.getByRole("textbox", { name: "Formula bar" });
@@ -598,7 +611,7 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   await expect(cell_editor).toHaveValue("Draft text");
   await cell_editor.click();
   await expect(cell_editor).toBeFocused();
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END);
   await page.keyboard.type("!");
   await expect(bar).toHaveValue("Draft text!");
   await bar.click();
@@ -812,9 +825,9 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
     "This value doesn't match the data validation restrictions defined for this cell.",
   );
   await expect(stop.getByRole("button", { name: "Retry" })).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tabKey(browser_name));
   await expect(stop.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(`Shift+${tabKey(browser_name)}`);
   await page.keyboard.press("Enter");
   await expect(stop).toHaveCount(0);
   await expect(cell_editor).toBeFocused();
@@ -1008,16 +1021,17 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   const ok = warning.getByRole("button", { name: "Merge", exact: true });
   const cancel = warning.getByRole("button", { name: "Cancel" });
   const close = warning.getByRole("button", { name: "Close Merge Cells" });
+  const tab = tabKey(browser_name);
   await expect(ok).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(cancel).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(close).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(ok).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(`Shift+${tab}`);
   await expect(close).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(`Shift+${tab}`);
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(warning).toHaveCount(0);
@@ -1242,11 +1256,11 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     .getByRole("button", { name: /^Change .* for Bold$/ })
     .first()
     .focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(remove).toBeFocused();
   expect(await remove_width()).toBeGreaterThan(0);
   // Bold's second binding, its remove button, then Add keys.
-  for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
+  for (let step = 0; step < 3; step++) await page.keyboard.press(tab);
   await expect(add).toBeFocused();
   expect(await add_opacity()).toBe("1");
   await page.keyboard.press("Escape");

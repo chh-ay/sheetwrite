@@ -1,3 +1,12 @@
+variable CHART_PALETTES
+  readonly ChartColors[]
+
+interface ChartPaletteColor
+  export interface ChartPaletteColor {
+    readonly theme: string;
+    readonly mix: number;
+  }
+
 variable DEFAULT_MAX_CHANGE
   0.001
 
@@ -33,6 +42,12 @@ variable MAX_VALIDATION_FORMULA_LENGTH
 
 variable MAX_VALIDATION_RULES
   1000
+
+variable PIVOT_CALCULATED_FIELD_BASE
+  32768
+
+variable PIVOT_GROUP_FIELD_BASE
+  16384
 
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
@@ -144,6 +159,15 @@ class XlsxResourceError
 function cellA1
   (row: number, col: number): string
 
+function chartPaletteColor
+  (palette: ChartColors, index: number): ChartPaletteColor
+
+function chartPaletteStyle
+  (palette: ChartColors): {
+    method: string;
+    colors: string[];
+  }
+
 function colToA1
   (col: number): string
 
@@ -177,6 +201,9 @@ function pivotValueNumberFormat
 
 function rangeA1
   (a: CellRef, b: CellRef): string
+
+function serialToDate
+  (serial: number): Date
 
 function sheetNameKey
   (name: string): string

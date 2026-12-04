@@ -217,9 +217,21 @@ try {
       new Event("submit", { cancelable: true }),
     );
   };
+  // A value field's settings are Excel's Value Field Settings dialog, which the grid loads.
   run_menu("Sum of Amount in Values actions", "Value Field Settings…");
-  by_label<HTMLButtonElement>("Summarize Amount by").value = "AVERAGE";
-  submit_settings();
+  const value_settings = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+  const average = [...value_settings.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.dataset.value === "AVERAGE",
+  );
+  const ok = [...value_settings.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "OK",
+  );
+  assert.ok(average && ok);
+  press(average);
+  press(ok);
+  const committed = Promise.withResolvers<void>();
+  setTimeout(committed.resolve, 0);
+  await committed.promise;
   assert.deepEqual(last_op().values, [{ field: 2, aggregation: "AVERAGE" }]);
 
   run_menu("Region in Rows actions", "Field Settings…");

@@ -337,6 +337,16 @@ interface ChartAnchor
     height: number;
   }
 
+interface ChartAxis
+  export interface ChartAxis {
+    min?: number;
+    max?: number;
+    majorUnit?: number;
+    numberFormat?: string;
+    majorGridlines?: boolean;
+    minorGridlines?: boolean;
+  }
+
 interface ChartCategoryLevel
   export interface ChartCategoryLevel {
     labels: Array<string | number | boolean | null>;
@@ -352,6 +362,49 @@ interface ChartChangeEvent
 type ChartChangeListener
   export type ChartChangeListener = (event: ChartChangeEvent) => void;
 
+type ChartColor
+  export type ChartColor = string;
+
+type ChartColors
+  export type ChartColors =
+    | "colorful2"
+    | "colorful3"
+    | "colorful4"
+    | "monochromatic1"
+    | "monochromatic2"
+    | "monochromatic3"
+    | "monochromatic4"
+    | "monochromatic5"
+    | "monochromatic6"
+    | "monochromatic7"
+    | "monochromatic8"
+    | "monochromatic9"
+    | "monochromatic10"
+    | "monochromatic11"
+    | "monochromatic12"
+    | "monochromatic13";
+
+type ChartDash
+  export type ChartDash =
+    | "solid"
+    | "roundDot"
+    | "squareDot"
+    | "dash"
+    | "dashDot"
+    | "longDash"
+    | "longDashDot"
+    | "longDashDotDot";
+
+interface ChartDataLabels
+  export interface ChartDataLabels {
+    value?: boolean;
+    category?: boolean;
+    seriesName?: boolean;
+    percent?: boolean;
+    position?: ChartLabelPosition;
+    numberFormat?: string;
+  }
+
 interface ChartDefinition
   export interface ChartDefinition {
     id: string;
@@ -361,7 +414,15 @@ interface ChartDefinition
       xTitle?: string;
       yTitle?: string;
       multiLevelLabels?: boolean;
+      x?: ChartAxis;
+      y?: ChartAxis;
     };
+    dataLabels?: ChartDataLabels;
+    colors?: ChartColors;
+    style?: number;
+    legacyStyle?: number;
+    chartArea?: ChartShape;
+    plotArea?: ChartShape;
     legend?: "none"
       | "top"
       | "right"
@@ -381,6 +442,45 @@ type ChartKind
     | "pie"
     | "doughnut"
     | "scatter";
+
+type ChartLabelPosition
+  export type ChartLabelPosition =
+    | "center"
+    | "insideEnd"
+    | "insideBase"
+    | "outsideEnd"
+    | "left"
+    | "right"
+    | "above"
+    | "below"
+    | "bestFit";
+
+interface ChartLine
+  export interface ChartLine {
+    color?: ChartColor
+      | "none";
+    width?: number;
+    dash?: ChartDash;
+  }
+
+interface ChartMarker
+  export interface ChartMarker {
+    symbol?: ChartMarkerSymbol;
+    size?: number;
+  }
+
+type ChartMarkerSymbol
+  export type ChartMarkerSymbol =
+    | "none"
+    | "circle"
+    | "square"
+    | "diamond"
+    | "triangle"
+    | "x"
+    | "star"
+    | "dash"
+    | "dot"
+    | "plus";
 
 type ChartRange
   export type ChartRange = Range
@@ -410,6 +510,11 @@ interface ChartSeries
     nameRange?: ChartRange;
     values: ChartRange;
     categories?: ChartRange;
+    marker?: ChartMarker;
+    dataLabels?: ChartDataLabels;
+    fill?: ChartColor
+      | "none";
+    line?: ChartLine;
   }
 
 interface ChartSeriesView
@@ -423,6 +528,13 @@ interface ChartSeriesView
     numberLocale: string | null;
     truncated: boolean;
     referenceError: boolean;
+  }
+
+interface ChartShape
+  export interface ChartShape {
+    fill?: ChartColor
+      | "none";
+    line?: ChartLine;
   }
 
 interface ChartView
@@ -1958,6 +2070,8 @@ variable ICON_NAMES
     "dataModel",
     "measure",
     "dataValidation",
+    "refreshPivot",
+    "changeDataSource",
     "dashboard",
     "slicer",
     "kpiCard",
@@ -1974,6 +2088,21 @@ variable ICON_NAMES
     "unhideSheet",
     "deleteSheet",
     "pasteVisibleRows",
+    "pivotTableOptions",
+    "clearPivot",
+    "movePivot",
+    "pivotFieldList",
+    "pivotSubtotalsOff",
+    "pivotSubtotalsTop",
+    "pivotSubtotalsBottom",
+    "pivotGrandTotalsOff",
+    "pivotGrandTotalsOn",
+    "pivotGrandTotalsRows",
+    "pivotGrandTotalsColumns",
+    "pivotCompactForm",
+    "pivotTabularForm",
+    "pivotStyles",
+    "recommendedPivots",
     "findPrevious",
     "findNext",
     "findAll",
@@ -1987,7 +2116,11 @@ variable ICON_NAMES
     "clearContents",
     "fillDown",
     "fillRight",
-    "pivotMoveField"]
+    "pivotMoveField",
+    "selectPivotLabelsValues",
+    "selectPivotValues",
+    "selectPivotLabels",
+    "selectPivotEntire"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -2407,6 +2540,8 @@ interface PivotDefinition
     columnTotals?: boolean;
     subtotals?: boolean;
     layout?: PivotLayout;
+    autofitColumns?: boolean;
+    preserveFormatting?: boolean;
     enableShowDetails?: boolean;
     savedOutput?: {
       rows: number;
