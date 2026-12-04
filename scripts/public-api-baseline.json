@@ -684,6 +684,7 @@
     "@sheetwrite/core#./testing#ShownSuggestion": "640386aa26b9",
     "@sheetwrite/core#./testing#installCanvasTestStubs": "17c3f0bcfe89",
     "@sheetwrite/core#./testing#installDatasourceClockForTest": "3c20f0203e74",
+    "@sheetwrite/core#./testing#installXlsxTableExportForTest": "d538c736b7b3",
     "@sheetwrite/core#./testing#openFormulaEdit": "b409f3ea30e9",
     "@sheetwrite/core#./testing#shownSuggestion": "fad685578ecb",
     "@sheetwrite/core#./testing#suggestionWordEnds": "8f7e5cf733ff",
