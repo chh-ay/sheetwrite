@@ -8,9 +8,9 @@
 // into this chunk too, and bundlers would then copy that shared chunk into
 // every dialog's own.
 
-import type * as DialogCode from "./dialog.js";
 import type { DialogHost } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
+import type { DialogCode } from "./grid-dialogs.js";
 import type { CellStyle } from "./types/cell.js";
 
 /** Words between a dialog's controls on one line, as Excel's "and" and "with". */
@@ -75,7 +75,7 @@ const MAX_VALUE_LENGTH = 8_192;
  * range, with Excel's message.
  */
 export async function ruleDialog(
-  dialogs: typeof DialogCode,
+  dialogs: DialogCode,
   host: DialogHost,
   spec: RuleDialogSpec,
 ): Promise<RuleDialogResult | null> {
