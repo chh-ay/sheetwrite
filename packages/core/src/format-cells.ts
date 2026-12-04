@@ -5,6 +5,12 @@
  */
 
 import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
+import {
+  isCellAlign,
+  isCellVerticalAlign,
+  MAX_CELL_INDENT,
+  MAX_TEXT_ROTATION,
+} from "./cell-style-fields.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import {
   dialogCheckbox as checkbox,
@@ -38,14 +44,9 @@ import { formatNumber, numberFormatColor } from "./number-format.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";
-import type {
-  CellAlign,
-  CellBorder,
-  CellScalar,
-  CellStyle,
-  CellVerticalAlign,
-} from "./types/cell.js";
+import type { CellBorder, CellScalar, CellStyle, CellTextRotation } from "./types/cell.js";
 import type { DocumentOp } from "./types/document.js";
+import type { FormatCellsTab } from "./types/grid.js";
 
 /** A line the Border tab draws: an outer edge of the selection, or its inside lines. */
 type BorderLine = keyof BorderEdits;
@@ -66,6 +67,8 @@ export interface FormatCellsInput {
   readonly inside?: { readonly rows: boolean; readonly columns: boolean };
   /** Called with what OK would change each time the user changes a setting. */
   readonly onChange?: (change: FormatCellsChange) => void;
+  /** The tab the dialog opens on; Number by default. */
+  readonly tab?: FormatCellsTab;
 }
 
 /** What OK changes: only the properties and the border lines the user changed. */
@@ -126,6 +129,174 @@ const OUTLINE: readonly BorderLine[] = ["top", "bottom", "left", "right"];
 const INSIDE: readonly BorderLine[] = ["insideHorizontal", "insideVertical"];
 const BORDER_LINE_NAMES: readonly BorderLine[] = [...OUTLINE, ...INSIDE];
 
+/** The dialog's tabs, in the order it shows them. */
+const FORMAT_CELLS_TABS: readonly FormatCellsTab[] = [
+  "number",
+  "alignment",
+  "font",
+  "border",
+  "fill",
+];
+
+/** Excel's Horizontal list. */
+const HORIZONTAL_ALIGNMENTS: readonly DropdownOption[] = [
+  ["general", "General"],
+  ["left", "Left (Indent)"],
+  ["center", "Center"],
+  ["right", "Right (Indent)"],
+  ["fill", "Fill"],
+  ["justify", "Justify"],
+  ["centerAcrossSelection", "Center Across Selection"],
+  ["distributed", "Distributed (Indent)"],
+];
+
+/** Excel's Vertical list. */
+const VERTICAL_ALIGNMENTS: readonly DropdownOption[] = [
+  ["top", "Top"],
+  ["middle", "Center"],
+  ["bottom", "Bottom"],
+  ["justify", "Justify"],
+  ["distributed", "Distributed"],
+];
+
+/** The horizontal alignments Excel's Indent box applies to. */
+const INDENTED_ALIGNMENTS: Readonly<Record<string, true>> = {
+  left: true,
+  right: true,
+  distributed: true,
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** The Orientation dial: a half circle opening right, its centre on the left edge. */
+const DIAL_RADIUS = 52;
+const DIAL_CENTER_X = 4;
+const DIAL_HEIGHT = 120;
+const DIAL_WIDTH = DIAL_CENTER_X + DIAL_RADIUS + 4;
+const DIAL_CENTER_Y = DIAL_HEIGHT / 2;
+/** The dial marks every 15 degrees, as Excel's does. */
+const DIAL_MARK_DEGREES = 15;
+const RADIANS_PER_DEGREE = Math.PI / 180;
+
+/** A whole-number box from `min` to `max`. */
+function number_box(min: number, max: number, value: number): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = "1";
+  input.className = "sheetwrite-dialog-control sheetwrite-input";
+  input.value = String(value);
+  return input;
+}
+
+/** A point of the dial `length` units from its centre at `degrees`. */
+function dial_point(degrees: number, length: number): string {
+  const radians = degrees * RADIANS_PER_DEGREE;
+  const x = DIAL_CENTER_X + length * Math.cos(radians);
+  const y = DIAL_CENTER_Y - length * Math.sin(radians);
+  return `${Math.round(x * 100) / 100} ${Math.round(y * 100) / 100}`;
+}
+
+/**
+ * Excel's Orientation box: the Vertical Text button, the dial that turns the
+ * text where it is clicked or dragged, and the Degrees box, from -90 to 90.
+ * The dial is a pointer shortcut for the Degrees box, so assistive
+ * technology reads only the box and the button. `changed` runs after each
+ * change the button or the dial makes; the box fires its own input events.
+ */
+function orientation_control(
+  start: CellTextRotation,
+  changed: () => void,
+): { readonly element: HTMLElement; value(): CellTextRotation } {
+  const stacked = document.createElement("button");
+  stacked.type = "button";
+  stacked.className = "sheetwrite-button sheetwrite-format-cells-stacked";
+  stacked.textContent = "Text";
+  stacked.setAttribute("aria-label", "Vertical text");
+  stacked.setAttribute("aria-pressed", String(start === "vertical"));
+  const degrees = number_box(
+    -MAX_TEXT_ROTATION,
+    MAX_TEXT_ROTATION,
+    start === "vertical" ? 0 : start,
+  );
+
+  const dial = document.createElementNS(SVG_NS, "svg");
+  dial.setAttribute("viewBox", `0 0 ${DIAL_WIDTH} ${DIAL_HEIGHT}`);
+  dial.setAttribute("class", "sheetwrite-format-cells-dial");
+  dial.setAttribute("aria-hidden", "true");
+  const arc = document.createElementNS(SVG_NS, "path");
+  arc.setAttribute(
+    "d",
+    `M${dial_point(90, DIAL_RADIUS)}A${DIAL_RADIUS} ${DIAL_RADIUS} 0 0 1 ${dial_point(-90, DIAL_RADIUS)}`,
+  );
+  arc.setAttribute("class", "sheetwrite-format-cells-dial-arc");
+  dial.append(arc);
+  for (let mark = -MAX_TEXT_ROTATION; mark <= MAX_TEXT_ROTATION; mark += DIAL_MARK_DEGREES) {
+    const dot = document.createElementNS(SVG_NS, "circle");
+    const [cx = "0", cy = "0"] = dial_point(mark, DIAL_RADIUS).split(" ");
+    dot.setAttribute("cx", cx);
+    dot.setAttribute("cy", cy);
+    dot.setAttribute("r", mark % 45 === 0 ? "2.5" : "1.5");
+    dial.append(dot);
+  }
+  const pointer = document.createElementNS(SVG_NS, "g");
+  pointer.setAttribute("class", "sheetwrite-format-cells-dial-pointer");
+  const label = document.createElementNS(SVG_NS, "text");
+  label.setAttribute("x", String(DIAL_CENTER_X + 6));
+  label.setAttribute("y", String(DIAL_CENTER_Y));
+  label.setAttribute("dominant-baseline", "middle");
+  label.textContent = "Text";
+  const line = document.createElementNS(SVG_NS, "path");
+  line.setAttribute(
+    "d",
+    `M${DIAL_CENTER_X + 32} ${DIAL_CENTER_Y}H${DIAL_CENTER_X + DIAL_RADIUS - 6}`,
+  );
+  pointer.append(label, line);
+  dial.append(pointer);
+
+  const angle = (): number =>
+    Math.min(
+      MAX_TEXT_ROTATION,
+      Math.max(-MAX_TEXT_ROTATION, Math.trunc(Number(degrees.value) || 0)),
+    );
+  const is_stacked = (): boolean => stacked.getAttribute("aria-pressed") === "true";
+  const show = (): void => {
+    degrees.disabled = is_stacked();
+    dial.setAttribute("data-off", String(is_stacked()));
+    pointer.setAttribute("transform", `rotate(${-angle()} ${DIAL_CENTER_X} ${DIAL_CENTER_Y})`);
+  };
+  const turn_to = (event: PointerEvent): void => {
+    const box = dial.getBoundingClientRect();
+    if (box.width === 0) return;
+    const scale = DIAL_HEIGHT / box.height;
+    const across = Math.max(0, (event.clientX - box.left) * scale - DIAL_CENTER_X);
+    const up = DIAL_CENTER_Y - (event.clientY - box.top) * scale;
+    degrees.value = String(Math.round(Math.atan2(up, across) / RADIANS_PER_DEGREE));
+    stacked.setAttribute("aria-pressed", "false");
+    show();
+    changed();
+  };
+  stacked.addEventListener("click", () => {
+    stacked.setAttribute("aria-pressed", String(!is_stacked()));
+    show();
+    changed();
+  });
+  degrees.addEventListener("input", show);
+  dial.addEventListener("pointerdown", (event) => {
+    dial.setPointerCapture(event.pointerId);
+    turn_to(event);
+  });
+  dial.addEventListener("pointermove", (event) => {
+    if (dial.hasPointerCapture(event.pointerId)) turn_to(event);
+  });
+  show();
+
+  const element = document.createElement("div");
+  element.className = "sheetwrite-format-cells-orientation";
+  element.append(stacked, dial, field("Degrees", degrees));
+  return { element, value: () => (is_stacked() ? "vertical" : angle()) };
+}
+
 /** Whether two lines look the same: style, weight and colour. */
 function same_line(a: CellBorder | null, b: CellBorder): boolean {
   return (
@@ -157,9 +328,9 @@ export interface FormatSelection {
 let dialog_count = 0;
 
 /**
- * Open Format Cells for the selection behind `deps`, showing its active
- * cell's format, with its column's number format when it has none of its
- * own. Resolves to what OK applies, or to `null`. While it is open,
+ * Open Format Cells for the selection behind `deps` on `tab`, showing its
+ * active cell's format, with its column's number format when it has none of
+ * its own. Resolves to what OK applies, or to `null`. While it is open,
  * `preview` receives a transform of the painted windows that shows the
  * selected cells as OK would format them; it receives `null` when the dialog
  * closes, before the result resolves.
@@ -168,6 +339,7 @@ export function formatSelectionDialog(
   grid: DialogHost,
   deps: StyleActionsDeps,
   font: string,
+  tab: FormatCellsTab | undefined,
   preview?: (transform: PaintedWindowTransform | null) => void,
 ): Promise<FormatSelection | null> {
   const focus = deps.selection().focusCell;
@@ -212,6 +384,7 @@ export function formatSelectionDialog(
       insideVertical: inside.columns ? line(first.r0, first.c0, "right") : undefined,
     },
     inside,
+    tab,
     onChange: preview && ((change) => preview(formatPreview(rects, change))),
   };
   return formatCellsDialog(grid, input).result.then((change) => {
@@ -237,6 +410,8 @@ export function formatCellsDialog(
   const body = document.createElement("div");
   body.className = "sheetwrite-format-cells";
   const tabs = dialogTabs(id, "Format Cells");
+  // The tabs are added in this order below.
+  const start_tab = Math.max(0, FORMAT_CELLS_TABS.indexOf(input.tab ?? "number"));
 
   const number_panel = tabs.add("Number");
   const start_parts = numberFormatParts(style.numberFormat);
@@ -261,12 +436,7 @@ export function formatCellsDialog(
     },
   );
   category.list.style.setProperty("--sheetwrite-rows", String(CATEGORIES.length));
-  const decimals = document.createElement("input");
-  decimals.type = "number";
-  decimals.min = "0";
-  decimals.max = String(MAX_DECIMALS);
-  decimals.className = "sheetwrite-dialog-control sheetwrite-input";
-  decimals.value = String(start_parts.decimals);
+  const decimals = number_box(0, MAX_DECIMALS, start_parts.decimals);
   const thousands = checkbox("Use 1000 Separator (,)", start_parts.thousands);
   const negative = dropdown(
     [
@@ -400,31 +570,41 @@ export function formatCellsDialog(
   const alignment_panel = tabs.add("Alignment");
   const start_align = style.align ?? "general";
   const start_vertical = style.verticalAlign ?? "middle";
-  const horizontal = dropdown(
-    [
-      ["general", "General"],
-      ["left", "Left"],
-      ["center", "Center"],
-      ["right", "Right"],
-    ],
-    start_align,
-  );
-  const vertical = dropdown(
-    [
-      ["top", "Top"],
-      ["middle", "Center"],
-      ["bottom", "Bottom"],
-    ],
-    start_vertical,
-  );
+  const start_indent = style.indent ?? 0;
+  const start_rotation = style.textRotation ?? 0;
+  const horizontal = dropdown(HORIZONTAL_ALIGNMENTS, start_align);
+  const vertical = dropdown(VERTICAL_ALIGNMENTS, start_vertical);
+  const indent = number_box(0, MAX_CELL_INDENT, start_indent);
   const wrap = checkbox("Wrap text", style.wrap === true);
-  // Excel's Alignment tab: Text alignment, then Text control, at the width of Excel's.
-  const alignment = document.createElement("div");
-  alignment.className = "sheetwrite-dialog-section sheetwrite-format-cells-narrow";
-  alignment.append(
-    group("Text alignment", field("Horizontal", horizontal), field("Vertical", vertical)),
-    group("Text control", wrap.wrapper),
+  const shrink = checkbox("Shrink to fit", style.shrinkToFit === true);
+  const orientation = orientation_control(start_rotation, notify);
+  const refresh_alignment = (): void => {
+    // Excel offers an indent only to the alignments that start from an edge,
+    // and Shrink to fit only to text that stays on one line.
+    const indented = INDENTED_ALIGNMENTS[horizontal.value] === true;
+    indent.disabled = !indented;
+    if (!indented) indent.value = "0";
+    shrink.input.disabled =
+      wrap.input.checked || horizontal.value === "justify" || horizontal.value === "distributed";
+  };
+  for (const control of [horizontal, wrap.input])
+    control.addEventListener("change", refresh_alignment);
+  refresh_alignment();
+  // Excel's Alignment tab: Text alignment and Text control, and beside them
+  // Orientation; on a phone, one over the other.
+  const text_settings = document.createElement("div");
+  text_settings.className = "sheetwrite-dialog-section";
+  const horizontal_row = document.createElement("div");
+  horizontal_row.className = "sheetwrite-dialog-row";
+  horizontal_row.append(field("Horizontal", horizontal), field("Indent", indent));
+  text_settings.append(
+    group("Text alignment", horizontal_row, field("Vertical", vertical)),
+    group("Text control", wrap.wrapper, shrink.wrapper),
   );
+  const alignment = document.createElement("div");
+  alignment.className = "sheetwrite-dialog-columns";
+  alignment.dataset.columns = "even";
+  alignment.append(text_settings, group("Orientation", orientation.element));
   alignment_panel.append(alignment);
 
   const font_panel = tabs.add("Font");
@@ -704,7 +884,7 @@ export function formatCellsDialog(
   refresh_font();
 
   body.append(tabs.list, ...tabs.panels);
-  tabs.show(0);
+  tabs.show(start_tab);
   body.addEventListener("input", notify);
   body.addEventListener("change", notify);
 
@@ -714,10 +894,22 @@ export function formatCellsDialog(
     const code = numberFormatCode(parts());
     if (code !== start_code) next.numberFormat = code;
     if (horizontal.value !== start_align) {
-      next.align = horizontal.value === "general" ? undefined : (horizontal.value as CellAlign);
+      next.align = isCellAlign(horizontal.value) ? horizontal.value : undefined;
     }
-    if (vertical.value !== start_vertical) next.verticalAlign = vertical.value as CellVerticalAlign;
+    if (vertical.value !== start_vertical && isCellVerticalAlign(vertical.value)) {
+      next.verticalAlign = vertical.value;
+    }
+    const indent_level = Math.min(
+      MAX_CELL_INDENT,
+      Math.max(0, Math.trunc(Number(indent.value) || 0)),
+    );
+    if (indent_level !== start_indent) next.indent = indent_level || undefined;
     if (wrap.input.checked !== (style.wrap === true)) next.wrap = wrap.input.checked;
+    if (shrink.input.checked !== (style.shrinkToFit === true)) {
+      next.shrinkToFit = shrink.input.checked;
+    }
+    const rotation = orientation.value();
+    if (rotation !== start_rotation) next.textRotation = rotation || undefined;
     if (family.value() !== start_family)
       next.fontFamily = family.value() === "" ? undefined : family.value();
     if (Number(size.value()) !== start_points) next.fontSize = pointsToPixels(Number(size.value()));
@@ -743,7 +935,7 @@ export function formatCellsDialog(
       { label: "Cancel", value: "cancel" },
     ],
     cancel: "cancel",
-    initialFocus: tabs.tabs[0],
+    initialFocus: tabs.tabs[start_tab],
     accept: () => {
       if (category.value() !== "Custom" || custom.value.trim() !== "") return true;
       tabs.show(0);

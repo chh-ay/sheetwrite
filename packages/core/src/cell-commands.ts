@@ -13,7 +13,7 @@ import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import type { CellStyle } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
-import type { BorderPreset, Grid, KeyboardAction } from "./types/grid.js";
+import type { BorderPreset, FormatCellsTab, Grid, KeyboardAction } from "./types/grid.js";
 
 /** Excel's number-format keys, Ctrl+Shift+~ ! @ # $ % ^, and the en-US formats they apply. */
 const KEY_NUMBER_FORMATS = {
@@ -59,10 +59,10 @@ export interface CellCommandsHost {
    */
   insertDeleteDialog(insert: boolean, wide: boolean): Promise<string | null>;
   /**
-   * The Format Cells dialog for the selection; resolves to what OK changes,
-   * or null. It loads as the Insert dialog does.
+   * The Format Cells dialog for the selection, on `tab`; resolves to what OK
+   * changes, or null. It loads as the Insert dialog does.
    */
-  formatCellsDialog(): Promise<FormatSelection | null>;
+  formatCellsDialog(tab?: FormatCellsTab): Promise<FormatSelection | null>;
 }
 
 /** What to insert or delete in a range that is neither whole rows nor whole columns. */
@@ -362,20 +362,25 @@ function format_selection(
 }
 
 /**
- * Ctrl+1: apply `format` to the selection at once, as Format Cells' OK does;
- * without it, open the Format Cells dialog.
+ * Ctrl+1: apply `format.style` and `format.border` to the selection at once,
+ * as Format Cells' OK does; without them, open the Format Cells dialog on
+ * `format.tab`.
  */
 export function formatCells(
   host: CellCommandsHost,
-  format?: { readonly style?: Partial<CellStyle>; readonly border?: BorderPreset },
+  format?: {
+    readonly style?: Partial<CellStyle>;
+    readonly border?: BorderPreset;
+    readonly tab?: FormatCellsTab;
+  },
 ): void {
   const deps = host.style;
   if (deps.selection().focusCell === null || deps.readOnly()) return;
-  if (format) {
+  if (format?.style !== undefined || format?.border !== undefined) {
     format_selection(deps, format.style ?? {}, format.border ?? null);
     return;
   }
-  void host.formatCellsDialog().then((change) => {
+  void host.formatCellsDialog(format?.tab).then((change) => {
     if (change !== null) format_selection(deps, change.style, null, change.borders);
   });
 }

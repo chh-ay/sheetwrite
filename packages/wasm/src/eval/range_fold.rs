@@ -15,7 +15,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
-    KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
+    KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
 };
 
 impl CellStore {
@@ -194,7 +194,11 @@ impl CellStore {
             }
         }
         let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            while let Some(value) = reader.next(pass)? {
+            while let Some(value) = if fold.counts_errors() {
+                reader.next_allow_errors(pass)?
+            } else {
+                reader.next(pass)?
+            } {
                 fold.push(&value)?;
             }
             return Ok(false);
@@ -231,18 +235,18 @@ impl CellStore {
                         }
                         fold.push_number(number)?;
                     }
-                    kind @ (KIND_STRING | KIND_BOOL) => {
+                    kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
                         let value = literal_cell_value(&self.strings, kind, payloads[index]);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
                     _ => {
                         literal_only = false;
                         let value = reader.dense_value_at(row, col, pass);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }

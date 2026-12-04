@@ -24,17 +24,28 @@ pub(crate) const KIND_EMPTY: u8 = 0;
 pub(crate) const KIND_NUMBER: u8 = 1;
 pub(crate) const KIND_STRING: u8 = 2;
 pub(crate) const KIND_BOOL: u8 = 3;
-pub(crate) const KIND_FORMULA: u8 = 4;
+/// An error value: a typed error constant such as `#N/A` as a cell's source,
+/// or a formula's error result as a resolved value. The payload is the
+/// [`FormulaError::slot`].
+pub(crate) const KIND_ERROR: u8 = 4;
+pub(crate) const KIND_FORMULA: u8 = 8;
 
 /// The bits the literal kinds use: every literal kind is at most this value,
 /// and every other kind (a formula, or a calculated slot) sets a higher bit,
 /// so one OR over a run of kind bytes tells whether it holds only literals.
-pub(crate) const LITERAL_KIND_BITS: u8 = 0b11;
+pub(crate) const LITERAL_KIND_BITS: u8 = 0b111;
 const _: () = assert!(
-    KIND_EMPTY | KIND_NUMBER | KIND_STRING | KIND_BOOL == LITERAL_KIND_BITS
+    KIND_EMPTY | KIND_NUMBER | KIND_STRING | KIND_BOOL | KIND_ERROR == LITERAL_KIND_BITS
         && KIND_FORMULA & !LITERAL_KIND_BITS != 0,
     "literal kinds fit in LITERAL_KIND_BITS and the formula kind does not"
 );
+
+/// Whether `kind` is a source kind a cell can hold: a literal or a formula.
+/// Transfers check every kind they import with it.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const fn is_source_kind(kind: u8) -> bool {
+    kind <= KIND_ERROR || kind == KIND_FORMULA
+}
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
@@ -145,6 +156,15 @@ impl FormulaError {
             9 => Some(Self::Loading),
             10 => Some(Self::Null),
             _ => None,
+        }
+    }
+
+    /// The error a `KIND_ERROR` payload names. Every writer stores a valid
+    /// slot; a payload that names none reads as `#VALUE!`.
+    pub(crate) const fn of_payload(payload: u64) -> Self {
+        match Self::from_slot(payload) {
+            Some(error) => error,
+            None => Self::Value,
         }
     }
 }

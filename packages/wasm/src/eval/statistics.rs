@@ -4,7 +4,7 @@ use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
-use super::functions::{require_arity, FuncAccumulator};
+use super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
 
@@ -651,14 +651,23 @@ impl PairedMoments {
     }
 }
 
+/// COUNTBLANK: the empty cells and empty text of its range. An error cell is
+/// a value that is not blank. A value written as the argument, which Excel
+/// refuses at entry since the argument must be a range, is `#VALUE!`, as
+/// ROW and COUNTIF give for one.
 fn count_blank(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
+    let entries = values.arg(0).unwrap_or_default();
+    if let [FuncValue {
+        from_range: false, ..
+    }] = entries
+    {
+        return Value::Error(FormulaError::Value);
+    }
     Value::number(
-        values
-            .arg(0)
-            .unwrap_or_default()
+        entries
             .iter()
             .filter(|entry| {
                 matches!(entry.value, Value::Blank)

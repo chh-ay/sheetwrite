@@ -23,6 +23,8 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
+import { storeFunctions } from "./functions/registry.js";
+import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import {
@@ -273,6 +275,10 @@ export class InteractionSessions {
   /** Pick From Drop-down List, made when it first opens. */
   private pick_list: PickList | null = null;
   private generation = 0;
+  /** The function list's load for Enter's argument counts, started by the first edit. */
+  private function_load: Promise<void> | null = null;
+  /** The functions by upper-case name, empty until `function_load` resolves. */
+  private function_map: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
   private fill_target: SelRect | null = null;
   /** The value tip of the fill handle's drag. */
   private tip: FillTip | null = null;
@@ -1110,6 +1116,7 @@ export class InteractionSessions {
       complete: this.completion(edit_cell.row, edit_cell.col, initial !== undefined),
       onMode: () => this.report_cell_mode(),
       onRefuse: (message) => this.refuse_formula(message),
+      functions: this.call_functions(),
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
@@ -1157,6 +1164,28 @@ export class InteractionSessions {
       decoration: lines.filter(Boolean).join(" ") || "none",
       pad: cellPadding(this.deps.zoom()),
     };
+  }
+
+  /**
+   * The functions an edit's formula can call, by upper-case name, for the
+   * argument counts Enter checks. The list loads once, on the first edit,
+   * and is shared by every later edit; until it arrives the map is empty.
+   * A host function registered after that is unknown to the check, so its
+   * argument count is not refused, as an unknown name never is.
+   */
+  private call_functions(): () => ReadonlyMap<string, FormulaFunctionMetadata> {
+    if (this.function_load === null) {
+      this.function_load = storeFunctions(this.deps.store).then(
+        (functions) => {
+          this.function_map = new Map(functions.map((fn) => [fn.name.toUpperCase(), fn]));
+        },
+        (error: unknown) => {
+          // Enter still refuses syntax errors and values where a reference must be.
+          console.warn("Sheetwrite: the function list for argument counts did not load", error);
+        },
+      );
+    }
+    return () => this.function_map;
   }
 
   /** Excel's message for a formula that does not parse, with what is wrong with it. */

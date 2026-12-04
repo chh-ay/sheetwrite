@@ -333,6 +333,11 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   source. Changes to an Excel PivotTable show in its PivotChart the same way
   ([Overview of PivotTables and PivotCharts](https://support.microsoft.com/en-us/office/overview-of-pivottables-and-pivotcharts-527c8fa3-02c0-445a-a2db-7794676bce96)).
 - A measure point is the pivot's measure cell for the same items.
+- The value axis shows the first plotted value field's number format, as its
+  cells do: its own `numberFormat`, else `0.00%` for a Show Values As share
+  such as % of Column Total. Excel's value axis is linked to its source in the
+  same way
+  ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
 The chart keeps no values of its own. Charts over pivots need the full engine,
 which computes the pivot, and the code that reads them loads the first time
