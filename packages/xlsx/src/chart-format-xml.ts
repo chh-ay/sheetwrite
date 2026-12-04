@@ -1,0 +1,493 @@
+import type {
+  ChartAxis,
+  ChartColor,
+  ChartColors,
+  ChartDash,
+  ChartDataLabels,
+  ChartDefinition,
+  ChartKind,
+  ChartLabelPosition,
+  ChartLine,
+  ChartMarker,
+  ChartMarkerSymbol,
+  ChartSeries,
+  ChartShape,
+} from "@sheetwrite/core";
+import {
+  CHART_PALETTES,
+  type ChartPaletteColor,
+  chartPaletteColor,
+  chartPaletteStyle,
+} from "@sheetwrite/core/codec";
+
+import { DRAWINGML_NS } from "./format.js";
+import {
+  escapeXml,
+  type XmlElement,
+  xmlAttribute,
+  xmlChild,
+  xmlChildren,
+  xmlLocalName,
+} from "./xml.js";
+
+/** The Chart Colors part of MS-ODRAWXML, which names a chart's palette. */
+export const CHART_COLORS_CONTENT = "application/vnd.ms-office.chartcolorstyle+xml";
+export const CHART_COLORS_REL =
+  "http://schemas.microsoft.com/office/2012/relationships/chartColorStyle";
+/** The Chart Style part of MS-ODRAWXML, whose `id` names the chart's Chart Styles entry. */
+export const CHART_STYLE_CONTENT = "application/vnd.ms-office.chartstyle+xml";
+export const CHART_STYLE_REL = "http://schemas.microsoft.com/office/2012/relationships/chartStyle";
+const CHART_STYLE_NS = "http://schemas.microsoft.com/office/drawing/2012/chartStyle";
+/** The entries CT_ChartStyle requires, in its order. */
+const STYLE_ENTRIES = [
+  "axisTitle",
+  "categoryAxis",
+  "chartArea",
+  "dataLabel",
+  "dataPoint",
+  "dataPoint3D",
+  "dataPointLine",
+  "dataPointMarker",
+  "dataPointWireframe",
+  "dataTable",
+  "downBar",
+  "dropLine",
+  "errorBar",
+  "floor",
+  "gridlineMajor",
+  "gridlineMinor",
+  "hiLoLine",
+  "leaderLine",
+  "legend",
+  "plotArea",
+  "plotArea3D",
+  "seriesAxis",
+  "seriesLine",
+  "title",
+  "trendline",
+  "trendlineLabel",
+  "upBar",
+  "valueAxis",
+  "wall",
+];
+const EMU_PER_POINT = 12_700;
+/** DrawingML percentages are thousandths of a percent. */
+const PERCENT = 100_000;
+/** Excel's widest line, in points. */
+const MAX_LINE_POINTS = 1584;
+/** A theme has six accent colors. */
+const ACCENT_COUNT = 6;
+
+/** Excel's dash types as `a:prstDash` values. */
+const DASH_CODES: Readonly<Record<ChartDash, string>> = {
+  solid: "solid",
+  roundDot: "sysDot",
+  squareDot: "sysDash",
+  dash: "dash",
+  dashDot: "dashDot",
+  longDash: "lgDash",
+  longDashDot: "lgDashDot",
+  longDashDotDot: "lgDashDotDot",
+};
+/** Label positions as `c:dLblPos` values. */
+const POSITION_CODES: Readonly<Record<ChartLabelPosition, string>> = {
+  center: "ctr",
+  insideEnd: "inEnd",
+  insideBase: "inBase",
+  outsideEnd: "outEnd",
+  left: "l",
+  right: "r",
+  above: "t",
+  below: "b",
+  bestFit: "bestFit",
+};
+const BAR_POSITIONS: readonly ChartLabelPosition[] = [
+  "center",
+  "insideEnd",
+  "insideBase",
+  "outsideEnd",
+];
+const LINE_POSITIONS: readonly ChartLabelPosition[] = ["center", "left", "right", "above", "below"];
+/**
+ * The label positions Excel's Format Data Labels offers for each kind; Excel
+ * repairs a file with another `c:dLblPos`, so only these are written.
+ */
+const KIND_POSITIONS: Readonly<Record<ChartKind, readonly ChartLabelPosition[]>> = {
+  column: BAR_POSITIONS,
+  bar: BAR_POSITIONS,
+  line: LINE_POSITIONS,
+  scatter: LINE_POSITIONS,
+  pie: ["center", "insideEnd", "outsideEnd", "bestFit"],
+  doughnut: [],
+  area: [],
+};
+
+/** Line and scatter series draw a line, so their automatic color is the line's. */
+const LINE_KINDS: ReadonlySet<ChartKind> = new Set<ChartKind>(["line", "scatter"]);
+
+/** The automatic color of series or slice `index`: the palette's, or Excel's own when there is none. */
+function automatic_color(
+  chart: Pick<ChartDefinition, "colors">,
+  index: number,
+): ChartPaletteColor | undefined {
+  return chart.colors === undefined ? undefined : chartPaletteColor(chart.colors, index);
+}
+
+// Writing
+
+function color_xml(color: ChartColor | ChartPaletteColor): string {
+  if (typeof color !== "string") {
+    const { theme, mix } = color;
+    if (mix === 0) return `<a:schemeClr val="${theme}"/>`;
+    const [name, amount] = modifier_of(mix);
+    return `<a:schemeClr val="${theme}"><a:${name} val="${amount}"/></a:schemeClr>`;
+  }
+  return color.startsWith("#")
+    ? `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`
+    : `<a:schemeClr val="${escapeXml(color)}"/>`;
+}
+
+function fill_xml(fill: ChartColor | ChartPaletteColor | undefined): string {
+  if (fill === undefined) return "";
+  return fill === "none" ? "<a:noFill/>" : `<a:solidFill>${color_xml(fill)}</a:solidFill>`;
+}
+
+function line_xml(
+  line: ChartLine | undefined,
+  color: ChartColor | ChartPaletteColor | undefined,
+): string {
+  const dash = line?.dash === undefined ? "" : `<a:prstDash val="${DASH_CODES[line.dash]}"/>`;
+  const width = line?.width === undefined ? "" : ` w="${Math.round(line.width * EMU_PER_POINT)}"`;
+  const content = fill_xml(color) + dash;
+  if (content === "" && width === "") return "";
+  return `<a:ln${width}>${content}</a:ln>`;
+}
+
+/**
+ * A `c:spPr` with `shape`, or nothing when it sets nothing. `automatic`
+ * fills the shape, or colors its line when `line` is true.
+ */
+export function shapeXml(
+  shape: ChartShape | undefined,
+  automatic?: ChartPaletteColor,
+  line = false,
+): string {
+  const content =
+    fill_xml(shape?.fill ?? (line ? undefined : automatic)) +
+    line_xml(shape?.line, shape?.line?.color ?? (line ? automatic : undefined));
+  return content === "" ? "" : `<c:spPr>${content}</c:spPr>`;
+}
+
+function marker_xml(
+  marker: ChartMarker | undefined,
+  automatic: ChartPaletteColor | undefined,
+): string {
+  if (marker === undefined && automatic === undefined) return "";
+  const symbol = marker?.symbol === undefined ? "" : `<c:symbol val="${marker.symbol}"/>`;
+  const size = marker?.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
+  const colors =
+    automatic && marker?.symbol !== "none"
+      ? `<c:spPr>${fill_xml(automatic)}${line_xml(undefined, automatic)}</c:spPr>`
+      : "";
+  return `<c:marker>${symbol}${size}${colors}</c:marker>`;
+}
+
+/** A `c:dLbls` for `labels`, or nothing without labels. */
+export function labelsXml(labels: ChartDataLabels | undefined, kind: ChartKind): string {
+  if (labels === undefined) return "";
+  const format =
+    labels.numberFormat === undefined
+      ? ""
+      : `<c:numFmt formatCode="${escapeXml(labels.numberFormat)}" sourceLinked="0"/>`;
+  const position =
+    labels.position !== undefined && KIND_POSITIONS[kind].includes(labels.position)
+      ? `<c:dLblPos val="${POSITION_CODES[labels.position]}"/>`
+      : "";
+  const flag = (on: boolean | undefined) => `val="${on ? 1 : 0}"`;
+  const percent = kind === "pie" || kind === "doughnut" ? labels.percent : false;
+  return `<c:dLbls>${format}${position}<c:showLegendKey val="0"/><c:showVal ${flag(labels.value)}/><c:showCatName ${flag(labels.category)}/><c:showSerName ${flag(labels.seriesName)}/><c:showPercent ${flag(percent)}/><c:showBubbleSize val="0"/></c:dLbls>`;
+}
+
+/**
+ * What a `c:ser` holds between its `c:tx` and its data: the series's shape,
+ * markers, the slice colors of a pie and its data labels. `points` counts
+ * the slices.
+ */
+export function seriesFormatXml(
+  chart: ChartDefinition,
+  series: ChartSeries | undefined,
+  index: number,
+  points: number,
+): string {
+  const { kind } = chart;
+  const round = kind === "pie" || kind === "doughnut";
+  const line = LINE_KINDS.has(kind);
+  const automatic = automatic_color(chart, index);
+  let xml = shapeXml(series, round ? undefined : automatic, line);
+  if (line) xml += marker_xml(series?.marker, automatic);
+  // A pie's palette colors its slices.
+  if (round && chart.colors !== undefined) {
+    for (let point = 0; point < points; point++) {
+      xml += `<c:dPt><c:idx val="${point}"/><c:bubble3D val="0"/><c:spPr>${fill_xml(automatic_color(chart, point))}</c:spPr></c:dPt>`;
+    }
+  }
+  return xml + labelsXml(series?.dataLabels, kind);
+}
+
+/** `c:scaling` of an axis; bounds apply to value axes only. */
+export function scalingXml(axis: ChartAxis | undefined, value: boolean): string {
+  const max = value && axis?.max !== undefined ? `<c:max val="${axis.max}"/>` : "";
+  const min = value && axis?.min !== undefined ? `<c:min val="${axis.min}"/>` : "";
+  return `<c:scaling><c:orientation val="minMax"/>${max}${min}</c:scaling>`;
+}
+
+/** The gridlines of an axis: by default, major gridlines on the value axis only. */
+export function gridlinesXml(axis: ChartAxis | undefined, value: boolean): string {
+  return (
+    ((axis?.majorGridlines ?? value) ? "<c:majorGridlines/>" : "") +
+    (axis?.minorGridlines ? "<c:minorGridlines/>" : "")
+  );
+}
+
+export function axisNumberFormatXml(axis: ChartAxis | undefined): string {
+  return axis?.numberFormat === undefined
+    ? '<c:numFmt formatCode="General" sourceLinked="1"/>'
+    : `<c:numFmt formatCode="${escapeXml(axis.numberFormat)}" sourceLinked="0"/>`;
+}
+
+/** The Chart Colors part of a chart whose palette is `colors`. */
+export function chartColorsXml(colors: ChartColors): string {
+  const { method, colors: themes } = chartPaletteStyle(colors);
+  const entries = themes.map((theme) => `<a:schemeClr val="${theme}"/>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cs:colorStyle xmlns:cs="${CHART_STYLE_NS}" xmlns:a="${DRAWINGML_NS}" meth="${method}">${entries}</cs:colorStyle>`;
+}
+
+/**
+ * A Chart Style part with the ID `id`. The chart XML holds every format the
+ * chart draws, so each entry refers to the theme's first style and none
+ * adds to it; the part only names the chart's Chart Styles entry.
+ */
+export function chartStyleXml(id: number): string {
+  const entry = (name: string) =>
+    `<cs:${name}><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"/></cs:${name}>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cs:chartStyle xmlns:cs="${CHART_STYLE_NS}" xmlns:a="${DRAWINGML_NS}" id="${id}">${STYLE_ENTRIES.map(entry).join("")}</cs:chartStyle>`;
+}
+
+// Reading
+
+function boolean_of(element: XmlElement | undefined): boolean | undefined {
+  if (!element) return undefined;
+  // A CT_Boolean without `val` is true.
+  return ["1", "true", undefined].includes(xmlAttribute(element, "val"));
+}
+
+function value_of(element: XmlElement | undefined, name: string): string | undefined {
+  const node = element && xmlChild(element, name);
+  return node && xmlAttribute(node, "val");
+}
+
+/**
+ * A color as `ChartColor`, or as `theme:shade:amount` (or `tint`) for a theme
+ * color with one shade or tint, which only a palette's automatic color can
+ * be. Undefined for other colors.
+ */
+function color_key(element: XmlElement | undefined): string | undefined {
+  const color = element?.children[0];
+  const value = color && xmlAttribute(color, "val");
+  if (!color || value === undefined) return undefined;
+  const name = xmlLocalName(color.name);
+  if (name === "srgbClr" && /^[\da-f]{6}$/i.test(value)) return `#${value.toLowerCase()}`;
+  if (name !== "schemeClr" || color.children.length > 1) return undefined;
+  const modifier = color.children[0];
+  if (!modifier) return value;
+  return `${value}:${xmlLocalName(modifier.name)}:${xmlAttribute(modifier, "val")}`;
+}
+
+/** The `a:shade` or `a:tint` of a palette color, as its name and amount. */
+function modifier_of(mix: number): [name: string, amount: number] {
+  return [mix < 0 ? "shade" : "tint", Math.round((1 - Math.abs(mix)) * PERCENT)];
+}
+
+function palette_key({ theme, mix }: ChartPaletteColor): string {
+  return mix === 0 ? theme : `${theme}:${modifier_of(mix).join(":")}`;
+}
+
+const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/;
+const MARKER_SYMBOLS: ReadonlySet<string> = new Set<ChartMarkerSymbol>([
+  "none",
+  "circle",
+  "square",
+  "diamond",
+  "triangle",
+  "x",
+  "star",
+  "dash",
+  "dot",
+  "plus",
+]);
+/** Excel's marker sizes, in points. */
+const MIN_MARKER_POINTS = 2;
+const MAX_MARKER_POINTS = 72;
+
+/** The color of a fill choice: `none`, a model color, or undefined when automatic or not modelled. */
+function fill_of(parent: XmlElement, automatic: string | undefined): ChartColor | undefined {
+  if (xmlChild(parent, "noFill")) return "none";
+  const key = color_key(xmlChild(parent, "solidFill"));
+  return key !== undefined && key !== automatic && CHART_COLOR.test(key) ? key : undefined;
+}
+
+/** `fields` without its undefined entries, or undefined when none is left. */
+function defined<T extends object>(fields: T): T | undefined {
+  const entries = Object.entries(fields).filter(([, entry]) => entry !== undefined);
+  return entries.length === 0 ? undefined : (Object.fromEntries(entries) as T);
+}
+
+function number_of(element: XmlElement | undefined, name: string): number | undefined {
+  const text = value_of(element, name);
+  const read = Number(text);
+  return text !== undefined && Number.isFinite(read) ? read : undefined;
+}
+
+/** The format code of a `c:numFmt` that is not linked to the source cells. */
+function format_of(parent: XmlElement): string | undefined {
+  const format = xmlChild(parent, "numFmt");
+  const linked = format && ["1", "true"].includes(xmlAttribute(format, "sourceLinked") ?? "");
+  return format && !linked ? xmlAttribute(format, "formatCode") || undefined : undefined;
+}
+
+function code_name<T extends string>(
+  codes: Readonly<Record<T, string>>,
+  code: string | undefined,
+): T | undefined {
+  return (Object.keys(codes) as T[]).find((name) => codes[name] === code);
+}
+
+/**
+ * The fill and line of a `c:spPr`. A color equal to `automatic`, the
+ * automatic color of this series, is automatic: it fills the shape, or
+ * colors its line when `line` is true.
+ */
+export function readShape(
+  properties: XmlElement | undefined,
+  automatic?: ChartPaletteColor,
+  line = false,
+): ChartShape | undefined {
+  if (!properties) return undefined;
+  const key = automatic && palette_key(automatic);
+  const outline = xmlChild(properties, "ln");
+  const width = Number(outline && xmlAttribute(outline, "w")) / EMU_PER_POINT;
+  return defined<ChartShape>({
+    fill: fill_of(properties, line ? undefined : key),
+    line:
+      outline &&
+      defined({
+        color: fill_of(outline, line ? key : undefined),
+        width: width >= 0 && width <= MAX_LINE_POINTS ? width : undefined,
+        dash: code_name(DASH_CODES, value_of(outline, "prstDash")),
+      }),
+  });
+}
+
+/**
+ * The data labels of a `c:dLbls`, with only their shown parts. Labels that
+ * show nothing are `{}` where `empty` holds, so they hide the chart's labels,
+ * and undefined elsewhere.
+ */
+function read_labels(labels: XmlElement | undefined, empty: boolean): ChartDataLabels | undefined {
+  if (!labels) return undefined;
+  const shown = (name: string) => (boolean_of(xmlChild(labels, name)) ? true : undefined);
+  const parts = defined<ChartDataLabels>({
+    value: shown("showVal"),
+    category: shown("showCatName"),
+    seriesName: shown("showSerName"),
+    percent: shown("showPercent"),
+  });
+  if (!parts && !empty) return undefined;
+  return {
+    ...parts,
+    ...defined<ChartDataLabels>({
+      position: code_name(POSITION_CODES, value_of(labels, "dLblPos")),
+      numberFormat: format_of(labels),
+    }),
+  };
+}
+
+/** The data labels of a chart's plot, which every series shows. */
+export function readChartLabels(plot: XmlElement): ChartDataLabels | undefined {
+  return read_labels(xmlChild(plot, "dLbls"), false);
+}
+
+/**
+ * The format of series `index`, a `c:ser`. Without a palette, Excel's
+ * automatic colors are the six accents in order.
+ */
+export function readSeriesFormat(
+  series: XmlElement,
+  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels">,
+  index: number,
+): Pick<ChartSeries, "fill" | "line" | "marker" | "dataLabels"> {
+  const automatic = automatic_color(chart, index) ?? {
+    theme: `accent${(index % ACCENT_COUNT) + 1}`,
+    mix: 0,
+  };
+  const marker = xmlChild(series, "marker");
+  const symbol = value_of(marker, "symbol");
+  const size = number_of(marker, "size");
+  return {
+    ...readShape(xmlChild(series, "spPr"), automatic, LINE_KINDS.has(chart.kind)),
+    ...defined({
+      marker:
+        marker &&
+        defined<ChartMarker>({
+          symbol:
+            symbol !== undefined && MARKER_SYMBOLS.has(symbol)
+              ? (symbol as ChartMarkerSymbol)
+              : undefined,
+          size:
+            size !== undefined &&
+            Number.isInteger(size) &&
+            size >= MIN_MARKER_POINTS &&
+            size <= MAX_MARKER_POINTS
+              ? size
+              : undefined,
+        }),
+      dataLabels: read_labels(xmlChild(series, "dLbls"), chart.dataLabels !== undefined),
+    }),
+  };
+}
+
+/**
+ * The format of a `c:catAx`, `c:dateAx` or `c:valAx`. `value` tells whether
+ * it plots values, so it has major gridlines by default.
+ */
+export function readAxis(axis: XmlElement | undefined, value: boolean): ChartAxis | undefined {
+  if (!axis) return undefined;
+  // Bounds and units belong to value axes, which a scatter chart's X axis is too.
+  const bounded = xmlLocalName(axis.name) === "valAx";
+  const scaling = xmlChild(axis, "scaling");
+  let min = bounded ? number_of(scaling, "min") : undefined;
+  let max = bounded ? number_of(scaling, "max") : undefined;
+  if (min !== undefined && max !== undefined && min >= max) [min, max] = [undefined, undefined];
+  const major_unit = bounded ? number_of(axis, "majorUnit") : undefined;
+  const major = xmlChild(axis, "majorGridlines") !== undefined;
+  return defined<ChartAxis>({
+    min,
+    max,
+    majorUnit: major_unit !== undefined && major_unit > 0 ? major_unit : undefined,
+    numberFormat: format_of(axis),
+    majorGridlines: major === value ? undefined : major,
+    minorGridlines: xmlChild(axis, "minorGridlines") ? true : undefined,
+  });
+}
+
+/** The palette a Chart Colors part names; undefined for Colorful Palette 1 and unknown palettes. */
+export function readChartColors(root: XmlElement): ChartColors | undefined {
+  const method = xmlAttribute(root, "meth");
+  const colors = xmlChildren(root, "schemeClr")
+    .map((color) => xmlAttribute(color, "val"))
+    .join();
+  return CHART_PALETTES.find((palette) => {
+    const style = chartPaletteStyle(palette);
+    return style.method === method && style.colors.join() === colors;
+  });
+}

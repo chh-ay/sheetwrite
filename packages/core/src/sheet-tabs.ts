@@ -1121,9 +1121,16 @@ export class SheetTabs {
       }
       if (arrow.getAttribute("aria-disabled") !== "true") this.scroll_by_sheet(direction);
     });
-    // As in Excel, a right-click on the arrows lists every sheet. The context
-    // menu key and Shift+F10 send the same event from the keyboard.
+    // As in Excel, a right-click on the arrows lists every sheet.
     arrow.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      this.open_sheet_list(arrow);
+    });
+    // The context menu key and Shift+F10 do the same. Browsers on macOS send
+    // no contextmenu event for them, so the keys open the list here; holding
+    // back their default keeps other browsers from sending it as well.
+    arrow.addEventListener("keydown", (event) => {
+      if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       event.preventDefault();
       this.open_sheet_list(arrow);
     });
