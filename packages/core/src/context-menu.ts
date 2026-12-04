@@ -3,7 +3,7 @@ import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
 import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
-import { pivotAt } from "./panels/panel-loader.js";
+import { pivotHoldsCell, pivotMenuAt, pivotMenuLoad } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type {
@@ -26,12 +26,6 @@ function default_items(grid: Grid, can_open_hyperlinks: boolean): ContextMenuIte
   const has_note = (context: ContextMenuContext): boolean =>
     context.cell !== null && grid.getNote(context.cell) !== null;
 
-  // The field list edits the pivot, so a grid that cannot edit (read-only) does
-  // not offer it. `clearFormat` is the ribbon's stand-in for every edit command.
-  const in_pivot = (context: ContextMenuContext): boolean =>
-    context.cell !== null &&
-    !grid.getCommandState("clearFormat").disabled &&
-    pivotAt(grid, context.cell) !== null;
   // The active cell, in sheet rows, when it holds a link the grid may open.
   const linked_cell = (): CellAddress | null => {
     const cell = grid.getActiveSheetCell();
@@ -133,8 +127,6 @@ function default_items(grid: Grid, can_open_hyperlinks: boolean): ContextMenuIte
     { action: "separator" },
     { action: "formatCells" },
     { action: "pickFromList", visible: (context) => context.cell !== null },
-    { action: "separator" },
-    { action: "pivotFields", visible: in_pivot },
     { action: "separator" },
     // Excel's Open Hyperlink. A mouse also follows a link with Ctrl+click; on
     // a touch screen this row is the way.
@@ -538,15 +530,35 @@ export class ContextMenu {
    * that belong to something other than a cell (a chart).
    */
   open(context: ContextMenuContext, items?: readonly ContextMenuItem[]): void {
-    this.start_opening();
     const configured = this.config.contextMenu;
-    const rows =
+    const custom =
       items ??
       (typeof configured === "function"
         ? configured(context)
         : Array.isArray(configured)
           ? configured
-          : this.built_in_items());
+          : null);
+    if (custom !== null || context.cell === null) {
+      this.show(context, custom ?? this.built_in_items());
+      return;
+    }
+
+    // A pivot's output gets Excel's PivotTable menu in place of the cell
+    // menu. It is in the panel chunk: the menu opens once that has loaded.
+    // A failed load still opens Copy and Format Cells (`pivotMenuAt`), and
+    // the rejection reaches the host as other chunk loads do.
+    const cell = context.cell;
+    const rows = (): readonly ContextMenuItem[] =>
+      pivotMenuAt(this.grid, cell) ?? this.built_in_items();
+    const loading = pivotMenuLoad(this.grid, cell);
+    if (loading === null) this.show(context, rows());
+    else void loading.finally(() => this.show(context, rows()));
+  }
+
+  private show(context: ContextMenuContext, rows: readonly ContextMenuItem[]): void {
+    // A PivotTable menu whose chunk loads after the grid is destroyed opens nothing.
+    if (!this.el.isConnected) return;
+    this.start_opening();
     this.fill(this.el, rows, context);
 
     const menu = this.el;
@@ -576,7 +588,12 @@ export class ContextMenu {
    */
   openBar(context: ContextMenuContext, selection: ClientBox): void {
     const configured = this.config.contextMenu;
-    if (typeof configured === "function" || Array.isArray(configured)) {
+    // A host's menu, and a pivot's PivotTable menu, open as a menu.
+    if (
+      typeof configured === "function" ||
+      Array.isArray(configured) ||
+      (context.cell !== null && pivotHoldsCell(this.grid, context.cell))
+    ) {
       this.open(context);
       return;
     }
@@ -784,14 +801,21 @@ export class ContextMenu {
     // Separators never reach here (fill draws them); the guard narrows the type.
     const built_in = action === "separator" ? undefined : action;
 
-    // Every row keeps the icon column, so labels line up with or without a glyph.
+    // Every row keeps the icon column, so labels line up with or without a
+    // glyph. An option row shows a check mark there when it is on, as Excel's.
     const icon_slot = document.createElement("span");
     icon_slot.className = "sheetwrite-icon-slot";
     icon_slot.setAttribute("aria-hidden", "true");
+    const checked = typeof item.checked === "function" ? item.checked(context) : item.checked;
     const icon_name =
       item.icon ??
       (built_in !== undefined && built_in !== "pickFromList" ? ACTION_ICON[built_in] : undefined);
-    if (icon_name) icon_slot.append(iconNode(icon_name, this.config.icons));
+    if (checked !== undefined) {
+      row.setAttribute("role", "menuitemcheckbox");
+      row.setAttribute("aria-checked", String(checked));
+    } else if (icon_name) {
+      icon_slot.append(iconNode(icon_name, this.config.icons));
+    }
     row.appendChild(icon_slot);
 
     const label = document.createElement("span");

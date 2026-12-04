@@ -78,6 +78,9 @@ type BoundaryTransferKind
   export type BoundaryTransferKind = "bulk"
     | "scalar";
 
+variable CELL_ERROR_CODES
+  readonly CellErrorCode[]
+
 interface CalculationSettings
   export interface CalculationSettings {
     iterate: boolean;
@@ -182,6 +185,16 @@ interface CellEditorRect
     readonly height: number;
   }
 
+type CellErrorCode
+  export type CellErrorCode =
+    | "#NULL!"
+    | "#DIV/0!"
+    | "#VALUE!"
+    | "#REF!"
+    | "#NAME?"
+    | "#NUM!"
+    | "#N/A";
+
 type CellFormat
   export type CellFormat = "general"
     | "text"
@@ -284,6 +297,10 @@ type CellValue
     | {
     kind: "literal";
     value: CellScalar
+  }
+    | {
+    kind: "error";
+    error: CellErrorCode
   }
     | {
     kind: "ref";
@@ -446,6 +463,10 @@ interface ClipboardWindowView
     readonly spillDerived: Uint8Array;
     readonly formulas: readonly ClipboardFormulaEntry[];
     readonly refs: readonly ClipboardRefEntry[];
+    readonly errors?: readonly {
+      readonly offset: number;
+      readonly error: CellErrorCode
+    }[];
     readonly ffiCalls: number;
     readonly transferredElements: number;
   }
@@ -649,6 +670,7 @@ interface ContextMenuItem
     shortcut?: KeyboardAction | KeyShortcut;
     visible?: boolean | ((context: ContextMenuContext) => boolean);
     disabled?: boolean | ((context: ContextMenuContext) => boolean);
+    checked?: boolean | ((context: ContextMenuContext) => boolean);
     icon?: IconName;
     items?: readonly ContextMenuItem[];
     inline?: boolean;
@@ -1657,6 +1679,7 @@ interface GridConfig
     undo?: boolean;
     find?: boolean;
     autoComplete?: boolean;
+    generateGetPivotData?: boolean;
     paste?: {
       keepValidation?: boolean;
     };
@@ -1879,6 +1902,7 @@ variable ICON_NAMES
     "showHideNote",
     "showAllNotes",
     "openHyperlink",
+    "pivotNumberFormat",
     "insert",
     "delete",
     "format",
@@ -1905,6 +1929,7 @@ variable ICON_NAMES
     "reapplyFilter",
     "filterArrow",
     "filterActive",
+    "pivotHideItems",
     "chart",
     "chartColumn",
     "chartBar",
@@ -1918,6 +1943,9 @@ variable ICON_NAMES
     "table",
     "formatAsTable",
     "resizeTable",
+    "pivotShowDetails",
+    "pivotFieldSettings",
+    "pivotRemoveField",
     "insertFunction",
     "defineName",
     "nameManager",
@@ -1958,7 +1986,8 @@ variable ICON_NAMES
     "unfreezePanes",
     "clearContents",
     "fillDown",
-    "fillRight"]
+    "fillRight",
+    "pivotMoveField"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -2227,6 +2256,8 @@ interface PackedCellBlock
       source: string]>;
     refs?: Array<[offset: number,
       target: CellAddress]>;
+    errors?: Array<[offset: number,
+      error: CellErrorCode]>;
     styleTable?: CellStyle[];
     styleIds?: number[];
   }
@@ -2376,6 +2407,7 @@ interface PivotDefinition
     columnTotals?: boolean;
     subtotals?: boolean;
     layout?: PivotLayout;
+    enableShowDetails?: boolean;
     savedOutput?: {
       rows: number;
       cols: number;
@@ -2884,6 +2916,7 @@ interface ResolvedCell
   export interface ResolvedCell {
     resolved: CellScalar;
     style: CellStyle;
+    error?: CellErrorCode;
   }
 
 type ResolvedHyperlinkTarget
@@ -4251,6 +4284,7 @@ interface WorkbookTableColumn
     totalsRowFunction?: WorkbookTableTotalsFunction;
     totalsRowFormula?: WorkbookTableXmlElement;
     calculatedColumnFormula?: WorkbookTableXmlElement;
+    filter?: ColumnFilter;
   }
 
 type WorkbookTableId
