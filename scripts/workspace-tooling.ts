@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export const BUN_VERSION = "1.4.4";
+export const BUN_VERSION = "1.4.5";
 export const RUST_VERSION = "1.99.0";
-export const NODE_VERSION = "26.12.1";
-export const NPM_VERSION = "11.19.1";
+export const NODE_VERSION = "26.14.0";
+export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
 export const WASM_PACK_VERSION = "0.15.0";
 export const MBX_VERSION = "1.32.0";
