@@ -3833,7 +3833,11 @@ export class GridImpl implements Grid {
    */
   private open_split_at_top_left_cell(): void {
     const top_left = this.geometry.split()?.topLeftCell;
-    if (!top_left) return;
+    if (top_left) this.scroll_to_top_left_cell(top_left);
+  }
+
+  /** Scroll the trailing panes to start at `top_left`, a sheet row and column. */
+  private scroll_to_top_left_cell(top_left: { row: number; col: number }): void {
     const row = this.to_view_row(top_left.row);
     if (row !== null)
       this.scroller.scrollTop = this.geometry.toScroll(this.geometry.rowOffset(row));
@@ -4758,9 +4762,21 @@ export class GridImpl implements Grid {
     if (!Number.isFinite(zoom)) return;
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
     if (next === this.zoom) return;
+    // The split bars stay where they are in the window, as Excel's xSplit and
+    // ySplit, and every pane keeps its first cell at the new zoom.
+    const split = this.geometry.split();
+    const top_left = split ? this.with_top_left_cell(split).topLeftCell : undefined;
+    const view = this.geometry.splitView;
+    view.top *= next / this.zoom;
+    view.left *= next / this.zoom;
+    this.geometry.paneVersion += 1;
     this.zoom = next;
     this.sheet_zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
+    if (top_left) {
+      this.scroll_to_top_left_cell(top_left);
+      this.render();
+    }
     this.notes?.hideCard();
   }
 

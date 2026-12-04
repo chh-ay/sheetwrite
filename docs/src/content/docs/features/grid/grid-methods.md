@@ -299,6 +299,7 @@ interface Grid {
 - Drag a split bar to move it, or both where they cross. Drag it onto the headers or past the window's edge, or double-click it, to remove it. **View › Split** again removes the whole split.
 - A click in a pane makes it the active pane: the active cell, the editor and the fill handle go there, and the keyboard scrolls that pane. Selections, search matches and notes show in every pane that shows their cells. A chart shows in one pane, the active one when two show its cell.
 - The mouse wheel or touchpad scrolls the pane under the pointer. On touch, a split shows and the bars stay where they are, as Excel's phone and tablet apps have no Split command.
+- A zoom leaves the bars where they are in the window, as Excel measures a split in window units ([MS-XLS Pane](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/9dcaa80b-6315-4aea-a802-872ccd4e8d1b)), and each pane keeps its first cell.
 - Splitting and freezing are exclusive, as in Excel: Freeze Panes over a split freezes at the split, and **View › Split** over frozen panes unfreezes them first.
 - The split is view state, like the active cell: `Sheet.split` holds the bars' positions and the bottom-right pane's first cell, an XLSX export writes them as Excel's `<pane>`, and no undo step records a change.
 
