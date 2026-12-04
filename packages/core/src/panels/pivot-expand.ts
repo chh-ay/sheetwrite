@@ -24,11 +24,7 @@ export function isSamePivotItem(a: CellScalar, b: CellScalar): boolean {
 }
 
 /** Whether `item` of axis field `field` is collapsed in `pivot`. */
-export function isPivotItemCollapsed(
-  pivot: PivotDefinition,
-  field: number,
-  item: CellScalar,
-): boolean {
+function is_item_collapsed(pivot: PivotDefinition, field: number, item: CellScalar): boolean {
   const entry = pivot.collapsed?.find((candidate) => candidate.field === field);
   if (entry === undefined) return false;
   const key = item_key(item);
@@ -50,13 +46,13 @@ function with_entry(
 }
 
 /** `pivot` with `item` of axis field `field` collapsed, or expanded. */
-export function setPivotItemCollapsed(
+function set_item_collapsed(
   pivot: PivotDefinition,
   field: number,
   item: CellScalar,
   collapsed: boolean,
 ): PivotDefinition {
-  if (isPivotItemCollapsed(pivot, field, item) === collapsed) return pivot;
+  if (is_item_collapsed(pivot, field, item) === collapsed) return pivot;
   const entry = pivot.collapsed?.find((candidate) => candidate.field === field);
   const all = entry?.all === true;
   const key = item_key(item);
@@ -74,7 +70,7 @@ export function setPivotItemCollapsed(
 }
 
 /** `pivot` with every item of axis field `field` collapsed (Collapse Entire Field), or expanded. */
-export function setPivotFieldCollapsed(
+function set_field_collapsed(
   pivot: PivotDefinition,
   field: number,
   collapsed: boolean,
@@ -107,12 +103,7 @@ export function togglePivotItem(cell: PivotCell): PivotDefinition | null {
   if (!axis || field === undefined || item === undefined || axis.level >= axis.fields.length - 1) {
     return null;
   }
-  return setPivotItemCollapsed(
-    cell.pivot,
-    field,
-    item,
-    !isPivotItemCollapsed(cell.pivot, field, item),
-  );
+  return set_item_collapsed(cell.pivot, field, item, !is_item_collapsed(cell.pivot, field, item));
 }
 
 /**
@@ -133,7 +124,7 @@ export function expandCollapseRows(
   if (!axis || field === undefined || item === undefined) return [];
   const { pivot } = cell;
   const inner = axis.level < axis.fields.length - 1;
-  const collapsed = isPivotItemCollapsed(pivot, field, item);
+  const collapsed = is_item_collapsed(pivot, field, item);
   const entry = pivot.collapsed?.find((candidate) => candidate.field === field);
   const rows: ContextMenuItem[] = [
     {
@@ -141,14 +132,14 @@ export function expandCollapseRows(
       label: "Expand",
       icon: "pivotExpand",
       disabled: !inner || !collapsed,
-      onClick: () => commit(setPivotItemCollapsed(pivot, field, item, false)),
+      onClick: () => commit(set_item_collapsed(pivot, field, item, false)),
     },
     {
       id: "pivotCollapse",
       label: "Collapse",
       icon: "pivotCollapse",
       disabled: !inner || collapsed,
-      onClick: () => commit(setPivotItemCollapsed(pivot, field, item, true)),
+      onClick: () => commit(set_item_collapsed(pivot, field, item, true)),
     },
     { action: "separator" },
     {
@@ -156,14 +147,14 @@ export function expandCollapseRows(
       label: "Expand Entire Field",
       icon: "pivotExpandField",
       disabled: !inner || entry === undefined,
-      onClick: () => commit(setPivotFieldCollapsed(pivot, field, false)),
+      onClick: () => commit(set_field_collapsed(pivot, field, false)),
     },
     {
       id: "pivotCollapseField",
       label: "Collapse Entire Field",
       icon: "pivotCollapseField",
       disabled: !inner || (entry?.all === true && entry.items === undefined),
-      onClick: () => commit(setPivotFieldCollapsed(pivot, field, true)),
+      onClick: () => commit(set_field_collapsed(pivot, field, true)),
     },
   ];
   const outer = axis.fields.slice(0, axis.level);
@@ -174,7 +165,7 @@ export function expandCollapseRows(
       id: `pivotCollapseTo${level}`,
       label: `Collapse to "${name(target)}"`,
       icon: "pivotCollapseField",
-      onClick: () => commit(setPivotFieldCollapsed(pivot, target, true)),
+      onClick: () => commit(set_field_collapsed(pivot, target, true)),
     });
   }
   for (const [offset, target] of deeper.entries()) {
@@ -187,7 +178,7 @@ export function expandCollapseRows(
       onClick: () =>
         commit(
           through.reduce(
-            (next, outer_field) => setPivotFieldCollapsed(next, outer_field, false),
+            (next, outer_field) => set_field_collapsed(next, outer_field, false),
             pivot,
           ),
         ),

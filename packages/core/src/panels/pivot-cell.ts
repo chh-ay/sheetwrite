@@ -14,7 +14,7 @@ import type { Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 
 /** One row or column item: field `field`, as the definition names it, holds `value`. */
-export interface PivotItem {
+interface PivotItem {
   readonly field: number;
   readonly value: CellScalar;
 }
