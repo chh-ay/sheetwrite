@@ -11,7 +11,7 @@ import type {
   ConditionalThreshold,
   SheetSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, isVisualPredicate, predicateFormula } from "@sheetwrite/core/codec";
+import { cellA1, isVisualPredicate, predicateFormula, ruleAreas } from "@sheetwrite/core/codec";
 
 import { areaA1 } from "./cell-reference.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -264,7 +264,8 @@ export function conditionalFormatsXml(
   const extension: string[] = [];
   for (const [index, rule] of (sheet.conditionalFormats ?? []).entries()) {
     const priority = index + 1;
-    const range = areaA1(rule.range);
+    // Excel's Applies to: every area, first the one the formulas are written for.
+    const range = ruleAreas(rule).map(areaA1).join(" ");
     const when = rule.when;
     const id = rule_guid(sheetNumber, index);
     const x14_rule = x14_rule_xml(when, priority, id);

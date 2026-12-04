@@ -1,6 +1,6 @@
 import { remapFormulaA1Refs } from "./a1.js";
 import { chartTouchesSheet } from "./chart-definition.js";
-import { mapPredicateFormulas } from "./conditional-format.js";
+import { mapPredicateFormulas, ruleAreas, ruleWithAreas } from "./conditional-format.js";
 import { boxesOverlap } from "./dashboard.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { decodeRestoreBlock, encodeRestoreBlock } from "./restore-block.js";
@@ -667,22 +667,24 @@ function transform_direct_target(
         }
       }
 
-      if (operation.patch.conditionalFormats !== undefined) {
-        for (const rule of operation.patch.conditionalFormats) {
-          const original_sheet = rule.range.sheet;
-          const mapped = transform_range(rule.range, change);
-          if (!mapped && original_sheet === change.sheet)
-            return overlapping_structure(operation.op);
-          if (mapped) rule.range = mapped;
-          if (original_sheet === change.sheet) {
-            rule.when = mapPredicateFormulas(rule.when, (source) =>
-              remapFormulaA1Refs(source, change.axis, {
-                kind: "shift",
-                at: change.at,
-                delta: change.kind === "insert" ? change.count : -change.count,
-              }),
-            );
+      const rules = operation.patch.conditionalFormats;
+      if (rules !== undefined) {
+        for (const [index, rule] of rules.entries()) {
+          if (rule.range.sheet !== change.sheet) continue;
+          const areas: Range[] = [];
+          for (const area of ruleAreas(rule)) {
+            const mapped = transform_range(area, change);
+            if (!mapped) return overlapping_structure(operation.op);
+            areas.push(mapped);
           }
+          const when = mapPredicateFormulas(rule.when, (source) =>
+            remapFormulaA1Refs(source, change.axis, {
+              kind: "shift",
+              at: change.at,
+              delta: change.kind === "insert" ? change.count : -change.count,
+            }),
+          );
+          rules[index] = ruleWithAreas({ ...rule, when }, areas)!;
         }
       }
 

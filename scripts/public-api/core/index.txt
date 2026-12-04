@@ -887,6 +887,7 @@ type ConditionalFormatPredicate
 interface ConditionalFormatRule
   export interface ConditionalFormatRule {
     range: Range;
+    ranges?: Range[];
     when: ConditionalFormatPredicate;
     style: CellStyle;
     stopIfTrue?: boolean;

@@ -72,6 +72,7 @@ fn store_with_rules() -> (CellStore, usize) {
         &vec![0; rules],
         &[],
         Vec::new(),
+        &[],
     );
     (store, sheet)
 }

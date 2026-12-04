@@ -352,6 +352,9 @@ export function buildWorkbookSheets(
       source.conditionalFormats.map((rule) => ({
         ...structuredClone(rule),
         range: { ...structuredClone(rule.range), sheet: id },
+        ...(rule.ranges
+          ? { ranges: rule.ranges.map((range) => ({ ...structuredClone(range), sheet: id })) }
+          : {}),
       })),
       meta?.conditionalFormats,
     );

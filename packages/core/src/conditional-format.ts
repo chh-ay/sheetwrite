@@ -1,3 +1,4 @@
+import { shiftA1Refs } from "./a1.js";
 import { conditionalFormulas, conditionalPaint } from "./conditional-paint-loader.js";
 import type {
   ConditionalFormatPredicate,
@@ -5,6 +6,7 @@ import type {
   ConditionalOperand,
   ConditionalThreshold,
 } from "./types/cell.js";
+import type { Range } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
 
 /**
@@ -15,6 +17,79 @@ export const MAX_CONDITIONAL_FORMAT_RULES = 65_536;
 
 /** Maximum serialized formula predicate source; parsing/evaluation stays bounded per visible cell. */
 export const MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH = 8_192;
+
+/**
+ * Most areas one rule covers. Excel sets no number; this bound keeps a
+ * window's area tests and a range rule's walk bounded.
+ */
+export const MAX_CONDITIONAL_FORMAT_AREAS = 1_024;
+
+/** The areas a rule covers: its `range`, then its further `ranges`. */
+export function ruleAreas(rule: ConditionalFormatRule): Range[] {
+  return rule.ranges ? [rule.range, ...rule.ranges] : [rule.range];
+}
+
+function top_left(range: Range): { row: number; col: number } {
+  return {
+    row: Math.min(range.start.row, range.end.row),
+    col: Math.min(range.start.col, range.end.col),
+  };
+}
+
+/** `rule` over `areas`, its formulas as they are; undefined when none is left. */
+export function ruleWithAreas(
+  rule: ConditionalFormatRule,
+  areas: readonly Range[],
+): ConditionalFormatRule | undefined {
+  const [first, ...rest] = areas;
+  if (!first) return undefined;
+  const { ranges: _, ...single } = rule;
+  return { ...single, range: first, ...(rest.length > 0 ? { ranges: rest } : {}) };
+}
+
+/**
+ * `rule` over `areas` instead of its own, or undefined when none is left.
+ * Its formulas are written for its first area's top-left cell, so when
+ * that cell changes they move with it, as Excel rewrites them.
+ */
+export function ruleOverAreas(
+  rule: ConditionalFormatRule,
+  areas: readonly Range[],
+): ConditionalFormatRule | undefined {
+  const moved = ruleWithAreas(rule, areas);
+  if (!moved) return undefined;
+  const from = top_left(rule.range);
+  const to = top_left(moved.range);
+  if (from.row === to.row && from.col === to.col) return moved;
+  return {
+    ...moved,
+    when: mapPredicateFormulas(rule.when, (source) =>
+      shiftA1Refs(source, to.row - from.row, to.col - from.col),
+    ),
+  };
+}
+
+/**
+ * `rule` after a row or column edit that `move_area` carries each area
+ * through (null for an area the edit removes) and `move_formula` carries
+ * each formula through. When the first area goes, the formulas are first
+ * written for the first area that stays. Undefined when no area stays.
+ */
+export function ruleThroughEdit(
+  rule: ConditionalFormatRule,
+  move_area: (area: Range) => Range | null,
+  move_formula: (source: string) => string,
+): ConditionalFormatRule | undefined {
+  const areas = ruleAreas(rule);
+  const moved = areas.map(move_area);
+  const first = moved.findIndex((area) => area !== null);
+  if (first < 0) return undefined;
+  const anchored = first === 0 ? rule : ruleOverAreas(rule, areas.slice(first))!;
+  return ruleWithAreas(
+    { ...anchored, when: mapPredicateFormulas(anchored.when, move_formula) },
+    moved.filter((area): area is Range => area !== null),
+  );
+}
 
 /** Excel's limits on a Top/Bottom rule's rank, as items and as a percent. */
 const MAX_TOP_ITEMS = 1_000;
@@ -252,19 +327,26 @@ export function validConditionalRules(
     ) {
       return false;
     }
-    const start_row = Math.min(rule.range.start.row, rule.range.end.row);
-    const start_col = Math.min(rule.range.start.col, rule.range.end.col);
-    const end_row = Math.max(rule.range.start.row, rule.range.end.row);
-    const end_col = Math.max(rule.range.start.col, rule.range.end.col);
+    const areas = ruleAreas(rule);
     return (
-      Number.isInteger(start_row) &&
-      start_row >= 0 &&
-      Number.isInteger(start_col) &&
-      start_col >= 0 &&
-      Number.isInteger(end_row) &&
-      end_row < sheet.rowCount &&
-      Number.isInteger(end_col) &&
-      end_col < sheet.columns.length
+      areas.length <= MAX_CONDITIONAL_FORMAT_AREAS &&
+      areas.every((area) => {
+        const start_row = Math.min(area.start.row, area.end.row);
+        const start_col = Math.min(area.start.col, area.end.col);
+        const end_row = Math.max(area.start.row, area.end.row);
+        const end_col = Math.max(area.start.col, area.end.col);
+        return (
+          area.sheet === sheet.id &&
+          Number.isInteger(start_row) &&
+          start_row >= 0 &&
+          Number.isInteger(start_col) &&
+          start_col >= 0 &&
+          Number.isInteger(end_row) &&
+          end_row < sheet.rowCount &&
+          Number.isInteger(end_col) &&
+          end_col < sheet.columns.length
+        );
+      })
     );
   });
 }
