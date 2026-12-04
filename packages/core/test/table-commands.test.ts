@@ -209,8 +209,9 @@ describe("Create Table", () => {
     await create_table_dialog(host);
   });
 
-  it("makes the current region a table with headers, and refuses one that overlaps it", async () => {
+  it("makes the current region a table with headers in place of the sheet's AutoFilter, and refuses one that overlaps it", async () => {
     const { grid, host, store } = mount();
+    grid.setAutoFilter({ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 1 } });
     grid.actions.createTable();
     const dialog = await create_table_dialog(host);
     expect(dialog.querySelector<HTMLInputElement>("input.sheetwrite-input")?.value).toBe(
@@ -231,9 +232,13 @@ describe("Create Table", () => {
       ],
       style: { name: "TableStyleMedium2", showRowStripes: true },
     });
-    // One step: Undo removes the table.
+    // The table's own AutoFilter takes the place of the sheet's over it.
+    expect(table?.autoFilter).toBeDefined();
+    expect(grid.getAutoFilter()).toBeNull();
+    // One step: Undo removes the table and brings the sheet's AutoFilter back.
     grid.undo();
     expect(store.getWorkbook().sheets[0]?.tables ?? []).toEqual([]);
+    expect(grid.getAutoFilter()).not.toBeNull();
     grid.redo();
 
     grid.setSelection({
