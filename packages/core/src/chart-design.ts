@@ -15,8 +15,8 @@ import type {
 export type ChartElement = "axisTitles" | "chartTitle" | "dataLabels" | "gridlines" | "legend";
 
 /** Excel's placeholder texts for a new chart title and axis title. */
-export const CHART_TITLE_TEXT = "Chart Title";
-export const AXIS_TITLE_TEXT = "Axis Title";
+const CHART_TITLE_TEXT = "Chart Title";
+const AXIS_TITLE_TEXT = "Axis Title";
 
 type Legend = NonNullable<ChartDefinition["legend"]>;
 
