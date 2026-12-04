@@ -448,6 +448,38 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
     }
 }
 
+/// Clear Filter on a slicer over a field off both axes removes a report
+/// filter: the output matches a pivot built without it.
+#[test]
+fn pivot_report_filter_removal_matches_a_fresh_pivot() {
+    const ROWS: usize = 60;
+    let from_11 = (11..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let (mut store, source, output) = fixture(ROWS);
+    let filtered = PivotPayload {
+        filters: &[(SALES, &from_11)],
+        ..fixture_pivot(source, ROWS, &[SUM])
+    };
+    assert!(store.set_pivots(output, &filtered.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+    let cleared = fixture_pivot(source, ROWS, &[SUM]);
+    assert!(store.set_pivots(output, &cleared.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+
+    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+    let built = fixture_pivot(fresh_source, ROWS, &[SUM]);
+    assert!(fresh.set_pivots(fresh_output, &built.numbers(), vec!["pivot".into()]));
+    fresh.recompute(fresh_output);
+    for row in 0..8 {
+        for col in 0..5 {
+            assert_eq!(
+                shown(&store, output, row, col),
+                shown(&fresh, fresh_output, row, col),
+                "cell ({row}, {col})"
+            );
+        }
+    }
+}
+
 #[test]
 fn pivot_formula_free_output_survives_edits() {
     let (mut store, source, output) = fixture(600);

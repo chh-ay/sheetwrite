@@ -2775,6 +2775,11 @@ impl PivotCache {
         self.definition
             .label_filters
             .clone_from(&resolved.label_filters);
+        // Report filters keep a bit per source row and filter. When the
+        // filters that are report filters change, the caller builds anew.
+        if report_filters(&self.definition) != self.pages {
+            return false;
+        }
         let groups = Rc::clone(&self.groups);
         // Through the grouped source only, as edits read it: one more
         // instantiation of the row updates for the plain source changed how
@@ -2803,7 +2808,12 @@ impl PivotCache {
         };
         let mut left_out = vec![false; self.row_leaf.len()];
         let (mut kept, mut moved) = (0, 0);
+        let has_pages = !self.pages.is_empty();
         for (row, is_left_out) in left_out.iter_mut().enumerate() {
+            // A report filter's new items change which rows it leaves out.
+            if has_pages {
+                self.track_pages(row, source);
+            }
             let passes = self.passes_filters(row, source);
             *is_left_out = !passes;
             kept += usize::from(passes);
