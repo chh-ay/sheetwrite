@@ -146,16 +146,17 @@ const EXPECTED: Readonly<Record<FieldRule, string>> = {
   coordinate: "a non-negative integer",
 };
 
-/** Check `record[key]` against `rule`. */
-export function checkField(
-  record: PlainRecord,
+/**
+ * Report `value`, the field `key` of the record at `path`, unless it follows
+ * `rule`. For a field the caller reads itself, to use its value too.
+ */
+export function checkValue(
+  value: unknown,
   path: string,
   issues: ValidationIssueSink,
   key: string,
   rule: FieldRule,
-  read: FieldReader = ownValue,
 ): void {
-  const value = read(record, key);
   if (follows(value, rule)) return;
 
   const out_of_bounds =
@@ -168,15 +169,37 @@ export function checkField(
   );
 }
 
-/** Check each field of `record` against its rule, in the order `fields` lists them. */
+/** Check `record[key]` against `rule`. */
+export function checkField(
+  record: PlainRecord,
+  path: string,
+  issues: ValidationIssueSink,
+  key: string,
+  rule: FieldRule,
+): void {
+  checkValue(ownValue(record, key), path, issues, key, rule);
+}
+
+/**
+ * Check each field of `record` against its rule, in the order `fields` lists
+ * them. `read`, when given, reads the fields instead of `ownValue`.
+ */
 export function checkFields(
   record: PlainRecord,
   path: string,
   issues: ValidationIssueSink,
   fields: FieldRules,
-  read: FieldReader = ownValue,
+  read?: FieldReader,
 ): void {
-  for (const field of fields) checkField(record, path, issues, field[0], field[1], read);
+  for (const [key, rule] of fields) {
+    checkValue(
+      read === undefined ? ownValue(record, key) : read(record, key),
+      path,
+      issues,
+      key,
+      rule,
+    );
+  }
 }
 
 /** A check of a record whose fields all follow `fields`. */

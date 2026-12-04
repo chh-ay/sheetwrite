@@ -75,6 +75,7 @@ import {
   arrayAt,
   checkField,
   checkFields,
+  checkValue,
   type DocumentValidationError,
   type FieldReader,
   type FieldRule,
@@ -1053,6 +1054,7 @@ const TEXT_MATCH_FIELDS = fieldRules({
   text: "string",
   matchCase: "boolean?",
 });
+const BORDER_COLOR_FIELDS = fieldRules({ color: "string?" });
 
 function validate_cell_border(
   value: unknown,
@@ -1063,7 +1065,7 @@ function validate_cell_border(
 ): void {
   const border = recordAt(value, path, errors);
   if (!border) return;
-  checkField(border, path, errors, "color", "string?", read);
+  checkFields(border, path, errors, BORDER_COLOR_FIELDS, read);
   const width = read(border, "width");
   if (width !== undefined && (!finiteNumber(width) || width < 0)) {
     invalid(errors, `${path}.width`, "Border width must be finite and non-negative");
@@ -1411,7 +1413,7 @@ function validate_hyperlink_shape(
     );
   }
 
-  checkField(hyperlink, path, errors, "id", "id");
+  checkValue(id, path, errors, "id", "id");
   validate_range_shape(ownValue(hyperlink, "range"), `${path}.range`, errors);
   const display = ownValue(hyperlink, "display");
   if (
@@ -2290,8 +2292,8 @@ function validate_named_range_shape(
 ): void {
   const named_range = recordAt(entry, path, errors);
   if (!named_range) return;
-  checkField(named_range, path, errors, "name", "id");
   const name = ownValue(named_range, "name");
+  checkValue(name, path, errors, "name", "id");
   // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
   // as names are compared.
   if (
@@ -2347,7 +2349,6 @@ const AXIS_MOVE: OperationSchema = {
   fields: fieldRules({ sheet: "id", from: "index", count: "count", to: "index" }),
 };
 const TABLE_ID: OperationSchema = { fields: fieldRules({ sheet: "id", tableId: "id" }) };
-const PACKED_BLOCK_FIELDS = fieldRules({ rowCount: "count", colCount: "count" });
 const CLEAR_RANGE_FIELDS = fieldRules({ contents: "boolean?", style: "boolean?" });
 
 function on_sheet(key: string, check: ShapeCheck): OperationSchema {
@@ -2482,9 +2483,10 @@ function validate_block_shape(
 ): void {
   const block = recordAt(value, path, errors);
   if (!block) return;
-  checkFields(block, path, errors, PACKED_BLOCK_FIELDS);
   const row_count = ownValue(block, "rowCount");
   const col_count = ownValue(block, "colCount");
+  checkValue(row_count, path, errors, "rowCount", "count");
+  checkValue(col_count, path, errors, "colCount", "count");
   const values = arrayAt(ownValue(block, "values"), `${path}.values`, errors);
   values?.forEach((entry, index) => {
     if (!scalar(entry)) invalid(errors, `${path}.values[${index}]`, "Block values must be scalars");
