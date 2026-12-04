@@ -49,7 +49,10 @@ type HandleDirection = (typeof HANDLES)[number];
 
 type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
 
-/** Frozen panes: an object lives in the pane of its anchor cell. */
+/**
+ * Frozen panes and a split: an object lives in the pane of its anchor cell,
+ * and a copy shows in each other pane that shows part of it.
+ */
 type PaneName = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 const PANE_NAMES: readonly PaneName[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
 
@@ -106,6 +109,32 @@ interface ObjectEntry {
   /** Last box written to the DOM; `null` until the first placement. */
   box: PlacedBox | null;
   preview: DragPreview | null;
+  /** Copies in the other panes that show part of the object; `null` until one does. */
+  copies: Map<PaneName, ObjectCopy> | null;
+}
+
+/**
+ * A chart drawn again in another pane that shows part of it, as Excel draws
+ * an object in every pane of a split or frozen panes. The entry's own frame
+ * stays in the pane of its anchor cell and takes focus; a copy is hidden from
+ * screen readers, and a press on it selects, moves or resizes the chart.
+ */
+interface ObjectCopy {
+  readonly frame: HTMLDivElement;
+  readonly mounted: MountedChart | null;
+  readonly fallbackTitle: HTMLElement | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Sizes of the leading and trailing panes on each axis, in screen pixels. */
+interface PaneExtents {
+  leadWidth: number;
+  bodyWidth: number;
+  leadHeight: number;
+  bodyHeight: number;
 }
 
 interface DragSession {
@@ -154,6 +183,12 @@ export class ObjectLayer {
   private drag: DragSession | null = null;
   private last_content_top = 0;
   private last_scroll_left = 0;
+  private readonly pane_extents: PaneExtents = {
+    leadWidth: 0,
+    bodyWidth: 0,
+    leadHeight: 0,
+    bodyHeight: 0,
+  };
   private is_read_only_shown: boolean | null = null;
   private destroyed = false;
   /** On touch, a tap on the selected chart opens its menu. */
@@ -277,28 +312,13 @@ export class ObjectLayer {
   }
 
   private mount(chart: ChartDefinition, sheet: SheetId): ObjectEntry {
-    const frame = document.createElement("div");
-    frame.className = "sheetwrite-ring sheetwrite-object";
+    const { frame, host } = create_frame(chart.id);
     frame.tabIndex = -1;
     // A group, not an image: the renderer's SVG is the image and carries the
     // series description. Children of an image are hidden from screen readers.
     frame.setAttribute("role", "group");
     frame.setAttribute("aria-roledescription", "chart");
     frame.setAttribute("aria-current", "false");
-    frame.dataset.chartId = chart.id;
-    frame.style.cssText = "position:absolute;left:0;top:0;pointer-events:auto;";
-
-    const host = document.createElement("div");
-    host.className = "sheetwrite-object-host";
-    frame.appendChild(host);
-
-    for (const handle of HANDLES) {
-      const element = document.createElement("div");
-      element.className = "sheetwrite-object-handle";
-      element.dataset.handle = handle.name;
-      element.setAttribute("aria-hidden", "true");
-      frame.appendChild(element);
-    }
 
     // iOS opens no menu on a long press, so on a touch screen the selected
     // chart shows its Edit chart command, as Excel mobile shows a toolbar on
@@ -329,26 +349,17 @@ export class ObjectLayer {
 
     const zoom = this.options.zoom();
     const size = { width: chart.anchor.width * zoom, height: chart.anchor.height * zoom };
-    // Resolved on each mount, so a renderer registered after the grid was made still draws.
-    this.renderer ??= createChartRenderer(this.options.store);
-    let mounted: MountedChart | null = null;
-    let fallback_title: HTMLElement | null = null;
-    if (this.renderer) {
-      mounted = this.renderer.mount(host, { sheet, id: chart.id }, size);
-    } else {
-      fallback_title = document.createElement("div");
-      fallback_title.className = "sheetwrite-object-fallback";
-      host.appendChild(fallback_title);
-    }
+    const { mounted, fallbackTitle } = this.draw(host, { sheet, id: chart.id }, size);
 
     const entry: ObjectEntry = {
       chart,
       frame,
       mounted,
-      fallbackTitle: fallback_title,
+      fallbackTitle,
       label: "",
       box: null,
       preview: null,
+      copies: null,
     };
     this.update(entry, chart);
     // A press on the button is not a move of the chart or a tap on it.
@@ -362,15 +373,36 @@ export class ObjectLayer {
         elements,
       );
     });
-    frame.addEventListener("pointerdown", (event) => this.on_object_pointer_down(event, entry));
+    this.listen(frame, entry);
     frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
+    return entry;
+  }
+
+  /** Draw `chart` into `host` with the registered renderer, else a frame with its title. */
+  private draw(
+    host: HTMLElement,
+    chart: ChartRef,
+    size: { width: number; height: number },
+  ): { mounted: MountedChart | null; fallbackTitle: HTMLElement | null } {
+    // Resolved on each mount, so a renderer registered after the grid was made still draws.
+    this.renderer ??= createChartRenderer(this.options.store);
+    if (this.renderer)
+      return { mounted: this.renderer.mount(host, chart, size), fallbackTitle: null };
+    const fallback_title = document.createElement("div");
+    fallback_title.className = "sheetwrite-object-fallback";
+    host.appendChild(fallback_title);
+    return { mounted: null, fallbackTitle: fallback_title };
+  }
+
+  /** A press or a context menu on `frame`, the entry's own or a copy, acts on the chart. */
+  private listen(frame: HTMLDivElement, entry: ObjectEntry): void {
+    frame.addEventListener("pointerdown", (event) => this.on_object_pointer_down(event, entry));
     frame.addEventListener("contextmenu", (event) => {
       // Ours replaces the browser's menu, and the grid's cell menu must not open too.
       event.preventDefault();
       event.stopPropagation();
       this.open_menu(entry, event.clientX, event.clientY);
     });
-    return entry;
   }
 
   private update(entry: ObjectEntry, chart: ChartDefinition): void {
@@ -384,6 +416,11 @@ export class ObjectLayer {
     const text = chart.title?.trim() || chart_name(chart.kind);
     if (entry.fallbackTitle && entry.fallbackTitle.textContent !== text) {
       entry.fallbackTitle.textContent = text;
+    }
+    for (const copy of entry.copies?.values() ?? []) {
+      if (copy.fallbackTitle && copy.fallbackTitle.textContent !== text) {
+        copy.fallbackTitle.textContent = text;
+      }
     }
   }
 
@@ -416,26 +453,22 @@ export class ObjectLayer {
     const lead_bottom = Math.min(bottom, top + rows.lead);
     const body_left = Math.min(right, left + columns.start);
     const body_top = Math.min(bottom, top + rows.start);
+    const extents = this.pane_extents;
+    extents.leadWidth = lead_right - left;
+    extents.bodyWidth = right - body_left;
+    extents.leadHeight = lead_bottom - top;
+    extents.bodyHeight = bottom - body_top;
     write_pane(this.panes["top-left"], left, top, lead_right, lead_bottom);
     write_pane(this.panes["top-right"], body_left, top, right, lead_bottom);
     write_pane(this.panes["bottom-left"], left, body_top, lead_right, bottom);
     write_pane(this.panes["bottom-right"], body_left, body_top, right, bottom);
   }
 
-  private pane_origin(name: PaneName): { left: number; top: number } {
-    const { geometry } = this.options;
-    const theme = this.options.theme();
-    const is_right_pane = name === "top-right" || name === "bottom-right";
-    const is_bottom_pane = name === "bottom-left" || name === "bottom-right";
-    return {
-      left: theme.rowHeaderWidth + (is_right_pane ? geometry.columnPanes().start : 0),
-      top: theme.headerHeight + (is_bottom_pane ? geometry.rowPanes().start : 0),
-    };
-  }
-
   /**
-   * Place a chart in the pane of its anchor cell. A split's panes can both
-   * show the cell; the chart then shows in the one the cell places in (see
+   * Place a chart in the pane of its anchor cell, and a copy in each other
+   * pane that shows part of it, clipped by that pane, as Excel draws objects
+   * in every pane of a split or frozen panes. A split's panes can both show
+   * the anchor cell; the chart then lives in the one the cell places in (see
    * `GeometryLayoutController.rowInLead`), the active pane first.
    */
   private place_entry(entry: ObjectEntry, content_top: number, scroll_left: number): void {
@@ -443,35 +476,105 @@ export class ObjectLayer {
     const zoom = this.options.zoom();
     const anchor = entry.chart.anchor;
     const resolved = this.resolve_anchor(anchor);
-    const is_top_pane = geometry.rowInLead(resolved.viewRow, content_top);
-    const is_left_pane = geometry.columnInLead(resolved.col, scroll_left);
-    const pane: PaneName = is_top_pane
-      ? is_left_pane
-        ? "top-left"
-        : "top-right"
-      : is_left_pane
-        ? "bottom-left"
-        : "bottom-right";
+    const rows = geometry.rowPanes();
+    const columns = geometry.columnPanes();
 
-    // The same screen geometry that places the cell editor and the note card.
-    const cell_x = geometry.screenColumnLeft(resolved.col, scroll_left);
-    const cell_y = geometry.screenRowTop(resolved.viewRow, content_top);
-    const origin = this.pane_origin(pane);
-    const box: PlacedBox = {
-      pane,
-      x: cell_x + (resolved.isColCollapsed ? 0 : anchor.offsetX * zoom) - origin.left,
-      y: cell_y + (resolved.isRowCollapsed ? 0 : anchor.offsetY * zoom) - origin.top,
-      width: anchor.width * zoom,
-      height: anchor.height * zoom,
-    };
+    // The box in content space, from the geometry that places the cell editor and the note card.
+    let x =
+      geometry.columnLeft(resolved.col) + (resolved.isColCollapsed ? 0 : anchor.offsetX * zoom);
+    let y =
+      geometry.rowOffset(resolved.viewRow) + (resolved.isRowCollapsed ? 0 : anchor.offsetY * zoom);
+    let width = anchor.width * zoom;
+    let height = anchor.height * zoom;
     const preview = entry.preview;
     if (preview) {
-      box.x += preview.dx;
-      box.y += preview.dy;
-      box.width = Math.max(MIN_OBJECT_SIZE * zoom, box.width + preview.dw);
-      box.height = Math.max(MIN_OBJECT_SIZE * zoom, box.height + preview.dh);
+      x += preview.dx;
+      y += preview.dy;
+      width = Math.max(MIN_OBJECT_SIZE * zoom, width + preview.dw);
+      height = Math.max(MIN_OBJECT_SIZE * zoom, height + preview.dh);
     }
-    this.write_box(entry, box);
+    // Content offset at each pane's near edge: a leading pane's own scroll,
+    // the trailing pane's from the scroller (see `trailingScroll`).
+    const left_shift = columns.leadScroll;
+    const right_shift = scroll_left + columns.shift;
+    const top_shift = rows.leadScroll;
+    const bottom_shift = content_top + rows.shift;
+
+    const is_top = geometry.rowInLead(resolved.viewRow, content_top);
+    const is_left = geometry.columnInLead(resolved.col, scroll_left);
+    this.write_box(entry, {
+      pane: pane_name(is_top, is_left),
+      x: x - (is_left ? left_shift : right_shift),
+      y: y - (is_top ? top_shift : bottom_shift),
+      width,
+      height,
+    });
+    // One pane: no copies.
+    if (rows.lead <= 0 && columns.lead <= 0) {
+      if (entry.copies) for (const name of PANE_NAMES) drop_copy(entry, name);
+      return;
+    }
+
+    const extents = this.pane_extents;
+    for (const name of PANE_NAMES) {
+      const top = name === "top-left" || name === "top-right";
+      const left = name === "top-left" || name === "bottom-left";
+      if ((top && rows.lead <= 0) || (left && columns.lead <= 0)) {
+        drop_copy(entry, name);
+        continue;
+      }
+      const copy_x = x - (left ? left_shift : right_shift);
+      const copy_y = y - (top ? top_shift : bottom_shift);
+      const shows =
+        (top !== is_top || left !== is_left) &&
+        copy_x < (left ? extents.leadWidth : extents.bodyWidth) &&
+        copy_x + width > 0 &&
+        copy_y < (top ? extents.leadHeight : extents.bodyHeight) &&
+        copy_y + height > 0;
+      if (shows) this.show_copy(entry, name, copy_x, copy_y, width, height);
+      else hide_copy(entry, name);
+    }
+  }
+
+  /** Show the copy of `entry` in `pane` at a pane-local box, drawing it the first time. */
+  private show_copy(
+    entry: ObjectEntry,
+    pane: PaneName,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): void {
+    entry.copies ??= new Map();
+    let copy = entry.copies.get(pane);
+    if (!copy) {
+      const { frame, host } = create_frame(entry.chart.id);
+      frame.setAttribute("aria-hidden", "true");
+      frame.toggleAttribute("data-selected", this.selected_id === entry.chart.id);
+      frame.style.width = `${width}px`;
+      frame.style.height = `${height}px`;
+      this.panes[pane].appendChild(frame);
+      const sheet = this.sheet ?? this.options.activeSheet();
+      const drawn = this.draw(host, { sheet, id: entry.chart.id }, { width, height });
+      copy = { frame, ...drawn, x: Number.NaN, y: Number.NaN, width, height };
+      entry.copies.set(pane, copy);
+      this.update(entry, entry.chart);
+      this.listen(frame, entry);
+    }
+    const { frame } = copy;
+    if (frame.style.display === "none") frame.style.display = "";
+    if (copy.x !== x || copy.y !== y) {
+      copy.x = x;
+      copy.y = y;
+      frame.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    if (copy.width !== width || copy.height !== height) {
+      copy.width = width;
+      copy.height = height;
+      frame.style.width = `${width}px`;
+      frame.style.height = `${height}px`;
+      copy.mounted?.resize(width, height);
+    }
   }
 
   private write_box(entry: ObjectEntry, box: PlacedBox): void {
@@ -824,11 +927,56 @@ function show_selected(entry: ObjectEntry, is_selected: boolean): void {
   entry.frame.toggleAttribute("data-selected", is_selected);
   entry.frame.setAttribute("aria-current", String(is_selected));
   entry.frame.tabIndex = is_selected ? 0 : -1;
+  for (const copy of entry.copies?.values() ?? []) {
+    copy.frame.toggleAttribute("data-selected", is_selected);
+  }
 }
 
 function dispose_entry(entry: ObjectEntry): void {
   entry.mounted?.dispose();
   entry.frame.remove();
+  for (const name of PANE_NAMES) drop_copy(entry, name);
+}
+
+/** A chart's frame: the renderer's host and the resize handles, the parts its copies share. */
+function create_frame(id: string): { frame: HTMLDivElement; host: HTMLDivElement } {
+  const frame = document.createElement("div");
+  frame.className = "sheetwrite-ring sheetwrite-object";
+  frame.dataset.chartId = id;
+  frame.style.cssText = "position:absolute;left:0;top:0;pointer-events:auto;";
+
+  const host = document.createElement("div");
+  host.className = "sheetwrite-object-host";
+  frame.appendChild(host);
+
+  for (const handle of HANDLES) {
+    const element = document.createElement("div");
+    element.className = "sheetwrite-object-handle";
+    element.dataset.handle = handle.name;
+    element.setAttribute("aria-hidden", "true");
+    frame.appendChild(element);
+  }
+  return { frame, host };
+}
+
+function pane_name(is_top: boolean, is_left: boolean): PaneName {
+  if (is_top) return is_left ? "top-left" : "top-right";
+  return is_left ? "bottom-left" : "bottom-right";
+}
+
+/** Hide the copy of `entry` in `pane` while that pane shows none of it; it stays drawn. */
+function hide_copy(entry: ObjectEntry, pane: PaneName): void {
+  const copy = entry.copies?.get(pane);
+  if (copy && copy.frame.style.display !== "none") copy.frame.style.display = "none";
+}
+
+/** Dispose of the copy of `entry` in `pane`, which no longer exists. */
+function drop_copy(entry: ObjectEntry, pane: PaneName): void {
+  const copy = entry.copies?.get(pane);
+  if (!copy) return;
+  copy.mounted?.dispose();
+  copy.frame.remove();
+  entry.copies?.delete(pane);
 }
 
 /** Screen-pixel change of position and size for a move (`handle` null) or a resize. */
