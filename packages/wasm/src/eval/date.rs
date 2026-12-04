@@ -347,18 +347,17 @@ fn date_name(
     }
 }
 
-/// Writes the text at `index` of a date or time section that shows no
-/// number: `AM/PM` or `A/P` as the code spells it, quoted text, an escaped
-/// character, padding, or a run of bytes that start no code. Returns how
-/// many bytes it takes. `code` is `section` in lowercase; both are UTF-8,
-/// and every cut falls between characters, so `shown` stays UTF-8.
-fn push_text(
-    section: &[u8],
+/// The text at `index` of a date or time section that shows no number, and
+/// how many bytes it takes: `AM/PM` or `A/P` as the code spells it, quoted
+/// text, an escaped character, padding, or a run of bytes that start no
+/// code. `code` is `section` in lowercase; both are UTF-8, and every cut
+/// falls between characters, so the text stays UTF-8.
+fn text_part<'s>(
+    section: &'s [u8],
     code: &[u8],
     index: usize,
     is_before_noon: bool,
-    shown: &mut Vec<u8>,
-) -> usize {
+) -> (&'s [u8], usize) {
     // The end of the character after this byte: its continuation bytes
     // start with the bits `10`.
     let continuation = code.get(index + 2..).map_or(0, |rest| {
@@ -368,43 +367,34 @@ fn push_text(
     });
     let next_end = (index + 2 + continuation).min(code.len());
     let meridiem = meridiem_len(&code[index..]);
-    match code[index] {
+    let (shown, used) = match code[index] {
         b'a' if meridiem > 0 => {
             let split = index + meridiem / 2;
-            let shown_half = if is_before_noon {
-                index..split
+            if is_before_noon {
+                (index..split, meridiem)
             } else {
-                split + 1..index + meridiem
-            };
-            shown.extend_from_slice(&section[shown_half]);
-            meridiem
+                (split + 1..index + meridiem, meridiem)
+            }
         }
         b'"' => {
             let end = code[index + 1..]
                 .iter()
                 .position(|&byte| byte == b'"')
                 .map_or(code.len(), |close| index + 1 + close);
-            shown.extend_from_slice(&section[index + 1..end]);
-            (end + 1).min(code.len()) - index
+            (index + 1..end, (end + 1).min(code.len()) - index)
         }
-        b'\\' => {
-            shown.extend_from_slice(&section[(index + 1).min(next_end)..next_end]);
-            next_end - index
-        }
-        b'_' => {
-            shown.push(b' ');
-            next_end - index
-        }
-        b'*' => next_end - index,
+        b'\\' => ((index + 1).min(next_end)..next_end, next_end - index),
+        b'_' => return (b" ", next_end - index),
+        b'*' => (index..index, next_end - index),
         _ => {
             let len = code[index + 1..]
                 .iter()
                 .position(|next| CODE_BYTES.contains(next))
                 .map_or(code.len() - index, |offset| offset + 1);
-            shown.extend_from_slice(&section[index..index + len]);
-            len
+            (index..index + len, len)
         }
-    }
+    };
+    (&section[shown], used)
 }
 
 /// How many times the byte at `index` repeats from there.
@@ -453,6 +443,7 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
         let mut used = run;
         let mut is_code = b"ymdhs".contains(&byte);
         let mut is_hour = byte == b'h';
+        let mut text: &[u8] = b"";
         let number = match byte {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
             b'y' => Some((year as u64, 4)),
@@ -462,14 +453,14 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
-                shown.extend_from_slice(date_name(byte, run, month_name, weekday_name));
+                text = date_name(byte, run, month_name, weekday_name);
                 None
             }
             b'h' if is_twelve_hour => Some(((hour + 11) % 12 + 1, run.min(2))),
             b'h' => Some((hour, run.min(2))),
             b's' => Some((day_seconds % SECONDS_PER_MINUTE, run.min(2))),
             b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {
-                shown.push(b'.');
+                text = b".";
                 used = 1 + run_len(code, index + 1);
                 Some((units % fraction_scale, fraction_digits))
             }
@@ -482,10 +473,11 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
                 is_code.then(|| (seconds / unit, end - index - 1))
             }
             _ => {
-                used = push_text(section.as_bytes(), code, index, hour < 12, &mut shown);
+                (text, used) = text_part(section.as_bytes(), code, index, hour < 12);
                 None
             }
         };
+        shown.extend_from_slice(text);
         if let Some((value, width)) = number {
             push_padded(&mut shown, value, width);
         }
