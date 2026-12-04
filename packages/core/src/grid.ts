@@ -88,7 +88,7 @@ import {
   showSortPanel,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
-import { registerPivotFitHost } from "./pivot-fit.js";
+import { fittedWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -788,6 +788,8 @@ export class GridImpl implements Grid {
   /** The running auto-fit job; a new job or an edit closes it. */
   private readonly auto_fits = new ScopeSlot(this.lifetime);
   private measure_context: CanvasRenderingContext2D | null = null;
+  /** Text widths a pivot's autofit measured, by font and text; its labels repeat from edit to edit. */
+  private readonly fit_text_widths = new Map<string, number>();
   private imports: ScopeSlot | null = null;
   private document_operations: ScopeSlot | null = null;
   private readonly has_datasource: boolean;
@@ -2994,8 +2996,9 @@ export class GridImpl implements Grid {
 
   /**
    * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
-   * columns to the pivot: one bulk read of the range, one commit that joins
-   * the undo step `join` names when it still may (see `DocumentController.commit`).
+   * columns to the pivot: one bulk read of the range, a few measurements per
+   * column (see `fittedWidths`), and one commit that joins the undo step
+   * `join` names when it still may (see `DocumentController.commit`).
    */
   private fit_columns_to(range: Range, join: object | null): void {
     if (this.read_only || range.sheet !== this.active_sheet) return;
@@ -3011,8 +3014,16 @@ export class GridImpl implements Grid {
     const view = this.with_store_resource_operation("auto-fit", () =>
       this.store.getVisibleWindow(range.sheet, rows, targets),
     );
-    const widths = new Float64Array(targets.length);
-    this.measure_auto_fit_column_window(context, sheet, view, targets, 0, widths);
+    const widths = fittedWidths(
+      view,
+      targets.map((col) => sheet.columns[col]!),
+      {
+        context,
+        fontOf: (style) => fontFor(this.base_theme, style),
+        padding: CELL_TEXT_HORIZONTAL_PADDING,
+        cache: this.fit_text_widths,
+      },
+    );
     const patches: DocumentOp[] = [];
     for (let index = 0; index < targets.length; index++) {
       const col = targets[index]!;

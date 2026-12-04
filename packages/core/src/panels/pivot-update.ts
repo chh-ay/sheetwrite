@@ -10,6 +10,7 @@
 import { isDashboard } from "../dashboard.js";
 import { pivotFitHostOf } from "../pivot-fit.js";
 import { withoutSavedOutput } from "../pivot.js";
+import { storeEngine } from "../store/engine-registry.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
@@ -17,23 +18,15 @@ import type { PivotDefinition } from "../types/pivot.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
 /**
- * The cells pivot `id` covers now, or null when it shows no output. A
+ * The cells pivot `id` covers now, or null when it places no output. A
  * dashboard draws its pivots and writes no cells, so its pivots cover none.
+ * Read from the engine's output rectangles, without copying the output.
  */
 export function pivotOutputRange(grid: Grid, sheet: SheetId, id: string): Range | null {
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
   if (isDashboard(owner)) return null;
-  const result = grid.getPivotResult(sheet, id);
-  if (result === null || (result.status !== "ok" && result.status !== "saved")) return null;
-  const { anchor } = result;
-  return {
-    sheet,
-    start: { row: anchor.row, col: anchor.col },
-    end: {
-      row: anchor.row + Math.max(1, result.rows) - 1,
-      col: anchor.col + Math.max(1, result.cols) - 1,
-    },
-  };
+  const outputs = storeEngine(grid.store)?.pivotOutputs(sheet) ?? [];
+  return outputs.find((output) => output.id === id)?.range ?? null;
 }
 
 /** The patches that clear the formatting `pivot`'s output carries, unless it preserves it. */
