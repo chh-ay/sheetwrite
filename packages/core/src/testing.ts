@@ -59,6 +59,8 @@ function make_recording_context(canvas: HTMLCanvasElement): RecordingContext2D {
         if (property === "measureText") {
           return { width: String(args[0] ?? "").length * 7 };
         }
+        // A cell's gradient fill adds its colors to the gradient it creates.
+        if (property === "createLinearGradient") return { addColorStop: () => {} };
       };
     },
     set(object, property, value) {
