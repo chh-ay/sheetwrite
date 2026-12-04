@@ -537,6 +537,18 @@ describe("checkpoint content addressing", () => {
     expect((await archive.readVersion(second.id)).version).toBe(1);
   });
 
+  it("keeps the workbook default font in a checkpoint", async () => {
+    const archive = await open(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
+    const initial = snapshot();
+    const default_font = { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 };
+    initial.workbook.defaultFont = default_font;
+
+    await archive.initialize(initial, 0);
+    const version = await archive.saveVersion("First", "alice", 0);
+
+    expect((await archive.readVersion(version.id)).workbook.defaultFont).toEqual(default_font);
+  });
+
   it("requires a complete, correctly versioned checkpoint before advancing its durable head", async () => {
     const archive = await initialized(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
 

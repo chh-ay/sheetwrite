@@ -43,6 +43,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
 > = {
   namedRanges: "defined names",
   calculation: "calculation options",
+  defaultFont: "default font",
   dataModel: "data model",
   queries: "queries",
   externalLinks: "links to other workbooks",

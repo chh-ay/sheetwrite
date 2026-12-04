@@ -212,8 +212,8 @@ const font_family: RibbonComboSpec = {
   availability: "edit",
   options: FONT_FAMILIES,
   previewFont: true,
-  // Unstyled cells show the theme font they paint with, as Excel shows Calibri.
-  read: (focus) => focus.style.fontFamily ?? focus.themeFontFamily ?? "",
+  // Unstyled cells show the font they paint with, as Excel shows the Normal style's.
+  read: (focus) => focus.style.fontFamily ?? focus.defaultFontFamily ?? "",
   apply: (grid, value) => {
     const family = value.trim();
     grid.actions.setFontFamily(family === "" ? null : family);
@@ -229,7 +229,7 @@ const font_size: RibbonComboSpec = {
   availability: "edit",
   options: FONT_SIZES_PT.map(String),
   read: (focus) => {
-    const size = focus.style.fontSize ?? focus.themeFontPx;
+    const size = focus.style.fontSize ?? focus.defaultFontPx;
     return size === undefined ? "" : String(pixelsToPoints(size));
   },
   apply: (grid, value) => {

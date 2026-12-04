@@ -42,6 +42,7 @@ const WORKBOOK_FIELDS: readonly string[] = [
   "namedRanges",
   "xlsxSource",
   "calculation",
+  "defaultFont",
 ];
 
 /** Keys that must never be written onto a decoded sheet object. */
