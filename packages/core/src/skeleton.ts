@@ -5,6 +5,7 @@
 // numbers the grid paints with, so the first frame lands on its lines.
 
 import { adaptiveRowHeaderWidth, DEFAULT_COL_WIDTH, DEFAULT_THEME } from "./grid.js";
+import { preloadSheetTabs } from "./lazy-ui.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
 import { resolveActiveSheet } from "./store/ranges.js";
 import type { GridOptions } from "./types/grid.js";
@@ -126,6 +127,8 @@ export function renderGridSkeleton(
   options: GridSkeletonOptions = {},
 ): () => void {
   host.classList.add("sheetwrite");
+  // Tabs that show with the first frame load while the engine does.
+  preloadSheetTabs(options);
   host.setAttribute("aria-busy", "true");
   const skeleton = document.createElement("div");
   skeleton.className = "sheetwrite-skeleton";

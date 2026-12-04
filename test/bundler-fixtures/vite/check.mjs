@@ -263,8 +263,8 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
 }
 
 // The grid UI that loads on first use (packages/core/src/lazy-ui.ts): each
-// module is a dynamic entry of its own and in no framework's first load. The
-// shell imports the sheet tabs itself, so its first load is not checked.
+// module is a dynamic entry of its own and in no framework's or the shell's
+// first load.
 const LAZY_GRID_UI_MARKERS = {
   "context-menu.js": "sheetwrite-context-menu-item-disabled",
   "sheet-tabs.js": "data-tabs-cut-start",
@@ -274,7 +274,7 @@ const LAZY_GRID_UI_MARKERS = {
   "object-layer.js": "sheetwrite-object-fallback",
 };
 const grid_initial_chunks = new Set(
-  ["index.html", "react.html", "svelte.html", "vue.html"].flatMap((html) => [
+  ["index.html", "react.html", "svelte.html", "vue.html", "shell.html"].flatMap((html) => [
     ...static_graphs_by_html.get(html),
   ]),
 );

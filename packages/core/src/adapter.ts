@@ -1,6 +1,7 @@
 import { fadeOutCover } from "./cover.js";
 import { SheetwriteError } from "./errors.js";
 import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
+import { preloadSheetTabs } from "./lazy-ui.js";
 import { Scope, ScopeSlot } from "./scope.js";
 
 export { type GridSkeletonOptions, gridSkeletonStyle } from "./skeleton.js";
@@ -426,6 +427,8 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     const operation = initialization.next();
     const already_ready = isSheetwriteReady();
     if (!already_ready) set_initialization_state("loading");
+    // Tabs that show with the first frame load while the engine does.
+    preloadSheetTabs(input.options);
     const pending = initSheetwrite({ source: input.wasmSource });
     const attachment = lifetime;
     void pending

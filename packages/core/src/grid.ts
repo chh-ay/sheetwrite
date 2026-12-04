@@ -82,6 +82,7 @@ import {
   preloadGridUi,
   schedulePreload,
   sheetTabsModule,
+  tabsShowAtOnce,
 } from "./lazy-ui.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
@@ -554,6 +555,9 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
  */
 const first_frame_waiters = new WeakMap<Grid, Array<() => void>>();
 
+/** On the host while tabs that show with the first frame load; grid.css hides the grid meanwhile. */
+const TABS_LOADING_CLASS = "sheetwrite-tabs-loading";
+
 /**
  * Calls `callback` once `grid` has painted its first frame, at once when it
  * already has. Adapters keep their loading cover over the host until then.
@@ -712,6 +716,14 @@ export class GridImpl implements Grid {
   private readonly action_feedback: ActionFeedback;
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
+  /** The renderer has drawn the grid's first frame. */
+  private is_first_frame_drawn = false;
+  /**
+   * Tabs that show with the first frame hold it back while their code loads
+   * (see `render_tabs`): the host keeps its skeleton, or stays blank, until
+   * the frame and the tabs show together.
+   */
+  private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
   private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
@@ -2001,6 +2013,8 @@ export class GridImpl implements Grid {
    * fade the skeleton off the host.
    */
   private first_frame_painted(): void {
+    this.is_first_frame_drawn = true;
+    if (this.is_first_frame_held) return;
     const waiters = first_frame_waiters.get(this);
     if (!waiters) return;
 
@@ -2008,6 +2022,14 @@ export class GridImpl implements Grid {
     const skeleton = this.skeleton;
     if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
     for (const waiter of waiters) waiter();
+  }
+
+  /** Show the first frame that tabs still loading held back, now that they are here or failed. */
+  private release_first_frame(): void {
+    if (!this.is_first_frame_held) return;
+    this.is_first_frame_held = false;
+    this.host.classList.remove(TABS_LOADING_CLASS);
+    if (this.is_first_frame_drawn) this.first_frame_painted();
   }
 
   private remove_skeleton(): void {
@@ -2121,18 +2143,29 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Show the sheets in the tab bar. The tabs' code loads at once for a
-   * workbook with several sheets or tabs the host asked for, else at idle.
+   * Show the sheets in the tab bar. Tabs that show with the grid (several
+   * sheets, or `tabs: true`) are part of its first frame: until their code
+   * arrives, that frame is held back. A single sheet's tabs load at idle.
    */
   private render_tabs(): void {
     if (this.sheet_tabs) {
       this.sheet_tabs.update(this.store.getWorkbook().sheets, this.active_sheet);
-    } else if (
-      this.tab_bar &&
-      (this.config?.tabs === true || this.store.getWorkbook().sheets.length > 1)
-    ) {
-      this.load_lazy_ui(sheetTabsModule);
+      return;
     }
+    if (!this.tab_bar) return;
+    if (!tabsShowAtOnce(this.store.getWorkbook().sheets.length, this.config?.tabs)) return;
+    if (!this.is_first_frame_drawn && !this.is_first_frame_held) {
+      this.is_first_frame_held = true;
+      this.host.classList.add(TABS_LOADING_CLASS);
+      this.lifetime.add(() => this.host.classList.remove(TABS_LOADING_CLASS));
+    }
+    sheetTabsModule.load().then(
+      () => this.mount_lazy_ui(),
+      (error: unknown) => {
+        this.release_first_frame();
+        reportError(error);
+      },
+    );
   }
 
   /** Load `module` at once, then build the grid UI it holds. */
@@ -2179,6 +2212,7 @@ export class GridImpl implements Grid {
       this.mount_tabs(tabs.SheetTabs);
       this.sync_tab_bar_theme();
       this.render_tabs();
+      this.release_first_frame();
     }
   }
 

@@ -37,6 +37,13 @@
   pointer-events: none;
 }
 
+/* Tabs that show with the grid's first frame load their code first
+   (src/grid.ts): until then the grid stays hidden, under its covers if it
+   has them, so the cells never show without their tabs. */
+.sheetwrite-tabs-loading > :not(.sheetwrite-fallback, .sheetwrite-skeleton) {
+  visibility: hidden;
+}
+
 /* Toolbar and tab bands, header bar, row strip, then row and column lines,
    from gridSkeletonStyle(); each band hides the lines under it. */
 .sheetwrite-skeleton {

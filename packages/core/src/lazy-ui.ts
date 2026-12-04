@@ -64,6 +64,28 @@ export async function preloadGridUi(): Promise<void> {
   await Promise.all(GRID_UI_MODULES.map((module) => module.load()));
 }
 
+/**
+ * Whether the sheet tabs show with the grid's first frame: for a workbook with
+ * several sheets, or `tabs: true`. A single sheet's tabs load at idle.
+ */
+export function tabsShowAtOnce(sheetCount: number, tabs: boolean | undefined): boolean {
+  return tabs === true || (tabs !== false && sheetCount > 1);
+}
+
+/**
+ * Start loading the tabs' code before the grid exists, in parallel with the
+ * engine, when they will show with its first frame (see `tabsShowAtOnce`).
+ * The skeleton and the framework adapters call it with the grid's options.
+ */
+export function preloadSheetTabs(options: {
+  readonly workbook?: { readonly sheets: readonly unknown[] };
+  readonly config?: { readonly tabs?: boolean };
+}): void {
+  const sheet_count = options.workbook?.sheets.length ?? 0;
+  if (sheetTabsModule.loaded || !tabsShowAtOnce(sheet_count, options.config?.tabs)) return;
+  sheetTabsModule.load().catch((error: unknown) => reportError(error));
+}
+
 /** Wait for idle time after paint before an idle preload; at most this long. */
 const IDLE_PRELOAD_TIMEOUT_MS = 2000;
 

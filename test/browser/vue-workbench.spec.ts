@@ -127,6 +127,32 @@ test("sheet tabs and the command toolbar stay keyboard-operable at any width, an
   await expect(more).toHaveAttribute("aria-expanded", "false");
 });
 
+test("a workbook with several sheets shows its cells only with its tabs @portability", async ({
+  page,
+}) => {
+  // The tabs' code loads on first use; hold it back to see what shows meanwhile.
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(/\/sheet-tabs[.-][^/]*\.js$/, async (route) => {
+    requested.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  await page.goto("/vue/");
+  await requested.promise;
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteVueWorkbench?.grid)), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+  const canvas = page.locator(`${GRID} .sheetwrite-canvas`);
+  await expect(canvas).toBeHidden();
+
+  release.resolve();
+  await expect(page.getByRole("tab", { name: "Orders sheet" })).toBeVisible();
+  await expect(canvas).toBeVisible();
+});
+
 test("mutation policy is reset-bound, and read-only is a live option", async ({ page }) => {
   await open(page);
   // Read-only disables mutation without a new generation.
