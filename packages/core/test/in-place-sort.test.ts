@@ -177,10 +177,10 @@ describe("in-place sort", () => {
     const { store, controller } = setup([literal(0, 0, 2), literal(1, 0, 1)]);
     merge(store, [0, 1, 1, 1]);
 
-    // The engine drops the operation, so nothing changes.
+    // The engine refuses the operation, so nothing changes.
     expect(controller.commit([permutation(block(0, 1, 1), [1, 0])], "sort")).toMatchObject({
-      status: "noop",
-      reason: "out-of-bounds",
+      status: "rejected",
+      issues: [{ kind: "invalid-operation", operationIndex: 0 }],
     });
     expect(column(store, 0, 2)).toEqual([2, 1]);
   });
@@ -233,8 +233,8 @@ describe("in-place sort", () => {
     });
 
     expect(controller.commit([permutation(block(1, 2, 0), [1, 0])], "sort")).toMatchObject({
-      status: "noop",
-      reason: "out-of-bounds",
+      status: "rejected",
+      issues: [{ kind: "invalid-operation", operationIndex: 0 }],
     });
     expect(controller.commit([permutation(block(1, 2, 1), [1, 0])], "sort").status).toBe("applied");
     expect(column(store, 0, 3).slice(1)).toEqual([1, 2]);

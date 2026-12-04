@@ -2,6 +2,7 @@
 // its value in the filter context of the dashboard's slicers.
 
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { dropdown } from "../dropdown.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { Grid, GridPanel } from "../types/grid.js";
@@ -40,8 +41,10 @@ export function kpiPanel(grid: Grid, sheet: SheetId): GridPanel {
       const form = document.createElement("form");
       form.className = "sheetwrite-panel-form";
       const measures = grid.store.getWorkbook().dataModel?.measures ?? [];
-      const select = document.createElement("select");
-      for (const measure of measures) select.add(new Option(measure.name, measure.id));
+      const select = dropdown(
+        measures.map((measure) => [measure.id, measure.name] as const),
+        measures[0]?.id ?? "",
+      );
       const field = panelField("Measure", select, "kpi-measure");
 
       const status = panelStatus();

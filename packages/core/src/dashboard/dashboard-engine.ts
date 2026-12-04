@@ -7,6 +7,7 @@ import { scanColumnValues } from "../data-window-reads.js";
 import { compareScalars, sourceDataRange } from "../panels/pivot-model.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
 import { storeEngine } from "../store/engine-registry.js";
+import type { PivotStyleLayout } from "../store/pivot-status.js";
 import { ERROR_SENTINELS } from "../store/wire-tags.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartView } from "../types/chart.js";
@@ -92,6 +93,22 @@ export function pivotLabelFormatsOf(
   const pivot = owner?.pivots?.[index];
   if (pivot === undefined) return null;
   return storeEngine(store)?.pivotLabelFormats(sheet, index, pivot, layout) ?? null;
+}
+
+/**
+ * The output and row depths of the pivot `id` on `sheet` over its whole
+ * output, which its PivotTable style needs; null when it has none to draw.
+ */
+export function pivotStyleLayoutOf(
+  store: Store,
+  sheet: SheetId,
+  id: string,
+): PivotStyleLayout | null {
+  const layouts = storeEngine(store)?.pivotStyleLayouts(sheet, {
+    start: 0,
+    end: Number.MAX_SAFE_INTEGER,
+  });
+  return layouts?.find((layout) => layout.pivot.id === id) ?? null;
 }
 
 /**

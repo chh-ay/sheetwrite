@@ -31,12 +31,14 @@ import {
   type Grid,
   initSheetwrite,
   type PersistenceCommitResponse,
-  rebaseDocumentOperations,
-  SyncCoordinator,
-  type SyncStateSnapshot,
   type Theme,
 } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import {
+  rebaseDocumentOperations,
+  SyncCoordinator,
+  type SyncStateSnapshot,
+} from "@sheetwrite/core/sync";
 
 import {
   autosave,

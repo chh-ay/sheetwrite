@@ -4,10 +4,10 @@ import {
   createGridFromSnapshot,
   initSheetwrite,
   MemoryPersistenceAdapter,
-  SyncCoordinator,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { historyAddon, HistoryArchive, MemoryHistoryStorage } from "@sheetwrite/core/history";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 // The document to edit; a snapshot with a "budget" sheet and this documentId
 declare const snapshot: WorkbookSnapshot;

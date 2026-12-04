@@ -81,19 +81,19 @@ function invalid_baseline(reason: string): TypeError {
 }
 
 /** The baseline key of one export: `package#entryPoint#name`. */
-export function publicApiExportKey(packageName: string, entryPoint: string, name: string): string {
-  return `${packageName}#${entryPoint}#${name}`;
+function public_api_export_key(package_name: string, entry_point: string, name: string): string {
+  return `${package_name}#${entry_point}#${name}`;
 }
 
 /** Short digest of an export's kind and declaration text; documentation does not count. */
-export function signatureDigest(apiExport: Pick<ApiExport, "kind" | "signature">): string {
+function signature_digest(api_export: Pick<ApiExport, "kind" | "signature">): string {
   return createHash("sha256")
-    .update(`${apiExport.kind}\n${apiExport.signature}`)
+    .update(`${api_export.kind}\n${api_export.signature}`)
     .digest("hex")
     .slice(0, SIGNATURE_DIGEST_LENGTH);
 }
 
-export function parsePublicApiBaseline(value: unknown): PublicApiBaseline {
+function parse_public_api_baseline(value: unknown): PublicApiBaseline {
   if (
     typeof value !== "object" ||
     value === null ||
@@ -127,15 +127,15 @@ export function parsePublicApiBaseline(value: unknown): PublicApiBaseline {
 }
 
 /** The file text: two-space JSON, which puts every export on its own line. */
-export function renderPublicApiBaseline(baseline: PublicApiBaseline): string {
+function render_public_api_baseline(baseline: PublicApiBaseline): string {
   return `${JSON.stringify(baseline, null, 2)}\n`;
 }
 
 /** Reads the baseline and rejects a file that is not in the one-export-per-line form. */
 export async function readPublicApiBaseline(repositoryRoot: string): Promise<PublicApiBaseline> {
   const text = await readFile(join(repositoryRoot, PUBLIC_API_BASELINE_PATH), "utf8");
-  const baseline = parsePublicApiBaseline(JSON.parse(text));
-  if (renderPublicApiBaseline(baseline) !== text) {
+  const baseline = parse_public_api_baseline(JSON.parse(text));
+  if (render_public_api_baseline(baseline) !== text) {
     throw invalid_baseline(`not one export per line; run \`${BASELINE_COMMAND}\``);
   }
   return baseline;
@@ -149,8 +149,8 @@ export function baselineFromManifest(manifest: PublicApiManifest): PublicApiBase
       if (entry.kind !== "typescript") continue;
       for (const api_export of entry.exports) {
         entries.push([
-          publicApiExportKey(pkg.name, entry.subpath, api_export.name),
-          signatureDigest(api_export),
+          public_api_export_key(pkg.name, entry.subpath, api_export.name),
+          signature_digest(api_export),
         ]);
       }
     }
@@ -170,7 +170,7 @@ export async function writePublicApiBaseline(
   const baseline = baselineFromManifest(manifest);
   const path = join(repositoryRoot, PUBLIC_API_BASELINE_PATH);
   const temporary_path = `${path}.tmp`;
-  await writeFile(temporary_path, renderPublicApiBaseline(baseline));
+  await writeFile(temporary_path, render_public_api_baseline(baseline));
   await rename(temporary_path, path);
   return baseline;
 }

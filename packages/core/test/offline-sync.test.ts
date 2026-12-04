@@ -9,22 +9,24 @@ import {
   initSheetwrite,
   MemoryPersistenceAdapter,
   type PendingCommit,
-  type PendingCommitLoadOptions,
-  type PendingCommitStorage,
   type PersistenceAdapter,
   type PersistenceCommitRequest,
   type PersistenceCommitResponse,
-  rebaseDocumentOperations,
   SheetwriteStore,
   SheetwriteError,
-  SyncCoordinator,
-  type SyncCoordinatorOptions,
-  SyncProtocolError,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { IndexedDbPendingCommitStorage } from "../src/indexeddb.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
+import {
+  type PendingCommitLoadOptions,
+  type PendingCommitStorage,
+  rebaseDocumentOperations,
+  SyncCoordinator,
+  type SyncCoordinatorOptions,
+  SyncProtocolError,
+} from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {

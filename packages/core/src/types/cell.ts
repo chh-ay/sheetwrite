@@ -60,6 +60,12 @@ export interface CellStyle {
   /** Vertical placement of cell text; omitted keeps text centered. */
   verticalAlign?: CellVerticalAlign;
   /**
+   * Indent level of left- or right-aligned text, 0 to 250, as Excel's
+   * Format Cells › Alignment › Indent sets it; each level moves the text
+   * about one character width from its edge.
+   */
+  indent?: number;
+  /**
    * Excel number-format code for this cell, e.g. "0.00%". Overrides the
    * column's `numberFormat`; at most 255 characters.
    */

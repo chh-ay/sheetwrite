@@ -4,6 +4,7 @@
 
 import { colToA1 } from "../a1.js";
 import { readRowValues } from "../data-window-reads.js";
+import { dropdown } from "../dropdown.js";
 import { currentRegion, looksLikeHeader } from "../sort-target.js";
 import type { Range } from "../types/coordinates.js";
 import type { SortKey } from "../types/document.js";
@@ -18,7 +19,6 @@ import {
   panelSubmit,
   panelTextInput,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
 
@@ -114,7 +114,7 @@ export function sortPanel(grid: Grid): GridPanel {
           row.className = "sheetwrite-panel-card";
           const column = panelField(
             index === 0 ? "Sort by" : "Then by",
-            selectOf(options, String(level.col)),
+            dropdown(options, String(level.col)),
             `sort-column-${index}`,
           );
           column.control.addEventListener("change", () => {
@@ -122,7 +122,7 @@ export function sortPanel(grid: Grid): GridPanel {
           });
           const order = panelField(
             "Order",
-            selectOf(
+            dropdown(
               [
                 [ASCENDING, "A to Z"],
                 [DESCENDING, "Z to A"],

@@ -70,7 +70,7 @@ test("Excel's AutoFilter, Data Validation and Warning alert work in the dispatch
   await ribbon.getByRole("tab", { name: "Data", exact: true }).click();
   await ribbon.getByRole("button", { name: "Data Validation" }).click();
   const dialog = page.getByRole("dialog", { name: "Data Validation" });
-  await expect(dialog.getByLabel("Allow")).toHaveValue("whole");
+  await expect(dialog.getByRole("combobox", { name: "Allow" })).toHaveText("Whole number");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   // Freight above $200 (F2) asks Excel's Warning question; Yes keeps the value.
