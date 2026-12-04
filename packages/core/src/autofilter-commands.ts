@@ -68,6 +68,17 @@ export function clearFilters(host: AutoFilterCommandsHost): void {
   host.commit({ op: "setSheetMeta", sheet: sheet.id, patch: { filters: [] } });
 }
 
+/** Clear Filter: remove the filter of `col` in the table at the focus cell, else in the worksheet. */
+export function clearColumnFilter(host: AutoFilterCommandsHost, col: number): void {
+  const table = focus_table(host);
+  if (!table) {
+    host.grid.setColumnFilter(col, null);
+    return;
+  }
+  const patch = tableColumnFilterPatch(table, col, null);
+  if (patch) host.commit(patch);
+}
+
 /**
  * Data › Reapply: filter the table at the focus cell again, else the
  * worksheet, after edits changed which rows match.

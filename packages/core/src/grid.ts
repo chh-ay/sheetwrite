@@ -6,6 +6,7 @@ import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
 import {
   type AutoFilterCommandsHost,
+  clearColumnFilter,
   clearFilters,
   filterBySelection,
   reapplyFilter,
@@ -5036,7 +5037,7 @@ export class GridImpl implements Grid {
       autoFitColumns: (cols) => this.autoFitColumns(cols),
       clearFilter: (col) => {
         const target = col ?? this.selection.focusCell?.col;
-        if (target !== undefined) this.setColumnFilter(target, null);
+        if (target !== undefined) clearColumnFilter(this.auto_filter(), target);
       },
       toggleAutoFilter: () => toggleAutoFilter(this.auto_filter()),
       clearFilters: () => clearFilters(this.auto_filter()),

@@ -227,16 +227,18 @@ function table_operations(
     },
     autoFilter: EMPTY_TABLE_AUTO_FILTER,
   };
+  operations.push(...writes, { op: "addTable", table });
   // A worksheet AutoFilter over the table would make a file Excel repairs;
-  // the table's own AutoFilter takes its place.
+  // the table's own AutoFilter takes its place, after the table is made, so
+  // undo, which undoes the operations in order, brings it back once the table
+  // is gone.
   if (sheet.autoFilter && rangesIntersect(sheet.autoFilter.range, range)) {
-    operations.unshift({
+    operations.push({
       op: "setSheetMeta",
       sheet: sheet.id,
       patch: { autoFilter: null, filters: [] },
     });
   }
-  operations.push(...writes, { op: "addTable", table });
   return operations;
 }
 
