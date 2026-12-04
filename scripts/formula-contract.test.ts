@@ -9,21 +9,16 @@ const INVENTORY = JSON.parse(
   readFileSync(resolve(ROOT, "test/conformance/formula-contract.inventory.json"), "utf8"),
 ) as MutableContract;
 
-/** Every spelling (canonical name and aliases) of the functions in one build. */
-function spellings_in(build: string): Set<string> {
-  return new Set(
-    INVENTORY.functions
-      .filter((entry) => entry.builds.includes(build))
-      .flatMap((entry) => [entry.canonical, ...entry.aliases]),
-  );
-}
+/** Every spelling (canonical name and aliases) of the inventory's functions. */
+const SPELLINGS = new Set(
+  INVENTORY.functions.flatMap((entry) => [entry.canonical, ...entry.aliases]),
+);
 
 interface MutableFunction {
   canonical: string;
   aliases: string[];
   family: string;
   contractStatus: string;
-  builds: string[];
   signature: string;
   semantics: string;
   dialects: string;
@@ -62,12 +57,12 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
     "contract.version: expected constant 1",
   ],
   [
-    "rejects an unrecognized engine build",
+    "rejects the removed per-build field",
     (contract) => {
       const formula = contract.functions.find((entry) => entry.canonical === "NORM.DIST");
-      if (formula) formula.builds = ["@sheetwrite/unknown"];
+      if (formula) formula.builds = ["@sheetwrite/wasm"];
     },
-    "value is outside the closed enum",
+    ".builds: unknown field",
   ],
   [
     "rejects insecure public source links",
@@ -95,12 +90,12 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
     "string does not match ^(packages|test|scripts)/",
   ],
   [
-    "rejects moving an optional distribution into the default build",
+    "rejects a spelling the engine does not register",
     (contract) => {
       const formula = contract.functions.find((entry) => entry.canonical === "NORM.DIST");
-      if (formula) formula.builds.push("@sheetwrite/wasm");
+      if (formula) formula.aliases.push("NORM.DISTX");
     },
-    "parser/inventory drift: missing NORM.DIST",
+    "engine/inventory drift: missing NORM.DISTX",
   ],
   [
     "rejects a built function that formula help would not list",
@@ -113,20 +108,17 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
 ];
 
 describe("formula capability contract", () => {
-  test("validates the checked-in schema, inventory, parser, assist, and evidence paths", async () => {
+  test("validates the checked-in schema, inventory, engine, assist, and evidence paths", async () => {
     const result = await validateFormulaContractRepository(ROOT);
     expect(result.issues).toEqual([]);
     // Counts come from the inventory, so pull requests that add different
     // functions do not edit the same lines here.
-    const parser_spellings = spellings_in("@sheetwrite/wasm");
-    const formulas_spellings = spellings_in("@sheetwrite/formulas");
     expect(result.summary).toEqual({
       functions: INVENTORY.functions.length,
       requiredSupported: 100,
       unsupportedCategories: INVENTORY.unsupportedCategories.length,
-      parserSpellings: parser_spellings.size,
-      assistSpellings: new Set([...parser_spellings, ...formulas_spellings]).size,
-      formulasSpellings: formulas_spellings.size,
+      assistSpellings: SPELLINGS.size,
+      engineSpellings: SPELLINGS.size,
     });
   });
 
@@ -137,27 +129,24 @@ describe("formula capability contract", () => {
     expect(result.issues).toContainEqual(expect.stringContaining(expected_issue));
   });
 
-  // Engine selection is process-global; isolation protects both initialization
-  // paths from whichever package another test initialized first.
-  for (const build of ["@sheetwrite/wasm", "@sheetwrite/formulas"]) {
-    test(`evaluates distributions and gates autocomplete with ${build}`, async () => {
-      const probe = Bun.spawn(
-        [
-          process.execPath,
-          "--preload",
-          resolve(ROOT, "test-setup.ts"),
-          resolve(ROOT, "scripts/formula-contract-probe.ts"),
-          build,
-        ],
-        { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
-      );
-      const [stdout, stderr, exit_code] = await Promise.all([
-        new Response(probe.stdout).text(),
-        new Response(probe.stderr).text(),
-        probe.exited,
-      ]);
-      expect(exit_code, `${stdout}\n${stderr}`).toBe(0);
-      expect(stdout).toContain(`${build}: distribution evaluation and assist contract passed`);
-    });
-  }
+  // Engine initialization is process-global; a child process keeps it from
+  // depending on whichever test initialized the engine first.
+  test("evaluates distributions and completes their names", async () => {
+    const probe = Bun.spawn(
+      [
+        process.execPath,
+        "--preload",
+        resolve(ROOT, "test-setup.ts"),
+        resolve(ROOT, "scripts/formula-contract-probe.ts"),
+      ],
+      { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr, exit_code] = await Promise.all([
+      new Response(probe.stdout).text(),
+      new Response(probe.stderr).text(),
+      probe.exited,
+    ]);
+    expect(exit_code, `${stdout}\n${stderr}`).toBe(0);
+    expect(stdout).toContain("distribution evaluation and assist contract passed");
+  });
 });

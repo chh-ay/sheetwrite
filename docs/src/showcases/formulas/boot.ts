@@ -1,10 +1,9 @@
-// The formulas demo's engine: the full formula engine, the orders ledger and
-// the dashboard's formulas, loaded once the grid comes near the viewport
-// (FormulasStage.tsx).
+// The formulas demo's engine: the orders ledger and the dashboard's formulas,
+// loaded once the grid comes near the viewport (FormulasStage.tsx).
 import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
-import { initFullEngine, whenStylesReady } from "@docs/lib/full-engine.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
+import { whenStylesReady } from "@docs/lib/styles-ready.js";
 import {
   ANALYSIS_SHEET_ID,
   apacPromotionOps,
@@ -16,7 +15,13 @@ import {
   PLAYGROUND,
 } from "@docs/showcases/scenarios/formulas.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
-import { createGrid, type DocumentOp, type Grid, type HighlightRange } from "@sheetwrite/core";
+import {
+  createGrid,
+  type DocumentOp,
+  type Grid,
+  type HighlightRange,
+  initSheetwrite,
+} from "@sheetwrite/core";
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
 
 import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
@@ -60,7 +65,7 @@ interface FormulasHandlers {
 }
 
 /**
- * Starts the full engine and the formula workbook in `host`, with its name box
+ * Starts the engine and the formula workbook in `host`, with its name box
  * and formula bar in `formulaHost`; null when the page left first.
  */
 export async function startFormulasWorkbook(
@@ -69,7 +74,8 @@ export async function startFormulasWorkbook(
   handlers: FormulasHandlers,
   isDisposed: () => boolean,
 ): Promise<FormulasWorkbook | null> {
-  if (!(await initFullEngine()) || isDisposed()) return null;
+  await initSheetwrite();
+  if (isDisposed()) return null;
   await whenStylesReady();
   if (isDisposed()) return null;
   const ledger = buildOrdersLedger();

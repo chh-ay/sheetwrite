@@ -1656,12 +1656,20 @@ type DynamicDateFilter
     | "M11"
     | "M12";
 
+type EngineFamily
+  export type EngineFamily = defaultEngine.EngineFamily;
+
 interface EngineMemoryReleaseReport
   export interface EngineMemoryReleaseReport {
     readonly stores: number;
     readonly wasmBytesBefore: number;
     readonly wasmBytesAfter: number;
     readonly pauseMs: number;
+  }
+
+interface EngineOptions
+  export interface EngineOptions {
+    preload?: "all" | readonly EngineFamily[];
   }
 
 interface ExternalLink
@@ -1761,7 +1769,7 @@ interface Grid
   export interface Grid {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): CellStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
@@ -2379,7 +2387,7 @@ class IncompleteDataError
 
 interface InitSheetwriteOptions
   export interface InitSheetwriteOptions {
-    engine?: SheetwriteEngine;
+    engine?: EngineOptions;
     source?: BufferSource | URL | string | Request | WebAssembly.Module;
     addons?: readonly SheetwriteAddon[];
   }
@@ -2898,8 +2906,7 @@ interface PivotResultView
   export interface PivotResultView {
     status: "ok"
       | "error"
-      | "unavailable"
-      | "saved";
+      | "unavailable";
     error?: string;
     anchor: CellAddress;
     rows: number;
@@ -4033,6 +4040,7 @@ type SheetVisibility
 interface SheetwriteAddon
   export interface SheetwriteAddon<Settings = unknown> {
     readonly name: string;
+    readonly engineFamilies?: readonly EngineFamily[];
     setup?(context: SheetwriteAddonContext): void;
     grid?(context: SheetwriteAddonGridContext<Settings>): (() => void) | void;
   }
@@ -4059,15 +4067,6 @@ interface SheetwriteChartParts
   export interface SheetwriteChartParts {
     readonly views: ChartViewProviderFactory;
     readonly renderer: ChartRendererFactory;
-  }
-
-interface SheetwriteEngine
-  export interface SheetwriteEngine {
-    CellStore: defaultEngine.EngineInstance["CellStore"];
-    load: typeof defaultEngine.load;
-    isLoaded: typeof defaultEngine.isLoaded;
-    createEngine: typeof defaultEngine.createEngine;
-    functionNames?: () => string[];
   }
 
 class SheetwriteError
@@ -4246,7 +4245,7 @@ class SheetwriteStore
     getRefTarget: (addr: CellAddress) => CellAddress | null;
     getRelationshipStatus: (id: string) => RelationshipStatus;
     getRelationships: () => TableRelationship[];
-    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
     getSpillAnchor: (addr: CellAddress) => CellAddress | null;
     getVisibleWindow: (sheet: SheetId, rows: {
       start: number;
@@ -5068,6 +5067,9 @@ function labelToCol
 
 function legacyFullWidthDataSource
   (loadRows: LegacyRowLoader): DataSource
+
+function loadEngineFamilies
+  (names: readonly EngineFamily[]): Promise<void>
 
 function observeRuntimeMemory
   (): RuntimeMemoryObservation

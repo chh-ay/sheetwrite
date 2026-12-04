@@ -35,6 +35,7 @@ export const AT_START = "start";
 export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePlacement[]>> = {
   "/docs/start/first-grid/": [{ after: AFTER_LEAD, picture: "first-grid" }],
   "/docs/start/installation/": [{ after: "runtime-initialization", picture: "load-order" }],
+  "/docs/start/engine-families/": [{ after: AFTER_LEAD, picture: "engines" }],
   "/docs/concepts/calculation-engine/": [
     { after: "what-happens-on-an-edit", picture: "recalculation" },
     { after: "spills", picture: "spills" },
@@ -564,9 +565,6 @@ export const CARD_ART_NAMES: ReadonlySet<string> = new Set([
   "performance",
 ]);
 
-/** Existing `<Diagram name>` figures whose drawing the art replaces, by diagram name. */
-export const REPLACED_DIAGRAMS: Readonly<Record<string, string>> = { engines: "engines" };
-
 /** Section pages: the section card's illustration beside the page title. */
 export const SECTION_HEADER_ART: Readonly<Record<string, string>> = {
   "/docs/start/": "getting-started",
@@ -589,7 +587,6 @@ export function pageHasArt(href: string): boolean {
   return (
     (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement) ||
     href in SECTION_HEADER_ART ||
-    href.startsWith(RELEASES_PREFIX) ||
-    href === "/docs/start/choose-an-engine/"
+    href.startsWith(RELEASES_PREFIX)
   );
 }

@@ -44,7 +44,7 @@ interface Grid
   export interface Grid {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): CellStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;

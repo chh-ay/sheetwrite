@@ -344,14 +344,14 @@ function CrossingsSection() {
           <div class="sw-sp-actions">
             <button
               data-testid="scale-crossings-values"
-              onClick={() => runCrossings("values")}
+              onClick={() => void runCrossings("values")}
               type="button"
             >
               Commit 20,000 values
             </button>
             <button
               data-testid="scale-crossings-styles"
-              onClick={() => runCrossings("styles")}
+              onClick={() => void runCrossings("styles")}
               type="button"
             >
               Style 20,000 cells

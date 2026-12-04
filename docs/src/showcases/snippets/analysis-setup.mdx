@@ -10,11 +10,8 @@ const MONTH = 2;
 const REGION = 3;
 const REVENUE = 9;
 
-// Pivot tables need the full engine; charts draw through their package
-await initSheetwrite({
-  engine: await import("@sheetwrite/formulas"),
-  addons: [chartsAddon()],
-});
+// Charts draw through their package; the pivot computes once the pivot family loads
+await initSheetwrite({ addons: [chartsAddon()] });
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");

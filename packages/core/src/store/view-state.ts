@@ -1,3 +1,5 @@
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { SheetwriteError } from "../errors.js";
 import { cloneColumnFilter } from "../plain-data.js";
 import type { CellScalar, ColumnFilter } from "../types/cell.js";
@@ -14,7 +16,6 @@ import {
 } from "./autofilter.js";
 import { EngineHiddenRows } from "./engine-hidden-rows.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import type { RecomputingCellStore } from "./wasm-contract.js";
 import { KIND_NUMBER, KIND_STRING, KIND_BOOL } from "./wire-tags.js";
 
 const EMPTY_U32 = new Uint32Array(0);
@@ -84,13 +85,13 @@ export class StoreViewState {
   private readonly engine_hidden_rows: EngineHiddenRows;
 
   constructor(
-    private wasm: RecomputingCellStore,
+    private wasm: CellStore,
     private readonly sheets: SheetRegistry,
   ) {
     this.engine_hidden_rows = new EngineHiddenRows(wasm, sheets.workbook, sheets.handles);
   }
 
-  replaceEngine(wasm: RecomputingCellStore): void {
+  replaceEngine(wasm: CellStore): void {
     this.wasm = wasm;
     this.engine_hidden_rows.replaceEngine(wasm);
   }

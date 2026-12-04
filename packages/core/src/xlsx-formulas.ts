@@ -1,7 +1,7 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
 import { arrayFormulaIndices, formulasFromXlsx, formulasToXlsx } from "@sheetwrite/wasm";
 
-import { lendEngine } from "./engine.js";
+import { lendEngine, loadEngineFamilies } from "./engine.js";
 import { formulaLexes } from "./formula-token-kinds.js";
 import type { NamedRangeSnapshot, WorkbookSnapshot } from "./types/document.js";
 
@@ -43,14 +43,17 @@ export interface XlsxFormulaEngine {
 
 /**
  * Run `use` with the engine's formula text operations, in one engine
- * session. XLSX codecs can run before `initSheetwrite()`: an initialized
- * document lends its engine, and otherwise a temporary instance releases its
- * memory when `use` returns.
+ * session, once the engine's XLSX family has loaded. XLSX codecs can run
+ * before `initSheetwrite()`: an initialized document lends its engine, and
+ * otherwise a temporary instance releases its memory when `use` returns.
  *
  * @param use - Called once with the formula operations; do not keep them after it returns.
  * @returns A promise of what `use` returned.
  */
-export function withXlsxFormulaEngine<T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T> {
+export async function withXlsxFormulaEngine<T>(
+  use: (formulas: XlsxFormulaEngine) => T,
+): Promise<T> {
+  await loadEngineFamilies(["xlsx"]);
   return lendEngine((engine) =>
     use({
       convert: (formulas, direction) =>

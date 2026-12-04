@@ -215,12 +215,18 @@ impl CellStore {
         {
             return None;
         }
+        // The array path is part of the array family; see `families.json`.
+        #[cfg(feature = "analysis")]
+        if !crate::families::is_resident(crate::families::Module::Array) {
+            return Some(Err(FormulaError::Loading));
+        }
         Some(self.eval_branches(call, sheet, pass, depth))
     }
 
     /// A branching `call` as an array: the argument it takes, or the lifted
     /// call when a selecting argument is an array. Any other node is
     /// #VALUE!.
+    #[inline(never)]
     fn eval_branches(
         &self,
         call: &Ast,

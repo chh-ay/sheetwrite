@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
+import { ENGINE_FAMILIES_ROLE, engineFamilyAssets } from "../engine-families.mjs";
 import { assertIconSheetEmitted } from "../icon-sheet.mjs";
 import { attributeEntry, attributionProvenance } from "../module-attribution.mjs";
 
@@ -25,9 +26,11 @@ const emitted = await walk(nextRoot);
 const staticAssets = emitted.filter(
   (path) => path.includes("/.next/static/") && /\.(?:css|js|wasm)$/.test(path),
 );
-const wasm = staticAssets.filter((path) => path.endsWith(".wasm"));
+const allWasm = staticAssets.filter((path) => path.endsWith(".wasm"));
+const families = await engineFamilyAssets("Next.js", allWasm, (path) => path);
+const wasm = allWasm.filter((path) => !families.has(path));
 if (wasm.length !== 1)
-  throw new Error(`Expected one browser Next.js WASM asset, got ${wasm.length}`);
+  throw new Error(`Expected one browser Next.js engine WASM asset, got ${wasm.length}`);
 const selected = [...new Set(staticAssets)].sort();
 function initialUrls(html) {
   return new Set(
@@ -46,7 +49,8 @@ const assets = selected.map((path) => {
   const nextRelative = relative(nextRoot, path).replaceAll("\\", "/");
   const kind = path.endsWith(".js") ? "javascript" : path.endsWith(".css") ? "css" : "wasm";
   const roles = [];
-  if (kind === "wasm" || lifecycleInitialUrls.has(nextRelative)) roles.push("core-initial");
+  if (families.has(path)) roles.push(ENGINE_FAMILIES_ROLE);
+  else if (kind === "wasm" || lifecycleInitialUrls.has(nextRelative)) roles.push("core-initial");
   if (attributionInitialUrls.has(nextRelative)) roles.push("core-attribution-initial");
   if (roles.length === 0) roles.push("next-async");
   return {

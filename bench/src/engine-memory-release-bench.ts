@@ -2,11 +2,10 @@ import "./dom-setup.js";
 import { heapStats } from "bun:jsc";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-
-import type * as Wasm from "@sheetwrite/wasm";
 
 import type * as Core from "../../packages/core/src/index.js";
 import type { CompactRangeHistory } from "../../packages/core/src/store/data-engine.js";
@@ -24,7 +23,6 @@ interface MemoryObservation {
 const { values } = parseArgs({
   options: {
     root: { type: "string", default: "." },
-    engine: { type: "string", default: "wasm" },
     mode: { type: "string", default: "paths" },
     compare: { type: "string" },
     metric: { type: "string" },
@@ -33,9 +31,23 @@ const { values } = parseArgs({
 });
 
 const root = resolve(values.root);
-const engine_name = values.engine;
-if (engine_name !== "wasm" && engine_name !== "formulas")
-  throw new Error("Expected wasm or formulas");
+
+/**
+ * Initializes the checkout's core. An engine split into families loads every
+ * family in Node; an older checkout gets its full engine, the same functions
+ * resident, through the engine option its core took before 0.8.0.
+ */
+async function init_engine(core: typeof Core): Promise<void> {
+  if (existsSync(resolve(root, "packages/wasm/families.mjs"))) {
+    await core.initSheetwrite();
+    return;
+  }
+  const full_engine: unknown = await import(
+    pathToFileURL(resolve(root, "packages/formulas/loader-node.mjs")).href
+  );
+  const init_older = core.initSheetwrite as (options: { engine: unknown }) => Promise<void>;
+  await init_older({ engine: full_engine });
+}
 
 /** Artifacts name a checkout by commit, so they never record a machine path. */
 function checkout_commit(checkout: string): string {
@@ -134,10 +146,7 @@ async function paths(): Promise<PathCapture> {
   const core: typeof Core = await import(
     pathToFileURL(resolve(root, "packages/core/src/index.ts")).href
   );
-  const provider: typeof Wasm = await import(
-    pathToFileURL(resolve(root, `packages/${engine_name}/loader-node.mjs`)).href
-  );
-  await core.initSheetwrite({ engine: provider });
+  await init_engine(core);
 
   const source = columnar(PATH_ROWS);
   const edit_store = new core.SheetwriteStore(workbook(PATH_ROWS), source);
@@ -230,16 +239,7 @@ async function paths(): Promise<PathCapture> {
 async function compare(baseline: string) {
   async function sample(selected_root: string): Promise<PathCapture> {
     const child = Bun.spawn(
-      [
-        process.execPath,
-        import.meta.path,
-        "--mode",
-        "paths",
-        "--root",
-        selected_root,
-        "--engine",
-        engine_name,
-      ],
+      [process.execPath, import.meta.path, "--mode", "paths", "--root", selected_root],
       { stdout: "pipe", stderr: "pipe" },
     );
     const [stdout, stderr, code] = await Promise.all([
@@ -312,7 +312,6 @@ async function compare(baseline: string) {
   return {
     baseline: checkout_commit(baseline),
     changed: checkout_commit(root),
-    engine: engine_name,
     warmups: WARMUPS,
     samples: SAMPLES,
     controls,
@@ -326,12 +325,9 @@ async function memory() {
   const core: typeof Core = await import(
     pathToFileURL(resolve(root, "packages/core/src/index.ts")).href
   );
-  const provider: typeof Wasm = await import(
-    pathToFileURL(resolve(root, `packages/${engine_name}/loader-node.mjs`)).href
-  );
   const testing = await import(pathToFileURL(resolve(root, "packages/core/src/testing.ts")).href);
   const engine = await import(pathToFileURL(resolve(root, "packages/core/src/engine.ts")).href);
-  await core.initSheetwrite({ engine: provider });
+  await init_engine(core);
 
   const restore_canvas = testing.installCanvasTestStubs();
   const observations: Array<{
@@ -614,7 +610,6 @@ async function memory() {
     }
 
     return {
-      engine: engine_name,
       root: checkout_commit(root),
       jsHeapMeasurement: "bun:jsc heapStats().heapSize - extraMemorySize after full GC",
       /** Committed WASM memory with a sheet filled to the local cell budget. */

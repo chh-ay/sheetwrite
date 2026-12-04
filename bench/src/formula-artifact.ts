@@ -2,14 +2,22 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { cpus, release } from "node:os";
 
-import { ENGINE_PACKAGE, ENGINE_GLUE_PATH, WASM_PATH } from "./formula-engine.js";
+import {
+  ENGINE_GLUE_PATH,
+  ENGINE_PACKAGE,
+  type FormulaMatrixScenario,
+  RESIDENT_FAMILY_FILES,
+  WASM_PATH,
+} from "./formula-engine.js";
 import { expectedFormulaOutput } from "./formula-fixtures.js";
 import {
   assertFiniteNonNegative,
   assertGateIdentity,
+  type BenchmarkEnginePackage,
   type BenchmarkMode,
   type EngineBaselineContext,
   captureEngineBaselineContext,
+  LEGACY_FULL_ENGINE_PACKAGE,
   validateEngineBaselineContext,
   type GateIdentity,
   validateExactMatrix,
@@ -36,13 +44,18 @@ const HARNESS_SOURCE_URLS = {
   "bun.lock": new URL("../../bun.lock", import.meta.url),
 } as const;
 const ENGINE_SOURCE_FILENAMES = ["sheetwrite_wasm.js", "sheetwrite_wasm_bg.wasm"] as const;
-export type FormulaEnginePackage = "wasm" | "formulas";
+/** A resident capture of an engine split into families also hashes each family it loaded. */
+const FAMILY_SOURCE_FILE = /^packages\/wasm\/pkg\/families\/[a-z]+\.wasm$/u;
 
 /** The provenance keys of a capture that measured the engine in `packages/<engine_package>`. */
-function formula_source_files(engine_package: FormulaEnginePackage): string[] {
+function formula_source_files(
+  engine_package: BenchmarkEnginePackage,
+  family_files: readonly string[],
+): string[] {
   return [
     ...Object.keys(HARNESS_SOURCE_URLS),
     ...ENGINE_SOURCE_FILENAMES.map((filename) => `packages/${engine_package}/pkg/${filename}`),
+    ...family_files,
   ].sort();
 }
 
@@ -53,12 +66,17 @@ function formula_source_files(engine_package: FormulaEnginePackage): string[] {
  * keys too, so a `wasm` key set names where the hashes are, and the hashes
  * name the binary.
  */
-export function formulaSourceEnginePackage(
+function formula_source_engine_package(
   files: Readonly<Record<string, string>>,
-): FormulaEnginePackage {
+): BenchmarkEnginePackage {
   const engine_package =
-    "packages/formulas/pkg/sheetwrite_wasm_bg.wasm" in files ? "formulas" : "wasm";
-  const expected = formula_source_files(engine_package);
+    `packages/${LEGACY_FULL_ENGINE_PACKAGE}/pkg/sheetwrite_wasm_bg.wasm` in files
+      ? LEGACY_FULL_ENGINE_PACKAGE
+      : "wasm";
+  const expected = formula_source_files(
+    engine_package,
+    Object.keys(files).filter((path) => FAMILY_SOURCE_FILE.test(path)),
+  );
   // Recorded captures before this extraction hash the original monolithic harness.
   const extracted_paths: readonly string[] = FORMULA_SUPPORT_SOURCE_FILES;
   const recorded_keys = extracted_paths.some((path) => path in files)
@@ -74,7 +92,10 @@ export function formulaWorkloadKey(workload: Pick<FormulaWorkloadResult, "id" | 
   return `workload=${workload.id};size=${workload.size}`;
 }
 
-export const FORMULA_SOURCE_FILES = formula_source_files(ENGINE_PACKAGE);
+export const FORMULA_SOURCE_FILES = formula_source_files(
+  ENGINE_PACKAGE,
+  Object.keys(RESIDENT_FAMILY_FILES),
+);
 export const FORMULA_ARTIFACT_MAX_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_SAMPLES = 5;
 export const SMOKE_SAMPLES = 2;
@@ -262,6 +283,7 @@ export function currentFormulaSourceProvenance(commit: string): FormulaSourcePro
     ...HARNESS_SOURCE_URLS,
     [`packages/${ENGINE_PACKAGE}/pkg/sheetwrite_wasm.js`]: ENGINE_GLUE_PATH,
     [`packages/${ENGINE_PACKAGE}/pkg/sheetwrite_wasm_bg.wasm`]: WASM_PATH,
+    ...RESIDENT_FAMILY_FILES,
   };
   const files: Record<string, string> = {};
   for (const path of FORMULA_SOURCE_FILES) {
@@ -342,7 +364,7 @@ export function formulaRegressionBaselineIdentity(baseline: FormulaBenchmarkResu
 
 /** The ordered gate rows a capture must contain; the runner owns them. */
 export interface FormulaArtifactMatrix {
-  workloadKeys(mode: BenchmarkMode, enginePackage?: FormulaEnginePackage): string[];
+  workloadKeys(mode: BenchmarkMode, scenario?: FormulaMatrixScenario): string[];
   legacyWorkloadKeys(): string[];
   memoryKeys(mode: BenchmarkMode): string[];
   readonly shapeRowIds: readonly string[];
@@ -473,7 +495,7 @@ function validate_provenance(
   if (result.source.protocol !== FORMULA_PROTOCOL || result.source.commit !== result.meta.commit) {
     throw new Error("formula source provenance protocol/commit does not match metadata");
   }
-  const recorded_package = formulaSourceEnginePackage(result.source.files);
+  const recorded_package = formula_source_engine_package(result.source.files);
   for (const path of Object.keys(result.source.files)) {
     if (!/^[0-9a-f]{64}$/u.test(result.source.files[path] ?? "")) {
       throw new Error(`formula source provenance.files.${path} must be a SHA-256 digest`);
@@ -482,7 +504,9 @@ function validate_provenance(
   if (result.source.baselineContext !== undefined) {
     const packages = Object.keys(result.source.baselineContext.currentWasmFiles).map((path) => {
       if (path === "packages/wasm/pkg/sheetwrite_wasm_bg.wasm") return "wasm" as const;
-      if (path === "packages/formulas/pkg/sheetwrite_wasm_bg.wasm") return "formulas" as const;
+      if (path === `packages/${LEGACY_FULL_ENGINE_PACKAGE}/pkg/sheetwrite_wasm_bg.wasm`) {
+        return LEGACY_FULL_ENGINE_PACKAGE;
+      }
       throw new Error("Unexpected baseline formula engine");
     });
     if (packages.length !== 1) throw new Error("Formula baseline must identify one engine");
@@ -882,8 +906,8 @@ function regression_baseline_workload_keys(
 ): string[] {
   const observed = baseline.workloads.map(formulaWorkloadKey);
   const candidates = [
-    matrix.workloadKeys("full", "wasm"),
-    matrix.workloadKeys("full", "formulas"),
+    matrix.workloadKeys("full", "primary"),
+    matrix.workloadKeys("full", "resident"),
     matrix.legacyWorkloadKeys(),
   ];
   for (const expected of candidates) {
@@ -892,7 +916,7 @@ function regression_baseline_workload_keys(
     }
   }
   const observed_set = new Set(observed);
-  const recognised = new Set(matrix.workloadKeys("full", "formulas"));
+  const recognised = new Set(matrix.workloadKeys("full", "resident"));
   const core = matrix.legacyWorkloadKeys();
   if (
     observed.length > 0 &&
@@ -1076,25 +1100,6 @@ export function validateFormulaCapture(
   } else {
     validateFormulaRegression(matrix, candidate, baseline);
   }
-}
-
-/**
- * A recorded full capture, such as the shared capture inside full-engine
- * evidence. It may predate workloads added to the matrix since, under the
- * same rule as a regression baseline: every core workload is listed and no
- * key is outside the current full matrix.
- */
-export function validateRecordedFormulaCapture(
-  matrix: FormulaArtifactMatrix,
-  capture: FormulaBenchmarkResult,
-): void {
-  validate_formula_evidence(
-    matrix,
-    capture,
-    capture.mode,
-    false,
-    regression_baseline_workload_keys(matrix, capture),
-  );
 }
 
 export function validateCurrentCaptureProvenance(

@@ -112,11 +112,13 @@ function with_samples(samples: number[]): Fixture {
 }
 
 describe("formula workload matrix", () => {
-  it("runs the closure rows on the full engine only", () => {
-    const full = expectedFormulaWorkloadKeys("full", "formulas");
-    const base = expectedFormulaWorkloadKeys("full", "wasm");
-    expect(base.filter((key) => !full.includes(key))).toEqual([]);
-    expect(full.filter((key) => !base.includes(key))).toContain("workload=map-lambda;size=10000");
+  it("runs the closure and pivot rows in the resident scenario only", () => {
+    const resident = expectedFormulaWorkloadKeys("full", "resident");
+    const primary = expectedFormulaWorkloadKeys("full", "primary");
+    expect(primary.filter((key) => !resident.includes(key))).toEqual([]);
+    expect(resident.filter((key) => !primary.includes(key))).toContain(
+      "workload=map-lambda;size=10000",
+    );
   });
 });
 
