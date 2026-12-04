@@ -94,8 +94,8 @@ These `CellStyle` fields control text. All of them are optional.
 
 | Field | Type | Effect |
 | --- | --- | --- |
-| `fontFamily` | `string` | One font family, for example `"Calibri"`. The theme font is the fallback. |
-| `fontSize` | `number` | Font size in CSS pixels. |
+| `fontFamily` | `string` | One font family, for example `"Calibri"`. Without one, the cell uses the [workbook default font](/docs/features/formatting/styles/#the-workbook-default-font), else the theme font. |
+| `fontSize` | `number` | Font size in CSS pixels. Without one, the cell uses the workbook default font's size, else the theme font's. |
 | `bold` | `boolean` | Bold text. |
 | `italic` | `boolean` | Italic text. |
 | `underline` | `boolean` | Underlined text. |
@@ -103,13 +103,14 @@ These `CellStyle` fields control text. All of them are optional.
 | `color` | `string` | Hex text color, for example `"#111111"`. |
 | `align` | `"left" \| "center" \| "right"` | Horizontal alignment. |
 | `verticalAlign` | `"top" \| "middle" \| "bottom"` | Vertical alignment. Omitted means centered. |
+| `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, or right-aligned text left, by about one character (9 px at 100 % zoom). Centered text ignores it. XLSX files keep it as `<alignment indent>`. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |
 
 Paint, column auto-fit, snapshots, the clipboard and hyperlink styles all honor `fontFamily`, `verticalAlign` and `numberFormat`.
 
 ### Font family names
 
-`fontFamily` names one family. Sheetwrite draws it before the theme font's families, so a font that the browser does not have falls back to the theme font.
+`fontFamily` names one family. Sheetwrite draws it before the families of the cell's default font (the workbook default font and its fallbacks, else the theme font), so a font that the browser does not have falls back to them.
 
 A valid name has 1 to 128 characters: letters, digits, spaces, `.`, `_` and `-`. It starts with a letter or a digit and does not end in a space. `isCellFontFamily(value)` from `@sheetwrite/core` applies this rule. The same rule guards snapshots, hyperlinks, the clipboard and XLSX import.
 

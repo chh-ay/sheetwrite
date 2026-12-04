@@ -5,11 +5,11 @@ import { isAbsolute, resolve } from "node:path";
 import { optionValue } from "./cli-options.js";
 import { quantile } from "./stats.js";
 
-export const MATCHED_FORMULA_EVIDENCE_VERSION = 1 as const;
-export const MATCHED_FORMULA_PROTOCOL = "formula-corrected-baseline-matched-v1" as const;
-export const MATCHED_BOOTSTRAP_RESAMPLES = 100_000 as const;
-export const MATCHED_BOOTSTRAP_SEED = 0x5eed as const;
-export const MATCHED_CONFIDENCE = 0.95 as const;
+const MATCHED_FORMULA_EVIDENCE_VERSION = 1 as const;
+const MATCHED_FORMULA_PROTOCOL = "formula-corrected-baseline-matched-v1" as const;
+const MATCHED_BOOTSTRAP_RESAMPLES = 100_000 as const;
+const MATCHED_BOOTSTRAP_SEED = 0x5eed as const;
+const MATCHED_CONFIDENCE = 0.95 as const;
 
 const WORKLOADS = [
   "independent-parse-load/1000",

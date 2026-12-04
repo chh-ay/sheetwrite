@@ -80,6 +80,7 @@ export async function parseSheet(
     cellStyles: cell_styles,
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
+    dynamicArrays: dynamic_arrays,
     rowMeta: row_meta,
     outlineLevels: outline_levels,
     collapsedRows: collapsed_rows,
@@ -98,7 +99,12 @@ export async function parseSheet(
   let max_col = col_maximum;
 
   const dimension = xmlAttribute(
-    xmlChild(root, "dimension") ?? { attributes: {}, children: [], name: "", text: "" },
+    xmlChild(root, "dimension") ?? {
+      attributes: {},
+      children: [],
+      name: "",
+      text: "",
+    },
     "ref",
   );
   if (dimension) {
@@ -136,12 +142,22 @@ export async function parseSheet(
   );
   const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
 
-  const view = xmlChildren(xmlChild(root, "sheetViews") ?? root, "sheetView").at(-1);
+  // Each sheetView belongs to the workbook window its workbookViewId names; Excel opens the
+  // first window, so its view is the one the sheet shows.
+  // https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.sheetview
+  const views = xmlChildren(xmlChild(root, "sheetViews") ?? root, "sheetView");
+  const view =
+    views.find((candidate) => (xmlAttribute(candidate, "workbookViewId") ?? "0") === "0") ??
+    views[0];
   const pane = view ? xmlChild(view, "pane") : undefined;
   const pane_state = pane ? xmlAttribute(pane, "state") : undefined;
   const frozen = pane && (pane_state === "frozen" || pane_state === "frozenSplit");
-  const frozen_rows = frozen ? Number(xmlAttribute(pane, "ySplit") ?? 0) : 0;
-  const frozen_cols = frozen ? Number(xmlAttribute(pane, "xSplit") ?? 0) : 0;
+  const y_split = frozen ? Number(xmlAttribute(pane, "ySplit") ?? 0) : 0;
+  const x_split = frozen ? Number(xmlAttribute(pane, "xSplit") ?? 0) : 0;
+  const frozen_rows = Number.isInteger(y_split) && y_split > 0 ? y_split : 0;
+  const frozen_cols = Number.isInteger(x_split) && x_split > 0 ? x_split : 0;
+  assertResource(context, "maxRowsPerSheet", frozen_rows);
+  assertResource(context, "maxColumnsPerSheet", frozen_cols);
   // Excel's Tab Color, as an ARGB `rgb`; theme and indexed colors are not read.
   const sheet_properties = xmlChild(root, "sheetPr");
   const tab_color_element = sheet_properties ? xmlChild(sheet_properties, "tabColor") : undefined;
@@ -276,14 +292,16 @@ export async function parseSheet(
     cellStyles: cell_styles,
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
-    rowCount: Math.max(0, max_row + 1),
-    columnCount: Math.max(1, max_col + 1),
+    dynamicArrays: dynamic_arrays,
+    // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
+    rowCount: Math.max(0, max_row + 1, frozen_rows),
+    columnCount: Math.max(1, max_col + 1, frozen_cols),
     columns,
     rowMeta: shown_row_meta,
     merges,
     rowGroups: row_groups,
-    ...(Number.isInteger(frozen_rows) && frozen_rows > 0 ? { frozenRows: frozen_rows } : {}),
-    ...(Number.isInteger(frozen_cols) && frozen_cols > 0 ? { frozenCols: frozen_cols } : {}),
+    ...(frozen_rows > 0 ? { frozenRows: frozen_rows } : {}),
+    ...(frozen_cols > 0 ? { frozenCols: frozen_cols } : {}),
     ...(tab_color ? { tabColor: tab_color } : {}),
     validations,
     conditionalFormats: conditional_formats,

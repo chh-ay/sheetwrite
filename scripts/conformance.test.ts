@@ -1,19 +1,26 @@
 import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
+import { createCodecContext } from "../packages/xlsx/src/resources.js";
+import { writeZip } from "../packages/xlsx/src/zip.js";
 import {
   type ConformanceCorpus,
   type ConformanceManifest,
+  type ConformanceResult,
   canonicalJson,
+  checkSha256,
   compareResults,
   compatibilityCheckSummary,
+  excelDifferences,
   type FormulaInventory,
   generatedConformanceEvidence,
   loadCorpus,
+  readExcelWorkbook,
   readFormulaInventory,
   runOffline,
+  recordCapture,
   runSheetwriteCase,
   sha256,
   sha256Bytes,
@@ -21,7 +28,9 @@ import {
   validateExcelCapture,
   validateResult,
   verifyCaptureArtifacts,
+  writeExcelWorkbook,
 } from "./conformance.js";
+import { XlsxPackage } from "./excel-checks/ooxml.js";
 
 const [{ manifest: CHECKED_MANIFEST }, CHECKED_INVENTORY, CORPUS] = await Promise.all([
   generatedConformanceEvidence(),
@@ -32,6 +41,79 @@ const NO_ARTIFACTS = new Set<string>();
 
 function clone(corpus: ConformanceCorpus): ConformanceCorpus {
   return structuredClone(corpus);
+}
+
+/** A result as Excel caches it in a formula cell, and the text `TEXT` gives for a number format. */
+interface ExcelCell {
+  readonly type: "" | "b" | "e" | "str";
+  readonly value: string;
+  readonly shows?: string;
+}
+
+/**
+ * `written` as Excel saves it after calculating: each listed check's cell
+ * holds its cached result, and the document properties name Excel and, unless
+ * `modified` is null, the save time.
+ */
+async function save_as_excel(
+  written: Uint8Array,
+  corpus: ConformanceCorpus,
+  cached: ReadonlyMap<string, ExcelCell>,
+  modified: string | null = "2026-12-01T10:00:00Z",
+): Promise<Uint8Array> {
+  const pkg = new XlsxPackage(written);
+  const parts = new Map(pkg.paths.map((path) => [path, pkg.text(path) ?? ""]));
+  const cache = (sheet: string, cell: string, type: string, value: string) => {
+    const path = pkg.sheetPath(sheet);
+    if (path === undefined) throw new Error(`The workbook has no sheet ${sheet}`);
+    const result = `${type ? ` t="${type}"` : ""}>$2<v>${value}</v></c>`;
+    parts.set(
+      path,
+      (parts.get(path) ?? "").replace(
+        new RegExp(`<c r="${cell}"([^>]*)>(<f[^<]*</f>)</c>`, "u"),
+        `<c r="${cell}"$1${result}`,
+      ),
+    );
+  };
+  const index = pkg.cells("Checks");
+  for (let row = 2; index.has(`A${row}`); row++) {
+    const id = index.get(`A${row}`)?.value ?? "";
+    const result = cached.get(id);
+    const target = corpus.cases.find((entry) => entry.id === id)?.target;
+    if (result === undefined || target === undefined) continue;
+    cache(index.get(`B${row}`)?.value ?? "", target, result.type, result.value);
+    if (result.shows !== undefined) cache("Checks", `G${row}`, "str", result.shows);
+  }
+  parts.set(
+    "docProps/app.xml",
+    '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application><AppVersion>16.0300</AppVersion></Properties>',
+  );
+  parts.set(
+    "docProps/core.xml",
+    `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/">${modified === null ? "" : `<dcterms:modified>${modified}</dcterms:modified>`}</cp:coreProperties>`,
+  );
+  const encoder = new TextEncoder();
+  return writeZip(
+    [...parts].map(([name, text]) => ({ name, data: encoder.encode(text) })),
+    createCodecContext("export"),
+  );
+}
+
+/** ZIP central directory header signature (APPNOTE.TXT 4.3.12). */
+const ZIP_CENTRAL_HEADER = 0x02014b50;
+
+/** `bytes` with every ZIP entry's time set to 2026-12-01 10:00:00, as DOS date and time fields. */
+function with_entry_times(bytes: Uint8Array): Uint8Array {
+  const copy = bytes.slice();
+  const view = new DataView(copy.buffer);
+  const dos_date = ((2026 - 1980) << 9) | (12 << 5) | 1;
+  const dos_time = 10 << 11;
+  for (let offset = 0; offset + 4 <= copy.byteLength; offset++) {
+    if (view.getUint32(offset, true) !== ZIP_CENTRAL_HEADER) continue;
+    view.setUint16(offset + 12, dos_time, true);
+    view.setUint16(offset + 14, dos_date, true);
+  }
+  return copy;
 }
 
 function expect_issue(issues: readonly string[], text: string): void {
@@ -155,10 +237,9 @@ describe("neutral conformance corpus", () => {
       const verified = await verifyCaptureArtifacts(corpus, directory);
       expect(verified.issues).toEqual([]);
       const verified_issues = validate_corpus_checked(corpus, verified.verified);
-      expect(verified_issues).not.toContainEqual(
-        expect.stringContaining("no verified immutable capture binding"),
-      );
-      expect_issue(verified_issues, "deterministic generator output drift");
+      // Reviewed observations bound to a capture are evidence beside the
+      // generated checks, not a change to them.
+      expect(verified_issues).toEqual([]);
 
       // Different bytes stored under the bound hash name are not verified.
       const tampered = new TextEncoder().encode(
@@ -319,6 +400,115 @@ describe("captures and the offline run", () => {
     const issues = validateExcelCapture(capture, corpus, capture.producerVersion, "runner-sha");
     expect_issue(issues, "runner drift");
     expect_issue(issues, "missing, extra, or reordered");
+  });
+
+  it("records the results Excel saved in the formula-check workbook, and refuses one it did not calculate", async () => {
+    const excel_cached = new Map<string, ExcelCell>([
+      ["canary.arithmetic.1-plus-1", { type: "", value: "2" }],
+      ["canary.date.serial-60", { type: "", value: "60", shows: "1900-02-29" }],
+      ["canary.lookup.not-found", { type: "e", value: "#N/A" }],
+      ["formula.function.info.normal.1", { type: "b", value: "0" }],
+    ]);
+    const corpus = clone(CORPUS);
+    corpus.cases = corpus.cases.filter((entry) => excel_cached.has(entry.id));
+    const written = await writeExcelWorkbook(corpus);
+    expect(() => readExcelWorkbook(corpus, written)).toThrow("not Excel");
+
+    const saved = await save_as_excel(written, corpus, excel_cached);
+    const { artifact, stale, missing } = readExcelWorkbook(corpus, saved);
+    expect(artifact).toMatchObject({
+      producer: "excel-desktop",
+      producerVersion: "Microsoft Excel 16.0300",
+      capturedAt: "2026-12-01T10:00:00.000Z",
+    });
+    const bound = (id: string, result: ConformanceResult) => {
+      const entry = corpus.cases.find((candidate) => candidate.id === id);
+      if (entry === undefined) throw new Error(`No check ${id}`);
+      return { caseId: id, result, checkSha256: checkSha256(entry) };
+    };
+    expect(artifact.observations).toEqual([
+      bound("canary.arithmetic.1-plus-1", { type: "number", value: 2 }),
+      bound("canary.date.serial-60", { type: "number", value: 60, displayedText: "1900-02-29" }),
+      bound("canary.lookup.not-found", { type: "error", error: "#N/A" }),
+      bound("formula.function.info.normal.1", { type: "boolean", value: false }),
+    ]);
+    expect([stale, missing]).toEqual([[], []]);
+    const differences = await excelDifferences(corpus, artifact);
+    expect(differences.map((difference) => difference.entry.id)).toEqual([
+      "formula.function.info.normal.1",
+    ]);
+
+    // A check whose formula changed after the file was written is not recorded.
+    const changed = clone(corpus);
+    changed.cases = changed.cases.map((entry) =>
+      entry.id === "canary.arithmetic.1-plus-1" ? { ...entry, formula: "=1+2" } : entry,
+    );
+    expect(readExcelWorkbook(changed, saved).stale).toEqual(["canary.arithmetic.1-plus-1"]);
+
+    // Without the document's save time, the newest ZIP entry time stands in, and says so.
+    const undated = await save_as_excel(written, corpus, excel_cached, null);
+    expect(() => readExcelWorkbook(corpus, undated)).toThrow("records no save time");
+    const zip_dated = readExcelWorkbook(corpus, with_entry_times(undated));
+    expect(zip_dated.artifact.capturedAt).toBe("2026-12-01T10:00:00.000Z");
+    expect(zip_dated.saveTimeNote).toContain("ZIP entries");
+
+    const uncalculated = new Map(excel_cached);
+    uncalculated.delete("canary.lookup.not-found");
+    const saved_early = await save_as_excel(written, corpus, uncalculated);
+    expect(() => readExcelWorkbook(corpus, saved_early)).toThrow("before Excel calculated");
+  });
+
+  it("publishes the results of committed captures while their checks are unchanged", async () => {
+    const check = (id: string) => {
+      const entry = CORPUS.cases.find((candidate) => candidate.id === id);
+      if (entry === undefined) throw new Error(`No check ${id}`);
+      return entry;
+    };
+    const matching = check("canary.if.lazy-error-branch");
+    const differing = check("canary.arithmetic.1-plus-1");
+    const changed = check("canary.lookup.not-found");
+    const artifact = {
+      protocol: 1 as const,
+      producer: "excel-desktop" as const,
+      producerVersion: "Microsoft Excel 16.0300",
+      capturedAt: "2026-12-01T10:00:00.000Z",
+      observations: [
+        { caseId: matching.id, result: matching.expected, checkSha256: checkSha256(matching) },
+        {
+          caseId: differing.id,
+          result: { type: "number" as const, value: 3 },
+          checkSha256: checkSha256(differing),
+        },
+        { caseId: changed.id, result: changed.expected, checkSha256: "0".repeat(64) },
+      ],
+    };
+    const directory = await mkdtemp(join(tmpdir(), "sheetwrite-captures-"));
+    try {
+      const path = await recordCapture(artifact, directory);
+      const published = await loadCorpus(undefined, { captures: directory });
+      const observations = (id: string) =>
+        published.cases.find((entry) => entry.id === id)?.observations;
+      expect(observations(matching.id)).toEqual([
+        {
+          producer: "excel-desktop",
+          producerVersion: artifact.producerVersion,
+          capturedAt: artifact.capturedAt,
+          status: "reviewed",
+          result: matching.expected,
+          artifactSha256: basename(path, ".json"),
+        },
+      ]);
+      expect(observations(changed.id)).toEqual([]);
+
+      const result = await runOffline(published, { captures: directory });
+      expect(result.reviewed).toBe(2);
+      expect(result.differences).toEqual([
+        `${differing.id} excel-desktop: value: expected 2, received 3`,
+      ]);
+      expect(result.status).toBe("blocked");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("rejects an array result whose matrix does not match its shape", () => {

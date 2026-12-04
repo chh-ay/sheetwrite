@@ -7,8 +7,13 @@ import type {
   PivotAggregation,
   PivotDefinition,
   PivotFilter,
+  PivotLabelFilter,
+  PivotLabelOp,
   PivotSort,
+  PivotStyle,
   PivotValueField,
+  PivotValueFilter,
+  PivotValueOp,
   SheetSnapshot,
   SnapshotCell,
   WorkbookSnapshot,
@@ -100,6 +105,193 @@ const CUSTOM_SUBTOTAL_FLAGS = [
   "varSubtotal",
   "varPSubtotal",
 ] as const;
+
+/** OOXML `ST_PivotFilterType` of each Label Filters condition. */
+const CAPTION_TYPES: Readonly<Record<PivotLabelOp, string>> = {
+  eq: "captionEqual",
+  neq: "captionNotEqual",
+  beginsWith: "captionBeginsWith",
+  notBeginsWith: "captionNotBeginsWith",
+  endsWith: "captionEndsWith",
+  notEndsWith: "captionNotEndsWith",
+  contains: "captionContains",
+  notContains: "captionNotContains",
+  gt: "captionGreaterThan",
+  gte: "captionGreaterThanOrEqual",
+  lt: "captionLessThan",
+  lte: "captionLessThanOrEqual",
+  between: "captionBetween",
+  notBetween: "captionNotBetween",
+};
+
+/** OOXML `ST_PivotFilterType` of each Value Filters comparison. */
+const VALUE_TYPES: Readonly<Record<PivotValueOp, string>> = {
+  eq: "valueEqual",
+  neq: "valueNotEqual",
+  gt: "valueGreaterThan",
+  gte: "valueGreaterThanOrEqual",
+  lt: "valueLessThan",
+  lte: "valueLessThanOrEqual",
+  between: "valueBetween",
+  notBetween: "valueNotBetween",
+};
+
+/** OOXML `ST_PivotFilterType` of each Top 10 count. */
+const TOP_TYPES: Readonly<Record<"items" | "percent" | "sum", string>> = {
+  items: "count",
+  percent: "percent",
+  sum: "sum",
+};
+
+/** The `customFilter` operator of a comparison; equality needs none. */
+const CUSTOM_OPERATORS: Readonly<Partial<Record<PivotLabelOp, string>>> = {
+  neq: "notEqual",
+  notBeginsWith: "notEqual",
+  notEndsWith: "notEqual",
+  notContains: "notEqual",
+  gt: "greaterThan",
+  gte: "greaterThanOrEqual",
+  lt: "lessThan",
+  lte: "lessThanOrEqual",
+};
+
+/** The wildcard pattern each text condition's `customFilter` holds. */
+const CUSTOM_PATTERNS: Readonly<Partial<Record<PivotLabelOp, (text: string) => string>>> = {
+  beginsWith: (text) => `${text}*`,
+  notBeginsWith: (text) => `${text}*`,
+  endsWith: (text) => `*${text}`,
+  notEndsWith: (text) => `*${text}`,
+  contains: (text) => `*${text}*`,
+  notContains: (text) => `*${text}*`,
+};
+
+/** The key of `table` whose value is `type`, which reads a filter type back. */
+function key_of<Key extends string>(
+  table: Readonly<Record<Key, string>>,
+  type: string,
+): Key | undefined {
+  return (Object.keys(table) as Key[]).find((key) => table[key] === type);
+}
+
+/** A filter operand as saved text: a number when the text is one, as the item it compares with. */
+function operand_of(text: string | undefined): string | number {
+  const value = decodeXstring(text ?? "");
+  const number = Number(value);
+  return value.trim() !== "" && Number.isFinite(number) ? number : value;
+}
+
+/**
+ * The Label Filters and Value Filters of a pivot table's `filters` (ECMA-376
+ * 18.10.1.33): caption, value and Top 10 filters. A date filter or any
+ * other type is a reason the pivot is not read.
+ */
+function read_condition_filters(
+  table: XmlElement,
+): { labelFilters: PivotLabelFilter[]; valueFilters: PivotValueFilter[] } | string {
+  const label_filters: PivotLabelFilter[] = [];
+  const value_filters: PivotValueFilter[] = [];
+  for (const filter of xmlChildren(xmlChild(table, "filters") ?? table, "filter")) {
+    const field = Number(xmlAttribute(filter, "fld"));
+    const type = xmlAttribute(filter, "type") ?? "";
+    if (!Number.isInteger(field) || field < 0) return "its filter names no field";
+    const label_op = key_of(CAPTION_TYPES, type);
+    if (label_op) {
+      const to = xmlAttribute(filter, "stringValue2");
+      label_filters.push({
+        field,
+        op: label_op,
+        value: operand_of(xmlAttribute(filter, "stringValue1")),
+        ...(label_op === "between" || label_op === "notBetween" ? { to: operand_of(to) } : {}),
+      });
+      continue;
+    }
+    const value_field = Number(xmlAttribute(filter, "iMeasureFld") ?? 0);
+    const column = xmlChild(xmlChild(filter, "autoFilter") ?? filter, "filterColumn");
+    const numbers = xmlChildren(
+      xmlChild(column ?? filter, "customFilters") ?? filter,
+      "customFilter",
+    ).map((custom) => Number(xmlAttribute(custom, "val")));
+    const value_op = key_of(VALUE_TYPES, type);
+    const by = key_of(TOP_TYPES, type);
+    const top10 = column ? xmlChild(column, "top10") : undefined;
+    if (value_op && numbers.every(Number.isFinite) && numbers.length > 0) {
+      const [value = 0, to] = numbers;
+      value_filters.push({
+        field,
+        valueField: value_field,
+        op: value_op,
+        value,
+        ...((value_op === "between" || value_op === "notBetween") && to !== undefined
+          ? { to }
+          : {}),
+      });
+    } else if (by && top10) {
+      const count = Number(xmlAttribute(top10, "val"));
+      if (!Number.isFinite(count)) return "its Top 10 filter has no count";
+      const top = xmlAttribute(top10, "top") === "0" ? "bottom" : "top";
+      value_filters.push({ field, valueField: value_field, top, count, by });
+    } else {
+      return `it uses the ${type} filter`;
+    }
+  }
+  return { labelFilters: label_filters, valueFilters: value_filters };
+}
+
+/**
+ * The `filter` elements of `pivot`'s Label Filters and Value Filters, each
+ * with the `autoFilter` Excel reads it from. `data_index` maps a value field
+ * to its data field; a filter on a measure has none and is not written.
+ */
+function condition_filters_xml(
+  pivot: PivotDefinition,
+  data_index: (value_field: number) => number | undefined,
+): string[] {
+  const elements: string[] = [];
+  const custom = (operator: string | undefined, value: string | number): string =>
+    `<customFilter${operator ? ` operator="${operator}"` : ""} val="${escapeXml(encodeXstring(String(value)))}"/>`;
+  const element = (field: number, type: string, attributes: string, inner: string): void => {
+    elements.push(
+      `<filter fld="${field}" type="${type}" evalOrder="-1" id="${elements.length + 1}"${attributes}><autoFilter ref="A1"><filterColumn colId="0">${inner}</filterColumn></autoFilter></filter>`,
+    );
+  };
+  const range = (op: string, value: string | number, to: string | number): string =>
+    op === "between"
+      ? `<customFilters and="1">${custom("greaterThanOrEqual", value)}${custom("lessThanOrEqual", to)}</customFilters>`
+      : `<customFilters>${custom("lessThan", value)}${custom("greaterThan", to)}</customFilters>`;
+
+  for (const filter of pivot.labelFilters ?? []) {
+    const text = (value: string | number): string => escapeXml(encodeXstring(String(value)));
+    const to = filter.to ?? filter.value;
+    const between = filter.op === "between" || filter.op === "notBetween";
+    const pattern = CUSTOM_PATTERNS[filter.op];
+    const inner = between
+      ? range(filter.op, filter.value, to)
+      : `<customFilters>${custom(CUSTOM_OPERATORS[filter.op], pattern ? pattern(String(filter.value)) : filter.value)}</customFilters>`;
+    const values = ` stringValue1="${text(filter.value)}"${between ? ` stringValue2="${text(to)}"` : ""}`;
+    element(filter.field, CAPTION_TYPES[filter.op], values, inner);
+  }
+  for (const filter of pivot.valueFilters ?? []) {
+    const data_field = data_index(filter.valueField);
+    if (data_field === undefined) continue;
+    const measure = ` iMeasureFld="${data_field}"`;
+    if ("top" in filter) {
+      const flags = `${filter.top === "bottom" ? ' top="0"' : ""}${filter.by === "percent" ? ' percent="1"' : ""}`;
+      element(
+        filter.field,
+        TOP_TYPES[filter.by],
+        measure,
+        `<top10${flags} val="${filter.count}" filterVal="${filter.count}"/>`,
+      );
+      continue;
+    }
+    const between = filter.op === "between" || filter.op === "notBetween";
+    const inner = between
+      ? range(filter.op, filter.value, filter.to ?? filter.value)
+      : `<customFilters>${custom(CUSTOM_OPERATORS[filter.op], filter.value)}</customFilters>`;
+    element(filter.field, VALUE_TYPES[filter.op], measure, inner);
+  }
+  return elements;
+}
 
 /** Excel's pivot item order: numbers, text, logical values, then blanks. */
 function scalar_rank(value: CellScalar): number {
@@ -246,9 +438,8 @@ function pivot_from_xml(
     return "its fields do not match its source";
   }
   if (xmlBoolean(xmlAttribute(table, "dataOnRows"))) return "it shows values on rows";
-  if (xmlChildren(xmlChild(table, "filters") ?? table, "filter").length > 0) {
-    return "it uses label or value filters";
-  }
+  const condition_filters = read_condition_filters(table);
+  if (typeof condition_filters === "string") return condition_filters;
 
   const rows = field_list(table, "rowFields", "field", "x");
   if (rows.includes(VALUES_FIELD)) return "it shows values on rows";
@@ -435,6 +626,12 @@ function pivot_from_xml(
       columns,
       values,
       ...(filters.length > 0 ? { filters } : {}),
+      ...(condition_filters.labelFilters.length > 0
+        ? { labelFilters: condition_filters.labelFilters }
+        : {}),
+      ...(condition_filters.valueFilters.length > 0
+        ? { valueFilters: condition_filters.valueFilters }
+        : {}),
       ...(sort.length > 0 ? { sort } : {}),
       // OOXML colGrandTotals is the bottom total row; rowGrandTotals the right total column.
       ...(col_grand_totals !== undefined && !xmlBoolean(col_grand_totals)
@@ -445,10 +642,31 @@ function pivot_from_xml(
         : {}),
       ...(hidden_subtotals > 0 ? { subtotals: false } : {}),
       ...(tabular_rows > 0 ? { layout: "tabular" as const } : {}),
+      ...style_of(xmlChild(table, "pivotTableStyleInfo")),
     },
     body,
     output,
   };
+}
+
+/** Excel's default PivotTable style, which a pivot without `style` takes. */
+const DEFAULT_PIVOT_STYLE = "PivotStyleLight16";
+
+/**
+ * The `style` of a pivot from its `pivotTableStyleInfo`; none for Excel's
+ * default style with its default options, which a definition leaves out.
+ * The options are OOXML booleans without a default, so an absent one is off.
+ */
+function style_of(info: XmlElement | undefined): { style?: PivotStyle } {
+  if (!info) return { style: {} };
+  const name = xmlAttribute(info, "name");
+  const style: PivotStyle = name ? { name: decodeXstring(name) } : {};
+  if (!xmlBoolean(xmlAttribute(info, "showRowHeaders"))) style.rowHeaders = false;
+  if (!xmlBoolean(xmlAttribute(info, "showColHeaders"))) style.columnHeaders = false;
+  if (xmlBoolean(xmlAttribute(info, "showRowStripes"))) style.bandedRows = true;
+  if (xmlBoolean(xmlAttribute(info, "showColStripes"))) style.bandedColumns = true;
+  const is_default = style.name === DEFAULT_PIVOT_STYLE && Object.keys(style).length === 1;
+  return is_default ? {} : { style };
 }
 
 /** Parse a pivot part, or return undefined when it is missing or malformed. */
@@ -1135,7 +1353,7 @@ function pivot_table_xml(
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" indent="0" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the
@@ -1211,9 +1429,24 @@ function pivot_table_xml(
     }
     xml.append("</dataFields>");
   }
+  // A pivot without a style takes Excel's default; a style without a name is Excel's None.
+  const style = pivot.style ?? { name: DEFAULT_PIVOT_STYLE };
+  const flag = (on: boolean) => (on ? "1" : "0");
   xml.append(
-    '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>',
+    `<pivotTableStyleInfo${style.name !== undefined ? ` name="${escapeXml(encodeXstring(style.name))}"` : ""} showRowHeaders="${flag(style.rowHeaders !== false)}" showColHeaders="${flag(style.columnHeaders !== false)}" showRowStripes="${flag(style.bandedRows === true)}" showColStripes="${flag(style.bandedColumns === true)}" showLastColumn="1"/>`,
   );
+  // A value field's data field skips the measures before it.
+  const condition_filters = condition_filters_xml(pivot, (value_field) => {
+    const value = pivot.values[value_field];
+    return value && "field" in value
+      ? pivot.values.slice(0, value_field).filter((candidate) => "field" in candidate).length
+      : undefined;
+  });
+  if (condition_filters.length > 0) {
+    xml.append(
+      `<filters count="${condition_filters.length}">${condition_filters.join("")}</filters>`,
+    );
+  }
   xml.append("</pivotTableDefinition>");
   return xml.finish();
 }

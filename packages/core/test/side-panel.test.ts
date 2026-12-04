@@ -93,7 +93,7 @@ async function setup(read_only = false) {
     const match = labels.find(
       (candidate) => candidate.querySelector(".sheetwrite-panel-label")?.textContent === label,
     );
-    const input = match?.querySelector<HTMLInputElement>("input, select");
+    const input = match?.querySelector<HTMLInputElement>("input, [role=combobox]");
     if (input == null) throw new Error(`no panel field "${label}"`);
     return input;
   };
@@ -146,10 +146,14 @@ it("manages formula names through undo and remote changes", async () => {
   press(control("Name Manager"));
   await loadPanels(grid);
   await Promise.resolve();
-  field("Name").value = "Rate";
-  field("Refers to").value = "=0.2";
   const save = host.querySelector<HTMLButtonElement>('[data-focus-key="save-name"]');
   if (save === null) throw new Error("missing name save button");
+  // Excel refuses a cell reference as a new name, though the store keeps one from a 0.7 document.
+  field("Name").value = "R1C1";
+  field("Refers to").value = "=0.2";
+  press(save);
+  expect(grid.store.getWorkbook().namedRanges ?? []).toEqual([]);
+  field("Name").value = "Rate";
   press(save);
   expect(grid.store.getWorkbook().namedRanges).toEqual([{ name: "Rate", formula: "=0.2" }]);
 
@@ -392,7 +396,7 @@ it("commits each chart kind, title and legend change as one setChart", async () 
   expect(chart_ops).toHaveLength(4);
   expect(chart_ops.at(-1)?.axes).toEqual({ yTitle: "Units" });
 
-  const legend = field("Legend position") as unknown as HTMLSelectElement;
+  const legend = field("Legend position");
   legend.value = "bottom";
   legend.dispatchEvent(new Event("change", { bubbles: true }));
   expect(chart_ops).toHaveLength(5);

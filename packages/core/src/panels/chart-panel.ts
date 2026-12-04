@@ -6,6 +6,7 @@
 
 import { CHART_KINDS } from "../chart-kinds.js";
 import { findMeasure } from "../data-model.js";
+import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
 import type {
   ChartDefinition,
@@ -22,7 +23,6 @@ import {
   panelField,
   panelSection,
   rejectionMessage,
-  selectOf,
   type CommittingInput,
   type PanelField,
 } from "./panel-dom.js";
@@ -268,7 +268,7 @@ function render_chart_panel(
   };
 
   const legend_section = panelSection("Legend");
-  const legend = panelField("Legend position", selectOf(LEGEND_OPTIONS, ""), "legend");
+  const legend = panelField("Legend position", dropdown(LEGEND_OPTIONS, ""), "legend");
   legend.control.addEventListener("change", () => {
     const value = legend.control.value;
     legend.setError(

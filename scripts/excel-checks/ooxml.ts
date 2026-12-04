@@ -89,6 +89,8 @@ export interface FileCell {
   /** SpreadsheetML cell type: `s`, `str`, `inlineStr`, `b`, `e` or `n`. */
   readonly type: string;
   readonly formula?: string;
+  /** The range a dynamic-array or array formula covers, such as `D4:D6`. */
+  readonly arrayRef?: string;
 }
 
 interface Relationship {
@@ -117,9 +119,34 @@ const LOCAL_HEADER_SIZE = 30;
 const MAX_COMMENT = 0xffff;
 const STORED = 0;
 const DEFLATED = 8;
+const DOS_YEAR_BASE = 1980;
+/** 1980-01-01, the first DOS date; writers that keep no times store it for every entry. */
+const DOS_FIRST_DATE = 0x21;
 
-/** The entries of a ZIP file by path. XLSX files need neither ZIP64 nor encryption. */
-function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+/**
+ * A DOS date and time (APPNOTE.TXT 4.4.6) in milliseconds since 1970. The
+ * fields carry no time zone, so they are read as UTC. The first DOS date with
+ * no time, or no date at all, means the writer kept no time.
+ */
+function dos_time(date: number, time: number): number | undefined {
+  if (date === 0 || (date === DOS_FIRST_DATE && time === 0)) return undefined;
+  // Date: year since 1980 in bits 9-15, month in 5-8, day in 0-4.
+  // Time: hour in bits 11-15, minute in 5-10, seconds / 2 in 0-4.
+  return Date.UTC(
+    DOS_YEAR_BASE + (date >> 9),
+    ((date >> 5) & 0xf) - 1,
+    date & 0x1f,
+    time >> 11,
+    (time >> 5) & 0x3f,
+    (time & 0x1f) * 2,
+  );
+}
+
+/**
+ * The entries of a ZIP file by path, and the newest entry time it records.
+ * XLSX files need neither ZIP64 nor encryption.
+ */
+function unzip(bytes: Uint8Array): { entries: Map<string, Uint8Array>; newest?: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.byteLength - END_RECORD_SIZE;
   const lowest = Math.max(0, end - MAX_COMMENT);
@@ -129,10 +156,13 @@ function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
   let offset = view.getUint32(end + 16, true);
   const names = new TextDecoder();
   const entries = new Map<string, Uint8Array>();
+  let newest: number | undefined;
   for (let index = 0; index < count; index++) {
     if (view.getUint32(offset, true) !== CENTRAL_HEADER)
       throw new Error("Broken ZIP central directory");
     const method = view.getUint16(offset + 10, true);
+    const modified = dos_time(view.getUint16(offset + 14, true), view.getUint16(offset + 12, true));
+    if (modified !== undefined && (newest === undefined || modified > newest)) newest = modified;
     const compressed_size = view.getUint32(offset + 20, true);
     const name_length = view.getUint16(offset + 28, true);
     const extra_length = view.getUint16(offset + 30, true);
@@ -152,16 +182,20 @@ function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
     else throw new Error(`ZIP entry ${name} uses compression method ${method}`);
     offset += CENTRAL_HEADER_SIZE + name_length + extra_length + comment_length;
   }
-  return entries;
+  return newest === undefined ? { entries } : { entries, newest };
 }
 
 /** An XLSX package, read once. */
 export class XlsxPackage {
   private readonly files: Map<string, Uint8Array>;
   private shared_strings: string[] | undefined;
+  /** The newest time the ZIP entries record, in milliseconds since 1970, read as UTC. */
+  readonly newestEntryTime: number | undefined;
 
   constructor(bytes: Uint8Array) {
-    this.files = unzip(bytes);
+    const { entries, newest } = unzip(bytes);
+    this.files = entries;
+    this.newestEntryTime = newest;
   }
 
   get paths(): string[] {
@@ -247,8 +281,16 @@ export class XlsxPackage {
                 ? "TRUE"
                 : "FALSE"
               : raw;
-      const formula = childOf(cell, "f")?.text;
-      cells.set(ref, { value, type, ...(formula ? { formula } : {}) });
+      const formula_element = childOf(cell, "f");
+      const formula = formula_element?.text;
+      const array_ref =
+        formula_element?.attributes.t === "array" ? formula_element.attributes.ref : undefined;
+      cells.set(ref, {
+        value,
+        type,
+        ...(formula ? { formula } : {}),
+        ...(array_ref ? { arrayRef: array_ref } : {}),
+      });
     }
     return cells;
   }
