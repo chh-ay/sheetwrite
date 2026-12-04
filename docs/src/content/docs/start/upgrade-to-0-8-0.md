@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync, and the chart drawing imports to @sheetwrite/charts/svg.
 ---
 
 Each section lists what changed in 0.8.0 and what replaces it. "Before" code
@@ -14,6 +14,7 @@ different versions are not supported together.
 | 0.7 | 0.8.0 |
 | --- | --- |
 | `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
+| `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
 
 ## Sync and collaboration move to `@sheetwrite/core/sync`
 
@@ -48,3 +49,25 @@ The persistence contract stays in `@sheetwrite/core`: `PersistenceAdapter`,
 `MemoryPersistenceAdapter`, `PendingCommit`, `VersionedOperation`,
 `SyncMutationRecord`, `RemoteOperationSource` and `grid.applyRemoteOperations`.
 `IndexedDbPendingCommitStorage` stays in `@sheetwrite/core/browser`.
+
+## Chart drawing moves to `@sheetwrite/charts/svg`
+
+`renderChartSvg`, `createChartRenderer` and the types `ChartSize` and
+`ChartSvgOptions` are no longer exported from `@sheetwrite/charts`. Import them
+from `@sheetwrite/charts/svg`. Nothing else about them changes.
+
+`chartsAddon()`, `createChartViewCache` and the chart types stay in
+`@sheetwrite/charts`. An app that installs the add-on needs no change: the
+add-on loads the drawing code when a grid first draws a chart. Before, a build
+that imported the package root from two places, such as the add-on at startup
+and `renderChartSvg` on a lazy route, could load the drawing code at startup
+with some bundlers (Vite 8, for one). The root entry no longer holds it.
+
+```ts compile title="Import chart drawing from its entry point"
+import type { ChartView } from "@sheetwrite/charts";
+import { renderChartSvg } from "@sheetwrite/charts/svg";
+
+export function showChart(host: HTMLElement, view: ChartView) {
+  host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
+}
+```
