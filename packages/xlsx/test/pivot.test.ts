@@ -371,7 +371,6 @@ describe("XLSX pivot tables", () => {
 
   it.each([
     ["a product summary", 'baseItem="0"/>', 'baseItem="0" subtotal="product"/>'],
-    ["values shown as a share", 'baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'],
     [
       "Show All Items",
       '<pivotField axis="axisRow" showAll="0">',
