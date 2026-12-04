@@ -20,6 +20,7 @@ import type {
   CellValue,
   CellVerticalAlign,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition, ChartRef } from "./chart.js";
@@ -41,7 +42,6 @@ import type {
 import type {
   AddSheetInput,
   AutoFilter,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -432,18 +432,28 @@ export interface GridActions {
   showColumns(cols?: readonly number[]): void;
   /** Fit the given columns' widths to their content, or every column when none are given. */
   autoFitColumns(cols?: readonly number[]): void;
-  /** Remove the filter on the given column, or on the focus cell's column. */
+  /**
+   * Remove the filter on the given column, or on the focus cell's column: the
+   * column of the table at the focus cell, else of the sheet's AutoFilter.
+   */
   clearFilter(col?: number): void;
   /**
-   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. It
-   * turns off when the sheet has one; else it turns on for the table, the
-   * selected range or the current region around the focus cell, whose first row
-   * becomes the header.
+   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. In a
+   * table it turns the table's own AutoFilter on or off. Elsewhere it turns
+   * off when the sheet has one; else it turns on for the selected range or
+   * the current region around the focus cell, whose first row becomes the
+   * header.
    */
   toggleAutoFilter(): void;
-  /** Data › Clear: remove every column filter of the sheet; the filter buttons stay. */
+  /**
+   * Data › Clear: remove every column filter of the table at the focus cell,
+   * else of the sheet; the filter buttons stay.
+   */
   clearFilters(): void;
-  /** Data › Reapply: filter again, after edits changed which rows match. */
+  /**
+   * Data › Reapply: filter the table at the focus cell, else the sheet, again,
+   * after edits changed which rows match.
+   */
   reapplyFilter(): void;
   /**
    * Filter the focus cell's column to the focus cell's value. This is Excel's
@@ -606,9 +616,9 @@ export interface SelectionSummary {
   /** Cells that hold a number (dates are numbers too). */
   readonly numericCount: number;
   /**
-   * Cells that hold a formula's error value, such as `#DIV/0!`. While any is
-   * selected, Excel's status bar shows only the counts, with no Sum,
-   * Average, Min or Max.
+   * Cells that hold an error value, such as `#DIV/0!` from a formula or a
+   * typed `#N/A`. While any is selected, Excel's status bar shows only the
+   * counts, with no Sum, Average, Min or Max.
    */
   readonly errorCount: number;
   readonly sum: number;
@@ -884,6 +894,12 @@ export interface ContextMenuItem {
   visible?: boolean | ((context: ContextMenuContext) => boolean);
   /** Static or context-aware disabled state. */
   disabled?: boolean | ((context: ContextMenuContext) => boolean);
+  /**
+   * Show the row as an option that is on or off, as Excel's Subtotal "Field"
+   * and Summarize Values By rows: a check mark when on, and the menu item
+   * checkbox role for assistive technology.
+   */
+  checked?: boolean | ((context: ContextMenuContext) => boolean);
   /** Glyph shown before the label. Built-in actions have one by default; `config.icons` overrides apply. */
   icon?: IconName;
   /** Rows of a submenu. The row opens it on click, hover or the Right Arrow key and runs nothing itself. */
@@ -974,6 +990,13 @@ export interface GridConfig {
    * "Enable AutoComplete for cell values" does.
    */
   autoComplete?: boolean;
+  /**
+   * Generate GetPivotData (default true): pointing at one PivotTable value
+   * while entering a formula inserts `GETPIVOTDATA(...)` for it instead of
+   * its cell reference, as Excel does. `false` inserts the plain reference,
+   * as Excel's "Use GetPivotData functions for PivotTable references" off does.
+   */
+  generateGetPivotData?: boolean;
   /** How a paste treats the cells it lands on. */
   paste?: {
     /**

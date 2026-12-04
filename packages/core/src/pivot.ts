@@ -532,7 +532,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     issue(issues, problem_path, message, limit ? "resource-limit" : "invalid-value"),
   );
 
-  for (const key of ["rowTotals", "columnTotals", "subtotals"]) {
+  for (const key of ["rowTotals", "columnTotals", "subtotals", "enableShowDetails"]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
       issue(issues, `${path}.${key}`, `${key} must be a boolean`);
@@ -813,6 +813,7 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
   if (pivot.columnTotals !== undefined) clone.columnTotals = pivot.columnTotals;
   if (pivot.subtotals !== undefined) clone.subtotals = pivot.subtotals;
   if (pivot.layout !== undefined) clone.layout = pivot.layout;
+  if (pivot.enableShowDetails !== undefined) clone.enableShowDetails = pivot.enableShowDetails;
   if (pivot.savedOutput) {
     const { rows, cols, cells } = pivot.savedOutput;
     clone.savedOutput = { rows, cols, cells: cells.slice() };

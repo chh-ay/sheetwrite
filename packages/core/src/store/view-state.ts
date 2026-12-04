@@ -2,11 +2,18 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { SheetwriteError } from "../errors.js";
 import { cloneColumnFilter } from "../plain-data.js";
-import type { CellScalar } from "../types/cell.js";
+import type { CellScalar, ColumnFilter } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
-import type { ColumnFilter, RowGroup, SortKey } from "../types/document.js";
+import type { RowGroup, Sheet, SortKey } from "../types/document.js";
 import type { ResourceOwnerBytes } from "../types/store.js";
-import { conditionCriterion, dynamicDateSpan, keepOutsideAutoFilter } from "./autofilter.js";
+import {
+  conditionCriterion,
+  dynamicDateSpan,
+  type FilterScope,
+  filterScopes,
+  keepOutsideAutoFilter,
+  keepOutsideScopes,
+} from "./autofilter.js";
 import { EngineHiddenRows } from "./engine-hidden-rows.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import { KIND_NUMBER, KIND_STRING, KIND_BOOL } from "./wire-tags.js";
@@ -15,6 +22,11 @@ const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_FILTERS: ReadonlyMap<number, ColumnFilter> = new Map();
 const EMPTY_GROUPS: readonly RowGroup[] = [];
 const ABSENT_VIEW_ROW = 0xffff_ffff;
+
+/** The sheet's filter scopes that filter a column, with `filters` as the worksheet's. */
+function active_scopes(meta: Sheet, filters: ReadonlyMap<number, ColumnFilter>): FilterScope[] {
+  return filterScopes(meta, filters).filter((scope) => scope.filters.size > 0);
+}
 
 type PackedRowIndexKind = "empty" | "sparse" | "dense";
 
@@ -195,15 +207,16 @@ export class StoreViewState {
 
   /**
    * Build the view of a sheet that was loaded with saved hidden rows, row
-   * groups, filters or sort keys, as {@link metadataChanged} does for a live
-   * edit. A sheet without them keeps no view state.
+   * groups, filters (its own or its tables') or sort keys, as
+   * {@link metadataChanged} does for a live edit. A sheet without them keeps
+   * no view state.
    */
   sheetLoaded(sheet: SheetId): void {
     const meta = this.sheets.sheetMeta(sheet);
     if (
       (meta.hiddenRows?.size ?? 0) > 0 ||
       (meta.rowGroups?.length ?? 0) > 0 ||
-      (meta.filters?.length ?? 0) > 0 ||
+      active_scopes(meta, new Map(meta.filters ?? [])).length > 0 ||
       (meta.sortKeys?.length ?? 0) > 0
     ) {
       this.metadataChanged(sheet);
@@ -213,7 +226,13 @@ export class StoreViewState {
   /** Filters and sort keys read cell values, so cells loaded after the sheet change the view. */
   cellsLoaded(sheet: SheetId): void {
     const state = this.state_by_sheet.get(sheet);
-    if (state && (state.filters.size > 0 || state.sortKeys.length > 0)) this.recompute(sheet);
+    if (
+      state &&
+      (state.sortKeys.length > 0 ||
+        active_scopes(this.sheets.sheetMeta(sheet), state.filters).length > 0)
+    ) {
+      this.recompute(sheet);
+    }
   }
 
   /**
@@ -375,11 +394,9 @@ export class StoreViewState {
     const hidden = state ? this.hidden_row_set(state) : null;
     const meta = this.sheets.sheetMeta(sheet);
     const row_count = meta.rowCount;
+    const scopes = state ? active_scopes(meta, state.filters) : [];
 
-    if (
-      state === undefined ||
-      (state.sortKeys.length === 0 && state.filters.size === 0 && !hidden)
-    ) {
+    if (state === undefined || (state.sortKeys.length === 0 && scopes.length === 0 && !hidden)) {
       this.engine_hidden_rows.viewChanged(sheet, null);
       this.drop_order(sheet);
       return;
@@ -387,10 +404,21 @@ export class StoreViewState {
 
     const has_sort = state.sortKeys.length > 0;
     const handle = this.sheets.handleOf(sheet);
-    let survivors: Uint32Array | null =
-      state.filters.size > 0
-        ? keepOutsideAutoFilter(this.run_filters(handle, state.filters), meta.autoFilter, row_count)
-        : null;
+    let survivors: Uint32Array | null = null;
+    const [only] = scopes;
+    if (scopes.length === 1 && only) {
+      survivors = keepOutsideAutoFilter(
+        this.run_filters(handle, only.filters),
+        only.autoFilter,
+        row_count,
+      );
+    } else if (scopes.length > 1) {
+      const kept = scopes.map((scope) => ({
+        kept: this.run_filters(handle, scope.filters),
+        autoFilter: scope.autoFilter,
+      }));
+      survivors = keepOutsideScopes(kept, row_count);
+    }
     this.engine_hidden_rows.viewChanged(sheet, survivors);
 
     if (hidden) {

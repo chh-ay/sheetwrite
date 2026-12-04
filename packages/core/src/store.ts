@@ -75,7 +75,7 @@ import {
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
 import { rollbackPrefix } from "./transaction-rollback.js";
-import type { CellScalar, Column } from "./types/cell.js";
+import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { Dashboard, DashboardItem } from "./types/dashboard.js";
 import type {
@@ -86,7 +86,6 @@ import type {
 } from "./types/data-model.js";
 import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "./types/data.js";
 import type {
-  ColumnFilter,
   CommitReason,
   DocumentOp,
   MutationIssue,

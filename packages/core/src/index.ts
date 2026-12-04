@@ -7,6 +7,8 @@ export {
   parseCurrencyInput,
 } from "./cell-input.js";
 
+export { CELL_ERROR_CODES } from "./cell-error.js";
+
 export { isCellFontFamily, sanitizeCellStyle } from "./cell-style-fields.js";
 
 export { openChartViews } from "./chart-backend.js";
@@ -226,6 +228,7 @@ export type {
   CellEditorInstance,
   CellEditorNavigation,
   CellEditorRect,
+  CellErrorCode,
   CellFormat,
   CellHyperlink,
   CellInputSnapshot,
