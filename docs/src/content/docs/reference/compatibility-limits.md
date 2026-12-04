@@ -7,7 +7,7 @@ One ceiling from each area, and what happens above it. The sections below list e
 
 | Area | Ceiling | Above it |
 | --- | --- | --- |
-| Formulas | 4,194,304 range cells | A formula range resolves to `#NUM!`. |
+| Formulas | 4,194,304 cells copied from ranges | A function that copies its range values, such as `MEDIAN`, resolves to `#NUM!`; `SUM`, `COUNTIF` and other aggregates have no range limit. |
 | Transactions | 10,000 operations | The transaction is rejected. |
 | Snapshots | 256 sheets | Loading the snapshot is rejected. |
 | Delimited text | 32 MiB of input | Parsing the text throws an error. |
@@ -54,7 +54,7 @@ The accessibility mirror uses the same virtual window and overscan as the canvas
 | --- | --- | --- | --- | --- |
 | `PARSE_RECURSION_LIMIT` | 256 nested parser levels | Resource defense: bound recursive formula parsing | Deeper syntax is a malformed formula and resolves to `#VALUE!` | Not configurable |
 | `FORMULA_RECURSION_LIMIT` | 256 dependency/evaluation levels | Resource defense: bound recursive dependency evaluation | A deeper dependency or expression resolves to `#NUM!` | Not configurable |
-| `RANGE_CELL_LIMIT` | 4,194,304 cells per formula, four whole columns at Excel's 1,048,576-row limit | Resource defense: bound range/matrix allocation (Excel has no such limit) | A formula that reads more range cells resolves to `#NUM!` | Not configurable |
+| `RANGE_CELL_LIMIT` | 4,194,304 cells copied from ranges per formula, four whole columns at Excel's 1,048,576-row limit | Resource defense: bound the memory of functions that copy their range values, such as `MEDIAN`, `LARGE` or `TEXTJOIN` (Excel has no such limit). `SUM`, `COUNT`, `COUNTA`, `AVERAGE`, `MIN`, `MAX`, `COUNTIF(S)`, `SUMIF(S)`, `AVERAGEIF(S)`, `MAXIFS`, `MINIFS`, and `SUMPRODUCT` over ranges of values read the cells in place and have no limit | A formula that copies more range cells resolves to `#NUM!` | Not configurable |
 | `SPILL_MAX_ROWS` / `SPILL_MAX_COLS` | 1,048,576 rows and 16,384 columns per matrix | Compatibility and resource defense: match worksheet axes before allocation | An invalid or oversized dimension resolves to `#NUM!` | Not configurable |
 | `SPILL_MAX_CELLS` / `SPILL_MAX_BYTES` | 1,000,000 cells and 64 MiB value/intermediate storage per matrix operation | Resource defense: bound dynamic arrays, criteria matrices, transforms, and spill materialization | Preflight or materialization resolves to `#NUM!`; no truncated matrix is installed | Not configurable |
 | `SPILL_MAX_RECOMPUTE_CELLS` | 2,000,000 cell operations per dynamic operation, and 2,000,000 array cells per recalculation | Resource defense: bound filtering, sorting, uniqueness comparisons, transforms, grouping work, and the arrays one recalculation produces. `GROUPBY` and `PIVOTBY` count their groups, sorting, result cells and the rows they pass to an aggregate function other than `SUM` or `PERCENTOF`, not their source rows | The operation resolves to `#NUM!`; spill publication remains atomic. Each array formula counts its size against the recalculation's budget before it runs; a size read from a cell or reference counts what the formula produced. The formula that crosses the budget, and every later array formula in that recalculation, resolves to `#NUM!` | Not configurable |
@@ -119,9 +119,9 @@ See [persistence and recovery](/docs/features/data/persistence/) and [document o
 | --- | --- | --- | --- | --- |
 | `maxInputBytes` | 32 MiB UTF-8 input | Resource defense: bound the caller-owned string before parser allocations | At the ceiling parses; above it throws | `DelimitedTextOptions.resourceLimits.maxInputBytes` |
 | `maxOutputBytes` | 64 MiB UTF-8 output, including BOM | Resource defense: bound the single returned string | At the ceiling returns; above it throws | `DelimitedTextOptions.resourceLimits.maxOutputBytes` |
-| `maxRows` | 1,000,000 syntactic records | Compatibility: million-row data contract | Record 1,000,001 throws | `DelimitedTextOptions.resourceLimits.maxRows` |
+| `maxRows` | 1,048,576 syntactic records | Compatibility: Excel's worksheet height | Record 1,048,577 throws | `DelimitedTextOptions.resourceLimits.maxRows` |
 | `maxColumns` | 16,384 fields in one record | Compatibility: worksheet width | Field 16,385 in one record throws | `DelimitedTextOptions.resourceLimits.maxColumns` |
-| `maxCells` | 1,000,000 aggregate fields | Resource defense: bound parser arrays and encoder work | Aggregate field 1,000,001 throws | `DelimitedTextOptions.resourceLimits.maxCells` |
+| `maxCells` | 4,194,304 aggregate fields, as XLSX's `maxCells` | Resource defense: bound parser arrays and encoder work | Aggregate field 4,194,305 throws | `DelimitedTextOptions.resourceLimits.maxCells` |
 | `maxFieldBytes` | 1 MiB decoded UTF-8 per field | Resource defense: prevent one quoted field dominating memory | One byte above the ceiling throws | `DelimitedTextOptions.resourceLimits.maxFieldBytes` |
 | `maxWriterWindowRows` | 4,096 rows per packed store read | Resource defense: bound each synchronous store window | Export continues with the next window; this is not a total-row ceiling | `DelimitedTextOptions.resourceLimits.maxWriterWindowRows` |
 

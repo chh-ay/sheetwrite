@@ -62,6 +62,11 @@ export interface RibbonButtonSpec extends CommandIdentity {
   readonly run: (grid: Grid) => unknown;
   readonly availability: RibbonAvailability;
   readonly toggle?: boolean;
+  /**
+   * Whether a toggle that no grid command backs is on, as Analyze › Field
+   * List; read on every command state change.
+   */
+  readonly pressed?: (grid: Grid) => boolean;
   readonly large?: boolean;
 }
 

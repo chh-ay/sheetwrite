@@ -37,6 +37,40 @@ function chart(id: string, source = "data", anchor_row = 2): ChartDefinition {
   };
 }
 
+/** `chart` with every formatting setting a chart can hold. */
+function formatted_chart(id: string): ChartDefinition {
+  const base = chart(id);
+  return {
+    ...base,
+    kind: "line",
+    colors: "monochromatic3",
+    style: 227,
+    legacyStyle: 2,
+    dataLabels: { value: true, position: "above", numberFormat: "0.0" },
+    chartArea: { fill: "#fafafa", line: { color: "none" } },
+    plotArea: { fill: "none", line: { color: "accent2", width: 0.75, dash: "longDashDot" } },
+    axes: {
+      xTitle: "Quarter",
+      x: { majorGridlines: true, numberFormat: "@" },
+      y: {
+        min: 0,
+        max: 50,
+        majorUnit: 10,
+        numberFormat: "#,##0",
+        majorGridlines: false,
+        minorGridlines: true,
+      },
+    },
+    series: base.series.map((series) => ({
+      ...series,
+      fill: "#1f6fd1",
+      line: { color: "accent1", width: 2.25, dash: "roundDot" },
+      marker: { symbol: "diamond", size: 7 },
+      dataLabels: { value: false, category: true, seriesName: true, position: "center" },
+    })),
+  };
+}
+
 /** `data` owns `own`, which reads itself; `other` owns `cross`, which reads `data`. */
 function workbook(): Workbook {
   return {
@@ -95,7 +129,7 @@ function snapshot_with(charts: unknown[], row_count = ROWS): unknown {
 }
 
 describe("chart persistence", () => {
-  it("round-trips charts through a snapshot, including cross-sheet sources and #REF!", () => {
+  it("round-trips charts through a snapshot, including cross-sheet sources, #REF! and formatting", () => {
     const source = workbook();
     const own = source.sheets[0]?.charts?.[0];
     if (!own) throw new Error("fixture chart missing");
@@ -103,7 +137,7 @@ describe("chart persistence", () => {
     const owner = source.sheets[0];
     if (!owner) throw new Error("fixture sheet missing");
     // Identifiers in reverse order, so the round trip must keep the drawing order, not sort it.
-    owner.charts = [chart("z-last-id"), own, chart("a-first-id")];
+    owner.charts = [chart("z-last-id"), own, chart("a-first-id"), formatted_chart("formatted")];
     const { store } = setup(source);
 
     const exported = store.exportSnapshot();

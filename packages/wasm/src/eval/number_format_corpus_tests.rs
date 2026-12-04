@@ -444,8 +444,8 @@ const EXPECTED: &[(&str, u64)] = &[
     ("TEXT \"m/d/yyyy\"", 0x7ca0fd7245fdb1f7),
     ("TEXT \"yyyy-mm-dd hh:mm:ss\"", 0x10cd3bdd2a77673f),
     ("TEXT \"hh:mm\"", 0x279f8af883556c78),
-    ("TEXT \"d-mmm-yy\"", 0xb9f4b156515a176b),
-    ("TEXT \"[h]:mm\"", 0xb9f4b156515a176b),
+    ("TEXT \"d-mmm-yy\"", 0xfa1f3bf4d92e1412),
+    ("TEXT \"[h]:mm\"", 0x7b2a8b757c7bb9d8),
     ("TEXT \"0 \\\"pcs\\\";\\\"-\\\"0\"", 0x36ed1f976e9d164c),
     ("TEXT \"0.00;(0.00);\\\"-\\\"\"", 0xd43e66432741f1d7),
 ];

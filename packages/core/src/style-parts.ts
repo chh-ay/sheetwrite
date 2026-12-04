@@ -18,7 +18,8 @@ export type StylePart =
   | "tabs"
   | "charts"
   | "icons"
-  | "dashboard";
+  | "dashboard"
+  | "pivot-dialogs";
 
 /** Parts already found or warned about; each part is checked until one of those happens. */
 const settled_parts = new Set<StylePart>();

@@ -1,0 +1,189 @@
+interface FormulaAnalysis
+  export interface FormulaAnalysis {
+    readonly tokens: readonly FormulaToken[];
+    readonly references: readonly FormulaReference[];
+    readonly call: FormulaCall | null;
+    readonly completion: FormulaCompletion | null;
+    readonly diagnostics: readonly FormulaDiagnostic[];
+  }
+
+type FormulaArgument
+  export type FormulaArgument = FormulaScalar
+    | readonly (readonly FormulaScalar[])[];
+
+interface FormulaArgumentChoice
+  export interface FormulaArgumentChoice {
+    readonly value: string;
+    readonly description: string;
+  }
+
+interface FormulaArgumentMetadata
+  export interface FormulaArgumentMetadata {
+    readonly name: string;
+    readonly types: readonly string[];
+    readonly optional?: boolean;
+    readonly repeating?: boolean;
+    readonly choices?: readonly FormulaArgumentChoice[];
+  }
+
+interface FormulaCall
+  export interface FormulaCall {
+    readonly name: string;
+    readonly from: number;
+    readonly to: number;
+    readonly argumentIndex: number;
+    readonly function: FormulaFunctionMetadata | undefined;
+    readonly argument: FormulaArgumentMetadata | undefined;
+  }
+
+interface FormulaCellPosition
+  export interface FormulaCellPosition {
+    readonly row: number;
+    readonly col: number;
+  }
+
+interface FormulaCompletion
+  export interface FormulaCompletion {
+    readonly from: number;
+    readonly to: number;
+    readonly matches: readonly FormulaCompletionItem[];
+  }
+
+interface FormulaCompletionItem
+  export interface FormulaCompletionItem {
+    readonly kind: FormulaCompletionKind;
+    readonly name: string;
+    readonly insert: string;
+    readonly description: string;
+    readonly function?: FormulaFunctionMetadata;
+  }
+
+type FormulaCompletionKind
+  export type FormulaCompletionKind = "function"
+    | "name"
+    | "table"
+    | "column"
+    | "choice";
+
+interface FormulaDiagnostic
+  export interface FormulaDiagnostic {
+    readonly from: number;
+    readonly to: number;
+    readonly message: string;
+    readonly incomplete: boolean;
+  }
+
+type FormulaFunction
+  export type FormulaFunction = (...arguments_: readonly FormulaArgument[]) => FormulaScalar;
+
+interface FormulaFunctionDefinition
+  export interface FormulaFunctionDefinition {
+    readonly metadata: FormulaFunctionMetadata;
+    readonly implementation: FormulaFunction;
+  }
+
+interface FormulaFunctionMetadata
+  export interface FormulaFunctionMetadata {
+    readonly name: string;
+    readonly description: string;
+    readonly arguments: readonly FormulaArgumentMetadata[];
+    readonly returnKind: string;
+    readonly examples?: readonly string[];
+    readonly volatile?: boolean;
+  }
+
+interface FormulaNames
+  export interface FormulaNames {
+    readonly names: readonly string[];
+    readonly tables: readonly FormulaTableNames[];
+    readonly cellTable?: string;
+  }
+
+type FormulaPreview
+  export type FormulaPreview =
+    | {
+    readonly status: "value";
+    readonly value: FormulaPreviewValue
+  }
+    | {
+    readonly status: "array";
+    readonly rows: number;
+    readonly cols: number;
+    readonly first: FormulaPreviewValue;
+  }
+    | {
+    readonly status: "unavailable";
+    readonly reason: FormulaPreviewUnavailable
+  };
+
+type FormulaPreviewUnavailable
+  export type FormulaPreviewUnavailable =
+    | "unsafe-function"
+    | "cost-limit"
+    | "loading"
+    | "syntax";
+
+type FormulaPreviewValue
+  export type FormulaPreviewValue = number
+    | string
+    | boolean
+    | null
+    | {
+    readonly error: string
+  };
+
+interface FormulaReference
+  export interface FormulaReference {
+    readonly from: number;
+    readonly to: number;
+    readonly sheet: string | null;
+    readonly start: FormulaCellPosition;
+    readonly end: FormulaCellPosition;
+    readonly colorIndex: number;
+  }
+
+type FormulaScalar
+  export type FormulaScalar = number
+    | string
+    | boolean
+    | null;
+
+interface FormulaTableNames
+  export interface FormulaTableNames {
+    readonly name: string;
+    readonly columns: readonly string[];
+  }
+
+interface FormulaToken
+  export interface FormulaToken {
+    readonly kind: FormulaTokenKind;
+    readonly from: number;
+    readonly to: number;
+  }
+
+type FormulaTokenKind
+  export type FormulaTokenKind =
+    | "number"
+    | "string"
+    | "boolean"
+    | "error"
+    | "function"
+    | "reference"
+    | "sheet"
+    | "name"
+    | "operator"
+    | "separator"
+    | "paren"
+    | "invalid";
+
+function analyzeFormula
+  (text: string, cursor: number, functions: readonly FormulaFunctionMetadata[], names?: FormulaNames): FormulaAnalysis
+
+function functionsAddon
+  (functions?: readonly FormulaFunctionDefinition[]): SheetwriteAddon<readonly FormulaFunctionDefinition[]>
+
+function listFunctions
+  (store: Store): Promise<readonly FormulaFunctionMetadata[]>
+
+function previewFormula
+  (store: Store, cell: CellAddress, text: string): FormulaPreview

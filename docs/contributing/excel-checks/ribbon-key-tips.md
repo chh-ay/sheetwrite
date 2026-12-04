@@ -18,6 +18,6 @@ Check in Microsoft 365 Excel for Windows, en-US, with a new workbook and the win
 5. **Data** (A): Get Data PN, Refresh All R then A, Queries & Connections O, Edit Links K, Sort A to Z SA, Sort Z to A SD, Sort SS, Filter T, Clear C, Reapply Y, Data Validation V then V, Group G then G, Ungroup U then U. Write down the letters of Manage Data Model and Relationships; Sheetwrite has none yet.
 6. **Review** (R): write down the letters of Notes and of its New Note, Previous Note, Next Note, Show/Hide Note and Show All Notes; Sheetwrite has none yet.
 7. **View** (W): Freeze Panes F (Freeze Panes F, Freeze Top Row R, Freeze First Column C). Write down the letters of Zoom and 100%; Sheetwrite has none yet.
-8. Select a cell of a table and write down the KeyTip of **Table Design** (Sheetwrite: JT); select a cell of a PivotTable and write down those of **PivotTable Analyze** and **Design**.
+8. Select a cell of a table and write down the KeyTip of **Table Design** (Sheetwrite: JT); select a cell of a PivotTable and write down those of **PivotTable Analyze** and **Design** (Sheetwrite: JT and JY).
 
 Record each letter that differs from Sheetwrite's.
