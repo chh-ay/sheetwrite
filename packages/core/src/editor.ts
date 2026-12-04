@@ -12,6 +12,7 @@ import { FormulaAssist } from "./formula-assist.js";
 import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
+import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { CellAlign, CellFormat } from "./types/cell.js";
 import type { CellMode } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -92,6 +93,20 @@ export interface EditorLook {
 }
 
 /**
+ * The CSS `text-align` the editor shows each cell alignment with: Fill and
+ * Center Across Selection edit as the text they repeat or center does.
+ */
+const EDITOR_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "left",
+  justify: "justify",
+  centerAcrossSelection: "center",
+  distributed: "center",
+};
+
+/**
  * Put on the declarations of `look` that differ from what `.sheetwrite-editor`
  * (grid.css) already gives the editor: the theme's font and colour, left
  * alignment, no decoration and the cell padding at zoom 1.
@@ -99,7 +114,7 @@ export interface EditorLook {
 function write_look(style: CSSStyleDeclaration, look: EditorLook, theme: Theme): void {
   if (look.font !== theme.font) style.font = look.font;
   if (look.color !== theme.fg) style.color = look.color;
-  if (look.align !== "left") style.textAlign = look.align;
+  if (look.align !== "left") style.textAlign = EDITOR_TEXT_ALIGN[look.align];
   if (look.decoration !== "none") style.textDecoration = look.decoration;
   if (look.pad !== cellPadding(1)) style.setProperty("--sheetwrite-cell-pad", `${look.pad}px`);
 }
@@ -145,11 +160,17 @@ export interface BeginEditOptions {
   /** The editor's cell mode changed: Enter, Edit, or Point after a picked reference. */
   onMode?: (mode: EditorMode) => void;
   /**
-   * Excel refuses to store a formula that does not parse: show `message`,
-   * which explains the problem, and resolve once the user has closed it.
-   * The edit stays open meanwhile.
+   * Excel refuses to store a formula that does not parse, calls a function
+   * with the wrong number of arguments, or gives a value where a reference
+   * must be: show `message`, which explains the problem, and resolve once
+   * the user has closed it. The edit stays open meanwhile.
    */
   onRefuse?: (message: string) => Promise<void>;
+  /**
+   * The functions formulas can call, by upper-case name, for the argument
+   * counts Enter checks; empty until the list has loaded.
+   */
+  functions?: () => ReadonlyMap<string, FormulaFunctionMetadata>;
 }
 
 /** What the textarea's last sizing depended on; equal inputs give the same height. */
@@ -506,7 +527,7 @@ export class EditController {
         : ta.value;
     const formula = value.trim();
     if (formula.length > 1 && formula.startsWith("=")) {
-      const entry = formulaEntry(formula);
+      const entry = formulaEntry(formula, opts.functions?.());
       if (typeof entry !== "string") {
         this.refuse(entry, value.length - value.trimStart().length);
         return false;
