@@ -127,6 +127,13 @@ import {
 } from "../saved-query.js";
 import { canAddSheetSnapshot } from "../sheet-lifecycle.js";
 import { operationAcceptsSheetName, validateSheetName } from "../sheet-name.js";
+import {
+  MAX_SLICERS_PER_SHEET,
+  rebaseSlicers,
+  sanitizeSlicer,
+  slicerAdmitted,
+  workbookSlicers,
+} from "../slicers.js";
 import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
@@ -173,6 +180,7 @@ import type {
   PivotResultView,
   PivotSourceField,
 } from "../types/pivot.js";
+import type { SheetSlicer } from "../types/slicer.js";
 import type {
   CellLoadState,
   ClipboardWindowView,
@@ -462,6 +470,7 @@ interface MovedItems {
   readonly hyperlinks: ReadonlyArray<readonly [SheetId, readonly CellHyperlink[]]>;
   readonly tables: readonly WorkbookTable[];
   readonly charts: ReadonlyMap<Sheet, readonly ChartDefinition[]> | null;
+  readonly slicers: SheetSlicer[] | undefined;
 }
 
 /**
@@ -1192,6 +1201,13 @@ export class StoreDataEngine {
       this.flush_pivots();
     } finally {
       this.commit_engine_sources();
+    }
+  }
+
+  /** Marks the sheets of the slicers and timelines that filter `pivot`: their hidden pivots read its filters. */
+  private mark_slicer_sheets(pivot: string): void {
+    for (const { sheet, slicer } of workbookSlicers(this.workbook.sheets)) {
+      if (slicer.pivots.includes(pivot)) this.pivot_sheets_dirty.add(sheet);
     }
   }
 
@@ -3819,6 +3835,26 @@ export class StoreDataEngine {
         return true;
       }
 
+      case "setSlicer": {
+        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const slicer = sanitizeSlicer(patch.slicer);
+        if (!sheet || !slicer || !slicerAdmitted(slicer, sheet, this.workbook.sheets)) return false;
+        const slicers = upsertById(sheet.slicers ?? [], slicer, MAX_SLICERS_PER_SHEET);
+        if (!slicers) return false;
+        sheet.slicers = slicers;
+        // The slicer lists its items through hidden pivots of its sheet.
+        this.pivot_sheets_dirty.add(sheet.id);
+        return true;
+      }
+
+      case "removeSlicer": {
+        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        if (!sheet?.slicers?.some((slicer) => slicer.id === patch.id)) return false;
+        sheet.slicers = sheet.slicers.filter((slicer) => slicer.id !== patch.id);
+        this.pivot_sheets_dirty.add(sheet.id);
+        return true;
+      }
+
       case "setValidationRule": {
         const sheet = this.sheets.sheetMeta(patch.sheet);
         const rule = {
@@ -4105,6 +4141,7 @@ export class StoreDataEngine {
         const pivot = clonePivot(patch.pivot);
         sheet.pivots = upsertById(sheet.pivots ?? [], pivot);
         this.pivot_sheets_dirty.add(sheet.id);
+        this.mark_slicer_sheets(pivot.id);
         return true;
       }
 
@@ -4115,6 +4152,7 @@ export class StoreDataEngine {
         // Free the output now, not at the barrier: a later write in the same
         // batch may target the cells, and the engine refuses writes into output.
         this.sync_pivots(sheet);
+        this.mark_slicer_sheets(patch.id);
         return true;
       }
 
@@ -4463,6 +4501,7 @@ export class StoreDataEngine {
       // Only a column move puts table metadata back; see `restore_moved_tables`.
       tables: axis === "column" ? cloneJsonValue(sheet.tables ?? []) : [],
       charts: this.capture_charts(),
+      slicers: sheet.slicers,
     };
   }
 
@@ -4503,6 +4542,9 @@ export class StoreDataEngine {
 
     if (axis === "column") this.restore_moved_tables(sheet, moved.tables, move_at);
     this.restore_moved_charts(moved.charts, { ...formula_edit, sheet: sheet.id, axis });
+    if (moved.slicers) {
+      sheet.slicers = rebaseSlicers(moved.slicers, { ...formula_edit, sheet: sheet.id, axis });
+    }
     this.window_reader.conditionalRulesChanged(sheet.id);
     // A named range changes as a formula's range does, so formulas that use
     // the name and formulas that use the range read the same cells.
@@ -4840,9 +4882,14 @@ export class StoreDataEngine {
     }
   }
 
-  /** Rewrite every chart that is anchored on, or reads from, the edited sheet. */
+  /**
+   * Rewrite every chart that is anchored on, or reads from, the edited
+   * sheet, and move the slicers and timelines anchored on it.
+   */
   private rebase_charts(edit: ChartAxisEdit): void {
     this.rewrite_charts((chart, owner_id) => rebaseChartAxis(chart, owner_id, edit));
+    const owner = this.workbook.sheets.find((sheet) => sheet.id === edit.sheet);
+    if (owner?.slicers) owner.slicers = rebaseSlicers(owner.slicers, edit);
   }
 
   /**
@@ -4949,6 +4996,26 @@ export class StoreDataEngine {
       }
 
       sheet.pivots = snapshot.pivots.map(clonePivot);
+      this.pivot_sheets_dirty.add(sheet.id);
+    }
+
+    // Slicers name pivots of any sheet, this one's included.
+    if (snapshot.slicers?.length) {
+      if (snapshot.slicers.length > MAX_SLICERS_PER_SHEET) return false;
+      const sheets = [...this.workbook.sheets, sheet];
+      const slicers: SheetSlicer[] = [];
+      sheet.slicers = slicers;
+      for (const source of snapshot.slicers) {
+        const slicer = sanitizeSlicer(source);
+        if (
+          !slicer ||
+          slicers.some((other) => other.id === slicer.id) ||
+          !slicerAdmitted(slicer, sheet, sheets)
+        ) {
+          return false;
+        }
+        slicers.push(slicer);
+      }
       this.pivot_sheets_dirty.add(sheet.id);
     }
 

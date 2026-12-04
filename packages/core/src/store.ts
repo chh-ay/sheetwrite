@@ -1143,8 +1143,15 @@ export class SheetwriteStore implements Store {
     const layout_touched = new Set<SheetId>();
     for (const patch of patches) {
       // A native chart reads cells but changes neither values nor layout, so retained
-      // drawings and charts stay valid beside it.
-      if (patch.op === "setChart" || patch.op === "removeChart") continue;
+      // drawings and charts stay valid beside it; a slicer writes no cell either.
+      if (
+        patch.op === "setChart" ||
+        patch.op === "removeChart" ||
+        patch.op === "setSlicer" ||
+        patch.op === "removeSlicer"
+      ) {
+        continue;
+      }
       if (
         patch.op === "setNamedRange" ||
         patch.op === "removeNamedRange" ||

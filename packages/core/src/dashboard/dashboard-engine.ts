@@ -15,9 +15,16 @@ import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem, DashboardSlicerItem } from "../types/dashboard.js";
 import type { Sheet } from "../types/document.js";
+import type { Slicer, Timeline } from "../types/slicer.js";
 import type { Store } from "../types/store.js";
 import { type PivotOutputRead, pivotChartView } from "./dashboard-chart.js";
-import { dashboardPayload, type PivotViewPayload, worksheetPayload } from "./dashboard-payload.js";
+import {
+  dashboardPayload,
+  type PivotViewPayload,
+  slicerDataKey,
+  slicerItemsKey,
+  worksheetPayload,
+} from "./dashboard-payload.js";
 
 /** Most values one slicer lists; more would not fit a box and would read every row. */
 const MAX_SLICER_VALUES = 1_000;
@@ -38,10 +45,10 @@ export function slicerOverridesOf(store: Store): Map<string, CellScalar[] | null
   return overrides;
 }
 
-/** What the engine computes for `sheet`: a dashboard's slicers and items, or a worksheet's chart copies. */
+/** What the engine computes for `sheet`: a dashboard's slicers and items, or a worksheet's chart copies and slicer pivots. */
 function payload_of(store: Store, sheet: Sheet): PivotViewPayload | undefined {
-  if (!isDashboard(sheet)) return worksheetPayload(sheet);
   const workbook = store.getWorkbook();
+  if (!isDashboard(sheet)) return worksheetPayload(sheet, workbook.sheets);
   return dashboardPayload(sheet, workbook.sheets, workbook.dataModel, slicerOverridesOf(store));
 }
 
@@ -141,12 +148,15 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
 /**
  * Let the engine of `store` compute the pivot views of `dashboards`, with
  * their slicer filters and hidden pivots, and of every sheet whose charts
- * read a pivot. Call it again after a read-only slicer selection changes.
+ * read a pivot or that holds slicers or timelines. Call it again after a
+ * read-only slicer selection changes.
  */
 export function applyPivotViews(store: Store, dashboards: readonly SheetId[]): void {
   const sheets = new Set(dashboards);
   for (const sheet of store.getWorkbook().sheets) {
-    if (sheet.charts?.some((chart) => chart.pivot !== undefined)) sheets.add(sheet.id);
+    if (sheet.charts?.some((chart) => chart.pivot !== undefined) || sheet.slicers?.length) {
+      sheets.add(sheet.id);
+    }
   }
   storeEngine(store)?.setPivotView((owner) => payload_of(store, owner)?.pivots, [...sheets]);
 }
@@ -207,4 +217,63 @@ export function slicerValuesOf(store: Store, item: DashboardSlicerItem): CellSca
     return seen.size < MAX_SLICER_VALUES;
   });
   return [...seen].sort(compareScalars);
+}
+
+/** One button of a worksheet slicer. */
+export interface SlicerItemView {
+  readonly value: CellScalar;
+  /** Whether some row has the item under the other filters of the slicer's first PivotTable. */
+  readonly hasData: boolean;
+}
+
+/** Blank items are null or empty text, depending on where they come from. */
+function same_item(left: CellScalar, right: CellScalar): boolean {
+  const blank = (value: CellScalar) => value === null || value === "";
+  return blank(left) ? blank(right) : left === right;
+}
+
+/**
+ * The items of worksheet slicer `slicer` on `sheet`, in the order it shows
+ * them, from its hidden pivots: one header cell, then one label per item.
+ * Null until the engine computes them, or when no PivotTable it filters is left.
+ */
+export function slicerItemsOf(
+  store: Store,
+  sheet: SheetId,
+  slicer: Slicer,
+): SlicerItemView[] | null {
+  const items = pivotOutputOf(
+    store,
+    sheet,
+    hiddenPivotIndex(store, sheet, slicerItemsKey(slicer.id)),
+  );
+  if (items === null) return null;
+  const data =
+    slicer.itemsWithNoData === "show"
+      ? null
+      : pivotOutputOf(store, sheet, hiddenPivotIndex(store, sheet, slicerDataKey(slicer.id)));
+  const with_data = data?.cells.slice(1) ?? null;
+  return items.cells.slice(1).map((value) => ({
+    value,
+    hasData: with_data === null || with_data.some((entry) => same_item(entry, value)),
+  }));
+}
+
+/**
+ * The serials of the first and last date of a timeline's field, from its
+ * hidden pivot of their MIN and MAX: two captions over two values. Null
+ * until the engine computes them, or when the field holds no date.
+ */
+export function timelineDatesOf(
+  store: Store,
+  sheet: SheetId,
+  timeline: Timeline,
+): { first: number; last: number } | null {
+  const output = pivotOutputOf(
+    store,
+    sheet,
+    hiddenPivotIndex(store, sheet, slicerItemsKey(timeline.id)),
+  );
+  const [first, last] = output?.cells.slice(-2) ?? [];
+  return typeof first === "number" && typeof last === "number" ? { first, last } : null;
 }
