@@ -2374,6 +2374,12 @@ impl CellStore {
             | Func::IsRef
             | Func::Sheet
             | Func::Sheets => return self.eval_information_family(func, args, sheet, pass, depth),
+            // Excel refuses an argument to a function that takes none when
+            // the formula is entered, so the argument is never evaluated:
+            // `=PI(1/0)` is #VALUE!, not #DIV/0!.
+            Func::Pi | Func::True | Func::False | Func::Na if !args.is_empty() => {
+                return Value::Error(FormulaError::Value)
+            }
             Func::Today | Func::Now | Func::Rand | Func::RandBetween => {
                 return self.eval_volatile_family(func, args, sheet, pass, depth)
             }
@@ -2449,7 +2455,8 @@ impl CellStore {
             }
         }
 
-        let mut values = FuncAccumulator::default();
+        let mut values = FuncAccumulator::for_func(func);
+        let counts_errors = values.counts_errors();
         for arg in args {
             // An array parameter's values go straight into the accumulator.
             #[cfg(feature = "analysis")]
@@ -2458,8 +2465,8 @@ impl CellStore {
                 pass.results.call_frame(),
                 arg,
                 &mut |value| {
-                    if let Value::Error(error) = value {
-                        return Err(error);
+                    if let (Value::Error(error), false) = (&value, counts_errors) {
+                        return Err(*error);
                     }
                     values.push_range(value)
                 },
@@ -2489,7 +2496,7 @@ impl CellStore {
                         }
                         let shape = (matrix.rows, matrix.cols);
                         for value in &matrix.values {
-                            if let Value::Error(error) = value {
+                            if let (Value::Error(error), false) = (value, counts_errors) {
                                 return Value::Error(*error);
                             }
                             if let Err(error) = values.push_range(value.clone()) {
@@ -2501,8 +2508,8 @@ impl CellStore {
                     Some(Err(error)) => return Value::Error(error),
                     None => {
                         let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                        if let Value::Error(error) = value {
-                            return Value::Error(error);
+                        if let (Value::Error(error), false) = (&value, counts_errors) {
+                            return Value::Error(*error);
                         }
                         let pushed = if treats_cell_as_reference(func)
                             && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
@@ -2519,8 +2526,8 @@ impl CellStore {
                 }
             } else {
                 let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                if let Value::Error(error) = value {
-                    return Value::Error(error);
+                if let (Value::Error(error), false) = (&value, counts_errors) {
+                    return Value::Error(*error);
                 }
                 let pushed = if treats_cell_as_reference(func)
                     && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
@@ -2723,8 +2730,8 @@ impl CellStore {
                 } else {
                     self.eval_at(sheet, row, col, pass, depth + 1)
                 };
-                if let Value::Error(error) = value {
-                    return Err(error);
+                if let (Value::Error(error), false) = (&value, values.counts_errors()) {
+                    return Err(*error);
                 }
                 values.push_range(value)?;
             }
