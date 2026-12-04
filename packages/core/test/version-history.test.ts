@@ -537,16 +537,52 @@ describe("checkpoint content addressing", () => {
     expect((await archive.readVersion(second.id)).version).toBe(1);
   });
 
-  it("keeps the workbook default font in a checkpoint", async () => {
-    const archive = await open(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
-    const initial = snapshot();
-    const default_font = { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 };
-    initial.workbook.defaultFont = default_font;
+  it("reads back every workbook field a checkpoint holds", async () => {
+    const fields: Partial<WorkbookSnapshot["workbook"]>[] = [
+      {
+        dataModel: {
+          relationships: [],
+          measures: [
+            { id: "total", name: "Total", table: "orders", formula: "=SUM(orders[amount])" },
+          ],
+        },
+      },
+      {
+        queries: [
+          {
+            id: "regions",
+            name: "Regions",
+            source: {
+              kind: "host",
+              sourceId: "regions",
+              columns: [{ id: "code", name: "Code", type: "text" }],
+            },
+            steps: [],
+          },
+        ],
+      },
+      {
+        externalLinks: [
+          {
+            book: "Budget.xlsx",
+            target: "Budget.xlsx",
+            sheets: [{ name: "Annual", cells: [{ row: 0, col: 0, value: 7 }] }],
+          },
+        ],
+      },
+      { defaultFont: { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 } },
+    ];
 
-    await archive.initialize(initial, 0);
-    const version = await archive.saveVersion("First", "alice", 0);
+    for (const field of fields) {
+      const archive = await open(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
+      const initial = snapshot();
+      Object.assign(initial.workbook, field);
 
-    expect((await archive.readVersion(version.id)).workbook.defaultFont).toEqual(default_font);
+      await archive.initialize(initial, 0);
+      const version = await archive.saveVersion("First", "alice", 0);
+
+      expect((await archive.readVersion(version.id)).workbook).toMatchObject(field);
+    }
   });
 
   it("requires a complete, correctly versioned checkpoint before advancing its durable head", async () => {

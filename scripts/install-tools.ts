@@ -3,11 +3,9 @@ import { chmod, copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { chromium } from "@playwright/test";
-
 import { runInherited } from "./script-io.js";
 import { pinnedBinaryenDirectory } from "./wasm-opt-cache.js";
-import { BINARYEN_VERSION, WASM_PACK_VERSION } from "./workspace-tooling.js";
+import { BINARYEN_VERSION, MBX_VERSION, WASM_PACK_VERSION } from "./workspace-tooling.js";
 
 /**
  * Installs the reviewed tools that builds and checks run:
@@ -15,6 +13,8 @@ import { BINARYEN_VERSION, WASM_PACK_VERSION } from "./workspace-tooling.js";
  *   bun scripts/install-tools.ts wasm-pack     checksum-pinned wasm-pack, into Cargo's bin directory
  *   bun scripts/install-tools.ts rust-checks   checksum-pinned `typos` and `cargo-deny`, which
  *                                              `bun scripts/rust-lint.ts` runs, into the same place
+ *   bun scripts/install-tools.ts mbx           checksum-pinned mbx (mr boxington), the Cargo
+ *                                              compiler cache CI runs, into the same place
  *   bun scripts/install-tools.ts chromium      the locked Playwright Chromium
  *   bun scripts/install-tools.ts wasm-opt      checksum-pinned binaryen, where the wasm-opt cache
  *                                              runs it (it also installs it on first use)
@@ -107,6 +107,27 @@ const CARGO_DENY: ToolReleases = {
   "linux-x64": cargo_deny_release(
     "x86_64-unknown-linux-musl",
     "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c",
+  ),
+};
+
+const mbx_release = (target: string, sha256: string): ToolRelease => ({
+  url: `https://github.com/jdx/mr-boxington/releases/download/v${MBX_VERSION}/mbx-${target}.tar.gz`,
+  sha256,
+  member: "mbx",
+});
+
+const MBX: ToolReleases = {
+  "darwin-arm64": mbx_release(
+    "aarch64-apple-darwin",
+    "6bde64094dc8555e4ff4ce62176fba290ce8d1c95f2d97897ae1216dfc9cefa6",
+  ),
+  "linux-arm64": mbx_release(
+    "aarch64-unknown-linux-musl",
+    "e2cb5d95ecb2cf84dc6ae2de0d65b24e1078f21e5ca87dd3ad86627d09befdaf",
+  ),
+  "linux-x64": mbx_release(
+    "x86_64-unknown-linux-musl",
+    "2059df53825af2235946bb838b927b775e81a1268541e45edccce038020adfbc",
   ),
 };
 
@@ -211,6 +232,9 @@ export async function installBinaryen(): Promise<void> {
 
 /** Why Chromium cannot start, or undefined when it starts. */
 async function chromium_start_failure(): Promise<string | undefined> {
+  // Not a static import: Rust jobs install mbx and wasm-pack before, or
+  // without, `bun install`, so @playwright/test may not be installed yet.
+  const { chromium } = await import("@playwright/test");
   try {
     const browser = await chromium.launch({ headless: true });
     await browser.close();
@@ -249,6 +273,7 @@ const INSTALLERS: Readonly<Record<string, () => Promise<void>>> = {
     await install_binary("typos", TYPOS);
     await install_binary("cargo-deny", CARGO_DENY);
   },
+  mbx: () => install_binary("mbx", MBX),
   chromium: install_chromium,
   "wasm-opt": installBinaryen,
 };
