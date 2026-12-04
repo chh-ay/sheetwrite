@@ -17,6 +17,7 @@ import { Island } from "../islands/Island.js";
 import { DataModelStage } from "../showcases/data-model/DataModelStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
+import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
 import artStylesheet from "../art/art.css?url";
 import stylesheet from "../styles/showcases/data-model.css?url";
@@ -85,18 +86,31 @@ function DataModelShowcase() {
         guide={{ href: "/docs/features/analysis/data-model/", label: "Read the data model guide" }}
         id="data-model"
         stage={
-          <Island
-            component={DataModelStage}
-            name="showcase-data-model"
-            props={{
-              pending: PENDING_SNAPSHOT,
-              rowFields: (Object.keys(ROW_FIELDS) as RowFieldId[]).map((id) => ({
-                value: id,
-                label: ROW_FIELDS[id].label,
-              })),
-              unknownProduct: UNKNOWN_PRODUCT,
-            }}
-          />
+          <>
+            <Island
+              component={DataModelStage}
+              name="showcase-data-model"
+              props={{
+                pending: PENDING_SNAPSHOT,
+                rowFields: (Object.keys(ROW_FIELDS) as RowFieldId[]).map((id) => ({
+                  value: id,
+                  label: ROW_FIELDS[id].label,
+                })),
+                unknownProduct: UNKNOWN_PRODUCT,
+              }}
+            />
+            <Island
+              component={ExcelDownload}
+              hydrate="visible"
+              name="showcase-excel-download"
+              props={{
+                filename: "sheetwrite-data-model.xlsx",
+                opens:
+                  "Excel shows the tables, and the pivot's current values as plain cells, without a data model: no relationships, no measure and no PivotTable.",
+                check: "showcase-download-data-model",
+              }}
+            />
+          </>
         }
         task={
           <>

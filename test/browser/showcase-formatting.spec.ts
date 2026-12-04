@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import { expect, fitsViewport, nextFrames, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 declare global {
   interface Window {
@@ -47,6 +48,20 @@ test("formatting controls change the live budget and XLSX preserves the edited s
       REVENUE,
     ),
   ).toBe("General");
+
+  // Format Cells opens on B3:C3 with Excel's tabs; Ctrl+1 in the grid opens it too.
+  const format_cells = page.getByRole("dialog", { name: "Format Cells", exact: true });
+  await page.getByRole("button", { name: "Format Cells (Ctrl+1)", exact: true }).click();
+  await expect(format_cells).toBeVisible();
+  for (const tab of ["Number", "Alignment", "Font", "Border", "Fill"]) {
+    await expect(format_cells.getByRole("tab", { name: tab, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(format_cells).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+Digit1");
+  await expect(format_cells).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(format_cells).toBeHidden();
   await page.getByRole("button", { name: "Export, then re-import XLSX", exact: true }).click();
   await expect(page.getByTestId("formatting-roundtrip")).toContainText("Verified");
   await expect(page.getByTestId("formatting-roundtrip")).toContainText("0 differences");
@@ -149,4 +164,21 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
     if (step > 0) expect(shifted.equals(before)).toBe(false);
     expect((await repainted()).equals(shifted), `after steps of ${step} px`).toBe(true);
   }
+});
+
+test("Download .xlsx writes the edited styles and the conditional rule for Excel", async ({
+  page,
+}) => {
+  await page.goto("/showcases/formatting/");
+  await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await page.getByRole("button", { name: "Bold, fill and outline B3:C3", exact: true }).click();
+  await pick(page, "Font", "Georgia");
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-formatting.xlsx");
+  const styles = parts.get("xl/styles.xml") ?? "";
+  expect(styles).toContain('<name val="Georgia"/>');
+  expect(styles).toContain('rgb="FFDDF2E7"');
+  expect(parts.get("xl/worksheets/sheet1.xml")).toContain(
+    '<cfRule type="cellIs" dxfId="0" priority="1" operator="lessThan"><formula>0</formula>',
+  );
 });

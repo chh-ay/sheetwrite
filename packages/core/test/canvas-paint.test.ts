@@ -2,6 +2,7 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   blitScroll,
+  cellAlign,
   filterButtonHitRect,
   filterButtonRect,
   filterTextRight,
@@ -262,6 +263,10 @@ it("lets a per-cell style override the column cellStyle", () => {
   const ctx = render(view, layout, UNIFORM_VIEWPORT);
   expect(ctx.fillRects.find((r) => r.y === HEADER_HEIGHT)?.fillStyle).toBe("#0000ff");
   expect(ctx.fillRects.filter((r) => r.fillStyle === "#ff0000").length).toBe(2);
+});
+
+it("right-aligns a date under General alignment, as Excel does with every number", () => {
+  expect(cellAlign({}, 46023, "date")).toBe("right");
 });
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
