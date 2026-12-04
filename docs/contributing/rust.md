@@ -121,6 +121,13 @@ count.
 Windows builds keep `wasm-pack`'s own `wasm-opt`: the shim is a POSIX shell
 script.
 
+**In CI.** Each job that runs Cargo installs the pinned mbx
+(`bun scripts/install-tools.ts mbx`, version `MBX_VERSION` in
+`scripts/workspace-tooling.ts`) and runs its GitHub Action, which restores
+that job's compiled crates from the GitHub Actions cache. The Canonical
+Artifacts job also restores the `wasm-opt` store. Pushes to `develop`, and the
+docs build of a release, save new entries; pull requests only restore them.
+
 ## Lint policy
 
 What the lint set asks for, and how to satisfy it here.
