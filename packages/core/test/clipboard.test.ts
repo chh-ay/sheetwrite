@@ -384,6 +384,29 @@ describe("ClipboardController", () => {
     expect([h.value(2, 2), h.formula(2, 2)]).toEqual([15, null]);
   });
 
+  // A typed #N/A is an error value in Excel; a paste, a paste of values and a
+  // paste from another app keep it one.
+  it("keeps a typed error constant an error through copy, paste and paste values", async () => {
+    const h = clipboard_harness();
+    h.apply([{ op: "set", addr: h.at(0, 1), value: { kind: "error", error: "#N/A" } }]);
+    const error_at = (row: number, col: number) => h.store.getCell(h.at(row, col)).error;
+
+    await h.copy(0, 1);
+    await h.paste(2, 1);
+    h.select(3, 1);
+    await h.clipboard.pasteValues();
+    h.clip.items = [];
+    h.clip.text = "#DIV/0!\t'#N/A";
+    await h.paste(4, 1);
+
+    expect([error_at(2, 1), error_at(3, 1), error_at(4, 1), error_at(4, 2)]).toEqual([
+      "#N/A",
+      "#N/A",
+      "#DIV/0!",
+      undefined,
+    ]);
+  });
+
   it("neutralizes injection prefixes in external text, never producing a formula", async () => {
     const h = clipboard_harness();
     h.clip.text = "=SUM(A1)\tsafe";
