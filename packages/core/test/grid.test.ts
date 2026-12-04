@@ -12,9 +12,9 @@ import {
   measureMaxElementHeight,
 } from "../src/grid.js";
 import { releaseEngineMemory } from "../src/index.js";
+import { pivotFitHostOf } from "../src/pivot-fit.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import { pivotFitHostOf } from "../src/pivot-fit.js";
 import { registerGridTransactionAdmission } from "../src/transaction-admission.js";
 import type {
   ApplyTransactionResult,

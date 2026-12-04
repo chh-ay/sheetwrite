@@ -8,8 +8,8 @@
 // same widths.
 
 import { isDashboard } from "../dashboard.js";
-import { withoutSavedOutput } from "../pivot.js";
 import { pivotFitHostOf } from "../pivot-fit.js";
+import { withoutSavedOutput } from "../pivot.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid } from "../types/grid.js";

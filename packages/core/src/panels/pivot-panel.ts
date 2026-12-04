@@ -37,6 +37,7 @@ import {
   rejectionMessage,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
+import { pivotFieldItems } from "./pivot-items.js";
 import {
   AGGREGATION_LABELS,
   AREA_MENU_NAMES,
@@ -62,7 +63,6 @@ import {
   type PivotFieldKind,
   type PivotPlacement,
 } from "./pivot-model.js";
-import { pivotFieldItems } from "./pivot-items.js";
 import { updatePivot } from "./pivot-update.js";
 
 /** The badge of a measure in the field list, as Excel marks measures with fx. */

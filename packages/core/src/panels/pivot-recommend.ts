@@ -33,7 +33,10 @@ const MAX_CATEGORIES = 3;
 const MAX_MEASURES = 2;
 
 /** The layouts to offer for a source whose columns are `fields`, best first. */
-export function recommendPivots(fields: readonly RecommendField[], dataRows: number): Recommendation[] {
+export function recommendPivots(
+  fields: readonly RecommendField[],
+  dataRows: number,
+): Recommendation[] {
   const categories = fields
     .filter(
       (field) =>

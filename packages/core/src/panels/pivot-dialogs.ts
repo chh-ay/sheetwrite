@@ -6,7 +6,6 @@
 // through the public Grid API, with Excel's update options (pivot-update.ts).
 
 import { scanColumnValues } from "../data-window-reads.js";
-import { alertDialog, type DialogHost, openDialog } from "../dialog.js";
 import {
   dialogCheckbox,
   dialogField,
@@ -15,6 +14,7 @@ import {
   dialogTabs,
   dialogTextBox,
 } from "../dialog-fields.js";
+import { alertDialog, type DialogHost, openDialog } from "../dialog.js";
 import { formatCellsDialog } from "../format-cells.js";
 import { numberFormatDateKind } from "../general-entry.js";
 import { dialogHostOf } from "../grid-dialogs.js";
@@ -237,7 +237,8 @@ export async function openValueFieldSettings(
       lineColor: theme.fg,
       numberOnly: true,
     }).result;
-    if (format !== null && "numberFormat" in format.style) number_format = format.style.numberFormat;
+    if (format !== null && "numberFormat" in format.style)
+      number_format = format.style.numberFormat;
     await openValueFieldSettings(grid, sheet, id, index, {
       ...typed,
       ...(number_format === undefined ? {} : { numberFormat: number_format }),
@@ -306,9 +307,7 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
     initialFocus: name,
     accept: () => {
       const problem =
-        name.value === pivot.name
-          ? null
-          : pivotNameProblem(grid.getPivots(sheet), id, name.value);
+        name.value === pivot.name ? null : pivotNameProblem(grid.getPivots(sheet), id, name.value);
       status.textContent = problem ?? "";
       if (problem !== null) name.focus();
       return problem === null;
@@ -350,7 +349,9 @@ function source_text(grid: Grid, source: PivotSource, sheet: SheetId): string {
     return formatRangeText(source.range, workbook.sheets, sheet);
   }
   const id = "table" in source ? source.table : source.model.table;
-  const table = workbook.sheets.flatMap((candidate) => candidate.tables ?? []).find((t) => t.id === id);
+  const table = workbook.sheets
+    .flatMap((candidate) => candidate.tables ?? [])
+    .find((t) => t.id === id);
   return table?.name ?? "";
 }
 
@@ -480,11 +481,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   const workbook = grid.store.getWorkbook();
   const anchor = context.pivot.anchor;
   const location = dialogTextBox(
-    formatRangeText(
-      { sheet, start: anchor, end: anchor },
-      workbook.sheets,
-      grid.getActiveSheet(),
-    ),
+    formatRangeText({ sheet, start: anchor, end: anchor }, workbook.sheets, grid.getActiveSheet()),
     MAX_PIVOT_NAME,
   ) as HTMLInputElement;
   location.spellcheck = false;
@@ -504,7 +501,11 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
     initialFocus: location,
     accept: () => {
       if (where.value() === "new") return true;
-      const parsed = parseRangeText(location.value.trim().replace(/^=/, ""), workbook.sheets, grid.getActiveSheet());
+      const parsed = parseRangeText(
+        location.value.trim().replace(/^=/, ""),
+        workbook.sheets,
+        grid.getActiveSheet(),
+      );
       if ("error" in parsed) {
         status.textContent = LOCATION_ERROR;
         location.focus();
@@ -522,7 +523,10 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   if (target === null) {
     const added = new_pivot_sheet(grid.store.getWorkbook().sheets);
     destination = { sheet: added.id, ...NEW_SHEET_ANCHOR };
-    patches = [{ op: "addSheet", sheet: added }, ...move_patches(sheet, context.pivot, destination)];
+    patches = [
+      { op: "addSheet", sheet: added },
+      ...move_patches(sheet, context.pivot, destination),
+    ];
   } else {
     destination = target;
     patches = move_patches(sheet, context.pivot, destination);
@@ -629,7 +633,11 @@ function preview_table(
   const column_totals = new Map<CellScalar, number>();
   labels.forEach((label, row) => {
     const cell = measured[row] ?? null;
-    const amount = counts ? Number(cell !== null && cell !== "") : typeof cell === "number" ? cell : 0;
+    const amount = counts
+      ? Number(cell !== null && cell !== "")
+      : typeof cell === "number"
+        ? cell
+        : 0;
     const key = across?.[row] ?? null;
     const by_column = sums.get(label) ?? new Map<CellScalar, number>();
     by_column.set(key, (by_column.get(key) ?? 0) + amount);
@@ -638,7 +646,9 @@ function preview_table(
   });
   const row_items = [...sums.keys()].sort(compareScalars);
   const column_items =
-    across === undefined ? [] : [...column_totals.keys()].sort(compareScalars).slice(0, PREVIEW_COLUMNS);
+    across === undefined
+      ? []
+      : [...column_totals.keys()].sort(compareScalars).slice(0, PREVIEW_COLUMNS);
 
   const line = (cells: readonly string[], header = false): void => {
     const tr = table.insertRow();
@@ -699,13 +709,16 @@ export async function openRecommendedPivots(grid: Grid, of?: PivotSource): Promi
   const show = (index: number): void => {
     const chosen = suggestions[index];
     preview.replaceChildren(
-      ...(chosen === undefined ? [] : [source_line("Preview", chosen.title), preview_table(chosen, columns, headers)]),
+      ...(chosen === undefined
+        ? []
+        : [source_line("Preview", chosen.title), preview_table(chosen, columns, headers)]),
     );
   };
   if (suggestions.length === 0) {
     const none = document.createElement("p");
     none.className = "sheetwrite-dialog-message";
-    none.textContent = "We can't recommend any PivotTables for this data. Insert a blank PivotTable and choose its fields.";
+    none.textContent =
+      "We can't recommend any PivotTables for this data. Insert a blank PivotTable and choose its fields.";
     body.append(none);
   }
   const list = dialogListbox(

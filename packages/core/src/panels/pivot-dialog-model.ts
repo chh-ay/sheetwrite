@@ -200,11 +200,7 @@ export type PivotPart = "labelsAndValues" | "values" | "labels" | "entire";
  * The ranges of `part` of an output laid out as `result` shows it on
  * `sheet`; empty when the output has no such cells.
  */
-export function pivotPartRanges(
-  result: PivotResultView,
-  sheet: SheetId,
-  part: PivotPart,
-): Range[] {
+export function pivotPartRanges(result: PivotResultView, sheet: SheetId, part: PivotPart): Range[] {
   const top = result.anchor.row;
   const left = result.anchor.col;
   const bottom = top + result.rows - 1;

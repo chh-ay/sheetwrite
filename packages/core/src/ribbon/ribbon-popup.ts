@@ -3,7 +3,13 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
-import { drillsDown, fitPopup, type PopupPlacement, popupPosition, showInSurface } from "../menu-surface.js";
+import {
+  drillsDown,
+  fitPopup,
+  type PopupPlacement,
+  popupPosition,
+  showInSurface,
+} from "../menu-surface.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };

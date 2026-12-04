@@ -116,12 +116,17 @@ describe("UndoManager joined steps", () => {
 
   it.each([
     ["a remote operation", (history: UndoManager) => history.seal()],
-    ["an undo and redo", (history: UndoManager) => {
-      history.undo();
-      history.redo();
-    }],
-    ["another local step", (history: UndoManager) =>
-      history.push(patches(width(2, 64)), [width(2, 90)], "Column Width")],
+    [
+      "an undo and redo",
+      (history: UndoManager) => {
+        history.undo();
+        history.redo();
+      },
+    ],
+    [
+      "another local step",
+      (history: UndoManager) => history.push(patches(width(2, 64)), [width(2, 90)], "Column Width"),
+    ],
   ])("records a step of its own after %s in between", (_, between) => {
     const history = new UndoManager();
     history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");

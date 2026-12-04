@@ -166,7 +166,9 @@ const select_part =
     const ranges = pivotPartRanges(result, focus.sheet, part);
     const [first] = ranges;
     if (first === undefined) return;
-    grid.setSelection(ranges.length === 1 ? { kind: "range", range: first } : { kind: "multi", ranges });
+    grid.setSelection(
+      ranges.length === 1 ? { kind: "range", range: first } : { kind: "multi", ranges },
+    );
   };
 
 const select: RibbonMenuSpec = {
@@ -262,7 +264,14 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
   shortLabel: "PivotTable",
   contextual: (grid) => selectedPivot(grid) !== null,
-  reduceOrder: ["pivotShow", "pivotTools", "pivotActions", "pivotData", "activeField", "pivotTable"],
+  reduceOrder: [
+    "pivotShow",
+    "pivotTools",
+    "pivotActions",
+    "pivotData",
+    "activeField",
+    "pivotTable",
+  ],
   groups: [
     {
       id: "pivotTable",
@@ -451,10 +460,27 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
   const region = pivotRegion(
     "",
     {
-      pivot: { id: "", name: "", source: { table: "" }, anchor: { row: 0, col: 0 }, rows: [0], columns: [], values: [], style },
+      pivot: {
+        id: "",
+        name: "",
+        source: { table: "" },
+        anchor: { row: 0, col: 0 },
+        rows: [0],
+        columns: [],
+        values: [],
+        style,
+      },
       row: 0,
       col: 0,
-      shape: { error: 0, row: 0, col: 0, rows: THUMBNAIL_ROWS, cols: THUMBNAIL_COLS, headerRows: 1, labelCols: 1 },
+      shape: {
+        error: 0,
+        row: 0,
+        col: 0,
+        rows: THUMBNAIL_ROWS,
+        cols: THUMBNAIL_COLS,
+        headerRows: 1,
+        labelCols: 1,
+      },
       // Item rows sit one level down; the last row is the Grand Total.
       depthAt: (data_row) => (data_row === last_row - 1 ? 0 : 1),
     },
@@ -467,7 +493,8 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
       cell.style.backgroundColor = cell_style?.backgroundColor ?? theme.bg;
       for (const side of ["top", "bottom"] as const) {
         const line = cell_style?.border?.[side];
-        if (line?.color !== undefined) cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
+        if (line?.color !== undefined)
+          cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
       }
       picture.appendChild(cell);
     }
