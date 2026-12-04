@@ -25,8 +25,8 @@ interface ToolRelease {
 /** Releases by `${process.platform}-${process.arch}`. */
 type ToolReleases = Readonly<Record<string, ToolRelease>>;
 
-const TYPOS_VERSION = "1.52.1";
-const CARGO_DENY_VERSION = "0.20.2";
+const TYPOS_VERSION = "1.53.0";
+const CARGO_DENY_VERSION = "0.22.3";
 
 const wasm_pack_release = (target: string, sha256: string): ToolRelease => {
   const name = `wasm-pack-v${WASM_PACK_VERSION}-${target}`;
@@ -52,45 +52,45 @@ const cargo_deny_release = (target: string, sha256: string): ToolRelease => ({
 const WASM_PACK: ToolReleases = {
   "darwin-arm64": wasm_pack_release(
     "aarch64-apple-darwin",
-    "0abff4a03d670b6c00ea31d0e1608a72407e355f3d3765e9c30eb45cd5b7e318",
+    "bcaf2a418ae39c874b072ea122fec58e11970862cbd8fd4eca2f00a17f76c536",
   ),
   "darwin-x64": wasm_pack_release(
     "x86_64-apple-darwin",
-    "d3f1a4a33e95f8f0d7801b024e08624c479999ac96aa150908b2394015cd0363",
+    "9387715ad345a1fe58751d60c80f49d9139957540728bafd0668d005a37cef62",
   ),
   "linux-arm64": wasm_pack_release(
     "aarch64-unknown-linux-musl",
-    "e17ef0806381c3a0acb9c9ddad643a49facaa5a2ecf657a421d4d8f3357a24b7",
+    "7004853c7925ae1984033b5f25866ec604bbc921ef956d5e6c5595bc5af6d30c",
   ),
   "linux-x64": wasm_pack_release(
     "x86_64-unknown-linux-musl",
-    "c09f971ecaed9a2efc80fdcea7a00ef6b53c7fadc8c57d1f61b53a6aa66b668a",
+    "410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2",
   ),
   "win32-x64": wasm_pack_release(
     "x86_64-pc-windows-msvc",
-    "518dc51180c7bc864699c9279b3bc99025bc109123e0249a34ba34d130a509bf",
+    "80afe1f95aaa3f7442917c4457c8316bd1a383c1f27eb0e40601ff3ee3217583",
   ),
 };
 
 const TYPOS: ToolReleases = {
   "darwin-arm64": typos_release(
     "aarch64-apple-darwin",
-    "e342c1ec32ea6f60a8b557cd75f30e7c604745131754acff295402a0a3d43263",
+    "a4877e9ec7062dcd4115a65184c31452dbdc59f06e42c81e13a2230710d92717",
   ),
   "linux-x64": typos_release(
     "x86_64-unknown-linux-musl",
-    "c034dbec8797cfa0c4548b3726c1eebbafcf703b8a17f15a961b037788eebcdd",
+    "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681",
   ),
 };
 
 const CARGO_DENY: ToolReleases = {
   "darwin-arm64": cargo_deny_release(
     "aarch64-apple-darwin",
-    "fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3",
+    "be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9",
   ),
   "linux-x64": cargo_deny_release(
     "x86_64-unknown-linux-musl",
-    "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f",
+    "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c",
   ),
 };
 
