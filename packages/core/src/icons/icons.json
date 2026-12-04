@@ -509,6 +509,14 @@
       "column": 7,
       "row": 9
     },
+    "refreshPivot": {
+      "column": 8,
+      "row": 9
+    },
+    "changeDataSource": {
+      "column": 9,
+      "row": 9
+    },
     "dashboard": {
       "column": 0,
       "row": 10
@@ -527,6 +535,30 @@
     },
     "saveVersion": {
       "column": 4,
+      "row": 10
+    },
+    "chartAddElement": {
+      "column": 5,
+      "row": 10
+    },
+    "chartQuickLayout": {
+      "column": 6,
+      "row": 10
+    },
+    "chartChangeColors": {
+      "column": 7,
+      "row": 10
+    },
+    "chartStyles": {
+      "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
       "row": 10
     },
     "importXlsx": {
@@ -573,28 +605,64 @@
       "column": 0,
       "row": 13
     },
-    "chartAddElement": {
+    "pivotTableOptions": {
       "column": 1,
       "row": 13
     },
-    "chartQuickLayout": {
+    "clearPivot": {
       "column": 2,
       "row": 13
     },
-    "chartChangeColors": {
+    "movePivot": {
       "column": 3,
       "row": 13
     },
-    "chartStyles": {
+    "pivotFieldList": {
       "column": 4,
       "row": 13
     },
-    "chartElements": {
+    "pivotSubtotalsOff": {
       "column": 5,
       "row": 13
     },
-    "formatChartArea": {
+    "pivotSubtotalsTop": {
       "column": 6,
+      "row": 13
+    },
+    "pivotSubtotalsBottom": {
+      "column": 7,
+      "row": 13
+    },
+    "pivotGrandTotalsOff": {
+      "column": 8,
+      "row": 13
+    },
+    "pivotGrandTotalsOn": {
+      "column": 9,
+      "row": 13
+    },
+    "pivotGrandTotalsRows": {
+      "column": 10,
+      "row": 13
+    },
+    "pivotGrandTotalsColumns": {
+      "column": 11,
+      "row": 13
+    },
+    "pivotCompactForm": {
+      "column": 12,
+      "row": 13
+    },
+    "pivotTabularForm": {
+      "column": 13,
+      "row": 13
+    },
+    "pivotStyles": {
+      "column": 14,
+      "row": 13
+    },
+    "recommendedPivots": {
+      "column": 15,
       "row": 13
     },
     "findPrevious": {
@@ -651,6 +719,22 @@
     },
     "pivotMoveField": {
       "column": 8,
+      "row": 15
+    },
+    "selectPivotLabelsValues": {
+      "column": 9,
+      "row": 15
+    },
+    "selectPivotValues": {
+      "column": 10,
+      "row": 15
+    },
+    "selectPivotLabels": {
+      "column": 11,
+      "row": 15
+    },
+    "selectPivotEntire": {
+      "column": 12,
       "row": 15
     }
   }

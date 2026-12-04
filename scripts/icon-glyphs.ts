@@ -78,6 +78,12 @@ function small_note(x: number, y: number): GlyphPart[] {
     `M${x + 2.5} ${y + 3.5}h4`,
   ];
 }
+/** A PivotTable's output: the square of PivotTable's glyph, its header row and label column. */
+const PIVOT_GRID = "M4 4h16v16H4ZM4 9h16M9 4v16";
+/** The same output, small in the top-left corner, beside a gear or a cross. */
+const PIVOT_SMALL_GRID = "M3 3h10v10H3ZM3 6.5h10M6.5 3v10";
+/** The hole of the small gear at (17, 17). */
+const GEAR_HOLE = "M18.3 17a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 0 1 2.6 0Z";
 
 /** A rectangle with the sheet's 1.5-unit corner radius, as most frames use. */
 function frame(x: number, y: number, width: number, height: number): string {
@@ -92,12 +98,15 @@ function tab(x: number, width: number, bottom: number): string {
   return `M${x} 5v${bottom - 6.5}a1.5 1.5 0 0 0 1.5 1.5h${width - 3}a1.5 1.5 0 0 0 1.5-1.5V5`;
 }
 
-/** A gear centred in the cell: `teeth` flat teeth from the `root` radius out to `outer`. */
-function gear(teeth: number, outer: number, root: number): string {
+/**
+ * A gear: `teeth` flat teeth from the `root` radius out to `outer`, centred
+ * in the cell or at (`cx`, `cy`) beside another mark.
+ */
+function gear(teeth: number, outer: number, root: number, cx = 12, cy = 12): string {
   const step = 360 / teeth;
   const point = (radius: number, degrees: number): string => {
     const angle = (degrees * Math.PI) / 180;
-    return `${+(12 + radius * Math.sin(angle)).toFixed(1)} ${+(12 - radius * Math.cos(angle)).toFixed(1)}`;
+    return `${+(cx + radius * Math.sin(angle)).toFixed(1)} ${+(cy - radius * Math.cos(angle)).toFixed(1)}`;
   };
   const corners: string[] = [];
   for (let tooth = 0; tooth < teeth; tooth++) {
@@ -785,6 +794,17 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m15 19.5 5-5",
       ],
     ],
+    // PivotTable Analyze › Refresh: Refresh All's arrow alone.
+    ["refreshPivot", ["M12 19a7 7 0 0 1-7-7 7 7 0 0 1 13.06-3.5", "M18 4.5v4h-4"]],
+    // Change Data Source: a data source and the swap that changes it.
+    [
+      "changeDataSource",
+      [
+        "M3 6c0-1.4 2.5-2.5 5.5-2.5S14 4.6 14 6s-2.5 2.5-5.5 2.5S3 7.4 3 6Z",
+        "M3 6v12c0 1.4 2.5 2.5 5.5 2.5S14 19.4 14 18V6M3 12c0 1.4 2.5 2.5 5.5 2.5S14 13.4 14 12",
+        "M16 9h5.5m-2-2 2 2-2 2M21.5 16H16m2-2-2 2 2 2",
+      ],
+    ],
   ],
   // Dashboards and version history.
   [
@@ -821,6 +841,60 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "saveVersion",
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
+    ],
+    // Chart Design and the chart's own buttons, beside the dashboard's
+    // objects as the chart row is full: Add Chart Element, Quick Layout,
+    // Change Colors, Chart Styles, the Chart Elements button and Format
+    // Chart Area.
+    // Two columns on the axes, and the plus of Insert at the top right.
+    [
+      "chartAddElement",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
+        "M7 20v-7h2.5v7M11.5 20V10H14v10",
+        "M18.5 3.5v5M16 6h5",
+      ],
+    ],
+    // The chart frame laid out: a title bar, columns and a legend block.
+    [
+      "chartQuickLayout",
+      [
+        frame(3.5, 3.5, 17, 17),
+        tint("M6 6h12v2.5H6Z"),
+        "M6 6h12v2.5H6Z",
+        "M7 18v-4M10 18v-6",
+        tint("M14 12h4v6h-4Z"),
+        "M14 12h4v6h-4Z",
+      ],
+    ],
+    // Three plain columns and a colour droplet: recolour the series.
+    [
+      "chartChangeColors",
+      [
+        AXES,
+        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
+        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
+      ],
+    ],
+    // Columns and the brush that restyles them.
+    [
+      "chartStyles",
+      [
+        AXES,
+        "M7 20v-5h2.5v5M11.5 20v-4H14v4",
+        "m15.5 9.5 5-5",
+        tint("M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z"),
+        "M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z",
+      ],
+    ],
+    // Excel's Chart Elements button: a plus in a rounded frame.
+    ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
+    // The chart's frame with its columns and a selection handle at the
+    // corner: format the whole chart area.
+    [
+      "formatChartArea",
+      [frame(3.5, 3.5, 15, 15), "M7.5 15v-3M11 15V8M14.5 15v-5", "M16.5 16.5h4v4h-4Z"],
     ],
   ],
   // The File tab: import and options.
@@ -895,64 +969,54 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between
-  // them dotted.
+  // them dotted. Then PivotTable Analyze and Design, continued (the chart
+  // and pivot row is full): the pivot is PivotTable's square with its header
+  // row and label column. Grand Totals tints the totals it shows; Subtotals
+  // draws two groups, their items indented and each subtotal bold where it
+  // goes; Report Layout draws the label columns.
   [
     [
       "pasteVisibleRows",
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
     ],
-    // Chart Design and the chart's own buttons, as the chart row is full:
-    // Add Chart Element, Quick Layout, Change Colors, Chart Styles, the Chart
-    // Elements button and Format Chart Area.
-    // Two columns on the axes, and the plus of Insert at the top right.
+    // Options: the pivot beside Settings' gear.
+    ["pivotTableOptions", [PIVOT_SMALL_GRID, gear(6, 4.3, 3.1, 17, 17), GEAR_HOLE]],
+    // Clear All: the pivot dotted, with Delete's cross.
+    ["clearPivot", [guide(PIVOT_SMALL_GRID), "m16 16 5 5m0-5-5 5"]],
+    // Move PivotTable: the old place dotted, the pivot in its new place.
     [
-      "chartAddElement",
+      "movePivot",
+      [guide("M3 3h10v10H3Z"), tint("M11 11h10v3.5H11Z"), "M11 11h10v10H11ZM11 14.5h10"],
+    ],
+    // Field List: the pane beside the sheet, with its fields.
+    ["pivotFieldList", [frame(3, 3, 18, 18), "M13 3v18", "M15.5 7.5h3M15.5 11h3M15.5 14.5h3"]],
+    ["pivotSubtotalsOff", ["M4 5h16M8 9.5h12M4 14h16M8 18.5h12"]],
+    ["pivotSubtotalsTop", [bold("M4 5h16M4 14h16"), "M8 9.5h12M8 18.5h12"]],
+    ["pivotSubtotalsBottom", ["M8 5h12M8 14h12", bold("M4 9.5h16M4 18.5h16")]],
+    ["pivotGrandTotalsOff", [PIVOT_GRID, guide("M4 15.5h16M15.5 4v16")]],
+    [
+      "pivotGrandTotalsOn",
+      [tint("M4 15.5h16V20H4ZM15.5 4H20v11.5h-4.5Z"), PIVOT_GRID, "M4 15.5h16M15.5 4v16"],
+    ],
+    ["pivotGrandTotalsRows", [tint("M15.5 4H20v16h-4.5Z"), PIVOT_GRID, "M15.5 4v16"]],
+    ["pivotGrandTotalsColumns", [tint("M4 15.5h16V20H4Z"), PIVOT_GRID, "M4 15.5h16"]],
+    // Compact form: one label column, inner items indented; tabular: one column per field.
+    ["pivotCompactForm", ["M4 4h16v16H4ZM12 4v16", "M6 7.5h4M7.5 11h3M7.5 14.5h3"]],
+    ["pivotTabularForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M10.5 14.5h2"]],
+    // PivotTable Styles: Format as Table's roller over a small pivot.
+    [
+      "pivotStyles",
       [
-        AXES,
-        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
-        "M7 20v-7h2.5v7M11.5 20V10H14v10",
-        "M18.5 3.5v5M16 6h5",
+        tint("M3 10h11v3.5H3ZM3 13.5h3.5V21H3Z"),
+        "M3 10h11v11H3ZM3 13.5h11M6.5 10v11",
+        frame(12, 3, 9, 4),
+        "M21 5h.5V9H17v2",
       ],
     ],
-    // The chart frame laid out: a title bar, columns and a legend block.
+    // Recommended PivotTables: the pivot with a star, the pick made for you.
     [
-      "chartQuickLayout",
-      [
-        frame(3.5, 3.5, 17, 17),
-        tint("M6 6h12v2.5H6Z"),
-        "M6 6h12v2.5H6Z",
-        "M7 18v-4M10 18v-6",
-        tint("M14 12h4v6h-4Z"),
-        "M14 12h4v6h-4Z",
-      ],
-    ],
-    // Three plain columns and a colour droplet: recolour the series.
-    [
-      "chartChangeColors",
-      [
-        AXES,
-        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
-        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
-      ],
-    ],
-    // Columns and the brush that restyles them.
-    [
-      "chartStyles",
-      [
-        AXES,
-        "M7 20v-5h2.5v5M11.5 20v-4H14v4",
-        "m15.5 9.5 5-5",
-        tint("M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z"),
-        "M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z",
-      ],
-    ],
-    // Excel's Chart Elements button: a plus in a rounded frame.
-    ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
-    // The chart's frame with its columns and a selection handle at the
-    // corner: format the whole chart area.
-    [
-      "formatChartArea",
-      [frame(3.5, 3.5, 15, 15), "M7.5 15v-3M11 15V8M14.5 15v-5", "M16.5 16.5h4v4h-4Z"],
+      "recommendedPivots",
+      [PIVOT_SMALL_GRID, "M17 12.5l1.3 2.7 3 .4-2.2 2 .6 2.9-2.7-1.5-2.7 1.5.6-2.9-2.2-2 3-.4Z"],
     ],
   ],
   // Find and Replace: the bar's buttons. Previous and Next are the arrows the
@@ -1015,5 +1079,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
       ],
     ],
+    // PivotTable Analyze › Select: the pivot with the part each option selects tinted.
+    ["selectPivotLabelsValues", [tint("M4 9h16v11H4Z"), PIVOT_GRID]],
+    ["selectPivotValues", [tint("M9 9h11v11H9Z"), PIVOT_GRID]],
+    ["selectPivotLabels", [tint("M9 4h11v5H9ZM4 9h5v11H4Z"), PIVOT_GRID]],
+    ["selectPivotEntire", [tint("M4 4h16v16H4Z"), PIVOT_GRID]],
   ],
 ];

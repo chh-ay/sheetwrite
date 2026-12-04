@@ -864,6 +864,9 @@ function pivot_from_xml(
 
   const row_grand_totals = xmlAttribute(table, "rowGrandTotals");
   const col_grand_totals = xmlAttribute(table, "colGrandTotals");
+  // OOXML's defaults: useAutoFormatting off, preserveFormatting on.
+  const autofits = xmlBoolean(xmlAttribute(table, "useAutoFormatting") ?? "0");
+  const preserves = xmlBoolean(xmlAttribute(table, "preserveFormatting") ?? "1");
   const enable_drill = xmlAttribute(table, "enableDrill");
   return {
     pivot: {
@@ -907,6 +910,8 @@ function pivot_from_xml(
         ? { enableShowDetails: false }
         : {}),
       ...style_of(xmlChild(table, "pivotTableStyleInfo")),
+      ...(autofits ? {} : { autofitColumns: false }),
+      ...(preserves ? {} : { preserveFormatting: false }),
     },
     body,
     output,
@@ -1914,7 +1919,7 @@ function pivot_table_xml(
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the

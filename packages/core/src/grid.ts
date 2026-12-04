@@ -107,6 +107,8 @@ import {
   showPivotFields,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import { registerPivotDialogs } from "./pivot-dialog-host.js";
+import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -842,6 +844,8 @@ export class GridImpl implements Grid {
   /** The running auto-fit job; a new job or an edit closes it. */
   private readonly auto_fits = new ScopeSlot(this.lifetime);
   private measure_context: CanvasRenderingContext2D | null = null;
+  /** Text widths a pivot's autofit measured, by font and text; its labels repeat from edit to edit. */
+  private readonly fit_text_widths = new Map<string, number>();
   private imports: ScopeSlot | null = null;
   private document_operations: ScopeSlot | null = null;
   private readonly has_datasource: boolean;
@@ -1233,6 +1237,43 @@ export class GridImpl implements Grid {
         const { tableRegion: table_region } = await import("./table-styles.js");
         return (table) => table_region(table, this.theme);
       },
+    });
+    registerPivotFitHost(this, {
+      joinToken: () => this.document.historyJoin,
+      fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
+    });
+    // The pivot dialogs load as the grid's own chunk, as Format Cells does.
+    registerPivotDialogs(this, {
+      valueFieldSettings: (sheet, id, index) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openValueFieldSettings: open }) => {
+            if (!this.lifetime.closed) void open(this, sheet, id, index);
+          },
+        ),
+      options: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      changeDataSource: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openChangeDataSource: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      move: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openMovePivot: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      clearFilters: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ clearPivotFilters: clear }) => {
+          if (!this.lifetime.closed) void clear(this, sheet, id);
+        }),
+      recommended: (of, insert) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openRecommendedPivots: open }) => {
+            if (!this.lifetime.closed) void open(this, of, insert);
+          },
+        ),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
@@ -3237,6 +3278,50 @@ export class GridImpl implements Grid {
         widths[target_offset + column_index] = width;
       }
     }
+  }
+
+  /**
+   * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
+   * columns to the pivot: one bulk read of the range, measured by
+   * `fitted_widths`, and one commit that joins the undo step `join` names
+   * when it still may (see `DocumentController.commit`).
+   */
+  private fit_columns_to(range: Range, join: object | null, fitted_widths: FitWidths): void {
+    if (this.read_only || range.sheet !== this.active_sheet) return;
+    const context = this.measurement_context();
+    if (!context) return;
+    const sheet = this.sheet();
+    const targets: number[] = [];
+    for (let col = range.start.col; col <= Math.min(range.end.col, sheet.columns.length - 1); col++)
+      targets.push(col);
+    const rows = { start: range.start.row, end: Math.min(range.end.row + 1, sheet.rowCount) };
+    if (targets.length === 0 || rows.end <= rows.start) return;
+
+    const view = this.with_store_resource_operation("auto-fit", () =>
+      this.store.getVisibleWindow(range.sheet, rows, targets),
+    );
+    const widths = fitted_widths(
+      view,
+      targets.map((col) => sheet.columns[col]!),
+      {
+        context,
+        fontOf: (style) => fontFor(this.base_theme, style),
+        padding: CELL_TEXT_HORIZONTAL_PADDING,
+        cache: this.fit_text_widths,
+      },
+    );
+    const patches: DocumentOp[] = [];
+    for (let index = 0; index < targets.length; index++) {
+      const col = targets[index]!;
+      const width = Math.max(1, Math.ceil(widths[index]!));
+      if (sheet.columns[col]!.width !== width) {
+        patches.push({ op: "setColumn", sheet: range.sheet, col, patch: { width } });
+      }
+    }
+    if (patches.length === 0) return;
+    this.with_store_resource_operation("auto-fit", () =>
+      this.document.commit(patches, "structure", undefined, [], join),
+    );
   }
 
   autoFitRows(range?: Range): void {

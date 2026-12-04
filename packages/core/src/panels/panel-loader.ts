@@ -193,6 +193,19 @@ export function showPivotFields(grid: Grid): void {
 }
 
 /**
+ * Whether a selected pivot cell shows the field list: true until Analyze ›
+ * Field List or Hide Field List turns it off, which needs the panel chunk.
+ */
+export function pivotFieldListShown(grid: Grid): boolean {
+  return state_of(grid).controller?.pivotFieldListShown(grid) ?? true;
+}
+
+/** Show or hide the field list beside a selected pivot, as Analyze › Field List does. */
+export function setPivotFieldListShown(grid: Grid, shown: boolean): void {
+  requestPanel(grid, (controller) => controller.setPivotFieldListShown(grid, shown));
+}
+
+/**
  * Whether a pivot holds `cell`, so its cell menu is the PivotTable menu,
  * also on a touch screen, where the cell menu is otherwise an action bar.
  */
