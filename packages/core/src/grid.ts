@@ -6,8 +6,11 @@ import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
 import {
   type AutoFilterCommandsHost,
+  clearColumnFilter,
   clearFilters,
   filterBySelection,
+  reapplyFilter,
+  setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
@@ -138,7 +141,7 @@ import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
-import { autoFilterBody } from "./store/autofilter.js";
+import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
@@ -170,6 +173,7 @@ import type {
   CellScalar,
   CellStyle,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./types/cell.js";
 import type { ChartDefinition, ChartRef } from "./types/chart.js";
@@ -186,7 +190,6 @@ import type {
   AddSheetInput,
   AutoFilter,
   CellNote,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -1346,10 +1349,10 @@ export class GridImpl implements Grid {
           runSheetKey(this, command);
         else runCellCommand(this.cell_commands(), command);
       },
-      openAutoFilter: (col) =>
+      openAutoFilter: (row, col) =>
         this.with_filter_menu(
           () => import("./autofilter-actions.js"),
-          (filters, host) => filters.openAutoFilterMenu(host, col),
+          (filters, host) => filters.openAutoFilterMenu(host, row, col),
         ),
       pivotButtonAt: (row, col) => {
         const data_row = this.to_data_row(row);
@@ -1591,18 +1594,30 @@ export class GridImpl implements Grid {
         }
         return numbers;
       },
-      // A filtered list's row numbers are blue in Excel.
+      // A filtered list's row numbers are blue in Excel. With several
+      // filtered lists (the worksheet's and tables'), the rows from the first
+      // list's to the last's.
       filteredRows: () => {
-        const { autoFilter: auto_filter, filters } = this.sheet();
-        return auto_filter && (filters?.length ?? 0) > 0 ? autoFilterBody(auto_filter) : undefined;
+        let span: { start: number; end: number } | undefined;
+        for (const { autoFilter: auto_filter, filters } of filterScopes(this.sheet())) {
+          if (!auto_filter || filters.size === 0) continue;
+          const body = autoFilterBody(auto_filter);
+          span = span
+            ? { start: Math.min(span.start, body.start), end: Math.max(span.end, body.end) }
+            : body;
+        }
+        return span;
       },
-      // Header text ends before the filter buttons of an AutoFilter and of a
-      // pivot's fields, as in Excel.
+      // Header text ends before the filter buttons of an AutoFilter, a
+      // table's and of a pivot's fields, as in Excel.
       filterHeaders: () => {
         const spans: FilterHeaderSpan[] = [];
-        const range = this.sheet().autoFilter?.range;
-        const row = range ? this.to_view_row(range.start.row) : null;
-        if (range && row !== null) spans.push({ row, start: range.start.col, end: range.end.col });
+        for (const { autoFilter: auto_filter } of filterScopes(this.sheet())) {
+          const range = auto_filter?.range;
+          const row = range ? this.to_view_row(range.start.row) : null;
+          if (range && row !== null)
+            spans.push({ row, start: range.start.col, end: range.end.col });
+        }
         for (const button of this.pivot_field_buttons()) {
           const view_row = this.to_view_row(button.row);
           if (view_row !== null) spans.push({ row: view_row, start: button.col, end: button.col });
@@ -1841,11 +1856,19 @@ export class GridImpl implements Grid {
       if (!annotates_sheet(patch)) effects |= GEOMETRY_CHANGED;
 
       if (
-        patch.op === "setSheetMeta" &&
-        (patch.patch.sortKeys !== undefined ||
-          patch.patch.filters !== undefined ||
-          patch.patch.autoFilter !== undefined ||
-          patch.patch.rowGroups !== undefined)
+        (patch.op === "setSheetMeta" &&
+          (patch.patch.sortKeys !== undefined ||
+            patch.patch.filters !== undefined ||
+            patch.patch.autoFilter !== undefined ||
+            patch.patch.rowGroups !== undefined)) ||
+        // A table's filters, AutoFilter or rows changed while it or the view filters.
+        (patch.op === "updateTable" &&
+          (patch.patch.columns !== undefined ||
+            patch.patch.autoFilter !== undefined ||
+            patch.patch.headerRow !== undefined ||
+            patch.patch.totalsRow !== undefined ||
+            patch.patch.range !== undefined) &&
+          (this.displayed_has_view || (this.loadable?.hasView(this.active_sheet) ?? false)))
       ) {
         effects |= RECONCILE_VIEW;
       } else if (patch.op === "setRowMeta") {
@@ -3712,6 +3735,7 @@ export class GridImpl implements Grid {
     // The text the cell editor opens with, so the formula bar reads it back the same.
     const text =
       formula ??
+      stored.error ??
       cellEditText(
         stored.resolved,
         column.type,
@@ -3939,31 +3963,42 @@ export class GridImpl implements Grid {
 
   /**
    * Whether the selection can stay after `patches`, which changed the view:
-   * they change only the AutoFilter or column filters of the active sheet,
-   * and either no row was or is hidden (view rows are data rows on both
-   * sides), or the selection lies on or above the AutoFilter's header row,
-   * whose rows keep their view positions.
+   * they change only the AutoFilters or column filters of the active sheet,
+   * the worksheet's or its tables', and either no row was or is hidden (view
+   * rows are data rows on both sides), or the selection lies on or above the
+   * header rows of the AutoFilters they change, whose rows keep their view
+   * positions.
    */
   private selection_keeps_through_filter(
     patches: readonly DocumentOp[],
     had_view: boolean,
   ): boolean {
     if (this.selection.isEmpty) return false;
-    const filters_only = patches.every(
-      (patch) =>
-        patch.op === "setSheetMeta" &&
-        patch.sheet === this.active_sheet &&
-        Object.entries(patch.patch).every(
-          ([key, value]) => value === undefined || key === "filters" || key === "autoFilter",
-        ),
-    );
-    if (!filters_only) return false;
+    const sheet = this.sheet();
+    let header_row = Number.POSITIVE_INFINITY;
+    for (const patch of patches) {
+      if (patch.op !== "setSheetMeta" && patch.op !== "updateTable") return false;
+      const keys =
+        patch.op === "setSheetMeta" ? ["filters", "autoFilter"] : ["columns", "autoFilter"];
+      if (
+        patch.sheet !== this.active_sheet ||
+        !Object.entries(patch.patch).every(
+          ([key, value]) => value === undefined || keys.includes(key),
+        )
+      ) {
+        return false;
+      }
+      const range =
+        patch.op === "updateTable"
+          ? sheet.tables?.find((table) => table.id === patch.tableId)?.range
+          : sheet.autoFilter?.range;
+      header_row = Math.min(header_row, range?.start.row ?? -1);
+    }
     if (!had_view && !this.displayed_has_view) return true;
 
-    const range = this.sheet().autoFilter?.range;
-    const header = range ? this.to_view_row(range.start.row) : null;
+    const header = header_row >= 0 ? this.to_view_row(header_row) : null;
     // A view sort moves every row, those above the header too.
-    if (header === null || (this.sheet().sortKeys?.length ?? 0) > 0) return false;
+    if (header === null || (sheet.sortKeys?.length ?? 0) > 0) return false;
     let above = true;
     this.selection.forEachRect((rect) => {
       if (rect.r1 > header) above = false;
@@ -3990,6 +4025,8 @@ export class GridImpl implements Grid {
       },
       selectedRange: () => this.selected_sort_range(),
       commit: (op) => this.document.commit([op], "structure"),
+      setColumnFilter: (table_id, col, filter) =>
+        setColumnFilterIn(this.auto_filter(), table_id, col, filter),
       feedback: (message) => this.action_feedback.show(message),
       anchor: (row, col) => {
         const view_row = this.to_view_row(row);
@@ -5264,13 +5301,11 @@ export class GridImpl implements Grid {
       autoFitColumns: (cols) => this.autoFitColumns(cols),
       clearFilter: (col) => {
         const target = col ?? this.selection.focusCell?.col;
-        if (target !== undefined) this.setColumnFilter(target, null);
+        if (target !== undefined) clearColumnFilter(this.auto_filter(), target);
       },
       toggleAutoFilter: () => toggleAutoFilter(this.auto_filter()),
       clearFilters: () => clearFilters(this.auto_filter()),
-      reapplyFilter: () => {
-        this.reapplyFilter();
-      },
+      reapplyFilter: () => reapplyFilter(this.auto_filter()),
       filterBySelection: () => filterBySelection(this.auto_filter()),
       copy: () => this.clipboard.copy(),
       cut: () => this.clipboard.cut(),
