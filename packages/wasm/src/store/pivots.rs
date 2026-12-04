@@ -25,9 +25,9 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, Collapsed, ItemName, LabelFilter, LevelOptions, OutputOptions,
-    PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue, ValueFilter,
-    ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    source_fields, Aggregation, CellArea, CellPath, Collapsed, ItemName, LabelFilter, LevelOptions,
+    OutputOptions, PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue,
+    ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::pivot_calc::CalculatedField;
 use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
@@ -1325,6 +1325,145 @@ impl CellStore {
         (start..end)
             .map_while(|row| cache.row_depth(layout, row))
             .collect()
+    }
+
+    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// `index` on `sheet` is: its part of the report, value field, item
+    /// paths and named field (see `PivotCellPath`). An empty path while the
+    /// pivot has no layout.
+    #[wasm_bindgen(js_name = pivotCellPath)]
+    pub fn pivot_cell_path(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> PivotCellPath {
+        let mut path = PivotCellPath::default();
+        if let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) {
+            path.fill(cache, &cache.cell_path(layout, row, col));
+        }
+        path
+    }
+
+    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// `sheet`, ascending, counted from the source's first data row (a model
+    /// source's base table): Excel's Show Details. Empty for any other cell.
+    #[wasm_bindgen(js_name = pivotDetailRows)]
+    pub fn pivot_detail_rows(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> Vec<u32> {
+        let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
+            return Vec::new();
+        };
+        let path = cache.cell_path(layout, row, col);
+        match (path.area, path.row_group, path.col_group) {
+            (CellArea::Value, Some(row_group), Some(col_group)) => {
+                cache.detail_rows((row_group, col_group))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The cache and layout of pivot `index` on `sheet`, while it has both.
+    fn pivot_cache_layout(
+        &self,
+        sheet: usize,
+        index: usize,
+    ) -> Option<(&PivotCache, &PivotLayout)> {
+        let pivot = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))?;
+        Some((pivot.cache.as_ref()?, pivot.layout.as_ref()?))
+    }
+}
+
+/// What one pivot output cell is, for core's in-grid commands. `takeInfo`
+/// is `[area, slot + 1, field axis (0 none, 1 rows, 2 columns), field depth,
+/// page field + 1, row items, column items]`, then each row item's field and
+/// each column item's field, outermost first. The items' keys follow in the
+/// same order in `takeKinds`, `takeNumbers` and `takeTexts`, encoded as
+/// `PivotOutput` encodes cells. Areas: 0 outside, 1 report filter, 2 row
+/// caption, 3 column caption, 4 value caption, 5 row label, 6 column label,
+/// 7 value, 8 blank.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct PivotCellPath {
+    info: Vec<u32>,
+    keys: PivotOutput,
+}
+
+impl std::fmt::Debug for PivotCellPath {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PivotCellPath")
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PivotCellPath {
+    fn fill(&mut self, cache: &PivotCache, path: &CellPath) {
+        let index =
+            |value: Option<usize>| value.map_or(0, |value| u32::try_from(value + 1).unwrap_or(0));
+        let (axis, depth) = match path.field {
+            Some((true, depth)) => (1, depth),
+            Some((false, depth)) => (2, depth),
+            None => (0, 0),
+        };
+        let row_items = path
+            .row_group
+            .map(|group| cache.group_items(true, group))
+            .unwrap_or_default();
+        let col_items = path
+            .col_group
+            .map(|group| cache.group_items(false, group))
+            .unwrap_or_default();
+        self.info = vec![
+            path.area as u32,
+            index(path.slot),
+            axis,
+            depth,
+            index(path.page_field),
+            u32::try_from(row_items.len()).unwrap_or(0),
+            u32::try_from(col_items.len()).unwrap_or(0),
+        ];
+        for (field, key) in row_items.iter().chain(&col_items) {
+            self.info.push(u32::try_from(*field).unwrap_or(u32::MAX));
+            self.keys.push(key);
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl PivotCellPath {
+    /// Surrenders the header and item fields; see `PivotCellPath`.
+    #[wasm_bindgen(js_name = takeInfo)]
+    pub fn take_info(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.info)
+    }
+
+    /// Surrenders the item keys' kinds, as `PivotOutput::takeKinds`.
+    #[wasm_bindgen(js_name = takeKinds)]
+    pub fn take_kinds(&mut self) -> Vec<u8> {
+        self.keys.take_kinds()
+    }
+
+    /// Surrenders the item keys' numbers, as `PivotOutput::takeNumbers`.
+    #[wasm_bindgen(js_name = takeNumbers)]
+    pub fn take_numbers(&mut self) -> Vec<f64> {
+        self.keys.take_numbers()
+    }
+
+    /// Surrenders the item keys' texts, as `PivotOutput::takeTexts`.
+    #[wasm_bindgen(js_name = takeTexts)]
+    pub fn take_texts(&mut self) -> Vec<String> {
+        self.keys.take_texts()
     }
 }
 
