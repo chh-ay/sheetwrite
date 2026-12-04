@@ -1259,6 +1259,59 @@ impl CellStore {
         }
         self.pivot_row_depths_family(sheet, index, start, end)
     }
+
+    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// `index` on `sheet` is: its part of the report, value field, item
+    /// paths and named field (see `PivotCellPath`). An empty path while the
+    /// pivot has no layout.
+    #[wasm_bindgen(js_name = pivotCellPath)]
+    pub fn pivot_cell_path(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> PivotCellPath {
+        if self.pivots.is_none() {
+            return PivotCellPath::default();
+        }
+        self.pivot_cell_path_family(sheet, index, row, col)
+    }
+
+    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// `sheet`, ascending, counted from the source's first data row (a model
+    /// source's base table): Excel's Show Details. Empty for any other cell.
+    #[wasm_bindgen(js_name = pivotDetailRows)]
+    pub fn pivot_detail_rows(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> Vec<u32> {
+        if self.pivots.is_none() {
+            return Vec::new();
+        }
+        self.pivot_detail_rows_family(sheet, index, row, col)
+    }
+
+    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
+    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// the anchor, `depth` that of the item's field; empty while the pivot
+    /// has no layout.
+    #[wasm_bindgen(js_name = pivotExpandButtons)]
+    pub fn pivot_expand_buttons(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        if self.pivots.is_none() {
+            return Vec::new();
+        }
+        self.pivot_expand_buttons_family(sheet, index, start, end)
+    }
 }
 
 /// The pivot family's bodies of the queries above: entries of its module.
@@ -1388,12 +1441,8 @@ impl CellStore {
             .collect()
     }
 
-    /// What output cell (`row`, `col`), counted from the anchor, of pivot
-    /// `index` on `sheet` is: its part of the report, value field, item
-    /// paths and named field (see `PivotCellPath`). An empty path while the
-    /// pivot has no layout.
-    #[wasm_bindgen(js_name = pivotCellPath)]
-    pub fn pivot_cell_path(
+    #[inline(never)]
+    fn pivot_cell_path_family(
         &self,
         sheet: usize,
         index: usize,
@@ -1407,11 +1456,8 @@ impl CellStore {
         path
     }
 
-    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
-    /// `sheet`, ascending, counted from the source's first data row (a model
-    /// source's base table): Excel's Show Details. Empty for any other cell.
-    #[wasm_bindgen(js_name = pivotDetailRows)]
-    pub fn pivot_detail_rows(
+    #[inline(never)]
+    fn pivot_detail_rows_family(
         &self,
         sheet: usize,
         index: usize,
@@ -1430,12 +1476,8 @@ impl CellStore {
         }
     }
 
-    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
-    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
-    /// the anchor, `depth` that of the item's field; empty while the pivot
-    /// has no layout.
-    #[wasm_bindgen(js_name = pivotExpandButtons)]
-    pub fn pivot_expand_buttons(
+    #[inline(never)]
+    fn pivot_expand_buttons_family(
         &self,
         sheet: usize,
         index: usize,
