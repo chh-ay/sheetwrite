@@ -821,6 +821,35 @@ impl Pending {
         !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
     }
 
+    /// Brings `cache`, kept for `definition` over the same source bounds, up
+    /// to date with this work on `source`. Returns `false` when it has to be
+    /// built again: value filters and automatic grouping bounds depend on the
+    /// whole source, a calculated field resolves its names against the
+    /// headers, and a cache may fail to take its new filters.
+    fn apply(
+        &mut self,
+        cache: Option<&mut PivotCache>,
+        definition: &PivotDefinition,
+        source: &impl PivotSource,
+    ) -> bool {
+        let Some(cache) = cache else {
+            return false;
+        };
+        if self.rebuild || definition.rebuilds_on_edit(self.headers) {
+            return false;
+        }
+        if self.headers {
+            cache.update_headers(source);
+        }
+        if self.refilter && !cache.refilter(definition, source) {
+            return false;
+        }
+        self.rows.sort_unstable();
+        self.rows.dedup();
+        cache.update_rows(&self.rows, source);
+        true
+    }
+
     /// Marks the work done, keeping the row buffer's capacity for the next
     /// pass.
     fn clear(&mut self) {
@@ -1744,31 +1773,10 @@ impl CellStore {
             *related = rects.into_boxed_slice();
         }
 
-        let pending = &mut pivot.pending;
-        let updated = match pivot.cache.as_mut() {
-            // Value filters and automatic grouping bounds depend on the whole
-            // source, and a calculated field resolves its names against the
-            // headers, so those caches are rebuilt; so is a cache whose new
-            // filters it could not take.
-            Some(cache)
-                if !pending.rebuild
-                    && pivot.source == Some(rect)
-                    && !pivot.saved.definition.rebuilds_on_edit(pending.headers) =>
-            {
-                if pending.headers {
-                    cache.update_headers(&source);
-                }
-                let refiltered =
-                    !pending.refilter || cache.refilter(&pivot.saved.definition, &source);
-                if refiltered {
-                    pending.rows.sort_unstable();
-                    pending.rows.dedup();
-                    cache.update_rows(&pending.rows, &source);
-                }
-                refiltered
-            }
-            _ => false,
-        };
+        let updated = pivot.source == Some(rect)
+            && pivot
+                .pending
+                .apply(pivot.cache.as_mut(), &pivot.saved.definition, &source);
         if !updated {
             // Free the old cache before building the new one, and leave
             // `None` when the build fails.
