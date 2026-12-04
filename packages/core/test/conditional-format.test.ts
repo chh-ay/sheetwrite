@@ -159,6 +159,36 @@ describe("conditional formula formats", () => {
     expect(style_at(store, row)).toMatchObject(expected);
   });
 
+  it("a colour scale follows an edit outside the window it colours", () => {
+    const workbook = makeWorkbook(4);
+    workbook.sheets[0]!.conditionalFormats = [
+      {
+        range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
+        when: {
+          kind: "colorScale",
+          points: [
+            { type: "min", color: "#FF0000" },
+            { type: "max", color: "#00FF00" },
+          ],
+        },
+        style: {},
+      },
+    ];
+    const store = new SheetwriteStore(workbook);
+    const set = (row: number, value: number) =>
+      store.applyTransaction({
+        patches: [
+          { op: "set", addr: { sheet: "s1", row, col: 1 }, value: { kind: "literal", value } },
+        ],
+      });
+    for (const [row, value] of [0, 50, 100, -50].entries()) set(row, value);
+    expect(style_at(store, 1).backgroundColor).toBe("#55AA00");
+
+    // B3 drops from 100 to 50, so B2's 50 is now the highest number.
+    set(2, 50);
+    expect(style_at(store, 1).backgroundColor).toBe("#00FF00");
+  });
+
   it("rejects rules past the limit before snapshot allocation", () => {
     const snapshot = new SheetwriteStore(makeWorkbook(1)).exportSnapshot();
     snapshot.sheets[0]!.conditionalFormats = Array.from(

@@ -83,6 +83,7 @@ impl CellStorage {
             style,
             paged,
             dense_calculated_cells,
+            revision: next_revision(),
         })
     }
 }

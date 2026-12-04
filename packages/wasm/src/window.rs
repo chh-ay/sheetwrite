@@ -2,6 +2,8 @@
 //! including the conditional-format rules evaluated against it.
 
 use rustc_hash::FxHashMap;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::eval::statistics::percentile;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -27,7 +29,8 @@ const NO_STYLE_ID: u32 = 0;
 /// and read at every other covered cell with that cell's distance from it.
 /// The host sends Excel's cell-value, text, blank, error and date rules as
 /// the formulas Excel defines them by. Top, average, duplicate and scale
-/// rules read their whole range once per window ([`RangeStats`]).
+/// rules read their whole range once per revision of the sheet's cells
+/// ([`RangeStats`], [`CondRule::range_stats`]).
 enum CondPred {
     GtNum(f64),
     LtNum(f64),
@@ -214,6 +217,50 @@ struct CondRule {
     /// ([`same_across_row`]), so a window reads it once per row. It sits in
     /// the rule's padding, so a rule takes no more memory for it.
     same_across_row: bool,
+    /// What the rule last read from its range, and the revision of the
+    /// sheet's cells it read it at.
+    stats: RefCell<Option<CachedStats>>,
+}
+
+/// Range statistics shared by the windows read at one revision of the cells.
+type SharedStats = Rc<RangeStats>;
+/// A revision of a sheet's cells and the statistics read at it.
+type CachedStats = (u64, SharedStats);
+
+impl CondRule {
+    /// What the rule reads from its whole range. It is kept until the
+    /// sheet's cells take a new revision ([`crate::cells::CellStorage::revision`]),
+    /// which every call that can change a value does, so windows read while
+    /// nothing changes (scrolling) share one read and an edit is never
+    /// missed. A scale with a formula threshold reads other cells too, so
+    /// it reads again for each window.
+    fn range_stats(
+        &self,
+        store: &CellStore,
+        sheet: usize,
+        results: &mut FormulaResults,
+    ) -> SharedStats {
+        let revision = store.sheets.get(sheet).map(|data| data.cells.revision());
+        let cached = self
+            .stats
+            .borrow()
+            .as_ref()
+            .filter(|(at, _)| Some(*at) == revision)
+            .map(|(_, stats)| Rc::clone(stats));
+        if let Some(stats) = cached {
+            return stats;
+        }
+        let stats = Rc::new(RangeStats::read(store, sheet, self, results));
+        let reads_only_its_range = if let CondPred::Scale(points) = &self.pred {
+            points.iter().all(|point| point.formula.is_none())
+        } else {
+            true
+        };
+        if let (Some(read_at), true) = (revision, reads_only_its_range) {
+            *self.stats.borrow_mut() = Some((read_at, Rc::clone(&stats)));
+        }
+        stats
+    }
 }
 
 /// Parsed conditional-format rules per sheet handle, synced from the host and
@@ -434,6 +481,7 @@ impl CellStore {
                 pred,
                 stop_if_true: flag & FLAG_STOP_IF_TRUE != 0,
                 same_across_row: row_invariant,
+                stats: RefCell::new(None),
             });
         }
 
@@ -919,7 +967,7 @@ struct WindowRules<'a> {
     store: &'a CellStore,
     sheet: usize,
     cells: &'a WindowCells,
-    rules: Vec<(&'a CondRule, RangeStats)>,
+    rules: Vec<(&'a CondRule, SharedStats)>,
     results: FormulaResults,
     /// The current row's result of each rule that holds alike across it.
     row_holds: Vec<Option<bool>>,
@@ -927,7 +975,7 @@ struct WindowRules<'a> {
 
 impl<'a> WindowRules<'a> {
     fn add(&mut self, rule: &'a CondRule) {
-        let stats = RangeStats::read(self.store, self.sheet, rule, &mut self.results);
+        let stats = rule.range_stats(self.store, self.sheet, &mut self.results);
         self.rules.push((rule, stats));
         self.row_holds.push(None);
     }
@@ -1007,8 +1055,8 @@ impl<'a> WindowRules<'a> {
     fn into_values(self) -> Vec<f64> {
         let mut values = Vec::new();
         for (_, stats) in self.rules {
-            if let RangeStats::Thresholds(thresholds) = stats {
-                values.extend(thresholds);
+            if let RangeStats::Thresholds(thresholds) = &*stats {
+                values.extend_from_slice(thresholds);
             }
         }
         values

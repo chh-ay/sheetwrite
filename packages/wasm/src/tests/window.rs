@@ -124,6 +124,12 @@ fn conditional_range_rules_read_their_whole_range_and_pass_32_rules() {
             0b11_0101 | greater_than_zero,
         ]
     );
+
+    // Reading the window again reads the range once more only after an edit:
+    // A1 goes from 3 to 20, outside the window, and the scale follows it.
+    store.set_number(sheet, 0, 0, 20.0, 0);
+    let mut view = store.get_window(sheet, 3, 6, &[0]);
+    assert_eq!(view.take_conditional_values(), vec![1.0, 4.5, 20.0]);
 }
 
 #[test]
