@@ -245,7 +245,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: "AND(XOR(C1,TRUE),ERROR.TYPE(XOR(C1))=3)",
   },
   // The NUMBERVALUE page gives 0 for empty text; VALUE and TEXT read an empty
-  // cell as 0, and WEEKNUM puts serial 0 in week 0 (docs/contributing/excel-checks.md).
+  // cell as 0, and WEEKNUM puts serial 0 in week 0 (docs/contributing/excel-checks/coercion.md).
   VALUE: { empty: "VALUE(C1)=0" },
   TEXT: { empty: 'TEXT(C1,"0")="0"' },
   WEEKNUM: { empty: "WEEKNUM(C1)=0", boundary: "WEEKNUM(C1)=0" },

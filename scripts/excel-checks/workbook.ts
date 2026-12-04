@@ -1,6 +1,6 @@
 /**
- * The open Excel checks in one workbook, one sheet per check: those of
- * docs/contributing/excel-checks.md, #605's GROUPBY blank keys, whether a
+ * The open Excel checks in one workbook, one sheet per check, named by the
+ * check's slug: those of docs/contributing/excel-checks, #605's GROUPBY blank keys, whether a
  * spilling formula Sheetwrite exported still spills in Excel, and the value
  * of a formula that reads an empty cell. Sheetwrite writes it through the
  * full-engine XLSX export a user runs.
@@ -342,9 +342,9 @@ function cells_of(from_row: number, to_row: number, from_col: number, to_col: nu
 
 // ---------------------------------------------------------------- Sorting
 
-/** Check 1: the sort-order cases, stacked by case, sorted with two levels at once. */
+/** Check sort-order: the sort-order cases, stacked by case, sorted with two levels at once. */
 async function sort_order_check(sheetwrite: Sheetwrite): Promise<BuiltCheck> {
-  const sheet = new CheckSheet("c01", "1 Sort order");
+  const sheet = new CheckSheet("c01", "sort-order");
   const fixture = await sheetwrite.core.fromXlsxWorkbook(
     readFileSync(resolve(ROOT, "packages/xlsx/test/fixtures/excel-sort-order-input.xlsx")),
   );
@@ -389,7 +389,7 @@ async function sort_order_check(sheetwrite: Sheetwrite): Promise<BuiltCheck> {
   }
   sheet.results(INPUT_ROW, 8, rows);
   sheet.intro(
-    "Check 1 (#353): Excel's sort order",
+    "sort-order (#353): Excel's sort order",
     "Each case of packages/wasm/src/sort_order_tests.rs is one Case number. Sorting by Case, then Value, sorts each case on its own.",
     [
       `Select A9:C${last + 1}. Select Data › Sort. Keep "My data has headers" checked.`,
@@ -421,9 +421,9 @@ async function sort_order_check(sheetwrite: Sheetwrite): Promise<BuiltCheck> {
   };
 }
 
-/** Check 2: formulas that move with the rows a sort moves. */
+/** Check sort-formulas: formulas that move with the rows a sort moves. */
 function sort_formulas_check(): BuiltCheck {
-  const sheet = new CheckSheet("c02", "2 Sort formulas");
+  const sheet = new CheckSheet("c02", "sort-formulas");
   const self = `'${sheet.name}'`;
   sheet.grid(
     INPUT_ROW,
@@ -444,7 +444,7 @@ function sort_formulas_check(): BuiltCheck {
     { what: "D9 value", excel: shown("D9") },
   ]);
   sheet.intro(
-    "Check 2 (#353): formulas move with a sort",
+    "sort-formulas (#353): formulas move with a sort",
     "References to the sorted rows follow them; absolute and other-sheet references stay.",
     [
       'Select A9:B13. Select Data › Sort. If Excel asks, choose "Continue with the current selection".',
@@ -471,9 +471,9 @@ function sort_formulas_check(): BuiltCheck {
   };
 }
 
-/** Check 3: quick sort guesses whether the region's first row is a header. */
+/** Check sort-quick-header: quick sort guesses whether the region's first row is a header. */
 function quick_sort_check(): BuiltCheck {
-  const sheet = new CheckSheet("c03", "3 Quick sort header");
+  const sheet = new CheckSheet("c03", "sort-quick-header");
   // No bold: Excel's header guess would follow the formatting instead of the values.
   sheet.grid(
     INPUT_ROW,
@@ -502,7 +502,7 @@ function quick_sort_check(): BuiltCheck {
     ...content_rows(cells_of(INPUT_ROW, INPUT_ROW + 3, 3, 4)),
   ]);
   sheet.intro(
-    "Check 3 (#353): quick sort and the header row",
+    "sort-quick-header (#353): quick sort and the header row",
     "A text row over numbers is a header; a text row over text is not.",
     ["Select A11. Select Data › Sort A to Z.", "Select D11. Select Data › Sort A to Z."],
   );
@@ -524,9 +524,9 @@ function quick_sort_check(): BuiltCheck {
   };
 }
 
-/** Check 4: a table Sheetwrite sorted keeps its order and its sort state in Excel. */
+/** Check sort-table: a table Sheetwrite sorted keeps its order and its sort state in Excel. */
 function sorted_table_check(): BuiltCheck {
-  const sheet = new CheckSheet("c04", "4 Table sorted");
+  const sheet = new CheckSheet("c04", "sort-table");
   const rows: [string, number][] = [
     ["kiwi", 5],
     ["pear", 3],
@@ -564,7 +564,7 @@ function sorted_table_check(): BuiltCheck {
   ];
   sheet.results(INPUT_ROW, 3, content_rows(cells_of(INPUT_ROW + 1, INPUT_ROW + rows.length, 0, 1)));
   sheet.intro(
-    "Check 4 (#353): a table sorted in Sheetwrite",
+    "sort-table (#353): a table sorted in Sheetwrite",
     "Sheetwrite sorted table Fruit by Qty, largest first. The script reads the sort state Excel saves.",
     [],
   );
@@ -579,9 +579,9 @@ function sorted_table_check(): BuiltCheck {
   };
 }
 
-/** Check 5: a range sorted in Excel with a header row. */
+/** Check sort-range: a range sorted in Excel with a header row. */
 function sort_range_check(): BuiltCheck {
-  const sheet = new CheckSheet("c05", "5 Sort range");
+  const sheet = new CheckSheet("c05", "sort-range");
   sheet.grid(INPUT_ROW, 0, [
     ["Name", "Qty"],
     ["pear", 3],
@@ -591,7 +591,7 @@ function sort_range_check(): BuiltCheck {
   ]);
   sheet.results(INPUT_ROW, 3, content_rows(cells_of(INPUT_ROW + 1, INPUT_ROW + 4, 0, 1)));
   sheet.intro(
-    "Check 5 (#353): a range sorted in Excel",
+    "sort-range (#353): a range sorted in Excel",
     "Sheetwrite keeps Excel's order on import and applies no view sort; the script reads the file back.",
     [
       'Select A9:B13. Select Data › Sort. Keep "My data has headers" checked.',
@@ -657,12 +657,12 @@ function customer_tables(sheet: CheckSheet, suffix: string): void {
   ];
 }
 
-/** Check 6: a relationship made in Excel's data model. */
+/** Check model-relationships: a relationship made in Excel's data model. */
 function excel_relationship_check(): BuiltCheck {
-  const sheet = new CheckSheet("c06", "6 Relationship");
+  const sheet = new CheckSheet("c06", "model-relationships");
   customer_tables(sheet, "6");
   sheet.intro(
-    "Check 6 (#229): a relationship from Excel's data model",
+    "model-relationships (#229): a relationship from Excel's data model",
     "Excel for Windows only; on a Mac, skip it. The script reads the relationship Excel saves, and Sheetwrite's import of it.",
     [
       "Select Data › Relationships › New.",
@@ -682,9 +682,9 @@ function excel_relationship_check(): BuiltCheck {
 
 const MODEL_PIVOT_ROW = INPUT_ROW + 7;
 
-/** Check 7: a model pivot over related tables, written as cells. */
+/** Check model-pivot: a model pivot over related tables, written as cells. */
 function model_pivot_check(): BuiltCheck {
-  const sheet = new CheckSheet("c07", "7 Model pivot");
+  const sheet = new CheckSheet("c07", "model-pivot");
   customer_tables(sheet, "7");
   sheet.pivots = [
     {
@@ -707,7 +707,7 @@ function model_pivot_check(): BuiltCheck {
   ];
   sheet.results(INPUT_ROW, 6, content_rows(cells_of(MODEL_PIVOT_ROW, MODEL_PIVOT_ROW + 4, 0, 1)));
   sheet.intro(
-    "Check 7 (#229): a Sheetwrite model pivot in Excel",
+    "model-pivot (#229): a Sheetwrite model pivot in Excel",
     "Sheetwrite cannot write Excel's data model, so the pivot at A16 is written as plain values.",
     [],
   );
@@ -768,9 +768,9 @@ const model_pivot = (id: string, anchor_row: number, anchor_col: number): PivotD
 const MEASURES_PIVOT_ROWS = 6;
 const MEASURES_PIVOT_COLS = 4;
 
-/** Check 12: a model pivot with measures, written as cells. */
+/** Check measures-pivot: a model pivot with measures, written as cells. */
 function measures_pivot_check(): BuiltCheck {
-  const sheet = new CheckSheet("c12", "12 Measures pivot");
+  const sheet = new CheckSheet("c12", "measures-pivot");
   sheet.pivots = [model_pivot("by-region-12", INPUT_ROW, 0)];
   sheet.results(
     INPUT_ROW,
@@ -780,8 +780,8 @@ function measures_pivot_check(): BuiltCheck {
     ),
   );
   sheet.intro(
-    "Check 12 (#230): a model pivot with measures",
-    "The pivot of the measures Revenue and Share over table Orders (sheet 13) is written as plain values.",
+    "measures-pivot (#230): a model pivot with measures",
+    "The pivot of the measures Revenue and Share over table Orders (sheet measures-model) is written as plain values.",
     [],
   );
   return {
@@ -798,9 +798,9 @@ function measures_pivot_check(): BuiltCheck {
 const ORDERS_EDIT_ROW = INPUT_ROW + 1;
 const ORDERS_EDITED_AMOUNT = 125;
 
-/** Check 13: the measures stay in Sheetwrite's metadata through an Excel save. */
+/** Check measures-model: the measures stay in Sheetwrite's metadata through an Excel save. */
 function measures_model_check(): BuiltCheck {
-  const sheet = new CheckSheet("c13", "13 Measures model");
+  const sheet = new CheckSheet("c13", "measures-model");
   sheet.grid(INPUT_ROW, 0, [["Region", "Amount"], ...ORDERS]);
   sheet.tables = [
     {
@@ -817,7 +817,7 @@ function measures_model_check(): BuiltCheck {
   ];
   sheet.results(INPUT_ROW, 3, content_rows([[a1(ORDERS_EDIT_ROW, 1), ORDERS_EDIT_ROW, 1]]));
   sheet.intro(
-    "Check 13 (#230): measures kept through Excel",
+    "measures-model (#230): measures kept through Excel",
     "The measures Revenue and Share live in Sheetwrite's hidden metadata sheet. The script imports the saved file.",
     [`Change B${ORDERS_EDIT_ROW + 1} from 120 to ${ORDERS_EDITED_AMOUNT}.`],
   );
@@ -843,11 +843,16 @@ function measures_model_check(): BuiltCheck {
   };
 }
 
-/** Check 14: a dashboard, written as a worksheet of values and a chart. */
+/** Check dashboard: a dashboard, written as a worksheet of values and a chart. */
 function dashboard_check(): BuiltCheck {
-  const name = "14 Dashboard";
+  const name = "dashboard";
   return {
-    info: { sheet: name, check: "14. A dashboard in Excel", issues: "#231", seconds: 0 },
+    info: {
+      sheet: name,
+      check: "dashboard (#231): a dashboard in Excel",
+      issues: "#231",
+      seconds: 0,
+    },
     dashboards: [dashboard_sheet(name)],
   };
 }
@@ -897,9 +902,9 @@ function dashboard_sheet(name: string): SheetSnapshot {
 
 // ---------------------------------------------------------------- Queries and links
 
-/** Check 8: a saved query refreshes in Excel. Its output starts out stale. */
+/** Check query-refresh: a saved query refreshes in Excel. Its output starts out stale. */
 function query_check(): { check: BuiltCheck; query: SavedQuery } {
-  const sheet = new CheckSheet("c08", "8 Query refresh");
+  const sheet = new CheckSheet("c08", "query-refresh");
   const csv = readFileSync(resolve(ROOT, "test/fixtures/excel-checks/people.csv"), "utf8")
     .trim()
     .split("\n");
@@ -926,7 +931,7 @@ function query_check(): { check: BuiltCheck; query: SavedQuery } {
     ),
   );
   sheet.intro(
-    "Check 8 (#227): a saved query refreshes in Excel",
+    "query-refresh (#227): a saved query refreshes in Excel",
     "Query People reads test/fixtures/excel-checks/people.csv on GitHub. Its table starts with ages of 0; a refresh loads the file.",
     [
       'If a yellow Security Warning bar shows, select Enable Content. If Excel asks to update links, select "Don\'t Update".',
@@ -988,9 +993,9 @@ function query_check(): { check: BuiltCheck; query: SavedQuery } {
   };
 }
 
-/** Check 10: links with saved values; check 11: a link Sheetwrite added for a formula. */
+/** Check external-links: links with saved values; external-link-added: a link Sheetwrite added for a formula. */
 function link_checks(): BuiltCheck[] {
-  const saved = new CheckSheet("c10", "10 Links");
+  const saved = new CheckSheet("c10", "external-links");
   const saved_formulas: [string, Input][] = [
     ["Budget C10", formula("=[Budget.xlsx]Annual!C10")],
     ["Budget C10 + C11", formula("=SUM([Budget.xlsx]Annual!C10:C11)")],
@@ -1009,11 +1014,11 @@ function link_checks(): BuiltCheck[] {
     }),
   );
   saved.intro(
-    "Check 10 (#226): external links from a Sheetwrite workbook",
+    "external-links (#226): external links from a Sheetwrite workbook",
     "Budget.xlsx is not next to this file, so Excel shows the values Sheetwrite saved with the link. Edit Links is read by the script.",
     [],
   );
-  const added = new CheckSheet("c11", "11 Link added");
+  const added = new CheckSheet("c11", "external-link-added");
   added.grid(INPUT_ROW, 0, [
     ["Reads", "Formula"],
     ["Prices B2", formula("=[Prices.xlsx]List!B2")],
@@ -1024,7 +1029,7 @@ function link_checks(): BuiltCheck[] {
     { what: `${ref} formula`, excel: content(ref) },
   ]);
   added.intro(
-    "Check 11 (#226): a link Sheetwrite added for a book a formula names",
+    "external-link-added (#226): a link Sheetwrite added for a book a formula names",
     "The workbook had no link for Prices.xlsx, so the export added one without values, as Excel does.",
     [],
   );
@@ -1066,9 +1071,9 @@ const SEGMENT_PIVOT_ROW = SEGMENT_TABLE_ROW + SEGMENT_ORDERS.length + 3;
 /** Row of `West` in the Sales range, which the user renames. */
 export const RENAMED_REGION_ROW = INPUT_ROW + 3;
 
-/** Check 15: two levels of category labels, from cells and from a pivot. */
+/** Check chart-levels: two levels of category labels, from cells and from a pivot. */
 function chart_levels_check(after_steps: boolean): BuiltCheck {
-  const sheet = new CheckSheet("c15", "15 Chart levels");
+  const sheet = new CheckSheet("c15", "chart-levels");
   const sales = SALES.map(([region, segment, amount], index) =>
     after_steps && INPUT_ROW + 1 + index === RENAMED_REGION_ROW
       ? ["North", segment, amount]
@@ -1134,14 +1139,14 @@ function chart_levels_check(after_steps: boolean): BuiltCheck {
     },
   ];
   sheet.intro(
-    "Check 15 (#501): multi-level category labels",
+    "chart-levels (#501): multi-level category labels",
     "Charts over A10:B13, a PivotChart over the pivot at A" +
-      `${SEGMENT_PIVOT_ROW + 1}, and a dashboard chart on sheet 15 Board. The script reads the charts Excel saves.`,
+      `${SEGMENT_PIVOT_ROW + 1}, and a dashboard chart on sheet chart-levels-board. The script reads the charts Excel saves.`,
     [`Change A${RENAMED_REGION_ROW + 1} from West to North.`],
   );
   const board: SheetSnapshot = {
     id: "c15b",
-    name: "15 Board",
+    name: "chart-levels-board",
     order: 0,
     kind: "dashboard",
     rowCount: 0,
@@ -1176,16 +1181,16 @@ function chart_levels_check(after_steps: boolean): BuiltCheck {
   };
 }
 
-/** 2026-01-01 as an Excel date serial: the first day of check 20's dates. */
+/** 2026-01-01 as an Excel date serial: the first day of chart-from-range's dates. */
 const FIRST_DAY = 46_023;
 const DAYS = 11;
 const FIRST_YEAR = 2022;
 const YEARS = 4;
 const UNIT_PRICE = 12;
 const UNIT_COST = 7;
-/** First column of check 20's last block, whose Date, Units and Revenue are selected as three ranges. */
+/** First column of chart-from-range's last block, whose Date, Units and Revenue are selected as three ranges. */
 const PICKED_COL = 22;
-/** Region and store of each row of check 20's second range: two levels of categories. */
+/** Region and store of each row of chart-from-range's second range: two levels of categories. */
 const STORES = [
   ["East", "North"],
   ["East", "South"],
@@ -1194,12 +1199,12 @@ const STORES = [
 ] as const;
 
 /**
- * Check 20: the categories, series names and values Insert › Chart takes from
+ * Check chart-from-range: the categories, series names and values Insert › Chart takes from
  * a selection. Excel's charts are compared with the charts Sheetwrite inserts
  * over the same cells, which the written file holds only after the steps.
  */
 function chart_split_check(after_steps: boolean): BuiltCheck {
-  const sheet = new CheckSheet("c20", "20 Chart from range");
+  const sheet = new CheckSheet("c20", "chart-from-range");
   const sales = (label: (index: number) => Input, count: number): Input[][] =>
     Array.from({ length: count }, (_, index) => [
       label(index),
@@ -1281,7 +1286,7 @@ function chart_split_check(after_steps: boolean): BuiltCheck {
   const insert = "choose Insert › Charts › Column › Clustered Column";
   const singles = selections.filter((selection) => selection.length === 1).flatMap(refs);
   sheet.intro(
-    "Check 20 (#1420): categories and series of an inserted chart",
+    "chart-from-range (#1420): categories and series of an inserted chart",
     "Excel splits each selection into categories, series names and values. The script compares the charts Excel saves with the charts Sheetwrite inserts over the same cells.",
     [
       `Select each of these in turn and ${insert}: ${singles.join("; ")}.`,
@@ -1320,9 +1325,9 @@ function chart_split_check(after_steps: boolean): BuiltCheck {
 
 // ---------------------------------------------------------------- Formulas
 
-/** Check 9: TEXT with a percent code past the largest number. */
+/** Check text-percent-overflow: TEXT with a percent code past the largest number. */
 function text_overflow_check(): BuiltCheck {
-  const sheet = new CheckSheet("c09", "9 TEXT overflow");
+  const sheet = new CheckSheet("c09", "text-percent-overflow");
   const formulas = [
     'TEXT(9.99999999999999E+307,"0%")',
     'TEXT(-9.99999999999999E+307,"0.0%;(0.0%)")',
@@ -1334,7 +1339,7 @@ function text_overflow_check(): BuiltCheck {
     formulas.map((formula) => ({ what: `=${formula}`, excel: shown(formula) })),
   );
   sheet.intro(
-    "Check 9 (#433): TEXT with a percent code past the largest number",
+    "text-percent-overflow (#433): TEXT with a percent code past the largest number",
     "A percent sign multiplies by 100 first; near 9.99999999999999E+307 the product no longer fits.",
     [],
   );
@@ -1349,9 +1354,9 @@ function text_overflow_check(): BuiltCheck {
   };
 }
 
-/** Check 25: what Sheetwrite gives where Microsoft's function pages say nothing. */
+/** Check coercion: what Sheetwrite gives where Microsoft's function pages say nothing. */
 function coercion_check(): BuiltCheck {
-  const sheet = new CheckSheet("c25", "25 Coercion");
+  const sheet = new CheckSheet("c25", "coercion");
   const empty = a1(INPUT_ROW, 6);
   const text = a1(INPUT_ROW, 7);
   const numbers = `${a1(INPUT_ROW, 8)}:${a1(INPUT_ROW + 1, 8)}`;
@@ -1380,7 +1385,7 @@ function coercion_check(): BuiltCheck {
     formulas.map((source) => ({ what: `=${source}`, excel: shown(source) })),
   );
   sheet.intro(
-    "Check 25: coercion that Microsoft's function pages don't state",
+    "coercion: coercion that Microsoft's function pages don't state",
     `${empty} is empty, ${text} holds the text 2, and ${numbers} hold 1 and 2.`,
     [],
   );
@@ -1395,9 +1400,9 @@ function coercion_check(): BuiltCheck {
   };
 }
 
-/** Check 16: the number format cases no Excel capture has confirmed. */
+/** Check fraction-text-formats: the number format cases no Excel capture has confirmed. */
 function number_format_check(): BuiltCheck {
-  const sheet = new CheckSheet("c16", "16 Number formats");
+  const sheet = new CheckSheet("c16", "fraction-text-formats");
   const fixture: unknown = JSON.parse(
     readFileSync(resolve(ROOT, "test/fixtures/number-format-cases.json"), "utf8"),
   );
@@ -1436,7 +1441,7 @@ function number_format_check(): BuiltCheck {
     }),
   );
   sheet.intro(
-    "Check 16 (#799, #809): Fraction and Text formats",
+    "fraction-text-formats (#799, #809): Fraction and Text formats",
     "The cases of test/fixtures/number-format-cases.json noted as unsure. Brackets show leading and trailing spaces.",
     [],
   );
@@ -1456,7 +1461,7 @@ const GROUPBY_COLUMNS = 3;
 
 /** #605: where GROUPBY puts a blank key next to 0 and FALSE under one parent. */
 function group_by_blank_key_check(): BuiltCheck {
-  const sheet = new CheckSheet("c605", "605 GROUPBY blank keys");
+  const sheet = new CheckSheet("c605", "groupby-blank-keys");
   const first = ["x", "x", "x", "y", "y", "y", "x", "y"];
   const second: (number | boolean | null)[] = [null, 0, false, null, 0, false, null, 0];
   sheet.grid(INPUT_ROW, 0, [
@@ -1483,7 +1488,7 @@ function group_by_blank_key_check(): BuiltCheck {
     [],
   );
   return {
-    info: { sheet: sheet.name, check: "#605. GROUPBY blank keys", issues: "#605", seconds: 0 },
+    info: { sheet: sheet.name, check: "groupby-blank-keys (#605)", issues: "#605", seconds: 0 },
     sheet,
   };
 }
@@ -1492,7 +1497,7 @@ const SPILL_LENGTH = 3;
 
 /** A spilling formula from Sheetwrite's export still spills in Excel. */
 function spill_export_check(): BuiltCheck {
-  const sheet = new CheckSheet("c-spill", "Spill export");
+  const sheet = new CheckSheet("c-spill", "spill-export");
   sheet.formula(INPUT_ROW, 0, `=SEQUENCE(${SPILL_LENGTH})`);
   sheet.results(
     INPUT_ROW,
@@ -1503,14 +1508,14 @@ function spill_export_check(): BuiltCheck {
     }),
   );
   sheet.intro(
-    "Spill export: a dynamic array formula Sheetwrite wrote",
+    "spill-export: a dynamic array formula Sheetwrite wrote",
     `A9 holds =SEQUENCE(${SPILL_LENGTH}). If Excel shows only 1, or =@SEQUENCE, the export lost the spill.`,
     [],
   );
   return {
     info: {
       sheet: sheet.name,
-      check: "Spill export",
+      check: "spill-export",
       issues: "found while building this file",
       seconds: 0,
     },
@@ -1520,7 +1525,7 @@ function spill_export_check(): BuiltCheck {
 
 /** A formula that reads an empty cell holds 0, alone and as a spilled element. */
 function empty_reference_check(): BuiltCheck {
-  const sheet = new CheckSheet("c-empty-ref", "Empty reference");
+  const sheet = new CheckSheet("c-empty-ref", "empty-reference");
   const single = a1(INPUT_ROW, 0);
   const empty = a1(INPUT_ROW, 2);
   const spill_anchor = INPUT_ROW + 2;
@@ -1539,14 +1544,14 @@ function empty_reference_check(): BuiltCheck {
     { what: `ISBLANK(${empty})`, excel: shown(`ISBLANK(${empty})`) },
   ]);
   sheet.intro(
-    "Empty reference: a formula that reads an empty cell",
+    "empty-reference: a formula that reads an empty cell",
     `${single} holds =${empty}, an empty cell; ${a1(spill_anchor, 0)} spills ${spilled}, whose ${a1(INPUT_ROW + 1, 4)} is empty.`,
     [],
   );
   return {
     info: {
       sheet: sheet.name,
-      check: "Empty reference",
+      check: "empty-reference",
       issues: "a formula cell that reads an empty cell",
       seconds: 0,
     },
@@ -1554,13 +1559,13 @@ function empty_reference_check(): BuiltCheck {
   };
 }
 
-/** The defined name of the LAMBDA SUBTOTAL check, in the workbook's names. */
+/** The defined name of the lambda-subtotal check, in the workbook's names. */
 const LAMBDA_SUBTOTAL_NAME = { name: "VisibleTotal", formula: "=LAMBDA(r,SUBTOTAL(109,r))" };
 const LAMBDA_SUBTOTAL_AMOUNTS = [10, 20, 40, 80];
 
 /** SUBTOTAL and AGGREGATE of a LAMBDA's range parameter skip hidden rows, as they do for the range. */
 function lambda_subtotal_check(): BuiltCheck {
-  const sheet = new CheckSheet("c-lambda-subtotal", "LAMBDA SUBTOTAL");
+  const sheet = new CheckSheet("c-lambda-subtotal", "lambda-subtotal");
   sheet.grid(INPUT_ROW, 0, [["Amount"], ...LAMBDA_SUBTOTAL_AMOUNTS.map((amount) => [amount])]);
   const first_row = INPUT_ROW + 1;
   const amounts = `A${first_row + 1}:A${first_row + LAMBDA_SUBTOTAL_AMOUNTS.length}`;
@@ -1589,7 +1594,7 @@ function lambda_subtotal_check(): BuiltCheck {
   return {
     info: {
       sheet: sheet.name,
-      check: "LAMBDA SUBTOTAL over hidden rows",
+      check: "lambda-subtotal: SUBTOTAL over hidden rows",
       issues: "#625",
       seconds: 0,
     },
@@ -1599,9 +1604,9 @@ function lambda_subtotal_check(): BuiltCheck {
 
 // ---------------------------------------------------------------- Clipboard and AutoFill
 
-/** Check 17: Paste Special's operations on formulas and text. */
+/** Check paste-special: Paste Special's operations on formulas and text. */
 function paste_special_check(): BuiltCheck {
-  const sheet = new CheckSheet("c17", "17 Paste Special");
+  const sheet = new CheckSheet("c17", "paste-special");
   const source: Input[] = [10, formula("=A9*2"), "abc", null];
   const zero_source: Input[] = [0, formula("=I9*2"), "abc", null];
   const target: Input[] = [1, formula("=5"), 7, "xyz"];
@@ -1627,7 +1632,7 @@ function paste_special_check(): BuiltCheck {
     ...content_rows(cells_of(INPUT_ROW, INPUT_ROW + 3, 10, 10)),
   ]);
   sheet.intro(
-    "Check 17 (#821): Paste Special's operations on formulas and text",
+    "paste-special (#821): Paste Special's operations on formulas and text",
     "Excel's Paste options page does not say what an operation does with formulas and text.",
     [
       "Select A9:A12, copy (Ctrl+C). Select C9, Home › Paste › Paste Special…, choose Values and Add, OK.",
@@ -1673,9 +1678,9 @@ interface FillCase {
   readonly options?: FillOptions;
 }
 
-/** Check 18: AutoFill series that Excel's AutoFill table does not list. */
+/** Check autofill-series: AutoFill series that Excel's AutoFill table does not list. */
 function auto_fill_check(): BuiltCheck {
-  const sheet = new CheckSheet("c18", "18 AutoFill");
+  const sheet = new CheckSheet("c18", "autofill-series");
   const cases: FillCase[] = [
     { col: 0, source: ["A1", "B1"], length: 6 },
     { col: 2, source: ["Quarter 4"], length: 5 },
@@ -1716,7 +1721,7 @@ function auto_fill_check(): BuiltCheck {
   }
   sheet.results(INPUT_ROW, 8, rows);
   sheet.intro(
-    "Check 18 (#827, #824): AutoFill series that Excel's table does not list",
+    "autofill-series (#827, #824): AutoFill series that Excel's table does not list",
     "Drag each fill handle down with the mouse; Sheetwrite generalises Qtr3, 1st Period and text1, textA.",
     [
       "Select A9:A10 and drag the fill handle down to A14.",
@@ -1947,10 +1952,10 @@ export interface ExcelChecksWorkbook {
 }
 
 /**
- * Build the workbook. With `afterSteps`, check 15's rename is already made
- * and check 20 holds the charts Sheetwrite inserts, so the script can compare
+ * Build the workbook. With `afterSteps`, chart-levels' rename is already made
+ * and chart-from-range holds the charts Sheetwrite inserts, so the script can compare
  * the charts Excel saves with the charts Sheetwrite writes for the same cells.
- * Check 13's edit stays out: the pivots of checks 12 and 14 are plain values
+ * measures-model's edit stays out: the pivots of measures-pivot and dashboard are plain values
  * in Excel and do not follow it.
  */
 export async function excelChecksWorkbook(
