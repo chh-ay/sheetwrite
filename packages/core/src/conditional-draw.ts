@@ -62,11 +62,48 @@ const RIGHT = Math.PI / 2;
 const DOWN_RIGHT = (3 * Math.PI) / 4;
 const DOWN = Math.PI;
 
+/** Width of a cached gradient strip: more steps than a bar has pixels. */
+const GRADIENT_STRIP_WIDTH = 256;
+/** Most strips kept: one per bar colour, fade colour and direction. */
+const MAX_GRADIENT_STRIPS = 64;
+
+/**
+ * One pixel high gradients, by bar colour, fade colour and solid end. A
+ * gradient bar is its strip stretched over the bar, so a frame builds no
+ * gradient per cell; a strip is built once per colour, as Excel's bars of
+ * one rule share theirs.
+ */
+const gradient_strips = new Map<string, OffscreenCanvas>();
+
+function gradient_strip(
+  color: string,
+  fade: string,
+  solid_at: ConditionalBarPaint["solidAt"],
+): OffscreenCanvas | undefined {
+  if (typeof OffscreenCanvas !== "function") return undefined;
+  const key = `${color}|${fade}|${solid_at}`;
+  let strip = gradient_strips.get(key);
+  if (strip) return strip;
+  strip = new OffscreenCanvas(GRADIENT_STRIP_WIDTH, 1);
+  const strip_ctx = strip.getContext("2d");
+  if (!strip_ctx) return undefined;
+  const gradient = strip_ctx.createLinearGradient(0, 0, GRADIENT_STRIP_WIDTH, 0);
+  gradient.addColorStop(0, solid_at === "start" ? color : fade);
+  gradient.addColorStop(1, solid_at === "start" ? fade : color);
+  strip_ctx.fillStyle = gradient;
+  strip_ctx.fillRect(0, 0, GRADIENT_STRIP_WIDTH, 1);
+  if (gradient_strips.size >= MAX_GRADIENT_STRIPS) gradient_strips.clear();
+  gradient_strips.set(key, strip);
+  return strip;
+}
+
 /**
  * Paints `bar` in the cell at `x`, `y` of `w` by `h`: a bar between its
  * start and end, solid or fading to `fade`, with its border and axis.
  * Excel fades to white, its cells' colour; the grid passes its own
- * background, so the cell's text stays readable in a dark theme.
+ * background, so the cell's text stays readable in a dark theme. It runs
+ * for every barred cell of every frame, so it saves and restores only the
+ * context state it changes.
  */
 function paint_data_bar(
   ctx: Ctx,
@@ -83,17 +120,21 @@ function paint_data_bar(
 
   const left = inner_x + bar.start * inner_w;
   const right = inner_x + bar.end * inner_w;
-  ctx.save();
+  const { fillStyle: fill, strokeStyle: stroke, lineWidth: line_width } = ctx;
   if (right > left) {
-    if (bar.gradient) {
+    const strip = bar.gradient ? gradient_strip(bar.color, fade, bar.solidAt) : undefined;
+    if (strip) {
+      ctx.drawImage(strip, 0, 0, GRADIENT_STRIP_WIDTH, 1, left, top, right - left, height);
+    } else if (bar.gradient) {
       const gradient = ctx.createLinearGradient(left, 0, right, 0);
       gradient.addColorStop(0, bar.solidAt === "start" ? bar.color : fade);
       gradient.addColorStop(1, bar.solidAt === "start" ? fade : bar.color);
       ctx.fillStyle = gradient;
+      ctx.fillRect(left, top, right - left, height);
     } else {
       ctx.fillStyle = bar.color;
+      ctx.fillRect(left, top, right - left, height);
     }
-    ctx.fillRect(left, top, right - left, height);
     if (bar.border) {
       ctx.strokeStyle = bar.border;
       ctx.lineWidth = 1;
@@ -109,8 +150,11 @@ function paint_data_bar(
     ctx.moveTo(axis_x, top);
     ctx.lineTo(axis_x, top + height);
     ctx.stroke();
+    ctx.setLineDash([]);
   }
-  ctx.restore();
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = line_width;
 }
 
 /** The width an icon takes at the cell's left, its inset included, for a cell `h` high. */
