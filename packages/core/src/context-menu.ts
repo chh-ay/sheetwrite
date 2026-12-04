@@ -2,7 +2,7 @@ import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
-import { pivotMenuAt } from "./panels/panel-loader.js";
+import { pivotMenuAt, pivotMenuLoad } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type {
   ContextMenuActionName,
@@ -445,19 +445,38 @@ export class ContextMenu {
    * that belong to something other than a cell (a chart).
    */
   open(context: ContextMenuContext, items?: readonly ContextMenuItem[]): void {
+    const configured = this.config.contextMenu;
+    if (items === undefined && typeof configured === "function") {
+      this.show(context, configured(context));
+      return;
+    }
+    if (items === undefined && Array.isArray(configured)) {
+      this.show(context, configured);
+      return;
+    }
+    if (items !== undefined || context.cell === null) {
+      this.show(context, items ?? default_items(this.grid));
+      return;
+    }
+
+    // A pivot's output gets Excel's PivotTable menu in place of the cell
+    // menu. It is in the panel chunk: the menu opens once that has loaded.
+    // A failed load still opens Copy and Format Cells (`pivotMenuAt`), and
+    // the rejection reaches the host as other chunk loads do.
+    const cell = context.cell;
+    const rows = (): readonly ContextMenuItem[] =>
+      pivotMenuAt(this.grid, cell) ?? default_items(this.grid);
+    const loading = pivotMenuLoad(this.grid, cell);
+    if (loading === null) this.show(context, rows());
+    else void loading.finally(() => this.show(context, rows()));
+  }
+
+  private show(context: ContextMenuContext, rows: readonly ContextMenuItem[]): void {
+    // A PivotTable menu whose chunk loads after the grid is destroyed opens nothing.
+    if (!this.el.isConnected) return;
     this.close_submenus_from(0);
     const active = document.activeElement;
     this.return_focus = active instanceof HTMLElement && !this.owns_element(active) ? active : null;
-
-    // A pivot's output gets Excel's PivotTable menu in place of the cell menu.
-    const configured = this.config.contextMenu;
-    const rows =
-      items ??
-      (typeof configured === "function"
-        ? configured(context)
-        : Array.isArray(configured)
-          ? configured
-          : ((context.cell && pivotMenuAt(this.grid, context.cell)) ?? default_items(this.grid)));
     this.fill(this.el, rows, context);
 
     const menu = this.el;

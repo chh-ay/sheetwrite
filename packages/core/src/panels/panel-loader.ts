@@ -225,16 +225,26 @@ export function showPivotFields(grid: Grid): void {
 }
 
 /**
- * The PivotTable menu for `cell`, or null outside every pivot. The menu is
- * part of the panel chunk, which a selected pivot cell loads; before it has
- * loaded, a pivot cell gets Copy, Format Cells and Show Field List, never
+ * The load of the panel chunk the PivotTable menu of `cell` waits for, or
+ * null when the menu can be built now: the chunk has loaded, or no pivot's
+ * output holds `cell`.
+ */
+export function pivotMenuLoad(grid: Grid, cell: CellAddress): Promise<unknown> | null {
+  if (state_of(grid).controller !== null || !in_pivot_output(grid, cell)) return null;
+  return loadPanels(grid);
+}
+
+/**
+ * The PivotTable menu for `cell`, or null outside every pivot. A pivot the
+ * engine does not compute (the default engine, or an error at its anchor),
+ * and any pivot before the panel chunk has loaded (see `pivotMenuLoad`) or
+ * when its load failed, gets Copy, Format Cells and Show Field List, never
  * the cell commands the output refuses.
  */
 export function pivotMenuAt(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
-  const controller = state_of(grid).controller;
-  if (controller !== null) return controller.pivotMenu(grid, cell);
+  const menu = state_of(grid).controller?.pivotMenu(grid, cell) ?? null;
+  if (menu !== null) return menu;
   if (pivot_at(grid, cell) === null) return null;
-  void loadPanels(grid);
   // `clearFormat` is the ribbon's stand-in for every edit command: a
   // read-only grid edits no pivot, so it offers Copy only.
   return grid.getCommandState("clearFormat").disabled
