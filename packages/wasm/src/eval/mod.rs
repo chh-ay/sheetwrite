@@ -73,6 +73,7 @@ use crate::types::{
     RANGE_CELL_LIMIT,
 };
 
+use areas::has_areas;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
@@ -2475,7 +2476,7 @@ impl CellStore {
                     Ok(shape) => shape,
                     Err(error) => return Value::Error(error),
                 }
-            } else if matches!(arg, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_)) {
+            } else if has_areas(arg, self.name_scope(sheet)) {
                 match self.eval_area_values(func, arg, sheet, pass, depth + 1, &mut values) {
                     Ok(shape) => shape,
                     Err(error) => return Value::Error(error),
