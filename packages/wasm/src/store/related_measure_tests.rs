@@ -241,8 +241,10 @@ impl Fixture {
         for month in KEPT_MONTHS {
             numbers.extend([FILTER_NUMBER, month]);
         }
-        // No sort, the flags, and no label or value filters.
-        numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS), 0.0, 0.0]);
+        // No sort, the flags, no label or value filters, groups,
+        // calculated fields, Show Values As or value sorts.
+        numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS)]);
+        numbers.extend([0.0; 6]);
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),

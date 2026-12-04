@@ -50,6 +50,8 @@ import type {
   RibbonPlacementSpec,
   RibbonTabSpec,
 } from "./command-spec.js";
+import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
+import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
 const ZOOM_STEP = 0.1;
@@ -511,7 +513,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "Home",
     opensFirst: true,
-    reduceOrder: ["editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
+    reduceOrder: ["styles", "editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
     groups: [
       {
         id: "undo",
@@ -673,6 +675,15 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             button("Decrease Decimal", "decimalDecrease", (grid) => grid.actions.stepDecimals(-1)),
           ],
         ],
+      },
+      // Excel's Styles group. Sheetwrite has no Conditional Formatting command
+      // or cell styles yet, so it holds Format as Table.
+      {
+        id: "styles",
+        label: "Styles",
+        icon: "formatAsTable",
+        layout: "flow",
+        controls: [tableStyleGallery("formatAsTable", "Format as Table")],
       },
       {
         id: "cells",
@@ -1122,4 +1133,5 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
       },
     ],
   },
+  ...CONTEXTUAL_TABS,
 ];

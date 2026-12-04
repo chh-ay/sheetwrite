@@ -2,6 +2,19 @@
 // the store and the history: validation, cloning, structural rebase and the
 // WASM payload encoder. Nothing here touches the engine.
 
+import {
+  copyPivotCalculations,
+  copyShowValues,
+  copySort,
+  encodePivotCalculations,
+  isPivotAxisField,
+  isPivotValueField,
+  PIVOT_GROUP_FIELD_BASE,
+  pivotDerivedFieldsExist,
+  pivotGroupBaseFields,
+  pivotGroupCount,
+  validatePivotCalculations,
+} from "./pivot-calculations.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { moveIndex, remapSpan } from "./store/ranges.js";
 import type { CellScalar } from "./types/cell.js";
@@ -38,8 +51,6 @@ const MAX_PIVOT_FIELD_ENTRIES = 256;
 export const MAX_PIVOT_FILTER_VALUES = 10_000;
 /** Longest text filter value; Excel's cell text limit. */
 const MAX_PIVOT_FILTER_TEXT_LENGTH = 32_767;
-/** Field indices address source columns, so they share the sheet width bound. */
-const MAX_PIVOT_FIELD_INDEX = 16_383;
 /** Most output cells one pivot may hold, computed or saved; the engine's bound. */
 const MAX_PIVOT_OUTPUT_CELLS = 1_000_000;
 
@@ -173,17 +184,18 @@ function validate_field_list(
   issues: PivotIssueSink,
 ): number[] {
   const fields = bounded_array(record, key, path, issues, true) ?? [];
+  const groups = pivotGroupCount(record);
   const seen = new Set<number>();
   fields.forEach((field, index) => {
-    if (!is_index(field, MAX_PIVOT_FIELD_INDEX)) {
-      issue(issues, `${path}.${key}[${index}]`, "Pivot field must be a source column index");
+    if (!isPivotAxisField(field, groups)) {
+      issue(issues, `${path}.${key}[${index}]`, "Pivot field must be a source or grouped field");
     } else if (seen.has(field)) {
       issue(issues, `${path}.${key}[${index}]`, "Pivot field appears twice on one axis");
     } else {
       seen.add(field);
     }
   });
-  return fields.filter((field): field is number => is_index(field, MAX_PIVOT_FIELD_INDEX));
+  return fields.filter((field): field is number => isPivotAxisField(field, groups));
 }
 
 function validate_source_shape(value: unknown, path: string, issues: PivotIssueSink): void {
@@ -272,7 +284,12 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
   }
 }
 
-function validate_value_shape(value: unknown, path: string, issues: PivotIssueSink): void {
+function validate_value_shape(
+  value: unknown,
+  path: string,
+  pivot: PlainRecord,
+  issues: PivotIssueSink,
+): void {
   if (!isPlainRecord(value)) {
     issue(issues, path, "Pivot value field must be an object");
     return;
@@ -280,12 +297,14 @@ function validate_value_shape(value: unknown, path: string, issues: PivotIssueSi
   const measure = ownValue(value, "measure");
   if (measure !== undefined) {
     const mixed =
-      ownValue(value, "field") !== undefined || ownValue(value, "aggregation") !== undefined;
+      ownValue(value, "field") !== undefined ||
+      ownValue(value, "aggregation") !== undefined ||
+      ownValue(value, "showValuesAs") !== undefined;
     if (!is_bounded_name(measure) || mixed)
       issue(issues, `${path}.measure`, "Invalid measure value");
   } else {
-    if (!is_index(ownValue(value, "field"), MAX_PIVOT_FIELD_INDEX)) {
-      issue(issues, `${path}.field`, "field must be a source column index");
+    if (!isPivotValueField(ownValue(value, "field"), pivot)) {
+      issue(issues, `${path}.field`, "field must be a source, grouped or calculated field");
     }
     const aggregation = ownValue(value, "aggregation");
     if (typeof aggregation !== "string" || !Object.hasOwn(AGGREGATION_CODES, aggregation)) {
@@ -324,7 +343,7 @@ function validate_filters_shape(pivot: PlainRecord, path: string, issues: PivotI
     }
 
     const field = ownValue(entry, "field");
-    if (!is_index(field, MAX_PIVOT_FIELD_INDEX)) {
+    if (!isPivotAxisField(field, pivotGroupCount(pivot))) {
       issue(issues, `${filter_path}.field`, "field must be a source column index");
     } else if (filtered_fields.has(field)) {
       issue(issues, `${filter_path}.field`, "A field may have only one filter");
@@ -380,7 +399,7 @@ function validate_condition_filters_shape(
       return;
     }
     const field = ownValue(entry, "field");
-    if (!is_index(field, MAX_PIVOT_FIELD_INDEX) || labelled.has(field)) {
+    if (!isPivotAxisField(field, pivotGroupCount(pivot)) || labelled.has(field)) {
       issue(issues, `${filter_path}.field`, "field must be a source column without a label filter");
     }
     labelled.add(field);
@@ -405,7 +424,7 @@ function validate_condition_filters_shape(
       return;
     }
     const field = ownValue(entry, "field");
-    if (!is_index(field, MAX_PIVOT_FIELD_INDEX) || valued.has(field)) {
+    if (!isPivotAxisField(field, pivotGroupCount(pivot)) || valued.has(field)) {
       issue(issues, `${filter_path}.field`, "field must be a source column without a value filter");
     }
     valued.add(field);
@@ -503,12 +522,15 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
   });
 
   bounded_array(value, "values", path, issues, true)?.forEach((entry, index) => {
-    validate_value_shape(entry, `${path}.values[${index}]`, issues);
+    validate_value_shape(entry, `${path}.values[${index}]`, value, issues);
   });
 
   validate_filters_shape(value, path, issues);
   validate_condition_filters_shape(value, path, issues);
   validate_sort_shape(value, path, { rows, columns }, issues);
+  validatePivotCalculations(value, path, (problem_path, message, limit) =>
+    issue(issues, problem_path, message, limit ? "resource-limit" : "invalid-value"),
+  );
 
   for (const key of ["rowTotals", "columnTotals", "subtotals"]) {
     const flag = ownValue(value, key);
@@ -606,16 +628,20 @@ export interface PivotReferenceScope {
   tableWidth(table: string): number | undefined;
 }
 
-/** Highest field index any part of the definition references, or -1. */
+/**
+ * Highest source field index any part of the definition references, or -1.
+ * Grouped and calculated fields count by the source fields they read.
+ */
 function highest_field(pivot: PivotDefinition): number {
-  let highest = -1;
-  for (const field of pivot.rows) highest = Math.max(highest, field);
-  for (const field of pivot.columns) highest = Math.max(highest, field);
-  for (const value of pivot.values) if ("field" in value) highest = Math.max(highest, value.field);
-  for (const filter of pivot.filters ?? []) highest = Math.max(highest, filter.field);
-  for (const filter of pivot.labelFilters ?? []) highest = Math.max(highest, filter.field);
-  for (const filter of pivot.valueFilters ?? []) highest = Math.max(highest, filter.field);
-  return highest;
+  const fields = [
+    ...pivot.rows,
+    ...pivot.columns,
+    ...pivot.values.flatMap((value) => ("field" in value ? [value.field] : [])),
+    ...(pivot.filters ?? []).map((filter) => filter.field),
+    ...(pivot.labelFilters ?? []).map((filter) => filter.field),
+    ...(pivot.valueFilters ?? []).map((filter) => filter.field),
+  ].filter((field) => field < PIVOT_GROUP_FIELD_BASE);
+  return Math.max(-1, ...fields, ...pivotGroupBaseFields(pivot));
 }
 
 /**
@@ -698,6 +724,9 @@ export function validatePivotReferences(
   if (highest_field(pivot) >= width) {
     issue(issues, path, "Pivot field index lies outside its source", "out-of-bounds");
   }
+  if (!pivotDerivedFieldsExist(pivot)) {
+    issue(issues, path, "Pivot names a grouped or calculated field it does not define");
+  }
 }
 
 /** Reference scope over live workbook sheets. */
@@ -755,6 +784,9 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
           : { field: value.field, aggregation: value.aggregation };
       if (value.name !== undefined) copy.name = value.name;
       if (value.numberFormat !== undefined) copy.numberFormat = value.numberFormat;
+      if ("field" in value && "field" in copy && value.showValuesAs) {
+        copy.showValuesAs = copyShowValues(value.showValuesAs);
+      }
       return copy;
     }),
   };
@@ -766,7 +798,8 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
   }
   if (pivot.labelFilters) clone.labelFilters = pivot.labelFilters.map((filter) => ({ ...filter }));
   if (pivot.valueFilters) clone.valueFilters = pivot.valueFilters.map((filter) => ({ ...filter }));
-  if (pivot.sort) clone.sort = pivot.sort.map((sort) => ({ ...sort }));
+  if (pivot.sort) clone.sort = pivot.sort.map(copySort);
+  copyPivotCalculations(pivot, clone);
   if (pivot.style) {
     const style: PivotStyle = {};
     if (pivot.style.name !== undefined) style.name = pivot.style.name;
@@ -982,19 +1015,36 @@ function remap_fields(
   pivot: PivotDefinition,
   map_field: (field: number) => number | null,
 ): PivotDefinition {
+  // A grouped field goes with its source field and the later ones move up;
+  // calculated fields, past every group, keep their numbers.
+  const groups = pivot.groups ?? [];
+  const group_index: (number | null)[] = [];
+  let kept_groups = 0;
+  for (const group of groups) {
+    group_index.push(map_field(group.field) === null ? null : kept_groups++);
+  }
+  const map_any = (field: number): number | null => {
+    if (field < PIVOT_GROUP_FIELD_BASE) return map_field(field);
+    const index = field - PIVOT_GROUP_FIELD_BASE;
+    if (index >= groups.length) return field;
+    const kept = group_index[index] ?? null;
+    return kept === null ? null : PIVOT_GROUP_FIELD_BASE + kept;
+  };
   const changed =
-    pivot.rows.some((field) => map_field(field) !== field) ||
-    pivot.columns.some((field) => map_field(field) !== field) ||
-    pivot.values.some((value) => "field" in value && map_field(value.field) !== value.field) ||
-    (pivot.filters?.some((filter) => map_field(filter.field) !== filter.field) ?? false) ||
-    (pivot.labelFilters?.some((filter) => map_field(filter.field) !== filter.field) ?? false) ||
-    (pivot.valueFilters?.some((filter) => map_field(filter.field) !== filter.field) ?? false);
+    pivot.rows.some((field) => map_any(field) !== field) ||
+    pivot.columns.some((field) => map_any(field) !== field) ||
+    pivot.values.some((value) => "field" in value && map_any(value.field) !== value.field) ||
+    (pivot.filters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
+    (pivot.labelFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
+    (pivot.valueFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
+    groups.some((group) => map_field(group.field) !== group.field);
   if (!changed) return pivot;
 
   // A deleted source column leaves the pivot, as Excel drops a deleted field.
   const map_list = (fields: readonly number[]): number[] =>
-    fields.map(map_field).filter((field): field is number => field !== null);
-  // Value filters name a value field by its index, which a dropped value shifts.
+    fields.map(map_any).filter((field): field is number => field !== null);
+  // Value filters and value sorts name a value field by its index, which a
+  // dropped value shifts.
   const value_index: (number | null)[] = [];
   let kept_values = 0;
   const next: PivotDefinition = {
@@ -1002,28 +1052,43 @@ function remap_fields(
     rows: map_list(pivot.rows),
     columns: map_list(pivot.columns),
     values: pivot.values.flatMap((value): PivotValueField[] => {
-      const field = "measure" in value ? null : map_field(value.field);
+      const field = "measure" in value ? null : map_any(value.field);
       const kept = "measure" in value || field !== null;
       value_index.push(kept ? kept_values++ : null);
       if ("measure" in value) return [value];
-      return field === null ? [] : [{ ...value, field }];
+      if (field === null) return [];
+      const copy = { ...value, field };
+      // A calculation whose base field is gone shows the values as they are.
+      const base = value.showValuesAs?.baseField;
+      const base_field = base === undefined ? undefined : map_any(base);
+      if (value.showValuesAs && base !== undefined) {
+        if (base_field === null || base_field === undefined) delete copy.showValuesAs;
+        else copy.showValuesAs = { ...value.showValuesAs, baseField: base_field };
+      }
+      return [copy];
     }),
   };
+  if (pivot.groups) {
+    next.groups = groups.flatMap((group) => {
+      const field = map_field(group.field);
+      return field === null ? [] : [{ ...group, field }];
+    });
+  }
   if (pivot.filters) {
     next.filters = pivot.filters.flatMap((filter): PivotFilter[] => {
-      const field = map_field(filter.field);
+      const field = map_any(filter.field);
       return field === null ? [] : [{ ...filter, field }];
     });
   }
   if (pivot.labelFilters) {
     next.labelFilters = pivot.labelFilters.flatMap((filter): PivotLabelFilter[] => {
-      const field = map_field(filter.field);
+      const field = map_any(filter.field);
       return field === null ? [] : [{ ...filter, field }];
     });
   }
   if (pivot.valueFilters) {
     next.valueFilters = pivot.valueFilters.flatMap((filter): PivotValueFilter[] => {
-      const field = map_field(filter.field);
+      const field = map_any(filter.field);
       const value_field = value_index[filter.valueField] ?? null;
       return field === null || value_field === null
         ? []
@@ -1032,8 +1097,11 @@ function remap_fields(
   }
   if (pivot.sort) {
     next.sort = pivot.sort.flatMap((sort): PivotSort[] => {
-      const field = map_field(sort.field);
-      return field === null ? [] : [{ ...sort, field }];
+      const field = map_any(sort.field);
+      if (field === null) return [];
+      if (!sort.byValue) return [{ ...sort, field }];
+      const value = value_index[sort.byValue.value] ?? null;
+      return value === null ? [] : [{ ...sort, field, byValue: { ...sort.byValue, value } }];
     });
   }
   return next;
@@ -1399,6 +1467,8 @@ export function encodePivotPayload(
         numbers.push(filter.field, filter.valueField, VALUE_OP_CODES[filter.op], filter.value, to);
       }
     }
+
+    encodePivotCalculations(pivot, numbers, text, push_scalar, pivot === pivots.at(-1));
   }
 
   return { numbers: Float64Array.from(numbers), strings };

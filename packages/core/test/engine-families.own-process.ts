@@ -145,8 +145,8 @@ describe("engine families", () => {
         cells: ["Row Labels", "Sum of Amount", "East", 15, "West", 20, "Grand Total", 35],
       });
       expect(store.getPivotFields("report", "sales")).toEqual([
-        { index: 0, header: "Region", type: "text" },
-        { index: 1, header: "Amount", type: "number" },
+        { index: 0, header: "Region", type: "text", automaticDateGroups: [] },
+        { index: 1, header: "Amount", type: "number", automaticDateGroups: [] },
       ]);
     } finally {
       store.dispose();

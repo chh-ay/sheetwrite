@@ -52,6 +52,12 @@ mod memory;
 mod permute;
 #[cfg(feature = "analysis")]
 mod pivot;
+#[cfg(feature = "analysis")]
+mod pivot_calc;
+#[cfg(feature = "analysis")]
+mod pivot_grouping;
+#[cfg(feature = "analysis")]
+mod pivot_show_as;
 #[cfg(feature = "formula-engine")]
 mod query;
 #[cfg(feature = "formula-engine")]

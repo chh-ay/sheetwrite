@@ -139,6 +139,29 @@ impl<'a> Parser<'a, '_> {
         self.expr_at(0)
     }
 
+    /// A defined name's formula. In a name, unlike a cell, a comma outside
+    /// parentheses joins areas into a union, as Excel writes
+    /// `Sheet1!$A$1,Sheet1!$A$3`.
+    fn name_expr(&mut self) -> Result<Ast, String> {
+        let first = self.expr()?;
+        if matches!(self.peek(), Some(Tok::Comma)) {
+            return self.union_at(first, 0);
+        }
+        Ok(first)
+    }
+
+    /// `first` and the areas that the commas after it join to it, as one
+    /// union.
+    #[cold]
+    fn union_at(&mut self, first: Ast, depth: usize) -> Result<Ast, String> {
+        let mut areas = vec![first];
+        while matches!(self.peek(), Some(Tok::Comma)) {
+            let _ = self.next();
+            areas.push(self.expr_at(depth + 1)?);
+        }
+        Ok(Ast::call(Func::Union, areas.into()))
+    }
+
     fn expr_at(&mut self, depth: usize) -> Result<Ast, String> {
         Self::guard_depth(depth)?;
         self.binary_at(COMPARISON, depth)
@@ -278,12 +301,7 @@ impl<'a> Parser<'a, '_> {
             Some(Tok::LParen) => {
                 let first = self.expr_at(depth + 1)?;
                 let value = if matches!(self.peek(), Some(Tok::Comma)) {
-                    let mut areas = vec![first];
-                    while matches!(self.peek(), Some(Tok::Comma)) {
-                        let _ = self.next();
-                        areas.push(self.expr_at(depth + 1)?);
-                    }
-                    Ast::call(Func::Union, areas.into())
+                    self.union_at(first, depth)?
                 } else {
                     first
                 };
@@ -769,6 +787,12 @@ pub(crate) fn parse_with_features(src: &str) -> ParseResult {
     parse_source(src, None)
 }
 
+/// [`parse`] for the formula of a defined name, where a comma outside
+/// parentheses is the union operator.
+pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
+    parse_body_with(formula_body(src), None, Parser::name_expr).map(|(ast, _)| ast)
+}
+
 /// [`parse_with_features`], binding sheet names to their stable handles,
 /// placing 3-D references and binding table references while the tree is
 /// built. During ingest, a formula of the same shape as one parsed before
@@ -789,9 +813,14 @@ pub(crate) fn parse_bound_with_features(
     )
 }
 
-fn parse_source(src: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
+/// Formula text without its surrounding space and leading `=`.
+fn formula_body(src: &str) -> &str {
     let trimmed = src.trim();
-    let body = trimmed.strip_prefix('=').unwrap_or(trimmed);
+    trimmed.strip_prefix('=').unwrap_or(trimmed)
+}
+
+fn parse_source(src: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
+    let body = formula_body(src);
     // Only ingest binds references, and only ingest meets long runs of
     // formulas of one shape, so only its parses look for a kept tree.
     if let Some(binding) = sheets.filter(|_| looks_for_shapes()) {
@@ -802,13 +831,23 @@ fn parse_source(src: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
 
 /// Parses formula text without its `=`.
 fn parse_body(body: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
+    parse_body_with(body, sheets, Parser::expr)
+}
+
+/// Parses formula text without its `=` with `read`, which reads the whole
+/// formula.
+fn parse_body_with<'a, 's>(
+    body: &'a str,
+    sheets: Option<SheetBinding<'s>>,
+    read: impl FnOnce(&mut Parser<'a, 's>) -> Result<Ast, String>,
+) -> ParseResult {
     let mut parser = Parser {
         cursor: Cursor::over_text(body),
         features: ParseFeatures::default(),
         sheets,
         args: PARSE_ARGS.take(),
     };
-    let parsed = parser.expr();
+    let parsed = read(&mut parser);
     let trailing = match parsed {
         Ok(_) => parser.peek().map(trailing_token_error),
         Err(_) => None,

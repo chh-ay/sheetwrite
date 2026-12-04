@@ -20,10 +20,15 @@ import type {
   WorkbookSnapshot as Snapshot,
   WorkbookTable as Table,
 } from "../packages/core/dist/index.js";
+import type * as Core from "../packages/core/dist/index.js";
+import type * as Testing from "../packages/core/dist/testing.js";
 
 GlobalRegistrator.register();
 
-const core = await import("../packages/core/dist/index.js");
+// The XLSX add-on resolves `@sheetwrite/core` to the bundled build under Bun; load the same copy.
+const BUNDLED_CORE: string = "../packages/core/dist/bundled/index.js";
+const BUNDLED_TESTING: string = "../packages/core/dist/bundled/testing.js";
+const core = (await import(BUNDLED_CORE)) as typeof Core;
 const { xlsxAddon: xlsx_addon } = await import("../packages/xlsx/dist/index.js");
 
 const OUT = resolve(import.meta.dir, "../test/fixtures/excel-checks");
@@ -624,8 +629,9 @@ async function export_through_grid(name: string, snapshot: Snapshot): Promise<vo
 }
 
 await core.initSheetwrite({ addons: [xlsx_addon()] });
-const { installCanvasTestStubs: install_canvas_test_stubs } =
-  await import("../packages/core/dist/testing.js");
+const { installCanvasTestStubs: install_canvas_test_stubs } = (await import(
+  BUNDLED_TESTING
+)) as typeof Testing;
 const restore_canvas = install_canvas_test_stubs();
 
 await export_through_grid("model-sheetwrite-export.xlsx", related_model_workbook());

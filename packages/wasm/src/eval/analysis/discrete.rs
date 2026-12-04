@@ -86,7 +86,7 @@ fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> NumberResu
 }
 
 /// `BINOM.INV(trials, probability_s, alpha)`: unlike `CRITBINOM`, the
-/// probability and alpha must be strictly between 0 and 1.
+/// probability must be strictly between 0 and 1, as alpha must for both.
 fn binomial_inverse_arguments(values: &FuncAccumulator) -> NumberResult {
     require_arity(values, 3, 3)?;
 

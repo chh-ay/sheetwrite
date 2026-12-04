@@ -8,7 +8,8 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "bundle:frameworks": "vite build",
     "runtime:families": "bun run ./src/runtime-families.mjs",
-    "runtime:queries": "node ./src/runtime-queries.mjs && bun run ./src/runtime-queries.mjs"
+    "runtime:queries": "node ./src/runtime-queries.mjs && bun run ./src/runtime-queries.mjs",
+    "runtime:entries": "node ./src/runtime-entries.mjs && bun run ./src/runtime-entries.mjs"
   },
   "dependencies": {
     "@sheetwrite/charts": "file:artifacts/sheetwrite-charts.tgz",

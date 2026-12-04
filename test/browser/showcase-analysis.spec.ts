@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { CellScalar, Grid } from "../../packages/core/src/types.js";
-import { expect, test } from "./fixtures.js";
+import { expect, nextFrames, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -330,4 +330,42 @@ test("a chart and a PivotChart sit on the grid's themed background", async ({ pa
     expect(themed.grid).toEqual(computed);
     expect(themed.charts).toEqual([themed.grid, themed.grid]);
   }
+});
+
+test("the note card and context menu that load after a theme switch keep the grid's theme", async ({
+  page,
+}) => {
+  // Both load on first use and seed the grid's widget theme, which the charts
+  // paint with: hold their code until the theme has changed.
+  const release = Promise.withResolvers<void>();
+  const lazy_ui = /\/(?:note-popover|context-menu)[.-][^/]*\.js$/;
+  await page.route(lazy_ui, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await open(page);
+  await expect(chart_objects(page).first()).toBeVisible();
+  await page.evaluate((palette) => window.__sheetwriteAnalysisGrid?.setTheme(palette), {
+    bg: "#101828",
+    fg: "#e5e7eb",
+  });
+
+  const arrived = Promise.all([
+    page.waitForResponse(/\/note-popover[.-][^/]*\.js$/),
+    page.waitForResponse(/\/context-menu[.-][^/]*\.js$/),
+  ]);
+  release.resolve();
+  await arrived;
+  await page.locator(".sheetwrite-scroller").first().click({ button: "right" });
+  await expect(page.locator(".sheetwrite-context-menu").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await nextFrames(page);
+
+  const frame = await chart_objects(page)
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { bg: style.backgroundColor, fg: style.color };
+    });
+  expect(frame).toEqual({ bg: "rgb(16, 24, 40)", fg: "rgb(229, 231, 235)" });
 });
