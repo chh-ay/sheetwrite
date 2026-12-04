@@ -377,7 +377,8 @@ export function formulaDashboardOps(): DocumentOp[] {
     addr: { sheet: ANALYSIS_SHEET_ID, row: panel.row, col: panel.col },
     value: { kind: "formula", src: panel.formula },
   }));
-  return [...titles, ...styles, ...text_styles, ...month_styles, ...formulas];
+  // A `set` replaces the whole cell, style included, so spill styles follow the formulas.
+  return [...titles, ...styles, ...formulas, ...text_styles, ...month_styles];
 }
 
 /**
