@@ -537,6 +537,22 @@
   --sheetwrite-icon-x: -6;
   --sheetwrite-icon-y: -15;
 }
+.sheetwrite-icon[data-icon="timeline"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="multiSelect"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="reportConnections"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="slicerSettings"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -15;
+}
 .sheetwrite-icon[data-icon="importXlsx"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -16.5;

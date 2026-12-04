@@ -52,6 +52,7 @@ import type {
   RibbonTabSpec,
 } from "./command-spec.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
+import { INSERT_TIMELINE } from "./slicer-ribbon.js";
 import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
@@ -173,10 +174,10 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset][] = [
  */
 const turn_text =
   (rotation: CellTextRotation) =>
-  (grid: Grid): void =>
-    grid.actions.setTextRotation(
-      grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
-    );
+    (grid: Grid): void =>
+      grid.actions.setTextRotation(
+        grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
+      );
 
 /** Excel's Home › Alignment › Orientation. */
 const orientation: RibbonMenuSpec = {
@@ -381,14 +382,14 @@ const table: RibbonButtonSpec = {
 /** Inserts a chart of `kind` from the selection; the panel code loads on first use. */
 const insert_chart_of =
   (kind: ChartKind) =>
-  async (grid: Grid): Promise<boolean> =>
-    (await loadPanels(grid)).insertChart(grid, kind);
+    async (grid: Grid): Promise<boolean> =>
+      (await loadPanels(grid)).insertChart(grid, kind);
 
 /** Insert › Charts › PivotChart inserts a chart of `kind` over a dashboard or worksheet pivot. */
 const insert_pivot_chart_of =
   (kind: ChartKind) =>
-  async (grid: Grid): Promise<boolean> =>
-    (await loadPanels(grid)).insertPivotChart(grid, kind);
+    async (grid: Grid): Promise<boolean> =>
+      (await loadPanels(grid)).insertPivotChart(grid, kind);
 
 /** Insert › Dashboard › KPI Card opens the measure picker. */
 const insert_kpi = async (grid: Grid): Promise<void> => (await loadPanels(grid)).openKpiPanel(grid);
@@ -894,9 +895,11 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         controls: [
           {
             ...button("Slicer", "slicer", insert_slicer, "newDashboard", { large: true }),
-            // A slicer is a dashboard item, so the command shows on a dashboard.
-            available: (grid) => active_sheet_is_dashboard(grid),
+            // A dashboard slicer filters its items; a worksheet slicer the
+            // PivotTable at the active cell.
+            available: (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
           },
+          INSERT_TIMELINE,
         ],
       },
       { id: "links", label: "Links", icon: "hyperlink", layout: "flow", controls: [hyperlink] },

@@ -13,7 +13,8 @@
 // their own, and the toolbar leaves contextual commands out.
 
 import type { RibbonTabSpec } from "./command-spec.js";
+import { SLICER_TAB, TIMELINE_TAB } from "./slicer-ribbon.js";
 import { TABLE_DESIGN_TAB } from "./table-ribbon.js";
 
 /** The contextual tabs, in the order Excel shows them after the built-in tabs. */
-export const CONTEXTUAL_TABS: readonly RibbonTabSpec[] = [TABLE_DESIGN_TAB];
+export const CONTEXTUAL_TABS: readonly RibbonTabSpec[] = [TABLE_DESIGN_TAB, SLICER_TAB, TIMELINE_TAB];

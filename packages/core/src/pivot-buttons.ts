@@ -24,7 +24,7 @@ export interface PivotFieldButton {
 }
 
 /** Whether a keep-list, date, label or value filter of `pivot` names `field`. */
-function filters_field(pivot: PivotDefinition, field: number): boolean {
+export function pivotFieldFiltered(pivot: PivotDefinition, field: number): boolean {
   return (
     (pivot.filters?.some((filter) => filter.field === field) ?? false) ||
     (pivot.labelFilters?.some((filter) => filter.field === field) ?? false) ||
@@ -55,7 +55,7 @@ export function pivotFieldButtons(
       fields: readonly number[],
     ): void => {
       if (col >= record.col + record.cols) return;
-      const filtered = fields.some((field) => filters_field(pivot, field));
+      const filtered = fields.some((field) => pivotFieldFiltered(pivot, field));
       buttons.push({ pivot: pivot.id, row, col, axis, fields, filtered });
     };
 

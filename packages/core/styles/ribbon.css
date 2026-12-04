@@ -811,6 +811,32 @@
   grid-auto-rows: calc(0.3 * 1lh);
 }
 
+/* The Slicer and Timeline Styles gallery: a header over two buttons. */
+.sheetwrite-slicer-thumbnail {
+  display: grid;
+  grid-template-rows: repeat(3, calc(0.3 * 1lh));
+  gap: calc(0.1 * 1lh);
+  width: calc(2.4 * 1lh);
+  --sheetwrite-slicer-on: color-mix(
+    in srgb,
+    var(--sheetwrite-slicer-accent) 22%,
+    var(--sheetwrite-color-surface)
+  );
+}
+
+.sheetwrite-slicer-thumbnail > :first-child {
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-slicer-accent);
+}
+
+.sheetwrite-slicer-thumbnail > :not(:first-child) {
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+}
+
+.sheetwrite-slicer-thumbnail[data-tone="dark"] > :not(:first-child) {
+  background: var(--sheetwrite-slicer-accent);
+}
+
 /* Table Style Options' checkboxes and Table Name's box sit in rows; each
    checkbox keeps a gap to the next, as Excel's columns of options do. */
 .sheetwrite-ribbon-check,

@@ -1,6 +1,7 @@
 import type { DialogHost } from "./dialog.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
+import type { SheetSlicer } from "./types/slicer.js";
 import type { WorkbookTable } from "./types/table.js";
 
 /** Each grid's dialog host, so chrome built outside the grid (the shell's name box) opens its dialogs. */
@@ -41,4 +42,16 @@ export function registerTableCommands(grid: Grid, commands: GridTableCommands): 
 /** `grid`'s table commands; undefined for a grid that registered none. */
 export function tableCommandsOf(grid: Grid): GridTableCommands | undefined {
   return table_commands.get(grid);
+}
+
+/** The selected slicer or timeline of each grid, which the Slicer and Timeline tabs change. */
+const selected_slicers = new WeakMap<Grid, () => SheetSlicer | null>();
+
+export function registerSelectedSlicer(grid: Grid, read: () => SheetSlicer | null): void {
+  selected_slicers.set(grid, read);
+}
+
+/** The slicer or timeline selected on `grid`'s active sheet, or null. */
+export function selectedSlicerOf(grid: Grid): SheetSlicer | null {
+  return selected_slicers.get(grid)?.() ?? null;
 }

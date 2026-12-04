@@ -782,6 +782,43 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "saveVersion",
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
     ],
+    // A timeline: a band under its header, its selected span tinted, with
+    // the selection handles at the ends of the span.
+    [
+      "timeline",
+      [
+        frame(2.5, 5, 19, 14),
+        "M2.5 9.5h19",
+        tint("M8 12.5h7v3.5H8Z"),
+        "M8 12.5h7v3.5H8Z",
+        bold("M5 14.25h.01M18.5 14.25h.01"),
+      ],
+    ],
+    // Multi-Select: a list with two items ticked and one left out.
+    ["multiSelect", ["m3.5 6.5 1.5 1.5 3-3M11 6.5h9.5", "m3.5 12 1.5 1.5 3-3M11 12h9.5", frame(3.5, 16, 4.5, 4.5), "M11 18.25h9.5"]],
+    // Report Connections: a slicer wired to the two PivotTables it filters.
+    [
+      "reportConnections",
+      [
+        frame(2.5, 4, 7.5, 16),
+        "M2.5 8h7.5",
+        "M10 12h2.5M12.5 7v10M12.5 7H14M12.5 17H14",
+        tint(frame(14, 4.5, 7, 5)),
+        frame(14, 4.5, 7, 5),
+        frame(14, 14.5, 7, 5),
+      ],
+    ],
+    // Slicer Settings: the slicer beside a slider, the sign of its options.
+    [
+      "slicerSettings",
+      [
+        frame(2.5, 3, 12, 18),
+        "M2.5 7h12",
+        frame(5, 10, 7, 3),
+        "M18.5 3.5v17",
+        bold("M17 9h3M17 15.5h3"),
+      ],
+    ],
   ],
   // The File tab: import and options.
   [
