@@ -11,10 +11,10 @@ import {
   dialogField as field,
   type DialogListbox,
   dialogListbox,
-  dialogSelect as select,
   dialogTabs,
 } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { dropdown, type DropdownOption } from "./dropdown.js";
 import {
   DATE_TYPES,
   FONT_FAMILIES,
@@ -268,7 +268,7 @@ export function formatCellsDialog(
   decimals.className = "sheetwrite-dialog-control sheetwrite-input";
   decimals.value = String(start_parts.decimals);
   const thousands = checkbox("Use 1000 Separator (,)", start_parts.thousands);
-  const negative = select(
+  const negative = dropdown(
     [
       ["minus", "-1,234.10"],
       ["parentheses", "(1,234.10)"],
@@ -347,10 +347,12 @@ export function formatCellsDialog(
     for (const [list_category, list] of type_lists) list.element.hidden = name !== list_category;
     custom_field.hidden = name !== "Custom";
     // The negative choices show -1234.10 in the format each would make, as Excel's list does.
-    for (const option of negative.options) {
-      const code = numberFormatCode({ ...parts(), parentheses: option.value === "parentheses" });
-      option.textContent = formatNumber(NEGATIVE_EXAMPLE, code);
-    }
+    negative.setOptions(
+      (["minus", "parentheses"] as const).map((choice): DropdownOption => {
+        const code = numberFormatCode({ ...parts(), parentheses: choice === "parentheses" });
+        return [choice, formatNumber(NEGATIVE_EXAMPLE, code)];
+      }),
+    );
     const code = numberFormatCode(parts());
     const missing = name === "Custom" && code === "";
     custom.setAttribute("aria-invalid", String(missing));
@@ -398,7 +400,7 @@ export function formatCellsDialog(
   const alignment_panel = tabs.add("Alignment");
   const start_align = style.align ?? "general";
   const start_vertical = style.verticalAlign ?? "middle";
-  const horizontal = select(
+  const horizontal = dropdown(
     [
       ["general", "General"],
       ["left", "Left"],
@@ -407,7 +409,7 @@ export function formatCellsDialog(
     ],
     start_align,
   );
-  const vertical = select(
+  const vertical = dropdown(
     [
       ["top", "Top"],
       ["middle", "Center"],
@@ -463,7 +465,7 @@ export function formatCellsDialog(
     () => changed_font(),
   );
   for (const list of [family, face, size]) list.list.style.setProperty("--sheetwrite-rows", "7");
-  const underline = select(
+  const underline = dropdown(
     [
       ["none", "None"],
       ["single", "Single"],

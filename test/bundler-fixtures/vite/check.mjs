@@ -169,6 +169,24 @@ for (const key of static_graphs_by_html.get("addons.html") ?? []) {
   }
 }
 
+// Sync, collaboration and rebase live behind `@sheetwrite/core/sync`. A page
+// that imports only the root must not carry them. No page here imports the
+// sync entry: a second entry would share chunks with the core page and change
+// the first-paint bytes this fixture measures.
+const SYNC_ENTRY_MARKERS = {
+  "sync coordinator": "Sheetwrite sync conflict did not identify a pending mutation",
+  "comment coordinator": "Comment adapter returned an invalid thread",
+  rebase: "Concurrent operations mutate overlapping cells or range metadata",
+};
+for (const key of static_graphs_by_html.get("index.html") ?? []) {
+  const code = await chunk_source(key);
+  for (const [name, marker] of Object.entries(SYNC_ENTRY_MARKERS)) {
+    if (code.includes(marker)) {
+      throw new Error(`The ${name} is in the root-only core chunk ${manifest[key].file}`);
+    }
+  }
+}
+
 // Opt-in chrome (the ribbon, the toolbar and the command model they share)
 // loads lazily from the default entries, the composable shell included. It
 // must never join an initial graph, or every app would download it again.

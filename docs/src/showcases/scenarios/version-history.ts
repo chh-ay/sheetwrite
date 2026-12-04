@@ -3,7 +3,6 @@ import {
   colToA1,
   createGridFromSnapshot,
   MemoryPersistenceAdapter,
-  SyncCoordinator,
   type CellScalar,
   type CommitJournal,
   type CommittedTransaction,
@@ -21,6 +20,7 @@ import {
   type HistoryDiffPage,
   type HistoryVersion,
 } from "@sheetwrite/core/history";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";

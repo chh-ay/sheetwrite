@@ -90,13 +90,13 @@
           <tr data-primitive="select">
             <th>Select, combobox</th>
             <td class="stack">
-              <span class="sheetwrite-select"><select aria-label="Function"><option>Sum</option><option>Average</option></select><span class="sheetwrite-chevron"></span></span>
+              <button class="sheetwrite-select" role="combobox" aria-expanded="false" aria-label="Function" type="button"><span class="sheetwrite-label">Sum</span><span class="sheetwrite-chevron"></span></button>
               <button class="sheetwrite-button" aria-haspopup="listbox" type="button"><span class="sheetwrite-label">Dropdown</span><span class="sheetwrite-chevron"></span></button>
               <label class="sheetwrite-field"><input class="sheetwrite-field-input" role="combobox" aria-expanded="false" value="Combobox" /><span class="sheetwrite-chevron"></span></label>
             </td>
             <td><button class="sheetwrite-button" aria-haspopup="listbox" aria-expanded="true" type="button"><span class="sheetwrite-label">Open</span><span class="sheetwrite-chevron"></span></button></td>
-            <td><span class="sheetwrite-select"><select disabled aria-label="Disabled"><option>Disabled</option></select><span class="sheetwrite-chevron"></span></span></td>
-            <td><span class="sheetwrite-select"><select aria-invalid="true" aria-label="Invalid"><option>Invalid</option></select><span class="sheetwrite-chevron"></span></span></td>
+            <td><button class="sheetwrite-select" role="combobox" aria-expanded="false" aria-label="Disabled" type="button" disabled><span class="sheetwrite-label">Disabled</span><span class="sheetwrite-chevron"></span></button></td>
+            <td><button class="sheetwrite-select" role="combobox" aria-expanded="false" aria-label="Invalid" aria-invalid="true" type="button"><span class="sheetwrite-label">Invalid</span><span class="sheetwrite-chevron"></span></button></td>
           </tr>
           <tr data-primitive="check">
             <th>Checkbox, radio, switch</th>

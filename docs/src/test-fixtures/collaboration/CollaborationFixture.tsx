@@ -7,11 +7,10 @@ import {
   createGridFromSnapshot,
   initSheetwrite,
   type PendingCommit,
-  PresenceCoordinator,
-  SyncCoordinator,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import { PresenceCoordinator, SyncCoordinator } from "@sheetwrite/core/sync";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 const GRID_HOST_STYLE = { width: "520px", height: "260px" };

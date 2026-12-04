@@ -11,18 +11,20 @@ import {
   type PersistenceAdapter,
   type PersistenceCommitRequest,
   type PersistenceCommitResponse,
+  type VersionedOperation,
+  type PendingCommit,
+  type WorkbookSnapshot,
+} from "../src/index.js";
+import { SheetwriteStore } from "../src/store.js";
+import {
+  type PendingCommitStorage,
   rebaseDocumentOperations,
   SyncCoordinator,
   type SyncCoordinatorEvent,
   type SyncCoordinatorOptions,
   SyncPendingCapacityError,
   SyncProtocolError,
-  type VersionedOperation,
-  type PendingCommit,
-  type PendingCommitStorage,
-  type WorkbookSnapshot,
-} from "../src/index.js";
-import { SheetwriteStore } from "../src/store.js";
+} from "../src/sync-entry.js";
 import type * as SyncModule from "../src/sync.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 

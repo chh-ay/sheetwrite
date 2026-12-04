@@ -521,7 +521,8 @@ await revisions.restore(latest.version, crypto.randomUUID());
 ```
 
 ```ts compile
-import type { Grid, SyncCoordinator } from "@sheetwrite/core";
+import type { Grid } from "@sheetwrite/core";
+import type { SyncCoordinator } from "@sheetwrite/core/sync";
 import { HistoryArchive, type HistoryStorageAdapter } from "@sheetwrite/core/history";
 
 export async function restoreLatest(

@@ -1,5 +1,6 @@
 import { colToA1 } from "../a1.js";
 import { cellDisplayText } from "../cell-input.js";
+import { dropdown } from "../dropdown.js";
 import { isGeneralCode } from "../general-format.js";
 import { createGridFromSnapshot } from "../persistence.js";
 import type { SyncCoordinator } from "../sync.js";
@@ -34,7 +35,6 @@ import {
   panelStatus,
   panelTextInput,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./range-text.js";
 
@@ -291,7 +291,7 @@ class HistoryPanel {
           [candidate.id, candidate.name ?? `${UNNAMED}, ${WHEN.format(candidate.time)}`] as const,
       ),
     ];
-    const target = selectOf(choices, "head");
+    const target = dropdown(choices, "head");
     const field = panelField("Compare with", target, "compare-version");
     const changes = document.createElement("div");
     changes.className = "sheetwrite-panel-form";
@@ -448,7 +448,7 @@ class HistoryPanel {
   private restore_form(version: HistoryVersion, sheets: readonly RangeTextSheet[]): HTMLElement {
     const form = document.createElement("div");
     form.className = "sheetwrite-panel-form";
-    const scope = selectOf(
+    const scope = dropdown(
       [
         ["workbook", "Whole workbook"],
         ["sheet", "One sheet"],
@@ -459,7 +459,7 @@ class HistoryPanel {
     const field = panelField("What to restore", scope, "restore-scope");
     const active =
       sheets.find((item) => item.id === this.grid.getActiveSheet())?.id ?? sheets[0]?.id ?? "";
-    const sheet = selectOf(
+    const sheet = dropdown(
       sheets.map((item) => [item.id, item.name]),
       active,
     );
