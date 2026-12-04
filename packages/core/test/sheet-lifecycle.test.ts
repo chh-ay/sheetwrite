@@ -84,11 +84,13 @@ describe("Grid worksheet lifecycle", () => {
         },
       ],
     });
-    const before = grid.exportSnapshot().sheets;
+    // The document's sheets: which cell is active on each is the grid's view state.
+    const document_sheets = () => grid.store.exportSnapshot?.().sheets;
+    const before = document_sheets();
 
     expect(grid.removeSheet("one").status).toBe("applied");
     grid.actions.undo();
-    expect(grid.exportSnapshot().sheets).toEqual(before);
+    expect(document_sheets()).toEqual(before);
     expect(grid.store.getFormula(anchor)).toBe("=SEQUENCE(3)");
     expect(grid.store.getCell({ ...anchor, row: 2 }).resolved).toBe(3);
     expect(grid.store.getSpillAnchor({ ...anchor, row: 2 })).toEqual(anchor);

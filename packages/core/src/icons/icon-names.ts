@@ -141,6 +141,8 @@ export const ICON_NAMES = [
   "freezeFirstColumn",
   "unfreezePanes",
   "clearContents",
+  "fillDown",
+  "fillRight",
 ] as const;
 
 /** The name of one glyph on the command icon sheet; the key of `IconOverrides`. */

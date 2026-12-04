@@ -106,9 +106,26 @@ it does not create a pivot table.
 
 ## Insert and edit in the grid
 
-Grids with the ribbon have **Insert › PivotTable**. It takes the selection, or
-the table that holds it, as the source, and asks for the destination: a new
-sheet or a cell. Then the PivotTable Fields panel opens in the side panel.
+Grids with the ribbon have **Insert › PivotTable**. Its dialog works like
+Excel's Create PivotTable dialog:
+
+- **Table/Range** starts with the data to analyze: the table that holds the
+  selection, the selected range, or, with one cell selected, the current
+  region around it (the block of filled cells that Ctrl+A selects). Type a
+  table name or a range such as `Sheet1!$A$1:$D$20` to change it.
+- **Use this workbook's Data Model** starts from the workbook's tables and
+  their relationships, with the table on the many side as the base.
+- **Add this data to the Data Model** makes a table source a model source, so
+  the field list also offers related tables and measures. A plain range has to
+  be formatted as a table first.
+- **New worksheet** puts the pivot at A3 of a new sheet, to the left of the
+  active sheet; **Existing worksheet** at the cell typed in **Location**. A
+  location inside another pivot's output is refused with Excel's "A PivotTable
+  report cannot overlap another PivotTable report."
+
+A pivot with no fields shows Excel's box with its name and "To build a
+report, choose fields from the PivotTable Field List". The PivotTable Fields
+panel opens in the side panel.
 
 The panel is laid out like Excel's PivotTable Fields pane: the source fields,
 each with a checkbox, above the **Filters**, **Columns**, **Rows** and
@@ -273,7 +290,9 @@ saved output because it no longer matches the changed definition.
 ## Output
 
 The output starts at the anchor and fills cells to the right and down, like a
-spill. If source cells, formulas, another spill or another pivot are in the
+spill. On a spreadsheet, a sheet with fewer rows or columns than the output
+needs grows to fit, in the same undo step as the `setPivot`; a data grid keeps
+its size. If source cells, formulas, another spill or another pivot are in the
 way, the anchor shows `#SPILL!`. The pivot appears when the blocking cells are
 cleared. Output that would cover its own source also shows `#SPILL!`.
 
