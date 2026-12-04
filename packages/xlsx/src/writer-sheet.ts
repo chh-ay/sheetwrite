@@ -1,4 +1,5 @@
 import type {
+  CellScalar,
   ConditionalFormatRule,
   DataValidationOperand,
   DataValidationRule,
@@ -17,7 +18,7 @@ import {
 import { DRAWING_REL } from "./chart-xml.js";
 import { columnWidthCharacters, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
-import { QUERY_TABLE_REL, queryTableXml } from "./query-table.js";
+import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
   assertResource,
   boundedErrorText,
@@ -29,6 +30,7 @@ import { StylesRegistry } from "./styles.js";
 import { autoFilterXml } from "./writer-autofilter.js";
 import {
   cellXml,
+  type FormulaValue,
   hyperlinkStyledRows,
   quotedSheet,
   type SheetDynamicArrays,
@@ -89,8 +91,11 @@ function comments_vml(sheet: SheetSnapshot, context: XlsxCodecContext): Uint8Arr
     '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>',
   );
   for (const [index, note] of (sheet.notes ?? []).entries()) {
+    // A shown note is visible in the shape's style and says so in its client
+    // data, as Excel writes it.
+    const visible = note.visible === true;
     xml.append(
-      `<v:shape id="_x0000_s${1025 + index}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:5pt;width:108pt;height:59.25pt;z-index:${index + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"/></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:AutoFill>False</x:AutoFill><x:Row>${note.addr.row}</x:Row><x:Column>${note.addr.col}</x:Column></x:ClientData></v:shape>`,
+      `<v:shape id="_x0000_s${1025 + index}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:5pt;width:108pt;height:59.25pt;z-index:${index + 1};visibility:${visible ? "visible" : "hidden"}" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"/></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:AutoFill>False</x:AutoFill><x:Row>${note.addr.row}</x:Row><x:Column>${note.addr.col}</x:Column>${visible ? "<x:Visible/>" : ""}</x:ClientData></v:shape>`,
     );
   }
   xml.append("</xml>");
@@ -546,7 +551,7 @@ function append_sheet_relationships(
   hook: WorkbookWriteHook | undefined,
   pivot_relationships: readonly ExtraRelationship[],
   pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
-): Omit<SheetWriteResult, "dynamicArrays"> {
+): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
   const relationship_entries: {
@@ -611,6 +616,7 @@ function append_sheet_relationships(
   const sheet_hook = hook?.sheet?.(sheet, {
     sheetNumber: sheet_number,
     name: `xl/worksheets/sheet${sheet_number}.xml`,
+    firstTableId: table_start_id,
   });
   const extra_ids = (sheet_hook?.relationships ?? []).map((relationship) => {
     const id = `rId${next_relationship_id++}`;
@@ -654,14 +660,15 @@ function append_sheet_relationships(
       target: `../tables/table${native_id}.xml`,
     });
     const binding = hook?.queryTable?.(table);
+    const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet.name, context, styles, binding !== undefined),
-      ...(binding
+      xml: tableXml(table, native_id, sheet.name, context, styles, query_table?.fieldIds),
+      ...(query_table
         ? {
             queryTable: {
               part: `xl/queryTables/queryTable${native_id}.xml`,
-              xml: queryTableXml(table, native_id, binding),
+              xml: query_table.xml,
               rels: relationshipsXml(
                 [
                   {
@@ -693,6 +700,7 @@ function append_sheet_relationships(
     tables,
     chartParts: chart_parts,
     chartOverrides: chart_overrides,
+    extensions: sheet_hook?.extensions?.(extra_ids) ?? [],
   };
 }
 
@@ -709,11 +717,16 @@ export function* writeSheet(
   filteredRows: readonly number[] = [],
   /** The sheet's installed spills, whose values the export writes in the covered cells. */
   spills: readonly SpillOutput[] = [],
+  /** The sheet's formula values, which the export writes as each formula's cached value. */
+  formulaValues: readonly FormulaValue[] = [],
 ): Generator<Uint8Array, SheetWriteResult> {
   const by_row = index_sheet_rows(sheet);
   add_spill_values(sheet, by_row, spills, context);
+  const values = new Map<number, CellScalar>();
+  for (const { row, col, value } of formulaValues) values.set(spillKey(row, col), value);
   const arrays: SheetDynamicArrays = {
     spills: new Map(spills.map((spill) => [spillKey(spill.row, spill.col), spill])),
+    values,
     written: false,
   };
   const row_metadata = new Map(sheet.rowMeta ?? []);
@@ -747,7 +760,7 @@ export function* writeSheet(
 
   append_sheet_formats(xml, sheet, styles, context);
 
-  const result = append_sheet_relationships(
+  const { extensions, ...result } = append_sheet_relationships(
     xml,
     snapshot,
     sheet,
@@ -759,6 +772,8 @@ export function* writeSheet(
     pivotRelationships,
     pivotCharts,
   );
+  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`.
+  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
   xml.append("</worksheet>");
   const chunk = xml.drain(true);
   if (chunk) yield* chunk;

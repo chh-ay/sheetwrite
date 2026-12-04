@@ -183,7 +183,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, totals, subtotals, sorting, layout and blank or logical filters", async () => {
+  it("round-trips aggregations, totals, subtotals, sorting, layout, style, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -200,14 +200,26 @@ describe("XLSX pivot tables", () => {
         { field: 0, values: ["East", "West"] },
         { field: 3, values: [true, null] },
       ],
+      labelFilters: [
+        { field: 0, op: "notContains", value: "or*" },
+        { field: 1, op: "between", value: 2, to: 4 },
+      ],
+      valueFilters: [
+        { field: 0, valueField: 3, top: "bottom", count: 10, by: "percent" },
+        { field: 1, valueField: 0, op: "gt", value: 100 },
+      ],
       sort: [{ axis: "rows", field: 0, descending: true }],
       rowTotals: false,
       columnTotals: false,
       subtotals: false,
       layout: "tabular",
+      style: { name: "PivotStyleMedium9", rowHeaders: false, bandedRows: true },
     });
     const saved = await toXlsxWorkbook(authored([pivot]));
     expect(partNames(saved)).toContain(TABLE_ONE);
+    expect(partText(saved, TABLE_ONE)).toContain(
+      '<pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="0" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/>',
+    );
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
 

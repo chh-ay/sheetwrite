@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import { optionValue } from "../bench/src/cli-options.js";
 import { buildReleaseArtifacts, verifyReleaseArtifacts } from "./release-artifacts.js";
+import { runInherited } from "./script-io.js";
 
 const repository_root = resolve(import.meta.dir, "..");
 const default_artifact_root = resolve(repository_root, "test-results/release-artifacts");
@@ -37,16 +38,8 @@ export interface ReleaseVerificationRunner {
 const default_runner: ReleaseVerificationRunner = {
   buildArtifacts: buildReleaseArtifacts,
   verifyArtifacts: verifyReleaseArtifacts,
-  async runConsumer(command, context): Promise<void> {
-    const child = Bun.spawn([...command], {
-      cwd: context.cwd,
-      env: { ...context.env },
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    const exit_code = await child.exited;
-    if (exit_code !== 0) throw new Error(`${command.join(" ")} failed with exit code ${exit_code}`);
-  },
+  runConsumer: (command, context) =>
+    runInherited(command, { cwd: context.cwd, env: { ...context.env } }),
 };
 
 export async function runReleaseVerification(

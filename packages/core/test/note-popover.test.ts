@@ -29,12 +29,17 @@ afterEach(() => {
   restore_stubs();
 });
 
-function mount(options: { readOnly?: boolean; secondSheet?: boolean } = {}): {
+function mount(options: { readOnly?: boolean; secondSheet?: boolean; shownA1?: boolean } = {}): {
   host: HTMLDivElement;
   grid: GridImpl;
 } {
   const workbook = makeWorkbook(10);
   const [first] = workbook.sheets;
+  if (options.shownA1 && first) {
+    first.notes = [
+      { addr: { sheet: "s1", row: 0, col: 0 }, text: "Saved as shown", visible: true },
+    ];
+  }
   if (options.secondSheet && first) workbook.sheets.push({ ...first, id: "s2", name: "Sheet 2" });
   const store = new SheetwriteStore(workbook, makeColumnarData(10));
   const host = document.createElement("div");
@@ -227,22 +232,35 @@ describe("Previous Note and Next Note", () => {
 });
 
 describe("Show/Hide Note and Show All Notes", () => {
-  it("keep notes on screen until the command runs again", () => {
-    const { host, grid: target } = mount();
-    target.setNote({ sheet: "s1", row: 0, col: 0 }, "A1");
+  it("shows a note saved as shown, and Show/Hide Note saves a note's visibility as one undoable step", () => {
+    const { host, grid: target } = mount({ shownA1: true });
+    const saved = () =>
+      target.store
+        .getWorkbook()
+        .sheets[0]?.notes?.find(
+          (note) => note.addr.row === NOTED.row && note.addr.col === NOTED.col,
+        );
+    expect(shown_notes(host)).toEqual(["Saved as shown"]);
     target.setSelection({ kind: "cell", addr: NOTED });
 
     target.actions.showHideNote();
-    expect(shown_notes(host)).toEqual(["Check the totals"]);
+    expect(saved()?.visible).toBe(true);
+    expect(shown_notes(host).toSorted()).toEqual(["Check the totals", "Saved as shown"]);
     expect(target.getCommandState("showHideNote").activity).toBe("active");
 
+    target.undo();
+    expect(saved()?.visible).toBeUndefined();
+    expect(shown_notes(host)).toEqual(["Saved as shown"]);
+  });
+
+  it("Show All Notes shows every note until it runs again", () => {
+    const { host, grid: target } = mount({ shownA1: true });
+
     target.actions.showAllNotes();
-    expect(shown_notes(host).toSorted()).toEqual(["A1", "Check the totals"]);
+    expect(shown_notes(host).toSorted()).toEqual(["Check the totals", "Saved as shown"]);
     expect(target.getCommandState("showAllNotes").activity).toBe("active");
 
     target.actions.showAllNotes();
-    expect(shown_notes(host)).toEqual(["Check the totals"]);
-    target.actions.showHideNote();
-    expect(shown_notes(host)).toEqual([]);
+    expect(shown_notes(host)).toEqual(["Saved as shown"]);
   });
 });

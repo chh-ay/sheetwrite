@@ -47,7 +47,6 @@ import {
   type DataValidationRule,
   DEFAULT_THEME,
   type DocumentOp,
-  type DocumentRebaseResult,
   type ExternalLink,
   fromCsv,
   type Grid,
@@ -59,15 +58,18 @@ import {
   type Range,
   type RowBridgeProjection,
   type RowData,
-  rebaseDocumentOperations,
   type Selection,
   type SheetId,
   type SnapshotCell,
-  SyncCoordinator,
   type Workbook,
   type WorkbookSnapshot,
 } from "../../packages/core/src/index.js";
 import { encodeRestoreBlock } from "../../packages/core/src/restore-block.js";
+import {
+  type DocumentRebaseResult,
+  rebaseDocumentOperations,
+  SyncCoordinator,
+} from "../../packages/core/src/sync-entry.js";
 import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
 import { optionValue } from "./cli-options.js";
 import { assertFiniteNonNegative, type BenchmarkMode, validateRawStat } from "./gate-protocol.js";
