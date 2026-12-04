@@ -653,15 +653,13 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M14 12h4v6h-4Z",
       ],
     ],
-    // Three columns in three tones: tinted, dotted and plain.
+    // Three plain columns and a colour droplet: recolour the series.
     [
       "chartChangeColors",
       [
         AXES,
-        tint("M7 12h2.5v8H7Z"),
-        "M7 20v-8h2.5v8",
-        guide("M11.5 20V7H14v13"),
-        "M16 20V10h2.5v10",
+        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
+        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
       ],
     ],
   ],
@@ -909,10 +907,11 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ],
     // Excel's Chart Elements button: a plus in a rounded frame.
     ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
-    // The chart's frame tinted, with columns: format the whole chart area.
+    // The chart's frame with its columns and a selection handle at the
+    // corner: format the whole chart area.
     [
       "formatChartArea",
-      [tint("M3.5 3.5h17v17h-17Z"), frame(3.5, 3.5, 17, 17), "M8 17v-4M12 17V8M16 17v-6"],
+      [frame(3.5, 3.5, 15, 15), "M7.5 15v-3M11 15V8M14.5 15v-5", "M16.5 16.5h4v4h-4Z"],
     ],
   ],
   // Find and Replace: the bar's buttons. Previous and Next are the arrows the
