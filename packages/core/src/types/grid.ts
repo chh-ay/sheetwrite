@@ -19,6 +19,7 @@ import type {
   CellValue,
   CellVerticalAlign,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition, ChartRef } from "./chart.js";
@@ -40,7 +41,6 @@ import type {
 import type {
   AddSheetInput,
   AutoFilter,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,

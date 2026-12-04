@@ -32,6 +32,7 @@ import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
+import { filterScopeAt } from "./store/autofilter.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import { TapMenu } from "./tap-menu.js";
@@ -130,8 +131,8 @@ interface InteractionDependencies {
   editDraft: EditDraftSink;
   /** Open the find bar; it may load first. `replace: true` focuses the replace field. */
   openFind: (options?: { replace?: boolean }) => void;
-  /** Open the AutoFilter dropdown of a header cell in `col`. */
-  openAutoFilter: (col: number) => void;
+  /** Open the AutoFilter dropdown of the header cell at sheet `row`, `col`. */
+  openAutoFilter: (row: number, col: number) => void;
   /** The pivot field button of the cell at view `row`, `col`, or null. */
   pivotButtonAt: (row: number, col: number) => PivotFieldButton | null;
   /** Open a pivot field button's dropdown. */
@@ -1451,7 +1452,7 @@ export class InteractionSessions {
         this.deps.emitSelection();
         this.deps.scheduleRender();
         if (pivot_button) this.deps.openPivotDropdown(pivot_button);
-        else this.deps.openAutoFilter(cell.col);
+        else this.deps.openAutoFilter(this.deps.toDataRow(cell.row), cell.col);
         return;
       }
     }
@@ -1996,7 +1997,7 @@ export class InteractionSessions {
         // rule's list, or else Pick From Drop-down List, as in Excel and as on
         // a combobox.
         if (e.altKey && !mod && focus && this.is_auto_filter_header(focus.row, focus.col)) {
-          this.deps.openAutoFilter(focus.col);
+          this.deps.openAutoFilter(this.deps.toDataRow(focus.row), focus.col);
           break;
         }
         if (e.altKey && !mod && focus) {
@@ -2316,15 +2317,9 @@ export class InteractionSessions {
     this.deps.scheduleRender();
   }
 
-  /** Whether view `row`, `col` is a header cell of the sheet's AutoFilter. */
+  /** Whether view `row`, `col` is a header cell of an AutoFilter: the worksheet's or a table's. */
   private is_auto_filter_header(row: number, col: number): boolean {
-    const range = this.deps.sheet().autoFilter?.range;
-    return (
-      range !== undefined &&
-      this.deps.toDataRow(row) === range.start.row &&
-      col >= range.start.col &&
-      col <= range.end.col
-    );
+    return filterScopeAt(this.deps.sheet(), this.deps.toDataRow(row), col) !== undefined;
   }
 
   /** Whether a list validation rule covers the cell at view `row`, `col`. */

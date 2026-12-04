@@ -135,6 +135,7 @@ import type {
   CellStyle,
   CellValue,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "../types/cell.js";
 import type { ChartDefinition } from "../types/chart.js";
@@ -149,7 +150,6 @@ import type {
 } from "../types/data.js";
 import type {
   CalculationSettings,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -191,6 +191,7 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
+import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   cellBlockMove,
@@ -673,6 +674,7 @@ export interface StoreDataEngineEffects {
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
+const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
 
 function literal_of(value: CellScalar): CellValue {
   return { kind: "literal", value };
@@ -1615,10 +1617,12 @@ export class StoreDataEngine {
     const sheet = patchSheetId(patch);
     if (sheet === null || !this.sheets.handles.has(sheet) || !this.isPaged(sheet)) return true;
     if (
-      patch.op === "setSheetMeta" &&
-      ((patch.patch.sortKeys?.length ?? 0) > 0 ||
-        (patch.patch.filters?.length ?? 0) > 0 ||
-        patch.patch.autoFilter != null)
+      (patch.op === "setSheetMeta" &&
+        ((patch.patch.sortKeys?.length ?? 0) > 0 ||
+          (patch.patch.filters?.length ?? 0) > 0 ||
+          patch.patch.autoFilter != null)) ||
+      (patch.op === "updateTable" &&
+        patch.patch.columns?.some((column) => column.filter !== undefined) === true)
     ) {
       return this.queryCapability(sheet).status === "complete";
     }
@@ -4010,8 +4014,10 @@ export class StoreDataEngine {
         const existing = this.workbook.sheets.flatMap((candidate) => candidate.tables ?? []);
         if (!validWorkbookTable(patch.table, sheet, existing)) return false;
         const table = structuredClone(patch.table);
+        dropInactiveTableFilters(table);
         if (!this.sync_table(table)) return false;
         sheet.tables = [...(sheet.tables ?? []), table];
+        if (tableHidesRows(table)) this.view.metadataChanged(sheet.id);
         return true;
       }
 
@@ -4057,10 +4063,12 @@ export class StoreDataEngine {
         if (next.style === undefined) delete next.style;
         if (next.autoFilter === undefined) delete next.autoFilter;
         if (next.sortState === undefined) delete next.sortState;
+        dropInactiveTableFilters(next);
         if (!this.sync_table(next)) return false;
         const next_tables = [...tables];
         next_tables[index] = next;
         sheet.tables = next_tables;
+        if (tableHidesRows(current) || tableHidesRows(next)) this.view.metadataChanged(sheet.id);
 
         const renames: [string, string, string][] = [[current.name, "", next.name]];
         for (const column of next.columns) {
@@ -4079,7 +4087,9 @@ export class StoreDataEngine {
         const tables = sheet?.tables;
         const index = tables?.findIndex((table) => table.id === patch.tableId) ?? -1;
         if (!sheet || !tables || index < 0 || !this.wasm.removeTable(patch.tableId)) return false;
+        const removed = tables[index];
         sheet.tables = [...tables.slice(0, index), ...tables.slice(index + 1)];
+        if (removed && tableHidesRows(removed)) this.view.metadataChanged(sheet.id);
         return true;
       }
 
@@ -4146,6 +4156,16 @@ export class StoreDataEngine {
           (patch.patch.autoFilter != null && !validAutoFilter(sheet, patch.patch.autoFilter))
         ) {
           return false;
+        }
+
+        // A worksheet AutoFilter over a table makes a file Excel repairs; the
+        // table has an AutoFilter of its own.
+        const requested = patch.patch.autoFilter?.range;
+        if (
+          requested &&
+          (sheet.tables ?? []).some(({ range }) => rangesIntersect(range, requested))
+        ) {
+          return this.refuse(REFUSED_TABLE_FILTER);
         }
 
         // The protocol checked the color's format before the operation got here.
