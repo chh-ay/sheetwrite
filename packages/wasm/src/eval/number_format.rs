@@ -345,9 +345,15 @@ struct Section<'a> {
     thousands_scale: i32,
 }
 
-/// Splits a format code into sections at the `;` outside quotes and escapes.
-fn sections(code: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
+/// Excel reads at most four sections: positive, negative, zero and text.
+const MAX_SECTIONS: usize = 4;
+
+/// Splits a format code into its sections at the `;` outside quotes and
+/// escapes, and counts them; sections past the fourth are ignored. An array,
+/// not a `Vec`, because TEXT splits its code for every value it formats.
+fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
+    let mut parts = [""; MAX_SECTIONS];
+    let mut count = 0;
     let mut start = 0;
     let mut quoted = false;
     let mut escaped = false;
@@ -357,14 +363,18 @@ fn sections(code: &str) -> Vec<&str> {
             '\\' if !quoted => escaped = true,
             '"' => quoted = !quoted,
             ';' if !quoted => {
-                parts.push(&code[start..index]);
+                parts[count] = &code[start..index];
+                count += 1;
+                if count == MAX_SECTIONS {
+                    return (parts, count);
+                }
                 start = index + 1;
             }
             _ => {}
         }
     }
-    parts.push(&code[start..]);
-    parts
+    parts[count] = &code[start..];
+    (parts, count + 1)
 }
 
 /// Letters that make a code a date or time format, which
@@ -478,22 +488,20 @@ fn resolve_commas(section: &mut Section<'_>) {
 /// number past the largest double is `#NUM!`, the error Excel gives a numeric
 /// result too large to hold.
 pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
-    let mut parts = sections(code);
+    let (all_parts, mut count) = sections(code);
     // A last section that holds `@` is the text section, which numbers skip.
     // The Text format, `@` alone, shows a number as General would.
     // `contains` is a fast byte search; most codes have no `@`.
-    if parts.len() < 4
-        && code.contains('@')
-        && parts.last().is_some_and(|last| has_text_placeholder(last))
-    {
-        if parts.len() == 1 {
+    if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
+        if count == 1 {
             return Ok(Some(general_text(number)));
         }
-        parts.pop();
+        count -= 1;
     }
+    let parts = &all_parts[..count];
     // `contains` is a fast byte search; most codes have no brackets.
     let conditional = if code.contains('[') {
-        conditional_section(&parts, number)
+        conditional_section(parts, number)
     } else {
         None
     };
