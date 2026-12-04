@@ -43,7 +43,7 @@ import {
 import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
-import { refreshPivot } from "./pivot-update.js";
+import { autofitPivot } from "./pivot-update.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
@@ -553,7 +553,7 @@ export function insertPivot(
 
   if (grid.getActiveSheet() !== anchor.sheet) grid.setActiveSheet(anchor.sheet);
   grid.setSelection({ kind: "cell", addr: anchor });
-  if (fields !== undefined) refreshPivot(grid, anchor.sheet, pivot);
+  if (fields !== undefined) autofitPivot(grid, anchor.sheet, pivot, true);
   openPivotPanel(grid, anchor.sheet, pivot.id);
   return null;
 }

@@ -88,6 +88,51 @@ describe("UndoManager rejection recovery", () => {
   });
 });
 
+describe("UndoManager joined steps", () => {
+  const width = (col: number, value: number): DocumentOp => ({
+    op: "setColumn",
+    sheet: "sheet",
+    col,
+    patch: { width: value },
+  });
+  const patches = (operation: DocumentOp): HistoryAction => [
+    { kind: "patches", patches: [operation] },
+  ];
+
+  it("records a commit that joins the step just pushed in that step: one undo reverts both, later commit first", () => {
+    const history = new UndoManager();
+    history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");
+    history.push(patches(width(1, 64)), [width(1, 120)], "Column Width", history.joinToken);
+
+    expect(history.getResourceStats().undoEntries).toBe(1);
+    expect(history.undo()).toEqual({
+      action: [...patches(width(1, 64)), ...patches(width(0, 64))],
+      name: "PivotTable",
+    });
+    expect(history.redo()?.action).toEqual([
+      { kind: "patches", patches: [width(0, 80), width(1, 120)] },
+    ]);
+  });
+
+  it.each([
+    ["a remote operation", (history: UndoManager) => history.seal()],
+    ["an undo and redo", (history: UndoManager) => {
+      history.undo();
+      history.redo();
+    }],
+    ["another local step", (history: UndoManager) =>
+      history.push(patches(width(2, 64)), [width(2, 90)], "Column Width")],
+  ])("records a step of its own after %s in between", (_, between) => {
+    const history = new UndoManager();
+    history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");
+    const token = history.joinToken;
+    between(history);
+    const before = history.getResourceStats().undoEntries;
+    history.push(patches(width(1, 64)), [width(1, 120)], "Column Width", token);
+    expect(history.getResourceStats().undoEntries).toBe(before + 1);
+  });
+});
+
 describe("history restore measurement", () => {
   it("reports the exact JSON size that a full walk measures for every scalar kind", () => {
     const integers = [0, 7, -42, 123_456, -(2 ** 53), 2 ** 53, 1e20, 1e21, -1e21, 1e300, 0.1];

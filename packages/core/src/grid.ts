@@ -88,6 +88,7 @@ import {
   showSortPanel,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import { registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -1155,6 +1156,10 @@ export class GridImpl implements Grid {
       dialogs: this.dialog_host,
       cells: this.cell_commands(),
     }));
+    registerPivotFitHost(this, {
+      joinToken: () => this.document.historyJoin,
+      fitColumns: (range, join) => this.fit_columns_to(range, join),
+    });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
@@ -2985,6 +2990,41 @@ export class GridImpl implements Grid {
         widths[target_offset + column_index] = width;
       }
     }
+  }
+
+  /**
+   * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
+   * columns to the pivot: one bulk read of the range, one commit that joins
+   * the undo step `join` names when it still may (see `DocumentController.commit`).
+   */
+  private fit_columns_to(range: Range, join: object | null): void {
+    if (this.read_only || range.sheet !== this.active_sheet) return;
+    const context = this.measurement_context();
+    if (!context) return;
+    const sheet = this.sheet();
+    const targets: number[] = [];
+    for (let col = range.start.col; col <= Math.min(range.end.col, sheet.columns.length - 1); col++)
+      targets.push(col);
+    const rows = { start: range.start.row, end: Math.min(range.end.row + 1, sheet.rowCount) };
+    if (targets.length === 0 || rows.end <= rows.start) return;
+
+    const view = this.with_store_resource_operation("auto-fit", () =>
+      this.store.getVisibleWindow(range.sheet, rows, targets),
+    );
+    const widths = new Float64Array(targets.length);
+    this.measure_auto_fit_column_window(context, sheet, view, targets, 0, widths);
+    const patches: DocumentOp[] = [];
+    for (let index = 0; index < targets.length; index++) {
+      const col = targets[index]!;
+      const width = Math.max(1, Math.ceil(widths[index]!));
+      if (sheet.columns[col]!.width !== width) {
+        patches.push({ op: "setColumn", sheet: range.sheet, col, patch: { width } });
+      }
+    }
+    if (patches.length === 0) return;
+    this.with_store_resource_operation("auto-fit", () =>
+      this.document.commit(patches, "structure", undefined, [], join),
+    );
   }
 
   autoFitRows(range?: Range): void {

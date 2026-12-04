@@ -2,12 +2,14 @@
 // or a Refresh. With "Preserve cell formatting on update" off, the cell
 // formatting of the cells the output covered is cleared in the same undo
 // step; with "Autofit column widths on update" on, the output's columns then
-// fit their contents. A source edit recomputes the pivot live and does
-// neither, as Excel does nothing until the pivot refreshes; that also keeps
-// every collaborator from writing the same widths.
+// fit the output, in that undo step too (see pivot-fit.ts). A source edit
+// recomputes the pivot live and does neither, as Excel does nothing until
+// the pivot refreshes; that also keeps every collaborator from writing the
+// same widths.
 
 import { isDashboard } from "../dashboard.js";
 import { withoutSavedOutput } from "../pivot.js";
+import { pivotFitHostOf } from "../pivot-fit.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
@@ -41,14 +43,24 @@ function cleared_formats(grid: Grid, sheet: SheetId, pivot: PivotDefinition): Do
   return range === null ? [] : [{ op: "clearRange", range, style: true }];
 }
 
-/** Fit the columns of pivot `id`'s output, when it autofits and its sheet is in view. */
-function autofit(grid: Grid, sheet: SheetId, pivot: PivotDefinition): void {
-  if (pivot.autofitColumns === false || grid.getActiveSheet() !== sheet) return;
+/**
+ * Fit the columns of `pivot`'s output to it, when it autofits and its sheet
+ * is in view. With `joinLast`, the widths join the undo step the commit just
+ * before made, which must be this action's.
+ */
+export function autofitPivot(
+  grid: Grid,
+  sheet: SheetId,
+  pivot: PivotDefinition,
+  joinLast: boolean,
+): void {
+  const host = pivotFitHostOf(grid);
+  const join = joinLast ? (host?.joinToken() ?? null) : null;
+  if (host === undefined || pivot.autofitColumns === false || grid.getActiveSheet() !== sheet) {
+    return;
+  }
   const range = pivotOutputRange(grid, sheet, pivot.id);
-  if (range === null) return;
-  const columns: number[] = [];
-  for (let col = range.start.col; col <= range.end.col; col++) columns.push(col);
-  grid.autoFitColumns(columns);
+  if (range !== null) host.fitColumns(range, join);
 }
 
 /**
@@ -67,18 +79,19 @@ export function updatePivot(
     clears.length === 0
       ? grid.setPivot(pivot, sheet)
       : grid.applyTransaction({ patches: [...clears, { op: "setPivot", sheet, pivot }] });
-  if (result.status === "applied") autofit(grid, sheet, pivot);
+  if (result.status === "applied") autofitPivot(grid, sheet, pivot, true);
   return result;
 }
 
 /**
  * Excel's Refresh of pivot `id` on `sheet`. Its output is always current,
- * so a refresh applies only the update options.
+ * so a refresh applies only the update options, as one undo step.
  */
 export function refreshPivot(grid: Grid, sheet: SheetId, pivot: PivotDefinition): void {
   const clears = cleared_formats(grid, sheet, pivot);
-  if (clears.length > 0) grid.applyTransaction({ patches: clears });
-  autofit(grid, sheet, pivot);
+  const cleared =
+    clears.length > 0 && grid.applyTransaction({ patches: clears }).status === "applied";
+  autofitPivot(grid, sheet, pivot, cleared);
 }
 
 /** Refresh every worksheet pivot in the workbook, as Refresh All does. */

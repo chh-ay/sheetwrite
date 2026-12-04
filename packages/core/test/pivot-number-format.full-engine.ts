@@ -110,7 +110,7 @@ function formats(grid: Grid): (string | undefined)[][] {
   );
 }
 
-it("paints a value field's number format on its value cells only, as Excel does, and sets it through Value Field Settings › Number Format in one undo step", async () => {
+it("paints a value field's number format on its value cells only, as Excel does, and sets it through Value Field Settings › Number Format in one undo step with the widths it fits", async () => {
   const grid = mount();
   // Header row and labels keep General; the COUNT column has no format.
   expect(formats(grid)).toEqual([
@@ -119,6 +119,8 @@ it("paints a value field's number format on its value cells only, as Excel does,
     [undefined, "$#,##0", undefined],
     [undefined, "$#,##0", undefined],
   ]);
+  const widths = () => grid.store.getWorkbook().sheets[0]!.columns.map((column) => column.width);
+  const widths_before = widths();
 
   const press = (target: Element | null | undefined) => {
     if (target == null) throw new Error("missing control");
@@ -164,6 +166,8 @@ it("paints a value field's number format on its value cells only, as Excel does,
   press(format_cells.querySelector('[role="option"][data-value="Percentage"]'));
   press(button_in(format_cells, "OK"));
   press(button_in(await dialog("Value Field Settings"), "OK"));
+  // The dialog resolves its result before it commits.
+  await Bun.sleep(0);
 
   expect(grid.getPivots("data")[0]?.values[1]).toEqual({
     field: 1,
@@ -172,8 +176,11 @@ it("paints a value field's number format on its value cells only, as Excel does,
   });
   expect(formats(grid)[1]).toEqual([undefined, "$#,##0", "0.00%"]);
 
+  expect(widths()).not.toEqual(widths_before);
+
   grid.undo();
   expect(grid.getPivots("data")[0]?.values[1]).toEqual({ field: 1, aggregation: "COUNT" });
+  expect(widths()).toEqual(widths_before);
 });
 
 /**
