@@ -322,6 +322,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "newDashboard",
   "showHideNote",
   "showAllNotes",
+  "sheetRightToLeft",
   "undo",
   "redo",
 ];
@@ -1118,7 +1119,7 @@ export class GridImpl implements Grid {
       viewportAnchor: () =>
         this.geometry.viewportAnchor(
           this.geometry.toContent(this.scroller.scrollTop),
-          this.scroller.scrollLeft,
+          this.scroll_left(),
         ),
       scrollToCell: (addr) => this.scrollToCell(addr),
       selectCell: (addr) => this.setSelection({ kind: "cell", addr }),
@@ -1343,6 +1344,7 @@ export class GridImpl implements Grid {
       host,
       scroller: this.scroller,
       viewportEl: this.viewport_el,
+      geometry: this.geometry,
       grid: this,
       customEditors: this.custom_editors,
       highlightCells: (ranges) => this.highlightCells(ranges),
@@ -1481,8 +1483,8 @@ export class GridImpl implements Grid {
       scroller: this.scroller,
       cellAt: (client_x, client_y) => {
         // The row header column is not a cell, though hit-testing clamps it to the first one.
-        const left = this.viewport_el.getBoundingClientRect().left;
-        if (client_x - left < this.theme.rowHeaderWidth) return null;
+        const viewport = this.viewport_el.getBoundingClientRect();
+        if (this.geometry.viewportX(client_x, viewport) < this.theme.rowHeaderWidth) return null;
 
         const cell = this.interactions.cellAtPointer(client_x, client_y);
         return cell ? this.note_cell(cell.row, cell.col) : null;
@@ -1492,15 +1494,18 @@ export class GridImpl implements Grid {
       shownNotes: (all) => this.shown_notes(all),
       cellsRect: () => {
         const box = this.scroller.getBoundingClientRect();
-        const left = box.left + this.scroller.clientLeft;
         const top = box.top + this.scroller.clientTop;
+        const row_header = this.theme.rowHeaderWidth;
+        const width = this.scroller.clientWidth - row_header;
+        const left = box.left + this.geometry.mirrorX(row_header, width, box.width);
         return {
-          left: left + this.theme.rowHeaderWidth,
+          left,
           top: top + this.theme.headerHeight,
-          right: left + this.scroller.clientWidth,
+          right: left + width,
           bottom: top + this.scroller.clientHeight,
         };
       },
+      rightToLeft: () => this.geometry.rightToLeft,
       // A1 references and the row headers count sheet rows, not view rows.
       editorLabel: ({ address }) =>
         this.presentation === "spreadsheet"
@@ -1536,6 +1541,7 @@ export class GridImpl implements Grid {
       openAutoFillOptions: (client_x, client_y) => {
         this.interactions.openAutoFillOptions(client_x, client_y);
       },
+      viewportX: (client_x, viewport) => this.geometry.viewportX(client_x, viewport),
       icons: () => this.config?.icons,
       searchMatches: () => this.search_controller.matches,
       searchActive: () => this.search_controller.active,
@@ -1663,7 +1669,7 @@ export class GridImpl implements Grid {
       viewportWidth: () => this.viewport_el.clientWidth,
       datasourceColumnCount: () => this.sheet_by_id(this.active_sheet)?.columns.length ?? 0,
       scrollTop: () => this.scroller.scrollTop,
-      scrollLeft: () => this.scroller.scrollLeft,
+      scrollLeft: () => this.scroll_left(),
       scrollerWidth: () => this.scroller.clientWidth,
       scrollerHeight: () => this.scroller.clientHeight,
       repositionEditor: (content_top, scroll_left) =>
@@ -2406,20 +2412,25 @@ export class GridImpl implements Grid {
     // scrollbars left out, drops out. clientWidth and clientHeight round to
     // whole pixels, so the scroller's own box bounds them.
     const box = scroller.getBoundingClientRect();
-    const cells_x = box.left + scroller.clientLeft + this.theme.rowHeaderWidth;
+    const client_left = box.left + scroller.clientLeft;
     const cells_y = box.top + scroller.clientTop + this.theme.headerHeight;
-    const docked_right =
-      Math.min(box.left + scroller.clientLeft + view.scrollerWidth, box.right) - opening;
+    const docked_right = Math.min(client_left + view.scrollerWidth, box.right) - opening;
     const cells_right = covers ? docked_right : docked_right - DOCKED_PANEL_GAP;
     const cells_bottom = Math.min(box.top + scroller.clientTop + view.scrollerHeight, box.bottom);
     const { clientWidth: window_width, clientHeight: window_height } =
       this.host.ownerDocument.documentElement;
+    // The window's part of the cells in layout x, whichever screen side column A is on.
+    const edges = { left: client_left, right: box.right };
+    const at_left = geometry.viewportX(Math.max(0, client_left), edges);
+    const at_right = geometry.viewportX(Math.min(cells_right, window_width), edges);
+    const near = Math.min(at_left, at_right) - this.theme.rowHeaderWidth;
+    const far = Math.max(at_left, at_right) - this.theme.rowHeaderWidth;
     const column_width = (col: number) =>
       this.sheet().columns[col]?.visible === false ? 0 : geometry.columnWidth(col) * zoom;
     return {
-      left: (view.scrollLeft + Math.max(this.frozen_width(), -cells_x)) / zoom,
+      left: (view.scrollLeft + Math.max(this.frozen_width(), near)) / zoom,
       top: (view.contentTop + Math.max(this.frozen_height(), -cells_y)) / zoom,
-      right: (view.scrollLeft + Math.min(cells_right, window_width) - cells_x) / zoom,
+      right: (view.scrollLeft + far) / zoom,
       bottom: (view.contentTop + Math.min(cells_bottom, window_height) - cells_y) / zoom,
       panelCovers: covers,
       columnLeft: (col) => geometry.columnLeft(col) / zoom,
@@ -2441,11 +2452,31 @@ export class GridImpl implements Grid {
       row,
       col,
       this.geometry.toContent(this.scroller.scrollTop),
-      this.scroller.scrollLeft,
+      this.scroll_left(),
     );
-    const left = viewport.left + rect.x;
+    const left = viewport.left + this.geometry.mirrorX(rect.x, rect.w, viewport.width);
     const top = viewport.top + rect.y;
     return { left, top, right: left + rect.w, bottom: top + rect.h };
+  }
+
+  /** The layout scroll of the scroller (see `GeometryLayoutController.scrollLeftOf`). */
+  private scroll_left(): number {
+    return this.geometry.scrollLeftOf(this.scroller);
+  }
+
+  /**
+   * Show the active sheet in its direction: on a right-to-left sheet the
+   * geometry mirrors the layout and the cell layers and the scroller follow
+   * (grid.css), keeping where the sheet is scrolled to.
+   */
+  private sync_direction(): void {
+    const right_to_left = this.sheet().rightToLeft === true;
+    if (right_to_left === this.geometry.rightToLeft) return;
+
+    const scroll_left = this.scroll_left();
+    this.geometry.rightToLeft = right_to_left;
+    this.viewport_el.classList.toggle("sheetwrite-rtl", right_to_left);
+    this.geometry.setScrollLeft(this.scroller, scroll_left);
   }
 
   private first_body_col(): number {
@@ -2478,7 +2509,7 @@ export class GridImpl implements Grid {
   private content_x_at(viewport_x: number): number {
     const content_x = viewport_x - this.theme.rowHeaderWidth;
     const frozen = this.frozen_col_count() > 0 && content_x < this.frozen_width();
-    return frozen ? content_x : content_x + this.scroller.scrollLeft;
+    return frozen ? content_x : content_x + this.scroll_left();
   }
 
   private content_y_at(viewport_y: number): number {
@@ -2521,7 +2552,9 @@ export class GridImpl implements Grid {
       merges: this.loadable?.hasView(this.active_sheet) ? [] : (sheet.merges ?? []),
 
       domRendererColumns: dom_renderer_columns,
+      rightToLeft: sheet.rightToLeft === true,
     };
+    this.sync_direction();
     this.renderer.setLayout(layout);
     this.dom_overlay.setLayout(layout);
     this.selection.setBounds(this.geometry.rowCount, this.first_col(), this.last_col());
@@ -3652,7 +3685,7 @@ export class GridImpl implements Grid {
         selection: this.getSelection(),
         active: this.getActiveSheetCell(),
         top: this.scroller.scrollTop,
-        left: this.scroller.scrollLeft,
+        left: this.scroll_left(),
       });
     }
 
@@ -3683,8 +3716,9 @@ export class GridImpl implements Grid {
     if (focus && (focus.row >= this.geometry.rowCount || focus.col > this.last_col())) {
       this.selection.set(first_cell);
     }
+    this.sync_direction();
     this.scroller.scrollTop = view?.top ?? 0;
-    this.scroller.scrollLeft = view?.left ?? 0;
+    this.geometry.setScrollLeft(this.scroller, view?.left ?? 0);
     this.read_windows.noteViewportMoved();
 
     this.sync_objects();
@@ -3807,7 +3841,7 @@ export class GridImpl implements Grid {
       const target = this.scroll_target(addr, this.measured_view());
       if (target !== null) {
         if (target.top !== null) this.scroller.scrollTop = this.geometry.toScroll(target.top);
-        if (target.left !== null) this.scroller.scrollLeft = target.left;
+        if (target.left !== null) this.geometry.setScrollLeft(this.scroller, target.left);
         this.read_windows.noteViewportMoved();
       }
     }
@@ -3818,7 +3852,7 @@ export class GridImpl implements Grid {
   private measured_view(): PaintedView {
     return {
       contentTop: this.geometry.toContent(this.scroller.scrollTop),
-      scrollLeft: this.scroller.scrollLeft,
+      scrollLeft: this.scroll_left(),
       scrollerWidth: this.scroller.clientWidth,
       scrollerHeight: this.scroller.clientHeight,
     };
@@ -4613,6 +4647,23 @@ export class GridImpl implements Grid {
       ],
       "structure",
     );
+  }
+
+  /**
+   * Excel's Sheet Right-to-Left on the active sheet. It is view state, saved
+   * with the sheet as its zoom is, so, as in Excel, it takes no undo step.
+   */
+  private set_right_to_left(right_to_left: boolean): void {
+    const stored = this.sheet_by_id(this.active_sheet);
+    if (!stored || isDashboard(stored)) return;
+
+    if (right_to_left) stored.rightToLeft = true;
+    else delete stored.rightToLeft;
+    this.active_sheet_cache = null;
+    this.notes?.hideCard();
+    this.apply_layout();
+    this.render();
+    this.emit_command_state_change();
   }
 
   defineCellRenderer(name: string, renderer: CellRenderer): void {
@@ -5441,6 +5492,7 @@ export class GridImpl implements Grid {
           this.emit_command_state_change();
         });
       },
+      sheetRightToLeft: () => this.set_right_to_left(!this.geometry.rightToLeft),
       pickFromList: () => {
         const focus = this.selection.focusCell;
         if (focus) this.interactions.pickFromList(focus.row, focus.col);
@@ -5611,6 +5663,12 @@ export class GridImpl implements Grid {
     }
     if (command === "showAllNotes") {
       return { disabled: false, activity: this.notes?.allShown ? "active" : "inactive" };
+    }
+    if (command === "sheetRightToLeft") {
+      return {
+        disabled: isDashboard(this.sheet()),
+        activity: this.geometry.rightToLeft ? "active" : "inactive",
+      };
     }
     if (command === "importXlsx") {
       return {

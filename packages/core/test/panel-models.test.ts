@@ -105,6 +105,7 @@ describe("values of a chart over a pivot", () => {
       cols: 4,
       headerRows: 1,
       labelCols: 3,
+      pageRows: 0,
       cells: [
         ...["Year", "Region", "Segment", "Sum of Amount"],
         ...[2024, "East", "Online", 1],
