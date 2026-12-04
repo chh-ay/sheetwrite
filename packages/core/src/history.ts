@@ -149,16 +149,53 @@ export class UndoManager {
    */
   private readonly fallback_anchors = new WeakMap<PivotDefinition, FallbackAnchor>();
 
+  /**
+   * The newest entry while a commit of the same user action may still join
+   * it (see {@link push}): set by a fresh push, cleared by anything else that
+   * changes history and by a remote operation ({@link seal}).
+   */
+  private joinable: UndoEntry | null = null;
+
   constructor(private readonly limit = DEFAULT_HISTORY_LIMIT) {}
 
-  /** Record an applied edit named `name`. A fresh edit disposes the discarded redo stack. */
-  push(undo: HistoryAction, redo: DocumentOp[], name: string): void {
+  /**
+   * Record an applied edit named `name`. A fresh edit disposes the discarded
+   * redo stack. With `join` from {@link joinToken}, taken right after the
+   * previous push, the edit joins that entry, so one undo reverts both, as a
+   * pivot change and the column widths it fits do. A stale token, from
+   * before another push, an undo, a redo or a remote operation, records an
+   * entry of its own.
+   */
+  push(undo: HistoryAction, redo: DocumentOp[], name: string, join?: object | null): void {
     if (undo.length === 0) return;
 
-    this.push_undo({ undo, redo, name });
-    for (const entry of this.redo_stack) dispose_entry(entry);
+    const top = this.undo_stack.at(-1);
+    if (join != null && join === this.joinable && top === join) {
+      this.undo_snapshot_bytes += entry_snapshot_bytes({ undo, redo, name });
+      // The later edit's inverse runs first.
+      top.undo = [...undo, ...top.undo];
+      top.redo = [...top.redo, ...redo];
+      this.joinable = null;
+      this.evict_oldest();
+      return;
+    }
+
+    const entry = { undo, redo, name };
+    this.push_undo(entry);
+    for (const stale of this.redo_stack) dispose_entry(stale);
     this.redo_stack.length = 0;
     this.evict_oldest();
+    this.joinable = entry;
+  }
+
+  /** What a commit passes to {@link push} to join the entry the last push made; null when none may. */
+  get joinToken(): object | null {
+    return this.joinable;
+  }
+
+  /** End the join window: a remote operation applied between the two commits. */
+  seal(): void {
+    this.joinable = null;
   }
 
   private evict_oldest(): void {
@@ -174,14 +211,17 @@ export class UndoManager {
     }
   }
 
+  /** Every change of the undo stack goes through here and {@link pop_undo}, and ends a join window. */
   private push_undo(entry: UndoEntry): void {
     this.undo_stack.push(entry);
     this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
+    this.joinable = null;
   }
 
   private pop_undo(): UndoEntry | undefined {
     const entry = this.undo_stack.pop();
     if (entry) this.undo_snapshot_bytes -= entry_snapshot_bytes(entry);
+    this.joinable = null;
     return entry;
   }
 
@@ -191,6 +231,7 @@ export class UndoManager {
    */
   rebaseAxis(edit: AxisResize, extent: number): void {
     const { sheet, axis, at, delta } = edit;
+    this.joinable = null;
     const remap = shift_index(at, delta);
     // As in the store, a deleted anchor stays inside the sheet, so the entry still applies.
     const anchor_fallback = Math.max(0, Math.min(at, extent - 1));
@@ -269,6 +310,7 @@ export class UndoManager {
     this.undo_stack.length = 0;
     this.undo_snapshot_bytes = 0;
     this.redo_stack.length = 0;
+    this.joinable = null;
   }
 
   get canUndo(): boolean {

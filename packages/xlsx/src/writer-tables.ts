@@ -1,4 +1,4 @@
-import type { SheetSnapshot, WorkbookTableXmlElement } from "@sheetwrite/core";
+import type { ColumnFilter, SheetSnapshot, WorkbookTableXmlElement } from "@sheetwrite/core";
 import { cellA1, labelToCol } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
@@ -6,9 +6,11 @@ import { areaA1 } from "./cell-reference.js";
 import { MAIN_NS } from "./format.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { StylesRegistry } from "./styles.js";
+import { filterColumnXml } from "./writer-autofilter.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 
-export function appendTableRule(
+/** A rule's start tag and text, before its children. */
+function append_rule_start(
   xml: XmlBuffer,
   rule: WorkbookTableXmlElement,
   styles: StylesRegistry,
@@ -22,6 +24,14 @@ export function appendTableRule(
   }
   xml.append(">");
   xml.append(escapeXml(rule.text));
+}
+
+export function appendTableRule(
+  xml: XmlBuffer,
+  rule: WorkbookTableXmlElement,
+  styles: StylesRegistry,
+): void {
+  append_rule_start(xml, rule, styles);
   for (const child of rule.children) appendTableRule(xml, child, styles);
   xml.append(`</${rule.name}>`);
 }
@@ -104,26 +114,59 @@ function anchored_table_rule(
   return { ...rule, attributes: { ...rule.attributes, ref: span(c0, c1, first_data) }, children };
 }
 
-function append_anchored_table_rule(
+/**
+ * The table's re-anchored `autoFilter`: a `filterColumn` for each column
+ * filter, merged in colId order with the kept Excel ones. A column filter
+ * wins over a kept `filterColumn` of its column, which lends it only its
+ * button flags. The kept rules that are not columns, such as a sortState,
+ * come after them.
+ */
+function append_table_auto_filter(
   xml: XmlBuffer,
-  rule: WorkbookTableXmlElement | undefined,
+  auto_filter: WorkbookTableXmlElement,
   table: WrittenTable,
+  sheet: SheetSnapshot,
   styles: StylesRegistry,
-  warn: (message: string) => void,
 ): void {
-  if (!rule) return;
-  const anchored = anchored_table_rule(rule, table);
-  if (anchored) appendTableRule(xml, anchored, styles);
-  else
-    warn(
-      `Workbook table ${table.name} ${rule.name} no longer matches the table columns and was not emitted`,
-    );
+  const filters = new Map<number, ColumnFilter>();
+  if (table.headerRow) {
+    for (const [index, column] of table.columns.entries()) {
+      if (column.filter) filters.set(index, column.filter);
+    }
+  }
+  const kept_columns = auto_filter.children.filter((child) => child.name === "filterColumn");
+  const col_ids = [
+    ...new Set([...filters.keys(), ...kept_columns.map((child) => Number(child.attributes.colId))]),
+  ].sort((left, right) => left - right);
+  const area = {
+    start: table.range.start,
+    end: { row: table.range.end.row - (table.totalsRow ? 1 : 0) },
+  };
+
+  append_rule_start(xml, auto_filter, styles);
+  for (const col_id of col_ids) {
+    const kept = kept_columns.filter((child) => Number(child.attributes.colId) === col_id);
+    const filter = filters.get(col_id);
+    if (!filter) {
+      for (const child of kept) appendTableRule(xml, child, styles);
+      continue;
+    }
+    const buttons = Object.entries(kept[0]?.attributes ?? {})
+      .filter(([name]) => name !== "colId")
+      .map(([name, value]) => ` ${name}="${escapeXml(value)}"`)
+      .join("");
+    xml.append(filterColumnXml(sheet, table.range.start.col + col_id, filter, area, buttons));
+  }
+  for (const child of auto_filter.children) {
+    if (child.name !== "filterColumn") appendTableRule(xml, child, styles);
+  }
+  xml.append(`</${auto_filter.name}>`);
 }
 
 export function tableXml(
   table: NonNullable<SheetSnapshot["tables"]>[number],
   nativeId: number,
-  sheetName: string,
+  sheet: SheetSnapshot,
   context: XlsxCodecContext,
   styles: StylesRegistry,
   /** The `queryTableFieldId` of each column when a query fills the table. */
@@ -135,11 +178,21 @@ export function tableXml(
   xml.append(
     `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${queryTableFieldIds ? ' tableType="queryTable"' : ""} headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}">`,
   );
-  const warn_rule_loss = (message: string): void => {
-    emitWarning(context, { code: "unsupported-feature", message, sheet: sheetName });
-  };
-  append_anchored_table_rule(xml, table.autoFilter, table, styles, warn_rule_loss);
-  append_anchored_table_rule(xml, table.sortState, table, styles, warn_rule_loss);
+  for (const rule of [table.autoFilter, table.sortState]) {
+    if (!rule) continue;
+    const anchored = anchored_table_rule(rule, table);
+    if (!anchored) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Workbook table ${table.name} ${rule.name} no longer matches the table columns and was not emitted`,
+        sheet: sheet.name,
+      });
+    } else if (rule === table.autoFilter) {
+      append_table_auto_filter(xml, anchored, table, sheet, styles);
+    } else {
+      appendTableRule(xml, anchored, styles);
+    }
+  }
   xml.append(`<tableColumns count="${table.columns.length}">`);
   for (const [index, column] of table.columns.entries()) {
     const external_totals =
@@ -154,7 +207,7 @@ export function tableXml(
         emitWarning(context, {
           code: "external-formula",
           message: `External-data ${formula.name} on table ${table.name} was not emitted`,
-          sheet: sheetName,
+          sheet: sheet.name,
         });
       } else {
         appendTableRule(xml, formula, styles);
@@ -171,14 +224,14 @@ export function tableXml(
     emitWarning(context, {
       code: "format-loss",
       message: `Workbook table ${table.name} style flags require a named Excel table style and remain only in Sheetwrite metadata`,
-      sheet: sheetName,
+      sheet: sheet.name,
     });
   }
   for (const feature of table.unsupportedFeatures ?? []) {
     emitWarning(context, {
       code: "unsupported-feature",
       message: `Workbook table ${table.name} declares unsupported feature ${feature}; it remains in Sheetwrite metadata and was not emitted`,
-      sheet: sheetName,
+      sheet: sheet.name,
     });
   }
   xml.append("</table>");

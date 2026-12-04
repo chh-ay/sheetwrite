@@ -13,6 +13,7 @@ import { formulaContainsExternalReference } from "@sheetwrite/core/external-link
 
 import { MAIN_NAMESPACES } from "./format.js";
 import { OpcPackage, type OpcRelationship, relationshipTypeMatches } from "./opc.js";
+import { type ParsedFilterColumn, parseFilterColumn } from "./reader-autofilter.js";
 import type { ParsedSheet } from "./reader-types.js";
 import { readerFailure, parseUnsigned, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -107,6 +108,41 @@ function table_rule_metadata(
     children,
     ...(differential_style ? { differentialStyle: differential_style } : {}),
   };
+}
+
+/**
+ * Split a table `autoFilter` into the column filters Sheetwrite applies, by
+ * sheet column, and the element holding the rest, which stays Excel XML. A
+ * modelled `filterColumn` that carries button flags stays as an empty
+ * element, as `filter` has no place for them.
+ */
+function split_table_auto_filter(
+  element: XmlElement,
+  c0: number,
+  c1: number,
+): { rest: XmlElement; filterColumns: ParsedFilterColumn[] } {
+  const filter_columns: ParsedFilterColumn[] = [];
+  const children: XmlElement[] = [];
+  for (const child of element.children) {
+    const col = c0 + Number(xmlAttribute(child, "colId"));
+    const parsed =
+      xmlLocalName(child.name) === "filterColumn" &&
+      Number.isInteger(col) &&
+      col >= c0 &&
+      col <= c1 &&
+      !filter_columns.some((column) => column.col === col)
+        ? parseFilterColumn(child, col)
+        : null;
+    if (!parsed) {
+      children.push(child);
+      continue;
+    }
+    filter_columns.push(parsed);
+    if (["hiddenButton", "showButton"].some((flag) => xmlAttribute(child, flag) !== undefined)) {
+      children.push({ ...child, children: [] });
+    }
+  }
+  return { rest: { ...element, children }, filterColumns: filter_columns };
 }
 
 export function parseTables(
@@ -257,7 +293,10 @@ export function parseTables(
         part: relationship.target,
       });
     };
-    const auto_filter = read_rule(xmlChild(root, "autoFilter"), "auto-filter");
+    const auto_filter_element = xmlChild(root, "autoFilter");
+    const split_filter =
+      auto_filter_element && split_table_auto_filter(auto_filter_element, parsed.c0, parsed.c1);
+    const auto_filter = read_rule(split_filter?.rest, "auto-filter");
     const sort_state = read_rule(xmlChild(root, "sortState"), "sort-state");
     if (column_elements.some((column) => xmlChild(column, "calculatedColumnFormulaArray"))) {
       mark_unsupported("calculated-columns", "Non-standard Excel table calculated-column arrays");
@@ -282,6 +321,8 @@ export function parseTables(
         end: { row: parsed.r1, col: parsed.c1 },
       },
       columns,
+      // A dropped autoFilter drops the filters it held.
+      filterColumns: auto_filter ? (split_filter?.filterColumns ?? []) : [],
       headerRow: header_row,
       totalsRow: totals_row,
       ...(auto_filter ? { autoFilter: auto_filter } : {}),

@@ -69,6 +69,8 @@ export interface FormatCellsInput {
   readonly onChange?: (change: FormatCellsChange) => void;
   /** The tab the dialog opens on; Number by default. */
   readonly tab?: FormatCellsTab;
+  /** Show only the Number tab's settings, as Excel's Value Field Settings › Number Format does. */
+  readonly numberOnly?: boolean;
 }
 
 /** What OK changes: only the properties and the border lines the user changed. */
@@ -883,8 +885,12 @@ export function formatCellsDialog(
   }
   refresh_font();
 
-  body.append(tabs.list, ...tabs.panels);
-  tabs.show(start_tab);
+  if (input.numberOnly) {
+    number_panel.removeAttribute("role");
+    number_panel.removeAttribute("aria-labelledby");
+    body.append(number_panel);
+  } else body.append(tabs.list, ...tabs.panels);
+  tabs.show(input.numberOnly ? 0 : start_tab);
   body.addEventListener("input", notify);
   body.addEventListener("change", notify);
 
@@ -935,7 +941,7 @@ export function formatCellsDialog(
       { label: "Cancel", value: "cancel" },
     ],
     cancel: "cancel",
-    initialFocus: tabs.tabs[start_tab],
+    initialFocus: input.numberOnly ? category.list : tabs.tabs[start_tab],
     accept: () => {
       if (category.value() !== "Custom" || custom.value.trim() !== "") return true;
       tabs.show(0);

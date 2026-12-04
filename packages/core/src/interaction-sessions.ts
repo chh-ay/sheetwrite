@@ -40,6 +40,7 @@ import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
+import { filterScopeAt } from "./store/autofilter.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import { TapMenu } from "./tap-menu.js";
@@ -138,12 +139,24 @@ interface InteractionDependencies {
   editDraft: EditDraftSink;
   /** Open the find bar; it may load first. `replace: true` focuses the replace field. */
   openFind: (options?: { replace?: boolean }) => void;
-  /** Open the AutoFilter dropdown of a header cell in `col`. */
-  openAutoFilter: (col: number) => void;
+  /** Open the AutoFilter dropdown of the header cell at sheet `row`, `col`. */
+  openAutoFilter: (row: number, col: number) => void;
   /** The pivot field button of the cell at view `row`, `col`, or null. */
   pivotButtonAt: (row: number, col: number) => PivotFieldButton | null;
   /** Open a pivot field button's dropdown. */
   openPivotDropdown: (button: PivotFieldButton) => void;
+  /**
+   * A double-click on `cell` (sheet coordinates): true when a pivot's output
+   * holds it, which handles it instead of the editor.
+   */
+  pivotDoubleClick: (cell: CellAddress) => boolean;
+  /** A typed entry over `cell`: true when a pivot's output holds it, which takes it. */
+  pivotEntry: (cell: CellAddress, text: string) => boolean;
+  /**
+   * Generate GetPivotData: the `GETPIVOTDATA(...)` a formula on sheet `from`
+   * gets for pointing at `cell`, or null for a plain reference.
+   */
+  pivotReference: (cell: CellAddress, from: SheetId) => string | null;
   /**
    * Run a key's command from `cell-commands.ts` or, for the keys that switch
    * sheets, `sheet-commands.ts`.
@@ -522,6 +535,7 @@ export class InteractionSessions {
         value: cell.resolved,
         text:
           formula ??
+          cell.error ??
           cellEditText(
             cell.resolved,
             column.type,
@@ -680,7 +694,9 @@ export class InteractionSessions {
   /**
    * Put the reference from view cell `anchor` to `end` into the editor,
    * replacing a picked one. It names sheet rows: under a sort or filter view
-   * the pointed cell's row in the sheet, as in Excel.
+   * the pointed cell's row in the sheet, as in Excel. One pivot value gets
+   * Excel's generated `GETPIVOTDATA(...)` instead, unless the host turned
+   * Generate GetPivotData off.
    */
   private point_at(anchor: CellRef, end: CellRef): void {
     this.point_anchor = anchor;
@@ -689,7 +705,15 @@ export class InteractionSessions {
       row: this.deps.toDataRow(cell.row),
       col: cell.col,
     });
-    this.editor.setReference(rangeA1(sheet_cell(anchor), sheet_cell(end)));
+    const sheet = this.deps.activeSheet();
+    const pivot_data =
+      anchor.row === end.row && anchor.col === end.col
+        ? this.deps.pivotReference(
+            { sheet, ...sheet_cell(anchor) },
+            this.editing_address?.sheet ?? sheet,
+          )
+        : null;
+    this.editor.setReference(pivot_data ?? rangeA1(sheet_cell(anchor), sheet_cell(end)));
   }
 
   /**
@@ -750,6 +774,9 @@ export class InteractionSessions {
       if (address.sheet !== this.deps.activeSheet()) return;
       const view_row = this.deps.toViewRow(address.row);
       if (view_row === null) return;
+      // An entry over a pivot's output goes to the pivot: a value caption
+      // takes it as its name; elsewhere Excel's refusal explains why not.
+      if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
       const column = this.deps.sheet().columns[address.col];
       const style = this.deps.store.getCell(address).style;
       const parsed =
@@ -849,6 +876,7 @@ export class InteractionSessions {
 
   private entry_text(value: CellValue, type: CellFormat): string {
     if (value.kind === "formula") return value.src;
+    if (value.kind === "error") return value.error;
     return value.kind === "literal" ? cellEditText(value.value, type) : "";
   }
 
@@ -961,6 +989,7 @@ export class InteractionSessions {
     const text =
       initial ??
       formula ??
+      cell.error ??
       cellEditText(
         current,
         column.type,
@@ -1571,7 +1600,7 @@ export class InteractionSessions {
         this.deps.emitSelection();
         this.deps.scheduleRender();
         if (pivot_button) this.deps.openPivotDropdown(pivot_button);
-        else this.deps.openAutoFilter(cell.col);
+        else this.deps.openAutoFilter(this.deps.toDataRow(cell.row), cell.col);
         return;
       }
     }
@@ -1701,6 +1730,17 @@ export class InteractionSessions {
     }
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
+    // A pivot's output is read-only: a double-click shows a value's details
+    // or a field's settings, as in Excel, and never opens the editor.
+    const sheet_cell = {
+      sheet: this.deps.activeSheet(),
+      row: this.deps.toDataRow(cell.row),
+      col: cell.col,
+    };
+    if (this.deps.pivotDoubleClick(sheet_cell)) {
+      e.preventDefault();
+      return;
+    }
     this.beginEdit(cell.row, cell.col);
   };
 
@@ -2118,7 +2158,7 @@ export class InteractionSessions {
         // rule's list, or else Pick From Drop-down List, as in Excel and as on
         // a combobox.
         if (e.altKey && !mod && focus && this.is_auto_filter_header(focus.row, focus.col)) {
-          this.deps.openAutoFilter(focus.col);
+          this.deps.openAutoFilter(this.deps.toDataRow(focus.row), focus.col);
           break;
         }
         if (e.altKey && !mod && focus) {
@@ -2438,15 +2478,9 @@ export class InteractionSessions {
     this.deps.scheduleRender();
   }
 
-  /** Whether view `row`, `col` is a header cell of the sheet's AutoFilter. */
+  /** Whether view `row`, `col` is a header cell of an AutoFilter: the worksheet's or a table's. */
   private is_auto_filter_header(row: number, col: number): boolean {
-    const range = this.deps.sheet().autoFilter?.range;
-    return (
-      range !== undefined &&
-      this.deps.toDataRow(row) === range.start.row &&
-      col >= range.start.col &&
-      col <= range.end.col
-    );
+    return filterScopeAt(this.deps.sheet(), this.deps.toDataRow(row), col) !== undefined;
   }
 
   /** Whether a list validation rule covers the cell at view `row`, `col`. */

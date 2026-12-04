@@ -37,7 +37,9 @@ export const sheetwriteTableImportBackend: XlsxTableImportBackend = {
               ? cell.value.value
               : cell.value.kind === "formula"
                 ? cell.value.src
-                : null;
+                : cell.value.kind === "error"
+                  ? cell.value.error
+                  : null;
           values.set(row * sheet.columns.length + col, value);
         }
       }
