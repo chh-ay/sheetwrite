@@ -289,8 +289,8 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * API pages of exports that 0.7.0 removed, and of the sync exports that 0.8.0
- * moved to `@sheetwrite/core/sync`. The server answers each old URL with a
+ * API pages of exports that 0.7.0 removed, and of the exports that 0.8.0 moved
+ * to `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`. The server answers each old URL with a
  * permanent redirect to the page of what replaces the export; the upgrade
  * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
  * the page script, which forwards old headings, does not carry it; `docs:check`
@@ -300,6 +300,10 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts-register/": "/docs/api/charts/charts-addon/",
   "/docs/api/charts-register/register-charts-backend/": "/docs/api/charts/charts-addon/",
   "/docs/api/charts/register-charts-backend/": "/docs/api/charts/charts-addon/",
+  "/docs/api/charts/chart-size/": "/docs/api/charts-svg/chart-size/",
+  "/docs/api/charts/chart-svg-options/": "/docs/api/charts-svg/chart-svg-options/",
+  "/docs/api/charts/create-chart-renderer/": "/docs/api/charts-svg/create-chart-renderer/",
+  "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",

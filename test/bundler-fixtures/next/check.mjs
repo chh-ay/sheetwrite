@@ -60,26 +60,26 @@ if (!assets.some((asset) => asset.kind === "javascript" && asset.roles.includes(
   throw new Error("Next.js manifest identified no initial browser JavaScript");
 }
 
-// The Sort panel is a chunk of its own, apart from the other side panels and
-// from every initial chunk, so it loads only when it opens. Minifiers keep the
-// panel text.
-const SORT_PANEL_MARKER = "My data has headers";
+// The Sort dialog is a chunk of its own, apart from the side panels and from
+// every initial chunk, so it loads only when it opens. Minifiers keep the
+// dialog text.
+const SORT_DIALOG_MARKER = "My data has headers";
 const PANEL_MARKER = "sheetwrite-panel-section";
-const sortPanelChunks = [];
+const sortDialogChunks = [];
 for (const path of selected.filter((file) => file.endsWith(".js"))) {
   const code = await readFile(path, "utf8");
-  if (code.includes(SORT_PANEL_MARKER)) sortPanelChunks.push({ path, code });
+  if (code.includes(SORT_DIALOG_MARKER)) sortDialogChunks.push({ path, code });
 }
-if (sortPanelChunks.length !== 1) {
-  throw new Error(`Expected one lazy Next.js Sort panel chunk, got ${sortPanelChunks.length}`);
+if (sortDialogChunks.length !== 1) {
+  throw new Error(`Expected one lazy Next.js Sort dialog chunk, got ${sortDialogChunks.length}`);
 }
-const [sortPanelChunk] = sortPanelChunks;
-const sortPanelUrl = relative(nextRoot, sortPanelChunk.path).replaceAll("\\", "/");
-if (lifecycleInitialUrls.has(sortPanelUrl) || attributionInitialUrls.has(sortPanelUrl)) {
-  throw new Error(`The Sort panel is in the initial Next.js chunk ${sortPanelUrl}`);
+const [sortDialogChunk] = sortDialogChunks;
+const sortDialogUrl = relative(nextRoot, sortDialogChunk.path).replaceAll("\\", "/");
+if (lifecycleInitialUrls.has(sortDialogUrl) || attributionInitialUrls.has(sortDialogUrl)) {
+  throw new Error(`The Sort dialog is in the initial Next.js chunk ${sortDialogUrl}`);
 }
-if (sortPanelChunk.code.includes(PANEL_MARKER)) {
-  throw new Error("The Sort panel shares a Next.js chunk with the other side panels");
+if (sortDialogChunk.code.includes(PANEL_MARKER)) {
+  throw new Error("The Sort dialog shares a Next.js chunk with the side panels");
 }
 // The Queries & Connections panel is a separate lazy chunk in the same way;
 // its Add step focus key is a DOM name, so copy changes leave it alone.
@@ -94,6 +94,31 @@ if (queryPanelChunks.length !== 1) {
 const queryPanelUrl = relative(nextRoot, queryPanelChunks[0]).replaceAll("\\", "/");
 if (lifecycleInitialUrls.has(queryPanelUrl) || attributionInitialUrls.has(queryPanelUrl)) {
   throw new Error(`The query panel is in the initial Next.js chunk ${queryPanelUrl}`);
+}
+
+// app/charts installs the charts add-on with a static import. The chart drawing
+// code, whose legend class survives minifiers, is one lazy chunk, not one of
+// the charts page's initial chunks.
+const CHART_DRAWING_MARKER = "sheetwrite-chart-legend";
+const chartsInitialUrls = initialUrls(
+  await readFile(resolve("out/charts.html"), "utf8").catch(() =>
+    readFile(resolve("out/charts/index.html"), "utf8"),
+  ),
+);
+const chartDrawingChunks = [];
+for (const path of selected.filter((file) => file.endsWith(".js"))) {
+  if ((await readFile(path, "utf8")).includes(CHART_DRAWING_MARKER)) chartDrawingChunks.push(path);
+}
+if (chartDrawingChunks.length !== 1) {
+  throw new Error(
+    `Expected one lazy Next.js chart drawing chunk, got ${chartDrawingChunks.length}`,
+  );
+}
+const chartDrawingUrl = relative(nextRoot, chartDrawingChunks[0]).replaceAll("\\", "/");
+if (chartsInitialUrls.has(chartDrawingUrl)) {
+  throw new Error(
+    `The chart drawing code is in the charts page's initial chunk ${chartDrawingUrl}`,
+  );
 }
 
 await assertIconSheetEmitted({

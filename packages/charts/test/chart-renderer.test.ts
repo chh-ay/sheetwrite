@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
 
 import { initSheetwrite, SheetwriteStore, subscribeChartChanges } from "@sheetwrite/core";
 
-import { createChartRenderer } from "../src/chart-renderer.js";
+import { createChartRenderer } from "../src/svg.js";
 import { chartWorkbook, NOTES, SALES, setCell } from "./fixtures.js";
 
 /** Animation frames that run only when the test runs them. */

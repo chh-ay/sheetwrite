@@ -17,11 +17,11 @@ env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.12.1"
   NPM_VERSION: "11.19.1"
-  RUST_VERSION: "1.99.0"
+  RUST_VERSION: "1.100.1"
   WASM_TARGET: "wasm32-unknown-unknown"
-  WASM_PACK_VERSION: "0.15.0"
-  CARGO_AUDIT_VERSION: "0.22.2"
-  CARGO_LLVM_COV_VERSION: "0.8.7"
+  WASM_PACK_VERSION: "0.15.1"
+  CARGO_AUDIT_VERSION: "0.23.0"
+  CARGO_LLVM_COV_VERSION: "0.9.3"
   # Pull requests restore caches but never save them: a pull request's cache can only be
   # restored by that same pull request, so saving there fills the 10 GB budget and evicts
   # the develop caches every branch shares.
@@ -31,6 +31,9 @@ env:
   # The budget keeps the store, restored bundle included, well inside a hosted
   # runner's free disk.
   MBX_GC_MAX_TOTAL_SIZE: "4GiB"
+  # mbx already skips learned incremental state in CI; release engines must never
+  # compile incrementally, so it is off explicitly (see docs/contributing/rust.md).
+  MBX_LEARNED_INCREMENTAL: "0"
 
 jobs:
   preflight:
@@ -785,7 +788,7 @@ jobs:
 
   browser-smoke:
     name: Browser Smoke (${{ matrix.shard }}/3)
-    needs: docs-build
+    needs: [artifact-build, docs-build]
     runs-on: ubuntu-latest
     # The image ships the browsers and their system libraries. Installing them
     # with apt on every run took up to the whole timeout on slow mirrors.
@@ -821,6 +824,18 @@ jobs:
         with:
           name: production-docs
           path: .vercel/output
+      # Specs import docs sources, and those import the packages at run time.
+      - name: Download canonical tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canonical-release-artifacts
+          path: test-results/release-artifacts
+      - name: Verify and hydrate canonical package outputs
+        env:
+          ARTIFACT_DIGEST: ${{ needs.artifact-build.outputs.artifact_digest }}
+        run: |
+          test -n "$ARTIFACT_DIGEST"
+          bun scripts/hydrate-release-artifacts.ts test-results/release-artifacts
       - name: Exercise production site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static

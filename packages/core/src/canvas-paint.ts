@@ -225,8 +225,8 @@ function with_font_family(font: string, family: string): string {
 
 /**
  * Where a cell's text sits: its own alignment, else Excel's General rule,
- * which centres logical values and right-aligns numbers (and every value of
- * a number or currency column).
+ * which centres logical values and right-aligns numbers, dates included,
+ * whatever the column type (and every value of a number or currency column).
  */
 export function cellAlign(
   style: Pick<CellStyle, "align">,
@@ -235,11 +235,7 @@ export function cellAlign(
 ): CellAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
-  return type === "number" ||
-    type === "currency" ||
-    (type === "general" && typeof value === "number")
-    ? "right"
-    : "left";
+  return typeof value === "number" || type === "number" || type === "currency" ? "right" : "left";
 }
 
 /**

@@ -317,7 +317,10 @@ export interface GridActions {
   sort(ascending: boolean): void;
   /** Sort the displayed rows by the focus column without moving cells. */
   sortView(ascending: boolean): void;
-  /** Open the Sort panel: several keys, a header row, and a view-only option. */
+  /**
+   * Open Excel's modal Sort dialog (Data › Sort) for the selection or the
+   * current region: sort levels, a header row, and a view-only option.
+   */
   customSort(): void;
   /** Insert an empty row above the focus cell. */
   insertRowAbove(): void;

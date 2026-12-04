@@ -226,6 +226,8 @@ struct CondRule {
 type SharedStats = Rc<RangeStats>;
 /// A revision of a sheet's cells and the statistics read at it.
 type CachedStats = (u64, SharedStats);
+/// A rule that reaches a window, with what it read from its range.
+type WindowRule<'a> = (&'a CondRule, Option<SharedStats>);
 
 impl CondRule {
     /// What the rule reads from its whole range; none for a rule that reads
@@ -968,7 +970,7 @@ struct WindowRules<'a> {
     store: &'a CellStore,
     sheet: usize,
     cells: &'a WindowCells,
-    rules: Vec<(&'a CondRule, Option<SharedStats>)>,
+    rules: Vec<WindowRule<'a>>,
     results: FormulaResults,
     /// The current row's result of each rule that holds alike across it.
     row_holds: Vec<Option<bool>>,
@@ -1015,12 +1017,12 @@ impl<'a> WindowRules<'a> {
                     kind == KIND_NUMBER
                         && stats
                             .as_deref()
-                            .is_some_and(|stats| stats.number_holds(cells.number(dst)))
+                            .is_some_and(|read| read.number_holds(cells.number(dst)))
                 }
                 CondPred::Duplicate { unique } => {
                     let count = stats
                         .as_deref()
-                        .map_or(0, |stats| stats.count_at(cells, dst, &store.strings));
+                        .map_or(0, |read| read.count_at(cells, dst, &store.strings));
                     if *unique {
                         count == 1
                     } else {
