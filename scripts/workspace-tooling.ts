@@ -7,6 +7,8 @@ export const NODE_VERSION = "26.12.1";
 export const NPM_VERSION = "11.19.1";
 export const WASM_TARGET = "wasm32-unknown-unknown";
 export const WASM_PACK_VERSION = "0.15.0";
+/** The binaryen release wasm-pack 0.15.0 runs wasm-opt from; `install-tools.ts` pins its digests. */
+export const BINARYEN_VERSION = "version_117";
 export const CARGO_AUDIT_VERSION = "0.22.2";
 export const CARGO_LLVM_COV_VERSION = "0.8.7";
 

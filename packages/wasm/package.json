@@ -64,7 +64,7 @@
   },
   "sideEffects": false,
   "scripts": {
-    "build": "wasm-pack build --target web --out-dir pkg && wasm-pack build history --target web --out-dir ../pkg-history && bun ../../scripts/wasm-factory.ts .",
+    "build": "bun ../../scripts/wasm-pack.ts build --target web --out-dir pkg && bun ../../scripts/wasm-pack.ts build history --target web --out-dir ../pkg-history && bun ../../scripts/wasm-factory.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "clean": "rm -rf pkg pkg-history target history/target"
