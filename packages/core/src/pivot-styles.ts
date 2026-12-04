@@ -13,6 +13,7 @@
  * (https://support.microsoft.com/en-us/office/pivottable-options-27c02eb7-27de-4b3f-9677-c48e3fe7637b).
  */
 
+import { pivotLabelPlace } from "./pivot-buttons.js";
 import { OFFICE_ACCENT_1, type StyledRegion, themeTint } from "./region-styles.js";
 import type { PivotStyleLayout } from "./store/pivot-status.js";
 import type { CellStyle } from "./types/cell.js";
@@ -42,35 +43,6 @@ export interface PivotOutputShape {
   readonly labelCols: number;
   /** The report filter rows above the header, and the blank row below them. */
   readonly pageRows: number;
-}
-
-/**
- * The label column and compact indent level of row field `depth` (from 1):
- * a field follows a compact field in its column, one level further in.
- */
-function label_place(pivot: PivotDefinition, depth: number): { column: number; level: number } {
-  const form = (index: number) =>
-    pivot.fields?.find((entry) => entry.field === pivot.rows[index])?.layout ??
-    pivot.layout ??
-    "compact";
-  let column = 0;
-  let level = 0;
-  for (let index = 1; index < depth; index += 1) {
-    if (form(index - 1) === "compact") level += 1;
-    else {
-      column += 1;
-      level = 0;
-    }
-  }
-  return { column, level };
-}
-
-/**
- * The compact indent, in levels, before the label of an item of row field
- * `depth` (from 1): where its +/- button starts.
- */
-export function pivotLabelIndent(pivot: PivotDefinition, depth: number): number {
-  return label_place(pivot, depth).level * (pivot.compactIndent ?? 1);
 }
 
 /**
@@ -104,7 +76,7 @@ export function pivotCellPlace(
   }
 
   if (col < shape.labelCols && depth !== undefined && depth > 1) {
-    const { column, level } = label_place(pivot, depth);
+    const { column, level } = pivotLabelPlace(pivot, depth);
     if (col === column) place += (level * (pivot.compactIndent ?? 1)) << INDENT_SHIFT;
   }
   if (!styled) return place;

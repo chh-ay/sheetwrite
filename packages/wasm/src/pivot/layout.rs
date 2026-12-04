@@ -164,7 +164,7 @@ pub(crate) struct OutputOptions {
 impl OutputOptions {
     /// Excel's compact form (`tabular` false) or tabular form for `rows` and
     /// `columns` fields, with or without subtotals at the top: the defaults
-    /// of a new PivotTable with `false` and `true`.
+    /// of a new `PivotTable` with `false` and `true`.
     pub(crate) fn uniform(rows: usize, columns: usize, tabular: bool, subtotals: bool) -> Self {
         let level = LevelOptions {
             form: if tabular {

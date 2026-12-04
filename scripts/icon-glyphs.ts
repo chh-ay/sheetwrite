@@ -531,13 +531,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // items, with the items' labels beside them.
     [
       "pivotExpandField",
-      [
-        frame(3, 3, 8, 8),
-        "M5 7h4M7 5v4",
-        frame(3, 13, 8, 8),
-        "M5 17h4M7 15v4",
-        "M14 7h7M14 17h7",
-      ],
+      [frame(3, 3, 8, 8), "M5 7h4M7 5v4", frame(3, 13, 8, 8), "M5 17h4M7 15v4", "M14 7h7M14 17h7"],
     ],
     [
       "pivotCollapseField",

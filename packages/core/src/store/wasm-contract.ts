@@ -56,7 +56,8 @@ export type RecomputingCellStore = Omit<CellStore, "setSavedPivots" | "setHostFu
 
     /**
      * Full engine only: a pivot's +/- buttons in its output rows `start..end`,
-     * `[row, col, collapsed]` each, counted from its anchor.
+     * `[row, col, collapsed, depth]` each, counted from its anchor, `depth`
+     * that of the item's field (from 1).
      */
     pivotExpandButtons?(sheet: number, index: number, start: number, end: number): Uint32Array;
 
@@ -95,7 +96,7 @@ export interface PivotOutputCells {
  * One pivot output cell's path; take each buffer once, then free it. The
  * item keys are encoded as `PivotOutputCells` encodes cells.
  */
-export interface PivotCellPathBuffers {
+interface PivotCellPathBuffers {
   /**
    * `[area, slot + 1, field axis, field depth, page field + 1, row items,
    * column items]`, then each item's field, row items first.

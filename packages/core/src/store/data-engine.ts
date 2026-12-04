@@ -78,10 +78,10 @@ import {
   type PivotExpandButton,
   type PivotFieldButton,
   pivotFieldButtons,
+  pivotLabelIndent,
 } from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
-import { pivotLabelIndent } from "../pivot-styles.js";
 import {
   applyPivotRewrites,
   clonePivot,

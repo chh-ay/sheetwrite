@@ -1,5 +1,5 @@
 //! What one cell of a pivot's output is, for core's in-grid commands (the
-//! PivotTable menu, a double-click, Generate GetPivotData, typing over a
+//! pivot menu, a double-click, Generate `GETPIVOTDATA`, typing over a
 //! label and the +/- buttons): its part of the report, the value field it
 //! shows or names, the row and column groups behind it, and the field whose
 //! label or caption it is. Show Details lists the source rows behind a value

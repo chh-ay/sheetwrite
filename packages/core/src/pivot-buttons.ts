@@ -2,7 +2,8 @@
 // and "Column Labels" in a compact layout, each field's caption in an outline
 // or tabular one, and each report filter's selection. The engine lays the
 // captions out (`header_cell` in `pivot/layout.rs`); this finds the same
-// cells. Their dropdown is `pivot-dropdown.ts`.
+// cells. Their dropdown is `pivot-dropdown.ts`. Excel's +/- buttons sit
+// before an outer item's label, at the label's compact indent.
 
 import type { PivotStatusRecord } from "./store/pivot-status.js";
 import type { PivotDefinition } from "./types/pivot.js";
@@ -109,4 +110,36 @@ export function pivotFieldButtons(
     }
   }
   return buttons;
+}
+
+/**
+ * The label column and compact indent level of row field `depth` (from 1):
+ * a field follows a compact field in its column, one level further in.
+ */
+export function pivotLabelPlace(
+  pivot: PivotDefinition,
+  depth: number,
+): { column: number; level: number } {
+  const form = (index: number) =>
+    pivot.fields?.find((entry) => entry.field === pivot.rows[index])?.layout ??
+    pivot.layout ??
+    "compact";
+  let column = 0;
+  let level = 0;
+  for (let index = 1; index < depth; index += 1) {
+    if (form(index - 1) === "compact") level += 1;
+    else {
+      column += 1;
+      level = 0;
+    }
+  }
+  return { column, level };
+}
+
+/**
+ * The compact indent, in levels, before the label of an item of row field
+ * `depth` (from 1): where its +/- button starts.
+ */
+export function pivotLabelIndent(pivot: PivotDefinition, depth: number): number {
+  return pivotLabelPlace(pivot, depth).level * (pivot.compactIndent ?? 1);
 }
