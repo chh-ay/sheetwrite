@@ -16,6 +16,7 @@ import type { DocumentOp } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
+import { fittedWidths } from "./pivot-fit-widths.js";
 
 /**
  * The cells pivot `id` covers now, or null when it places no output. A
@@ -53,7 +54,7 @@ export function autofitPivot(
     return;
   }
   const range = output_range(grid, sheet, pivot.id);
-  if (range !== null) host.fitColumns(range, join);
+  if (range !== null) host.fitColumns(range, join, fittedWidths);
 }
 
 /**

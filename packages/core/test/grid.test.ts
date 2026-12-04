@@ -12,6 +12,7 @@ import {
   measureMaxElementHeight,
 } from "../src/grid.js";
 import { releaseEngineMemory } from "../src/index.js";
+import { fittedWidths } from "../src/panels/pivot-fit-widths.js";
 import { pivotFitHostOf } from "../src/pivot-fit.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -431,7 +432,11 @@ describe("Grid transaction resource ingress", () => {
         } as const;
         expect(grid.applyRemoteOperations([remote]).status).toBe("applied");
       }
-      host.fitColumns({ sheet: "s1", start: { row: 0, col: 1 }, end: { row: 5, col: 1 } }, join);
+      host.fitColumns(
+        { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 5, col: 1 } },
+        join,
+        fittedWidths,
+      );
       expect(width()).not.toBe(before);
 
       grid.undo();

@@ -89,7 +89,7 @@ import {
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { registerPivotDialogs } from "./pivot-dialog-host.js";
-import { fittedWidths, registerPivotFitHost } from "./pivot-fit.js";
+import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -1186,7 +1186,7 @@ export class GridImpl implements Grid {
     });
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
-      fitColumns: (range, join) => this.fit_columns_to(range, join),
+      fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
     });
     // The pivot dialogs load as the grid's own chunk, as Format Cells does.
     registerPivotDialogs(this, {
@@ -3075,11 +3075,11 @@ export class GridImpl implements Grid {
 
   /**
    * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
-   * columns to the pivot: one bulk read of the range, a few measurements per
-   * column (see `fittedWidths`), and one commit that joins the undo step
-   * `join` names when it still may (see `DocumentController.commit`).
+   * columns to the pivot: one bulk read of the range, measured by
+   * `fitted_widths`, and one commit that joins the undo step `join` names
+   * when it still may (see `DocumentController.commit`).
    */
-  private fit_columns_to(range: Range, join: object | null): void {
+  private fit_columns_to(range: Range, join: object | null, fitted_widths: FitWidths): void {
     if (this.read_only || range.sheet !== this.active_sheet) return;
     const context = this.measurement_context();
     if (!context) return;
@@ -3093,7 +3093,7 @@ export class GridImpl implements Grid {
     const view = this.with_store_resource_operation("auto-fit", () =>
       this.store.getVisibleWindow(range.sheet, rows, targets),
     );
-    const widths = fittedWidths(
+    const widths = fitted_widths(
       view,
       targets.map((col) => sheet.columns[col]!),
       {
