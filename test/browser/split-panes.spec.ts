@@ -227,3 +227,67 @@ test("splitting and freezing are exclusive: Freeze Panes freezes at the split, S
   expect(await frozen()).toEqual({ rows: 0, cols: 0 });
   expect(await saved_split(page)).not.toBeNull();
 });
+
+/** The first row the grid hit-tests going down from `top` at `x`: a pane's top row. */
+async function first_row_below(page: Page, x: number, top: number): Promise<number | null> {
+  for (let y = top; y < top + 200; y += 2) {
+    const cell = await cell_at(page, { x, y });
+    if (cell) return cell.row;
+  }
+  return null;
+}
+
+/** Boxes of the active cell's ring, the overlay's 2 px outline, in every pane that shows it. */
+function rings(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".sheetwrite-overlay div")]
+      .filter((element) => getComputedStyle(element).outlineWidth === "2px")
+      .map((element) => element.getBoundingClientRect().toJSON() as DOMRect),
+  );
+}
+
+test("a split sheet zooms: the bars stay where they are and each pane keeps its first cell, in zoomed cells", async ({
+  page,
+}) => {
+  await open(page);
+  await select(page, "E12");
+  await (await split_button(page)).click();
+  const row_bar = page.locator('.sheetwrite-split-bar[data-axis="rows"]');
+  const column_bar = page.locator('.sheetwrite-split-bar[data-axis="columns"]');
+  await expect(row_bar).toBeVisible();
+  const { top_left } = await panes(page);
+  await page.mouse.move(top_left.x, top_left.y);
+  await page.mouse.wheel(0, 400);
+  await nextFrames(page);
+  const viewport = await box_of(page.locator(".sheetwrite-viewport").first());
+  const top_row = await first_row_below(page, top_left.x, viewport.y);
+  expect(top_row).toBeGreaterThan(0);
+  const rows_before = await box_of(row_bar);
+  const columns_before = await box_of(column_bar);
+  const bottom_x = columns_before.x + columns_before.width + 20;
+  const bottom_top = rows_before.y + rows_before.height;
+  const bottom_row = await first_row_below(page, bottom_x, bottom_top);
+
+  await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.setZoom(2));
+  await nextFrames(page);
+  // The split is in window pixels, as Excel's xSplit and ySplit: the bars stay.
+  expect(await box_of(row_bar)).toEqual(rows_before);
+  expect(await box_of(column_bar)).toEqual(columns_before);
+  // Each pane still starts at the row it was scrolled to, now twice as tall.
+  expect(await first_row_below(page, top_left.x, viewport.y)).toBe(top_row);
+  expect(await first_row_below(page, bottom_x, bottom_top)).toBe(bottom_row);
+
+  // A click in each pane selects the cell under it, and the ring is drawn around that point.
+  const after = await panes(page);
+  for (const point of [after.top_left, after.bottom_right]) {
+    await page.mouse.click(point.x, point.y);
+    const cell = await cell_at(page, point);
+    expect(await selected_cell(page)).toEqual({ row: cell?.row, col: cell?.col });
+    await nextFrames(page);
+    const around = (await rings(page)).filter(
+      (box) =>
+        box.left <= point.x && point.x <= box.right && box.top <= point.y && point.y <= box.bottom,
+    );
+    expect(around.length, JSON.stringify({ point, rings: await rings(page) })).toBeGreaterThan(0);
+  }
+});
