@@ -56,13 +56,22 @@ function fixture(): { workbook: Workbook; data: ColumnarData } {
   };
 }
 
-/** The tops of the overlay rects a viewer can actually see, in paint order. */
+/**
+ * The tops of the overlay rects a viewer can actually see, in paint order.
+ * The fill handle is no highlight; it moves by `translate`, not `top`.
+ */
 function tops_of(host: HTMLElement): number[] {
   const overlay = host.querySelector(".sheetwrite-overlay");
   if (!(overlay instanceof HTMLElement)) throw new Error("expected grid overlay");
   return [...overlay.children]
-    .filter((child) => child instanceof HTMLElement && child.style.display !== "none")
-    .map((child) => Number.parseFloat((child as HTMLElement).style.top || "0"));
+    .filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        !child.hidden &&
+        child.style.display !== "none" &&
+        !child.classList.contains("sheetwrite-fill-handle"),
+    )
+    .map((child) => Number.parseFloat(child.style.top || "0"));
 }
 
 /** Screen top of data row `row` for a uniform 28px row grid. */
