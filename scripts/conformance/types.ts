@@ -131,7 +131,7 @@ export interface ConformanceManifest {
     supportedOperators: number;
   };
   minimums: {
-    formula: 2000;
+    formula: 5000;
     mutation: 250;
     workbook: 100;
   };

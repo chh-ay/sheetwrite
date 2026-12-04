@@ -433,6 +433,14 @@
   --sheetwrite-icon-x: -15;
   --sheetwrite-icon-y: -10.5;
 }
+.sheetwrite-icon[data-icon="formatAsTable"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="resizeTable"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -10.5;
+}
 .sheetwrite-icon[data-icon="insertFunction"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -12;

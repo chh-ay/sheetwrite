@@ -263,6 +263,39 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
   }
 }
 
+// The grid UI that loads on first use (packages/core/src/lazy-ui.ts): each
+// module is a dynamic entry of its own and in no framework's first load. The
+// shell imports the sheet tabs itself, so its first load is not checked.
+const LAZY_GRID_UI_MARKERS = {
+  "context-menu.js": "sheetwrite-context-menu-item-disabled",
+  "sheet-tabs.js": "data-tabs-cut-start",
+  "note-popover.js": "sheetwrite-notes-shown",
+  "validation-editor.js": "sheetwrite-validation-combo",
+  "custom-editor.js": "sheetwrite-custom-editor",
+  "object-layer.js": "sheetwrite-object-fallback",
+};
+const grid_initial_chunks = new Set(
+  ["index.html", "react.html", "svelte.html", "vue.html"].flatMap((html) => [
+    ...static_graphs_by_html.get(html),
+  ]),
+);
+for (const [module, marker] of Object.entries(LAZY_GRID_UI_MARKERS)) {
+  const keys = Object.keys(manifest).filter(
+    (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith(`/${module}`),
+  );
+  if (keys.length !== 1) {
+    throw new Error(`Expected one lazy Vite chunk for ${module}, got ${keys.length}`);
+  }
+  if (!(await chunk_source(keys[0])).includes(marker)) {
+    throw new Error(`The lazy Vite chunk for ${module} does not contain "${marker}"`);
+  }
+  for (const key of grid_initial_chunks) {
+    if ((await chunk_source(key)).includes(marker)) {
+      throw new Error(`${module} is in the initial chunk ${manifest[key].file}`);
+    }
+  }
+}
+
 const emitted = await walk(root);
 const public_files = emitted
   .map((path) => relative(root, path).replaceAll("\\", "/"))
