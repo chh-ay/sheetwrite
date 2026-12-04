@@ -84,7 +84,10 @@ shell, including non-interactive ones (`.zshenv` for zsh; on macOS it is
 too. `command -v cargo` shows which one runs; `MBX_DISABLE=1` turns mbx off for
 one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
-dependency.
+dependency and for the history and query crates. The engine crate itself
+always compiles, in every checkout: mbx never caches a workspace library with
+both `cdylib` and `rlib` crate types, and keeps its incremental state per
+checkout instead.
 
 mbx moves each checkout's `target/` into its cache directory and leaves a
 `target` link behind, which it prunes within the budget. Checkout tools that

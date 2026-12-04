@@ -86,7 +86,7 @@ export function wasmOptCacheKey(
 type Environment = Readonly<Record<string, string | undefined>>;
 
 /** The platform's per-user cache directory. */
-export function userCacheDirectory(
+function user_cache_directory(
   env: Environment = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string {
@@ -101,10 +101,10 @@ export function wasmOptStoreDirectory(env: Environment = process.env): string | 
   const configured = env[STORE_ENV];
   if (configured === "off") return undefined;
   if (configured !== undefined && configured !== "") return resolve(configured);
-  return join(userCacheDirectory(env), "sheetwrite", "wasm-opt");
+  return join(user_cache_directory(env), "sheetwrite", "wasm-opt");
 }
 
-export function wasmOptStoreBudgetBytes(env: Environment = process.env): number {
+function store_budget_bytes(env: Environment = process.env): number {
   const configured = env[STORE_BUDGET_ENV];
   if (configured === undefined || configured === "") {
     return DEFAULT_STORE_BUDGET_MIB * BYTES_PER_MIB;
@@ -118,15 +118,11 @@ export function wasmOptStoreBudgetBytes(env: Environment = process.env): number 
 
 /** Where `bun scripts/install-tools.ts wasm-opt` unpacks the pinned binaryen release. */
 export function pinnedBinaryenDirectory(env: Environment = process.env): string {
-  return join(userCacheDirectory(env), "sheetwrite", `binaryen-${BINARYEN_VERSION}`);
+  return join(user_cache_directory(env), "sheetwrite", `binaryen-${BINARYEN_VERSION}`);
 }
 
 /** The first executable `name` on `path`, skipping `skip_directory`. */
-export function findExecutable(
-  name: string,
-  path: string,
-  skip_directory: string,
-): string | undefined {
+function find_executable(name: string, path: string, skip_directory: string): string | undefined {
   for (const directory of path.split(delimiter)) {
     if (directory === "" || resolve(directory) === skip_directory) continue;
     const candidate = join(directory, name);
@@ -147,7 +143,7 @@ export function findExecutable(
  * way wasm-pack would download it, but checked against its reviewed digest.
  */
 async function resolve_wasm_opt(): Promise<string> {
-  const on_path = findExecutable("wasm-opt", process.env.PATH ?? "", SHIM_DIRECTORY);
+  const on_path = find_executable("wasm-opt", process.env.PATH ?? "", SHIM_DIRECTORY);
   if (on_path !== undefined) return on_path;
   const pinned = join(pinnedBinaryenDirectory(), "bin", "wasm-opt");
   if (!existsSync(pinned)) {
@@ -167,7 +163,7 @@ async function resolve_wasm_opt(): Promise<string> {
 async function run_wasm_opt(wasm_opt: string, args: readonly string[]): Promise<number> {
   const mbx = process.env.MBX_DISABLE
     ? undefined
-    : findExecutable("mbx", process.env.PATH ?? "", SHIM_DIRECTORY);
+    : find_executable("mbx", process.env.PATH ?? "", SHIM_DIRECTORY);
   const cores = Math.min(MAX_RESERVED_CORES, availableParallelism());
   const command =
     mbx === undefined
@@ -233,7 +229,7 @@ async function main(args: readonly string[]): Promise<number> {
   if (exit_code !== 0) return exit_code;
   await mkdir(entries, { recursive: true });
   await copy_atomically(call.output, entry);
-  await pruneWasmOptStore(entries, wasmOptStoreBudgetBytes());
+  await pruneWasmOptStore(entries, store_budget_bytes());
   return 0;
 }
 
