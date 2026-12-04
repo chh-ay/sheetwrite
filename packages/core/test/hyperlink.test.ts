@@ -93,6 +93,16 @@ describe("hyperlink policy", () => {
     for (const font_size of [Number.POSITIVE_INFINITY, 546, 1]) {
       expect(sanitizeCellStyle({ fontSize: font_size })).toBeNull();
     }
+    const excel_alignment = {
+      align: "centerAcrossSelection",
+      verticalAlign: "distributed",
+      shrinkToFit: true,
+      textRotation: "vertical",
+    } as const;
+    expect(sanitizeCellStyle(excel_alignment)).toEqual(excel_alignment);
+    for (const text_rotation of [91, 1.5, "up"]) {
+      expect(sanitizeCellStyle({ textRotation: text_rotation })).toBeNull();
+    }
     expect(sanitizeCellStyle({ color: "x".repeat(1_000_000) })).toBeNull();
     expect(sanitizeCellStyle({ unknown: { deep: { graph: new Array(10_000) } } })).toBeNull();
 

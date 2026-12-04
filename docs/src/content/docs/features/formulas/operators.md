@@ -150,6 +150,8 @@ Functions that read their arguments as a list of values accept a union. Examples
 
 A union in other positions returns `#VALUE!`. Examples are `=(A1,B1)`, the table of `VLOOKUP`, and `ROWS`.
 
+A defined name can refer to a union. In a name's formula a comma needs no parentheses, as in Excel's Name Manager: with `Picked` defined as `=Sheet1!$A$1,Sheet1!$B$2:$B$3`, `=SUM(Picked)` adds both areas, `=AREAS(Picked)` returns `2`, and `=Picked` returns `#VALUE!`. XLSX import and export keep the name as Excel writes it.
+
 ## 3-D references
 
 A 3-D reference reads the same cell or range on a span of sheets: `=SUM(Jan:Mar!B2)` or `=SUM(Jan:Mar!B2:C5)`. If a sheet name needs quotes, quote the full span: `='Sheet 1:Sheet 3'!A1`. The span includes every sheet from the first endpoint to the last endpoint, in workbook tab order.

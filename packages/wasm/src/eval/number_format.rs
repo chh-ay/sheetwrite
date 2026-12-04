@@ -27,7 +27,7 @@ const THOUSANDS_SCALE: f64 = 1_000.0;
 
 /// How a rounding treats the digits it drops.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Rounding {
+pub(crate) enum Rounding {
     /// Half away from zero (ROUND, TEXT, FIXED).
     Nearest,
     /// Away from zero when any dropped digit is not zero (ROUNDUP).
@@ -170,7 +170,7 @@ const EXACT_INTEGER_LIMIT: u64 = 1 << f64::MANTISSA_DIGITS;
 
 /// `number` rounded at a decimal place the way ROUND, ROUNDUP and ROUNDDOWN
 /// do. `places` may be negative.
-pub(super) fn round_decimal(number: f64, places: i32, rounding: Rounding) -> f64 {
+pub(crate) fn round_decimal(number: f64, places: i32, rounding: Rounding) -> f64 {
     if !number.is_finite() {
         return number;
     }
@@ -187,7 +187,7 @@ pub(super) fn round_decimal(number: f64, places: i32, rounding: Rounding) -> f64
 }
 
 /// `number` with at most 15 significant digits, the value Excel shows.
-pub(super) fn significant(number: f64) -> f64 {
+pub(crate) fn significant(number: f64) -> f64 {
     if !number.is_finite() {
         return number;
     }

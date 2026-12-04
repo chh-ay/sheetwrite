@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-import { authoredAssertions } from "./formula-evidence.js";
+import { authoredAssertions, DOCUMENTED_EXAMPLES } from "./formula-evidence.js";
 import { sha256 } from "./normalize.js";
 import type {
   ConformanceCase,
@@ -17,8 +17,8 @@ import type {
 /** The corpus path recorded in the manifest; the corpus is generated, not read from it. */
 export const CORPUS_PATH = "test/conformance/corpus.json";
 export const INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
-export const MAX_CORPUS_BYTES = 2 * 1024 * 1024;
-export const REQUIRED_COUNTS = { formula: 2000, mutation: 250, workbook: 100 } as const;
+export const MAX_CORPUS_BYTES = 6 * 1024 * 1024;
+export const REQUIRED_COUNTS = { formula: 5000, mutation: 250, workbook: 100 } as const;
 export const REQUIRED_CATEGORIES: readonly SemanticCategory[] = [
   "normal",
   "empty",
@@ -230,6 +230,34 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     error: "ISERROR(ABS(1/0))",
     boundary: "ABS(C1)=0",
   },
+  // AND, OR and XOR skip text and empty cells in a reference, and with no
+  // logical value left they are #VALUE! (ERROR.TYPE 3), as their pages say.
+  AND: {
+    empty: "AND(AND(C1,TRUE),ERROR.TYPE(AND(C1))=3)",
+    mixed: "AND(AND(C1,TRUE),ERROR.TYPE(AND(C1))=3)",
+  },
+  OR: {
+    empty: "AND(NOT(OR(C1,FALSE)),ERROR.TYPE(OR(C1))=3)",
+    mixed: "AND(NOT(OR(C1,FALSE)),ERROR.TYPE(OR(C1))=3)",
+  },
+  XOR: {
+    empty: "AND(XOR(C1,TRUE),ERROR.TYPE(XOR(C1))=3)",
+    mixed: "AND(XOR(C1,TRUE),ERROR.TYPE(XOR(C1))=3)",
+  },
+  // The NUMBERVALUE page gives 0 for empty text; VALUE and TEXT read an empty
+  // cell as 0, and WEEKNUM puts serial 0 in week 0 (docs/contributing/excel-checks/coercion.md).
+  VALUE: { empty: "VALUE(C1)=0" },
+  TEXT: { empty: 'TEXT(C1,"0")="0"' },
+  WEEKNUM: { empty: "WEEKNUM(C1)=0", boundary: "WEEKNUM(C1)=0" },
+  // An empty cell is 0 to a number argument, while empty text is #VALUE!
+  // (see VALUE above), so these read C1 as 0 and not as "".
+  DOLLAR: { empty: "DOLLAR(C1,2)=DOLLAR(0,2)" },
+  FIXED: { empty: "FIXED(C1,1)=FIXED(0,1)" },
+  BAHTTEXT: { empty: "BAHTTEXT(C1)=BAHTTEXT(0)" },
+  // ADDRESS takes values only, so a range gives one address per cell.
+  ADDRESS: {
+    "range-array": 'AND(ROWS(ADDRESS(C1:C2,2))=2,INDEX(ADDRESS(C1:C2,2),2)="$B$2")',
+  },
   LET: {
     empty: "LET(x,C1,N(x))=0",
     mixed: 'LET(x,C1,T(x))="2"',
@@ -251,7 +279,10 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: 'TRIMRANGE(C1)="2"',
     boundary: "TRIMRANGE(C1)=0",
   },
+  // The halving of LOOKUP compares the text "2" with no number, so it finds
+  // nothing.
   LOOKUP: {
+    mixed: "ISNA(LOOKUP(C1,A1:A3,B1:B3))",
     "range-array": "ISERROR(LOOKUP(C1:C2,A1:A3,B1:B3))=ISERROR(VLOOKUP(C1:C2,A1:B3,2))",
   },
   "ERROR.TYPE": {
@@ -303,11 +334,20 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: "ISERROR(ARABIC(C1))",
     "range-array": "ISERROR(ARABIC(C1:C2))",
   },
-  COUNTA: { mixed: "COUNTA(C1,2,3)=3" },
-  COUNTBLANK: { empty: "COUNTBLANK(C1)=1", mixed: "COUNTBLANK(C1)=0" },
-  SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=32" },
+  // The COUNT page: error values are not counted. The COUNTA page: they are.
+  COUNT: { error: "COUNT(1/0,2,3)=2" },
+  COUNTA: { mixed: "COUNTA(C1,2,3)=3", error: "COUNTA(1/0,2,3)=3" },
+  // COUNTBLANK(0) is refused at entry, so the boundary states the count.
+  COUNTBLANK: {
+    empty: "COUNTBLANK(C1)=1",
+    mixed: "COUNTBLANK(C1)=0",
+    boundary: "COUNTBLANK(C1)=0",
+  },
+  // The SUMPRODUCT page: a non-numeric entry, such as the text in C1, is 0.
+  SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=0" },
   SUBTOTAL: { mixed: "SUBTOTAL(C1,A1:A3)=3" },
-  // Text in a reference is ignored, which leaves no numbers: #NUM!.
+  // Text in the data reference is skipped, so the array is empty: #NUM!
+  // (ERROR.TYPE 6), as each page gives for an empty array.
   MEDIAN: { mixed: "ERROR.TYPE(MEDIAN(C1))=6" },
   LARGE: { mixed: "ERROR.TYPE(LARGE(C1,1))=6" },
   SMALL: { mixed: "ERROR.TYPE(SMALL(C1,1))=6" },
@@ -326,7 +366,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     empty: "OFFSET(A1,C1,1)=1",
     mixed: "OFFSET(A1,C1,1)=3",
     error:
-      'AND(ISERROR(OFFSET(A1,1/0,0)),ISERROR(OFFSET(A1,-1,0)),ISERROR(OFFSET(A1,0,0,0)),ISERROR(OFFSET(1,0,0)),ISERROR(OFFSET(A1,"bad",0)))',
+      'AND(ISERROR(OFFSET(A1,1/0,0)),ISERROR(OFFSET(A1,-1,0)),ISERROR(OFFSET(A1,0,0,0)),ISERROR(OFFSET(A1,"bad",0)))',
     boundary: "OFFSET(A1,C1,C1)=-100",
     "range-array": "SUM(OFFSET(C1:C2,0,0))=3",
   },
@@ -341,11 +381,18 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   AREAS: {
     empty: "AREAS(C1)=1",
     mixed: "AREAS((C1,C2))=2",
-    error: "AND(ISERROR(AREAS(1/0)),ISERROR(AREAS(1)))",
     boundary: "AREAS(C1:C1048576)=1",
     "range-array": "AREAS((C1:C2,C1:C2,C1))=3",
   },
-  T: { "range-array": "TYPE(T(C1:C2))=16" },
+  // N and T read the top-left cell of a range: 1, which T shows as "".
+  N: { "range-array": "N(C1:C2)=1" },
+  T: { "range-array": 'T(C1:C2)=""' },
+  // SEQUENCE and HYPERLINK lift over a range; each SEQUENCE element keeps
+  // the top-left value of its own sequence, 1.
+  SEQUENCE: { "range-array": "AND(ROWS(SEQUENCE(C1:C2,2))=2,SUM(SEQUENCE(C1:C2,2))=2)" },
+  HYPERLINK: {
+    "range-array": 'AND(ROWS(HYPERLINK(C1:C2,"Docs"))=2,INDEX(HYPERLINK(C1:C2,"Docs"),2)="Docs")',
+  },
   // Random results cannot equal a baseline call, so each category pins an
   // interval with one integer instead.
   RANDBETWEEN: {
@@ -387,28 +434,202 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     boundary: 'CELL("contents",C1)=0',
     "range-array": 'CELL("row",C1:C2)=1',
   },
+  // A function that takes no argument has none to vary, so each category
+  // states a property of its result beside the category's input. The
+  // category in REFUSED_ARGUMENT_CATEGORY gives it the input as an argument.
+  PI: {
+    empty: "PI()+C1=PI()",
+    mixed: "PI()*C1=2*PI()",
+    boundary: "ROUND(PI(),14)+C1=3.14159265358979",
+    "range-array": "SUM(PI()*C1:C2)=3*PI()",
+  },
+  TRUE: {
+    empty: "TRUE()+C1=1",
+    mixed: "TRUE()*C1=2",
+    boundary: "AND(TRUE()+C1=1,TRUE()<>1)",
+    "range-array": "SUM(TRUE()*C1:C2)=3",
+  },
+  FALSE: {
+    empty: "FALSE()+C1=0",
+    mixed: "FALSE()*C1=0",
+    boundary: "AND(FALSE()+C1=0,FALSE()<>C1)",
+    "range-array": "SUM(FALSE()+C1:C2)=3",
+  },
+  TODAY: {
+    empty: "TODAY()+C1=TODAY()",
+    mixed: "TODAY()+C1-TODAY()=2",
+    boundary: "TODAY()+C1=INT(NOW())",
+    "range-array": "SUM(TODAY()+C1:C2)=2*TODAY()+3",
+  },
+  NOW: {
+    empty: "NOW()+C1=NOW()",
+    mixed: "NOW()*C1=2*NOW()",
+    boundary: "INT(NOW())+C1=TODAY()",
+    "range-array": "SUM(NOW()*C1:C2)=3*NOW()",
+  },
+  RAND: {
+    empty: "AND(RAND()+C1>=0,RAND()+C1<1)",
+    mixed: "RAND()*C1<2",
+    boundary: "INT(RAND())=C1",
+    "range-array": "AND(RAND()+C1:C2<C1:C2+1)",
+  },
+  NA: {
+    empty: "ISNA(NA()+C1)",
+    mixed: "ISNA(NA()&C1)",
+    error: "AND(ERROR.TYPE(NA())=7,ERROR.TYPE(1/0)=2)",
+    "range-array": "AND(ISNA(NA()+C1:C2))",
+  },
+  // Functions probed with Microsoft's examples whose blank, text, zero or
+  // two-cell input differs from their semantics profile.
+  ARRAYTOTEXT: {
+    error: "ISTEXT(ARRAYTOTEXT(1/0,0))",
+  },
+  "BETA.INV": {
+    "range-array": "NOT(ISERROR(INDEX(BETA.INV(C1:C2,8,10,1,3),1)))",
+  },
+  BETAINV: {
+    "range-array": "NOT(ISERROR(INDEX(BETAINV(C1:C2,8,10,1,3),1)))",
+  },
+  BIN2DEC: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2DEC(C1:C2),1)))",
+  },
+  BIN2HEX: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2HEX(C1:C2,4),1)))",
+  },
+  BIN2OCT: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2OCT(C1:C2,3),1)))",
+  },
+  BYCOL: {
+    boundary: "BYCOL(C1,LAMBDA(array,MAX(array)))=0",
+  },
+  BYROW: {
+    boundary: "BYROW(C1,LAMBDA(array,MAX(array)))=0",
+  },
+  CHIINV: {
+    "range-array": "NOT(ISERROR(INDEX(CHIINV(C1:C2,10),1)))",
+  },
+  "CHISQ.INV.RT": {
+    "range-array": "NOT(ISERROR(INDEX(CHISQ.INV.RT(C1:C2,10),1)))",
+  },
+  COMBIN: {
+    "range-array": "AND(ISERROR(INDEX(COMBIN(C1:C2,2),1)),INDEX(COMBIN(C1:C2,2),2)=1)",
+  },
+  EXPAND: {
+    empty: "INDEX(EXPAND(C1,3,3),1,1)=0",
+    mixed: 'INDEX(EXPAND(C1,3,3),1,1)="2"',
+    boundary: "INDEX(EXPAND(C1,3,3),1,1)=0",
+    "range-array": "INDEX(EXPAND(C1:C2,3,3),2,1)=2",
+  },
+  "F.INV.RT": {
+    "range-array": "NOT(ISERROR(INDEX(F.INV.RT(C1:C2,6,4),1)))",
+  },
+  FINV: {
+    "range-array": "NOT(ISERROR(INDEX(FINV(C1:C2,6,4),1)))",
+  },
+  "FORECAST.LINEAR": {
+    empty:
+      "FORECAST.LINEAR(C1,{6,7,9,15,21},{20,28,31,38,40})=FORECAST.LINEAR(0,{6,7,9,15,21},{20,28,31,38,40})",
+    mixed:
+      "FORECAST.LINEAR(C1,{6,7,9,15,21},{20,28,31,38,40})=FORECAST.LINEAR(2,{6,7,9,15,21},{20,28,31,38,40})",
+  },
+  HSTACK: {
+    empty: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    mixed: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)="2"',
+    error: 'ISERROR(INDEX(HSTACK(1/0,{"AA","BB","CC";"DD","EE","FF"}),1,1))',
+    boundary: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+  },
+  ISOMITTED: {
+    error: "ISOMITTED(1/0)=FALSE",
+  },
+  MAP: {
+    boundary: "MAP(C1,LAMBDA(a,IF(a>4,a*a,a)))=0",
+  },
+  MDETERM: {
+    boundary: "MDETERM(C1)=0",
+  },
+  "T.INV.2T": {
+    "range-array": "NOT(ISERROR(INDEX(T.INV.2T(C1:C2,60),1)))",
+  },
+  TINV: {
+    "range-array": "NOT(ISERROR(INDEX(TINV(C1:C2,60),1)))",
+  },
+  VALUETOTEXT: {
+    error: "ISTEXT(VALUETOTEXT(1/0,1))",
+  },
+  VSTACK: {
+    empty: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    mixed: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)="2"',
+    error: 'ISERROR(INDEX(VSTACK(1/0,{"AA","BB","CC";"DD","EE","FF"}),1,1))',
+    boundary: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    "range-array": 'INDEX(VSTACK(C1:C2,{"AA","BB","CC";"DD","EE","FF"}),2,1)=2',
+  },
 };
 
+/**
+ * The category in which a function that takes no argument is given the
+ * category's input as one. Excel refuses `=PI(1)` when it is entered;
+ * Sheetwrite's formula bar flags the call, and the cell shows #VALUE!.
+ */
+const REFUSED_ARGUMENT_CATEGORY: Readonly<
+  Record<string, Exclude<SemanticCategory, "mutation" | "normal">>
+> = {
+  PI: "error",
+  TRUE: "error",
+  FALSE: "error",
+  TODAY: "error",
+  NOW: "error",
+  RAND: "error",
+  NA: "boundary",
+};
+
+/**
+ * Functions whose first argument must be a reference. Excel refuses the
+ * error category's call, which gives it `1/0`, when the formula is entered
+ * (`=COUNTIF(1/0,">1")`); Sheetwrite's formula bar refuses it too, and a
+ * loaded file's cell shows #VALUE!.
+ */
+const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
+  "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS".split(
+    " ",
+  ),
+);
+
+/** The input each category passes to the function it checks. */
+const CATEGORY_ARGUMENT: Readonly<
+  Record<Exclude<SemanticCategory, "mutation" | "normal">, string>
+> = {
+  empty: "C1",
+  mixed: "C1",
+  error: "1/0",
+  boundary: "C1",
+  "range-array": "C1:C2",
+};
+
+/**
+ * Functions whose direct category call is an error in Excel. A single cell
+ * is a 1 × 1 array to the array functions, so SORT, UNIQUE, TRANSPOSE, TAKE,
+ * CHOOSECOLS and CHOOSEROWS are not listed; DROP of its only row is #CALC!.
+ */
 const DIRECT_ERROR_EXPECTATIONS: Readonly<
   Partial<Record<Exclude<SemanticCategory, "mutation" | "normal">, ReadonlySet<string>>>
 > = {
   empty: new Set(
-    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL VALUE CHAR CODE UNICHAR UNICODE NUMBERVALUE TIMEVALUE WEEKNUM LARGE SMALL RANK.EQ PERCENTILE.INC QUARTILE.INC CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE".split(
+    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER LN LOG LOG10 SUBTOTAL CHAR CODE UNICHAR UNICODE TIMEVALUE LARGE SMALL RANK.EQ PERCENTILE.INC QUARTILE.INC CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS SEQUENCE DROP IRR RATE ACCRINT ACCRINTM AGGREGATE AMORDEGRC AMORLINC AVEDEV BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV BINOM.DIST.RANGE CHIINV CHISQ.INV.RT CHISQ.TEST CHITEST COMBIN COMBINA CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD COVAR CUMIPMT CUMPRINC DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DISC DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EFFECT F.INV.RT F.TEST FINV FTEST GAMMA GAMMALN GAMMALN.PRECISE GETPIVOTDATA GROUPBY GROWTH HARMEAN IMARGUMENT IMCOT IMCSC IMCSCH IMLN IMLOG10 IMLOG2 INTERCEPT INTRATE KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST MAKEARRAY MDETERM MDURATION MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NOMINAL NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PDURATION PEARSON PERCENTILE PERCENTILE.EXC PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PRICE PRICEDISC PRICEMAT PROB QUARTILE QUARTILE.EXC RANK RANK.AVG RECEIVED REGEXEXTRACT RRI RSQ SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR YIELD YIELDDISC YIELDMAT Z.TEST ZTEST".split(
       " ",
     ),
   ),
   mixed: new Set(
-    "IF AND OR NOT IFS XOR DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH TRANSPOSE TAKE DROP CHOOSECOLS CHOOSEROWS IRR".split(
+    "IF NOT IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH DROP IRR AMORDEGRC AMORLINC AVEDEV BETA.INV BETAINV BIN2DEC BIN2HEX BIN2OCT BINOM.DIST.RANGE CHIINV CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV F.INV.RT F.TEST FINDB FINV FISHER FTEST GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH HARMEAN INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MDETERM MINVERSE MIRR MMULT MODE MODE.MULT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTILE.EXC PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REGEXEXTRACT RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR Z.TEST ZTEST".split(
       " ",
     ),
   ),
   boundary: new Set(
-    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL FIND SEARCH CHAR UNICHAR TIMEVALUE WEEKNUM RANK.EQ GEOMEAN CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE".split(
+    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER LN LOG LOG10 SUBTOTAL FIND SEARCH CHAR UNICHAR TIMEVALUE RANK.EQ GEOMEAN CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS SEQUENCE DROP IRR RATE ACCRINT ACCRINTM AGGREGATE AMORDEGRC AMORLINC BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV BINOM.DIST.RANGE CHIINV CHISQ.INV.RT CHISQ.TEST CHITEST COMBIN COMBINA CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD COVAR CUMIPMT CUMPRINC DAVERAGE DCOUNT DCOUNTA DGET DISC DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EFFECT F.INV.RT F.TEST FINDB FINV FTEST GAMMA GAMMALN GAMMALN.PRECISE GETPIVOTDATA GROUPBY GROWTH HARMEAN IMARGUMENT IMCOT IMCSC IMCSCH IMLN IMLOG10 IMLOG2 INTERCEPT INTRATE KURT LAMBDA LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST MAKEARRAY MDURATION MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NOMINAL NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PDURATION PEARSON PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PRICE PRICEDISC PRICEMAT PROB QUARTILE.EXC RANK RANK.AVG RECEIVED REGEXEXTRACT RRI RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TTEST VAR VDB XIRR YIELD YIELDDISC YIELDMAT Z.TEST ZTEST".split(
       " ",
     ),
   ),
   "range-array": new Set(
-    "N DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH ADDRESS SEQUENCE IRR".split(
+    "DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH IRR AGGREGATE AMORDEGRC AMORLINC BINOM.DIST.RANGE CHISQ.INV CHISQ.TEST CHITEST COMBIN CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV FINDB FISHER GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MAKEARRAY MDETERM MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTRANK.EXC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REDUCE REGEXEXTRACT RSQ SCAN SEARCHB SKEW SKEW.P SLOPE SORTBY STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TEXTSPLIT TREND TTEST VDB XIRR".split(
       " ",
     ),
   ),
@@ -468,8 +689,11 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
     if (!family) throw new Error(`function:${entry.canonical}: missing family ${entry.family}`);
     const source = inventory.sources[family.source];
     if (!source) throw new Error(`function:${entry.canonical}: missing source ${family.source}`);
+    const example = DOCUMENTED_EXAMPLES[entry.canonical];
     const arguments_source =
-      ARGUMENTS_BY_FUNCTION[entry.canonical] ?? ARGUMENTS_BY_SIGNATURE[entry.signature];
+      ARGUMENTS_BY_FUNCTION[entry.canonical] ??
+      example?.arguments ??
+      ARGUMENTS_BY_SIGNATURE[entry.signature];
     if (arguments_source === undefined) {
       throw new Error(
         `function:${entry.canonical}: signature ${entry.signature} has no independent probe`,
@@ -488,23 +712,36 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
     ) {
       throw new Error(`function:${entry.canonical}: incomplete category semantics profile`);
     }
+    const assertions = authoredAssertions(entry.canonical);
     return {
       subject: { kind: "function", name: entry.canonical },
       family: entry.family,
-      source: source_with_checksum({
-        title: source.title,
-        section: family.section,
-        url: source.link,
-        license: SPEC_LICENSE,
-        authorship: "spec-derived",
-      }),
-      assertions: authoredAssertions(entry.canonical),
+      // A function probed with Microsoft's documented example cites that page.
+      source: source_with_checksum(
+        example === undefined
+          ? {
+              title: source.title,
+              section: family.section,
+              url: source.link,
+              license: SPEC_LICENSE,
+              authorship: "spec-derived",
+            }
+          : {
+              title: `Microsoft Support: ${entry.canonical} function`,
+              section: "Example",
+              url: example.url,
+              license: SPEC_LICENSE,
+              authorship: "spec-derived",
+            },
+      ),
+      assertions,
       argumentsSource: arguments_source,
-      inputs: BASE_INPUT_REFERENCE.test(
-        `${arguments_source},${authoredAssertions(entry.canonical).join(",")}`,
-      )
-        ? BASE_INPUTS
-        : [],
+      inputs: [
+        ...(BASE_INPUT_REFERENCE.test(`${arguments_source},${assertions.join(",")}`)
+          ? BASE_INPUTS
+          : []),
+        ...(example?.inputs ?? []),
+      ],
       categoryContract: {
         blank: semantics.coercion.blank,
         text: semantics.coercion.text,
@@ -536,35 +773,34 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
   return [...functions, ...operators];
 }
 
-function replace_first_argument(arguments_source: string, replacement: string): string {
-  if (arguments_source.length === 0) return arguments_source;
+/**
+ * Index of the comma after the first argument, or -1 when there is one
+ * argument. Commas inside text, parentheses and array constants (`{1,2}`)
+ * do not end it.
+ */
+function first_argument_end(arguments_source: string): number {
   let depth = 0;
   let quoted = false;
   for (let index = 0; index < arguments_source.length; index++) {
-    const character = arguments_source[index]!;
+    const character = arguments_source[index];
     if (character === '"') quoted = !quoted;
-    else if (!quoted && character === "(") depth += 1;
-    else if (!quoted && character === ")") depth -= 1;
-    else if (!quoted && depth === 0 && character === ",") {
-      return `${replacement}${arguments_source.slice(index)}`;
-    }
+    else if (quoted) continue;
+    else if (character === "(" || character === "{") depth += 1;
+    else if (character === ")" || character === "}") depth -= 1;
+    else if (depth === 0 && character === ",") return index;
   }
-  return replacement;
+  return -1;
+}
+
+function replace_first_argument(arguments_source: string, replacement: string): string {
+  if (arguments_source.length === 0) return arguments_source;
+  const end = first_argument_end(arguments_source);
+  return end === -1 ? replacement : `${replacement}${arguments_source.slice(end)}`;
 }
 
 function remove_first_argument(arguments_source: string): string {
-  let depth = 0;
-  let quoted = false;
-  for (let index = 0; index < arguments_source.length; index++) {
-    const character = arguments_source[index]!;
-    if (character === '"') quoted = !quoted;
-    else if (!quoted && character === "(") depth += 1;
-    else if (!quoted && character === ")") depth -= 1;
-    else if (!quoted && depth === 0 && character === ",") {
-      return arguments_source.slice(index + 1);
-    }
-  }
-  return "";
+  const end = first_argument_end(arguments_source);
+  return end === -1 ? "" : arguments_source.slice(end + 1);
 }
 
 function operator_category_expression(
@@ -576,25 +812,60 @@ function operator_category_expression(
   return `${replacement}${operator.token}1`;
 }
 
+interface CategoryFormula {
+  formula: string;
+  inputs: FormulaInputs;
+  oracle: string;
+  /** The result when it is not the property's `TRUE`. */
+  expected?: ConformanceCase["expected"];
+}
+
+/**
+ * A category of a function that takes no argument: a property of its result
+ * beside the category's input, or the call refused for an argument. The
+ * second variant gives the refused call two arguments, so the two cases differ.
+ */
+function zero_argument_formula(
+  category: Exclude<SemanticCategory, "mutation" | "normal">,
+  subject: InventorySubject,
+  variant: 0 | 1,
+  inputs: FormulaInputs,
+): CategoryFormula {
+  const name = subject.subject.name;
+  if (REFUSED_ARGUMENT_CATEGORY[name] === category) {
+    const argument = CATEGORY_ARGUMENT[category];
+    return {
+      formula: `=${name}(${variant === 0 ? argument : `${argument},${argument}`})`,
+      inputs,
+      oracle:
+        "Excel refuses an argument to a function that takes none when the formula is entered; Sheetwrite flags the call and the cell shows #VALUE!.",
+      expected: { type: "error", error: "#VALUE!" },
+    };
+  }
+  const property = CATEGORY_ASSERTIONS_BY_FUNCTION[name]?.[category];
+  if (!property) {
+    throw new Error(
+      `function:${name}: no authored ${category} property for a function without arguments`,
+    );
+  }
+  return {
+    formula: `=AND(${subject.assertions[variant]},${property})`,
+    inputs,
+    oracle: "Authored result and a property of the result beside the category input.",
+  };
+}
+
 function category_formula(
   category: Exclude<SemanticCategory, "mutation">,
   subject: InventorySubject,
   variant: 0 | 1,
-): { formula: string; inputs: FormulaInputs; oracle: string; unsupported?: true } {
+): CategoryFormula {
   const assertion = subject.assertions[variant];
   if (category === "normal") {
     return {
       formula: `=${assertion}`,
       inputs: subject.inputs,
       oracle: "Authored documented result.",
-    };
-  }
-  if (subject.subject.kind === "function" && subject.argumentsSource.length === 0) {
-    return {
-      formula: `=${assertion}`,
-      inputs: subject.inputs,
-      oracle: "Category is not applicable to a zero-argument function.",
-      unsupported: true,
     };
   }
   const category_inputs: FormulaInputs =
@@ -608,6 +879,27 @@ function category_formula(
               { cell: "C2", value: 2 },
             ]
           : [];
+  if (subject.subject.kind === "function" && subject.argumentsSource.length === 0) {
+    return zero_argument_formula(category, subject, variant, [
+      ...subject.inputs,
+      ...category_inputs,
+    ]);
+  }
+  if (
+    category === "error" &&
+    subject.subject.kind === "function" &&
+    REFUSED_REFERENCE_ARGUMENT.has(subject.subject.name)
+  ) {
+    // The second variant wraps the value in parentheses, so the two cases differ.
+    const value = variant === 0 ? "1/0" : "(1/0)";
+    return {
+      formula: `=${subject.subject.name}(${replace_first_argument(subject.argumentsSource, value)})`,
+      inputs: subject.inputs,
+      oracle:
+        "Excel refuses a value where the argument must be a reference when the formula is entered; Sheetwrite's formula bar refuses it too, and the cell of a loaded file shows #VALUE!.",
+      expected: { type: "error", error: "#VALUE!" },
+    };
+  }
   const direct_override =
     subject.subject.kind === "function"
       ? CATEGORY_ASSERTIONS_BY_FUNCTION[subject.subject.name]?.[category]
@@ -634,9 +926,10 @@ function category_formula(
   }
   if (!property) {
     const contract = subject.categoryContract!;
-    const direct_argument =
-      category === "error" ? "1/0" : category === "range-array" ? "C1:C2" : "C1";
-    const direct_arguments = replace_first_argument(subject.argumentsSource, direct_argument);
+    const direct_arguments = replace_first_argument(
+      subject.argumentsSource,
+      CATEGORY_ARGUMENT[category],
+    );
     const direct = `${subject.subject.name}(${direct_arguments})`;
     if (DIRECT_ERROR_EXPECTATIONS[category]?.has(subject.subject.name)) {
       property = `ISERROR(${direct})`;
@@ -711,9 +1004,8 @@ function generated_formula_cases(inventory: FormulaInventory, count: number): Co
       inputs: property.inputs,
       formula: property.formula,
       target: "D4",
-      expected: property.unsupported ? { type: "unsupported" } : { type: "boolean", value: true },
+      expected: property.expected ?? { type: "boolean", value: true },
       observations: [],
-      ...(property.unsupported ? { unsupported: true } : {}),
     });
   });
 }
@@ -1280,17 +1572,9 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   return { corpus, manifest };
 }
 
-/**
- * The compatibility test set runs through the default engine, so it reads only the
- * functions in the `@sheetwrite/wasm` build. Rust tests in the family files cover the
- * functions that only `@sheetwrite/formulas` has.
- */
+/** The compatibility test set probes every function the inventory lists. */
 export async function readFormulaInventory(path = INVENTORY_PATH): Promise<FormulaInventory> {
-  const inventory = JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
-  return {
-    ...inventory,
-    functions: inventory.functions.filter((entry) => entry.builds.includes("@sheetwrite/wasm")),
-  };
+  return JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
 }
 
 /**

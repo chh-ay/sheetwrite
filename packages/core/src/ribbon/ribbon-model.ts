@@ -36,6 +36,7 @@ import { selectedPivot } from "../panels/selected-pivot.js";
 import { queryCommandsOf, queryRefreshRunning, toggleQueryRefresh } from "../query-commands.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
+import type { CellTextRotation } from "../types/cell.js";
 import type { ChartKind } from "../types/chart.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import { xlsxImportCommand } from "../workbook-io.js";
@@ -50,6 +51,8 @@ import type {
   RibbonPlacementSpec,
   RibbonTabSpec,
 } from "./command-spec.js";
+import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
+import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
 const ZOOM_STEP = 0.1;
@@ -163,6 +166,39 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset][] = [
   ["Outside Borders", "borderOutside", "outside"],
   ["Thick Outside Borders", "borderThickOutside", "thickOutside"],
 ];
+
+/**
+ * Turns the selection's text to `rotation`, or back to horizontal when the
+ * active cell already has it, as Excel's Orientation choices do.
+ */
+const turn_text =
+  (rotation: CellTextRotation) =>
+  (grid: Grid): void =>
+    grid.actions.setTextRotation(
+      grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
+    );
+
+/** Excel's Home › Alignment › Orientation. */
+const orientation: RibbonMenuSpec = {
+  kind: "menu",
+  id: "orientation",
+  flags: ALIGN,
+  label: "Orientation",
+  icon: "angleCounterclockwise",
+  availability: "edit",
+  items: [
+    item("Angle Counterclockwise", turn_text(45), "angleCounterclockwise"),
+    item("Angle Clockwise", turn_text(-45), "angleClockwise"),
+    item("Vertical Text", turn_text("vertical"), "verticalText"),
+    item("Rotate Text Up", turn_text(90), "rotateTextUp"),
+    item("Rotate Text Down", turn_text(-90), "rotateTextDown"),
+    item(
+      "Format Cell Alignment",
+      (grid) => grid.actions.formatCells({ tab: "alignment" }),
+      "formatCells",
+    ),
+  ],
+};
 
 const INSERT_ITEMS: readonly RibbonMenuItem[] = [
   item("Insert Cells…", (grid) => grid.actions.insertCells({ ask: true }), "insertCells"),
@@ -510,7 +546,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "Home",
     opensFirst: true,
-    reduceOrder: ["editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
+    reduceOrder: ["styles", "editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
     groups: [
       {
         id: "undo",
@@ -626,12 +662,31 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               (grid) => grid.actions.setVerticalAlign("bottom"),
               ALIGN,
             ),
+            orientation,
             toggle("Wrap Text", "wrap", (grid) => grid.actions.toggleWrap()),
           ],
           [
             toggle("Align Left", "alignLeft", (grid) => grid.actions.setAlign("left"), ALIGN),
             toggle("Center", "alignCenter", (grid) => grid.actions.setAlign("center"), ALIGN),
             toggle("Align Right", "alignRight", (grid) => grid.actions.setAlign("right"), ALIGN),
+            button(
+              "Decrease Indent",
+              "decreaseIndent",
+              (grid) => grid.actions.stepIndent(-1),
+              "edit",
+              {
+                flags: ALIGN,
+              },
+            ),
+            button(
+              "Increase Indent",
+              "increaseIndent",
+              (grid) => grid.actions.stepIndent(1),
+              "edit",
+              {
+                flags: ALIGN,
+              },
+            ),
             {
               kind: "menu",
               id: "mergeAndCenter",
@@ -672,6 +727,15 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             button("Decrease Decimal", "decimalDecrease", (grid) => grid.actions.stepDecimals(-1)),
           ],
         ],
+      },
+      // Excel's Styles group. Sheetwrite has no Conditional Formatting command
+      // or cell styles yet, so it holds Format as Table.
+      {
+        id: "styles",
+        label: "Styles",
+        icon: "formatAsTable",
+        layout: "flow",
+        controls: [tableStyleGallery("formatAsTable", "Format as Table")],
       },
       {
         id: "cells",
@@ -1121,4 +1185,5 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
       },
     ],
   },
+  ...CONTEXTUAL_TABS,
 ];

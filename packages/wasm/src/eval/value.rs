@@ -86,12 +86,14 @@ pub(super) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
     parse_number(trimmed, '.', Some(','), InnerSpaces::Reject)
 }
 
+/// Arithmetic's rule for one operand. Empty or blank text is text that is
+/// not a number, so `=""+1` is `#VALUE!`, as in Excel; only an empty cell
+/// counts as 0.
 pub(super) fn number_from_value(value: &Value) -> Result<f64, FormulaError> {
     match value {
         Value::Number(number) if number.is_finite() => Ok(*number),
         Value::Number(_) => Err(FormulaError::Num),
         Value::Bool(flag) => Ok(if *flag { 1.0 } else { 0.0 }),
-        Value::Text(text) if text.trim().is_empty() => Ok(0.0),
         Value::Text(text) => number_from_text(text),
         Value::Blank => Ok(0.0),
         Value::Error(error) => Err(*error),
@@ -190,7 +192,7 @@ pub(super) fn aggregate_number(
             }
         }
         Value::Text(text) => {
-            if from_range || text.trim().is_empty() {
+            if from_range {
                 Ok(None)
             } else {
                 number_from_text(text).map(Some)

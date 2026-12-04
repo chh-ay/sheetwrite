@@ -11,7 +11,7 @@
 //! ([`read_in_copy`], [`mark_copy`]).
 
 use super::{Definition, NameFacts, NameScope, SheetFacts};
-use crate::calc::{Ast, NameId};
+use crate::calc::{Ast, Func, NameId};
 use crate::eval::{ast_calls_subtotal, ast_produces_array, Shapes};
 use crate::store::CellStore;
 use crate::types::{ast_with_names_contains_spill_ref, ast_with_names_is_volatile};
@@ -185,8 +185,18 @@ fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
         .with(
             NameFacts::CALLS_SUBTOTAL,
             ast_calls_subtotal(expression, names),
-        );
+        )
+        .with(NameFacts::UNION, is_union(expression, names));
     with_pivot_data_fact(facts, expression, names)
+}
+
+/// Whether `expression` is a union of areas, written or through the name it
+/// stands for.
+fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
+    if let Ast::DefinedName(id, _) = expression {
+        return names.facts(*id).has(NameFacts::UNION);
+    }
+    matches!(expression, Ast::Func(Func::Union, ..))
 }
 
 /// `facts` with whether `expression` calls GETPIVOTDATA, a fact only the
