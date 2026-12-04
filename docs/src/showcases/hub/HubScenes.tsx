@@ -3,6 +3,8 @@ import landingBench from "@docs/generated/landing-bench.json";
 import type { CapabilityOwnerId } from "@docs/showcases/hub-inventory.js";
 import { For, type JSX, Show } from "solid-js";
 
+import { Icon } from "../../components/Icon.js";
+
 /**
  * The showcase index's card art: a small, static picture of each example's
  * product surface, drawn in HTML and CSS (styles/showcases/hub-scenes.css)
@@ -158,81 +160,57 @@ function Scene(
 
 /* ── Spreadsheet: the whole app in miniature ─────────────────────────────── */
 
+// The page's ribbon has no Review tab: Review holds Version History, which this workbook does not load.
 const APP_MENU = ["File", "Home", "Insert", "Formulas", "Data", "View"] as const;
 
+/** A Sales order as the showcase's workbook stores it: Date to Revenue, columns A to G. */
+const APP_ORDERS = [
+  ["1/2/2026", "North", "Avery", "Desk lamp", "2", "$39.50", "$79.00"],
+  ["1/4/2026", "South", "Finley", "Webcam", "9", "$79.99", "$719.91"],
+  ["1/6/2026", "East", "Emery", "Monitor arm", "16", "$89.00", "$1,424.00"],
+  ["1/8/2026", "West", "Devon", "Headset", "23", "$112.00", "$2,576.00"],
+  ["1/10/2026", "North", "Casey", "Keyboard", "7", "$64.25", "$449.75"],
+] as const;
+
 /**
- * The Sales sheet, with the least telling columns last, so a narrow card
- * drops them the way a narrow window does.
+ * The Sales sheet's first orders, with G2 selected. Only Date, Product and
+ * Revenue are not `wide`, so a narrow card keeps just those three.
  */
 const APP_ROWS: readonly SheetRow[] = [
-  ["", "A", "B", "C", "D", { text: "E", wide: true }, { text: "F", wide: true }],
+  [
+    "",
+    "A",
+    { text: "B", wide: true },
+    { text: "C", wide: true },
+    "D",
+    { text: "E", wide: true },
+    { text: "F", wide: true },
+    "G",
+  ],
   [
     "1",
-    "Region",
-    "Product",
-    { text: "Units", num: true },
-    { text: "Revenue", num: true },
+    "Date",
+    { text: "Region", wide: true },
     { text: "Rep", wide: true },
-    { text: "Date", wide: true },
+    "Product",
+    { text: "Units", num: true, wide: true },
+    { text: "Unit price", num: true, wide: true },
+    { text: "Revenue", num: true },
   ],
-  [
-    "2",
-    "Americas",
-    "Desk lamp",
-    { text: "12", num: true },
-    { text: "$1,428", num: true },
-    { text: "Ana Ruiz", wide: true },
-    { text: "Jan 4", wide: true },
-  ],
-  [
-    "3",
-    "EMEA",
-    "Dock",
-    { text: "4", num: true },
-    { text: "$1,196", num: true },
-    { text: "Eli Moreau", wide: true },
-    { text: "Jan 5", wide: true },
-  ],
-  [
-    "4",
-    "APAC",
-    "Monitor arm",
-    { text: "9", num: true },
-    { text: "$1,071", num: true },
-    { text: "Chen Wei", wide: true },
-    { text: "Jan 5", wide: true },
-  ],
-  [
-    "5",
-    "LATAM",
-    "Design suite",
-    { text: "2", num: true },
-    { text: "$1,980", num: true },
-    { text: "Dana Holt", wide: true },
-    { text: "Jan 6", wide: true },
-  ],
-  [
-    "6",
-    "Americas",
-    "Setup visit",
-    { text: "3", num: true },
-    { text: "$1,350", num: true },
-    { text: "Ben Okafor", wide: true },
-    { text: "Jan 7", wide: true },
-  ],
-  [
-    "7",
-    "Total",
-    "",
-    { text: "30", num: true },
-    { text: "$7,025", num: true, tone: "selected" },
-    { text: "", wide: true },
-    { text: "", wide: true },
-  ],
+  ...APP_ORDERS.map(([date, region, rep, product, units, price, revenue], index): SheetRow => [
+    String(index + 2),
+    { text: date, num: true },
+    { text: region, wide: true },
+    { text: rep, wide: true },
+    product,
+    { text: units, num: true, wide: true },
+    { text: price, num: true, wide: true },
+    index === 0 ? { text: revenue, num: true, tone: "selected" } : { text: revenue, num: true },
+  ]),
 ];
 
 /**
- * Empty rows under the total, shown only when the card's pane is tall
+ * Empty rows under the orders, shown only when the card's pane is tall
  * enough (the desktop layout, where the app card spans two rows).
  */
 const APP_SPARE_ROWS = 10;
@@ -241,11 +219,12 @@ const APP_ROWS_WITH_SPARES: readonly SheetRow[] = [
   ...Array.from({ length: APP_SPARE_ROWS }, (_, index): SheetRow => [
     String(APP_ROWS.length + index),
     "",
-    "",
-    "",
+    { text: "", wide: true },
+    { text: "", wide: true },
     "",
     { text: "", wide: true },
     { text: "", wide: true },
+    "",
   ]),
 ];
 const APP_SPARE_TONES: Readonly<Record<number, string>> = Object.fromEntries(
@@ -254,7 +233,7 @@ const APP_SPARE_TONES: Readonly<Record<number, string>> = Object.fromEntries(
 
 function SpreadsheetScene() {
   return (
-    <Scene caption="ribbon · formula bar · sheet tabs · folds when narrow" id="spreadsheet">
+    <Scene caption="ribbon · name box · formula bar · sheet tabs" id="spreadsheet">
       <span class="sw-hub-app">
         <span class="sw-hub-app__menu">
           <For each={APP_MENU}>{(tab) => <i data-on={tab === "Home" || undefined}>{tab}</i>}</For>
@@ -268,7 +247,8 @@ function SpreadsheetScene() {
           </span>
           <span class="sw-hub-app__group">
             <span class="sw-hub-app__tools">
-              <u>Aptos</u>
+              {/* The font box cuts the page's font name short, as the real ribbon does. */}
+              <u>Instrument…</u>
               <b>
                 <strong>B</strong>
               </b>
@@ -281,7 +261,7 @@ function SpreadsheetScene() {
             </span>
             <small>Font</small>
           </span>
-          <span class="sw-hub-app__group" data-fold="22">
+          <span class="sw-hub-app__group" data-fold="24">
             <span class="sw-hub-app__tools">
               <b data-glyph="left" />
               <b data-glyph="center" />
@@ -289,7 +269,7 @@ function SpreadsheetScene() {
             </span>
             <small>Alignment</small>
           </span>
-          <span class="sw-hub-app__group" data-fold="26">
+          <span class="sw-hub-app__group" data-fold="36">
             <span class="sw-hub-app__tools">
               <b>$</b>
               <b>%</b>
@@ -306,20 +286,21 @@ function SpreadsheetScene() {
           </span>
           <span class="sw-hub-app__more">⋯</span>
         </span>
-        <FormulaBar cell="D7">
-          <Formula src="=SUM(D2:D6)" />
+        <FormulaBar cell="G2">
+          <Formula src="=E2*F2" />
         </FormulaBar>
         <Sheet
           class="sw-hub-app__sheet"
           letters
-          columns="auto 1.1fr 1.3fr 0.6fr 0.9fr 1.1fr 0.7fr"
-          narrow_columns="auto 1.1fr 1.3fr 0.6fr 0.9fr"
+          columns="auto 0.9fr 0.8fr 0.8fr 1.1fr 0.6fr 0.8fr 0.9fr"
+          narrow_columns="auto 1fr 1.2fr 1fr"
           row_tones={APP_SPARE_TONES}
           rows={APP_ROWS_WITH_SPARES}
         />
         <span class="sw-hub-app__tabs">
           <i data-on="true">Sales</i>
           <i>Summary</i>
+          <i>Targets</i>
           <i>+</i>
         </span>
       </span>
@@ -589,8 +570,8 @@ function FunctionsScene() {
             {(category) => <i data-on={category === "Engineering" || undefined}>{category}</i>}
           </For>
         </span>
-        <FormulaBar cell="B2">
-          <Formula src={'=CONVERT(A2:A4,"km","mi")'} />
+        <FormulaBar cell="E5">
+          <Formula src={'=CONVERT(B3,"km","mi")'} />
         </FormulaBar>
         <span class="sw-hub-functions__body">
           <Sheet
@@ -599,20 +580,12 @@ function FunctionsScene() {
             head
             rows={[
               [
-                { text: "km", num: true },
+                { text: "Distance (km)", num: true },
                 { text: "mi", num: true },
               ],
               [
-                { text: "5", num: true },
-                { text: "3.107", num: true, tone: "spill-anchor" },
-              ],
-              [
-                { text: "10", num: true },
-                { text: "6.214", num: true, tone: "spill" },
-              ],
-              [
                 { text: "42.195", num: true },
-                { text: "26.219", num: true, tone: "spill-end" },
+                { text: "26.219", num: true, tone: "selected" },
               ],
             ]}
           />
@@ -972,7 +945,9 @@ function HostRowsScene() {
       <span class="sw-hub-records">
         <span class="sw-hub-records__head">
           <span>ID</span>
-          <span>ARR ▼</span>
+          <span>
+            ARR <Icon name="chevron-down" />
+          </span>
         </span>
         <For each={HOST_ROWS}>
           {(row) => (
