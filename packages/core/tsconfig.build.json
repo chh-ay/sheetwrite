@@ -5,7 +5,7 @@
     "rootDir": "src",
     "sourceMap": false,
     "declarationMap": false,
-    "removeComments": true
+    "removeComments": false
   },
   "include": ["src"]
 }

@@ -18,6 +18,7 @@ Verified contracts:
 - webpack 5 initializes with no explicit WASM URL and builds without `IgnorePlugin`.
 - Next.js initializes from a client component and builds without `IgnorePlugin`.
 - Browser fixtures continue to verify the worker asset recipes they exercise.
+- A page that imports only `colToA1` from `@sheetwrite/core`, built on its own by Vite and by webpack, bundles no more JavaScript than it did from core's one-file-per-module dist.
 - Each build writes normalized, exact-once asset ownership to `test-results/bundlers/`; the size report derives initial, Worker, XLSX, CSS, and WASM transfer metrics from those manifests rather than chunk names.
 - Node/Bun lifecycle tests verify zero-argument Node initialization and explicit-source retry behavior.
 

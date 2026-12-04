@@ -16,7 +16,7 @@ const GENERATIONS = new WeakMap<object, number>();
 /** Live engines and the engine generation each was built on. */
 const LIVE_ENGINES = new Map<WeakRef<StoreDataEngine>, number>();
 
-const finalized = new FinalizationRegistry<WeakRef<StoreDataEngine>>((ref) => {
+const finalized = /* @__PURE__ */ new FinalizationRegistry<WeakRef<StoreDataEngine>>((ref) => {
   LIVE_ENGINES.delete(ref);
 });
 

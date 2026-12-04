@@ -2,12 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { expectSame } from "../../../test/expect-same.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
-import {
-  createFormulaBar,
-  createNameBox,
-  createSpreadsheetShell,
-  createToolbar,
-} from "../src/shell.js";
+import { createFormulaBar, createNameBox, createSpreadsheetShell } from "../src/shell.js";
+import { createToolbar } from "../src/shell/toolbar-factory.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, Selection, Workbook } from "../src/types.js";

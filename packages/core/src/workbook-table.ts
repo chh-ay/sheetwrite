@@ -30,7 +30,7 @@ export interface WorkbookTableResourceLimits {
 
 /** Independent metadata ceilings enforced before table arrays cross the WASM boundary. */
 export const DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS: Readonly<WorkbookTableResourceLimits> =
-  Object.freeze({
+  /* @__PURE__ */ Object.freeze({
     maxTables: 1_024,
     maxColumnsPerTable: 16_384,
     maxNameLength: 255,
@@ -55,8 +55,8 @@ export type WorkbookTableNameValidationResult =
 const TABLE_NAME = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
 const A1_REFERENCE = /^[A-Za-z]{1,3}[1-9][0-9]*$/;
 const R1C1_REFERENCE = /^R[1-9][0-9]*C[1-9][0-9]*$/i;
-const UNSUPPORTED_FEATURES: Readonly<Record<WorkbookTableUnsupportedFeature, true>> = Object.freeze(
-  {
+const UNSUPPORTED_FEATURES: Readonly<Record<WorkbookTableUnsupportedFeature, true>> =
+  /* @__PURE__ */ Object.freeze({
     "auto-filter": true,
     "sort-state": true,
     "calculated-columns": true,
@@ -64,8 +64,7 @@ const UNSUPPORTED_FEATURES: Readonly<Record<WorkbookTableUnsupportedFeature, tru
     "query-table": true,
     "external-data": true,
     extensions: true,
-  },
-);
+  });
 
 /**
  * Locale-independent key used for table and table-column collision checks.

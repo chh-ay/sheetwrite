@@ -94,7 +94,7 @@ export function defaultKeys(action: KeyboardAction): readonly KeyShortcut[] {
   return (isMac() ? MAC_DEFAULT_BINDINGS[action] : undefined) ?? DEFAULT_BINDINGS[action];
 }
 
-const ACTIONS = Object.keys(DEFAULT_BINDINGS) as KeyboardAction[];
+const ACTIONS = /* @__PURE__ */ Object.keys(DEFAULT_BINDINGS) as KeyboardAction[];
 const APPLE_PLATFORM = /Mac|iPhone|iPad|iPod/i;
 
 /** Internal physical-key representation shared by labels, matching, and conflict detection. */

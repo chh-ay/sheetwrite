@@ -2,6 +2,7 @@ export { installDatasourceClockForTest } from "./datasource-controller.js";
 export { type GhostOnScreen, type ShownSuggestion, shownSuggestion } from "./formula-ghost.js";
 export { openFormulaEdit } from "./formula-suggestions.js";
 export { suggestionWordEnds } from "./formula-words.js";
+export { installXlsxTableExportForTest } from "./xlsx-slots.js";
 
 /**
  * The stub 2D context the canvas test stubs install: every method is a no-op

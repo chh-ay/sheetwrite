@@ -14,6 +14,7 @@
     ".": {
       "entry": [
         "scripts/*.test.ts",
+        "scripts/bundle-dist.ts",
         "scripts/excel-check-fixtures.ts",
         "scripts/excel-checks-read.ts",
         "scripts/excel-checks-workbook.ts",
@@ -37,6 +38,8 @@
         "src/history-indexeddb.ts",
         "src/indexeddb.ts",
         "src/shell.ts",
+        "src/shell/ribbon-factory.ts",
+        "src/shell/toolbar-factory.ts",
         "src/sync-entry.ts",
         "src/testing.ts",
         "src/worker.ts",

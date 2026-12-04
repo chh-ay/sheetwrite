@@ -303,7 +303,7 @@ const PAYLOAD_TOKEN_PREFIX = 300;
  * grid finds its own copy or cut by this marker there.
  */
 const CLIPBOARD_TOKEN_ATTRIBUTE = "data-sheetwrite-clipboard";
-const CLIPBOARD_TOKEN_PATTERN = new RegExp(
+const CLIPBOARD_TOKEN_PATTERN = /* @__PURE__ */ new RegExp(
   `\\b${CLIPBOARD_TOKEN_ATTRIBUTE}="([0-9a-f]{16,256})"`,
   "u",
 );

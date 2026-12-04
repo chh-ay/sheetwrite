@@ -41,7 +41,7 @@ const EMPTY_PIN_COLUMNS = new Uint32Array(0);
 // Kept independent from the worker cache cap so each thread can be tuned separately.
 const STRING_CACHE_CAP = 65_536;
 const WINDOW_SCRATCH_MAX_REUSE = 65_536;
-const UTF8_DECODER = new TextDecoder();
+const UTF8_DECODER = /* @__PURE__ */ new TextDecoder();
 const DEFAULT_HYPERLINK_STYLE: CellStyle = { color: "#0563C1", underline: true };
 
 const WINDOW_PACKED_MAGIC = 0x3157_4e53;

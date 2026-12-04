@@ -305,6 +305,15 @@ await assertIconSheetEmitted({
   packagedSheet: resolve("node_modules/@sheetwrite/core/styles/icons.svg"),
 });
 
+// webpack.one-export.config.js bundles only `colToA1`. Core's published files
+// bundle several modules each; an app that uses one helper must still bundle
+// no more than it did from one file per module.
+const ONE_EXPORT_MAX_BYTES = 171;
+const one_export_bytes = (await readFile(resolve("dist-one-export/one-export.js"))).byteLength;
+if (one_export_bytes > ONE_EXPORT_MAX_BYTES) {
+  throw new Error(`The one-export bundle is ${one_export_bytes} B, over ${ONE_EXPORT_MAX_BYTES} B`);
+}
+
 const assets = public_files.map((file) => {
   const kind = file.endsWith(".js") ? "javascript" : file.endsWith(".css") ? "css" : "wasm";
   let owner;

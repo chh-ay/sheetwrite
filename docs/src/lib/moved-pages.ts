@@ -289,12 +289,13 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * API pages of exports that 0.7.0 removed, and of the sync exports that 0.8.0
- * moved to `@sheetwrite/core/sync`. The server answers each old URL with a
- * permanent redirect to the page of what replaces the export; the upgrade
- * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
- * the page script, which forwards old headings, does not carry it; `docs:check`
- * proves each target page exists.
+ * API pages of exports that 0.7.0 removed, of the sync exports that 0.8.0
+ * moved to `@sheetwrite/core/sync`, and of the shell's ribbon and toolbar,
+ * which 0.8.0 moved to entry points of their own. The server answers each old
+ * URL with a permanent redirect to the page of what replaces the export; the
+ * upgrade guides map old calls to new ones. The map stays apart from
+ * `MOVED_PAGES` so the page script, which forwards old headings, does not
+ * carry it; `docs:check` proves each target page exists.
  */
 export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts-register/": "/docs/api/charts/charts-addon/",
@@ -362,6 +363,10 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/sync-state-snapshot/": "/docs/api/core-sync/sync-state-snapshot/",
   "/docs/api/core/sync-version-gap-request/": "/docs/api/core-sync/sync-version-gap-request/",
   "/docs/api/core/versioned-comment-event/": "/docs/api/core-sync/versioned-comment-event/",
+  "/docs/api/core-shell/create-ribbon/": "/docs/api/core-shell-ribbon/create-ribbon/",
+  "/docs/api/core-shell/ribbon-options/": "/docs/api/core-shell-ribbon/ribbon-options/",
+  "/docs/api/core-shell/create-toolbar/": "/docs/api/core-shell-toolbar/create-toolbar/",
+  "/docs/api/core-shell/toolbar-options/": "/docs/api/core-shell-toolbar/toolbar-options/",
 };
 
 /** The URL that replaces an old page and fragment, or undefined for a page that did not move. */

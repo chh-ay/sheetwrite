@@ -65,6 +65,14 @@
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"
     },
+    "./shell/ribbon": {
+      "types": "./dist/shell/ribbon-factory.d.ts",
+      "default": "./dist/shell/ribbon-factory.js"
+    },
+    "./shell/toolbar": {
+      "types": "./dist/shell/toolbar-factory.d.ts",
+      "default": "./dist/shell/toolbar-factory.js"
+    },
     "./sync": {
       "types": "./dist/sync-entry.d.ts",
       "default": "./dist/sync-entry.js"
@@ -110,7 +118,7 @@
   },
   "scripts": {
     "generate": "bun ../../scripts/function-metadata.ts",
-    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
+    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
     "prepublishOnly": "bun run build",
     "typecheck": "bun run generate && tsc --noEmit -p tsconfig.json"
   },

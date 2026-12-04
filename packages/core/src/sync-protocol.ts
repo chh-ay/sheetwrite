@@ -68,26 +68,27 @@ export interface SyncCoordinatorLimits extends SyncPendingQueueLimits {
  * hostile remote versions, recovery buffers, acknowledgement memory, and the
  * offline pending queue independently.
  */
-export const DEFAULT_SYNC_COORDINATOR_LIMITS: Readonly<SyncCoordinatorLimits> = Object.freeze({
-  // IDs cross persistence and transport boundaries.
-  maxMutationIdBytes: 256,
-  // One remote version uses the same atomic-operation ceilings as a transaction.
-  maxOperationsPerVersion: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations,
-  maxVersionPayloadBytes: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxEncodedBytes,
-  // Bound version-gap recovery distance before requiring a snapshot reload.
-  maxFutureVersionDistance: 1_024,
-  maxBufferedVersions: 256,
-  maxBufferedOperations: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations * 4,
-  maxBufferedBytes: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxEncodedBytes * 4,
-  maxRecentAcknowledgements: 4_096,
-  maxPendingCommits: 10_000,
-  maxPendingOperations: 100_000,
-  maxPendingEncodedBytes: 128 * 1024 * 1024,
-  // A Grid commits an atomic batch as one transaction, so these are also the
-  // largest batch it can apply.
-  maxBatchVersions: MAX_ATOMIC_BATCH_VERSIONS,
-  maxBatchBytes: MAX_ATOMIC_BATCH_ENCODED_BYTES,
-});
+export const DEFAULT_SYNC_COORDINATOR_LIMITS: Readonly<SyncCoordinatorLimits> =
+  /* @__PURE__ */ Object.freeze({
+    // IDs cross persistence and transport boundaries.
+    maxMutationIdBytes: 256,
+    // One remote version uses the same atomic-operation ceilings as a transaction.
+    maxOperationsPerVersion: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations,
+    maxVersionPayloadBytes: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxEncodedBytes,
+    // Bound version-gap recovery distance before requiring a snapshot reload.
+    maxFutureVersionDistance: 1_024,
+    maxBufferedVersions: 256,
+    maxBufferedOperations: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations * 4,
+    maxBufferedBytes: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxEncodedBytes * 4,
+    maxRecentAcknowledgements: 4_096,
+    maxPendingCommits: 10_000,
+    maxPendingOperations: 100_000,
+    maxPendingEncodedBytes: 128 * 1024 * 1024,
+    // A Grid commits an atomic batch as one transaction, so these are also the
+    // largest batch it can apply.
+    maxBatchVersions: MAX_ATOMIC_BATCH_VERSIONS,
+    maxBatchBytes: MAX_ATOMIC_BATCH_ENCODED_BYTES,
+  });
 
 /** Stable category identifying which synchronization protocol bound was violated. */
 export type SyncProtocolErrorCode =

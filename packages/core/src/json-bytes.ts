@@ -65,7 +65,7 @@ const SURROGATE_MAX = 0xdfff;
 const PLAIN_INTEGER_DIGITS = 21;
 const DECIMAL_BASE = 10;
 /** Exact doubles 10^0 … 10^21, so each digit costs one compare. */
-const POWERS_OF_TEN = Float64Array.from(
+const POWERS_OF_TEN = /* @__PURE__ */ Float64Array.from(
   { length: PLAIN_INTEGER_DIGITS + 1 },
   (_unused, exponent) => DECIMAL_BASE ** exponent,
 );
@@ -84,7 +84,7 @@ class JsonWalkStop {
 class JsonWalkRetry {}
 
 /** The quick exact walk carries no report, so one instance serves every throw. */
-const RETRY_WITH_TRACKING = new JsonWalkRetry();
+const RETRY_WITH_TRACKING = /* @__PURE__ */ new JsonWalkRetry();
 
 /**
  * Nesting a built walk allows before it looks for cycles. A workbook snapshot

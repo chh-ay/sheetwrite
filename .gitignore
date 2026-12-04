@@ -5,6 +5,8 @@ node_modules
 dist/
 # The webpack bundler fixture's stylesheet build (webpack.styles.config.js).
 test/bundler-fixtures/webpack/dist-styles/
+# The Vite and webpack bundler fixtures' one-export builds.
+test/bundler-fixtures/*/dist-one-export/
 # Written by `next build` in the Next.js bundler fixtures.
 test/bundler-fixtures/**/next-env.d.ts
 *.tsbuildinfo
