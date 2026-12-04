@@ -266,6 +266,9 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
 // The grid UI that loads on first use (packages/core/src/lazy-ui.ts): each
 // module is a dynamic entry of its own and in no framework's first load. The
 // shell imports the sheet tabs itself, so its first load is not checked.
+// Rolldown may emit a dynamic entry as a facade over a chunk it shares with a
+// static importer (the shell's tabs), so the marker is looked for in every
+// chunk that loading the entry loads.
 const LAZY_GRID_UI_MARKERS = {
   "context-menu.js": "sheetwrite-context-menu-item-disabled",
   "sheet-tabs.js": "data-tabs-cut-start",
@@ -286,8 +289,10 @@ for (const [module, marker] of Object.entries(LAZY_GRID_UI_MARKERS)) {
   if (keys.length !== 1) {
     throw new Error(`Expected one lazy Vite chunk for ${module}, got ${keys.length}`);
   }
-  if (!(await chunk_source(keys[0])).includes(marker)) {
-    throw new Error(`The lazy Vite chunk for ${module} does not contain "${marker}"`);
+  const loaded = [...static_graph(keys[0])];
+  const sources = await Promise.all(loaded.map((key) => chunk_source(key)));
+  if (!sources.some((source) => source.includes(marker))) {
+    throw new Error(`The lazy Vite chunks for ${module} do not contain "${marker}"`);
   }
   for (const key of grid_initial_chunks) {
     if ((await chunk_source(key)).includes(marker)) {
