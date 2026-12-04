@@ -22,6 +22,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   ],
   "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts", "wasm-contract.ts"],
   "mutation-policy.ts": [
+    "../error-text.ts",
     "../restore-block.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",

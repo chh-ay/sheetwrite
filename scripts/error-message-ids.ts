@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /** The package sources whose messages carry ids. */
-export const MESSAGE_SOURCE_ROOTS = [
+const MESSAGE_SOURCE_ROOTS = [
   "packages/core/src",
   "packages/xlsx/src",
   "packages/queries/src",

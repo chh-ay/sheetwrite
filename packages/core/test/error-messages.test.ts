@@ -2,11 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { collectErrorMessages, MESSAGE_SOURCE_ROOTS } from "../../../scripts/error-message-ids.js";
+import { collectErrorMessages } from "../../../scripts/error-message-ids.js";
 import { errorMessage } from "../src/error-text.js";
 import { isSheetwriteError, SheetwriteError } from "../src/errors.js";
 
 const REPOSITORY_ROOT = join(import.meta.dir, "../../..");
+/** The sources `collectErrorMessages` reads, scanned here for bare message text. */
+const MESSAGE_SOURCE_ROOTS = ["packages/core/src", "packages/xlsx/src", "packages/queries/src"];
 /** `new` of one of Sheetwrite's error classes, such as `PersistenceError`; not `Error` itself. */
 const ERROR_CONSTRUCTION = /\bnew\s+((?:[A-Z][A-Za-z]*)?[A-Z][a-z]+Error)\s*\(/g;
 const PLAIN_ERROR_CLASSES = new Set([
