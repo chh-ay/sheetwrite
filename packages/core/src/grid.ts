@@ -17,6 +17,7 @@ import {
   intersectingMerges,
   layoutTextLines,
   mergeAnchorAt,
+  onExcelTextLayoutInstalled,
   prepareMergeIndex,
   turnedTextSize,
 } from "./canvas-paint.js";
@@ -928,6 +929,13 @@ export class GridImpl implements Grid {
     });
     registerGridDocument(this, this.document);
     this.lifetime.add(() => window.clearTimeout(this.flash_timer));
+    // Turned, stacked and spread text paints level until its painter loads.
+    this.lifetime.add(
+      onExcelTextLayoutInstalled(() => {
+        this.read_windows.invalidateData();
+        this.schedule_render();
+      }),
+    );
     registerEditDraft(this, {
       subscribe: (listener) => {
         this.edit_draft_listeners.add(listener);

@@ -8,12 +8,16 @@ import {
   filterTextRight,
   fontFor,
   getMergeIndexResourceStatsForTest,
+  installExcelTextLayout,
   layoutTextLines,
   paintFrame,
+  resetExcelTextLayoutForTest,
   resetMergeIndexResourceStatsForTest,
+  onExcelTextLayoutInstalled,
   sidewaysBlitSafe,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
+import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -655,7 +659,25 @@ it("paints a number in its section's color, over the font color", () => {
 
 // Excel's Format Cells › Alignment options:
 // https://support.microsoft.com/en-us/office/align-or-rotate-text-in-a-cell-8b9d6b3a-1a2f-4ab5-9e61-81e3fd4bbe39
+// The painter of these options is excel-text-layout.ts, which a sheet
+// without them never loads.
+it("paints such text level until its painter loads, then tells the grid to repaint", async () => {
+  resetExcelTextLayoutForTest();
+  const installed = Promise.withResolvers<void>();
+  const stop = onExcelTextLayoutInstalled(installed.resolve);
+  const styles: CellStyle[] = [{ textRotation: 90 }, { align: "justify" }, { indent: 1 }];
+  const values = ["up", "aaaa bbbb cccc dddd", "plain"];
+  const level = paint_column(styles, values);
+  expect(level.rotations).toEqual([]);
+  expect(level.fillTexts.map((call) => call.text)).toContain("aaaa bbbb cccc dddd");
+
+  await installed.promise;
+  stop();
+  expect(paint_column(styles, values).rotations).toEqual([-Math.PI / 2]);
+});
+
 it("repeats Fill text and spreads Justify and Distributed lines to both edges, as Excel does", () => {
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
   // A 100 px cell leaves 88 px for text: 12 characters at the stub's 7 px each.
   const ctx = paint_column(
     [{ align: "fill" }, { align: "justify" }, { align: "distributed" }],
@@ -709,6 +731,7 @@ it("centers text across the empty cells to its right that share Center Across Se
 });
 
 it("turns text by its angle, stacks Vertical Text and shrinks text to fit, as Excel does", () => {
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
   const ctx = paint_column(
     [
       { textRotation: 90 },
