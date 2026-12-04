@@ -4886,6 +4886,7 @@ export class StoreDataEngine {
       columns: snapshot.columns.map((column) => ({ ...column })),
       frozenRows: snapshot.frozenRows,
       frozenCols: snapshot.frozenCols,
+      activeCell: snapshot.activeCell && { ...snapshot.activeCell },
       merges,
       conditionalFormats: snapshot.conditionalFormats?.map((rule) => ({ ...rule })),
       hyperlinks: snapshot.hyperlinks?.map(cloneCellHyperlink),

@@ -1535,6 +1535,7 @@ export class DocumentController {
       columns: sheet.columns.map((column) => ({ ...column })),
       frozenRows: sheet.frozenRows,
       frozenCols: sheet.frozenCols,
+      activeCell: sheet.activeCell && { ...sheet.activeCell },
       rowMeta: row_meta,
       merges: sheet.merges?.map((candidate) => ({ ...candidate })),
       conditionalFormats: sheet.conditionalFormats?.map((rule) => ({ ...rule })),
