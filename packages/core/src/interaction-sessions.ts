@@ -252,7 +252,7 @@ export class InteractionSessions {
   private validation_editor: ValidationEditor | null = null;
   private custom_editor: CustomEditorController | null = null;
   /** The host's menu settings, or null when it turned menus off. */
-  private menu_settings: { readonly config: GridConfig; readonly theme: Theme } | null = null;
+  private menu_settings: { readonly config: GridConfig } | null = null;
   /** The context menu, made at its first opening once its code is here. */
   private context_menu: ContextMenu | null = null;
   /**
@@ -357,11 +357,11 @@ export class InteractionSessions {
     for (const listener of this.deps.editListeners["cell-mode"]) listener({ mode });
   }
 
-  configureMenu(config: GridConfig | undefined, theme: Theme): void {
+  configureMenu(config: GridConfig | undefined): void {
     this.context_menu?.destroy();
     this.context_menu = null;
     this.menu_request++;
-    this.menu_settings = config?.contextMenu === false ? null : { config: config ?? {}, theme };
+    this.menu_settings = config?.contextMenu === false ? null : { config: config ?? {} };
   }
 
   /**
@@ -472,10 +472,12 @@ export class InteractionSessions {
     const module = contextMenuModule.loaded;
     if (!settings || !module) return null;
 
+    // Made on first use, perhaps after a theme switch: it seeds the grid's
+    // widget theme, so it takes the grid's current one.
     this.context_menu ??= new module.ContextMenu(
       this.deps.host,
       settings.config,
-      settings.theme,
+      this.deps.dialogs.theme(),
       this.deps.grid.actions,
       this.deps.grid,
       {

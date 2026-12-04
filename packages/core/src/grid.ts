@@ -707,7 +707,8 @@ export class GridImpl implements Grid {
   private readonly held_keys: KeyboardEvent[] = [];
   /** The note popover, made once its code is here (see lazy-ui.ts). */
   private notes: NotePopover | null = null;
-  private readonly note_options: NotePopoverDependencies;
+  /** What the note popover is made with, but its theme, which is the current one then. */
+  private readonly note_options: Omit<NotePopoverDependencies, "theme">;
   private readonly action_feedback: ActionFeedback;
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
@@ -1365,12 +1366,11 @@ export class GridImpl implements Grid {
       dialogs: this.dialog_host,
     });
 
-    this.interactions.configureMenu(config, this.theme);
+    this.interactions.configureMenu(config);
 
     this.note_options = {
       host,
       scroller: this.scroller,
-      theme: this.base_theme,
       cellAt: (client_x, client_y) => {
         // The row header column is not a cell, though hit-testing clamps it to the first one.
         const left = this.viewport_el.getBoundingClientRect().left;
@@ -2160,7 +2160,9 @@ export class GridImpl implements Grid {
     if (this.lifetime.closed) return;
     const notes = notePopoverModule.loaded;
     if (notes && !this.notes) {
-      this.notes = new notes.NotePopover(this.note_options);
+      // Made on first use, perhaps after a theme switch: it seeds the grid's
+      // widget theme, so it takes the grid's current one.
+      this.notes = new notes.NotePopover({ ...this.note_options, theme: this.base_theme });
       this.schedule_render();
     }
     const objects = objectLayerModule.loaded;
@@ -4188,7 +4190,7 @@ export class GridImpl implements Grid {
     this.toolbar_height = 0;
     this.create_toolbar(config);
 
-    this.interactions.configureMenu(config, this.base_theme);
+    this.interactions.configureMenu(config);
 
     this.reset_find_bar();
 
