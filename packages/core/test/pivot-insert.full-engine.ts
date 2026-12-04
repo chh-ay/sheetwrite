@@ -201,6 +201,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   const grid = mount();
   const place = (anchor: string) => ({ kind: "cell" as const, text: anchor });
   const last = () => grid.getPivots("data").at(-1)?.source;
+  // An empty pivot reserves Excel's 18 x 3 report box, so no two of these anchors share one.
 
   expect(
     insertPivot(grid, place("H2"), {
@@ -211,7 +212,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   expect(last()).toEqual({ table: "orders" });
 
   expect(
-    insertPivot(grid, place("H10"), {
+    insertPivot(grid, place("K2"), {
       data: { kind: "range", text: "Orders" },
       addToDataModel: true,
     }),
@@ -227,7 +228,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   });
 
   expect(
-    insertPivot(grid, place("K2"), { data: { kind: "model" }, addToDataModel: false }),
+    insertPivot(grid, place("A6"), { data: { kind: "model" }, addToDataModel: false }),
   ).toBeNull();
   expect(last()).toEqual({
     model: {
@@ -240,7 +241,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   });
 
   expect(
-    insertPivot(grid, place("K10"), {
+    insertPivot(grid, place("D6"), {
       data: { kind: "range", text: "Nowhere!" },
       addToDataModel: false,
     }),
