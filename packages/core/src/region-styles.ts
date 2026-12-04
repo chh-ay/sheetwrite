@@ -40,6 +40,11 @@ export interface StyledRegion {
    * object, so the window keeps one style for them.
    */
   styleAt(rowOffset: number, colOffset: number): CellStyle | null;
+  /**
+   * The styles of one row's cells, by column offset, when the region's rows
+   * repeat (a table's bands): a window then reads each cell's style by index.
+   */
+  rowAt?(rowOffset: number): readonly (CellStyle | null)[];
 }
 
 /** `under` with `over` on top, side by side for the borders. */
@@ -57,6 +62,23 @@ function layered(under: CellStyle, over: CellStyle): CellStyle {
 }
 
 /**
+ * Each region style over each cell style, kept for as long as both are: the
+ * windows a scroll or repaint reads keep reusing the same layered styles
+ * instead of building them again.
+ */
+const layers = new WeakMap<CellStyle, WeakMap<CellStyle, CellStyle>>();
+
+function layer_of(region_style: CellStyle, own: CellStyle): CellStyle {
+  let by_own = layers.get(region_style);
+  if (by_own === undefined) layers.set(region_style, (by_own = new WeakMap()));
+  let layer = by_own.get(own);
+  if (layer === undefined) by_own.set(own, (layer = layered(region_style, own)));
+  return layer;
+}
+
+const NO_STYLE: CellStyle = {};
+
+/**
  * A transform that draws `regions` of the active sheet under the cells' own
  * styles. `toDataRow` maps the window's view rows to data rows, so a sorted
  * or filtered view keeps each cell's place in its region.
@@ -68,33 +90,48 @@ export function regionStylesTransform(
   if (regions.length === 0) return null;
   return (view) => {
     const { rows, cols, styleIds: style_ids, styles } = view;
-    const next_styles = [...styles];
-    const merged = new Map<CellStyle, Map<number, number>>();
+    let next_styles: CellStyle[] | null = null;
     let next_ids: Uint32Array | null = null;
+    // This window's id of each region style over each cell style id.
+    const window_ids = new Map<CellStyle, number[]>();
+    // Neighbouring cells mostly share their region style.
+    let last_style: CellStyle | null = null;
+    let last_ids: number[] = [];
     for (let row = rows.start; row < rows.end; row++) {
       const data_row = toDataRow(row);
+      const row_cell = (row - rows.start) * cols.length;
       for (const region of regions) {
         const { start, end } = region.range;
         if (data_row < start.row || data_row > end.row) continue;
+        const row_offset = data_row - start.row;
+        const row_styles = region.rowAt?.(row_offset);
         for (let index = 0; index < cols.length; index++) {
           const col = cols[index]!;
           if (col < start.col || col > end.col) continue;
-          const style = region.styleAt(data_row - start.row, col - start.col);
+          const style =
+            row_styles !== undefined
+              ? (row_styles[col - start.col] ?? null)
+              : region.styleAt(row_offset, col - start.col);
           if (style === null) continue;
 
-          const cell = (row - rows.start) * cols.length + index;
+          if (style !== last_style) {
+            last_style = style;
+            let ids = window_ids.get(style);
+            if (ids === undefined) window_ids.set(style, (ids = []));
+            last_ids = ids;
+          }
+          const cell = row_cell + index;
           const base = style_ids[cell]!;
-          let by_base = merged.get(style);
-          if (by_base === undefined) merged.set(style, (by_base = new Map()));
-          let id = by_base.get(base);
+          let id = last_ids[base];
           if (id === undefined) {
-            id = next_styles.push(layered(style, styles[base] ?? {})) - 1;
-            by_base.set(base, id);
+            next_styles ??= styles.slice();
+            id = next_styles.push(layer_of(style, styles[base] ?? NO_STYLE)) - 1;
+            last_ids[base] = id;
           }
           (next_ids ??= style_ids.slice())[cell] = id;
         }
       }
     }
-    return next_ids ? { ...view, styleIds: next_ids, styles: next_styles } : view;
+    return next_ids && next_styles ? { ...view, styleIds: next_ids, styles: next_styles } : view;
   };
 }

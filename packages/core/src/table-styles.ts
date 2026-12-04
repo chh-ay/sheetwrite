@@ -302,25 +302,41 @@ function built_region(table: WorkbookTable, theme: Theme): StyledRegion | null {
   const color = resolver(theme, built_in.color);
   // One style per place bits, indexed directly: a cell costs no hashing.
   const styles: (CellStyle | undefined)[] = [];
+  const row_place = (row: number): number => {
+    let place = 0;
+    if (table.headerRow && row === 0) place |= HEADER;
+    else if (table.totalsRow && row === rows - 1) place |= TOTAL;
+    else {
+      if (show.rowStripes && (row - first_body) % 2 === 0) place |= ROW_STRIPE;
+      if (row === first_body && table.headerRow) place |= BODY_TOP;
+      if (row === last_body && table.totalsRow) place |= BODY_BOTTOM;
+    }
+    if (row === 0) place |= TOP;
+    if (row === rows - 1) place |= BOTTOM;
+    return place;
+  };
+  const style_at = (place: number, col: number): CellStyle => {
+    if (show.columnStripes && col % 2 === 0) place |= COLUMN_STRIPE;
+    if (show.firstColumn && col === 0) place |= FIRST_COLUMN;
+    if (show.lastColumn && col === cols - 1) place |= LAST_COLUMN;
+    if (col === 0) place |= LEFT;
+    if (col === cols - 1) place |= RIGHT;
+    return (styles[place] ??= place_style(pattern, place, color));
+  };
+  // A table has a handful of kinds of row (header, bands, edges, total):
+  // each kind's cells are worked out once, for every window that shows one.
+  const row_styles = new Map<number, CellStyle[]>();
   return {
     range,
-    styleAt(row, col) {
-      let place = 0;
-      if (table.headerRow && row === 0) place |= HEADER;
-      else if (table.totalsRow && row === rows - 1) place |= TOTAL;
-      else {
-        if (show.rowStripes && (row - first_body) % 2 === 0) place |= ROW_STRIPE;
-        if (row === first_body && table.headerRow) place |= BODY_TOP;
-        if (row === last_body && table.totalsRow) place |= BODY_BOTTOM;
+    styleAt: (row, col) => style_at(row_place(row), col),
+    rowAt(row) {
+      const place = row_place(row);
+      let cells = row_styles.get(place);
+      if (cells === undefined) {
+        cells = Array.from({ length: cols }, (_, col) => style_at(place, col));
+        row_styles.set(place, cells);
       }
-      if (show.columnStripes && col % 2 === 0) place |= COLUMN_STRIPE;
-      if (show.firstColumn && col === 0) place |= FIRST_COLUMN;
-      if (show.lastColumn && col === cols - 1) place |= LAST_COLUMN;
-      if (row === 0) place |= TOP;
-      if (row === rows - 1) place |= BOTTOM;
-      if (col === 0) place |= LEFT;
-      if (col === cols - 1) place |= RIGHT;
-      return (styles[place] ??= place_style(pattern, place, color));
+      return cells;
     },
   };
 }

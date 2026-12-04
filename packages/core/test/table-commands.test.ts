@@ -113,15 +113,15 @@ async function create_table_dialog(host: HTMLElement): Promise<HTMLDialogElement
 function record_paint(grid: GridImpl): (row: number, col: number) => CellStyle | undefined {
   let last: Parameters<Renderer["paint"]>[0] | null = null;
   const recorder: Renderer = {
-    mount() {},
-    setLayout() {},
-    setViewport() {},
+    mount() { },
+    setLayout() { },
+    setViewport() { },
     paint(view) {
       last = view;
     },
-    setTheme() {},
-    setRenderers() {},
-    destroy() {},
+    setTheme() { },
+    setRenderers() { },
+    destroy() { },
   };
   expect(Reflect.set(grid, "renderer", recorder)).toBe(true);
   const windows: unknown = Reflect.get(grid, "read_windows");
@@ -271,6 +271,9 @@ describe("table styles", () => {
     expect(band).not.toBe("#4472c4");
     expect(painted(2, 0)?.backgroundColor).toBeUndefined();
     expect(painted(0, 2)?.backgroundColor).toBeUndefined();
+    // Each window read lays the table under the cells' styles again; it
+    // reuses the styles the last one built rather than building new ones.
+    expect(painted(1, 0)).toBe(painted(1, 0));
 
     // A fill the user sets wins over the band.
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
