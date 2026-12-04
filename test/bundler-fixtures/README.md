@@ -6,7 +6,7 @@ Run from the repository root:
 bun run verify:bundlers
 ```
 
-The orchestrator stages and packs publishable package contents, rewrites workspace dependency ranges, removes stale fixture installations, installs the fresh tarballs, and runs each real production build. Fixture manifests pin Vite 7.2.2, webpack 5.102.1, and Next.js 15.5.9. They name each Sheetwrite package as a version-free tarball in `.packed`, such as `sheetwrite-core.tgz`, and their locks hold only a placeholder for it. The orchestrator copies the tarballs to those names and fills the placeholders for the build, then restores the lock.
+The orchestrator stages and packs publishable package contents, rewrites workspace dependency ranges, removes stale fixture installations, installs the fresh tarballs, and runs each real production build. Fixture manifests pin Vite 8.4.1, webpack 5.113.0, and Next.js 16.5.0. They name each Sheetwrite package as a version-free tarball in `.packed`, such as `sheetwrite-core.tgz`, and their locks hold only a placeholder for it. The orchestrator copies the tarballs to those names and fills the placeholders for the build, then restores the lock.
 
 Verified contracts:
 

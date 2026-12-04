@@ -393,9 +393,11 @@ const attribution = [
     root,
   }),
 ];
-const terser_version = package_lock.packages?.["node_modules/terser-webpack-plugin"]?.version;
-if (typeof terser_version !== "string") {
-  throw new Error("webpack fixture lock is missing terser-webpack-plugin");
+// webpack 5.113 minifies through minimizer-webpack-plugin (Terser underneath), which
+// replaced terser-webpack-plugin as its dependency.
+const minimizer_version = package_lock.packages?.["node_modules/minimizer-webpack-plugin"]?.version;
+if (typeof minimizer_version !== "string") {
+  throw new Error("webpack fixture lock is missing minimizer-webpack-plugin");
 }
 const evidence = {
   schemaVersion: 2,
@@ -403,8 +405,8 @@ const evidence = {
   version: package_manifest.dependencies.webpack,
   assets,
   provenance: attributionProvenance({
-    minifier: "terser-webpack-plugin",
-    version: terser_version,
+    minifier: "minimizer-webpack-plugin",
+    version: minimizer_version,
   }),
   attribution,
 };
