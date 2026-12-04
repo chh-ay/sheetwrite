@@ -104,58 +104,89 @@ export type FieldRule =
   | "count"
   | "coordinate";
 
+/** Field rules in the order they are checked; `fieldRules` builds them once. */
+export type FieldRules = readonly (readonly [key: string, rule: FieldRule])[];
+
+export function fieldRules(fields: Readonly<Record<string, FieldRule>>): FieldRules {
+  return Object.entries(fields);
+}
+
+/** Whether `value` follows `rule`. */
+function follows(value: unknown, rule: FieldRule): boolean {
+  switch (rule) {
+    case "id":
+      return typeof value === "string" && value.length > 0;
+    case "string":
+      return typeof value === "string";
+    case "string?":
+      return value === undefined || typeof value === "string";
+    case "boolean":
+      return typeof value === "boolean";
+    case "boolean?":
+      return value === undefined || typeof value === "boolean";
+    case "count":
+      return nonNegativeInteger(value) && value > 0;
+    case "index?":
+      return value === undefined || nonNegativeInteger(value);
+    default:
+      return nonNegativeInteger(value);
+  }
+}
+
+/** What a value that breaks `rule` should have been, as an issue message says it. */
+const EXPECTED: Readonly<Record<FieldRule, string>> = {
+  id: "a non-empty string",
+  string: "a string",
+  "string?": "a string",
+  boolean: "a boolean",
+  "boolean?": "a boolean",
+  index: "a non-negative integer",
+  "index?": "a non-negative integer",
+  count: "a positive integer",
+  coordinate: "a non-negative integer",
+};
+
+/** Check `record[key]` against `rule`. */
+export function checkField(
+  record: PlainRecord,
+  path: string,
+  issues: ValidationIssueSink,
+  key: string,
+  rule: FieldRule,
+  read: FieldReader = ownValue,
+): void {
+  const value = read(record, key);
+  if (follows(value, rule)) return;
+
+  const out_of_bounds =
+    rule === "coordinate" && typeof value === "number" && Number.isInteger(value) && value < 0;
+  invalid(
+    issues,
+    `${path}.${key}`,
+    `${key} must be ${EXPECTED[rule]}`,
+    out_of_bounds ? "out-of-bounds" : "invalid-value",
+  );
+}
+
 /** Check each field of `record` against its rule, in the order `fields` lists them. */
 export function checkFields(
   record: PlainRecord,
   path: string,
   issues: ValidationIssueSink,
-  fields: Readonly<Record<string, FieldRule>>,
+  fields: FieldRules,
   read: FieldReader = ownValue,
 ): void {
-  for (const key in fields) {
-    const rule = fields[key];
-    const value = read(record, key);
-    if (value === undefined && rule !== undefined && rule.endsWith("?")) continue;
-
-    let expected: string | undefined;
-    switch (rule) {
-      case "id":
-        if (typeof value !== "string" || value.length === 0) expected = "a non-empty string";
-        break;
-      case "string":
-      case "string?":
-        if (typeof value !== "string") expected = "a string";
-        break;
-      case "boolean":
-      case "boolean?":
-        if (typeof value !== "boolean") expected = "a boolean";
-        break;
-      case "count":
-        if (!nonNegativeInteger(value) || value === 0) expected = "a positive integer";
-        break;
-      default:
-        if (!nonNegativeInteger(value)) expected = "a non-negative integer";
-    }
-    if (expected === undefined) continue;
-
-    const out_of_bounds =
-      rule === "coordinate" && typeof value === "number" && Number.isInteger(value) && value < 0;
-    invalid(
-      issues,
-      `${path}.${key}`,
-      `${key} must be ${expected}`,
-      out_of_bounds ? "out-of-bounds" : "invalid-value",
-    );
-  }
+  for (const field of fields) checkField(record, path, issues, field[0], field[1], read);
 }
 
 /** A check of a record whose fields all follow `fields`. */
 export function recordCheck(
   fields: Readonly<Record<string, FieldRule>>,
 ): (value: unknown, path: string, issues: ValidationIssueSink) => void {
+  const rules = fieldRules(fields);
   return (value, path, issues) => {
     const record = recordAt(value, path, issues);
-    if (record) checkFields(record, path, issues, fields);
+    if (record) checkFields(record, path, issues, rules);
   };
 }
 

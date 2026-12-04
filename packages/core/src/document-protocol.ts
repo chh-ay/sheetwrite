@@ -73,10 +73,13 @@ import type { WorkbookTable } from "./types/table.js";
 import type { TransactionResourceLimits } from "./types/transaction.js";
 import {
   arrayAt,
+  checkField,
   checkFields,
   type DocumentValidationError,
   type FieldReader,
   type FieldRule,
+  fieldRules,
+  type FieldRules,
   finiteNumber,
   invalid,
   nonNegativeInteger,
@@ -1023,37 +1026,33 @@ function scalar(value: unknown): boolean {
   );
 }
 
-const STYLE_FLAG_FIELDS: Readonly<Record<string, FieldRule>> = {
+const STYLE_FLAG_FIELDS = fieldRules({
   bold: "boolean?",
   italic: "boolean?",
   strikethrough: "boolean?",
   wrap: "boolean?",
   shrinkToFit: "boolean?",
-};
-const STYLE_COLOR_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const STYLE_COLOR_FIELDS = fieldRules({
   color: "string?",
   backgroundColor: "string?",
   patternColor: "string?",
-};
-const DIAGONAL_BORDER_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const DIAGONAL_BORDER_FIELDS = fieldRules({
   up: "boolean?",
   down: "boolean?",
-};
-const COORDINATE_FIELDS: Readonly<Record<string, FieldRule>> = {
-  row: "coordinate",
-  col: "coordinate",
-};
-const ADDRESS_FIELDS: Readonly<Record<string, FieldRule>> = { sheet: "id", ...COORDINATE_FIELDS };
-const COLUMN_OPTIONAL_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const COLUMN_KEY_FIELDS = fieldRules({ key: "id", header: "string" });
+const COLUMN_OPTIONAL_FIELDS = fieldRules({
   numberFormat: "string?",
   numberLocale: "string?",
   renderer: "string?",
   visible: "boolean?",
-};
-const TEXT_MATCH_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const TEXT_MATCH_FIELDS = fieldRules({
   text: "string",
   matchCase: "boolean?",
-};
+});
 
 function validate_cell_border(
   value: unknown,
@@ -1064,7 +1063,7 @@ function validate_cell_border(
 ): void {
   const border = recordAt(value, path, errors);
   if (!border) return;
-  checkFields(border, path, errors, { color: "string?" }, read);
+  checkField(border, path, errors, "color", "string?", read);
   const width = read(border, "width");
   if (width !== undefined && (!finiteNumber(width) || width < 0)) {
     invalid(errors, `${path}.width`, "Border width must be finite and non-negative");
@@ -1220,7 +1219,18 @@ function validate_cell_shift(
 function validate_address(value: unknown, path: string, errors: DocumentValidationError[]): void {
   const address = recordAt(value, path, errors);
   if (!address) return;
-  checkFields(address, path, errors, ADDRESS_FIELDS);
+  checkField(address, path, errors, "sheet", "id");
+  validate_coordinate(address, path, errors);
+}
+
+/** A cell's row and column, whose negative values lie outside every sheet. */
+function validate_coordinate(
+  record: PlainRecord,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  checkField(record, path, errors, "row", "coordinate");
+  checkField(record, path, errors, "col", "coordinate");
 }
 
 function validate_range_shape(
@@ -1230,11 +1240,11 @@ function validate_range_shape(
 ): void {
   const range = recordAt(value, path, errors);
   if (!range) return;
-  checkFields(range, path, errors, { sheet: "id" });
+  checkField(range, path, errors, "sheet", "id");
   for (const end of ["start", "end"]) {
     const coordinate_path = `${path}.${end}`;
     const coordinate = recordAt(ownValue(range, end), coordinate_path, errors);
-    if (coordinate) checkFields(coordinate, coordinate_path, errors, COORDINATE_FIELDS);
+    if (coordinate) validate_coordinate(coordinate, coordinate_path, errors);
   }
 }
 
@@ -1267,7 +1277,7 @@ function validate_cell_value_shape(
     return;
   }
   if (kind === "formula") {
-    checkFields(cell_value, path, errors, { src: "string" });
+    checkField(cell_value, path, errors, "src", "string");
     return;
   }
   if (kind === "ref") {
@@ -1293,13 +1303,13 @@ function validate_column_shape(
 ): void {
   const column = recordAt(value, path, errors);
   if (!column) return;
-  if (!patch) checkFields(column, path, errors, { key: "id", header: "string" });
+  if (!patch) checkFields(column, path, errors, COLUMN_KEY_FIELDS);
   else {
     const key = ownValue(column, "key");
     if (key !== undefined && (typeof key !== "string" || key.length === 0)) {
       invalid(errors, `${path}.key`, "Column key must be a non-empty string");
     }
-    checkFields(column, path, errors, { header: "string?" });
+    checkField(column, path, errors, "header", "string?");
   }
   const width = ownValue(column, "width");
   if ((!patch || width !== undefined) && (!finiteNumber(width) || width < 0)) {
@@ -1401,7 +1411,7 @@ function validate_hyperlink_shape(
     );
   }
 
-  checkFields(hyperlink, path, errors, { id: "id" });
+  checkField(hyperlink, path, errors, "id", "id");
   validate_range_shape(ownValue(hyperlink, "range"), `${path}.range`, errors);
   const display = ownValue(hyperlink, "display");
   if (
@@ -1537,7 +1547,7 @@ function validate_validation_condition(
     return;
   }
   if (kind === "list") {
-    checkFields(condition, path, errors, { allowCustom: "boolean?" });
+    checkField(condition, path, errors, "allowCustom", "boolean?");
     if (ownValue(condition, "source") !== undefined) {
       if (
         !validation_formula(ownValue(condition, "source")) ||
@@ -1589,7 +1599,7 @@ function validate_validation_condition(
       invalid(errors, path, "Validation minimum may not exceed maximum");
     }
 
-    if (kind === "number") checkFields(condition, path, errors, { integer: "boolean?" });
+    if (kind === "number") checkField(condition, path, errors, "integer", "boolean?");
     return;
   }
 
@@ -1708,21 +1718,24 @@ const TABLE_UNSUPPORTED_FEATURES = [
   "extensions",
 ] as const;
 
-const TABLE_FLAGS: Readonly<Record<string, FieldRule>> = {
+const TABLE_ID_FIELDS = fieldRules({ id: "id", name: "id" });
+const TABLE_PATCH_NAME_FIELDS = fieldRules({ name: "string?" });
+const TABLE_COLUMN_FIELDS = fieldRules({ id: "id", name: "id", totalsRowLabel: "string?" });
+const TABLE_FLAGS = fieldRules({
   headerRow: "boolean",
   totalsRow: "boolean",
-};
-const TABLE_PATCH_FLAGS: Readonly<Record<string, FieldRule>> = {
+});
+const TABLE_PATCH_FLAGS = fieldRules({
   headerRow: "boolean?",
   totalsRow: "boolean?",
-};
-const TABLE_STYLE_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const TABLE_STYLE_FIELDS = fieldRules({
   name: "string?",
   showFirstColumn: "boolean?",
   showLastColumn: "boolean?",
   showRowStripes: "boolean?",
   showColumnStripes: "boolean?",
-};
+});
 
 function validate_workbook_table_column_shape(
   value: unknown,
@@ -1731,7 +1744,7 @@ function validate_workbook_table_column_shape(
 ): void {
   const column = recordAt(value, path, errors);
   if (!column) return;
-  checkFields(column, path, errors, { id: "id", name: "id", totalsRowLabel: "string?" });
+  checkFields(column, path, errors, TABLE_COLUMN_FIELDS);
   const totals_function = ownValue(column, "totalsRowFunction");
   if (
     totals_function !== undefined &&
@@ -1768,7 +1781,7 @@ function validate_workbook_table_shape(
 ): void {
   const table = recordAt(value, path, errors);
   if (!table) return;
-  checkFields(table, path, errors, partial ? { name: "string?" } : { id: "id", name: "id" });
+  checkFields(table, path, errors, partial ? TABLE_PATCH_NAME_FIELDS : TABLE_ID_FIELDS);
 
   const range = ownValue(table, "range");
   if (range !== undefined || !partial) validate_range_shape(range, `${path}.range`, errors);
@@ -1818,22 +1831,23 @@ function validate_workbook_table_shape(
 const MIN_SHEET_ZOOM = 0.1;
 const MAX_SHEET_ZOOM = 4;
 
-const SHEET_FIELDS: Readonly<Record<string, FieldRule>> = {
+const NOTE_FIELDS = fieldRules({ text: "id", visible: "boolean?" });
+const SHEET_FIELDS = fieldRules({
   id: "id",
   name: "string",
   order: "index",
   rowCount: "index",
-};
-const FROZEN_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const FROZEN_FIELDS = fieldRules({
   frozenRows: "index?",
   frozenCols: "index?",
-};
-const BLOCK_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const BLOCK_FIELDS = fieldRules({
   startRow: "index",
   startCol: "index",
   rowCount: "count",
   colCount: "count",
-};
+});
 
 const validate_cell_position = recordCheck({ row: "index", col: "index" });
 const validate_merge_shape = recordCheck({ r0: "index", c0: "index", r1: "index", c1: "index" });
@@ -1852,7 +1866,7 @@ function validate_row_meta(value: unknown, path: string, errors: DocumentValidat
   if (height !== undefined && (!finiteNumber(height) || height <= 0)) {
     invalid(errors, `${path}.height`, "Row height must be finite and positive");
   }
-  checkFields(meta, path, errors, { hidden: "boolean?" });
+  checkField(meta, path, errors, "hidden", "boolean?");
 }
 
 function validate_row_meta_entry(
@@ -1893,7 +1907,7 @@ function validate_note_shape(
   const note = recordAt(entry, path, errors);
   if (!note) return;
   validate_address(ownValue(note, "addr"), `${path}.addr`, errors);
-  checkFields(note, path, errors, { text: "id", visible: "boolean?" });
+  checkFields(note, path, errors, NOTE_FIELDS);
 }
 
 /**
@@ -1937,7 +1951,7 @@ function validate_sheet_shape(
     invalid(errors, `${path}.zoom`, `zoom must be from ${MIN_SHEET_ZOOM} to ${MAX_SHEET_ZOOM}`);
   }
 
-  checkFields(sheet, path, errors, { rightToLeft: "boolean?" });
+  checkField(sheet, path, errors, "rightToLeft", "boolean?");
   const split = ownValue(sheet, "split");
   if (split !== undefined) {
     const split_record = recordAt(split, `${path}.split`, errors);
@@ -2037,10 +2051,10 @@ function validate_sheet_shape(
   validateSheetKindShape(sheet, path, errors);
 }
 
-const CELL_POSITION_FIELDS: Readonly<Record<string, FieldRule>> = {
+const CELL_POSITION_FIELDS = fieldRules({
   rowOffset: "index",
   colOffset: "index",
-};
+});
 
 /** `valid_styles`, when given, holds style objects already accepted; each is checked once. */
 function validate_cell_shape(
@@ -2155,10 +2169,10 @@ function validate_conditional_format_shape(
   validate_range_shape(ownValue(format, "range"), `${path}.range`, errors);
   validate_conditional_predicate(ownValue(format, "when"), `${path}.when`, errors);
   validate_cell_style(ownValue(format, "style"), `${path}.style`, errors);
-  checkFields(format, path, errors, { stopIfTrue: "boolean?" });
+  checkField(format, path, errors, "stopIfTrue", "boolean?");
 }
 
-const VALIDATION_RULE_FIELDS: Readonly<Record<string, FieldRule>> = {
+const VALIDATION_RULE_FIELDS = fieldRules({
   allowBlank: "boolean?",
   inCellDropdown: "boolean?",
   helpText: "string?",
@@ -2166,11 +2180,11 @@ const VALIDATION_RULE_FIELDS: Readonly<Record<string, FieldRule>> = {
   showInputMessage: "boolean?",
   inputTitle: "string?",
   inputMessage: "string?",
-};
-const PROTECTED_RANGE_FIELDS: Readonly<Record<string, FieldRule>> = {
+});
+const PROTECTED_RANGE_FIELDS = fieldRules({
   label: "string?",
   permissionKey: "string?",
-};
+});
 
 function validate_validation_rule_shape(
   entry: unknown,
@@ -2179,7 +2193,7 @@ function validate_validation_rule_shape(
 ): void {
   const rule = recordAt(entry, path, errors);
   if (!rule) return;
-  checkFields(rule, path, errors, { id: "id" });
+  checkField(rule, path, errors, "id", "id");
   validate_range_shape(ownValue(rule, "range"), `${path}.range`, errors);
   validate_validation_condition(ownValue(rule, "condition"), `${path}.condition`, errors);
   const policy = ownValue(rule, "policy");
@@ -2208,7 +2222,7 @@ function validate_protected_range_shape(
 ): void {
   const protected_range = recordAt(entry, path, errors);
   if (!protected_range) return;
-  checkFields(protected_range, path, errors, { id: "id" });
+  checkField(protected_range, path, errors, "id", "id");
   validate_range_shape(ownValue(protected_range, "range"), `${path}.range`, errors);
   checkFields(protected_range, path, errors, PROTECTED_RANGE_FIELDS);
 }
@@ -2276,7 +2290,7 @@ function validate_named_range_shape(
 ): void {
   const named_range = recordAt(entry, path, errors);
   if (!named_range) return;
-  checkFields(named_range, path, errors, { name: "id" });
+  checkField(named_range, path, errors, "name", "id");
   const name = ownValue(named_range, "name");
   // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
   // as names are compared.
@@ -2287,7 +2301,7 @@ function validate_named_range_shape(
   ) {
     invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
-  checkFields(named_range, path, errors, { scope: "string?" });
+  checkField(named_range, path, errors, "scope", "string?");
 
   const formula = ownValue(named_range, "formula");
   if (formula === undefined) {
@@ -2319,24 +2333,29 @@ type ShapeCheck = (value: unknown, path: string, errors: DocumentValidationError
  * `payload` names, checked by its validator.
  */
 interface OperationSchema {
-  readonly fields?: Readonly<Record<string, FieldRule>>;
+  readonly fields?: FieldRules;
   readonly payload?: readonly [key: string, check: ShapeCheck];
 }
 
-const ON_SHEET: OperationSchema = { fields: { sheet: "id" } };
-const SHEET_ITEM_ID: OperationSchema = { fields: { sheet: "id", id: "id" } };
-const ITEM_ID: OperationSchema = { fields: { id: "id" } };
-const AXIS_SPAN: OperationSchema = { fields: { sheet: "id", at: "index", count: "count" } };
+const ON_SHEET: OperationSchema = { fields: fieldRules({ sheet: "id" }) };
+const SHEET_ITEM_ID: OperationSchema = { fields: fieldRules({ sheet: "id", id: "id" }) };
+const ITEM_ID: OperationSchema = { fields: fieldRules({ id: "id" }) };
+const AXIS_SPAN: OperationSchema = {
+  fields: fieldRules({ sheet: "id", at: "index", count: "count" }),
+};
 const AXIS_MOVE: OperationSchema = {
-  fields: { sheet: "id", from: "index", count: "count", to: "index" },
+  fields: fieldRules({ sheet: "id", from: "index", count: "count", to: "index" }),
 };
-const MERGE: OperationSchema = {
-  fields: { sheet: "id" },
-  payload: ["merge", validate_merge_shape],
-};
+const TABLE_ID: OperationSchema = { fields: fieldRules({ sheet: "id", tableId: "id" }) };
+const PACKED_BLOCK_FIELDS = fieldRules({ rowCount: "count", colCount: "count" });
+const CLEAR_RANGE_FIELDS = fieldRules({ contents: "boolean?", style: "boolean?" });
 
 function on_sheet(key: string, check: ShapeCheck): OperationSchema {
-  return { fields: { sheet: "id" }, payload: [key, check] };
+  return { fields: ON_SHEET.fields, payload: [key, check] };
+}
+
+function on_sheet_at(key: string, rule: FieldRule): OperationSchema {
+  return { fields: fieldRules({ sheet: "id", [key]: rule }) };
 }
 
 /** The schema of every operation; the switch in `validateDocumentOperationShape` adds the rest. */
@@ -2352,27 +2371,27 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   addRows: AXIS_SPAN,
   removeRows: AXIS_SPAN,
   moveRows: AXIS_MOVE,
-  addColumns: { fields: { sheet: "id", at: "index" } },
+  addColumns: on_sheet_at("at", "index"),
   removeColumns: AXIS_SPAN,
   moveColumns: AXIS_MOVE,
-  setColumn: { fields: { sheet: "id", col: "index" } },
-  setRowMeta: { fields: { sheet: "id", row: "index" } },
-  addMerge: MERGE,
-  removeMerge: MERGE,
+  setColumn: on_sheet_at("col", "index"),
+  setRowMeta: on_sheet_at("row", "index"),
+  addMerge: on_sheet("merge", validate_merge_shape),
+  removeMerge: on_sheet("merge", validate_merge_shape),
   addSheet: { payload: ["sheet", validate_sheet_shape] },
   removeSheet: ON_SHEET,
-  renameSheet: { fields: { sheet: "id", name: "id" } },
-  moveSheet: { fields: { sheet: "id", to: "index" } },
+  renameSheet: on_sheet_at("name", "id"),
+  moveSheet: on_sheet_at("to", "index"),
   setSheetVisibility: ON_SHEET,
   addTable: { payload: ["table", validate_workbook_table_shape] },
   updateTable: {
-    fields: { sheet: "id", tableId: "id" },
+    fields: TABLE_ID.fields,
     payload: [
       "patch",
       (value, path, errors) => validate_workbook_table_shape(value, path, errors, true),
     ],
   },
-  removeTable: { fields: { sheet: "id", tableId: "id" } },
+  removeTable: TABLE_ID,
   setSheetMeta: ON_SHEET,
   setHyperlink: on_sheet("hyperlink", validate_hyperlink_shape),
   removeHyperlink: SHEET_ITEM_ID,
@@ -2382,7 +2401,7 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   removeProtectedRange: SHEET_ITEM_ID,
   setNote: {},
   setNamedRange: { payload: ["namedRange", validate_named_range_shape] },
-  removeNamedRange: { fields: { name: "id", scope: "string?" } },
+  removeNamedRange: { fields: fieldRules({ name: "id", scope: "string?" }) },
   setCalculation: { payload: ["calculation", validate_calculation_shape] },
   setExternalLinks: { payload: ["links", validateExternalLinksShape] },
   setMeasure: { payload: ["measure", validateMeasureShape] },
@@ -2398,6 +2417,16 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   setDashboardItem: on_sheet("item", validateDashboardItemShape),
   removeDashboardItem: SHEET_ITEM_ID,
 };
+const OPERATION_SCHEMA_BY_KIND: ReadonlyMap<string, OperationSchema> = new Map(
+  Object.entries(OPERATION_SCHEMAS),
+);
+
+/** What a packed block's tuples hold, and the name of their offset, as messages say them. */
+const BLOCK_TUPLE_NAMES = {
+  formulas: ["source", "Formula"],
+  refs: ["address", "Reference"],
+  errors: ["error", "Error"],
+} as const;
 
 /**
  * A packed block's `[offset, value]` tuples under `key`: each offset lies in
@@ -2413,20 +2442,16 @@ function validate_block_tuples(
 ): void {
   const value = ownValue(block, key);
   if (value === undefined) return;
-  const [item, offset_name] =
-    key === "formulas"
-      ? ["source", "Formula"]
-      : key === "refs"
-        ? ["address", "Reference"]
-        : ["error", "Error"];
   arrayAt(value, `${path}.${key}`, errors)?.forEach((entry, index) => {
     const entry_path = `${path}.${key}[${index}]`;
     if (!Array.isArray(entry) || entry.length !== 2) {
+      const item = BLOCK_TUPLE_NAMES[key][0];
       invalid(errors, entry_path, `Block ${key} must be [offset, ${item}] tuples`);
       return;
     }
 
     if (!nonNegativeInteger(entry[0]) || (cell_count !== undefined && entry[0] >= cell_count)) {
+      const offset_name = BLOCK_TUPLE_NAMES[key][1];
       invalid(errors, `${entry_path}[0]`, `${offset_name} offset is outside the block`);
     }
 
@@ -2457,7 +2482,7 @@ function validate_block_shape(
 ): void {
   const block = recordAt(value, path, errors);
   if (!block) return;
-  checkFields(block, path, errors, { rowCount: "count", colCount: "count" });
+  checkFields(block, path, errors, PACKED_BLOCK_FIELDS);
   const row_count = ownValue(block, "rowCount");
   const col_count = ownValue(block, "colCount");
   const values = arrayAt(ownValue(block, "values"), `${path}.values`, errors);
@@ -2593,17 +2618,17 @@ export function validateDocumentOperationShape(
     return errors;
   }
 
-  if (!Object.prototype.hasOwnProperty.call(OPERATION_SCHEMAS, kind)) {
+  const schema = OPERATION_SCHEMA_BY_KIND.get(kind);
+  if (!schema) {
     invalid(errors, `${path}.op`, `Document operation kind ${kind} is invalid`);
     return errors;
   }
 
   const operation_kind = kind as DocumentOp["op"];
-  const { fields, payload } = OPERATION_SCHEMAS[operation_kind];
-  if (fields) checkFields(operation, path, errors, fields);
+  if (schema.fields) checkFields(operation, path, errors, schema.fields);
+  const payload = schema.payload;
   if (payload) payload[1](ownValue(operation, payload[0]), `${path}.${payload[0]}`, errors);
 
-  const range = ownValue(operation, "range");
   switch (operation_kind) {
     case "set": {
       validate_address(ownValue(operation, "addr"), `${path}.addr`, errors);
@@ -2614,36 +2639,36 @@ export function validateDocumentOperationShape(
     }
 
     case "setRange":
-      validate_range_shape(range, `${path}.range`, errors);
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       arrayAt(ownValue(operation, "cells"), `${path}.cells`, errors)?.forEach((cell, index) => {
         validate_cell_shape(cell, `${path}.cells[${index}]`, errors);
       });
       break;
 
     case "setBlock":
-      validate_range_shape(range, `${path}.range`, errors);
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       validate_block_shape(ownValue(operation, "block"), `${path}.block`, errors);
       break;
 
     case "restoreBlock":
-      validate_range_shape(range, `${path}.range`, errors);
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       validate_restore_block_shape(operation, path, errors);
       break;
 
     case "setRangeStyle": {
-      validate_range_shape(range, `${path}.range`, errors);
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       const style = ownValue(operation, "style");
       if (style !== null) validate_cell_style(style, `${path}.style`, errors);
       break;
     }
 
     case "clearRange":
-      validate_range_shape(range, `${path}.range`, errors);
-      checkFields(operation, path, errors, { contents: "boolean?", style: "boolean?" });
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
+      checkFields(operation, path, errors, CLEAR_RANGE_FIELDS);
       break;
 
     case "permuteRows":
-      validate_range_shape(range, `${path}.range`, errors);
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       if (ownValue(operation, "encoding") !== ROW_ORDER_ENCODING) {
         invalid(errors, `${path}.encoding`, "Row order encoding is invalid");
       }
@@ -2654,7 +2679,7 @@ export function validateDocumentOperationShape(
       break;
 
     case "moveCells":
-      validate_range_shape(range, `${path}.range`, errors);
+      validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       validate_address(ownValue(operation, "to"), `${path}.to`, errors);
       validate_cell_shift(operation, path, errors);
       break;
@@ -2691,7 +2716,7 @@ export function validateDocumentOperationShape(
       if (text !== null && typeof text !== "string") {
         invalid(errors, `${path}.text`, "Note text must be a string or null");
       }
-      checkFields(operation, path, errors, { visible: "boolean?" });
+      checkField(operation, path, errors, "visible", "boolean?");
       break;
     }
 
@@ -2951,6 +2976,7 @@ const MAX_XLSX_SOURCE_ENTRIES = 10_000;
 const MAX_XLSX_PART_NAME_LENGTH = 1024;
 /** A section holds few members; these caps keep a hostile list small. */
 const MAX_UNSUPPORTED_QUERIES = 256;
+const DEPENDENCY_FIELDS = fieldRules({ sheetId: "id", name: "id" });
 /** The longest member name and reason of an unsupported query. */
 const QUERY_MEMBER_LIMITS = [
   ["member", 1024],
@@ -3073,7 +3099,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       invalid(errors, `${graph_path}.owner`, "owner must be root, workbook, or sheet");
     }
 
-    if (owner === "sheet") checkFields(graph, graph_path, errors, { sheetId: "id" });
+    if (owner === "sheet") checkField(graph, graph_path, errors, "sheetId", "id");
     else if (ownValue(graph, "sheetId") !== undefined) {
       invalid(errors, `${graph_path}.sheetId`, "Only sheet-owned graphs name a sheet");
     }
@@ -3108,7 +3134,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       const record = recordAt(entry, entry_path, errors);
       if (!record) return;
       for (const [key, max] of QUERY_MEMBER_LIMITS) {
-        checkFields(record, entry_path, errors, { [key]: "id" });
+        checkField(record, entry_path, errors, key, "id");
         const text = ownValue(record, key);
         if (typeof text === "string" && text.length > max) {
           invalid(errors, `${entry_path}.${key}`, `${key} is too long`);
@@ -3120,7 +3146,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
     const links = ownValue(graph, "links");
     const link_record = links === undefined ? undefined : recordAt(links, links_path, errors);
     if (link_record) {
-      checkFields(link_record, links_path, errors, { table: "string?" });
+      checkField(link_record, links_path, errors, "table", "string?");
       for (const key of ["columns", "sheets"]) {
         const ids = optionalArray(link_record, key, links_path, errors);
         if (
@@ -3158,7 +3184,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       const dependency_path = `${graph_path}.dependencies[${dependency_index}]`;
       const dependency = recordAt(dependencies[dependency_index], dependency_path, errors);
       if (!dependency) continue;
-      checkFields(dependency, dependency_path, errors, { sheetId: "id", name: "id" });
+      checkFields(dependency, dependency_path, errors, DEPENDENCY_FIELDS);
       const scope = ownValue(dependency, "scope");
       if (scope !== "layout" && scope !== "values") {
         invalid(errors, `${dependency_path}.scope`, "scope must be layout or values");
@@ -3366,7 +3392,7 @@ function validate_json_safe_snapshot(
 
   const workbook = recordAt(ownValue(candidate, "workbook"), "workbook", errors);
   if (workbook) {
-    checkFields(workbook, "workbook", errors, { activeSheet: "id" });
+    checkField(workbook, "workbook", errors, "activeSheet", "id");
     validate_xlsx_source(ownValue(workbook, "xlsxSource"), errors);
     const named_ranges = optionalArray(workbook, "namedRanges", "workbook", errors);
     named_ranges?.forEach((entry, index) => {

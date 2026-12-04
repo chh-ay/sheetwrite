@@ -7,7 +7,7 @@ import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { SavedQuery, SavedQuerySource } from "./types/query.js";
 import {
   boundedText,
-  checkFields,
+  checkField,
   type DocumentValidationError,
   invalid,
   nonNegativeInteger,
@@ -139,7 +139,8 @@ function validate_source_shape(value: unknown, path: string, issues: ValidationI
       invalid(issues, `${path}.delimiter`, "delimiter must be an ASCII byte other than NUL");
     }
 
-    checkFields(value, path, issues, { headers: "boolean?", emptyIsNull: "boolean?" });
+    checkField(value, path, issues, "headers", "boolean?");
+    checkField(value, path, issues, "emptyIsNull", "boolean?");
     return;
   }
 
