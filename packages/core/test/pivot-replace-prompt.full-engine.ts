@@ -132,7 +132,7 @@ it("asks before replacing data in the output's way, and Replace places it in one
 
   // One undo restores the empty report and the note.
   grid.undo();
-  expect(grid.getPivots("data")[0]?.rows).toEqual([]);
+  expect(grid.getPivots("data").find((pivot) => pivot.id === "names")?.rows).toEqual([]);
   expect(cell(grid, 3, 3)).toBe("note");
 });
 
@@ -141,10 +141,10 @@ it("Cancel reverts the change and leaves nothing to redo", async () => {
   expect(updatePivot(grid, "data", BY_NAME).status).toBe("applied");
   await answerDialog(host, "Cancel");
 
-  expect(grid.getPivots("data")[0]?.rows).toEqual([]);
+  expect(grid.getPivots("data").find((pivot) => pivot.id === "names")?.rows).toEqual([]);
   expect(cell(grid, 3, 3)).toBe("note");
   grid.redo();
-  expect(grid.getPivots("data")[0]?.rows).toEqual([]);
+  expect(grid.getPivots("data").find((pivot) => pivot.id === "names")?.rows).toEqual([]);
 });
 
 it("refuses an output over another PivotTable and reverts the change", async () => {
@@ -166,7 +166,7 @@ it("refuses an output over another PivotTable and reverts the change", async () 
     "A PivotTable report cannot overlap another PivotTable report.",
   );
   await answerDialog(host, "OK");
-  expect(grid.getPivots("data")[1]?.rows).toEqual([]);
+  expect(grid.getPivots("data").find((pivot) => pivot.id === "names")?.rows).toEqual([]);
   expect(result(grid)?.status).toBe("ok");
 });
 
