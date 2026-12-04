@@ -2,7 +2,7 @@ import { colToA1, labelToCol } from "./a1.js";
 import { sanitizeCellStyle } from "./cell-style-fields.js";
 import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
-import { rangesIntersect } from "./store/ranges.js";
+import { rangesIntersect, validColumnFilter } from "./store/ranges.js";
 import type { Sheet } from "./types/document.js";
 import type {
   WorkbookTable,
@@ -386,6 +386,7 @@ function valid_column(
     !validWorkbookTableXmlElement(column.calculatedColumnFormula, "calculatedColumnFormula", budget)
   )
     return false;
+  if (column.filter !== undefined && !validColumnFilter(column.filter)) return false;
   ids.add(id_key);
   names.add(key);
   return true;

@@ -2287,7 +2287,7 @@ impl PivotCache {
                         scratch.starts[*cell as usize + 1] += 1;
                     }
                 }
-                self.visit_cells(layout, &mut scratch, (&rows.groups, &cols.groups), evaluate);
+                self.visit_cells(layout, &mut scratch, [&rows, &cols], evaluate);
             }
         }
     }
@@ -2295,12 +2295,12 @@ impl PivotCache {
     /// Places each row under its cell (counts in `starts[cell + 1]`, rows
     /// stay ascending inside a cell) and evaluates every cell that has rows,
     /// and with `include_empty` every other one. Cell `c` pairs row group
-    /// `groups.0[c / width]` with column group `groups.1[c % width]`.
+    /// `axes[0].groups[c / width]` with column group `axes[1].groups[c % width]`.
     fn visit_cells(
         &self,
         layout: &PivotLayout,
         scratch: &mut CellScratch,
-        groups: (&[u32], &[u32]),
+        axes: [&ShownAncestors; 2],
         evaluate: &mut dyn FnMut(&MeasureCell<'_>),
     ) {
         let CellScratch {
@@ -2321,13 +2321,13 @@ impl PivotCache {
             }
         }
 
-        let width = groups.1.len();
+        let width = axes[1].groups.len();
         for cell in 0..starts.len() - 1 {
             let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
             if rows.is_empty() && !*include_empty {
                 continue;
             }
-            let pair = (groups.0[cell / width], groups.1[cell % width]);
+            let pair = (axes[0].groups[cell / width], axes[1].groups[cell % width]);
             for (slot, value) in self.outputs.iter().enumerate() {
                 if value.measure.is_none() {
                     continue;

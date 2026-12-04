@@ -5,13 +5,14 @@ import type {
   DataValidationRule,
   MergeRange,
   SheetSnapshot,
+  SheetSplit,
   SnapshotCell,
   WorkbookTable,
   WorkbookTableXmlElement,
 } from "@sheetwrite/core";
 
 import { type OpcRelationship } from "./opc.js";
-import type { ParsedAutoFilter } from "./reader-autofilter.js";
+import type { ParsedAutoFilter, ParsedFilterColumn } from "./reader-autofilter.js";
 import { type SharedFormulaGroup } from "./shared-formula.js";
 
 /** Columns' style records, gathered as rows stream past. */
@@ -109,6 +110,10 @@ export interface ParsedSheet {
   readonly frozenCols?: number;
   /** The active cell of the sheet view's active pane (`<selection activeCell>`). */
   readonly activeCell?: { row: number; col: number };
+  /** The sheet view's zoom, when it is not 100 %. */
+  readonly zoom?: number;
+  readonly rightToLeft?: boolean;
+  readonly split?: SheetSplit;
   /** The sheet's tab color as `#RRGGBB`. */
   readonly tabColor?: string;
   readonly rowGroups: NonNullable<SheetSnapshot["rowGroups"]>;
@@ -118,6 +123,8 @@ export interface ParsedSheet {
   readonly hyperlinks: ParsedHyperlink[];
   readonly tables: (Omit<WorkbookTable, "range"> & {
     readonly range: Omit<WorkbookTable["range"], "sheet">;
+    /** The table AutoFilter's filters Sheetwrite applies, value lists still in display text. */
+    readonly filterColumns: readonly ParsedFilterColumn[];
   })[];
   readonly hasRowOutlines: boolean;
   readonly hasUnsupportedValidation: boolean;

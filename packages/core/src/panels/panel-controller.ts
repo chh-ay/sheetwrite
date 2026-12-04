@@ -9,6 +9,7 @@
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
@@ -44,6 +45,7 @@ import {
 import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
+import { autofitPivot } from "./pivot-update.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
@@ -85,9 +87,14 @@ function state_of(grid: Grid): PanelState {
   return state;
 }
 
-/** The field list as the PivotTable menu drives it. */
+/** The field list as the PivotTable menu and the PivotTable Analyze tab drive it. */
 const FIELD_LIST: PivotFieldListHooks = {
-  open: (grid, sheet, id) => {
+  open: (grid, sheet, id, placement) => {
+    if (placement?.area === "values") {
+      // Excel's Value Field Settings dialog, which the grid loads.
+      pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
+      return;
+    }
     state_of(grid).fieldListHidden = false;
     openPivotPanel(grid, sheet, id);
   },
@@ -106,6 +113,16 @@ const FIELD_LIST: PivotFieldListHooks = {
     }
   },
 };
+
+/** Whether a selected pivot cell shows the field list (Analyze › Show › Field List). */
+export function pivotFieldListShown(grid: Grid): boolean {
+  return FIELD_LIST.shown(grid);
+}
+
+/** Show or hide the field list beside a selected pivot, as Analyze › Field List does. */
+export function setPivotFieldListShown(grid: Grid, shown: boolean): void {
+  FIELD_LIST.setShown(grid, shown);
+}
 
 /** The PivotTable menu of the pivot cell at `cell`, or null outside every pivot (see `pivotMenuItems`). */
 export function pivotMenu(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
@@ -462,12 +479,14 @@ export type PivotDestination =
   | { readonly kind: "dashboard"; readonly table: string };
 
 /**
- * Insert › PivotTable: a pivot with no fields over the data `choice` names
- * (by default Excel's Table/Range box: the current region around a single
- * selected cell, or the table that holds the selection) at `destination`, in
- * one undo step: a new sheet and its pivot are one transaction, so a rejected
- * pivot leaves no sheet behind. The pivot's anchor is selected and the field
- * list opens. Returns an error message for the form, or null.
+ * Insert › PivotTable: a pivot over the data `choice` names (by default
+ * Excel's Table/Range box: the current region around a single selected
+ * cell, or the table that holds the selection) at `destination`, in one undo
+ * step: a new sheet and its pivot are one transaction, so a rejected pivot
+ * leaves no sheet behind. It has no fields, or the `fields` Recommended
+ * PivotTables chose, whose output then fits its columns. The pivot's anchor
+ * is selected and the field list opens. Returns an error message for the
+ * form, or null.
  */
 export function insertPivot(
   grid: Grid,
@@ -476,6 +495,7 @@ export function insertPivot(
     data: { kind: "range", text: pivotSourceText(grid) },
     addToDataModel: false,
   },
+  fields?: Pick<PivotDefinition, "rows" | "columns" | "values">,
 ): string | null {
   if (destination.kind === "dashboard") return insert_dashboard_pivot(grid, destination.table);
   if (choice.data.kind === "range" && choice.data.text.trim() === "") return NO_SELECTION;
@@ -509,6 +529,7 @@ export function insertPivot(
     rows: [],
     columns: [],
     values: [],
+    ...fields,
   };
   const result =
     new_sheet === null
@@ -524,6 +545,7 @@ export function insertPivot(
 
   if (grid.getActiveSheet() !== anchor.sheet) grid.setActiveSheet(anchor.sheet);
   grid.setSelection({ kind: "cell", addr: anchor });
+  if (fields !== undefined) autofitPivot(grid, anchor.sheet, pivot, true);
   openPivotPanel(grid, anchor.sheet, pivot.id);
   return null;
 }

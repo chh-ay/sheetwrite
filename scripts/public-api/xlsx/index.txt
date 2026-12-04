@@ -1,0 +1,32 @@
+interface XlsxModel
+  export interface XlsxModel {
+    sheetName: string;
+    columnWidths: number[];
+    rowHeights: (number | undefined)[];
+    rows: (XlsxModelCell | null)[][];
+  }
+
+interface XlsxModelCell
+  export interface XlsxModelCell {
+    value: CellScalar;
+    style?: CellStyle;
+    numberFormat?: string;
+    columnSpan?: number;
+    rowSpan?: number;
+  }
+
+function buildXlsxModel
+  (workbook: Workbook, store: Store, options?: XlsxWorkbookOptions): XlsxModel
+    | null
+
+variable sheetwriteTableExportBackend
+  XlsxTableExportBackend & Required<Pick<XlsxTableExportBackend, "toXlsxTableStream">>
+
+variable sheetwriteTableImportBackend
+  XlsxTableImportBackend
+
+variable sheetwriteWorkbookBackend
+  XlsxWorkbookBackend & Required<Pick<XlsxWorkbookBackend, "fromXlsxWorkbookFile" | "toXlsxWorkbookStream">>
+
+function xlsxAddon
+  (): SheetwriteAddon

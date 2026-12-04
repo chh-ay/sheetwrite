@@ -106,17 +106,20 @@ export async function publishArtifact(
   return { ...published, integrity: artifact.integrity };
 }
 
+/** `npm view --json` (npm 12) returns an array; a query for one version and its fields has one entry. */
+function single_view_entry(output: string, query: string): unknown {
+  const value = JSON.parse(output) as unknown;
+  if (!Array.isArray(value) || value.length !== 1) {
+    throw new Error(`npm view ${query} must return exactly one entry`);
+  }
+  return value[0];
+}
+
 async function query_registry(identity: PackageIdentity): Promise<RegistryPackage> {
-  return JSON.parse(
-    await command([
-      "npm",
-      "view",
-      `${identity.name}@${identity.version}`,
-      "name",
-      "version",
-      "dist",
-      "--json",
-    ]),
+  const spec = `${identity.name}@${identity.version}`;
+  return single_view_entry(
+    await command(["npm", "view", spec, "name", "version", "dist", "--json"]),
+    spec,
   ) as RegistryPackage;
 }
 
@@ -130,8 +133,9 @@ async function query_existing_registry(
   }
 
   try {
-    const publication_times = JSON.parse(
+    const publication_times = single_view_entry(
       await command(["npm", "view", identity.name, "time", "--json"]),
+      `${identity.name} time`,
     ) as Record<string, unknown> | null;
     if (typeof publication_times?.[identity.version] === "string") return "pending";
     return undefined;
@@ -142,9 +146,10 @@ async function query_existing_registry(
 }
 
 async function query_latest(name: string): Promise<string> {
-  const value = JSON.parse(
+  const value = single_view_entry(
     await command(["npm", "view", name, "dist-tags.latest", "--json"]),
-  ) as unknown;
+    `${name} dist-tags.latest`,
+  );
   if (typeof value !== "string") throw new Error(`${name} has no string latest dist-tag`);
   return value;
 }

@@ -1240,6 +1240,12 @@ fn statistics_functions() {
             ("=SMALL({5,1,3,3},9223372036854775807)", "#NUM!"),
             ("=PERCENTILE.INC({5,1,3,3},0.25)", "2.5"),
             ("=QUARTILE.INC({5,1,3,3},3)", "3.5"),
+            // Text in a reference is ignored, which leaves no numbers.
+            ("=MEDIAN(H1)", "#NUM!"),
+            ("=LARGE(H1,1)", "#NUM!"),
+            ("=SMALL(H1,1)", "#NUM!"),
+            ("=PERCENTILE.INC(H1,0.5)", "#NUM!"),
+            ("=QUARTILE.INC(H1,1)", "#NUM!"),
             ("=RANK.EQ(3,E1:E3,1)", "2"),
             ("=RANK.EQ(4,E1:E3)", "#N/A"),
             ("=RANK.EQ(4,E1:E3,1)", "#N/A"),
@@ -1939,6 +1945,13 @@ fn matrix_functions() {
             ("=MDETERM({1,2;2,4})", "~0.000000000"),
             ("=MDETERM({1,\"text\";1,1})", "#VALUE!"),
             ("=MDETERM(MUNIT(3))", "~1.000000000"),
+            // A single number is a 1×1 array.
+            ("=MDETERM(5)", "5"),
+            ("=MAP(3,LAMBDA(a,a+1))", "4"),
+            ("=BYROW(3,LAMBDA(r,SUM(r)))", "3"),
+            ("=BYCOL(3,LAMBDA(c,SUM(c)))", "3"),
+            ("=REDUCE(1,5,LAMBDA(a,b,a+b))", "6"),
+            ("=SCAN(1,5,LAMBDA(a,b,a+b))", "6"),
             ("=SUMXMY2(MINVERSE({4,-1;2,0}),{0,0.5;-1,2})<1E-18", "TRUE"),
             (
                 "=SUMXMY2(MINVERSE({1,2,1;3,4,-1;0,2,0}),{0.25,0.25,-0.75;0,0,0.5;0.75,-0.25,-0.25})<1E-18",
@@ -2293,6 +2306,16 @@ fn lookup_and_array_functions_follow_the_microsoft_rules() {
         ("=CHOOSECOLS(Data!D2,1)", "x"),
         ("=CHOOSEROWS(7,1)", "7"),
         ("=TRANSPOSE(1/0)", "#DIV/0!"),
+        // The approximate search of MATCH, VLOOKUP and LOOKUP compares the key
+        // with values of its own type only and skips errors, so the text "2"
+        // finds no number, and `LOOKUP(2,1/(…),…)` finds the last 1. Among
+        // equal values it answers the last one.
+        ("=LOOKUP(\"2\",{-100;60;60},{1;2;3})", "#N/A"),
+        ("=LOOKUP(2,1/({1;0;1}=1),{\"a\";\"b\";\"c\"})", "c"),
+        ("=LOOKUP(9.99E+307,{1;\"x\";5;\"y\"})", "5"),
+        ("=MATCH(\"b\",{1,\"a\",2,\"c\"},1)", "2"),
+        ("=VLOOKUP(\"z\",{1,\"one\";2,\"two\"},2)", "#N/A"),
+        ("=MATCH(1,{1,1,1},1)", "3"),
     ]);
 }
 
@@ -2330,6 +2353,9 @@ fn information_functions() {
         ("=ISODD(-1)", "TRUE"),
         ("=ISEVEN(TRUE)", "#VALUE!"),
         ("=ISNONTEXT(Data!F1)", "TRUE"),
+        // N and T read the top-left cell of a range.
+        ("=N(Data!A1:A3)", "1"),
+        ("=T(Data!D2:D3)", "x"),
         ("=ISNONTEXT(Data!D2)", "FALSE"),
         ("=ISREF(Data!A1:B2)", "TRUE"),
         ("=ISREF(INDIRECT(\"Data!A1\"))", "TRUE"),
@@ -2485,6 +2511,23 @@ fn text_applies_the_number_format_codes() {
         ("=TEXT(7,\"0 \"\"units\"\"\")", "7 units"),
         ("=TEXT(1234.5,\"General\")", "1234.5"),
         ("=TEXT(45000,\"yyyy-mm-dd\")", "2023-03-15"),
+        ("=TEXT(40944,\"m/dd/yyyy\")", "2/05/2012"),
+        ("=TEXT(40944,\"yyyy\")", "2012"),
+        ("=TEXT(40944,\"yy\")", "12"),
+        ("=TEXT(40944,\"d mmm yyyy\")", "5 Feb 2012"),
+        ("=TEXT(40944,\"mmmm\")", "February"),
+        ("=TEXT(40944,\"mmmmm\")", "F"),
+        ("=TEXT(40944,\"DDDD\")", "Sunday"),
+        ("=TEXT(40944,\"ddd, dd\")", "Sun, 05"),
+        ("=TEXT(0.5,\"h:mm AM/PM\")", "12:00 PM"),
+        ("=TEXT(0.75,\"h:mm:ss A/P\")", "6:00:00 P"),
+        ("=TEXT(TIME(13,5,9),\"h:m:s\")", "13:5:9"),
+        (
+            "=TEXT(TIME(1,2,3)+0.5/86400,\"hh:mm:ss.00\")",
+            "01:02:03.50",
+        ),
+        ("=TEXT(1.25,\"[h]:mm\")", "30:00"),
+        ("=TEXT(40944.5,\"yyyy-mm-dd hh:mm\")", "2012-02-05 12:00"),
         // A percent code that takes the number past the largest double
         // overflows: #NUM!, as for Excel's numeric functions.
         ("=TEXT(9.99999999999999E+307,\"0%\")", "#NUM!"),
@@ -2785,6 +2828,14 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=VLOOKUP({2;3},Data!A1:B3,2,FALSE)", 1, &["20", "30"]),
     ("=LOOKUP({2,3},Data!A1:A3,Data!B1:B3)", 2, &["20", "30"]),
     ("=ADDRESS(Data!A1:A2,2)", 1, &["$B$1", "$B$2"]),
+    (
+        "=HYPERLINK({\"https://a.example\",\"https://b.example\"},\"Docs\")",
+        2,
+        &["Docs", "Docs"],
+    ),
+    // Each element keeps the top-left value of its own sequence.
+    ("=SEQUENCE(Data!A1:A2,2)", 1, &["1", "1"]),
+    ("=SEQUENCE(5,,{1})", 1, &["1", ""]),
     ("=RANDBETWEEN(Data!A1:A2,Data!A1:A2)", 1, &["1", "2"]),
     ("=LET(x,Data!A1:A3,ABS(x-2))", 1, &["1", "0", "1"]),
 ];

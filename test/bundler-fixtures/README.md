@@ -6,7 +6,7 @@ Run from the repository root:
 bun run verify:bundlers
 ```
 
-The orchestrator stages and packs publishable package contents, rewrites workspace dependency ranges, removes stale fixture installations, installs the fresh tarballs, and runs each real production build. Fixture manifests pin Vite 7.2.2, webpack 5.102.1, and Next.js 15.5.9. They name each Sheetwrite package as a version-free tarball in `.packed`, such as `sheetwrite-core.tgz`, and their locks hold only a placeholder for it. The orchestrator copies the tarballs to those names and fills the placeholders for the build, then restores the lock.
+The orchestrator stages and packs publishable package contents, rewrites workspace dependency ranges, removes stale fixture installations, installs the fresh tarballs, and runs each real production build. Fixture manifests pin Vite 8.4.1, webpack 5.113.0, and Next.js 16.5.0. They name each Sheetwrite package as a version-free tarball in `.packed`, such as `sheetwrite-core.tgz`, and their locks hold only a placeholder for it. The orchestrator copies the tarballs to those names and fills the placeholders for the build, then restores the lock.
 
 Verified contracts:
 
@@ -15,7 +15,7 @@ Verified contracts:
 - The add-ons page installs every add-on with static imports; the chart drawing code, the XLSX codec, the query engine and the history panel must stay out of its initial graph.
 - The chart drawing code must load lazily in the Vite, webpack and Next.js builds, also when the same build installs the charts add-on with a static import and imports the `@sheetwrite/charts` root on demand: it stays out of that page's initial chunks.
 - The Sort dialog must be a lazy chunk of its own in the Vite, webpack and Next.js builds: in no initial chunk and apart from the side panels.
-- In the Vite build, the context menu, the sheet tabs, the note popover, the list dropdown, the custom-editor host and the object layer must each be a lazy chunk of their own, in no core or adapter initial chunk.
+- In the Vite build, the context menu, the sheet tabs, the note popover, the list dropdown, the custom-editor host and the object layer must each be a lazy chunk of their own, in no core, adapter or shell initial chunk.
 - Vite's emitted browser JavaScript is scanned and fails if it contains `node:fs`, `node:fs/promises`, or `fs/promises`.
 - webpack 5 initializes with no explicit WASM URL and builds without `IgnorePlugin`.
 - Next.js initializes from a client component and builds without `IgnorePlugin`.

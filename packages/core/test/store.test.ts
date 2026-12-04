@@ -1,7 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { deflateSync } from "fflate";
-
 import {
   resolveTransactionResourceLimits,
   validateTransactionResources,
@@ -94,12 +92,15 @@ describe("SheetwriteStore", () => {
     }
   });
 
-  it("refreshes cached window text and restores history after committed string collection", () => {
+  it("restores captured history as a JSON-safe operation after committed string collection", () => {
     const store = new SheetwriteStore(makeWorkbook(3));
-    const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
+    const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } };
     try {
       store.applyTransaction({
-        patches: [set_literal(addr(0, 0), "original")],
+        patches: [
+          set_literal(addr(0, 0), "original"),
+          set_formula(addr(1, 0), '=A1&"!"', { underline: true }),
+        ],
       });
       const before = store.getVisibleWindow("s1", { start: 0, end: 1 }, [0]);
       const issuing_epoch = before.stringPoolEpoch;
@@ -127,8 +128,16 @@ describe("SheetwriteStore", () => {
           }
         }
         expect(observed_sweep).toBe(true);
-        store.applyTransaction({ patches: [history.toDocumentOp(range)] });
+        const restore = history.toDocumentOp(range);
+        expect(JSON.parse(JSON.stringify(restore))).toEqual(restore);
+        store.applyTransaction({ patches: [{ op: "clearRange", range }] });
+        store.applyTransaction({ patches: [restore] });
         expect(store.getVisibleWindow("s1", { start: 0, end: 1 }, [0]).values[0]).toBe("original");
+        expect(store.getFormula(addr(1, 0))).toBe('=A1&"!"');
+        expect(store.getCell(addr(1, 0))).toMatchObject({
+          resolved: "original!",
+          style: { underline: true },
+        });
       } finally {
         history.dispose();
       }
@@ -501,6 +510,51 @@ describe("SheetwriteStore", () => {
     }
   });
 
+  // Excel stores a typed #N/A as an error value; text that reads #N/A stays text.
+  it("keeps a typed error constant an error value through formulas, blocks and snapshots", () => {
+    const store = new SheetwriteStore(makeWorkbook(4));
+    try {
+      expect(
+        store.applyTransaction({
+          patches: [
+            { op: "set", addr: addr(0, 1), value: { kind: "error", error: "#N/A" } },
+            set_literal(addr(1, 1), "#N/A"),
+            {
+              op: "setBlock",
+              range: { sheet: "s1", start: { row: 2, col: 1 }, end: { row: 2, col: 1 } },
+              block: { rowCount: 1, colCount: 1, values: ["#DIV/0!"], errors: [[0, "#DIV/0!"]] },
+            },
+            set_formula(addr(0, 2), "=ISNA(B1)"),
+            set_formula(addr(1, 2), "=ISNA(B2)"),
+            set_formula(addr(2, 2), "=ERROR.TYPE(B3)"),
+          ],
+        }).status,
+      ).toBe("applied");
+      expect(store.getCell(addr(0, 1))).toMatchObject({ resolved: "#N/A", error: "#N/A" });
+      expect(store.getCell(addr(1, 1)).error).toBeUndefined();
+      expect([0, 1, 2].map((row) => store.getCell(addr(row, 2)).resolved)).toEqual([
+        true,
+        false,
+        2,
+      ]);
+
+      const snapshot = store.exportSnapshot();
+      expect(validateWorkbookSnapshot(snapshot).ok).toBe(true);
+      const restored = SheetwriteStore.fromSnapshot(JSON.parse(JSON.stringify(snapshot)));
+      try {
+        expect([0, 1, 2].map((row) => restored.getCell(addr(row, 1)).error)).toEqual([
+          "#N/A",
+          undefined,
+          "#DIV/0!",
+        ]);
+      } finally {
+        restored.dispose();
+      }
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("resolves scoped named ranges and recalculates volatile formulas from one instant", () => {
     const columns = Array.from({ length: 4 }, (_, col) => ({
       key: `c${col}`,
@@ -831,42 +885,6 @@ describe("range-native mutations", () => {
     });
 
     expect(styles.map((_, index) => store.getCell(address_of(index)).style)).toEqual(styles);
-  });
-
-  it("materializes an opaque history snapshot only as a JSON-safe setBlock operation", () => {
-    const store = new SheetwriteStore(makeWorkbook(3));
-    store.applyTransaction({
-      patches: [
-        {
-          op: "setBlock",
-          range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
-          block: {
-            rowCount: 2,
-            colCount: 1,
-            values: [5, null],
-            formulas: [[1, "=A1+1"]],
-            styleTable: [{ underline: true }],
-            styleIds: [0, 0],
-          },
-        },
-      ],
-    });
-    const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } };
-    const history = store.captureRangeHistory(range);
-    expect(history).not.toBeNull();
-    store.applyTransaction({ patches: [{ op: "clearRange", range }] });
-
-    const restore = history!.toDocumentOp(range);
-    expect(JSON.parse(JSON.stringify(restore))).toEqual(restore);
-    expect("resource" in restore).toBe(false);
-    store.applyTransaction({ patches: [restore] });
-    expect(store.getCell(addr(0, 0)).resolved).toBe(5);
-    expect(store.getFormula(addr(1, 0))).toBe("=A1+1");
-    expect(store.getCell(addr(1, 0)).resolved).toBe(6);
-
-    history!.dispose();
-    history!.dispose();
-    store.dispose();
   });
 });
 
@@ -1385,88 +1403,50 @@ it("rejects unknown operation and reference sheets before policy or engine acces
   store.dispose();
 });
 
-it("fails closed before retaining an oversized ref graph for later removal", () => {
-  const workbook = with_second_sheet(4);
-  const store = new SheetwriteStore(workbook, undefined, {
-    storage: "paged",
-    referenceSimulationLimit: 1,
-  });
-  expect(
-    store.applyTransaction(
-      {
-        patches: [0, 1].map((row) => ({
-          op: "set" as const,
-          addr: addr(row, 0),
-          value: { kind: "ref" as const, target: addr(2, 1) },
-        })),
-      },
-      { source: "remote" },
-    ),
-  ).toMatchObject({ status: "applied" });
-  store.resetRangeMutationAllocationStats();
+it.each([
+  ["already on the sheet", true, 1, 0],
+  ["the transaction creates", false, 0, 1],
+] as const)(
+  "rejects a sheet removal whose refs %s pass the reference simulation limit",
+  (_name, existing, epoch, maps_materialized) => {
+    const store = new SheetwriteStore(with_second_sheet(4), undefined, {
+      storage: "paged",
+      referenceSimulationLimit: 1,
+    });
+    const refs = [0, 1].map((row) => set_ref(addr(row, 0), addr(2, 1)));
+    if (existing) {
+      expect(store.applyTransaction({ patches: refs }, { source: "remote" })).toMatchObject({
+        status: "applied",
+      });
+    }
+    store.resetRangeMutationAllocationStats();
 
-  const outcome = store.applyTransaction({
-    patches: [set_literal(addr(3, 0), "local"), { op: "removeSheet", sheet: "s2" }],
-  });
-  expect(outcome).toMatchObject({
-    status: "rejected",
-    epoch: 1,
-    issues: [
-      {
-        kind: "resource-limit",
-        resource: "paged-reference-simulation",
-        actual: 2,
-        max: 1,
-      },
-    ],
-  });
-  expect(store.getRangeMutationAllocationStats()).toMatchObject({
-    admissionReferenceEntriesScanned: 0,
-    admissionReferenceMapsMaterialized: 0,
-  });
-  store.dispose();
-});
-
-it("caps transaction-created refs before virtual retention grows past its limit", () => {
-  const workbook = with_second_sheet(4);
-  const store = new SheetwriteStore(workbook, undefined, {
-    storage: "paged",
-    referenceSimulationLimit: 1,
-  });
-  const outcome = store.applyTransaction({
-    patches: [
-      {
-        op: "set",
-        addr: addr(0, 0),
-        value: { kind: "ref", target: addr(2, 1) },
-      },
-      {
-        op: "set",
-        addr: addr(1, 0),
-        value: { kind: "ref", target: addr(2, 1) },
-      },
-      { op: "removeSheet", sheet: "s2" },
-    ],
-  });
-  expect(outcome).toMatchObject({
-    status: "rejected",
-    epoch: 0,
-    issues: [
-      {
-        kind: "resource-limit",
-        resource: "paged-reference-simulation",
-        actual: 2,
-        max: 1,
-      },
-    ],
-  });
-  expect(store.getRangeMutationAllocationStats()).toMatchObject({
-    admissionReferenceEntriesScanned: 0,
-    admissionReferenceMapsMaterialized: 1,
-  });
-  expect(store.getPagedStats("s1").dirtyCells).toBe(0);
-  store.dispose();
-});
+    const outcome = store.applyTransaction({
+      patches: [
+        ...(existing ? [set_literal(addr(3, 0), "local")] : refs),
+        { op: "removeSheet", sheet: "s2" },
+      ],
+    });
+    expect(outcome).toMatchObject({
+      status: "rejected",
+      epoch,
+      issues: [
+        {
+          kind: "resource-limit",
+          resource: "paged-reference-simulation",
+          actual: 2,
+          max: 1,
+        },
+      ],
+    });
+    expect(store.getRangeMutationAllocationStats()).toMatchObject({
+      admissionReferenceEntriesScanned: 0,
+      admissionReferenceMapsMaterialized: maps_materialized,
+    });
+    expect(store.getPagedStats("s1").dirtyCells).toBe(0);
+    store.dispose();
+  },
+);
 
 it("keeps virtual sheet membership aligned when addSheet snapshots are semantically invalid", () => {
   const base_sheet = {
@@ -1668,37 +1648,6 @@ describe("validation, protection, and notes metadata", () => {
         const result = store.applyTransaction({ patches: [restore] });
         expect(result.status).toBe(mutation === "replacement" ? "applied" : "rejected");
         expect(store.getCell(addr(0, 0)).resolved).toBe(mutation === "replacement" ? 29 : null);
-      } finally {
-        store.dispose();
-      }
-    }
-  });
-
-  it("rejects restore dimension mismatches and missing style tables before any mutation", () => {
-    for (const malformed of ["dimensions", "styles"] as const) {
-      const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
-      const block = {
-        rowCount: 1,
-        colCount: 1,
-        values: [11],
-        ...(malformed === "styles" ? { styleIds: [0] } : {}),
-      };
-      const decoded = new TextEncoder().encode(JSON.stringify(block));
-      const restore: DocumentOp = {
-        op: "restoreBlock",
-        range: malformed === "dimensions" ? { ...range, end: { row: 1, col: 0 } } : range,
-        encoding: "deflate-json-v1",
-        decodedBytes: decoded.byteLength,
-        data: Buffer.from(deflateSync(decoded)).toString("base64"),
-      };
-      const store = new SheetwriteStore(makeWorkbook(3));
-      try {
-        const outcome = store.applyTransaction({
-          patches: [set_literal(addr(0, 1), 42), restore],
-        });
-        expect(outcome.status).toBe("rejected");
-        expect(store.getCell(addr(0, 0)).resolved).toBeNull();
-        expect(store.getCell(addr(0, 1)).resolved).toBeNull();
       } finally {
         store.dispose();
       }

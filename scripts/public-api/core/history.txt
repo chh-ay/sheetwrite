@@ -1,0 +1,382 @@
+class AtomicHistoryStorage
+  class AtomicHistoryStorage implements HistoryStorageAdapter {
+    get: (request: HistoryGetRequest) => Promise<HistoryManifest | HistoryVersion | HistoryStoredRecord>;
+    list: (request: HistoryListRequest) => Promise<HistoryListPage>;
+    prune: (request: HistoryPruneRequest) => Promise<HistoryManifest>;
+    put: (input: HistoryPutRequest) => Promise<HistoryManifest>;
+    transact: <T>(request: HistoryStorageRequest, action: (transaction: HistoryStorageTransaction) => Promise<T>) => Promise<T>
+  }
+
+variable DEFAULT_HISTORY_LIMITS
+  Readonly<HistoryLimits>
+
+variable HISTORY_DIFF_NONE
+  4294967295
+
+interface HistoryAddonOptions
+  export interface HistoryAddonOptions {
+    archive: HistoryPanelArchive;
+    authorId: string;
+    sync?: (grid: Grid) => SyncCoordinator;
+    authorName?: (authorId: string) => string;
+  }
+
+class HistoryArchive
+  class HistoryArchive {
+    constructor(options: HistoryArchiveOptions, limits: Readonly<HistoryLimits>, manifest: HistoryManifest);
+    deleteVersion: (id: string, signal?: AbortSignal) => Promise<void>;
+    diffVersions: (request: HistoryDiffRequest) => Promise<HistoryDiffPage>;
+    initialize: (snapshot: WorkbookSnapshot, time: number, signal?: AbortSignal) => Promise<void>;
+    listVersions: (options?: ListVersionsOptions) => Promise<HistoryListPage>;
+    prune: (options?: PruneOptions) => Promise<void>;
+    readVersion: (id: string, signal?: AbortSignal) => Promise<WorkbookSnapshot>;
+    record: (commit: CommittedTransaction, capture?: HistorySnapshotProvider, signal?: AbortSignal) => Promise<void>;
+    releaseMemory: () => void;
+    restoreVersion: (grid: Grid, id: string, scope: HistoryRestoreScope, options?: HistoryRestoreOptions) => Promise<ApplyTransactionResult>;
+    saveVersion: (name: string, authorId: string, time: number, signal?: AbortSignal) => Promise<HistoryVersion>;
+    storageUsage: (signal?: AbortSignal) => Promise<HistoryStorageUsage>;
+    static open: (options: HistoryArchiveOptions, signal?: AbortSignal) => Promise<HistoryArchive>
+  }
+
+interface HistoryArchiveOptions
+  export interface HistoryArchiveOptions {
+    documentId: string;
+    storage: HistoryStorageAdapter;
+    limits?: Partial<HistoryLimits>;
+  }
+
+interface HistoryDiffCell
+  export interface HistoryDiffCell {
+    value: CellScalar;
+    formula?: string;
+    style?: CellStyle;
+  }
+
+interface HistoryDiffCells
+  export interface HistoryDiffCells {
+    readonly sheet: Uint32Array;
+    readonly row: Uint32Array;
+    readonly col: Uint32Array;
+    readonly beforeRow: Uint32Array;
+    readonly beforeCol: Uint32Array;
+    readonly flags: Uint8Array;
+    readonly author: Uint32Array;
+  }
+
+interface HistoryDiffCursor
+  export interface HistoryDiffCursor {
+    readonly sheet: number;
+    readonly row: number;
+    readonly piece: number;
+    readonly cell: number;
+  }
+
+interface HistoryDiffDetail
+  export interface HistoryDiffDetail {
+    before: HistoryDiffCell | null;
+    after: HistoryDiffCell;
+    writers: readonly number[];
+  }
+
+variable HistoryDiffFlag
+  Readonly<{
+    value: 1;
+    formula: 2;
+    style: 4;
+    added: 8;
+    removed: 16;
+  }>
+
+interface HistoryDiffPage
+  export interface HistoryDiffPage {
+    sheets: readonly HistoryDiffSheet[];
+    workbook: readonly string[];
+    sheetIds: readonly SheetId[];
+    authors: readonly string[];
+    cells: HistoryDiffCells;
+    details: readonly HistoryDiffDetail[];
+    logComplete: boolean;
+    cursor?: HistoryDiffCursor;
+  }
+
+interface HistoryDiffRequest
+  export interface HistoryDiffRequest {
+    from: string;
+    to: string;
+    cursor?: HistoryDiffCursor;
+    maxEntries?: number;
+    signal?: AbortSignal;
+    kernel?: BufferSource | URL | string | Request | WebAssembly.Module;
+  }
+
+interface HistoryDiffSheet
+  export interface HistoryDiffSheet {
+    sheet: SheetId;
+    name: string;
+    change: "added"
+      | "removed"
+      | "changed";
+    fields: readonly string[];
+    author: number;
+  }
+
+class HistoryError
+  class HistoryError extends SheetwriteError {
+    constructor(code: HistoryErrorCode, message: string, options?: ErrorOptions);
+    code: HistoryErrorCode;
+    name: "HistoryError"
+  }
+
+type HistoryErrorCode
+  export type HistoryErrorCode =
+    | "invalid-history"
+    | "invalid-scope"
+    | "conflict"
+    | "capacity"
+    | "not-found"
+    | "integrity"
+    | "unavailable"
+    | "blocked"
+    | "transaction";
+
+type HistoryGetRequest
+  export type HistoryGetRequest = HistoryStorageRequest & ( | {
+    kind: "manifest"
+  } | {
+    kind: "version";
+    id: string
+  } | {
+    kind: "record";
+    id: string;
+    maxBytes: number;
+    pin?: string
+  } );
+
+interface HistoryHead
+  export interface HistoryHead {
+    revision: number;
+    checkpoint: string;
+    tail: readonly string[];
+    checkpoints: readonly string[];
+    time: number;
+    activeMs: number;
+    automaticAt: number;
+    checkpointAt: number;
+    checkpointTransactions: number;
+    checkpointLogBytes: number;
+  }
+
+interface HistoryLimits
+  export interface HistoryLimits {
+    maxSnapshotBytes: number;
+    maxSegmentBytes: number;
+    maxTransactionBytes: number;
+    maxStorageBytes: number;
+    maxWorkingBytes: number;
+    maxNamedVersions: number;
+    maxVersions: number;
+    maxPageEntries: number;
+    maxPageBytes: number;
+    maxAgeMs: number;
+    automaticIntervalMs: number;
+    checkpointIntervalMs: number;
+    checkpointTransactions: number;
+    checkpointLogBytes: number;
+  }
+
+interface HistoryListPage
+  export interface HistoryListPage {
+    versions: readonly HistoryVersion[];
+    records?: readonly HistoryRecordMetadata[];
+    cursor?: string;
+    generation: number;
+  }
+
+interface HistoryListRequest
+  export interface HistoryListRequest {
+    kind?: "versions" | HistoryStoredRecord["kind"];
+    fromRevision?: number;
+    toRevision?: number;
+    maxEntries: number;
+    maxBytes: number;
+    cursor?: string;
+    documentId: string;
+    limits: Readonly<HistoryLimits>;
+    signal?: AbortSignal;
+  }
+
+interface HistoryManifest
+  export interface HistoryManifest {
+    generation: number;
+    head?: HistoryHead;
+    encodedBytes: number;
+    namedVersionCount: number;
+    recordCount: number;
+    versionCount: number;
+  }
+
+interface HistoryPanelArchive
+  export interface HistoryPanelArchive {
+    saveVersion( name: string, authorId: string, time: number, signal?: AbortSignal, ): Promise<HistoryVersion>;
+    listVersions(options?: {
+      maxEntries?: number;
+      cursor?: string;
+      signal?: AbortSignal;
+    }): Promise<HistoryListPage>;
+    readVersion(id: string, signal?: AbortSignal): Promise<WorkbookSnapshot>;
+    diffVersions(request: HistoryDiffRequest): Promise<HistoryDiffPage>;
+    restoreVersion( grid: Grid, id: string, scope: HistoryRestoreScope, options?: HistoryRestoreOptions, ): Promise<ApplyTransactionResult>;
+    releaseMemory?(): void;
+  }
+
+interface HistoryPinRequest
+  export interface HistoryPinRequest {
+    kind: "pin"
+      | "release";
+    token: string;
+    versionId: string;
+    documentId: string;
+    limits: Readonly<HistoryLimits>;
+    signal?: AbortSignal;
+  }
+
+interface HistoryPruneRequest
+  export interface HistoryPruneRequest {
+    expectedGeneration: number;
+    beforeTime: number;
+    deleteVersionId?: string;
+    targetBytes?: number;
+    documentId: string;
+    limits: Readonly<HistoryLimits>;
+    signal?: AbortSignal;
+  }
+
+interface HistoryPublishRequest
+  export interface HistoryPublishRequest {
+    kind: "publish";
+    expectedGeneration: number;
+    records: readonly HistoryStoredRecord[];
+    head?: HistoryHead;
+    version?: HistoryVersion;
+    documentId: string;
+    limits: Readonly<HistoryLimits>;
+    signal?: AbortSignal;
+  }
+
+type HistoryPutRequest
+  export type HistoryPutRequest = HistoryPublishRequest
+    | HistoryPinRequest;
+
+interface HistoryRecordMetadata
+  export interface HistoryRecordMetadata {
+    id: string;
+    kind: HistoryStoredRecord["kind"];
+    encodedBytes: number;
+    decodedBytes: number;
+  }
+
+interface HistoryRestoreOptions
+  export interface HistoryRestoreOptions {
+    sync?: SyncCoordinator;
+    signal?: AbortSignal;
+    kernel?: HistoryDiffRequest["kernel"];
+  }
+
+type HistoryRestoreScope
+  export type HistoryRestoreScope =
+    | {
+    kind: "workbook"
+  }
+    | {
+    kind: "sheet";
+    sheet: SheetId
+  }
+    | {
+    kind: "range";
+    range: Range
+  };
+
+type HistorySnapshotProvider
+  export type HistorySnapshotProvider = () => WorkbookSnapshot
+    | Promise<WorkbookSnapshot>;
+
+interface HistoryStorageAdapter
+  export interface HistoryStorageAdapter {
+    put(request: HistoryPutRequest): Promise<HistoryManifest>;
+    get(request: HistoryGetRequest): Promise<HistoryManifest | HistoryVersion | HistoryStoredRecord>;
+    list(request: HistoryListRequest): Promise<HistoryListPage>;
+    prune(request: HistoryPruneRequest): Promise<HistoryManifest>;
+  }
+
+interface HistoryStorageRequest
+  export interface HistoryStorageRequest {
+    documentId: string;
+    limits: Readonly<HistoryLimits>;
+    signal?: AbortSignal;
+  }
+
+interface HistoryStorageTransaction
+  export interface HistoryStorageTransaction {
+    manifest(): Promise<HistoryManifest>;
+    saveManifest(manifest: HistoryManifest): Promise<void>;
+    record(id: string): Promise<StoredHistoryRecord | undefined>;
+    saveRecord(value: StoredHistoryRecord): Promise<void>;
+    deleteRecord(id: string): Promise<void>;
+    recordPage( kind: HistoryStoredRecord["kind"], afterId: string, count: number, ): Promise<HistoryRecordMetadata[]>;
+    versions(): Promise<HistoryVersion[]>;
+    saveVersion(version: HistoryVersion): Promise<void>;
+    deleteVersion(id: string): Promise<void>;
+    pins(): Promise<HistoryReaderPin[]>;
+    savePin(pin: HistoryReaderPin): Promise<void>;
+    deletePin(token: string): Promise<void>;
+  }
+
+interface HistoryStorageUsage
+  export interface HistoryStorageUsage {
+    encodedBytes: number;
+    recordCount: number;
+    versionCount: number;
+    namedVersionCount: number;
+  }
+
+interface HistoryStoredRecord
+  export interface HistoryStoredRecord {
+    schemaVersion: 1;
+    id: string;
+    kind: "cells"
+      | "metadata"
+      | "sheet"
+      | "checkpoint"
+      | "segment"
+      | "transaction";
+    encoding: "deflate-json-v1"
+      | "deflate-bytes-v1";
+    decodedBytes: number;
+    bytes: Uint8Array;
+    references: readonly string[];
+  }
+
+interface HistoryVersion
+  export interface HistoryVersion {
+    id: string;
+    revision: number;
+    kind: "named"
+      | "automatic";
+    name?: string;
+    authorId: string;
+    time: number;
+    checkpoint: string;
+    tail: readonly string[];
+    checkpoints: readonly string[];
+  }
+
+variable MAX_HISTORY_DIFF_ENTRIES
+  1000
+
+class MemoryHistoryStorage
+  class MemoryHistoryStorage extends AtomicHistoryStorage {
+    transact: <T>(request: HistoryStorageRequest, action: (transaction: HistoryStorageTransaction) => Promise<T>) => Promise<T>
+  }
+
+function historyAddon
+  (options?: Partial<HistoryAddonOptions>): SheetwriteAddon<Partial<HistoryAddonOptions>>

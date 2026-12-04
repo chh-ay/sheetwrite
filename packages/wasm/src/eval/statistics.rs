@@ -231,7 +231,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
     if numbers.is_empty() {
-        return Ok(0.0);
+        return Err(FormulaError::Num);
     }
     let middle = numbers.len() / 2;
     let odd = middle * 2 != numbers.len();
@@ -652,19 +652,19 @@ impl PairedMoments {
 }
 
 /// COUNTBLANK: the empty cells and empty text of its range. An error cell is
-/// a value that is not blank; an error written as the argument, which Excel
-/// refuses since the argument must be a range, is the result.
+/// a value that is not blank. A value written as the argument, which Excel
+/// refuses at entry since the argument must be a range, is `#VALUE!`, as
+/// ROW and COUNTIF give for one.
 fn count_blank(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
     let entries = values.arg(0).unwrap_or_default();
     if let [FuncValue {
-        value: Value::Error(error),
-        from_range: false,
+        from_range: false, ..
     }] = entries
     {
-        return Value::Error(*error);
+        return Value::Error(FormulaError::Value);
     }
     Value::number(
         entries

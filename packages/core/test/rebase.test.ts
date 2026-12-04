@@ -739,118 +739,7 @@ describe("server ordering, immutability, and determinism", () => {
     expect_conflict(local, remote, "formula-structural", 1, 1);
   });
 
-  it("does not mutate local or remote arrays or their nested objects", () => {
-    const local: DocumentOp[] = [
-      {
-        op: "setRange",
-        range: range("row", 7, 8),
-        cells: [
-          {
-            rowOffset: 0,
-            colOffset: 0,
-            value: { kind: "ref", target: address("column", 7) },
-            style: { bold: true },
-          },
-        ],
-      },
-      {
-        op: "setBlock",
-        range: range("row", 9, 9),
-        block: {
-          rowCount: 1,
-          colCount: 1,
-          values: [null],
-          refs: [[0, address("column", 8)]],
-          styleTable: [{ italic: true }],
-          styleIds: [0],
-        },
-      },
-    ];
-    const remote: DocumentOp[] = [structure("row", "insert"), structure("column", "insert")];
-    const local_before = structuredClone(local);
-    const remote_before = structuredClone(remote);
-
-    const result = rebaseDocumentOperations(local, remote);
-
-    expect(result.status).toBe("rebased");
-    expect(local).toEqual(local_before);
-    expect(remote).toEqual(remote_before);
-    if (result.status !== "rebased") throw new Error("Expected successful rebase");
-    expect(result.operations[0]).not.toBe(local[0]);
-    expect(result.operations[1]).not.toBe(local[1]);
-    expect(result.operations).toEqual([
-      {
-        op: "setRange",
-        range: range("row", 9, 10),
-        cells: [
-          {
-            rowOffset: 0,
-            colOffset: 0,
-            value: { kind: "ref", target: address("column", 9) },
-            style: { bold: true },
-          },
-        ],
-      },
-      {
-        op: "setBlock",
-        range: range("row", 11, 11),
-        block: {
-          rowCount: 1,
-          colCount: 1,
-          values: [null],
-          refs: [[0, address("column", 10)]],
-          styleTable: [{ italic: true }],
-          styleIds: [0],
-        },
-      },
-    ]);
-  });
-
-  it("rebases deeply frozen local and remote operations", () => {
-    const local: DocumentOp[] = [
-      {
-        op: "set",
-        addr: address("row", 4),
-        value: { kind: "ref", target: address("row", 7) },
-        style: { bold: true },
-      },
-      {
-        op: "setRange",
-        range: range("row", 7, 8),
-        cells: [
-          { rowOffset: 0, colOffset: 0, value: literal("frozen"), style: { italic: true } },
-          { rowOffset: 2, colOffset: 0, value: { kind: "ref", target: address("row", 3) } },
-        ],
-      },
-    ];
-    const remote: DocumentOp[] = [structure("row", "insert", 2, 2)];
-    deep_freeze(local);
-    deep_freeze(remote);
-
-    const result = rebaseDocumentOperations(local, remote);
-
-    expect(result).toEqual({
-      status: "rebased",
-      operations: [
-        {
-          op: "set",
-          addr: address("row", 6),
-          value: { kind: "ref", target: address("row", 9) },
-          style: { bold: true },
-        },
-        {
-          op: "setRange",
-          range: range("row", 9, 10),
-          cells: [
-            { rowOffset: 0, colOffset: 0, value: literal("frozen"), style: { italic: true } },
-            { rowOffset: 2, colOffset: 0, value: { kind: "ref", target: address("row", 5) } },
-          ],
-        },
-      ],
-    });
-  });
-
-  it("copies only what a structural transform rewrites and shares cell payloads", () => {
+  it("rebases frozen operations, copying only what a structural transform rewrites", () => {
     const values = Array.from({ length: 4 }, (_, index) => index);
     const plain: DocumentOp = {
       op: "setBlock",
@@ -879,10 +768,16 @@ describe("server ordering, immutability, and determinism", () => {
         },
       ],
     };
-    const local = deep_freeze([plain, referenced, cells]);
+    const pointed: DocumentOp = {
+      op: "set",
+      addr: address("row", 4),
+      value: { kind: "ref", target: address("row", 7) },
+      style: { bold: true },
+    };
+    const local = deep_freeze([plain, referenced, cells, pointed]);
     const before = JSON.stringify(local);
 
-    const result = rebaseDocumentOperations(local, [structure("row", "insert", 4, 2)]);
+    const result = rebaseDocumentOperations(local, deep_freeze([structure("row", "insert", 4, 2)]));
     if (result.status !== "rebased") throw new Error("Expected a safe structural rebase");
     expect(JSON.stringify(local)).toBe(before);
     const [moved_plain, moved_referenced, moved_cells] = result.operations;
@@ -906,6 +801,11 @@ describe("server ordering, immutability, and determinism", () => {
     expect(moved_cells.cells[1]?.value).toEqual({
       kind: "ref",
       target: { sheet: SHEET, row: 14, col: 1 },
+    });
+    expect(result.operations[3]).toEqual({
+      ...pointed,
+      addr: address("row", 6),
+      value: { kind: "ref", target: address("row", 9) },
     });
     const unmoved = rebaseDocumentOperations(local, [
       { op: "set", addr: { sheet: SHEET, row: 30, col: 1 }, value: literal("remote") },

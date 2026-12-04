@@ -16,7 +16,13 @@ import {
   writeCharts,
 } from "./chart-write.js";
 import { DRAWING_REL } from "./chart-xml.js";
-import { columnWidthCharacters, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
+import {
+  columnWidthCharacters,
+  FULL_ZOOM_PERCENT,
+  MAIN_NS,
+  RELATIONSHIPS_NS,
+  TWIPS_PER_PIXEL,
+} from "./format.js";
 import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
 import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
@@ -364,25 +370,42 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
   const max_row = Math.max(1, sheet.rowCount);
   const max_col = Math.max(0, sheet.columns.length - 1);
   xml.append(`<dimension ref="A1:${cellA1(max_row - 1, max_col)}"/>`);
-  xml.append('<sheetViews><sheetView workbookViewId="0">');
+  const zoom_percent =
+    sheet.zoom === undefined ? undefined : Math.round(sheet.zoom * FULL_ZOOM_PERCENT);
+  const zoom =
+    zoom_percent === undefined || zoom_percent === FULL_ZOOM_PERCENT
+      ? ""
+      : ` zoomScale="${zoom_percent}" zoomScaleNormal="${zoom_percent}"`;
+  xml.append(
+    `<sheetViews><sheetView${sheet.rightToLeft ? ' rightToLeft="1"' : ""}${zoom} workbookViewId="0">`,
+  );
   const frozen = (sheet.frozenRows ?? 0) > 0 || (sheet.frozenCols ?? 0) > 0;
+  // Frozen panes take the split's place, as Excel keeps one or the other.
+  const split = frozen ? undefined : sheet.split;
+  const split_x = split ? Math.round(split.x * TWIPS_PER_PIXEL) : 0;
+  const split_y = split ? Math.round(split.y * TWIPS_PER_PIXEL) : 0;
+  const rows_pane = frozen ? Boolean(sheet.frozenRows) : split_y > 0;
+  const cols_pane = frozen ? Boolean(sheet.frozenCols) : split_x > 0;
+  const has_pane = rows_pane || cols_pane;
   const active_pane =
-    sheet.frozenRows && sheet.frozenCols
-      ? "bottomRight"
-      : sheet.frozenRows
-        ? "bottomLeft"
-        : "topRight";
+    rows_pane && cols_pane ? "bottomRight" : rows_pane ? "bottomLeft" : "topRight";
   if (frozen) {
     const top_left = cellA1(sheet.frozenRows ?? 0, sheet.frozenCols ?? 0);
     xml.append(
       `<pane${sheet.frozenCols ? ` xSplit="${sheet.frozenCols}"` : ""}${sheet.frozenRows ? ` ySplit="${sheet.frozenRows}"` : ""} topLeftCell="${top_left}" activePane="${active_pane}" state="frozen"/>`,
     );
+  } else if (has_pane) {
+    // Excel writes a split without a state, which defaults to `split`.
+    const top_left = split?.topLeftCell;
+    xml.append(
+      `<pane${split_x ? ` xSplit="${split_x}"` : ""}${split_y ? ` ySplit="${split_y}"` : ""}${top_left ? ` topLeftCell="${cellA1(top_left.row, top_left.col)}"` : ""} activePane="${active_pane}"/>`,
+    );
   }
-  // The saved active cell, as Excel writes it: in the active pane when panes are frozen.
+  // The saved active cell, as Excel writes it: in the active pane when the window has panes.
   if (sheet.activeCell) {
     const active = cellA1(sheet.activeCell.row, sheet.activeCell.col);
     xml.append(
-      `<selection${frozen ? ` pane="${active_pane}"` : ""} activeCell="${active}" sqref="${active}"/>`,
+      `<selection${has_pane ? ` pane="${active_pane}"` : ""} activeCell="${active}" sqref="${active}"/>`,
     );
   }
   xml.append(
@@ -673,7 +696,7 @@ function append_sheet_relationships(
     const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet.name, context, styles, query_table?.fieldIds),
+      xml: tableXml(table, native_id, sheet, context, styles, query_table?.fieldIds),
       ...(query_table
         ? {
             queryTable: {

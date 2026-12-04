@@ -293,22 +293,8 @@ impl Payload<'_> {
         for _ in 0..self.count(FIELD_NAME_NUMBERS)? {
             field_names.push((self.index()? as usize, self.text()?));
         }
-        let mut item_names = Vec::new();
-        for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
-            let field = self.index()? as usize;
-            let item = self.filter_value()?;
-            let name = self.text()?;
-            item_names.push(ItemName { field, item, name });
-        }
-        let mut collapsed = Vec::new();
-        for _ in 0..self.count(COLLAPSED_NUMBERS)? {
-            let (field, all) = (self.index()? as usize, self.index()? != 0);
-            let mut items = Vec::new();
-            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
-                items.push(self.filter_value()?);
-            }
-            collapsed.push(Collapsed { field, all, items });
-        }
+        let item_names = self.item_names()?;
+        let collapsed = self.collapsed()?;
 
         Some(OutputOptions {
             row_levels,
@@ -326,6 +312,34 @@ impl Payload<'_> {
             item_names,
             collapsed,
         })
+    }
+
+    /// The output options' custom item names: `nItemNames, ...(field, kind,
+    /// payload, name)`.
+    fn item_names(&mut self) -> Option<Vec<ItemName>> {
+        let mut names = Vec::new();
+        for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
+            let field = self.index()? as usize;
+            let item = self.filter_value()?;
+            let name = self.text()?;
+            names.push(ItemName { field, item, name });
+        }
+        Some(names)
+    }
+
+    /// The output options' collapsed items: `nCollapsed, ...(field, all,
+    /// nItems, ...(kind, payload))`.
+    fn collapsed(&mut self) -> Option<Vec<Collapsed>> {
+        let mut collapsed = Vec::new();
+        for _ in 0..self.count(COLLAPSED_NUMBERS)? {
+            let (field, all) = (self.index()? as usize, self.index()? != 0);
+            let mut items = Vec::new();
+            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
+                items.push(self.filter_value()?);
+            }
+            collapsed.push(Collapsed { field, all, items });
+        }
+        Some(collapsed)
     }
 
     fn source(&mut self) -> Option<SourceRef> {

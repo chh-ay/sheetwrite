@@ -80,6 +80,9 @@ export function decodeWorkbookSnapshot(
         frozenRows: source.frozenRows,
         frozenCols: source.frozenCols,
         activeCell: source.activeCell && { ...source.activeCell },
+        zoom: source.zoom,
+        rightToLeft: source.rightToLeft,
+        split: cloneJsonValue(source.split),
         rowHeights: row_heights.size > 0 ? row_heights : undefined,
         hiddenRows: hidden_rows.size > 0 ? hidden_rows : undefined,
         merges: cloneJsonValue(source.merges),
@@ -150,11 +153,14 @@ export class StoreSnapshotCodec {
         const target = sources.referenceAt(index);
         const style = persisted.styles[index] ?? {};
         const has_style = Object.keys(style).length > 0;
+        const error = persisted.errors.get(index);
         const value: CellValue = formula
           ? { kind: "formula", src: formula }
           : target
             ? { kind: "ref", target: { ...target } }
-            : { kind: "literal", value: persisted.values[index] ?? null };
+            : error !== undefined
+              ? { kind: "error", error }
+              : { kind: "literal", value: persisted.values[index] ?? null };
         cells.push({
           rowOffset: row,
           colOffset: col,
@@ -175,6 +181,9 @@ export class StoreSnapshotCodec {
         ...(sheet.frozenRows !== undefined ? { frozenRows: sheet.frozenRows } : {}),
         ...(sheet.frozenCols !== undefined ? { frozenCols: sheet.frozenCols } : {}),
         ...(sheet.activeCell !== undefined ? { activeCell: { ...sheet.activeCell } } : {}),
+        ...(sheet.zoom !== undefined ? { zoom: sheet.zoom } : {}),
+        ...(sheet.rightToLeft !== undefined ? { rightToLeft: sheet.rightToLeft } : {}),
+        ...(sheet.split !== undefined ? { split: cloneJsonValue(sheet.split) } : {}),
         ...(row_meta.length > 0 ? { rowMeta: row_meta.map(([row, meta]) => [row, meta]) } : {}),
         ...(sheet.merges?.length ? { merges: cloneJsonValue(sheet.merges) } : {}),
         ...(sheet.conditionalFormats?.length

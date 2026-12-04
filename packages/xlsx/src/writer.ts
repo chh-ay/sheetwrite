@@ -30,7 +30,7 @@ import {
   ExternalLinkExport,
   externalLinkPartXml,
 } from "./external-links.js";
-import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS } from "./format.js";
+import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas } from "./formula.js";
 import { type ContentTypeOverride, contentTypesXml, relationshipsXml } from "./opc.js";
 import { preparePivots } from "./pivot.js";
@@ -356,8 +356,12 @@ function workbook_xml(
         if (sheet === undefined) continue;
         source = `${quotedSheet(sheet.name)}!$${colToA1(range.start.col)}$${range.start.row + 1}:$${colToA1(range.end.col)}$${range.end.row + 1}`;
       }
+      // A sheet's Print_Area and Print_Titles are Excel's built-in `_xlnm.` names.
+      const scoped = scope_index !== undefined && scope_index >= 0;
+      const print_name = scoped ? sheetPrintName(named.name) : undefined;
+      const xlsx_name = print_name === undefined ? named.name : `_xlnm.${print_name}`;
       xml.append(
-        `<definedName name="${escapeXml(encodeXstring(named.name))}"${scope_index !== undefined && scope_index >= 0 ? ` localSheetId="${scope_index}"` : ""}>${escapeXml(encodeXstring(source))}</definedName>`,
+        `<definedName name="${escapeXml(encodeXstring(xlsx_name))}"${scoped ? ` localSheetId="${scope_index}"` : ""}>${escapeXml(encodeXstring(source))}</definedName>`,
       );
     }
     // Excel names each worksheet AutoFilter's range `_xlnm._FilterDatabase`.
@@ -478,7 +482,9 @@ function* write_workbook_parts(
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
   const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
-  const pivots = preparePivots(snapshot, ordered, styles, context, content.pivotOutputs);
+  const pivots = preparePivots(snapshot, ordered, styles, context, {
+    outputs: content.pivotOutputs,
+  });
   const metadata_name = metadata_sheet_name(snapshot);
   const overrides: ContentTypeOverride[] = [
     { part: "xl/workbook.xml", contentType: WORKBOOK_CONTENT },
