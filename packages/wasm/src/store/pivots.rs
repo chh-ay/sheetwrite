@@ -1262,13 +1262,14 @@ impl CellStore {
 
     /// What output cell (`row`, `col`), counted from the anchor, of pivot
     /// `index` on `sheet` is, for core's in-grid commands, in a
-    /// `PivotOutput`'s cells: first the info words as numbers, `[area, slot
-    /// + 1, field axis (0 none, 1 rows, 2 columns), field depth, page field
-    /// + 1, row items, column items]` and each row item's field then each
-    /// column item's field, outermost first; then those items' keys in the
-    /// same order. Areas: 0 outside, 1 report filter, 2 row caption, 3
-    /// column caption, 4 value caption, 5 row label, 6 column label, 7
-    /// value, 8 blank. No cells while the pivot has no layout.
+    /// `PivotOutput`'s cells. First come the info words as numbers: area,
+    /// slot + 1, field axis (0 none, 1 rows, 2 columns), field depth, page
+    /// field + 1, row item count and column item count, then each row
+    /// item's field and each column item's field, outermost first. The
+    /// items' keys follow in the same order. Areas: 0 outside, 1 report
+    /// filter, 2 row caption, 3 column caption, 4 value caption, 5 row
+    /// label, 6 column label, 7 value, 8 blank. No cells while the pivot has
+    /// no layout.
     #[wasm_bindgen(js_name = pivotCellPath)]
     pub fn pivot_cell_path(
         &self,
