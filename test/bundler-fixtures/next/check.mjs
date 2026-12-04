@@ -138,6 +138,13 @@ await assertIconSheetEmitted({
 const attributionAssetFiles = selected
   .map((path) => relative(nextRoot, path).replaceAll("\\", "/"))
   .filter((path) => path.endsWith(".js") && attributionInitialUrls.has(path));
+// Next's legacy-browser polyfills load with `noModule` and ship no source map.
+// Turbopack names the chunk by hash, so the script tag identifies it.
+const polyfillUrls = new Set(
+  [...attributionHtml.matchAll(/<script src="\/_next\/([^"]+\.js)"[^>]*\bnoModule\b/g)].map(
+    (match) => match[1],
+  ),
+);
 const attribution = [
   await attributeEntry({
     assetFiles: attributionAssetFiles,
@@ -145,9 +152,7 @@ const attribution = [
     eagerImports: ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
     entry: "app/attribution/page.tsx",
     name: "core-first-paint",
-    opaqueAssetFiles: attributionAssetFiles.filter((path) =>
-      /(?:^|\/)polyfills-[^/]+\.js$/.test(path),
-    ),
+    opaqueAssetFiles: attributionAssetFiles.filter((path) => polyfillUrls.has(path)),
     repositoryRoot,
     root: nextRoot,
   }),

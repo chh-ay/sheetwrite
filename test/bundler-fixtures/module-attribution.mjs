@@ -47,9 +47,16 @@ function decode_vlq(segment) {
   return values;
 }
 
+/**
+ * The mappings of a source map v3 per generated line, as `{ generatedColumn,
+ * source }` with `sourceRoot` applied. An index map (`sections`, which
+ * Turbopack writes) is flattened: each section's lines start at its offset.
+ */
 function decoded_mappings(map) {
-  if (map.version !== 3 || !Array.isArray(map.sources) || typeof map.mappings !== "string") {
-    throw new Error("Module attribution requires a non-indexed source map v3");
+  if (map.version !== 3) throw new Error("Module attribution requires a source map v3");
+  if (Array.isArray(map.sections)) return decoded_index_mappings(map.sections);
+  if (!Array.isArray(map.sources) || typeof map.mappings !== "string") {
+    throw new Error("Module attribution requires a source map v3 with sources and mappings");
   }
   const lines = [];
   let source_index = 0;
@@ -66,16 +73,36 @@ function decoded_mappings(map) {
       let source;
       if (fields.length >= 4) {
         source_index += fields[1];
-        source = map.sources[source_index];
-        if (typeof source !== "string") {
+        const name = map.sources[source_index];
+        if (typeof name !== "string") {
           throw new Error(`Source-map segment references missing source ${source_index}`);
         }
+        source = `${map.sourceRoot ?? ""}${name}`;
       }
       mappings.push({ generatedColumn: generated_column, source });
     }
     lines.push(mappings);
   }
   return lines;
+}
+
+function decoded_index_mappings(sections) {
+  const lines = [];
+  for (const { offset, map } of sections) {
+    if (map === undefined || !Number.isInteger(offset?.line) || !Number.isInteger(offset?.column)) {
+      throw new Error("Module attribution requires index map sections with an offset and a map");
+    }
+    decoded_mappings(map).forEach((mappings, index) => {
+      const shift = index === 0 ? offset.column : 0;
+      const line = (lines[offset.line + index] ??= []);
+      for (const { generatedColumn, source } of mappings) {
+        line.push({ generatedColumn: generatedColumn + shift, source });
+      }
+    });
+  }
+  return Array.from(lines, (mappings = []) =>
+    mappings.sort((left, right) => left.generatedColumn - right.generatedColumn),
+  );
 }
 
 function normalize_source(source, bundler) {
@@ -166,15 +193,15 @@ function attribute_source(source, map, bundler) {
     let cursor = 0;
     let owner = runtime;
     for (const mapping of mappings) {
-      if (mapping.generatedColumn < cursor || mapping.generatedColumn > content_length) {
-        throw new Error(`Source-map generated column escapes line ${line_index + 1}`);
+      if (mapping.generatedColumn < cursor) {
+        throw new Error(`Source-map generated columns go backwards on line ${line_index + 1}`);
       }
-      append_span(spans, owner, line.slice(cursor, mapping.generatedColumn));
-      owner =
-        mapping.source === undefined
-          ? runtime
-          : normalize_source(`${map.sourceRoot ?? ""}${mapping.source}`, bundler);
-      cursor = mapping.generatedColumn;
+      // A mapping past the end of its line owns no text. Next 16 ships such
+      // mappings for its own template literals (src/shared/lib/instant-messages.ts).
+      const column = Math.min(mapping.generatedColumn, content_length);
+      append_span(spans, owner, line.slice(cursor, column));
+      owner = mapping.source === undefined ? runtime : normalize_source(mapping.source, bundler);
+      cursor = column;
     }
     append_span(spans, owner, line.slice(cursor));
   }
