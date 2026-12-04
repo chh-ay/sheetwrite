@@ -17,19 +17,16 @@ import type {
 } from "../packages/core/src/index.js";
 import type * as Core from "../packages/core/src/index.js";
 import type * as Testing from "../packages/core/src/testing.js";
-import type * as XlsxSlots from "../packages/core/src/xlsx-slots.js";
 import { expectDifferent, expectSame } from "./expect-same.js";
 
-// The adapters load core's built entry, and the built package keeps no declarations for these
-// internal paths, so the test loads their runtime from dist with the source modules' types.
-const BUILT_CORE: string = "../packages/core/dist/index.js";
-const BUILT_TESTING: string = "../packages/core/dist/testing.js";
-const BUILT_XLSX_SLOTS: string = "../packages/core/dist/xlsx-slots.js";
+// The adapters load core's bundled build (Bun's `bun` export condition), so the
+// test loads its runtime from there too, typed by the source modules.
+const BUILT_CORE: string = "../packages/core/dist/bundled/index.js";
+const BUILT_TESTING: string = "../packages/core/dist/bundled/testing.js";
 const { initSheetwrite } = (await import(BUILT_CORE)) as typeof Core;
-const { installCanvasTestStubs } = (await import(BUILT_TESTING)) as typeof Testing;
-const { setXlsxTableExportBackend, xlsxTableExportBackend } = (await import(
-  BUILT_XLSX_SLOTS
-)) as typeof XlsxSlots;
+const { installCanvasTestStubs, installXlsxTableExportForTest } = (await import(
+  BUILT_TESTING
+)) as typeof Testing;
 
 export function makeConformanceWorkbook(label = "Lifecycle"): Workbook {
   return {
@@ -146,8 +143,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
         value: { readText: () => clipboardRead.promise },
       });
       // The test's exporter stands in for any installed one, which it puts back.
-      const installedTableExport = xlsxTableExportBackend();
-      setXlsxTableExportBackend({
+      const restoreTableExport = installXlsxTableExportForTest({
         name: "pending-unmount-save",
         toXlsxTable(_workbook, _store, options) {
           saveStarted.resolve(options?.signal);
@@ -194,7 +190,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
         expect(warnings).toHaveBeenCalledTimes(0);
       } finally {
         await mounted?.unmount();
-        setXlsxTableExportBackend(installedTableExport);
+        restoreTableExport();
         if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
         else Reflect.deleteProperty(navigator, "clipboard");
         errors.mockRestore();
@@ -377,8 +373,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
           exported.resolve();
         },
       });
-      const installedTableExport = xlsxTableExportBackend();
-      setXlsxTableExportBackend({
+      const restoreTableExport = installXlsxTableExportForTest({
         name: "adapter-rejecting-export",
         async toXlsxTable() {
           throw new Error("export failure");
@@ -391,7 +386,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
         await exported.promise;
         await waitFor(() => events.length === 4);
       } finally {
-        setXlsxTableExportBackend(installedTableExport);
+        restoreTableExport();
       }
 
       expect(events.sort()).toEqual([

@@ -205,6 +205,55 @@ fn invalid_names_and_formulas_are_refused() {
     assert!(!store.set_named_formula("Rate", 7, "=1"));
 }
 
+/// Excel keeps a name whose formula is a union of areas, written without
+/// parentheses as Name Manager and XLSX hold it. The functions that read a
+/// union read every area, INDEX picks one, AREAS counts them, and a value
+/// position is `#VALUE!`, as for `(A1,A3)` in a cell. Row edits move the
+/// areas and keep the formula as written.
+#[test]
+fn a_name_holds_a_union_of_areas() {
+    let (mut store, sheet) = data_store();
+    assert!(store.set_named_formula("Picked", -1, "=Data!$A$1,Data!$B$2:$B$3"));
+    assert!(store.set_named_formula("Grouped", -1, "=(Data!$A$1,Data!$A$3)"));
+    assert!(store.set_named_formula("Alias", -1, "=Picked"));
+    let cases = [
+        ("=SUM(Picked)", 51.0),
+        ("=COUNT(Picked)", 3.0),
+        ("=MAX(Grouped)", 3.0),
+        ("=SUM(Alias)", 51.0),
+        ("=LARGE(Picked,2)", 20.0),
+        ("=AVERAGE(Picked)", 17.0),
+        ("=AREAS(Picked)", 2.0),
+        ("=INDEX(Picked,2,1,2)", 30.0),
+        ("=SUM((Picked,Data!$A$2))", 53.0),
+        ("=IF(ISREF(Picked),1,0)", 1.0),
+    ];
+    for (row, (formula, _)) in cases.iter().enumerate() {
+        store.set_formula(sheet, row, 3, formula, 0);
+    }
+    store.set_formula(sheet, 0, 4, "=Picked", 0);
+    store.recompute(sheet);
+
+    for (row, (formula, expected)) in cases.iter().enumerate() {
+        assert_eq!(number(&store, sheet, row, 3), *expected, "{formula}");
+    }
+    assert_eq!(text(&store, sheet, 0, 4).as_deref(), Some("#VALUE!"));
+
+    store.set_number(sheet, 0, 0, 5.0, 0);
+    store.recompute(sheet);
+    assert_eq!(
+        number(&store, sheet, 0, 3),
+        55.0,
+        "a union name's cells are read again"
+    );
+
+    store.add_rows(sheet, 0, 1);
+    assert_eq!(
+        store.named_formula_source("Picked", -1).as_deref(),
+        Some("=Data!$A$2,Data!$B$3:$B$4")
+    );
+}
+
 /// `data_store` and a second sheet, `Other`, holding 4, 5, 6 in A1:A3 and 7
 /// in B1.
 fn two_sheet_store() -> (CellStore, usize, usize) {
