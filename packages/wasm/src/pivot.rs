@@ -2805,11 +2805,9 @@ impl PivotCache {
             .label_filters
             .clone_from(&resolved.label_filters);
         let groups = Rc::clone(&self.groups);
-        // As in a build, a cache without grouped fields reads its source
-        // directly: the wrapper's field check costs on every source read.
-        if groups.is_empty() {
-            return self.refilter_rows(&resolved, source, groups);
-        }
+        // Through the grouped source only, as edits read it: one more
+        // instantiation of the row updates for the plain source changed how
+        // the build loop inlined, and cost a build about 5%.
         self.refilter_rows(
             &resolved,
             &GroupedSource::new(source, &groups),
@@ -3001,7 +2999,9 @@ impl PivotCache {
     }
 
     /// Whether `row` passes every filter. Filters of a grouped field
-    /// compare the item text the output shows.
+    /// compare the item text the output shows. Inlined into the build loop,
+    /// as it was before the refilter pass became one more caller.
+    #[inline(always)]
     fn passes_filters(&mut self, row: usize, source: &impl PivotSource) -> bool {
         if self.value_filtered.get(row).copied().unwrap_or(false) {
             return false;
