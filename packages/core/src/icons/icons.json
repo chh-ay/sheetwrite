@@ -293,6 +293,10 @@
       "column": 14,
       "row": 4
     },
+    "pivotNumberFormat": {
+      "column": 15,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
@@ -397,6 +401,10 @@
       "column": 9,
       "row": 6
     },
+    "pivotHideItems": {
+      "column": 10,
+      "row": 6
+    },
     "chart": {
       "column": 0,
       "row": 7
@@ -449,6 +457,18 @@
       "column": 12,
       "row": 7
     },
+    "pivotShowDetails": {
+      "column": 13,
+      "row": 7
+    },
+    "pivotFieldSettings": {
+      "column": 14,
+      "row": 7
+    },
+    "pivotRemoveField": {
+      "column": 15,
+      "row": 7
+    },
     "insertFunction": {
       "column": 0,
       "row": 8
@@ -495,6 +515,14 @@
     },
     "dataValidation": {
       "column": 7,
+      "row": 9
+    },
+    "refreshPivot": {
+      "column": 8,
+      "row": 9
+    },
+    "changeDataSource": {
+      "column": 9,
       "row": 9
     },
     "dashboard": {
@@ -561,6 +589,66 @@
       "column": 0,
       "row": 13
     },
+    "pivotTableOptions": {
+      "column": 1,
+      "row": 13
+    },
+    "clearPivot": {
+      "column": 2,
+      "row": 13
+    },
+    "movePivot": {
+      "column": 3,
+      "row": 13
+    },
+    "pivotFieldList": {
+      "column": 4,
+      "row": 13
+    },
+    "pivotSubtotalsOff": {
+      "column": 5,
+      "row": 13
+    },
+    "pivotSubtotalsTop": {
+      "column": 6,
+      "row": 13
+    },
+    "pivotSubtotalsBottom": {
+      "column": 7,
+      "row": 13
+    },
+    "pivotGrandTotalsOff": {
+      "column": 8,
+      "row": 13
+    },
+    "pivotGrandTotalsOn": {
+      "column": 9,
+      "row": 13
+    },
+    "pivotGrandTotalsRows": {
+      "column": 10,
+      "row": 13
+    },
+    "pivotGrandTotalsColumns": {
+      "column": 11,
+      "row": 13
+    },
+    "pivotCompactForm": {
+      "column": 12,
+      "row": 13
+    },
+    "pivotTabularForm": {
+      "column": 13,
+      "row": 13
+    },
+    "pivotStyles": {
+      "column": 14,
+      "row": 13
+    },
+    "recommendedPivots": {
+      "column": 15,
+      "row": 13
+    },
     "findPrevious": {
       "column": 0,
       "row": 14
@@ -611,6 +699,26 @@
     },
     "fillRight": {
       "column": 7,
+      "row": 15
+    },
+    "pivotMoveField": {
+      "column": 8,
+      "row": 15
+    },
+    "selectPivotLabelsValues": {
+      "column": 9,
+      "row": 15
+    },
+    "selectPivotValues": {
+      "column": 10,
+      "row": 15
+    },
+    "selectPivotLabels": {
+      "column": 11,
+      "row": 15
+    },
+    "selectPivotEntire": {
+      "column": 12,
       "row": 15
     }
   }

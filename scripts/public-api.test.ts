@@ -223,43 +223,49 @@ export * from "./right.js";`,
     );
   });
 
-  it("writes one export and signature digest per line and reads them back", async () => {
+  it("writes one file per entry point with one block per export and reads them back", async () => {
     const root = await fixture();
     const { manifest } = await analyzePublicApi(root);
-    await mkdir(join(root, "scripts"), { recursive: true });
+    const directory = join(root, "scripts/public-api");
+    await mkdir(join(directory, "core"), { recursive: true });
+    await writeFile(join(directory, "core/removed-entry.txt"), "type Gone\n  type Gone = 1;\n");
     const written = await writePublicApiBaseline(root, manifest);
 
     expect(await readPublicApiBaseline(root)).toEqual(written);
-    const text = await readFile(join(root, "scripts/public-api-baseline.json"), "utf8");
-    for (const name of ["DataSource", "DocumentOp", "toXlsxTable"]) {
-      expect(text).toMatch(
-        new RegExp(`\\n    "@sheetwrite/core#\\.#${name}": "[0-9a-f]{12}",?\\n`),
-      );
-    }
+    const text = await readFile(join(directory, "core/index.txt"), "utf8");
+    expect(text).toContain(
+      [
+        "",
+        "interface DataSource",
+        "  export interface DataSource {",
+        "    getRows(request: unknown): Promise<unknown>;",
+        "  }",
+        "",
+        "",
+      ].join("\n"),
+    );
   });
 
-  it("rejects malformed baselines and files that are not one export per line", async () => {
+  it("rejects baseline files that are not in the written form", async () => {
     const root = await fixture();
-    const path = join(root, "scripts/public-api-baseline.json");
-    await mkdir(join(root, "scripts"), { recursive: true });
-    const exports = {
-      "@sheetwrite/core#.#Box": "0123456789ab",
-      "@sheetwrite/core#.#Store": "ba9876543210",
-    };
-    const baseline = { schemaVersion: 4, manifestFormatVersion: 2, exports };
+    const directory = join(root, "scripts/public-api");
+    const path = join(directory, "core/index.txt");
+    await writePublicApiBaseline(root, (await analyzePublicApi(root)).manifest);
+    const text = await readFile(path, "utf8");
+    const [first = "", second = "", ...rest] = text.slice(0, -1).split("\n\n");
 
-    await writeFile(path, `${JSON.stringify({ ...baseline, schemaVersion: 3 }, null, 2)}\n`);
-    await expect(readPublicApiBaseline(root)).rejects.toThrow(
-      "Invalid public API baseline artifact",
-    );
-    const unsorted = {
-      "@sheetwrite/core#.#Store": "ba9876543210",
-      "@sheetwrite/core#.#Box": "0123456789ab",
-    };
-    await writeFile(path, `${JSON.stringify({ ...baseline, exports: unsorted }, null, 2)}\n`);
-    await expect(readPublicApiBaseline(root)).rejects.toThrow("not sorted");
-    await writeFile(path, `${JSON.stringify(baseline)}\n`);
-    await expect(readPublicApiBaseline(root)).rejects.toThrow("not one export per line");
+    for (const [written, error] of [
+      [`${[second, first, ...rest].join("\n\n")}\n`, "sorted by name"],
+      [text.slice(0, -1), "does not end with a newline"],
+      [`${text}\n`, "indented declaration"],
+      [text.replace("\n  ", "\n"), "indented declaration"],
+    ] as const) {
+      await writeFile(path, written);
+      await expect(readPublicApiBaseline(root)).rejects.toThrow(error);
+    }
+    await writeFile(path, text);
+    await writeFile(join(directory, "core/index.json"), "{}\n");
+    await expect(readPublicApiBaseline(root)).rejects.toThrow("is not a .txt baseline file");
   });
 
   it("reports unlisted, removed and changed signatures but not documentation edits", async () => {

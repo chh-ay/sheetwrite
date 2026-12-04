@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "@playwright/test";
@@ -13,6 +14,20 @@ if (
 const SITE_PORT = requested_site_port;
 export function siteUrl(path = "/"): string {
   return `http://localhost:${SITE_PORT}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+/**
+ * On macOS 27, Firefox started from a terminal cannot read the real Firefox's
+ * data folder, which the system protects, so Playwright's Firefox exits with
+ * "Could not find profile folder" (microsoft/playwright#42768). A home folder
+ * of its own sidesteps the lookup. Firefox 158 fixes it, so drop this when
+ * Playwright moves past 1.64 (#1536).
+ */
+function firefox_launch_options(): { env?: NodeJS.ProcessEnv } {
+  if (process.platform !== "darwin") return {};
+  const home = fileURLToPath(new URL("../../test-results/firefox-home", import.meta.url));
+  mkdirSync(home, { recursive: true });
+  return { env: { ...process.env, CFFIXED_USER_HOME: home } };
 }
 
 export default defineConfig({
@@ -34,7 +49,7 @@ export default defineConfig({
     {
       name: "firefox",
       grep: /@portability/,
-      use: { browserName: "firefox" },
+      use: { browserName: "firefox", launchOptions: firefox_launch_options() },
     },
     {
       name: "webkit",

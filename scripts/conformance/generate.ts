@@ -348,6 +348,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   SUBTOTAL: { mixed: "SUBTOTAL(C1,A1:A3)=3" },
   // Text in the data reference is skipped, so the array is empty: #NUM!
   // (ERROR.TYPE 6), as each page gives for an empty array.
+  MEDIAN: { mixed: "ERROR.TYPE(MEDIAN(C1))=6" },
   LARGE: { mixed: "ERROR.TYPE(LARGE(C1,1))=6" },
   SMALL: { mixed: "ERROR.TYPE(SMALL(C1,1))=6" },
   "PERCENTILE.INC": { mixed: "ERROR.TYPE(PERCENTILE.INC(C1,0.5))=6" },

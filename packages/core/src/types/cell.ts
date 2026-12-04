@@ -246,12 +246,27 @@ export type CellFormat = "general" | "text" | "number" | "date" | "currency";
 export type CellScalar = string | number | boolean | null;
 
 /**
- * A cell's persisted input: a literal, a cross-reference, or a formula.
- * References resolve through the store's reference graph; formulas resolve in
- * the WASM calculation engine.
+ * An error constant a user can type into a cell, as in Excel: `#NULL!`,
+ * `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`.
+ */
+export type CellErrorCode =
+  | "#NULL!"
+  | "#DIV/0!"
+  | "#VALUE!"
+  | "#REF!"
+  | "#NAME?"
+  | "#NUM!"
+  | "#N/A";
+
+/**
+ * A cell's persisted input: a literal, an error constant, a cross-reference,
+ * or a formula. An error constant is an error value, as a typed `#N/A` is in
+ * Excel; text that reads `#N/A` is a literal. References resolve through the
+ * store's reference graph; formulas resolve in the WASM calculation engine.
  */
 export type CellValue =
   | { kind: "literal"; value: CellScalar }
+  | { kind: "error"; error: CellErrorCode }
   | { kind: "ref"; target: CellAddress }
   | { kind: "formula"; src: string };
 
@@ -279,4 +294,91 @@ export interface Column {
   renderer?: string;
   /** Name of a registered custom editor (see `GridOptions.editors`). */
   editor?: string;
+}
+
+/**
+ * One column's filter predicate. All active column filters AND together;
+ * matching is against the cell's resolved value (text or number).
+ */
+export type ColumnFilter =
+  | { kind: "values"; values: readonly CellScalar[] }
+  | { kind: "contains"; text: string; matchCase?: boolean }
+  | { kind: "compare"; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq"; value: number }
+  | { kind: "empty" }
+  | { kind: "nonEmpty" }
+  | CustomColumnFilter
+  | { kind: "dynamic"; type: DynamicDateFilter };
+
+/**
+ * An Excel Date Filter that needs no value. It picks dates relative to today,
+ * as the computer's clock gives it when the filter applies (`today`,
+ * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates in a
+ * quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as All Dates in
+ * the Period. Weeks start on Sunday. The names are those of Excel's XLSX
+ * `dynamicFilter`.
+ */
+export type DynamicDateFilter =
+  | "tomorrow"
+  | "today"
+  | "yesterday"
+  | "nextWeek"
+  | "thisWeek"
+  | "lastWeek"
+  | "nextMonth"
+  | "thisMonth"
+  | "lastMonth"
+  | "nextQuarter"
+  | "thisQuarter"
+  | "lastQuarter"
+  | "nextYear"
+  | "thisYear"
+  | "lastYear"
+  | "yearToDate"
+  | "Q1"
+  | "Q2"
+  | "Q3"
+  | "Q4"
+  | "M1"
+  | "M2"
+  | "M3"
+  | "M4"
+  | "M5"
+  | "M6"
+  | "M7"
+  | "M8"
+  | "M9"
+  | "M10"
+  | "M11"
+  | "M12";
+
+/**
+ * Excel's custom AutoFilter: one or two conditions joined by AND or OR. A
+ * condition matches as a COUNTIF criterion does: text compares without case,
+ * and `*` and `?` in text are wildcards (`~` escapes them).
+ */
+export interface CustomColumnFilter {
+  kind: "custom";
+  /** How the two conditions combine; ignored with one condition. */
+  join: "and" | "or";
+  conditions: readonly [FilterCondition] | readonly [FilterCondition, FilterCondition];
+}
+
+/** One condition of a {@link CustomColumnFilter}. */
+export interface FilterCondition {
+  /**
+   * The comparison. `beginsWith`, `endsWith`, `contains` and `notContains`
+   * take text; the others take a number (a date is its serial) or text.
+   */
+  op:
+    | "eq"
+    | "neq"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "beginsWith"
+    | "endsWith"
+    | "contains"
+    | "notContains";
+  value: number | string;
 }
