@@ -20,7 +20,11 @@ import {
   sheetChartsFit,
 } from "../chart-definition.js";
 import { capturedClearCells } from "../clear-capture.js";
-import { validConditionalRules } from "../conditional-format.js";
+import {
+  mapPredicateFormulas,
+  preloadConditionalModules,
+  validConditionalRules,
+} from "../conditional-format.js";
 import {
   dashboardFields,
   dashboardPivotAllowed,
@@ -594,10 +598,9 @@ function rebase_conditional_formats(
     const range = rebaseRangeSpan(rule.range, axis, remap);
     if (!range) continue;
 
-    const when =
-      rule.when.kind === "formula"
-        ? { ...rule.when, source: remapFormulaA1Refs(rule.when.source, axis, formula_edit) }
-        : rule.when;
+    const when = mapPredicateFormulas(rule.when, (source) =>
+      remapFormulaA1Refs(source, axis, formula_edit),
+    );
     rebased.push({ ...rule, range, when });
   }
   return rebased;
@@ -1157,8 +1160,12 @@ export class StoreDataEngine {
       return;
     }
 
-    const payload = encodePivotPayload(this.pivot_view?.(sheet) ?? pivots, (id) =>
-      this.sheets.handles.get(id),
+    // A dashboard's slicers filter its pivots without Excel's report
+    // filter rows, which only worksheet pivots show.
+    const payload = encodePivotPayload(
+      this.pivot_view?.(sheet) ?? pivots,
+      (id) => this.sheets.handles.get(id),
+      !isDashboard(sheet),
     );
     this.boundary_accounting.record(
       this.resource_operation ?? "edit",
@@ -2015,6 +2022,7 @@ export class StoreDataEngine {
         rows: 0,
         cols: 0,
         headerRows: 0,
+        pageRows: 0,
         labelCols: 0,
         cells: [],
       };
@@ -2029,6 +2037,7 @@ export class StoreDataEngine {
       rows: record.rows,
       cols: record.cols,
       headerRows: record.headerRows,
+      pageRows: record.pageRows,
       labelCols: record.labelCols,
       cells,
     };
@@ -4235,6 +4244,7 @@ export class StoreDataEngine {
         if (patch.patch.conditionalFormats !== undefined) {
           patch.patch.conditionalFormats = structuredClone(patch.patch.conditionalFormats);
           sheet.conditionalFormats = patch.patch.conditionalFormats;
+          preloadConditionalModules(sheet.conditionalFormats);
           this.window_reader.conditionalRulesChanged(patch.sheet);
         }
 

@@ -611,7 +611,7 @@ export class ObjectLayer {
   private readonly on_drag_move = (event: PointerEvent): void => {
     const drag = this.drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
-    const dx = event.clientX - drag.startX;
+    const dx = this.options.geometry.layoutDx(event.clientX - drag.startX);
     const dy = event.clientY - drag.startY;
     if (!drag.isActive && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     drag.isActive = true;
@@ -625,7 +625,7 @@ export class ObjectLayer {
     if (!drag || event.pointerId !== drag.pointerId) return;
     const preview = preview_for(
       drag.handle,
-      event.clientX - drag.startX,
+      this.options.geometry.layoutDx(event.clientX - drag.startX),
       event.clientY - drag.startY,
     );
     const is_active = drag.isActive;
@@ -740,7 +740,9 @@ export class ObjectLayer {
 
   /** Move by one document pixel, or by one cell with `by_cell`; one commit per press. */
   private nudge(entry: ObjectEntry, key: ArrowKey, by_cell: boolean): void {
-    const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
+    const dx = this.options.geometry.layoutDx(
+      key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0,
+    );
     const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
     const anchor = entry.chart.anchor;
     if (!by_cell) {

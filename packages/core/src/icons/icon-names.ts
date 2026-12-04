@@ -179,6 +179,7 @@ export const ICON_NAMES = [
   "selectPivotValues",
   "selectPivotLabels",
   "selectPivotEntire",
+  "sheetRightToLeft",
   "split",
 ] as const;
 

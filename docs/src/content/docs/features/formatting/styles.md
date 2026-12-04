@@ -248,6 +248,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-bg` | `bg` |
 | `--sheetwrite-fg` | `fg` |
 | `--sheetwrite-grid-line` | `gridLine` |
+| `--sheetwrite-automatic-border` | `automaticBorder`: a border with no color of its own, Excel's Automatic (black, light in the dark theme) |
 | `--sheetwrite-header-bg` | `headerBg` |
 | `--sheetwrite-header-fg` | `headerFg` |
 | `--sheetwrite-accent` | `accent` |
@@ -399,6 +400,8 @@ interface CellStyle {
 The font, alignment and wrap fields are on [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/). `numberFormat` is on [Number formats](/docs/features/formatting/number-formats/).
 
 `patternStyle` takes the XLSX names of Excel's Format Cells › Fill › Pattern Style: `darkGray`, `mediumGray`, `lightGray`, `gray125` and `gray0625` (75 % to 6.25 % gray), then `darkHorizontal`, `darkVertical`, `darkDown`, `darkUp`, `darkGrid`, `darkTrellis` and their `light` versions. `gradientFill` holds Excel's Fill Effects: a `linear` gradient at `degree` (0 runs left to right, 90 top to bottom), or a `path` gradient that runs from an inner rectangle out to the cell's edges, with 1 to 16 `stops` of `{ position, color }`. The rectangle's `left` and `right` edges are fractions of the cell's width from its left edge, and `top` and `bottom` fractions of its height from its top edge: 0.5 on all four is Excel's From center. XLSX files keep both.
+
+The grid draws a pattern as Excel's 8-pixel tile in `patternColor` (the text color when it is absent, as Excel's Automatic) over `backgroundColor` (the sheet when it is absent), and a gradient over the whole cell; automatic text takes its contrast from a gradient's first color.
 
 Apply a style to a cell with a transaction. A `set` replaces the value and the style, so pass the current value back when you only change the style:
 

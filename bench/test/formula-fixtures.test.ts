@@ -32,6 +32,7 @@ it("packs the pivot fixture as core packs the same pivot for setPivots", () => {
       },
     ],
     () => SOURCE_HANDLE,
+    true,
   );
 
   expect(strings).toEqual(["pivot"]);
@@ -70,6 +71,7 @@ it("packs the measure pivot fixture as core packs the same model pivot", () => {
       },
     ],
     () => undefined,
+    true,
   );
   const actual = measurePivotFixturePayload();
 

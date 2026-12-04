@@ -25,6 +25,8 @@ export interface RibbonMenuItem {
   /** Tooltip with more than the label says, such as a function's description. */
   readonly description?: string;
   readonly run: (grid: Grid) => unknown;
+  /** Excel's KeyTip for the item while its menu is open (key-tips.ts). */
+  readonly keyTip?: string;
 }
 
 /**
@@ -42,6 +44,12 @@ interface CommandIdentity {
    * every command state change, because the answer can change at run time.
    */
   readonly available?: (grid: Grid) => boolean;
+  /**
+   * Excel's KeyTip: the letters that run the command, or open its menu,
+   * after its tab's KeyTip (key-tips.ts). Commands Excel has no KeyTip for
+   * have none.
+   */
+  readonly keyTip?: string;
 }
 
 /** A command button; `toggle` buttons reflect their command's activity. */
@@ -229,6 +237,8 @@ export type RibbonGroupSpec =
 
 export interface RibbonTabSpec {
   readonly label: string;
+  /** Excel's KeyTip for the tab, such as H for Home (key-tips.ts). */
+  readonly keyTip: string;
   /**
    * The name a tab row too narrow for `label` shows while the tab is
    * selected, as Excel's phone apps name Table Design "Table".

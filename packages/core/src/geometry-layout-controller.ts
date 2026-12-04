@@ -281,6 +281,47 @@ export class GeometryLayoutController {
     return frozen > 0 ? (this.visible_column_indices[frozen] ?? Number.MAX_SAFE_INTEGER) : 0;
   }
 
+  /**
+   * Whether the shown sheet is right to left (`Sheet.rightToLeft`); the grid
+   * sets it as it shows the sheet. The layout stays left to right and the
+   * screen mirrors it about the viewport, so a box at layout `x`, `w` wide
+   * shows at `width - x - w`. The cell layers take that mirror as a CSS
+   * `scale: -1 1`; everything else that crosses between layout and screen
+   * goes through the methods below.
+   */
+  rightToLeft = false;
+
+  /** The screen left of the layout box from `x`, `w` wide, in a viewport `width` wide. */
+  mirrorX(x: number, w: number, width: number): number {
+    return this.rightToLeft ? width - x - w : x;
+  }
+
+  /** The layout x of `clientX` over the viewport whose client box is `viewport`. */
+  viewportX(clientX: number, viewport: { readonly left: number; readonly right: number }): number {
+    return this.rightToLeft ? viewport.right - clientX : clientX - viewport.left;
+  }
+
+  /** The layout scroll of `scroller`, which scrolls natively right to left on such a sheet. */
+  scrollLeftOf(scroller: HTMLElement): number {
+    return this.rightToLeft ? Math.abs(scroller.scrollLeft) : scroller.scrollLeft;
+  }
+
+  setScrollLeft(scroller: HTMLElement, scrollLeft: number): void {
+    scroller.scrollLeft = this.rightToLeft ? -scrollLeft : scrollLeft;
+  }
+
+  /**
+   * A move along the screen's x as a move along the layout's: a pointer's
+   * travel, or the column step of the Right (1) or Left (-1) arrow key,
+   * which goes toward the screen side it names. A right-to-left sheet
+   * reverses it.
+   */
+  layoutDx(dx: 1 | -1): 1 | -1;
+  layoutDx(dx: number): number;
+  layoutDx(dx: number): number {
+    return this.rightToLeft ? -dx : dx;
+  }
+
   /** The split the sheet shows: none while it has frozen panes, which take its place, as in Excel. */
   split(): SheetSplit | null {
     const split = this.options.split();

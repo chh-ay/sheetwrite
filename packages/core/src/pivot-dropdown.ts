@@ -91,8 +91,8 @@ function pivot_request(
   // An item shows as its pivot label does: in its first cell's format, else
   // its field's source format (pivot-labels.ts), so a date field lists dates.
   const axis_formats = engine?.pivotAxisFormats(pivot);
-  const axis = button.axis === "rows" ? pivot.rows : pivot.columns;
-  const field_format = (button.axis === "rows" ? axis_formats?.rows : axis_formats?.columns)?.[
+  const axis = button.axis === "columns" ? pivot.columns : pivot.rows;
+  const field_format = (button.axis === "columns" ? axis_formats?.columns : axis_formats?.rows)?.[
     axis.indexOf(field)
   ];
   const item_formats = formats.map((code) => code ?? field_format);
@@ -113,6 +113,32 @@ function pivot_request(
     if (result.status === "rejected") host.alert("PivotTable", result.issues[0]?.message ?? "");
   };
   const others = cleared(pivot, field);
+  if (button.axis === "filters") {
+    // A report filter keeps its field in the Filters area: its list always
+    // stays, and it has no sort, label or value filters, as Excel's.
+    return {
+      anchor,
+      header: caption(field),
+      kind,
+      values,
+      kept: named ? values.filter((value) => named.has(value)) : null,
+      filter: undefined,
+      format,
+      isDate: () => kind === "date",
+      parse: (text) => text,
+      canSort: false,
+      sort: () => {},
+      apply: (filter) =>
+        change({
+          ...others,
+          filters: [
+            ...(others.filters ?? []),
+            { field, values: filter?.kind === "values" ? [...filter.values] : values.slice() },
+          ],
+        }),
+      closed: () => host.host.focus({ preventScroll: true }),
+    };
+  }
   const label_filter = pivot.labelFilters?.find((filter) => filter.field === field);
   const value_filter = pivot.valueFilters?.find((filter) => filter.field === field);
   return {
@@ -130,7 +156,10 @@ function pivot_request(
     },
     // A read-only grid sorts nothing, as its Sort commands are off.
     canSort: !grid.getCommandState("sortAsc").disabled,
-    sort: (ascending) => change(setSortOrder(pivot, button.axis, field, !ascending)),
+    sort: (ascending) =>
+      change(
+        setSortOrder(pivot, button.axis === "columns" ? "columns" : "rows", field, !ascending),
+      ),
     // As Excel allows one filter per field, a list of items replaces a label
     // or value filter; a list that keeps everything drops only the list.
     apply: (filter) =>

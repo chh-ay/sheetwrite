@@ -79,7 +79,7 @@ export class SplitBars {
     const width = scroller.clientWidth;
     const height = scroller.clientHeight;
     const y = geometry.screenRowTop(cell.row, geometry.toContent(scroller.scrollTop));
-    const x = geometry.screenColumnLeft(cell.col, scroller.scrollLeft);
+    const x = geometry.screenColumnLeft(cell.col, geometry.scrollLeftOf(scroller));
     const splits_rows = y > theme.headerHeight && y < height - SPLIT_BAR_SIZE;
     const splits_columns = x > theme.rowHeaderWidth && x < width - SPLIT_BAR_SIZE;
     this.set(
@@ -112,16 +112,24 @@ export class SplitBars {
 
   /** Place the bars where the active sheet's split is, or hide them without one. */
   sync(): void {
-    const { geometry, scroller } = this.host;
+    const { geometry, scroller, viewport } = this.host;
     const theme = this.host.theme();
-    place_bar(this.row_bar, geometry.rowPanes(), theme.headerHeight, scroller.clientWidth, true);
-    place_bar(
-      this.column_bar,
-      geometry.columnPanes(),
-      theme.rowHeaderWidth,
-      scroller.clientHeight,
-      false,
-    );
+    const rows = geometry.rowPanes();
+    const columns = geometry.columnPanes();
+    // A right-to-left sheet mirrors the layout about the viewport.
+    const width = viewport.clientWidth;
+    place_bar(this.row_bar, rows.split, {
+      left: geometry.mirrorX(0, scroller.clientWidth, width),
+      top: theme.headerHeight + rows.lead,
+      width: scroller.clientWidth,
+      height: SPLIT_BAR_SIZE,
+    });
+    place_bar(this.column_bar, columns.split, {
+      left: geometry.mirrorX(theme.rowHeaderWidth + columns.lead, SPLIT_BAR_SIZE, width),
+      top: 0,
+      width: SPLIT_BAR_SIZE,
+      height: scroller.clientHeight,
+    });
   }
 
   destroy(): void {
@@ -141,7 +149,7 @@ export class SplitBars {
     const before_rows = { ...geometry.rowPanes() };
     const before_columns = { ...geometry.columnPanes() };
     const row_scroll = trailingScroll(before_rows, geometry.toContent(scroller.scrollTop));
-    const column_scroll = trailingScroll(before_columns, scroller.scrollLeft);
+    const column_scroll = trailingScroll(before_columns, geometry.scrollLeftOf(scroller));
     this.host.setSplit(split, (rows, columns) => {
       const view = geometry.splitView;
       if (rows.split && before_rows.lead === 0) view.top = row_scroll;
@@ -193,7 +201,9 @@ export class SplitBars {
       const next = { ...split };
       // The pointer holds the bar by its middle.
       if (axis === "rows" || both) next.y = moved.clientY - box.top - SPLIT_BAR_SIZE / 2;
-      if (axis === "columns" || both) next.x = moved.clientX - box.left - SPLIT_BAR_SIZE / 2;
+      if (axis === "columns" || both) {
+        next.x = this.host.geometry.viewportX(moved.clientX, box) - SPLIT_BAR_SIZE / 2;
+      }
       this.set(this.kept(next));
     };
     const end = (): void => {
@@ -239,7 +249,7 @@ export class SplitBars {
     const theme = this.host.theme();
     const box = viewport.getBoundingClientRect();
     const y = event.clientY - box.top - theme.headerHeight;
-    const x = event.clientX - box.left - theme.rowHeaderWidth;
+    const x = geometry.viewportX(event.clientX, box) - theme.rowHeaderWidth;
     const view = geometry.splitView;
     // A press on the headers keeps that axis's active pane.
     if (rows.split && y >= 0) view.leadRowActive = y < rows.lead;
@@ -256,7 +266,7 @@ export class SplitBars {
     const theme = this.host.theme();
     const box = viewport.getBoundingClientRect();
     const y = event.clientY - box.top - theme.headerHeight;
-    const x = event.clientX - box.left - theme.rowHeaderWidth;
+    const x = geometry.viewportX(event.clientX, box) - theme.rowHeaderWidth;
     const over_top = rows.split && y >= 0 && y < rows.lead;
     const over_left = columns.split && x >= 0 && x < columns.lead;
     if (!over_top && !over_left) return;
@@ -281,7 +291,7 @@ export class SplitBars {
     } else if (dy !== 0) scroller.scrollTop += dy;
     if (over_left) {
       const right = geometry.columnLeft(geometry.lastColumn() + 1) - columns.lead;
-      view.left = Math.max(0, Math.min(right, view.left + dx));
+      view.left = Math.max(0, Math.min(right, view.left + geometry.layoutDx(dx)));
     } else if (dx !== 0) scroller.scrollLeft += dx;
     geometry.paneVersion += 1;
     this.host.scheduleRender();
@@ -300,23 +310,18 @@ function kept_scroll(before: PaneAxis, after: PaneAxis, paint_scroll: number): n
   return Math.max(0, paint_scroll + bar_shift + after.start - after.shift);
 }
 
-/** Show `bar` across the window at the boundary of `axis` when it is a split, else hide it. */
+/** Show `bar` at `box`, in viewport pixels, while its axis is split, else hide it. */
 function place_bar(
   bar: HTMLDivElement,
-  axis: PaneAxis,
-  header: number,
-  length: number,
-  is_row_bar: boolean,
+  shown: boolean,
+  box: { left: number; top: number; width: number; height: number },
 ): void {
-  bar.hidden = !axis.split;
-  if (!axis.split) return;
-  const offset = `${header + axis.lead}px`;
-  const extent = `${Math.max(0, length)}px`;
-  const size = `${SPLIT_BAR_SIZE}px`;
-  bar.style.top = is_row_bar ? offset : "0";
-  bar.style.left = is_row_bar ? "0" : offset;
-  bar.style.width = is_row_bar ? extent : size;
-  bar.style.height = is_row_bar ? size : extent;
+  bar.hidden = !shown;
+  if (!shown) return;
+  bar.style.left = `${box.left}px`;
+  bar.style.top = `${box.top}px`;
+  bar.style.width = `${Math.max(0, box.width)}px`;
+  bar.style.height = `${box.height}px`;
 }
 
 /** `position` when the bar there lies between `start` and `end`, else 0 (no bar). */

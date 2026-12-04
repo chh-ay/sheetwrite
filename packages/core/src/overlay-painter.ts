@@ -321,6 +321,8 @@ export interface OverlayPainterDeps {
   autoFillTarget: () => SelRect | null;
   /** Open Auto Fill Options at a viewport point, below its button. */
   openAutoFillOptions: (clientX: number, clientY: number) => void;
+  /** The layout x of a client x over the viewport box `viewport` (see `GeometryLayoutController.viewportX`). */
+  viewportX: (clientX: number, viewport: DOMRect) => number;
   icons: () => IconOverrides | undefined;
   searchMatches: () => SearchMatchSet;
   searchActive: () => number;
@@ -706,7 +708,7 @@ export class OverlayPainter {
   private presence_actor_at(client_x: number, client_y: number): string | null {
     if (this.presence_hit_count === 0) return null;
     const bounds = this.overlay.getBoundingClientRect();
-    const x = client_x - bounds.left;
+    const x = this.deps.viewportX(client_x, bounds);
     const y = client_y - bounds.top;
     for (let index = this.presence_hit_count - 1; index >= 0; index--) {
       const box = this.presence_hit_boxes[index];
@@ -1738,7 +1740,7 @@ export class OverlayPainter {
     element.hidden = false;
     element.textContent = tip.text;
     // Below and right of the pointer, clear of the crosshair.
-    element.style.transform = `translate(${tip.x + 12}px, ${tip.y + 16}px)`;
+    element.style.translate = `${tip.x + 12}px ${tip.y + 16}px`;
   }
 
   /** The Auto Fill Options button just outside the bottom-right corner of the last fill. */
@@ -1787,7 +1789,7 @@ export class OverlayPainter {
       this.auto_fill_button = button;
     }
     button.hidden = false;
-    button.style.transform = `translate(${x}px, ${y}px)`;
+    button.style.translate = `${x}px ${y}px`;
   }
 
   private paint_flash(
@@ -1958,8 +1960,12 @@ export class OverlayPainter {
     if (sheet.kind === "dashboard") return;
     for (const pivot of sheet.pivots ?? []) {
       if (pivot.rows.length > 0 || pivot.columns.length > 0 || pivot.values.length > 0) continue;
-      const first = this.deps.toViewRow(pivot.anchor.row);
-      const last_row = Math.min(pivot.anchor.row + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
+      // The report filter rows, one per Filters field and a blank row after
+      // them, stay above the box, as the engine lays them out.
+      const filters = pivot.filters?.length ?? 0;
+      const top = pivot.anchor.row + (filters === 0 ? 0 : filters + 1);
+      const first = this.deps.toViewRow(top);
+      const last_row = Math.min(top + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
       const last_col =
         Math.min(pivot.anchor.col + PIVOT_PLACEHOLDER_COLS, sheet.columns.length) - 1;
       const last = this.deps.toViewRow(last_row);
@@ -1982,6 +1988,7 @@ export class OverlayPainter {
       ];
       for (const [top, line_height, text] of lines) {
         const line = this.acquire_rect(start.x, top, width, line_height, "", "transparent");
+        line.className = "sheetwrite-pivot-placeholder-text";
         line.style.outlineStyle = "none";
         line.style.font = theme.font;
         line.style.color = theme.fg;
