@@ -10,7 +10,7 @@ use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{payload_num, payload_str_id, values_changed, values_revision};
 use crate::memory::{StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::matches_needle;
 use crate::sheet::{formula_error_with_entry, SheetData};
@@ -217,52 +217,60 @@ struct CondRule {
     /// ([`same_across_row`]), so a window reads it once per row. It sits in
     /// the rule's padding, so a rule takes no more memory for it.
     same_across_row: bool,
-    /// What the rule last read from its range, and the revision of the
-    /// sheet's cells it read it at.
-    stats: RefCell<Option<CachedStats>>,
 }
 
-/// Range statistics shared by the windows read at one revision of the cells.
+/// Range statistics shared by the windows read at one value revision.
 type SharedStats = Rc<RangeStats>;
-/// A revision of a sheet's cells and the statistics read at it.
-type CachedStats = (u64, SharedStats);
 /// A rule that reaches a window, with what it read from its range.
 type WindowRule<'a> = (&'a CondRule, Option<SharedStats>);
+/// The value revision the cached statistics were read at, and each rule's,
+/// by the rule's address.
+type StatsCache = (u64, FxHashMap<usize, SharedStats>);
+
+thread_local! {
+    /// What rules read from their ranges at one value revision
+    /// ([`crate::cells::values_revision`]). It holds entries only while rules
+    /// that read their range are being drawn, and empties at the first read
+    /// after any change, so a rule never meets a stale entry. A rule's
+    /// address names it: a new rule takes an address only after rules
+    /// change, which takes a new revision.
+    static RANGE_STATS: RefCell<StatsCache> = RefCell::new((0, FxHashMap::default()));
+}
 
 impl CondRule {
     /// What the rule reads from its whole range; none for a rule that reads
-    /// only its own cell. It is kept until the sheet's cells take a new
-    /// revision ([`crate::cells::CellStorage::revision`]), which every call
-    /// that can change a value does, so windows read while nothing changes
-    /// (scrolling) share one read and an edit is never missed. A scale with
-    /// a formula threshold reads other cells too, so it reads again for each
-    /// window.
+    /// only its own cell. Windows read while nothing changes (scrolling)
+    /// share one read ([`RANGE_STATS`]). A scale with a formula threshold
+    /// reads other cells too, so it reads again for each window.
     fn range_stats(
         &self,
         store: &CellStore,
         sheet: usize,
         results: &mut FormulaResults,
     ) -> Option<SharedStats> {
-        let revision = store.sheets.get(sheet).map(|data| data.cells.revision());
-        let cached = self
-            .stats
-            .borrow()
-            .as_ref()
-            .filter(|(at, _)| Some(*at) == revision)
-            .map(|(_, stats)| Rc::clone(stats));
-        if cached.is_some() {
-            return cached;
-        }
-        let stats = Rc::new(RangeStats::read(store, sheet, self, results)?);
         let reads_only_its_range = if let CondPred::Scale(points) = &self.pred {
             points.iter().all(|point| point.formula.is_none())
         } else {
             true
         };
-        if let (Some(read_at), true) = (revision, reads_only_its_range) {
-            *self.stats.borrow_mut() = Some((read_at, Rc::clone(&stats)));
+        if !reads_only_its_range {
+            return RangeStats::read(store, sheet, self, results).map(Rc::new);
         }
-        Some(stats)
+        let key = std::ptr::from_ref(self) as usize;
+        let revision = values_revision();
+        RANGE_STATS.with_borrow_mut(|(read_at, cache)| {
+            if *read_at != revision {
+                *read_at = revision;
+                cache.clear();
+                cache.shrink_to_fit();
+            }
+            if let Some(stats) = cache.get(&key) {
+                return Some(Rc::clone(stats));
+            }
+            let stats = Rc::new(RangeStats::read(store, sheet, self, results)?);
+            cache.insert(key, Rc::clone(&stats));
+            Some(stats)
+        })
     }
 }
 
@@ -484,10 +492,11 @@ impl CellStore {
                 pred,
                 stop_if_true: flag & FLAG_STOP_IF_TRUE != 0,
                 same_across_row: row_invariant,
-                stats: RefCell::new(None),
             });
         }
 
+        // Rules are read from their ranges again ([`RANGE_STATS`]).
+        values_changed();
         self.conditional_rules.by_sheet.insert(sheet, rules);
     }
 }

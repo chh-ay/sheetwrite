@@ -184,19 +184,27 @@ pub(crate) struct CellStorage {
     /// Dense slots with the CALCULATED bit. At zero, `invalidate_derived`
     /// skips its scan, so a literal-only sheet invalidates in constant time.
     dense_calculated_cells: usize,
-    /// Changes with every call that can change a value the sheet shows or
-    /// holds loaded: writes, calculated values, structure, loaded pages and
-    /// string ids. Taken from one workbook-wide counter, so a revision is
-    /// never reused, not even by a sheet that replaces another. Readers that
-    /// cache what they read from the cells key the cache on it.
-    revision: u64,
 }
 
-/// The counter [`CellStorage::revision`] takes its values from.
-static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+/// The value revision: it changes with every call that can change a value
+/// any sheet shows or holds loaded (writes, calculated values, structure,
+/// loaded pages, string ids, a new sheet) and with every conditional-rule
+/// change, and is never reused. It lives outside the cells, so tracking it
+/// costs no heap memory. Readers that cache what they read from the cells
+/// key the cache on it.
+static VALUES_REVISION: AtomicU64 = AtomicU64::new(1);
 
-fn next_revision() -> u64 {
-    NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
+/// The current value revision ([`VALUES_REVISION`]): equal at two reads
+/// only when no call between them could change what any cells hold.
+#[inline]
+pub(crate) fn values_revision() -> u64 {
+    VALUES_REVISION.load(Ordering::Relaxed)
+}
+
+/// Takes a new value revision: a call that can change a value starts with it.
+#[inline]
+pub(crate) fn values_changed() {
+    VALUES_REVISION.fetch_add(1, Ordering::Relaxed);
 }
 
 impl CellStorage {
@@ -241,6 +249,7 @@ impl CellStorage {
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {
         let (kind, payload, style) = try_dense_buffers(n_cols, row_count)?;
 
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -249,13 +258,13 @@ impl CellStorage {
             style,
             paged: None,
             dense_calculated_cells: 0,
-            revision: next_revision(),
         })
     }
 
     /// A sheet whose cells live in local pages: no datasource, every cell
     /// loaded. The store checks its workbook's local-cell limit first.
     pub(crate) fn try_new_local(n_cols: usize, row_count: usize) -> Result<Self, String> {
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -264,7 +273,6 @@ impl CellStorage {
             style: Vec::new(),
             paged: Some(Box::new(PagedStorage::new_local(LOCAL_PAGE_CHUNK_ROWS)?)),
             dense_calculated_cells: 0,
-            revision: next_revision(),
         })
     }
 
@@ -275,6 +283,7 @@ impl CellStorage {
         byte_budget: usize,
         max_dirty_cells: usize,
     ) -> Result<Self, String> {
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -287,7 +296,6 @@ impl CellStorage {
                 max_dirty_cells,
             )?)),
             dense_calculated_cells: 0,
-            revision: next_revision(),
         })
     }
 
@@ -1319,17 +1327,9 @@ impl CellStorage {
         self.row_count
     }
 
-    /// The value revision ([`Self::revision`] field): equal at two reads
-    /// only when no call between them could change what the cells hold.
     #[inline]
-    pub(crate) const fn revision(&self) -> u64 {
-        self.revision
-    }
-
-    /// Takes a new value revision: a call that can change a value starts with it.
-    #[inline]
-    fn changed(&mut self) {
-        self.revision = next_revision();
+    fn changed(&self) {
+        values_changed();
     }
 
     pub(crate) fn remove_calculated(&mut self, index: usize) {

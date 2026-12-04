@@ -75,6 +75,7 @@ impl CellStorage {
             }
         }
 
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -83,7 +84,6 @@ impl CellStorage {
             style,
             paged,
             dense_calculated_cells,
-            revision: next_revision(),
         })
     }
 }
