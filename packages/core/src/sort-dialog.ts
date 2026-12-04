@@ -17,7 +17,7 @@ import { readRowValues } from "./data-window-reads.js";
 import { dialogCheckbox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { type DropdownOption, dropdown } from "./dropdown.js";
-import { numberFormatDateKind } from "./general-entry.js";
+import { numberFormatDateKind } from "./number-format-kind.js";
 import { looksLikeHeader } from "./sort-target.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 

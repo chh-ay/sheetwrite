@@ -23,7 +23,7 @@ const CONTROLS = "button, input, textarea, select, [role=combobox], [role=tab], 
 const OPEN_DIALOG = "dialog[open]";
 const OPEN_PANEL = ".sheetwrite-panel-host:not([hidden])";
 const BOOT_TIMEOUT_MS = 30_000;
-/** Two showcases and five surfaces, each opened in turn. */
+/** Two showcases and eight surfaces, each opened in turn. */
 const AUDIT_TIMEOUT_MS = 120_000;
 
 /**
@@ -156,10 +156,27 @@ async function pivot_problems(page: Page): Promise<string[]> {
     grid.setSelection({ kind: "cell", addr: { sheet: "summary", row: 2, col: 1 } });
     grid.actions.showPivotFields();
   });
-  await expect(page.locator(OPEN_PANEL)).toBeVisible();
-  return (await overflowing_controls(page, OPEN_PANEL)).map(
+  const panel = page.locator(OPEN_PANEL);
+  await expect(panel).toBeVisible();
+  const problems = (await overflowing_controls(page, OPEN_PANEL)).map(
     (problem) => `PivotTable Fields: ${problem}`,
   );
+  // Each settings form opens under its entry, in the panel.
+  for (const [area, settings] of [
+    ["Values", "Value Field Settings…"],
+    ["Rows", "Field Settings…"],
+  ] as const) {
+    await panel
+      .getByRole("button", { name: new RegExp(` in ${area} actions$`) })
+      .first()
+      .click();
+    await page.getByRole("menuitem", { name: settings, exact: true }).click();
+    await expect(panel.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+    for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
+      problems.push(`${settings}: ${problem}`);
+    }
+  }
+  return problems;
 }
 
 test.describe("on a phone with a touch screen", () => {
