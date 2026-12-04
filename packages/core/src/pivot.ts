@@ -1479,7 +1479,7 @@ export function encodePivotPayload(
       }
     }
 
-    encodePivotCalculations(pivot, numbers, text, push_scalar);
+    encodePivotCalculations(pivot, numbers, text, push_scalar, pivot === pivots.at(-1));
   }
 
   return { numbers: Float64Array.from(numbers), strings };

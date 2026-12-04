@@ -430,15 +430,24 @@ export type PushScalar = (value: CellScalar) => void;
 /**
  * Appends the groups, calculated fields, Show Values As and sorts by value
  * of `pivot` to the `setPivots` wire numbers, after the value filters;
- * twin of the engine's `Payload::groups` and the readers after it.
+ * twin of the engine's `Payload::groups` and the readers after it. The
+ * `last` pivot of a payload without any ends after its value filters, which
+ * the engine reads as none, so a one-pivot payload without them is the one
+ * engines before these calculations read.
  */
 export function encodePivotCalculations(
   pivot: PivotDefinition,
   numbers: number[],
   text: (value: string) => number,
   push_scalar: PushScalar,
+  last: boolean,
 ): void {
   const groups = pivot.groups ?? [];
+  const calculated = pivot.calculatedFields ?? [];
+  const shows = pivot.values.some((value) => !("measure" in value) && value.showValuesAs);
+  const by_value = (pivot.sort ?? []).filter((sort) => sort.byValue !== undefined);
+  const none = groups.length === 0 && calculated.length === 0 && !shows && by_value.length === 0;
+  if (last && none) return;
   numbers.push(groups.length);
   for (const group of groups) {
     numbers.push(group.field);
@@ -461,12 +470,12 @@ export function encodePivotCalculations(
     }
   }
 
-  const calculated = pivot.calculatedFields ?? [];
   numbers.push(calculated.length);
   for (const field of calculated) numbers.push(text(field.name), text(field.formula));
 
-  numbers.push(pivot.values.length);
-  for (const value of pivot.values) {
+  // Show Values As: none, or one entry per value field.
+  numbers.push(shows ? pivot.values.length : 0);
+  for (const value of shows ? pivot.values : []) {
     const show = "measure" in value ? undefined : value.showValuesAs;
     const item = show?.baseItem;
     numbers.push(show ? SHOW_AS_CODES[show.calculation] : 0, show?.baseField ?? NO_SLOT);
@@ -477,7 +486,6 @@ export function encodePivotCalculations(
     push_scalar(typeof item === "object" ? item.item : null);
   }
 
-  const by_value = (pivot.sort ?? []).filter((sort) => sort.byValue !== undefined);
   numbers.push(by_value.length);
   for (const sort of by_value) {
     const column = sort.byValue?.column ?? [];
