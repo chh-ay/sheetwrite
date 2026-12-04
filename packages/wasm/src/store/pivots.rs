@@ -821,18 +821,18 @@ impl Pending {
         !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
     }
 
-    /// Brings `cache`, kept for `definition` over the same source bounds, up
-    /// to date with this work on `source`. Returns `false` when it has to be
-    /// built again: value filters and automatic grouping bounds depend on the
-    /// whole source, a calculated field resolves its names against the
-    /// headers, and a cache may fail to take its new filters.
+    /// Brings the `kept` cache, built for `definition` over the same source
+    /// bounds, up to date with this work on `source`. Returns `false` when it
+    /// has to be built again: value filters and automatic grouping bounds
+    /// depend on the whole source, a calculated field resolves its names
+    /// against the headers, and a cache may fail to take its new filters.
     fn apply(
         &mut self,
-        cache: Option<&mut PivotCache>,
+        kept: Option<&mut PivotCache>,
         definition: &PivotDefinition,
         source: &impl PivotSource,
     ) -> bool {
-        let Some(cache) = cache else {
+        let Some(cache) = kept else {
             return false;
         };
         if self.rebuild || definition.rebuilds_on_edit(self.headers) {
