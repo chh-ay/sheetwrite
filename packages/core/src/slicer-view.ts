@@ -140,8 +140,9 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
     list.className = "sheetwrite-slicer-items";
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-multiselectable", "true");
-    list.style.gridTemplateColumns = `repeat(${current.columns ?? 1}, minmax(0, ${current.buttonWidth === undefined ? "1fr" : `${current.buttonWidth}px`
-      }))`;
+    list.style.gridTemplateColumns = `repeat(${current.columns ?? 1}, minmax(0, ${
+      current.buttonWidth === undefined ? "1fr" : `${current.buttonWidth}px`
+    }))`;
     list.style.setProperty(
       "--sheetwrite-slicer-button-height",
       `${current.buttonHeight ?? DEFAULT_BUTTON_HEIGHT}px`,
@@ -192,7 +193,7 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
 }
 
 /** One period of a timeline band: its first and last day, and its labels. */
-export interface TimelinePeriod {
+interface TimelinePeriod {
   readonly start: number;
   readonly end: number;
   /** The period's own label, such as `JAN`, `Q1`, `2024` or `15`. */
@@ -231,11 +232,7 @@ function month_serial(year: number, month: number): number {
  * The periods of a timeline from the day `first` through the day `last`,
  * whole periods of `level`, as Excel's band shows them.
  */
-export function timelinePeriods(
-  first: number,
-  last: number,
-  level: TimelineLevel,
-): TimelinePeriod[] {
+function timeline_periods(first: number, last: number, level: TimelineLevel): TimelinePeriod[] {
   const periods: TimelinePeriod[] = [];
   if (level === "days") {
     for (let day = Math.floor(first); day <= Math.floor(last); day++) {
@@ -356,7 +353,7 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     band.dataset.scrollbar = String(current.showScrollbar !== false);
     band.setAttribute("role", "listbox");
     band.setAttribute("aria-label", caption_of(context, current));
-    const periods = dates === null ? [] : timelinePeriods(dates.first, dates.last, level);
+    const periods = dates === null ? [] : timeline_periods(dates.first, dates.last, level);
     let anchor: TimelinePeriod | null = null;
     const pick = (period: TimelinePeriod, extend: boolean): void => {
       const from = extend && anchor !== null ? anchor : period;
