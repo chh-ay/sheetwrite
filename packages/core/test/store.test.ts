@@ -1654,7 +1654,7 @@ describe("validation, protection, and notes metadata", () => {
     }
   });
 
-  it("asks the host's resolver about protected local edits and not about remote ones", () => {
+  it("denies protected local mutations by default and delegates permission to the host", () => {
     const workbook = makeWorkbook(3);
     workbook.sheets[0]!.protectedRanges = [
       {
@@ -1664,6 +1664,14 @@ describe("validation, protection, and notes metadata", () => {
       },
     ];
     const store = new SheetwriteStore(workbook);
+    const denied = store.applyTransaction({
+      patches: [set_literal(addr(0, 0), "blocked")],
+    });
+    expect(denied.status).toBe("rejected");
+    expect(denied.status === "rejected" ? denied.issues : []).toMatchObject([
+      { kind: "protection", protectedRangeId: "locked", operationIndex: 0 },
+    ]);
+
     const requests: string[] = [];
     store.setProtectionResolver((request) => {
       requests.push(`${request.commitReason}:${request.protectedRange.id}`);
