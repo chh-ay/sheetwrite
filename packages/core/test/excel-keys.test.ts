@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
+import { listFunctions } from "../src/functions.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -350,6 +351,24 @@ describe("the cell editor", () => {
     press("Enter");
     expect(formula(4, 2)).toBe("=SUMM(A1:A3)");
     expect(active()).toEqual({ sheet: "s1", row: 5, col: 2 });
+  });
+
+  it.each([
+    ["a value where a reference must be", '=COUNTIF(1/0,">1")', "COUNTIF needs a reference here"],
+    ["an argument to a function that takes none", "=PI(1)", "PI takes at most 0 arguments."],
+    ["a call short of arguments", "=AND()", "AND needs at least 1 argument."],
+  ])("refuses %s, as Excel does at entry", async (_case, entry, problem) => {
+    select(3, 2);
+    type(entry);
+    // The argument counts come from the function list, which loads with the edit.
+    await listFunctions(store);
+    press("Enter");
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    expect(dialog.textContent).toContain(`There's a problem with this formula. ${problem}`);
+    await answerDialog(host, "OK");
+    expect(editor()?.value).toBe(entry);
+    expect(value(3, 2)).toBe("Phnom Penh");
+    press("Escape");
   });
 });
 
