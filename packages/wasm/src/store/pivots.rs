@@ -109,6 +109,10 @@ const BASE_ITEM_NEXT: u32 = 3;
 const FIELD_NAME_NUMBERS: usize = 2;
 const ITEM_NAME_NUMBERS: usize = 4;
 const COLLAPSED_NUMBERS: usize = 3;
+/// `pivotQuery`'s questions: what a cell is, Show Details' rows, +/- buttons.
+const QUERY_CELL_PATH: u32 = 0;
+const QUERY_DETAIL_ROWS: u32 = 1;
+const QUERY_EXPAND_BUTTONS: u32 = 2;
 
 /// The wire value of a value field without a custom name, and of any other
 /// absent text.
@@ -1260,63 +1264,27 @@ impl CellStore {
         self.pivot_row_depths_family(sheet, index, start, end)
     }
 
-    /// What output cell (`row`, `col`), counted from the anchor, of pivot
-    /// `index` on `sheet` is, for core's in-grid commands, in a
-    /// `PivotOutput`'s cells. First come the info words as numbers: area,
-    /// slot + 1, field axis (0 none, 1 rows, 2 columns), field depth, page
-    /// field + 1, row item count and column item count, then each row
-    /// item's field and each column item's field, outermost first. The
-    /// items' keys follow in the same order. Areas: 0 outside, 1 report
-    /// filter, 2 row caption, 3 column caption, 4 value caption, 5 row
-    /// label, 6 column label, 7 value, 8 blank. No cells while the pivot has
-    /// no layout.
-    #[wasm_bindgen(js_name = pivotCellPath)]
-    pub fn pivot_cell_path(
+    /// One of core's in-grid questions about pivot `index` on `sheet`, as a
+    /// `PivotOutput`'s cells, by `query`: `QUERY_CELL_PATH` (what output
+    /// cell `first`, `second` is; see `pivot_cell_path`),
+    /// `QUERY_DETAIL_ROWS` (the source rows behind that value cell; see
+    /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
+    /// output rows `first..second`; see `pivot_expand_buttons`). One export
+    /// for the three keeps the primary module small. No cells for another
+    /// query or while the pivot has no layout.
+    #[wasm_bindgen(js_name = pivotQuery)]
+    pub fn pivot_query(
         &self,
         sheet: usize,
         index: usize,
-        row: usize,
-        col: usize,
+        query: u32,
+        first: usize,
+        second: usize,
     ) -> PivotOutput {
         if self.pivots.is_none() {
             return PivotOutput::default();
         }
-        self.pivot_cell_path_family(sheet, index, row, col)
-    }
-
-    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
-    /// `sheet`, ascending, counted from the source's first data row (a model
-    /// source's base table): Excel's Show Details. Empty for any other cell.
-    #[wasm_bindgen(js_name = pivotDetailRows)]
-    pub fn pivot_detail_rows(
-        &self,
-        sheet: usize,
-        index: usize,
-        row: usize,
-        col: usize,
-    ) -> Vec<u32> {
-        if self.pivots.is_none() {
-            return Vec::new();
-        }
-        self.pivot_detail_rows_family(sheet, index, row, col)
-    }
-
-    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
-    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
-    /// the anchor, `depth` that of the item's field; empty while the pivot
-    /// has no layout.
-    #[wasm_bindgen(js_name = pivotExpandButtons)]
-    pub fn pivot_expand_buttons(
-        &self,
-        sheet: usize,
-        index: usize,
-        start: usize,
-        end: usize,
-    ) -> Vec<u32> {
-        if self.pivots.is_none() {
-            return Vec::new();
-        }
-        self.pivot_expand_buttons_family(sheet, index, start, end)
+        self.pivot_query_family(sheet, index, query, (first, second))
     }
 }
 
@@ -1448,7 +1416,39 @@ impl CellStore {
     }
 
     #[inline(never)]
-    fn pivot_cell_path_family(
+    fn pivot_query_family(
+        &self,
+        sheet: usize,
+        index: usize,
+        query: u32,
+        (first, second): (usize, usize),
+    ) -> PivotOutput {
+        if query == QUERY_CELL_PATH {
+            return self.pivot_cell_path(sheet, index, first, second);
+        }
+        let words = if query == QUERY_DETAIL_ROWS {
+            self.pivot_detail_rows(sheet, index, first, second)
+        } else if query == QUERY_EXPAND_BUTTONS {
+            self.pivot_expand_buttons(sheet, index, first, second)
+        } else {
+            Vec::new()
+        };
+        let mut output = PivotOutput::default();
+        for word in words {
+            output.push(&Value::Number(f64::from(word)));
+        }
+        output
+    }
+
+    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// `index` on `sheet` is, as cells. First come the info words as
+    /// numbers: area, slot + 1, field axis (0 none, 1 rows, 2 columns),
+    /// field depth, page field + 1, row item count and column item count,
+    /// then each row item's field and each column item's field, outermost
+    /// first. The items' keys follow in the same order. Areas: 0 outside, 1
+    /// report filter, 2 row caption, 3 column caption, 4 value caption, 5
+    /// row label, 6 column label, 7 value, 8 blank.
+    pub(crate) fn pivot_cell_path(
         &self,
         sheet: usize,
         index: usize,
@@ -1462,8 +1462,10 @@ impl CellStore {
         output
     }
 
-    #[inline(never)]
-    fn pivot_detail_rows_family(
+    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// `sheet`, ascending, counted from the source's first data row (a model
+    /// source's base table): Excel's Show Details. Empty for any other cell.
+    pub(crate) fn pivot_detail_rows(
         &self,
         sheet: usize,
         index: usize,
@@ -1482,8 +1484,10 @@ impl CellStore {
         }
     }
 
-    #[inline(never)]
-    fn pivot_expand_buttons_family(
+    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
+    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// the anchor, `depth` that of the item's field.
+    pub(crate) fn pivot_expand_buttons(
         &self,
         sheet: usize,
         index: usize,

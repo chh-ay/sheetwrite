@@ -302,7 +302,11 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "mixed",
 ];
 
-/** Info words of `pivotCellPath` before the item fields: area, slot, axis, depth, page, item counts. */
+/** `pivotQuery`'s questions, twins of `QUERY_*` in the engine's `store/pivots.rs`. */
+const QUERY_CELL_PATH = 0;
+const QUERY_DETAIL_ROWS = 1;
+const QUERY_EXPAND_BUTTONS = 2;
+/** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
 const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
 const BUTTON_STRIDE = 4;
@@ -2099,7 +2103,7 @@ export class StoreDataEngine {
 
   /**
    * What sheet cell (`row`, `col`) of the computed pivot with `id` on
-   * `sheet` is, as the engine lays the pivot out (`pivotCellPath`): the
+   * `sheet` is, as the engine lays the pivot out (`pivotQuery`): the
    * pivot's status record, the path's info and its item keys, row items
    * first. Null for a pivot that shows an error, and outside its output.
    */
@@ -2117,7 +2121,8 @@ export class StoreDataEngine {
       return null;
     }
 
-    const path = this.wasm.pivotCellPath(this.sheets.handleOf(sheet), index, out_row, out_col);
+    const handle = this.sheets.handleOf(sheet);
+    const path = this.wasm.pivotQuery(handle, index, QUERY_CELL_PATH, out_row, out_col);
     try {
       const kinds = path.takeKinds();
       const numbers = path.takeNumbers();
@@ -2150,12 +2155,8 @@ export class StoreDataEngine {
     const placed = this.placed_pivot(sheet, id);
     if (placed === null) return null;
     const { index, record } = placed;
-    return this.wasm.pivotDetailRows(
-      this.sheets.handleOf(sheet),
-      index,
-      row - record.row,
-      col - record.col,
-    );
+    const handle = this.sheets.handleOf(sheet);
+    return this.query_words(handle, index, QUERY_DETAIL_ROWS, row - record.row, col - record.col);
   }
 
   /**
@@ -2241,8 +2242,24 @@ export class StoreDataEngine {
     const first = Math.max(0, rows.start - record.row);
     const end = Math.min(record.rows, rows.end - record.row);
     return end > first
-      ? this.wasm.pivotExpandButtons(handle, index, first, end)
+      ? this.query_words(handle, index, QUERY_EXPAND_BUTTONS, first, end)
       : new Uint32Array(0);
+  }
+
+  /** The numbers `pivotQuery` answers `query` with, as words. */
+  private query_words(
+    handle: number,
+    index: number,
+    query: number,
+    first: number,
+    second: number,
+  ): Uint32Array {
+    const output = this.wasm.pivotQuery(handle, index, query, first, second);
+    try {
+      return Uint32Array.from(output.takeNumbers());
+    } finally {
+      output.free();
+    }
   }
 
   /** The output offsets (`row * cols + col`) of the +/- buttons in sheet rows `rows`. */
