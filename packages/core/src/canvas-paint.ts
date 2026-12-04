@@ -548,10 +548,16 @@ function paint_text_decoration(
   else if (align === "center") left = x + w / 2 - run_width / 2;
   else left = x + pad;
 
-  paint_decoration_run(ctx, style, left, run_width, cy, font_px);
+  paint_decoration_run(ctx, style, left, run_width, cy, font_px, {
+    left: x + pad,
+    width: w - pad * 2,
+  });
 }
 
-/** Underline and strikethrough of a run `run_width` wide from `left`, on the line at `cy`. */
+/**
+ * Underline and strikethrough of a run `run_width` wide from `left`, on the line
+ * at `cy`. Accounting underlines span the cell's text area, `span`, not the run.
+ */
 function paint_decoration_run(
   ctx: Ctx,
   style: CellStyle,
@@ -559,14 +565,15 @@ function paint_decoration_run(
   run_width: number,
   cy: number,
   font_px: number,
+  span: { left: number; width: number },
 ): void {
   const effective_font_px = font_px || 12;
 
   const underline = style.underline;
   if (underline) {
     const accounting = underline === "singleAccounting" || underline === "doubleAccounting";
-    const line_left = accounting ? x + pad : left;
-    const line_width = accounting ? w - pad * 2 : run_width;
+    const line_left = accounting ? span.left : left;
+    const line_width = accounting ? span.width : run_width;
     // Just under the baseline, which sits ~0.4em below the "middle" text origin.
     const line_y = Math.round(
       cy + effective_font_px * (accounting ? ACCOUNTING_UNDERLINE_EM : UNDERLINE_EM),
