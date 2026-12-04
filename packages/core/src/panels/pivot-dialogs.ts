@@ -26,7 +26,6 @@ import type { DocumentOp, SheetSnapshot } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotAggregation, PivotDefinition, PivotSource } from "../types/pivot.js";
 import { rejectionMessage } from "./panel-dom.js";
-import { loadPanels, requestPanel } from "./panel-loader.js";
 import {
   BAD_FIELD_NAME,
   MAX_PIVOT_NAME,
@@ -39,15 +38,9 @@ import {
   withValueSettings,
 } from "./pivot-dialog-model.js";
 import { pivotFieldItems } from "./pivot-items.js";
-import {
-  AGGREGATION_LABELS,
-  compareScalars,
-  type PivotPlacement,
-  scalarLabel,
-  sourceDataRange,
-} from "./pivot-model.js";
+import { AGGREGATION_LABELS, compareScalars, scalarLabel, sourceDataRange } from "./pivot-model.js";
 import { type Recommendation, type RecommendField, recommendPivots } from "./pivot-recommend.js";
-import { pivotSourceText, resolvePivotSource } from "./pivot-source.js";
+import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
 import { updatePivot } from "./pivot-update.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
 
@@ -105,25 +98,6 @@ function source_line(label: string, value: string): HTMLElement {
 async function commit(context: PivotContext, next: PivotDefinition, title: string): Promise<void> {
   const message = rejectionMessage(updatePivot(context.grid, context.sheet, next));
   if (message !== null) await alertDialog(context.host, { title, message });
-}
-
-/**
- * Field Settings for the field at `placement`, as Excel opens it from the
- * Analyze tab, the PivotTable menu or a double-click: Value Field Settings
- * for a value field, else the field list, which holds a row, column or
- * filter field's settings.
- */
-export async function openFieldSettings(
-  grid: Grid,
-  sheet: SheetId,
-  id: string,
-  placement: PivotPlacement,
-): Promise<void> {
-  if (placement.area === "values") {
-    await openValueFieldSettings(grid, sheet, id, placement.index);
-    return;
-  }
-  requestPanel(grid, (panels) => panels.openPivotPanel(grid, sheet, id));
 }
 
 const VALUE_FIELD_SETTINGS = "Value Field Settings";
@@ -679,14 +653,24 @@ function preview_table(
   return table;
 }
 
+/** What OK in Recommended PivotTables inserts: its source and the chosen fields, none for Blank. */
+type RecommendedInsert = (
+  choice: PivotSourceChoice,
+  fields: Pick<PivotDefinition, "rows" | "columns" | "values"> | undefined,
+) => Promise<string | null>;
+
 /**
  * Excel's Recommended PivotTables: layouts suggested from `of`, the source
  * of the pivot Analyze › Recommended PivotTables runs on, or else the data
- * Insert › PivotTable would use, each with a preview. OK inserts the chosen
- * one on a new sheet, as Excel does; Blank PivotTable inserts one without
- * fields.
+ * Insert › PivotTable would use, each with a preview. OK runs `insert` with
+ * the chosen one, which Excel puts on a new sheet; Blank PivotTable runs it
+ * without fields. A message `insert` returns is shown.
  */
-export async function openRecommendedPivots(grid: Grid, of?: PivotSource): Promise<void> {
+export async function openRecommendedPivots(
+  grid: Grid,
+  of: PivotSource | undefined,
+  insert: RecommendedInsert,
+): Promise<void> {
   const host = dialogHostOf(grid);
   if (host === undefined) return;
   const text =
@@ -751,7 +735,6 @@ export async function openRecommendedPivots(grid: Grid, of?: PivotSource): Promi
     chosen === undefined
       ? undefined
       : { rows: chosen.rows, columns: chosen.columns, values: chosen.values };
-  const panels = await loadPanels(grid);
-  const message = panels.insertPivot(grid, { kind: "new-sheet" }, choice, fields);
+  const message = await insert(choice, fields);
   if (message !== null) await alertDialog(host, { title: RECOMMENDED, message });
 }

@@ -6,7 +6,12 @@
 // first command that opens one.
 
 import { CHART_KINDS } from "../chart-kinds.js";
-import { loadPanels, pivotFieldListShown, setPivotFieldListShown } from "../panels/panel-loader.js";
+import {
+  loadPanels,
+  pivotFieldListShown,
+  requestPanel,
+  setPivotFieldListShown,
+} from "../panels/panel-loader.js";
 import { pivotCellAt } from "../panels/pivot-cell.js";
 import {
   clearedPivot,
@@ -118,21 +123,20 @@ const pivot_name: RibbonFieldSpec = {
 
 /**
  * Analyze › Field Settings: Value Field Settings for a value or its caption
- * at the active cell, Field Settings for a row or column field.
+ * at the active cell; the field list, which holds a row or column field's
+ * settings, for any other cell.
  */
 const field_settings = pivot_button("pivotFieldSettings", "Field Settings", (grid) => {
   const cell = selectionCell(grid.getSelection());
   const target = cell === null ? null : pivotCellAt(grid, cell);
   if (target === null) return;
-  const placement =
-    target.value !== null
-      ? { area: "values" as const, index: target.value }
-      : target.field !== null
-        ? { area: target.field.axis, index: target.field.level }
-        : null;
-  if (placement === null) return;
+  const value = target.value;
+  if (value === null) {
+    requestPanel(grid, (panels) => panels.openPivotPanel(grid, target.sheet, target.pivot.id));
+    return;
+  }
   return with_dialogs(grid, (dialogs, focus) =>
-    dialogs.openFieldSettings(grid, focus.sheet, focus.pivot.id, placement),
+    dialogs.openValueFieldSettings(grid, focus.sheet, focus.pivot.id, value),
   );
 });
 
@@ -239,7 +243,9 @@ export const recommendedPivotsButton = (
       if (ofFocusPivot && focus === null) return;
       // A chunk of its own, so a grid that never opens a pivot dialog never fetches it.
       const dialogs = await import("../panels/pivot-dialogs.js");
-      await dialogs.openRecommendedPivots(grid, focus?.pivot.source);
+      await dialogs.openRecommendedPivots(grid, focus?.pivot.source, async (choice, fields) =>
+        (await loadPanels(grid)).insertPivot(grid, { kind: "new-sheet" }, choice, fields),
+      );
     },
     { large: true, available },
   );
