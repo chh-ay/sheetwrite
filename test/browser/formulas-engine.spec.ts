@@ -1,7 +1,12 @@
+import { FAMILY_NAMES } from "@sheetwrite/wasm";
+
 import { expect, test } from "./fixtures.js";
 
-/** Each family module the engine fetches, by its file name. */
-const FAMILY_PATH = /\/families\/([^/]+)\.wasm$/;
+/**
+ * Each family module the engine fetches, by its file name: `stats.wasm` as
+ * published, or `stats-<hash>.wasm` once a bundler emits it as an asset.
+ */
+const FAMILY_PATH = new RegExp(`/(${FAMILY_NAMES.join("|")})(?:-[\\w-]+)?\\.wasm$`);
 
 test("a real Grid loads the stats family on demand and evaluates the distribution @fixture", async ({
   page,
