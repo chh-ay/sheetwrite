@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreWorkspaces": ["docs", "packages/wasm", "packages/formulas"],
+  "ignoreWorkspaces": ["docs", "packages/wasm"],
   "ignoreIssues": {
     "bench/src/dataset.ts": ["exports"],
     "bench/src/render-gate.ts": ["exports", "types"],
@@ -17,6 +17,7 @@
         "scripts/bundle-dist.ts",
         "scripts/excel-check-fixtures.ts",
         "scripts/excel-checks-read.ts",
+        "scripts/engine-families.ts",
         "scripts/excel-checks-workbook.ts",
         "scripts/formula-contract-probe.ts",
         "scripts/release-notes-preview.ts",
@@ -43,7 +44,7 @@
         "src/worker.ts",
         "test/**/*.test.ts",
         "test/*-probe.ts",
-        "test/*.full-engine.ts"
+        "test/*.own-process.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },

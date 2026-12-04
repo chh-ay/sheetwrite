@@ -56,7 +56,7 @@ import {
   isEngineLoaded as isLoaded,
   loadEngine,
   onEngineFailure,
-  type SheetwriteEngine,
+  type EngineOptions,
   stopEngine,
 } from "./engine.js";
 import {
@@ -465,8 +465,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
  * and the add-ons it installs.
  */
 export interface InitSheetwriteOptions {
-  /** Engine module; defaults to `@sheetwrite/wasm`. Pass `@sheetwrite/formulas` for the full engine. */
-  engine?: SheetwriteEngine;
+  /** Which engine families load with the engine; see {@link EngineOptions}. */
+  engine?: EngineOptions;
   /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
   source?: BufferSource | URL | string | Request | WebAssembly.Module;
   /**
@@ -483,18 +483,19 @@ export interface InitSheetwriteOptions {
 let addons: AddonRegistry | undefined;
 
 /**
- * Load one WASM engine and install add-ons before `createGrid`.
+ * Load the WASM engine and install add-ons before `createGrid`. Every
+ * function and pivot table computes; a family of functions loads when a
+ * formula first needs it, unless `engine.preload` names it.
  *
  * @example
  * ```ts
  * import { chartsAddon } from "@sheetwrite/charts";
  * import { initSheetwrite } from "@sheetwrite/core";
- * import * as formulas from "@sheetwrite/formulas";
  * import { xlsxAddon } from "@sheetwrite/xlsx";
  *
- * await initSheetwrite({ engine: formulas, addons: [chartsAddon(), xlsxAddon()] });
+ * await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
  * ```
- * @see /docs/start/choose-an-engine/
+ * @see /docs/start/engine-families/
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
@@ -3652,11 +3653,11 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.committedPatches = 0;
   }
 
-  getRuntimeResourceSnapshot(
+  async getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot {
+  ): Promise<RuntimeResourceSnapshot> {
     if (!this.loadable) {
       throw new SheetwriteError(
         "unavailable",
@@ -3664,7 +3665,7 @@ export class GridImpl implements Grid {
         "Runtime resource diagnostics require a SheetwriteStore",
       );
     }
-    const store = this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
+    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
     return createRuntimeResourceSnapshot({
       operation,
       phase,

@@ -316,9 +316,10 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   same way
   ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
-The chart keeps no values of its own. Charts over pivots need the full engine,
-which computes the pivot, and the code that reads them loads the first time
-such a chart is drawn. With the default engine, the chart has no series.
+The chart keeps no values of its own. The engine's `pivot` family computes the
+pivot; it loads as soon as the workbook has a pivot, and the chart has no
+series until it arrives. The code that reads pivots loads the first time such a
+chart is drawn.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
 PivotChart**. It adds a chart of the chosen kind over that pivot, to the right

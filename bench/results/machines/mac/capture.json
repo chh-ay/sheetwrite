@@ -49,22 +49,6 @@
       "timestamp": "2026-11-28T15:55:24.542Z"
     },
     {
-      "artifact": "formula-default-results.json",
-      "timestamp": "2026-11-28T15:55:38.142Z"
-    },
-    {
-      "artifact": "formula-full-results.json",
-      "timestamp": "2026-11-28T15:55:53.855Z"
-    },
-    {
-      "artifact": "full-engine-results.json",
-      "timestamp": "2026-11-28T15:55:38.016Z"
-    },
-    {
-      "artifact": "full-engine-matched-results.json",
-      "timestamp": "2026-11-28T15:56:14.652Z"
-    },
-    {
       "artifact": "xlsx-results.json",
       "timestamp": "2026-11-28T15:58:31.828Z"
     }

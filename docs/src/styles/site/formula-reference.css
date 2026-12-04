@@ -8,16 +8,14 @@
   border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
-.sw-formula-filter label,
-.sw-formula-filter__engine {
+.sw-formula-filter label {
   display: grid;
   flex: 1 1 12rem;
   gap: var(--sw-space-1-5);
   font-size: var(--sw-text-caption);
   color: var(--sw-fg-muted);
 }
-.sw-formula-filter input,
-.sw-formula-filter__engine .sw-demo-select__trigger {
+.sw-formula-filter input {
   width: 100%;
   min-width: 0;
   min-height: 2.6rem;
@@ -27,21 +25,6 @@
   background: var(--sw-surface-0);
   color: var(--sw-fg-strong);
   font: inherit;
-}
-/* The engine filter's label matches the search field's label. */
-.sw-formula-filter__engine .sw-demo-select__label {
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-caption);
-  font-weight: var(--sw-weight-regular);
-}
-/* Prose styles centre buttons; the select trigger keeps its value left, chevron right. */
-.sw-formula-filter__engine .sw-demo-select__trigger {
-  display: flex;
-  gap: var(--sw-space-2);
-  align-items: center;
-  justify-content: space-between;
-  margin: 0;
-  text-align: left;
 }
 .sw-prose .sw-formula-filter p {
   margin: 0;
@@ -107,7 +90,6 @@
   gap: var(--sw-space-1-5);
   margin-top: var(--sw-space-1);
 }
-.sw-formula-build,
 .sw-prose .sw-formula-differs {
   display: inline-block;
   padding: var(--sw-space-0-5) var(--sw-space-2);
@@ -115,12 +97,6 @@
   font-size: var(--sw-text-eyebrow);
   line-height: 1.4;
   white-space: nowrap;
-}
-.sw-formula-build[data-build="full"] {
-  background: color-mix(in srgb, var(--sw-code-keyword) 10%, transparent);
-  color: var(--sw-code-keyword);
-}
-.sw-prose .sw-formula-differs {
   background: color-mix(in srgb, var(--sw-fg) 6%, transparent);
   color: var(--sw-fg-muted);
   text-decoration: none;
@@ -244,17 +220,13 @@
 .sw-prose .sw-function-index li a:hover {
   color: var(--sw-accent);
 }
-/* One line per function: the description gives way to the name and badge. */
-.sw-prose .sw-function-index li span:not(.sw-formula-build) {
+/* One line per function: the description gives way to the name. */
+.sw-prose .sw-function-index li span {
   overflow: hidden;
   min-width: 0;
   color: var(--sw-fg-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.sw-prose .sw-function-index .sw-formula-build {
-  flex: none;
-  margin-left: auto;
 }
 
 /* ---- Overview: unsupported functions ---- */

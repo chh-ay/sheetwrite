@@ -21,7 +21,6 @@ export const CARGO_LLVM_COV_VERSION = "0.9.3";
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [
   "@sheetwrite/wasm",
-  "@sheetwrite/formulas",
   "@sheetwrite/core",
   "@sheetwrite/xlsx",
   "@sheetwrite/queries",
@@ -71,27 +70,24 @@ const cargo_release_node = (id: string, cwd: string, ...extra: string[]): Comman
 });
 
 /**
+ * The engine's cargo build, as `@sheetwrite/wasm`'s build runs it inside
+ * wasm-pack: with the analysis feature, and with wasm-ld writing the link map
+ * the family split reads to `pkg-full/link.map`. The engine's build script
+ * passes the map path to the linker, so a cargo build without the same path
+ * would be linked again by wasm-pack.
+ */
+const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --lib --release --target ${WASM_TARGET} --features analysis`;
+
+/**
  * The cargo builds inside the wasm-pack package builds. `build` runs them all
  * at once first, so their single-threaded link-time optimization stages
  * overlap; each wasm-pack build then finds its cargo output up to date. Each
  * command must stay equal to the one its wasm-pack build runs, or that build
- * compiles again (slower, but the output is the same). The full engine
- * (`@sheetwrite/formulas`) builds into its own target directory, so it does not
- * wait for the lock of the default engine's. That directory sits beside the
- * default engine's, not inside it: on a fresh checkout both builds create
- * their directory at once, and cargo fails when one is inside the other.
+ * compiles again (slower, but the output is the same).
  */
 export const RUST_BUILD_NODES: readonly CommandNode[] = [
-  cargo_release_node("cargo:@sheetwrite/wasm", "packages/wasm"),
+  { id: "cargo:@sheetwrite/wasm", command: ["sh", "-c", ENGINE_CARGO_BUILD], cwd: "packages/wasm" },
   cargo_release_node("cargo:@sheetwrite/wasm/history", "packages/wasm/history"),
-  cargo_release_node(
-    "cargo:@sheetwrite/formulas",
-    "packages/wasm",
-    "--features",
-    "analysis",
-    "--target-dir",
-    "target-analysis",
-  ),
   cargo_release_node("cargo:@sheetwrite/queries", "packages/queries/engine"),
 ];
 

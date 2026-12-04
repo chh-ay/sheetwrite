@@ -1,9 +1,10 @@
 import { fullGC, heapStats } from "bun:jsc";
 import { fileURLToPath } from "node:url";
 
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { SheetRegistry } from "../../packages/core/src/store/sheet-registry.js";
 import { StoreViewState } from "../../packages/core/src/store/view-state.js";
-import type { RecomputingCellStore } from "../../packages/core/src/store/wasm-contract.js";
 import type { Workbook } from "../../packages/core/src/types.js";
 import { forceGc, median, now, summarize } from "./stats.js";
 
@@ -137,7 +138,7 @@ function production_view(
   let active_order = initial_order;
   const wasm = {
     sortRowsMulti: () => active_order,
-  } as unknown as RecomputingCellStore;
+  } as unknown as CellStore;
   const workbook: Workbook = {
     activeSheet: "bench",
     sheets: [
@@ -294,7 +295,7 @@ function resource_scenarios(): {
   for (const [handle, sheet] of sheets.entries()) registry.handles.set(sheet.id, handle);
   const wasm = {
     sortRowsMulti: (handle: number) => orders[handle]!,
-  } as unknown as RecomputingCellStore;
+  } as unknown as CellStore;
   const aggregate_view = new StoreViewState(wasm, registry);
   const aggregate_started = now();
   for (let handle = 0; handle < sheets.length; handle++) {

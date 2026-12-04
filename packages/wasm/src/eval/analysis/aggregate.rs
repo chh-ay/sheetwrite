@@ -125,6 +125,12 @@ fn aggregate(args: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, Formu
     let options = Options::from_code(context.code(optional_ast(args, OPTIONS_ARGUMENT), 0)?)
         .ok_or(FormulaError::Value)?;
     let func = operation(function_number).ok_or(FormulaError::Value)?;
+    // PERCENTILE.EXC and QUARTILE.EXC live in the stats family.
+    if let Func::Analysis(id) = func {
+        if !super::resident(id) {
+            return Err(FormulaError::Loading);
+        }
+    }
     let array_form = function_number >= FIRST_ARRAY_FORM_FUNCTION;
     if array_form && args.len() != ARRAY_FORM_ARGUMENT_COUNT {
         return Err(FormulaError::Value);

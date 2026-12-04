@@ -6,7 +6,7 @@ import type { JSX } from "solid-js";
 import { cardLayout, DOCS_CARD } from "./blueprint-cards.js";
 import {
   DashboardSlicerFigure,
-  EngineBuildsFigure,
+  EngineFamiliesFigure,
   FirstGridFigure,
   LoadOrderFigure,
   RecalculationFigure,
@@ -67,10 +67,10 @@ const DOCS_CARD_LAYOUTS = {
       { title: "", code: ["CellValue"] },
     ],
   ]),
-  // Excel syntax, and the engine that runs it.
+  // Excel syntax, and the engine family that runs it.
   formulas: cardLayout(DOCS_CARD, [
     [{ title: "", code: ["=XLOOKUP(…)"] }],
-    [{ title: "Default engine" }, { title: "Full engine", tone: "accent" }],
+    [{ title: "Primary module" }, { title: "Families", tone: "accent" }],
   ]),
   // Each benchmark, measured on one release and the next.
   performance: cardLayout(DOCS_CARD, [
@@ -91,7 +91,7 @@ export const DOCS_CARD_ART: Readonly<Record<string, (props: ArtProps) => JSX.Ele
 /** Docs diagrams by the name a placement uses. */
 export const DOCS_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
   "first-grid": FirstGridFigure,
-  engines: EngineBuildsFigure,
+  engines: EngineFamiliesFigure,
   "load-order": LoadOrderFigure,
   recalculation: RecalculationFigure,
   "row-bridge": RowBridgeFigure,
