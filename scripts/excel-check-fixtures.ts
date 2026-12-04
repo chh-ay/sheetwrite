@@ -7,7 +7,7 @@
  *
  *   bun run build && bun scripts/excel-check-fixtures.ts
  *
- * The steps and the expected results are in docs/contributing/excel-checks.md.
+ * The steps and the expected results are in docs/contributing/excel-checks, one file per check.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -123,7 +123,7 @@ const model_pivot = (id: string, anchor_row: number, anchor_col: number): Pivot 
 });
 
 /**
- * Check 7: orders related to customers, and a model pivot at A8 with the
+ * Check model-pivot: orders related to customers, and a model pivot at A8 with the
  * customers' regions by the sum of the order amounts.
  */
 function related_model_workbook(): Snapshot {
@@ -229,7 +229,7 @@ function related_model_workbook(): Snapshot {
   };
 }
 
-/** Check 10: a link with saved values, and a formula that names a book without a link. */
+/** Check external-links: a link with saved values, and a formula that names a book without a link. */
 function links_workbook(): Snapshot {
   return {
     schemaVersion: 1,
@@ -281,7 +281,7 @@ function links_workbook(): Snapshot {
   };
 }
 
-/** The linked workbook of check 10, with values that differ from the saved ones. */
+/** The linked workbook of check external-links, with values that differ from the saved ones. */
 function budget_workbook(): Snapshot {
   return {
     schemaVersion: 1,
@@ -307,7 +307,7 @@ function budget_workbook(): Snapshot {
   };
 }
 
-/** Checks 11 and 12: the data sheet with the orders, a model pivot with measures, or none. */
+/** Checks measures-pivot and measures-model: the data sheet with the orders, a model pivot with measures, or none. */
 function measures_workbook(with_pivot: boolean): Snapshot {
   return {
     schemaVersion: 1,
@@ -331,7 +331,7 @@ function measures_workbook(with_pivot: boolean): Snapshot {
 }
 
 /**
- * Check 13: a dashboard with a model pivot, a region slicer that keeps three
+ * Check dashboard: a dashboard with a model pivot, a region slicer that keeps three
  * regions, a KPI card and a PivotChart of the Revenue measure.
  */
 function dashboard_workbook(): Snapshot {
@@ -380,7 +380,7 @@ function dashboard_workbook(): Snapshot {
 }
 
 /**
- * Check 15: charts with two category levels. On Sales, a column chart and a
+ * Check chart-levels: charts with two category levels. On Sales, a column chart and a
  * bar chart with Multi-level Category Labels cleared over A2:B5, with blank
  * cells where a region continues. On Report, a pivot of the Orders table by
  * region, then segment, in compact layout with subtotals, and a column chart
@@ -557,7 +557,7 @@ function chart_levels_workbook(): Snapshot {
 }
 
 /**
- * Check 16: the shared number format cases no Excel capture has confirmed.
+ * Check fraction-text-formats: the shared number format cases no Excel capture has confirmed.
  * Each row holds a value shown with its code, the code, Excel's
  * `TEXT(value, code)` in brackets, Sheetwrite's text in brackets, and whether
  * the two are the same.

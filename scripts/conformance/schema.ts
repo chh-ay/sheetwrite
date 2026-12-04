@@ -653,6 +653,28 @@ function validate_case_calculation(value: unknown, path: string, issues: string[
   return canonicalJson(value);
 }
 
+/**
+ * The corpus as the generator writes it. Reviewed observations come from
+ * capture files, which `verifyCaptureArtifacts` binds byte for byte, so the
+ * manifest binds the generated checks without them.
+ */
+function without_reviewed_observations(corpus: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(corpus.cases)) return corpus;
+  return {
+    ...corpus,
+    cases: corpus.cases.map((entry: unknown) =>
+      isObject(entry) && Array.isArray(entry.observations)
+        ? {
+            ...entry,
+            observations: entry.observations.filter(
+              (observation: unknown) => !isObject(observation) || observation.status !== "reviewed",
+            ),
+          }
+        : entry,
+    ),
+  };
+}
+
 /** Validate corpus structure, independent evidence, immutable checksums, and inventory-derived coverage. */
 export function validateCorpus(
   value: unknown,
@@ -1023,7 +1045,7 @@ export function validateCorpus(
   }
   validate_manifest(
     value === undefined ? undefined : manifest,
-    value,
+    without_reviewed_observations(value),
     denominator,
     counts,
     categories,
