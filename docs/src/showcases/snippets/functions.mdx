@@ -1,13 +1,13 @@
 ```ts compile title="functions.ts"
 import "@sheetwrite/core/styles.css";
 import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
 // An "engineering" sheet with a distance in kilometres in B3
 declare const workbook: Workbook;
 
-// The full engine runs every family on this page
-await initSheetwrite({ engine: formulas });
+// The CONVERT result is read below at once, so its family loads first;
+// other families load the first time a formula calls them
+await initSheetwrite({ engine: { preload: ["engineering"] } });
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");

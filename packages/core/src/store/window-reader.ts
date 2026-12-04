@@ -1,4 +1,4 @@
-import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
+import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../conditional-format.js";
 import {
@@ -16,7 +16,6 @@ import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
 import { utf8ByteLength } from "../utf8.js";
 import { pivotStatusAt } from "./pivot-status.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import type { RecomputingCellStore } from "./wasm-contract.js";
 import {
   KIND_BOOL,
   KIND_EMPTY,
@@ -214,12 +213,12 @@ export class StoreWindowReader {
   private conditional_rule_largest_input_bytes = 0;
 
   constructor(
-    private wasm: RecomputingCellStore,
+    private wasm: CellStore,
     private readonly sheets: SheetRegistry,
     private readonly styles: StyleDictionary,
   ) {}
 
-  replaceEngine(wasm: RecomputingCellStore): void {
+  replaceEngine(wasm: CellStore): void {
     this.clear();
     this.wasm = wasm;
   }
@@ -911,7 +910,7 @@ export class StoreWindowReader {
    */
   private merge_pivot_formats(window: StyleOverlayWindow, sheet: SheetId): void {
     const pivots = this.sheets.sheetMeta(sheet).pivots ?? [];
-    if (pivots.length === 0 || !this.wasm.pivotStatus) return;
+    if (pivots.length === 0) return;
 
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
     const merged = new Map<string, number>();
@@ -970,15 +969,14 @@ export class StoreWindowReader {
     if (formats === null) return null;
 
     const first = Math.max(0, rows.start - layout.headerRows);
-    const depths =
-      pivotNeedsRowDepths(pivot) && this.wasm.pivotRowDepths
-        ? this.wasm.pivotRowDepths(
-            this.sheets.handleOf(sheet),
-            index,
-            first,
-            Math.max(first, rows.end - layout.headerRows),
-          )
-        : undefined;
+    const depths = pivotNeedsRowDepths(pivot)
+      ? this.wasm.pivotRowDepths(
+          this.sheets.handleOf(sheet),
+          index,
+          first,
+          Math.max(first, rows.end - layout.headerRows),
+        )
+      : undefined;
     return (row, col) =>
       pivotLabelFormat(
         pivot,

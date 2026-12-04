@@ -5,7 +5,7 @@ import FunctionsSnippetSource from "@docs/showcases/snippets/functions.mdx?sourc
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { FunctionEnginesDiagram } from "../art/explain-diagrams.js";
+import { FunctionFamiliesDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import { FunctionsStage } from "../showcases/functions/FunctionsStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
@@ -19,7 +19,7 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 export const Route = createFileRoute("/showcases/functions")({
   head: () => ({
     meta: pageMeta(
-      "Excel functions in the full engine — Sheetwrite showcases",
+      "Excel functions by engine family — Sheetwrite showcases",
       "Engineering, financial, statistics, information, LOOKUP, TRIMRANGE, GETPIVOTDATA and REGEX functions, calculated live as you change their inputs.",
     ),
     links: [
@@ -50,18 +50,19 @@ function FunctionsShowcase() {
         explain={
           <ShowcaseSection
             id="functions-notes"
-            figure={<FunctionEnginesDiagram />}
+            figure={<FunctionFamiliesDiagram />}
             title="Where they run"
           >
             <ul>
               <li>
                 Engineering, financial, the Excel 2007 statistics names, byte-width text functions (
                 <code>LENB</code>, <code>LEFTB</code> and the rest) and <code>GETPIVOTDATA</code>{" "}
-                run in the full engine, <code>@sheetwrite/formulas</code>.
+                load with their engine family the first time a formula calls them; until then the
+                cell shows <code>#LOADING!</code>.
               </li>
               <li>
-                <code>LOOKUP</code>, <code>TRIMRANGE</code>, the information functions and the new
-                math functions run in both engines.
+                <code>LOOKUP</code> and the information functions run in the engine&apos;s primary
+                module.
               </li>
               <li>
                 A reference to another workbook keeps its text and reads the values saved for its
@@ -80,7 +81,7 @@ function FunctionsShowcase() {
         facts={[
           { label: "Families", value: FAMILIES.length.toLocaleString("en") },
           { label: "Functions shown", value: FUNCTION_NAMES.length.toLocaleString("en") },
-          { label: "Engine", value: "@sheetwrite/formulas", code: true },
+          { label: "Engine", value: "@sheetwrite/wasm", code: true },
         ]}
         guide={{ href: "/docs/reference/formula-functions/", label: "Browse every function" }}
         id="functions"

@@ -74,7 +74,6 @@ const API_PACKAGE_ICONS: Readonly<Record<string, IconName>> = {
   "@sheetwrite/charts": "chart",
   "@sheetwrite/core": "sheet",
   "@sheetwrite/formula-assist": "function",
-  "@sheetwrite/formulas": "formula",
   "@sheetwrite/queries": "database",
   "@sheetwrite/react": "framework-react",
   "@sheetwrite/svelte": "framework-svelte",
@@ -123,6 +122,8 @@ const API_PACKAGES_LABEL = "API packages";
 
 /** The release that added the pages marked with it below. */
 const RELEASE = "0.6.0";
+/** The release that added the engine families page and its upgrade guide. */
+const ENGINE_FAMILIES_RELEASE = "0.8.0";
 
 /**
  * The newest release the docs describe, published or next: only pages it
@@ -147,10 +148,10 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "Installation", href: "/docs/start/installation/", icon: "package" },
       { label: "First grid", href: "/docs/start/first-grid/", icon: "table" },
       {
-        label: "Choose an engine",
-        href: "/docs/start/choose-an-engine/",
+        label: "Engine families",
+        href: "/docs/start/engine-families/",
         icon: "bolt",
-        added: RELEASE,
+        added: ENGINE_FAMILIES_RELEASE,
       },
       {
         label: "Upgrade to 0.6.0",
@@ -162,6 +163,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Upgrade to 0.7.0",
         href: "/docs/start/upgrade-to-0-7-0/",
         icon: "arrow-up",
+      },
+      {
+        label: "Upgrade to 0.8.0",
+        href: "/docs/start/upgrade-to-0-8-0/",
+        icon: "arrow-up",
+        added: ENGINE_FAMILIES_RELEASE,
       },
     ],
   },
@@ -350,7 +357,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             icon: "filter",
           },
           {
-            label: "Analysis formulas (full engine)",
+            label: "Analysis formulas",
             href: "/docs/features/formulas/analysis-formulas/",
             icon: "sigma",
           },

@@ -60,16 +60,12 @@ describe("contributor and CI toolchain contract", () => {
     expect(workflow).not.toMatch(/curl[^\n]*\|\s*(?:ba)?sh/);
   });
 
-  it("versions the engine crate with the npm engine packages", () => {
+  it("versions the engine crate with the npm engine package", () => {
     // Changesets edits only package.json; changeset:version copies the version into the crate.
-    const version_of = (name: string): string =>
-      (
-        JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), "utf8")) as {
-          version: string;
-        }
-      ).version;
-    const crate_entry = `name = "sheetwrite-wasm"\nversion = "${version_of("wasm")}"`;
-    expect(version_of("formulas")).toBe(version_of("wasm"));
+    const { version } = JSON.parse(
+      readFileSync(resolve(root, "packages/wasm/package.json"), "utf8"),
+    ) as { version: string };
+    const crate_entry = `name = "sheetwrite-wasm"\nversion = "${version}"`;
     expect(readFileSync(resolve(root, "packages/wasm/Cargo.toml"), "utf8")).toContain(crate_entry);
     expect(readFileSync(resolve(root, "packages/wasm/Cargo.lock"), "utf8")).toContain(crate_entry);
   });

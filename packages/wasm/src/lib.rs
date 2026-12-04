@@ -30,6 +30,8 @@ mod data_model;
 mod derived;
 #[cfg(feature = "formula-engine")]
 mod eval;
+#[cfg(feature = "analysis")]
+mod families;
 #[cfg(feature = "formula-engine")]
 mod float_text;
 #[cfg(feature = "formula-engine")]
@@ -106,6 +108,8 @@ mod structural_edit_tests;
 #[cfg(all(test, feature = "formula-engine"))]
 mod tests;
 
+#[cfg(feature = "analysis")]
+pub use families::{set_resident_families, take_pending_families};
 #[cfg(feature = "formula-engine")]
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 #[cfg(feature = "formula-engine")]

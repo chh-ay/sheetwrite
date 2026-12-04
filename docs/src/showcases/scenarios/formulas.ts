@@ -10,7 +10,7 @@ import {
 
 /**
  * Shared scenario for /showcases/formulas/: the 2026 orders of the story
- * dataset (orders-story.ts) and a dashboard of live full-engine formulas over
+ * dataset (orders-story.ts) and a dashboard of live analysis formulas over
  * them. The route, its browser contract, and the docs all read these definitions.
  */
 

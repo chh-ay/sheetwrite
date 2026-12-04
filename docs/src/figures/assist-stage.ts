@@ -9,7 +9,6 @@ import "../styles/tokens.css";
 import { type Grid, initSheetwrite } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
-import * as formulas from "@sheetwrite/formulas";
 
 import { siteGridTheme } from "../showcases/site-grid-theme.js";
 import { budgetOperations, budgetWorkbook } from "./assist-budget.js";
@@ -23,7 +22,8 @@ declare global {
 
 async function mount_stage(host: HTMLElement, params: URLSearchParams): Promise<void> {
   document.documentElement.dataset.theme = params.get("theme") === "dark" ? "dark" : "light";
-  await initSheetwrite({ engine: formulas, addons: [formulaAssistAddon()] });
+  // A recording must never catch a formula while its family loads.
+  await initSheetwrite({ engine: { preload: "all" }, addons: [formulaAssistAddon()] });
   const shell = createSpreadsheetShell(host, {
     // The compact ribbon leaves the grid room for every cell the demo fills.
     ribbon: { mode: "compact" },

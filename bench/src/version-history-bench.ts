@@ -440,17 +440,10 @@ async function bundles() {
 }
 
 async function engine_hashes() {
-  const engines: Record<string, { bytes: number; sha256: string }> = {};
-
-  for (const name of ["wasm", "formulas"]) {
-    const bytes = await readFile(resolve(ROOT, `packages/${name}/pkg/sheetwrite_wasm_bg.wasm`));
-    engines[name] = {
-      bytes: bytes.length,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    };
-  }
-
-  return engines;
+  const bytes = await readFile(resolve(ROOT, "packages/wasm/pkg/sheetwrite_wasm_bg.wasm"));
+  return {
+    wasm: { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") },
+  };
 }
 
 /** The history diff kernel WASM, which loads only when a diff runs. */

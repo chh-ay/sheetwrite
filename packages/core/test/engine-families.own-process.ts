@@ -1,0 +1,155 @@
+// Engine families that load on demand, as in a browser. Node loads every family
+// with the engine unless `SHEETWRITE_ENGINE_FAMILIES` says otherwise before the
+// engine package loads, so `own-process.test.ts` runs this file in a process of
+// its own with `SHEETWRITE_ENGINE_FAMILIES=lazy`. The tests share that
+// process's families, so each one uses families no earlier test loaded.
+import { describe, expect, it } from "bun:test";
+
+import { isEngineFamilyLoaded } from "../src/engine.js";
+import {
+  type ChangeEvent,
+  type DocumentOp,
+  initSheetwrite,
+  loadEngineFamilies,
+  type PivotDefinition,
+  type SheetwriteAddon,
+  SheetwriteStore,
+  type Workbook,
+} from "../src/index.js";
+import { makeWorkbook } from "./fixtures.js";
+
+if (process.env.SHEETWRITE_ENGINE_FAMILIES !== "lazy") {
+  throw new Error("Run this file with SHEETWRITE_ENGINE_FAMILIES=lazy; see own-process.test.ts");
+}
+
+const LOADING = "#LOADING!";
+
+/** The next change event of `store` that a commit did not send: a family arrived. */
+function family_arrival(store: SheetwriteStore): Promise<ChangeEvent> {
+  const { promise, resolve } = Promise.withResolvers<ChangeEvent>();
+  const unsubscribe = store.on("change", (event) => {
+    if (event.transaction.patches.length > 0) return;
+    unsubscribe();
+    resolve(event);
+  });
+  return promise;
+}
+
+describe("engine families", () => {
+  it("preloads the families initSheetwrite names, and only those", async () => {
+    expect(isEngineFamilyLoaded("finance")).toBe(false);
+
+    await initSheetwrite({ engine: { preload: ["finance"] } });
+
+    expect(isEngineFamilyLoaded("finance")).toBe(true);
+    expect(isEngineFamilyLoaded("stats")).toBe(false);
+  });
+
+  it("loads families on request with loadEngineFamilies", async () => {
+    expect(isEngineFamilyLoaded("engineering")).toBe(false);
+
+    await loadEngineFamilies(["engineering"]);
+
+    expect(isEngineFamilyLoaded("engineering")).toBe(true);
+  });
+
+  it("loads an add-on's engine families before its setup runs", async () => {
+    let loaded_at_setup: boolean | undefined;
+    const addon: SheetwriteAddon = {
+      name: "text-probe",
+      engineFamilies: ["text"],
+      setup() {
+        loaded_at_setup = isEngineFamilyLoaded("text");
+      },
+    };
+
+    await initSheetwrite({ addons: [addon] });
+
+    expect(loaded_at_setup).toBe(true);
+  });
+
+  it("shows #LOADING! until a formula's family arrives, then its value after one change event", async () => {
+    expect(isEngineFamilyLoaded("stats")).toBe(false);
+    const store = new SheetwriteStore(makeWorkbook(2));
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    const events: ChangeEvent[] = [];
+    const unsubscribe = store.on("change", (event) => events.push(event));
+    try {
+      const arrival = family_arrival(store);
+      const set = store.applyTransaction({
+        patches: [{ op: "set", addr, value: { kind: "formula", src: "=NORM.S.DIST(0, TRUE)" } }],
+      });
+      expect(set.status).toBe("applied");
+      expect(store.getCell(addr).resolved).toBe(LOADING);
+
+      await arrival;
+      expect(isEngineFamilyLoaded("stats")).toBe(true);
+      expect(store.getCell(addr).resolved).toBe(0.5);
+
+      // Loading the family again changes nothing and sends no event.
+      await loadEngineFamilies(["stats"]);
+      expect(events.map((event) => event.transaction.patches.length)).toEqual([1, 0]);
+    } finally {
+      unsubscribe();
+      store.dispose();
+    }
+  });
+
+  it("keeps pivots in the workbook until the pivot family arrives, then computes them", async () => {
+    expect(isEngineFamilyLoaded("pivot")).toBe(false);
+    const pivot: PivotDefinition = {
+      id: "sales",
+      name: "Sales",
+      source: { range: { sheet: "data", start: { row: 0, col: 0 }, end: { row: 3, col: 1 } } },
+      anchor: { row: 0, col: 0 },
+      rows: [0],
+      columns: [],
+      values: [{ field: 1, aggregation: "SUM" }],
+      columnTotals: false,
+    };
+    const columns = makeWorkbook(1).sheets[0]?.columns ?? [];
+    const workbook: Workbook = {
+      activeSheet: "report",
+      sheets: [
+        { id: "report", name: "Report", rowCount: 10, columns, pivots: [pivot] },
+        { id: "data", name: "Data", rowCount: 10, columns },
+      ],
+    };
+    const store = new SheetwriteStore(workbook);
+    try {
+      const arrival = family_arrival(store);
+      const data = [
+        ["Region", "Amount"],
+        ["East", 10],
+        ["West", 20],
+        ["East", 5],
+      ];
+      const patches = data.flatMap((row, r) =>
+        row.map((value, col): DocumentOp => ({
+          op: "set",
+          addr: { sheet: "data", row: r, col },
+          value: { kind: "literal", value },
+        })),
+      );
+      expect(store.applyTransaction({ patches }).status).toBe("applied");
+      expect(store.getPivotResult("report", "sales")).toMatchObject({
+        status: "unavailable",
+        cells: [],
+      });
+      expect(store.getPivots("report")).toEqual([pivot]);
+
+      await arrival;
+      await loadEngineFamilies(["pivot"]);
+      expect(store.getPivotResult("report", "sales")).toMatchObject({
+        status: "ok",
+        cells: ["Row Labels", "Sum of Amount", "East", 15, "West", 20, "Grand Total", 35],
+      });
+      expect(store.getPivotFields("report", "sales")).toEqual([
+        { index: 0, header: "Region", type: "text" },
+        { index: 1, header: "Amount", type: "number" },
+      ]);
+    } finally {
+      store.dispose();
+    }
+  });
+});

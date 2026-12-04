@@ -4,8 +4,9 @@
 //! A name whose contract is the same as its newer function evaluates with
 //! that function. The other names keep their own argument order or tail.
 
-use super::super::functions::{apply_func, number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{apply_func, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
+use super::args::number_arg;
 use super::discrete;
 use super::distributions::{
     self, beta_probability, binomial_inverse, degrees_arg, ensure, normal_cdf, student_tail,

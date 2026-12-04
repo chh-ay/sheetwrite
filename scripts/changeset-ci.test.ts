@@ -60,7 +60,7 @@ describe("changeset requirement", () => {
     "packages/queries/engine/src/csv/tests.rs",
     "packages/wasm/tests/regex_memory.rs",
     "packages/formula-assist/bench/enron/build.ts",
-    "packages/formulas/README.md",
+    "packages/wasm/README.md",
     "bench/src/formula-bench.ts",
     "bench/test/reader-gate.test.ts",
     "scripts/excel-checks-read.ts",

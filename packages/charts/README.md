@@ -42,7 +42,7 @@ When you replace the workbook, you get a new store. Make a new cache for the new
 
 ## Charts over pivots
 
-A chart with `pivot` plots that pivot's result, as an Excel PivotChart does. The categories are the leaf row items, and each value field, measures included, is one series. Subtotals and grand totals are never points. Charts over pivots need the full engine, `@sheetwrite/formulas`; with the default engine, the chart has no series. On a dashboard sheet, a chart item charts a pivot the same way. See [Charts over pivots](https://www.sheetwrite.dev/docs/features/analysis/charts/#charts-over-pivots) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
+A chart with `pivot` plots that pivot's result, as an Excel PivotChart does. The categories are the leaf row items, and each value field, measures included, is one series. Subtotals and grand totals are never points. Until the engine's `pivot` family loads, the chart has no series. On a dashboard sheet, a chart item charts a pivot the same way. See [Charts over pivots](https://www.sheetwrite.dev/docs/features/analysis/charts/#charts-over-pivots) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
 
 ## Install the add-on
 

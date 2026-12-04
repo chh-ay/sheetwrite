@@ -114,7 +114,6 @@ const package_specs: PackageSpec[] = [
     ],
   },
   { directory: "packages/wasm" },
-  { directory: "packages/formulas" },
   {
     directory: "packages/queries",
     extraFiles: ["dist/types.d.ts"],
@@ -230,7 +229,9 @@ async function assert_tarball(
   await assertPublishedDeclarations(package_root, [...packed_files]);
 
   await assert_worker_bundle(package_root, packed_manifest);
-  if (manifest.name === "@sheetwrite/formulas") {
+  if (manifest.name === "@sheetwrite/wasm") {
+    // Node loads every family with the engine, so an analysis function
+    // computes from the packed family modules on the first recalculation.
     await run(
       [
         "node",
@@ -240,6 +241,7 @@ async function assert_tarball(
          const engine = await import(${JSON.stringify(pathToFileURL(join(package_root, "loader-node.mjs")).href)});
          await engine.load();
          assert.equal(engine.isLoaded(), true);
+         for (const name of engine.FAMILY_NAMES) assert.equal(engine.families.isResident(name), true, name);
          const store = new engine.CellStore();
          try {
            const sheet = store.addSheet(1, 1);
@@ -551,16 +553,7 @@ try {
   await installCanonicalTarballs(join(consumer_root, "package-lock.json"), tarballs);
   await run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], consumer_root);
   await run(
-    [
-      "npm",
-      "ls",
-      "@sheetwrite/core",
-      "@sheetwrite/wasm",
-      "@sheetwrite/formulas",
-      "react",
-      "svelte",
-      "vue",
-    ],
+    ["npm", "ls", "@sheetwrite/core", "@sheetwrite/wasm", "react", "svelte", "vue"],
     consumer_root,
   );
   const audited_license_count = await audit_runtime_licenses(consumer_root);
@@ -570,7 +563,7 @@ try {
   await run(["npm", "run", "bundle:frameworks"], consumer_root);
   await verify_mounted_framework_consumers(consumer_root);
   await run(["npm", "run", "runtime"], consumer_root);
-  await run(["npm", "run", "runtime:formulas"], consumer_root);
+  await run(["npm", "run", "runtime:families"], consumer_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
 
   // The Vite build must have compiled the packed Svelte adapter and retained

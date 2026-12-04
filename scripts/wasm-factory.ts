@@ -13,6 +13,7 @@ export const ENGINE_LOADER_FILES = [
   "loader-browser.mjs",
   "loader-node.mjs",
   "loader-state.mjs",
+  "families.mjs",
   "cell-blocks.mjs",
   "formula-batches.mjs",
 ] as const;
@@ -38,8 +39,15 @@ export async function copyEngineLoaders(packageDirectory: string): Promise<void>
  */
 const DOC_COMMENT = /^[ \t]*\/\*\*[\s\S]*?\*\/[ \t]*\n/gm;
 
-/** Keep wasm-bindgen's closure-local caches and finalizers isolated per engine. */
-export async function generateWasmFactory(packageDirectory: string): Promise<void> {
+/**
+ * Keep wasm-bindgen's closure-local caches and finalizers isolated per engine.
+ * `placeholders` names, by import namespace, the functions the primary imports
+ * in place of each family's functions until the family is instantiated.
+ */
+export async function generateWasmFactory(
+  packageDirectory: string,
+  placeholders: Readonly<Record<string, readonly string[]>> = {},
+): Promise<void> {
   const wasm_path = resolve(packageDirectory, "pkg/sheetwrite_wasm_bg.wasm");
   const { wasm, largestFunctions: largest_functions } = checkWasmFunctionSizes(
     await readFile(wasm_path),
@@ -72,7 +80,21 @@ export async function generateWasmFactory(packageDirectory: string): Promise<voi
     .replaceAll(
       "if (wasm !== undefined) return wasm;",
       "if (wasm !== undefined && wasm !== lazyWasm) return wasm;",
+    )
+    .replaceAll(
+      "const imports = __wbg_get_imports();",
+      "const imports = withFamilyPlaceholders(__wbg_get_imports());",
+    )
+    .replace(
+      "    wasm.__wbindgen_start();\n",
+      "    wasm.__wbindgen_start();\n    familyHook?.(instance);\n",
     );
+  if (
+    implementation.split("withFamilyPlaceholders(").length !== 3 ||
+    !implementation.includes("familyHook?.(instance);")
+  ) {
+    throw new Error(`Unrecognized wasm-bindgen instantiation in ${glue_path}`);
+  }
   const exports = [...new Set([...declarations, "initSync"])];
   const memory_caches = [...source.matchAll(/^let (cached\w+Memory\d+) = null;/gm)].map(
     (match) => `${match[1]} = null;`,
@@ -89,6 +111,27 @@ let publishedModule;
 
 export function adoptPublishedModule(module) {
     publishedModule ??= module;
+}
+
+// Engine families. The primary imports a placeholder for each function of a family module;
+// the family's instance replaces them in the shared table. The family loader sets the hook,
+// which runs for every engine instance once its exports are ready.
+const FAMILY_PLACEHOLDERS = ${JSON.stringify(placeholders)};
+let familyHook;
+
+export function setFamilyHook(hook) {
+    familyHook = hook;
+}
+
+function withFamilyPlaceholders(imports) {
+    for (const [namespace, names] of Object.entries(FAMILY_PLACEHOLDERS)) {
+        const family = namespace.slice(namespace.indexOf(".") + 1);
+        const missing = () => {
+            throw new Error(\`Sheetwrite: the \${family} engine family is not loaded\`);
+        };
+        imports[namespace] = Object.fromEntries(names.map((name) => [name, missing]));
+    }
+    return imports;
 }
 
 export function createInstance(lazy = false) {

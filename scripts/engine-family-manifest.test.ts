@@ -1,0 +1,89 @@
+import { describe, expect, it } from "bun:test";
+
+import { familyManifest, manifestText, type FamilyRules } from "./engine-family-manifest.js";
+
+const CRATE = "sheetwrite_wasm[0123456789abcdef]";
+
+const RULES: FamilyRules = {
+  finance: { paths: ["eval::analysis::finance::"], bit: 1 },
+  math: { paths: ["eval::analysis::math::"], bit: 3 },
+  lambda: { paths: ["eval::analysis::lambda::"], entries: ["lambda::evaluate_family$"], bit: 5 },
+  array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"], bit: 4 },
+};
+
+/** A call graph as `wasm-opt --print-call-graph` writes it. */
+function call_graph(
+  nodes: { exported?: string[]; defined?: string[]; table?: string[] },
+  calls: [string, string][],
+): string {
+  return [
+    "digraph call {",
+    ...(nodes.exported ?? []).map((name) => `  "${name}" [style="filled", fillcolor="gray"];`),
+    ...(nodes.defined ?? []).map((name) => `  "${name}" [style="filled", fillcolor="white"];`),
+    ...(nodes.table ?? []).map((name) => `  "${name}" [style="filled, rounded"];`),
+    ...calls.map(([caller, callee]) => `  "${caller}" -> "${callee}"; // call`),
+    "}",
+  ].join("\n");
+}
+
+const name = (path: string): string => `${CRATE}::${path}`;
+const EXPORT = "cellstore_recompute";
+const EVAL = name("eval::eval_ast");
+const FINANCE_HOOK = name("eval::analysis::FAMILIES::finance_scalar::evaluate");
+const MATH_HOOK = name("eval::analysis::FAMILIES::math_scalar::evaluate");
+const ARRAY_HOOK = name("eval::analysis::FAMILIES::reshape_array::evaluate");
+const LAMBDA_ENTRY = name("eval::analysis::lambda::evaluate_family");
+const PMT = name("eval::analysis::finance::pmt");
+const POW = "pow";
+const SIN = "sin";
+const CLOSURE_HELPER = name("eval::analysis::lambda::bind");
+
+const GRAPH = call_graph(
+  {
+    exported: [EXPORT],
+    defined: [EVAL, LAMBDA_ENTRY, PMT, POW, SIN, CLOSURE_HELPER],
+    table: [FINANCE_HOOK, MATH_HOOK, ARRAY_HOOK],
+  },
+  [
+    [EXPORT, EVAL],
+    [EVAL, POW],
+    [EVAL, LAMBDA_ENTRY],
+    [FINANCE_HOOK, PMT],
+    [PMT, POW],
+    [PMT, SIN],
+    [MATH_HOOK, SIN],
+    [ARRAY_HOOK, CLOSURE_HELPER],
+    [LAMBDA_ENTRY, CLOSURE_HELPER],
+  ],
+);
+
+describe("familyManifest", () => {
+  const manifest = familyManifest(GRAPH, RULES);
+
+  it("gives a family its hooks, rule entries and the code only they reach", () => {
+    expect(manifest.families.get("finance")?.sort()).toEqual([FINANCE_HOOK, PMT].sort());
+    expect(manifest.families.get("math")).toEqual([MATH_HOOK]);
+    expect(manifest.families.get("lambda")?.sort()).toEqual([CLOSURE_HELPER, LAMBDA_ENTRY].sort());
+  });
+
+  it("keeps code the primary reaches in the primary", () => {
+    const assigned = [...manifest.families.values()].flat();
+    expect(assigned).not.toContain(POW);
+    expect(assigned).not.toContain(EVAL);
+  });
+
+  it("gives code two families reach to the family both require", () => {
+    expect(manifest.families.get("array")).toEqual([ARRAY_HOOK]);
+    expect(manifest.shared.has(CLOSURE_HELPER)).toBe(false);
+  });
+
+  it("marks code unrelated families share", () => {
+    expect(manifest.shared.get(SIN)?.sort()).toEqual(["finance", "math"]);
+  });
+
+  it("writes wasm-split's manifest format", () => {
+    expect(manifestText({ families: new Map([["math", ["b", "a"]]]), shared: new Map() })).toBe(
+      "math\na\nb\n",
+    );
+  });
+});

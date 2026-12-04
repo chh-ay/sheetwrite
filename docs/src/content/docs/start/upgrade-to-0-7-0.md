@@ -496,7 +496,7 @@ offset of each, which `packTexts(texts)` builds. `convertXlsxFormulas(joined,
 ends, exporting, changedIndices)` takes the sources joined, their cumulative
 UTF-16 ends and a `Uint32Array` with one slot per source, and returns only the
 changed formulas. 0.7.0 and 0.7.1 have only the raw methods. See
-[Call the engine directly](/docs/start/choose-an-engine/#call-the-engine-directly).
+[Call the engine directly](/docs/start/engine-families/#call-the-engine-directly).
 
 ## Keyboard defaults
 

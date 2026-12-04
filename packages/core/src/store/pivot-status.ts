@@ -1,4 +1,4 @@
-// One pivot's record in the full engine's `pivotStatus` array. The store
+// One pivot's record in the engine's `pivotStatus` array. The store
 // reads it for results and output rectangles, and the window reader for the
 // value cells that a value field's number format styles.
 

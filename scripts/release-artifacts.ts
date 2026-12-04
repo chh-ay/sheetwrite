@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -364,6 +365,16 @@ export function validateReleaseManifest(manifest: ReleaseArtifactManifest): void
   }
 }
 
+/**
+ * The engine families `packages/wasm/families.json` declares; the engine build
+ * writes one module per family to `pkg/families/<name>.wasm`.
+ */
+export const ENGINE_FAMILY_NAMES: readonly string[] = Object.keys(
+  JSON.parse(
+    readFileSync(resolve(import.meta.dir, "../packages/wasm/families.json"), "utf8"),
+  ) as Readonly<Record<string, unknown>>,
+);
+
 /** Files every published tarball of a package must contain; consumer checks start from this list. */
 export const REQUIRED_PACKAGE_FILES: Readonly<Record<string, readonly string[]>> = {
   "@sheetwrite/wasm": [
@@ -373,31 +384,20 @@ export const REQUIRED_PACKAGE_FILES: Readonly<Record<string, readonly string[]>>
     "loader.mjs",
     "loader-browser.mjs",
     "loader-node.mjs",
+    "families.mjs",
     "cell-blocks.mjs",
     "formula-batches.mjs",
     "pkg/sheetwrite_wasm.d.ts",
     "pkg/sheetwrite_wasm.js",
     "pkg/sheetwrite_wasm_bg.wasm",
+    "pkg/sheetwrite_families.js",
+    ...ENGINE_FAMILY_NAMES.map((name) => `pkg/families/${name}.wasm`),
     "history.d.ts",
     "history.mjs",
     "history-node.mjs",
     "pkg-history/sheetwrite_history.d.ts",
     "pkg-history/sheetwrite_history.js",
     "pkg-history/sheetwrite_history_bg.wasm",
-  ],
-  "@sheetwrite/formulas": [
-    "README.md",
-    "LICENSE",
-    "loader.d.ts",
-    "loader.mjs",
-    "loader-browser.mjs",
-    "loader-node.mjs",
-    "loader-state.mjs",
-    "cell-blocks.mjs",
-    "formula-batches.mjs",
-    "pkg/sheetwrite_wasm.d.ts",
-    "pkg/sheetwrite_wasm.js",
-    "pkg/sheetwrite_wasm_bg.wasm",
   ],
   "@sheetwrite/queries": [
     "README.md",

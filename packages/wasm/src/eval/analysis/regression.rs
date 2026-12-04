@@ -1,12 +1,13 @@
 //! Least-squares arrays, FREQUENCY, MODE.MULT, PROB and legacy statistical names.
 
 use super::super::array::{ast_produces_array, Shapes};
-use super::super::functions::{number_arg, numeric_entries, require_arity, FuncAccumulator};
+use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
 use super::super::EvalPass;
+use super::args::number_arg;
 use super::descriptive;
 use crate::calc::{Ast, Func};
 use crate::store::names::NameScope;

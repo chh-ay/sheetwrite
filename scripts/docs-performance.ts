@@ -17,6 +17,7 @@ import {
   allMeasurements,
   evidenceHeadline,
   excelFunctionNames,
+  formatBytes,
   formatCaptureTime,
   formatCount,
   formatMs,
@@ -26,11 +27,6 @@ import {
   readableText,
   shortHash,
 } from "./evidence-format.js";
-import {
-  renderFullEngineEvidence,
-  validateFullEngineArtifact,
-  validateMatchedEngineArtifact,
-} from "./full-engine-docs.js";
 import {
   type CaptureMachine,
   captureMachines,
@@ -56,6 +52,7 @@ import {
   validateReleaseComparisonArtifact,
 } from "./release-performance-docs.js";
 import {
+  ENGINE_0_7_4_FIRST_LOAD_BROTLI_BYTES,
   formatMetricDelta,
   formatMetricDisplay,
   type Metric,
@@ -141,14 +138,6 @@ function capture_meta_of(value: Record<string, unknown>): CaptureMeta | undefine
  * missing or invalid the landing renders a "run the protocol" placeholder.
  */
 export async function renderLandingBench(): Promise<string> {
-  const size_report = JSON.parse(
-    await readFile(join(repositoryRoot, "scripts/size-report.json"), "utf8"),
-  ) as Pick<SizeReport, "metrics">;
-  const full_engine = await load_evidence(
-    "bench/results/full-engine-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula:engines",
-    validateFullEngineArtifact,
-  );
   const machines = captureMachines();
   const scale = await load_machine_captures(
     machines,
@@ -156,12 +145,13 @@ export async function renderLandingBench(): Promise<string> {
     "bun run --filter @sheetwrite/bench bench:render:scale",
     validate_render_artifact,
   );
-  return landingBenchPayload(
-    scale.release,
-    "evidence" in full_engine
-      ? landingDownloads(size_report.metrics, full_engine.evidence.engines)
-      : undefined,
-  );
+  return landingBenchPayload(scale.release, landingDownloads(await read_size_report()));
+}
+
+async function read_size_report(): Promise<Pick<SizeReport, "metrics" | "engine">> {
+  return JSON.parse(
+    await readFile(join(repositoryRoot, "scripts/size-report.json"), "utf8"),
+  ) as Pick<SizeReport, "metrics" | "engine">;
 }
 
 /**
@@ -193,13 +183,19 @@ export async function renderLandingStory(): Promise<string> {
 export interface LandingDownloads {
   /** JavaScript, WASM and CSS of `@sheetwrite/core` in a Vite production build. */
   coreFirstLoadBrotliBytes: number;
-  defaultEngineBrotliBytes: number;
-  fullEngineBrotliBytes: number;
+  /** The primary engine module, `pkg/sheetwrite_wasm_bg.wasm`, that every page loads. */
+  primaryEngineBrotliBytes: number;
+  /** The smallest and largest family module in `pkg/families/`, loaded on demand. */
+  smallestFamilyBrotliBytes: number;
+  largestFamilyBrotliBytes: number;
 }
 
 const CORE_FIRST_LOAD_METRICS = ["javascript", "wasm", "css"].map(
   (kind) => `bundler.vite.coreInitial.${kind}.brotliBytes`,
 );
+
+/** The name the size report gives the primary engine module; every other module is a family. */
+const PRIMARY_ENGINE_MODULE = "primary";
 
 /** A size the landing can show: present and a finite number of bytes. */
 function is_known_bytes(value: number | undefined): value is number {
@@ -207,31 +203,87 @@ function is_known_bytes(value: number | undefined): value is number {
 }
 
 /**
- * Reads the landing download sizes from the size report and the engine
- * artifact. Any missing or non-finite part yields `undefined`: a partial sum
- * would understate the download.
+ * Reads the landing download sizes from the size report. Any missing or
+ * non-finite part yields `undefined`: a partial sum would understate the
+ * download.
  */
-export function landingDownloads(
-  metrics: Readonly<Record<string, Pick<Metric, "actual">>>,
-  engines: ReadonlyArray<{ engine: string; wasm: { brotliBytes: number } }>,
-): LandingDownloads | undefined {
-  const first_load = CORE_FIRST_LOAD_METRICS.map((key) => metrics[key]?.actual);
-  const default_engine = engines.find((entry) => entry.engine === "default")?.wasm.brotliBytes;
-  const full_engine = engines.find((entry) => entry.engine === "full")?.wasm.brotliBytes;
+export function landingDownloads(report: {
+  readonly metrics: Readonly<Record<string, Pick<Metric, "actual">>>;
+  readonly engine?: Pick<SizeReport["engine"], "modules">;
+}): LandingDownloads | undefined {
+  const first_load = CORE_FIRST_LOAD_METRICS.map((key) => report.metrics[key]?.actual);
+  const modules = report.engine?.modules ?? [];
+  const primary = modules.find((entry) => entry.name === PRIMARY_ENGINE_MODULE)?.brotliBytes;
+  const families = modules
+    .filter((entry) => entry.name !== PRIMARY_ENGINE_MODULE)
+    .map((entry) => entry.brotliBytes);
 
   if (
     !first_load.every(is_known_bytes) ||
-    !is_known_bytes(default_engine) ||
-    !is_known_bytes(full_engine)
+    !is_known_bytes(primary) ||
+    families.length === 0 ||
+    !families.every(is_known_bytes)
   ) {
     return undefined;
   }
 
   return {
     coreFirstLoadBrotliBytes: first_load.reduce((sum, bytes) => sum + bytes, 0),
-    defaultEngineBrotliBytes: default_engine,
-    fullEngineBrotliBytes: full_engine,
+    primaryEngineBrotliBytes: primary,
+    smallestFamilyBrotliBytes: Math.min(...families),
+    largestFamilyBrotliBytes: Math.max(...families),
   };
+}
+
+/** What each engine family holds, beside its size in the Engine download section. */
+const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
+  stats: "Statistical distributions, descriptive statistics, regression and hypothesis tests",
+  finance: "Financial, depreciation and securities functions",
+  engineering: "Engineering functions, complex numbers, Bessel functions and `CONVERT`",
+  math: "Math functions beyond the primary set, matrices and `AGGREGATE`",
+  array: "Reshaping functions, `GROUPBY` and `PIVOTBY`",
+  lambda: "`LAMBDA` and its helper functions, such as `MAP` and `REDUCE`",
+  text: "Text functions beyond the primary set, and the byte-counting functions",
+  dates: "Date functions beyond the primary set",
+  database: "Database functions, such as `DSUM`",
+  pivot: "Pivot tables, `GETPIVOTDATA`, the data model and its measures",
+  xlsx: "Formula conversion for XLSX import and export",
+  memory: "Engine memory statistics, and memory export and import",
+  functions: "Host functions that an application registers",
+};
+
+/**
+ * The "Engine download" section, from the size report: the primary module,
+ * each family, and the first load against the 0.7.4 default engine and its glue.
+ */
+function render_engine_download(engine: SizeReport["engine"] | undefined): string[] {
+  if (engine === undefined) {
+    throw new Error("scripts/size-report.json has no engine section; run bun run size:report");
+  }
+  const families = engine.modules.filter((entry) => entry.name !== PRIMARY_ENGINE_MODULE);
+  const primary = engine.modules.find((entry) => entry.name === PRIMARY_ENGINE_MODULE);
+  if (primary === undefined) throw new Error("The size report has no primary engine module");
+  const rows = families.map((entry) => {
+    const contents = ENGINE_FAMILY_CONTENTS[entry.name];
+    if (contents === undefined) {
+      throw new Error(`Engine family ${entry.name} has no description in docs-performance.ts`);
+    }
+    return `| \`${entry.name}\` | ${contents} | ${formatBytes(entry.brotliBytes)} |`;
+  });
+  const first_load = engine.firstLoad.brotliBytes;
+  return [
+    "### Engine download",
+    "",
+    "A page loads the primary engine module with Sheetwrite. Each family module loads the first time a formula calls one of its functions, or when the application preloads it. Sizes are Brotli-compressed, as browsers fetch them, from the packed `@sheetwrite/wasm`.",
+    "",
+    "| Module | Holds | Brotli |",
+    "| --- | --- | ---: |",
+    `| Primary | The store and the core spreadsheet functions | ${formatBytes(primary.brotliBytes)} |`,
+    ...rows,
+    "",
+    `The first load, the primary module with its glue and the family loader, is ${formatBytes(first_load)} (${formatCount(first_load)} bytes). The 0.7.4 default engine and its glue were ${formatBytes(ENGINE_0_7_4_FIRST_LOAD_BROTLI_BYTES)} (${formatCount(ENGINE_0_7_4_FIRST_LOAD_BROTLI_BYTES)} bytes). \`bun run size:report\` measures these sizes and fails when a module grows past its budget.`,
+    "",
+  ];
 }
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
@@ -1758,8 +1810,7 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   {
     slug: "formula-engine",
     title: "Formula engine performance",
-    description:
-      "Recalculation timings by dependency shape, and how the two engine builds compare.",
+    description: "Recalculation timings by dependency shape, and the engine's download by family.",
     sections: ["Formula engine benchmark"],
   },
   {
@@ -1982,17 +2033,6 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "bun run --filter @sheetwrite/bench bench:formula",
     validate_formula_artifact,
   );
-  const full_engine_captures = await load_machine_captures(
-    machines,
-    "full-engine-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula:engines",
-    validateFullEngineArtifact,
-  );
-  const matched_engine = await load_evidence(
-    "bench/results/full-engine-matched-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula:matched",
-    validateMatchedEngineArtifact,
-  );
   const core_paths_captures = await load_machine_captures(
     machines,
     "core-paths-results.json",
@@ -2020,7 +2060,6 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   const scale = scale_captures.release;
   const data = data_captures.release;
   const formula = formula_captures.release;
-  const full_engine = full_engine_captures.release;
   const core_paths = core_paths_captures.release;
   const xlsx = xlsx_captures.release;
   const chart_tracking = chart_tracking_captures.release;
@@ -2036,8 +2075,6 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       { label: "Data engine benchmark", loaded: data },
       { label: "Core write path", loaded: core_paths },
       { label: "Formula engine benchmark", loaded: formula },
-      { label: "Formula engines (analysis capture)", loaded: full_engine },
-      { label: "Formula engines (matched capture)", loaded: matched_engine },
       { label: "XLSX codec benchmark", loaded: xlsx },
       { label: "Chart source tracking", loaded: chart_tracking },
       { label: "Incremental pivot engine", loaded: pivot },
@@ -2058,7 +2095,6 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     scale_captures,
     data_captures,
     formula_captures,
-    full_engine_captures,
     core_paths_captures,
     xlsx_captures,
     chart_tracking_captures,
@@ -2274,19 +2310,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   } else {
     pending.push(formula);
   }
-  if ("evidence" in full_engine) {
-    lines.push(
-      renderFullEngineEvidence(
-        full_engine.evidence,
-        "evidence" in matched_engine ? matched_engine.evidence : undefined,
-        full_engine_captures.machines,
-      ),
-    );
-    if (!("evidence" in matched_engine)) pending.push(matched_engine);
-  } else {
-    pending.push(full_engine);
-    if (!("evidence" in matched_engine)) pending.push(matched_engine);
-  }
+  lines.push(...render_engine_download((await read_size_report()).engine));
   if ("evidence" in xlsx) {
     lines.push(...render_xlsx_section(xlsx.evidence, xlsx.source, xlsx_captures.machines));
   } else {

@@ -116,20 +116,6 @@ const STEPS: readonly CaptureStep[] = [
     ],
   },
   {
-    name: "formula-engines",
-    artifacts: [
-      "formula-default-results.json",
-      "formula-full-results.json",
-      "full-engine-results.json",
-    ],
-    full: [["bench:formula:engines"]],
-  },
-  {
-    name: "formula-matched",
-    artifacts: ["full-engine-matched-results.json"],
-    full: [["bench:formula:matched"]],
-  },
-  {
     name: "xlsx",
     artifacts: ["xlsx-results.json"],
     full: [["bench:xlsx", "--baseline-root", XLSX_BASELINE_ROOT_TOKEN]],

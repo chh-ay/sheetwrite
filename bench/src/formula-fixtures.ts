@@ -1,6 +1,3 @@
-import { SheetwriteStore } from "@sheetwrite/core";
-import type * as formulas from "@sheetwrite/formulas";
-
 import type { FormulaOutput } from "./formula-artifact.js";
 import {
   dependencyClosureFormulas,
@@ -350,8 +347,12 @@ function constant_edit_fixture(count: number): TimedFixture {
   };
 }
 
-/** Measure the single-cell transaction used by Grid, not the scalar WASM adapter. */
-export function gridConstantEditSample(count: number) {
+/**
+ * Measure the single-cell transaction used by Grid, not the scalar WASM adapter. Core loads only
+ * after formula-engine.ts chose the engine families: a static import would load every family.
+ */
+export async function gridConstantEditSample(count: number) {
+  const { SheetwriteStore } = await import("@sheetwrite/core");
   const store = new SheetwriteStore(
     {
       activeSheet: "constant-edit",
@@ -2186,10 +2187,9 @@ function measure_pivot_output(rows: number): number {
  * The timed run changes the first order's amount, so every cell updates.
  */
 function measure_pivot_fixture(count: number): TimedFixture {
-  // Only the full engine has pivots and measures.
-  const store = new CellStore() as unknown as InstanceType<formulas.EngineInstance["CellStore"]>;
+  const store = new CellStore();
   const orders = store.addSheet(ORDER_COLUMNS.length, count + 1);
-  const output = store.addSheet(1 + 4 * ORDER_MEASURES.length, ORDER_REGIONS + 2);
+  const output = store.addSheet(1 + 4 * ORDER_MEASURES.length, ORDER_REGIONS + PIVOT_HEADER_ROWS);
   for (const [col, header] of ORDER_COLUMNS.entries()) {
     store.setString(orders, 0, col, header, 0);
   }
@@ -2230,7 +2230,7 @@ function measure_pivot_fixture(count: number): TimedFixture {
   );
   // Pivot "pivot" from a model source (kind 3) over `orders`, every column a
   // field by table and column string, anchored at A1: regions down, quarters
-  // across, each measure a value field; no filters, sorts or totals.
+  // across, each measure a value field; no filters, sorts, totals, label or value filters.
   const strings = [
     "pivot",
     "orders",
@@ -2243,7 +2243,7 @@ function measure_pivot_fixture(count: number): TimedFixture {
   for (const index of ORDER_MEASURES.keys()) {
     definition.push(2 + ORDER_COLUMNS.length + index, 7, -1);
   }
-  definition.push(0, 0, 0);
+  definition.push(0, 0, 0, 0, 0);
   assert(store.setPivots(output, new Float64Array(definition), strings), "pivot set");
   store.recompute(orders);
   const edit = (value: number) => {
@@ -2253,8 +2253,10 @@ function measure_pivot_fixture(count: number): TimedFixture {
   return {
     store,
     run: () => edit(ORDER_EDITED_AMOUNT),
-    // Below the quarter labels and the measure names: region R0 in quarter 1.
-    check: () => number_at(store, output, 2, 1) + number_at(store, output, 2, 2),
+    // Below the header rows: region R0 in quarter 1.
+    check: () =>
+      number_at(store, output, PIVOT_HEADER_ROWS, 1) +
+      number_at(store, output, PIVOT_HEADER_ROWS, 2),
     dispose: () => store.free(),
     restore: () => edit(order_amount(0)),
   };
@@ -2438,6 +2440,8 @@ const PIVOT_AVERAGE_FIELD = 5;
 /** Totals, subtotals and headers. */
 const PIVOT_ALL_TOTALS = 7;
 const PIVOT_NO_NAME = -1;
+/** The "Column Labels" caption, the column labels and the value names above a pivot's data rows. */
+const PIVOT_HEADER_ROWS = 3;
 const PIVOT_RANGE_SOURCE = 0;
 const PIVOT_OUTPUT_ROWS = 2_000;
 const PIVOT_OUTPUT_COLS = 32;
@@ -2456,7 +2460,10 @@ function pivot_source_sheet(store: CellStore, rows: number): number {
   return sheet;
 }
 
-/** The packed definition `setPivots` takes, anchored at A1, with every total. */
+/**
+ * The packed definition `setPivots` takes, anchored at A1, with every total and no filters or
+ * sorts. The two zeros after the totals flags are the empty label and value filter lists.
+ */
 function pivot_definition(
   source: number,
   rows: number,
@@ -2481,18 +2488,12 @@ function pivot_definition(
     0,
     0,
     PIVOT_ALL_TOTALS,
+    0,
+    0,
   ]);
 }
 
 const PIVOT_ID = "pivot";
-
-/** A store whose engine has pivot tables: the full engine. */
-type PivotStore = CellStore &
-  Pick<InstanceType<typeof formulas.CellStore>, "setPivots" | "pivotStatus">;
-
-function has_pivots(store: CellStore): store is PivotStore {
-  return "setPivots" in store && "pivotStatus" in store;
-}
 
 /**
  * The pivot benchmark's pivot: three row fields, one column field, SUM and
@@ -2500,20 +2501,21 @@ function has_pivots(store: CellStore): store is PivotStore {
  */
 function pivot_rebuild_fixture(rows: number): TimedFixture {
   const store = new CellStore();
-  assert(has_pivots(store), "the full engine has pivot tables");
+  assert(typeof store.setPivots === "function", "the engine has pivot tables");
   const source = pivot_source_sheet(store, rows);
   const output = store.addSheet(PIVOT_OUTPUT_COLS, PIVOT_OUTPUT_ROWS);
   store.commitSources();
+  const row_fields = [0, 1, 2];
   const definition = pivot_definition(source, rows, {
-    rowFields: [0, 1, 2],
+    rowFields: row_fields,
     colFields: [3],
     values: [
       [PIVOT_SUM_FIELD, PIVOT_SUM],
       [PIVOT_AVERAGE_FIELD, PIVOT_AVERAGE],
     ],
   });
-  // The first leaf group's SUM: below the column and value headers.
-  const leaf_row = PIVOT_DIGIT_FIELDS;
+  // The first leaf group's SUM: below the header rows and one subtotal row per outer row field.
+  const leaf_row = PIVOT_HEADER_ROWS + row_fields.length - 1;
   return {
     store,
     run: () => {
@@ -2574,7 +2576,7 @@ function pivot_data_value(index: number): number {
  */
 function get_pivot_data_many_fixture(count: number, edit: "unrelated" | "source"): TimedFixture {
   const store = new CellStore();
-  assert(has_pivots(store), "the full engine has pivot tables");
+  assert(typeof store.setPivots === "function", "the engine has pivot tables");
   const source = pivot_source_sheet(store, PIVOT_DATA_SOURCE_ROWS);
   const pivot = store.addSheet(PIVOT_OUTPUT_COLS, PIVOT_OUTPUT_ROWS);
   const calc = store.addSheet(2, count);

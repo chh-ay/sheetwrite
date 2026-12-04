@@ -1279,15 +1279,28 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
 }
 
 /**
- * The compatibility test set runs through the default engine, so it reads only the
- * functions in the `@sheetwrite/wasm` build. Rust tests in the family files cover the
- * functions that only `@sheetwrite/formulas` has.
+ * Evaluators under this directory are the analysis functions: hundreds of
+ * statistical, financial, engineering and other functions, each covered by the
+ * tests its implementation profile names.
+ */
+const ANALYSIS_EVALUATOR_DIRECTORY = "packages/wasm/src/eval/analysis/";
+
+/**
+ * The formula inventory the compatibility test set covers: every function
+ * except the analysis functions. The set has room for six categories of cases
+ * per subject, and the authored assertions in `formula-evidence.ts` exist for
+ * these functions; a new function outside the analysis evaluators needs both.
  */
 export async function readFormulaInventory(path = INVENTORY_PATH): Promise<FormulaInventory> {
   const inventory = JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
   return {
     ...inventory,
-    functions: inventory.functions.filter((entry) => entry.builds.includes("@sheetwrite/wasm")),
+    functions: inventory.functions.filter(
+      (entry) =>
+        !inventory.implementationProfiles[entry.implementation]?.evaluator.paths.some(
+          (evaluator_path) => evaluator_path.startsWith(ANALYSIS_EVALUATOR_DIRECTORY),
+        ),
+    ),
   };
 }
 

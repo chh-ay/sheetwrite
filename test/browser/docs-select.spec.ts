@@ -2,26 +2,49 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { BOX_ROUNDING_PX, siteUrl, waitForHydration } from "./fixtures.js";
 
-// The engine filter on the formula reference exercises Select.tsx, the WAI-ARIA
-// select-only combobox that showcases also use. Its code loads on first use; a
-// press or click made before it arrives must act once (islands/client.tsx).
+// The family picker on the functions showcase exercises Select.tsx, the
+// WAI-ARIA select-only combobox. Its code loads on first use; a press or click
+// made before it arrives must act once (islands/client.tsx).
 // Base test: each reload aborts lazy imports, which Firefox reports as page errors.
 
-const FORMULA_PAGE = siteUrl("/docs/reference/formula-functions/math/");
+const FUNCTIONS_PAGE = siteUrl("/showcases/functions/");
 /** Longer than a replayed event's second toggle would take to close the list. */
 const REPLAY_SETTLE_MS = 300;
+/** The showcase's families, in the order the list shows them. */
+const FIRST_FAMILY = "Engineering";
+const SECOND_FAMILY = "Financial";
+const LAST_FAMILY = "Links";
+/** The family result once every formula of the chosen family has calculated. */
+const CALCULATED = /^\d+ functions, all calculated$/;
+/** The engine families load on demand; the first family can take a while. */
+const FIRST_CALCULATION_MS = 30_000;
 
-test("the engine filter opens once on an input made before its code arrives, then chooses and filters @portability", async ({
+function family_select(page: Page) {
+  const field = page.getByRole("combobox", { name: "Family" });
+  const list = page.getByRole("listbox", { name: "Family", includeHidden: true });
+  return {
+    field,
+    list,
+    result: page.getByTestId("functions-family-result"),
+    option: (name: string) => list.getByRole("option", { name, exact: true, includeHidden: true }),
+    /** The option aria-activedescendant points at, or null while it points nowhere. */
+    activeOption: () =>
+      field.evaluate((element) => {
+        const id = element.getAttribute("aria-activedescendant");
+        return id === null ? null : (document.getElementById(id)?.textContent ?? "missing");
+      }),
+  };
+}
+
+test("the family picker opens once on an input made before its code arrives, then chooses @portability", async ({
   page,
 }) => {
-  await page.goto(FORMULA_PAGE);
-  const field = page.getByRole("combobox", { name: "Available in" });
-  // The closed list is hidden; include it so its state stays checkable.
-  const list = page.getByRole("listbox", { name: "Available in", includeHidden: true });
+  await page.goto(FUNCTIONS_PAGE);
+  const { field, list, result } = family_select(page);
   for (const activation of ["Enter", " ", "ArrowDown", "click"] as const) {
-    // Reload with the filter's code held until the reader has acted.
+    // Reload with the stage's code held until the reader has acted.
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
-    await page.route(/\/assets\/FormulaReference-[^/]+\.js$/, async (route) => {
+    await page.route(/\/assets\/FunctionsStage-[^/]+\.js$/, async (route) => {
       await released;
       await route.continue();
     });
@@ -51,54 +74,33 @@ test("the engine filter opens once on an input made before its code arrives, the
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
     await expect(field).toBeFocused();
-    await expect(field).toHaveText("Either engine");
+    await expect(field).toHaveText(FIRST_FAMILY);
     // The server-rendered field and the hydrated one are the same size and place.
     expect(await placement(), activation).toEqual(before);
     await page.unrouteAll();
   }
 
-  // Choosing an option filters the table, and focus stays on the field.
-  const default_rows = await page.locator('tr[data-engine="default"]').count();
+  // Choosing an option shows that family, and focus stays on the field.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(list).toBeHidden();
   await expect(field).toBeFocused();
-  await expect(field).toHaveText("Default and full");
-  await expect(page.locator(".sw-formula-filter").getByRole("status")).toHaveText(
-    `${default_rows} functions`,
-  );
-  await expect(page.locator('tr[data-engine="full"]:visible')).toHaveCount(0);
+  await expect(field).toHaveText(SECOND_FAMILY);
+  await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
 });
-
-function engine_filter(page: Page) {
-  const field = page.getByRole("combobox", { name: "Available in" });
-  const list = page.getByRole("listbox", { name: "Available in", includeHidden: true });
-  return {
-    field,
-    list,
-    status: page.locator(".sw-formula-filter").getByRole("status"),
-    option: (name: string) => list.getByRole("option", { name, exact: true, includeHidden: true }),
-    /** The option aria-activedescendant points at, or null while it points nowhere. */
-    activeOption: () =>
-      field.evaluate((element) => {
-        const id = element.getAttribute("aria-activedescendant");
-        return id === null ? null : (document.getElementById(id)?.textContent ?? "missing");
-      }),
-  };
-}
 
 /** Too little room under the field for the open list. */
 const ROOM_BELOW_PX = 12;
 
 // Chromium only: the keys are handled in script, alike in every engine.
-test("the engine filter follows the select-only combobox pattern: state, keys, typeahead, closing, placement", async ({
+test("the family picker follows the select-only combobox pattern: state, keys, typeahead, closing, placement", async ({
   page,
 }) => {
-  await page.goto(FORMULA_PAGE);
+  await page.goto(FUNCTIONS_PAGE);
   await waitForHydration(page);
-  const { field, list, status, option, activeOption: active_option } = engine_filter(page);
-  await expect(field).toMatchAriaSnapshot(`- combobox "Available in": Either engine`);
+  const { field, list, result, option, activeOption: active_option } = family_select(page);
+  await expect(field).toMatchAriaSnapshot(`- combobox "Family": ${FIRST_FAMILY}`);
   await expect(field).toHaveAttribute("aria-expanded", "false");
   await expect(field).not.toHaveAttribute("aria-activedescendant");
 
@@ -106,63 +108,67 @@ test("the engine filter follows the select-only combobox pattern: state, keys, t
   await field.focus();
   await page.keyboard.press("ArrowDown");
   await expect(list).toMatchAriaSnapshot(`
-    - listbox "Available in":
-      - option "Either engine" [selected]
-      - option "Default and full"
-      - option "Full only"
+    - listbox "Family":
+      - option "Engineering" [selected]
+      - option "Financial"
+      - option "Statistics"
+      - option "Information"
+      - option "Math & text"
+      - option "Lookup"
+      - option "Regex"
+      - option "Links"
   `);
-  await expect.poll(active_option).toBe("Either engine");
+  await expect.poll(active_option).toBe(FIRST_FAMILY);
   for (const [key, expected] of [
-    ["ArrowDown", "Default and full"],
-    ["ArrowDown", "Full only"],
-    ["ArrowDown", "Full only"],
-    ["ArrowUp", "Default and full"],
-    ["Home", "Either engine"],
-    ["End", "Full only"],
-    ["PageUp", "Either engine"],
-    ["PageDown", "Full only"],
+    ["ArrowDown", "Financial"],
+    ["ArrowDown", "Statistics"],
+    ["ArrowUp", "Financial"],
+    ["Home", FIRST_FAMILY],
+    ["ArrowUp", FIRST_FAMILY],
+    ["End", LAST_FAMILY],
+    ["ArrowDown", LAST_FAMILY],
+    ["PageUp", FIRST_FAMILY],
+    ["PageDown", LAST_FAMILY],
   ] as const) {
     await page.keyboard.press(key);
     await expect.poll(active_option, `${key} moves to ${expected}`).toBe(expected);
   }
-  await expect(field).toHaveText("Either engine");
+  await expect(field).toHaveText(FIRST_FAMILY);
 
   // Enter and Space choose; Escape closes without choosing.
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(field).toHaveText("Default and full");
-  await expect(option("Default and full")).toHaveAttribute("aria-selected", "true");
-  await expect(option("Either engine")).toHaveAttribute("aria-selected", "false");
+  await expect(field).toHaveText(SECOND_FAMILY);
+  await expect(option(SECOND_FAMILY)).toHaveAttribute("aria-selected", "true");
+  await expect(option(FIRST_FAMILY)).toHaveAttribute("aria-selected", "false");
   await page.keyboard.press(" ");
-  await expect.poll(active_option).toBe("Default and full");
+  await expect.poll(active_option).toBe(SECOND_FAMILY);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press(" ");
   await expect(list).toBeHidden();
-  await expect(field).toHaveText("Full only");
+  await expect(field).toHaveText("Statistics");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Home");
   await page.keyboard.press("Escape");
   await expect(list).toBeHidden();
   await expect(field).toBeFocused();
-  await expect(field).toHaveText("Full only");
+  await expect(field).toHaveText("Statistics");
   await expect(field).not.toHaveAttribute("aria-activedescendant");
 
   // Typing opens on the matching option; a second letter within the window extends the search.
   await page.keyboard.press("e");
   await expect(list).toBeVisible();
-  await expect.poll(active_option).toBe("Either engine");
+  await expect.poll(active_option).toBe(FIRST_FAMILY);
   await page.keyboard.press("Escape");
-  await page.keyboard.type("de");
-  await expect.poll(active_option).toBe("Default and full");
+  await page.keyboard.type("in");
+  await expect.poll(active_option).toBe("Information");
   // Tab picks the active option, as the pattern does, and moves focus on.
   await page.keyboard.press("Tab");
   await expect(list).toBeHidden();
   await expect(field).not.toBeFocused();
-  await expect(field).toHaveText("Default and full");
-  await expect(status).toHaveText(
-    `${await page.locator('tr[data-engine="default"]').count()} functions`,
-  );
+  await expect(field).toHaveText("Information");
+  await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
 
   // A press outside closes without choosing.
   await field.evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -170,11 +176,11 @@ test("the engine filter follows the select-only combobox pattern: state, keys, t
   await expect(list).toHaveAttribute("data-placement", "below");
   await page.getByRole("heading", { level: 1 }).click();
   await expect(list).toBeHidden();
-  await expect(field).toHaveText("Default and full");
+  await expect(field).toHaveText("Information");
 
   // A viewport that ends just under the field: the list opens above it.
   const field_bottom = await field.evaluate((element) => {
-    window.scrollTo({ top: 0, behavior: "instant" });
+    element.scrollIntoView({ block: "start", behavior: "instant" });
     return element.getBoundingClientRect().bottom;
   });
   await page.setViewportSize({ width: 1280, height: Math.ceil(field_bottom) + ROOM_BELOW_PX });
@@ -203,9 +209,9 @@ test("the engine filter follows the select-only combobox pattern: state, keys, t
       { optionName: name, rounding: BOX_ROUNDING_PX },
     );
   await page.keyboard.press("End");
-  await expect.poll(() => in_view("Full only")).toBe(true);
+  await expect.poll(() => in_view(LAST_FAMILY)).toBe(true);
   await page.keyboard.press("Home");
-  await expect.poll(() => in_view("Either engine")).toBe(true);
+  await expect.poll(() => in_view(FIRST_FAMILY)).toBe(true);
 });
 
 test.describe("on a phone", () => {
@@ -213,15 +219,14 @@ test.describe("on a phone", () => {
 
   // @portability: WebKit chooses an option on tap only through `on:click` (Select.tsx).
   test("tapping opens the list and tapping an option chooses it @portability", async ({ page }) => {
-    await page.goto(FORMULA_PAGE);
+    await page.goto(FUNCTIONS_PAGE);
     await waitForHydration(page);
-    const { field, list, status, option } = engine_filter(page);
-    const full_rows = await page.locator('tr[data-engine="full"]').count();
+    const { field, list, result, option } = family_select(page);
     await field.tap();
     await expect(list).toBeVisible();
-    await option("Full only").tap();
+    await option(LAST_FAMILY).tap();
     await expect(list).toBeHidden();
-    await expect(field).toHaveText("Full only");
-    await expect(status).toHaveText(`${full_rows} functions`);
+    await expect(field).toHaveText(LAST_FAMILY);
+    await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
   });
 });

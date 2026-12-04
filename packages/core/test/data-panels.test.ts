@@ -235,10 +235,8 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
     to: { table: "customers", column: "id" },
   };
   expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([created]);
-  // The default engine keeps relationships but checks no keys.
-  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain(
-    "Keys can't be checked in this app.",
-  );
+  // The engine checks the keys at once.
+  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain("Every key matches.");
 
   const label = "Orders[customer] → Customers[id]";
   const edit = host.querySelector<HTMLButtonElement>(`[aria-label="Edit ${label}"]`);

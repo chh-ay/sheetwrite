@@ -18,9 +18,8 @@ export interface FormulaContractSummary {
   functions: number;
   requiredSupported: number;
   unsupportedCategories: number;
-  parserSpellings: number;
   assistSpellings: number;
-  formulasSpellings: number;
+  engineSpellings: number;
 }
 
 export interface FormulaContractValidation {
@@ -328,13 +327,6 @@ function validate_references_and_names(inventory: JsonObject, issues: string[]):
     if (Array.isArray(entry.aliases) && entry.aliases.includes(canonical)) {
       issues.push(`${path}.aliases: canonical spelling cannot repeat as an alias`);
     }
-    if (
-      Array.isArray(entry.builds) &&
-      entry.builds.includes("@sheetwrite/wasm") &&
-      !entry.builds.includes("@sheetwrite/formulas")
-    ) {
-      issues.push(`${path}.builds: the full build must include every default function`);
-    }
     const references: Array<[string, JsonObject]> = [
       ["family", families],
       ["signature", signatures],
@@ -396,8 +388,8 @@ function validate_references_and_names(inventory: JsonObject, issues: string[]):
 
 /**
  * The names whose implementation profile marks formula help as implemented.
- * Formula help completes every built-in name of the active engine from the
- * generated function table, so this set must equal the names of every build.
+ * Formula help completes every built-in name of the engine from the
+ * generated function table, so this set must equal the inventory's names.
  */
 function assist_names(inventory: JsonObject, issues: string[]): Set<string> {
   const names = new Set<string>();
@@ -415,12 +407,11 @@ function assist_names(inventory: JsonObject, issues: string[]): Set<string> {
   return names;
 }
 
-function inventory_parser_names(inventory: JsonObject, build = "@sheetwrite/wasm"): Set<string> {
+function inventory_names(inventory: JsonObject): Set<string> {
   const names = new Set<string>();
   if (!Array.isArray(inventory.functions)) return names;
   for (const entry of inventory.functions) {
     if (!is_object(entry)) continue;
-    if (!Array.isArray(entry.builds) || !entry.builds.includes(build)) continue;
     for (const spelling of names_from_function(entry)) names.add(spelling);
   }
   return names;
@@ -572,9 +563,8 @@ export async function validateFormulaContractRepository(
         functions: 0,
         requiredSupported: 0,
         unsupportedCategories: 0,
-        parserSpellings: 0,
         assistSpellings: 0,
-        formulasSpellings: 0,
+        engineSpellings: 0,
       },
     };
   }
@@ -588,9 +578,8 @@ export async function validateFormulaContractRepository(
           functions: 0,
           requiredSupported: 0,
           unsupportedCategories: 0,
-          parserSpellings: 0,
           assistSpellings: 0,
-          formulasSpellings: 0,
+          engineSpellings: 0,
         },
       };
     }
@@ -607,30 +596,15 @@ export async function validateFormulaContractRepository(
   if (new Set(parser_spellings).size !== parser_spellings.length) {
     issues.push("parser drift extraction found duplicate spellings");
   }
-  const extension_spellings = extract_analysis_spellings(analysis_sources, issues);
+  const engine_spellings = new Set([
+    ...parser_spellings,
+    ...extract_analysis_spellings(analysis_sources, issues),
+  ]);
   if (is_object(inventory)) {
-    compare_name_sets(
-      new Set(parser_spellings),
-      inventory_parser_names(inventory),
-      "parser/inventory drift",
-      issues,
-    );
+    const names = inventory_names(inventory);
+    compare_name_sets(engine_spellings, names, "engine/inventory drift", issues);
     assist_spellings = assist_names(inventory, issues);
-    compare_name_sets(
-      assist_spellings,
-      new Set([
-        ...inventory_parser_names(inventory),
-        ...inventory_parser_names(inventory, "@sheetwrite/formulas"),
-      ]),
-      "assist/inventory drift",
-      issues,
-    );
-    compare_name_sets(
-      new Set([...parser_spellings, ...extension_spellings]),
-      inventory_parser_names(inventory, "@sheetwrite/formulas"),
-      "formulas/inventory drift",
-      issues,
-    );
+    compare_name_sets(assist_spellings, names, "assist/inventory drift", issues);
     await validate_evidence_paths(root, inventory, issues);
   }
 
@@ -649,9 +623,8 @@ export async function validateFormulaContractRepository(
       requiredSupported: functions.filter((entry) => entry.contractStatus === "required-supported")
         .length,
       unsupportedCategories: unsupported.length,
-      parserSpellings: new Set(parser_spellings).size,
       assistSpellings: assist_spellings.size,
-      formulasSpellings: new Set([...parser_spellings, ...extension_spellings]).size,
+      engineSpellings: engine_spellings.size,
     },
   };
 }
@@ -665,7 +638,7 @@ if (import.meta.main) {
     const summary = result.summary;
     process.stdout.write(
       `formula contract valid: ${summary.functions} functions (${summary.requiredSupported} required-supported), ` +
-        `${summary.unsupportedCategories} unsupported categories, ${summary.parserSpellings} parser spellings, ` +
+        `${summary.unsupportedCategories} unsupported categories, ${summary.engineSpellings} engine spellings, ` +
         `${summary.assistSpellings} assist spellings\n`,
     );
   }

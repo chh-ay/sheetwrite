@@ -9,7 +9,6 @@
         "@changesets/cli": "3.0.3",
         "@happy-dom/global-registrator": "^21.0.4",
         "@playwright/test": "^1.63.0",
-        "@sheetwrite/formulas": "workspace:*",
         "@sheetwrite/wasm": "workspace:*",
         "@types/bun": "^1.4.3",
         "@types/node": "^26.6.1",
@@ -30,7 +29,6 @@
       "version": "0.0.2",
       "dependencies": {
         "@sheetwrite/core": "workspace:*",
-        "@sheetwrite/formulas": "workspace:*",
         "@sheetwrite/wasm": "workspace:*",
         "handsontable": "18.1.2",
       },
@@ -52,7 +50,6 @@
         "@sheetwrite/charts": "workspace:*",
         "@sheetwrite/core": "workspace:*",
         "@sheetwrite/formula-assist": "workspace:*",
-        "@sheetwrite/formulas": "workspace:*",
         "@sheetwrite/queries": "workspace:*",
         "@sheetwrite/react": "workspace:*",
         "@sheetwrite/svelte": "workspace:*",
@@ -139,10 +136,6 @@
       "peerDependencies": {
         "@sheetwrite/core": "workspace:*",
       },
-    },
-    "packages/formulas": {
-      "name": "@sheetwrite/formulas",
-      "version": "0.7.4",
     },
     "packages/queries": {
       "name": "@sheetwrite/queries",
@@ -618,8 +611,6 @@
     "@sheetwrite/docs-svelte-codegen": ["@sheetwrite/docs-svelte-codegen@workspace:docs/svelte-codegen"],
 
     "@sheetwrite/formula-assist": ["@sheetwrite/formula-assist@workspace:packages/formula-assist"],
-
-    "@sheetwrite/formulas": ["@sheetwrite/formulas@workspace:packages/formulas"],
 
     "@sheetwrite/queries": ["@sheetwrite/queries@workspace:packages/queries"],
 

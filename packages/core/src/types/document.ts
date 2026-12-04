@@ -291,8 +291,7 @@ interface NamedReferenceSnapshot {
  * A defined name that holds a formula, written with its leading `=`.
  * Relative references in it are relative to cell A1, as in an XLSX file: a
  * formula that uses the name at C5 reads them two columns right and four
- * rows down. A `LAMBDA` name is called like a function (`=MYFN(A1)`) in the
- * full engine; the default engine keeps it and returns `#NAME?` for the call.
+ * rows down. A `LAMBDA` name is called like a function (`=MYFN(A1)`).
  */
 interface NamedFormulaSnapshot {
   name: string;

@@ -11,6 +11,7 @@ The orchestrator stages and packs publishable package contents, rewrites workspa
 Verified contracts:
 
 - Vite builds separate core, React, Vue, Svelte, Worker, lazy XLSX, and lazy charts entries; initializes core with `await initSheetwrite()`; and emits the co-located WASM asset.
+- The Vite, webpack and Next.js builds each emit every engine family module of `@sheetwrite/wasm` (`pkg/families/<name>.wasm`) exactly once, matched by content, as a lazy asset in no initial entry.
 - The charts view cache must be in the lazy charts chunk and in no core or adapter initial chunk.
 - The add-ons page installs every add-on with static imports; the chart drawing code, the XLSX codec, the query engine and the history panel must stay out of its initial graph.
 - The Sort panel must be a lazy chunk of its own in the Vite, webpack and Next.js builds: in no initial chunk and apart from the other side panels.

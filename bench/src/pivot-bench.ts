@@ -2,14 +2,14 @@ import { writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { parseArgs } from "node:util";
 
-import { CellStore, load } from "@sheetwrite/formulas";
+import { CellStore, load } from "@sheetwrite/wasm";
 
 import { machineLabel } from "./machine-label.js";
 import { writeNumberColumn } from "./packed-fixture.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { now, summarize } from "./stats.js";
 
-// Run through bench-run --slot 4. Only the full-engine artifacts are needed.
+// Run through bench-run --slot 4. Node's engine loads every family, pivots included.
 const SOURCE_ROWS = 100_000;
 const SOURCE_FIELDS = 6;
 const AXIS_CARDINALITY = 10;
@@ -71,14 +71,16 @@ try {
     0,
     0,
     7,
+    0,
+    0,
   ]);
   // The same axes with one MAX of field 5, which no other case edits.
   const MAX_FIELD = 5;
   const MAX_AGGREGATION = 4;
-  // Source, anchor and axes end at index 15; filters, sort and flags are
-  // the last three numbers.
+  // Source, anchor and axes end at index 15; filters, sort, flags and the
+  // label and value filters are the last five numbers.
   const AXES_END = 15;
-  const TAIL = 3;
+  const TAIL = 5;
   const max_definition = new Float64Array([
     ...definition.slice(0, AXES_END),
     1,
@@ -101,7 +103,10 @@ try {
   const extreme_row = SOURCE_ROWS - group_stride + 1;
   const extreme = extreme_row - 1 + MAX_FIELD;
   const next_extreme = extreme - group_stride;
-  const leaf_cell = ROW_FIELDS + COLUMN_FIELDS;
+  // Below the "Column Labels" caption, the column labels, the value names and
+  // one subtotal row per outer row field.
+  const HEADER_ROWS = 3;
+  const leaf_cell = HEADER_ROWS + ROW_FIELDS - 1;
   const expect_max = (expected: number, when: string): void => {
     const cell = store.getCell(max_output, leaf_cell, 1);
     try {

@@ -24,7 +24,7 @@ const description =
 
 export const Route = createFileRoute("/showcases/formulas")({
   head: () => ({
-    meta: pageMeta("Formula analysis with the full engine — Sheetwrite showcases", description),
+    meta: pageMeta("Formula analysis over 20,000 orders — Sheetwrite showcases", description),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -49,12 +49,12 @@ function FormulasShowcase() {
           <ShowcaseSection
             id="formulas-engines"
             figure={<EngineApiDiagram />}
-            title="Two engines, one API"
+            title="One engine, loaded by family"
           >
             <p>
-              <code>@sheetwrite/wasm</code> is the default engine. <code>@sheetwrite/formulas</code>{" "}
-              is the same engine with the full function set. Select it once, before you create a
-              grid. The function families added in 0.7.0 are on the{" "}
+              <code>@sheetwrite/wasm</code> computes every function on this page. Each family of
+              functions loads the first time a formula needs it, and its cells show{" "}
+              <code>#LOADING!</code> until then. The function families added in 0.7.0 are on the{" "}
               <a href="/showcases/functions/">functions showcase</a>.
             </p>
             <ul aria-label="Families on this page" class="sw-fx-families">
@@ -63,7 +63,7 @@ function FormulasShowcase() {
           </ShowcaseSection>
         }
         code={{
-          title: "Select the full engine",
+          title: "Initialize the engine",
           Snippet: FormulasSetupSnippet,
           source: FormulasSetupSnippetSource,
         }}

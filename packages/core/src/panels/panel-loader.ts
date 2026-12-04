@@ -87,12 +87,12 @@ function state_of(grid: Grid): LoaderState {
 }
 
 /**
- * Whether the loaded engine computes pivots; a custom store without an engine
- * does not. Insert › PivotTable reads this on every refresh, so it must not
- * need the panel chunk.
+ * Whether the grid's store computes pivots: a `SheetwriteStore` does, a
+ * custom store without an engine does not. Insert › PivotTable reads this on
+ * every refresh, so it must not need the panel chunk.
  */
 export function pivotsAvailable(grid: Grid): boolean {
-  return storeEngine(grid.store)?.computesPivots === true;
+  return storeEngine(grid.store) !== null;
 }
 
 /**

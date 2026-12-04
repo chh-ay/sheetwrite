@@ -50,10 +50,21 @@ Because the engine is columnar and WASM-resident:
 - The same snapshot can be transferred to a worker for off-thread painting (see
   [Worker rendering](/docs/features/worker-rendering/)).
 
-The same engine calculates formulas. The default build is `@sheetwrite/wasm`, and
-the optional full build `@sheetwrite/formulas` adds the analysis functions. See
+The same engine, `@sheetwrite/wasm`, calculates formulas. Its function families
+load the first time a formula needs them; see
+[Engine families](/docs/start/engine-families/). See
 [Calculation engine](/docs/concepts/calculation-engine/) for recalculation,
 spills, and limits.
+
+`grid.getRuntimeResourceSnapshot(operation, phase)` and the store's method of
+the same name return a promise of the memory each owner holds. The first call
+waits for the engine's `memory` family, so read the report from a timer or a
+diagnostics action, never on an input or render path:
+
+```ts prelude="core" partial="requires an initialized grid" title="Read the resource report"
+const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
+console.info(report.jsOwners);
+```
 
 ## Virtualization & scaled scroll
 

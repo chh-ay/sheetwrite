@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
+import { ENGINE_FAMILIES_ROLE, engineFamilyAssets } from "../engine-families.mjs";
 import { assertIconSheetEmitted } from "../icon-sheet.mjs";
 import { attributeEntry, attributionProvenance } from "../module-attribution.mjs";
 
@@ -26,9 +27,12 @@ const public_files = (await walk(root))
   .map((path) => relative(root, path).replaceAll("\\", "/"))
   .filter((path) => /\.(?:css|js|wasm)$/.test(path))
   .sort();
-const wasm = public_files.filter((path) => path.endsWith(".wasm"));
+const all_wasm = public_files.filter((path) => path.endsWith(".wasm"));
+const families = await engineFamilyAssets("webpack", all_wasm, (file) => resolve(root, file));
+const wasm = all_wasm.filter((path) => !families.has(path));
 const lazy_chunks = public_files.filter((path) => /(?:^|\/)worker-[^/]*\.js$/.test(path));
-if (wasm.length !== 1) throw new Error(`Expected one webpack WASM asset, got ${wasm.length}`);
+if (wasm.length !== 1)
+  throw new Error(`Expected one webpack engine WASM asset, got ${wasm.length}`);
 if (!public_files.includes("main.js")) throw new Error("webpack emitted no initial main.js");
 
 // The Worker chunk is the one webpack starts for `new Worker(new URL(...))`.
@@ -312,6 +316,9 @@ const assets = public_files.map((file) => {
   if (file === "main.js" || file === wasm[0]) {
     owner = "core-initial";
     roles = ["core-initial"];
+  } else if (families.has(file)) {
+    owner = ENGINE_FAMILIES_ROLE;
+    roles = [ENGINE_FAMILIES_ROLE];
   } else if (workers.includes(file)) {
     owner = "worker-async";
     roles = ["worker-async"];

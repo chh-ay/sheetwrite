@@ -815,7 +815,8 @@ impl FormulaEntry {
         #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
-            crate::eval::analysis::ast_calls_pivot_data(&ast, names),
+            (features.pivot_data || features.names)
+                && crate::eval::analysis::ast_calls_pivot_data(&ast, names),
         );
         entry.set_flag(Self::TABLE_REFS, features.table_refs);
         entry.set_flag(Self::NAME_REFS, features.names);
@@ -868,10 +869,11 @@ impl FormulaEntry {
         #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
-            entry
-                .ast
-                .as_ref()
-                .is_some_and(|tree| crate::eval::analysis::ast_calls_pivot_data(tree, names)),
+            (features.pivot_data || features.names)
+                && entry
+                    .ast
+                    .as_ref()
+                    .is_some_and(|tree| crate::eval::analysis::ast_calls_pivot_data(tree, names)),
         );
         entry
     }
@@ -1026,6 +1028,8 @@ impl FormulaEntry {
             detached_sheets: true,
             table_refs: self.uses_tables(),
             names: self.uses_names(),
+            #[cfg(feature = "analysis")]
+            pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()
         };
         let mut replacement =

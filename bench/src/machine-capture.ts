@@ -62,20 +62,6 @@ export const MACHINE_CAPTURE_SUITES = [
     artifacts: ["formula-results.json"],
   },
   {
-    name: "formula-engines",
-    script: ["bench:formula:engines"],
-    artifacts: [
-      "formula-default-results.json",
-      "formula-full-results.json",
-      "full-engine-results.json",
-    ],
-  },
-  {
-    name: "formula-matched",
-    script: ["bench:formula:matched"],
-    artifacts: ["full-engine-matched-results.json"],
-  },
-  {
     name: "xlsx",
     script: ["bench:xlsx", "--baseline-root", XLSX_BASELINE_ROOT],
     artifacts: ["xlsx-results.json"],

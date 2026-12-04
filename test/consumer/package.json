@@ -7,14 +7,13 @@
     "runtime": "bun run ./src/runtime.mjs",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "bundle:frameworks": "vite build",
-    "runtime:formulas": "bun run ./src/runtime-formulas.mjs",
+    "runtime:families": "bun run ./src/runtime-families.mjs",
     "runtime:queries": "node ./src/runtime-queries.mjs && bun run ./src/runtime-queries.mjs"
   },
   "dependencies": {
     "@sheetwrite/charts": "file:artifacts/sheetwrite-charts.tgz",
     "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
     "@sheetwrite/formula-assist": "file:artifacts/sheetwrite-formula-assist.tgz",
-    "@sheetwrite/formulas": "file:artifacts/sheetwrite-formulas.tgz",
     "@sheetwrite/queries": "file:artifacts/sheetwrite-queries.tgz",
     "@sheetwrite/react": "file:artifacts/sheetwrite-react.tgz",
     "@sheetwrite/svelte": "file:artifacts/sheetwrite-svelte.tgz",

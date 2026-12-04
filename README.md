@@ -91,22 +91,19 @@ const grid = createGrid(host, {
 
 Call `initSheetwrite()` with no arguments; you can call it more than once. To load the WASM file yourself, for example with a bundler that cannot resolve it, see [Installation](https://www.sheetwrite.dev/docs/start/installation/).
 
-## Choose a formula engine
+## Formula engine
 
-The default engine, `@sheetwrite/wasm`, installs with the core. It has the standard functions and the smaller download. Install the full engine when the app needs the analysis functions: statistics, distributions, regression, finance, regex, database, matrix and reshaping functions, the `LAMBDA` helpers, `GROUPBY` and `PIVOTBY`:
+The engine, `@sheetwrite/wasm`, installs with the core and computes every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table and data model. The first download holds the common functions. Families such as statistics, finance, text and pivot tables load the first time a formula needs them; until its family arrives, the formula shows `#LOADING!` and then recalculates. Node loads every family with the engine.
 
-```sh
-npm install @sheetwrite/formulas
-```
+To load families before the first formula needs them, name them, or `"all"`:
 
 ```ts
 import { initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite({ engine: { preload: ["stats", "finance"] } });
 ```
 
-Both engines have the same API. Select one before you create a Grid or a store. See [Choose an engine](https://www.sheetwrite.dev/docs/start/choose-an-engine/), [Analysis formulas](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
+See [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/), [Analysis formulas](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
 
 ## Add optional add-ons
 
@@ -117,19 +114,17 @@ not depend on them. Install the packages the app uses:
 npm install @sheetwrite/charts @sheetwrite/xlsx @sheetwrite/queries @sheetwrite/formula-assist
 ```
 
-Then install their add-ons, and the engine if you chose one, in one
-`initSheetwrite` call before you create a Grid:
+Then install their add-ons in one `initSheetwrite` call before you create a
+Grid:
 
 ```ts
 import { chartsAddon } from "@sheetwrite/charts";
 import { initSheetwrite } from "@sheetwrite/core";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
-import * as formulas from "@sheetwrite/formulas";
 import { queriesAddon } from "@sheetwrite/queries";
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
 await initSheetwrite({
-  engine: formulas,
   addons: [chartsAddon(), xlsxAddon(), queriesAddon({ fetchSource }), formulaAssistAddon()],
 });
 ```
@@ -202,8 +197,7 @@ presence, comments, and version history.
 | Package | Purpose |
 |---|---|
 | `@sheetwrite/core` | Imperative grid, ribbon, store, formulas, views, export, theming |
-| `@sheetwrite/wasm` | Default Rust/WASM engine; installs with the core |
-| `@sheetwrite/formulas` | Optional full formula engine with analysis functions |
+| `@sheetwrite/wasm` | Rust/WASM engine with every function, loaded by family; installs with the core |
 | `@sheetwrite/xlsx` | Optional XLSX table and workbook backends, installed as an add-on |
 | `@sheetwrite/charts` | Optional live chart views and SVG chart drawing |
 | `@sheetwrite/queries` | Optional query engine that refreshes a workbook's saved queries into tables |
@@ -219,7 +213,7 @@ The current release is 0.7.2. Highlights of the 0.7 releases:
 - **Dialogs and Find & Replace (0.7.2).** Every dialog shares one layout with one primary button, and the Find & Replace bar shows the match count and lists Find All results in a table.
 - **No blank screen while loading (0.7.2).** Adapters show a skeleton before the grid mounts, and cells that have not loaded show a placeholder. See [Loading states and skeletons](https://www.sheetwrite.dev/docs/frameworks/lifecycle/#loading-states-and-skeletons).
 - **One set of CSS tokens (0.7.2).** A few tokens size and color every control, and `Theme` has an `accent` color.
-- **Plain-value engine helpers (0.7.2).** `setSparseCells`, `formulasToXlsx` and the other helpers take one string per cell or formula. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/choose-an-engine/#call-the-engine-directly).
+- **Plain-value engine helpers (0.7.2).** `setSparseCells`, `formulasToXlsx` and the other helpers take one string per cell or formula. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/engine-families/#call-the-engine-directly).
 - **Side panels (0.7.1).** One layout for every side panel, resizable panel width, and full-width panels on phones.
 - **Dashboards, data model and measures (0.7.0).** Pivots, slicers, PivotCharts and KPI cards on one sheet, over related tables, with `CALCULATE` measures. See [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
 - **Excel editing (0.7.0).** Sort in place, AutoFilter, cut and paste that moves cells, Paste Special, Data Validation, Format Cells and Excel's keys. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/).

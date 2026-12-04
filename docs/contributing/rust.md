@@ -158,20 +158,25 @@ may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
 ## Measuring
 
 A change that touches evaluation passes the formula gate on Linux and on the
-Mac, with both engines: two A/B rounds and one A/A round of seven pairs per
-row (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
-The pull request lists the gate results, the Brotli size of each engine and
+Mac: two A/B rounds and one A/A round of seven pairs per row (see
+[CONTRIBUTING.md](../../CONTRIBUTING.md)). The pull request lists the gate
+results, the Brotli size of the primary module and of each engine family, and
 the largest function sizes. Changes to `unsafe` or to the layout of a hot type
 also report native instruction counts on Linux (the Mac has no counter).
 
+`bun run build` in `packages/wasm` writes two outputs. `pkg-full` is the whole
+engine as `wasm-pack` builds it, with function names. `pkg` is what ships:
+`wasm-split` cuts `pkg-full` into the primary module,
+`pkg/sheetwrite_wasm_bg.wasm`, and one module per family in `pkg/families/`.
+Compare names and code on `pkg-full`, and sizes on the primary module and each
+family.
+
 A change that should not alter generated code (renames, types, docs,
 attributes, visibility) can skip the gate when it is shown to be
-code-neutral. Build both engines before and after (`bun run build` in
-`packages/wasm` and in `packages/formulas`), then compare each packaged
-`.wasm`:
+code-neutral. Build before and after, then compare the whole engine:
 
 ```bash
-bun scripts/wasm-compare.ts <before>/sheetwrite_wasm_bg.wasm <after>/sheetwrite_wasm_bg.wasm
+bun scripts/wasm-compare.ts <before>/pkg-full/sheetwrite_wasm_bg.wasm <after>/pkg-full/sheetwrite_wasm_bg.wasm
 ```
 
 It passes when the code section is byte-identical and the data section keeps
@@ -182,20 +187,16 @@ the pull request. Any other difference goes through the gate.
 A change that only moves Rust items into other modules or files is never
 byte-identical. rustc numbers functions and lays out constants by module path,
 and each new file adds its name to the panic locations. Such a move can skip
-the gate when it runs the same code. The check needs the function names, so
-compare the `.wasm` that `wasm-pack` writes, before `wasm-factory.ts` removes
-them:
+the gate when it runs the same code. The check pairs functions by name, so it
+reads `pkg-full`:
 
 ```bash
-cd packages/wasm
-wasm-pack build --target web --out-dir pkg    # default engine
-CARGO_TARGET_DIR=target-analysis wasm-pack build --target web --out-dir ../formulas/pkg -- --features analysis
-bun ../../scripts/wasm-compare.ts --relocations --module calc::parser=calc <before>.wasm <after>.wasm
+bun scripts/wasm-compare.ts --relocations --module calc::parser=calc <before>/pkg-full/sheetwrite_wasm_bg.wasm <after>/pkg-full/sheetwrite_wasm_bg.wasm
 ```
 
 `--module` names each module that the move created, with the module its items
 came from. The check pairs functions by name. It passes when each pair has the
 same instructions apart from function numbers and data addresses, and when the
 only data that no constant explains is panic-location file names and zero
-padding. Put its output for both engines and a raw and Brotli size table in
-the pull request.
+padding. Put its output and a raw and Brotli size table of the primary module
+and each family in the pull request.

@@ -1,6 +1,7 @@
+import type { CellStore } from "@sheetwrite/wasm";
+
 import type { SheetId } from "../types/coordinates.js";
 import type { RowGroup, Workbook } from "../types/document.js";
-import type { RecomputingCellStore } from "./wasm-contract.js";
 
 const EMPTY_RUNS = new Uint32Array(0);
 const NOTHING_HIDDEN: SentRows = { manual: EMPTY_RUNS, kept: null };
@@ -33,12 +34,12 @@ export class EngineHiddenRows {
   private readonly pending = new Set<SheetId>();
 
   constructor(
-    private wasm: RecomputingCellStore,
+    private wasm: CellStore,
     private readonly workbook: Workbook,
     private readonly handles: ReadonlyMap<SheetId, number>,
   ) {}
 
-  replaceEngine(wasm: RecomputingCellStore): void {
+  replaceEngine(wasm: CellStore): void {
     this.wasm = wasm;
   }
 

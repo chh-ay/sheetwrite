@@ -41,7 +41,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "reshape-arrays": "/docs/features/formulas/analysis-formulas/#reshape-arrays",
       "schedule-working-days-and-dates":
         "/docs/features/formulas/analysis-formulas/#schedule-working-days-and-dates",
-      "select-the-engine": "/docs/features/formulas/analysis-formulas/#select-the-engine",
+      "select-the-engine": "/docs/features/formulas/analysis-formulas/#when-the-functions-load",
       "summarize-groupby-pivotby-percentof":
         "/docs/features/formulas/analysis-formulas/#summarize-groupby-pivotby-percentof",
       "the-example-data": "/docs/features/formulas/analysis-formulas/#the-example-data",
@@ -129,7 +129,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "dynamic-references": "/docs/features/formulas/offset-and-indirect/#dynamic-references",
       "financial-functions":
         "/docs/features/formulas/lookup-criteria-and-financial/#financial-functions",
-      "full-formula-engine": "/docs/features/formulas/analysis-formulas/#full-formula-engine",
+      "full-formula-engine": "/docs/features/formulas/analysis-formulas/#function-families",
       intersection: "/docs/features/formulas/operators/#intersection",
       "let-bindings": "/docs/features/formulas/authoring-and-references/#let-bindings",
       "lookup-semantics": "/docs/features/formulas/lookup-criteria-and-financial/#lookup-semantics",
@@ -202,7 +202,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "bench-size-100000": "/docs/performance/render/#bench-size-100000",
       "bench-size-1000000": "/docs/performance/render/#bench-size-1000000",
       capture: "/docs/performance/benchmark-protocol/#capture",
-      "choose-a-formula-engine": "/docs/performance/formula-engine/#choose-a-formula-engine",
+      "choose-a-formula-engine": "/docs/performance/formula-engine/#engine-download",
       "core-write-path": "/docs/performance/core-write-path/",
       "correctness-checkpoints": "/docs/performance/core-write-path/#correctness-checkpoints",
       counters: "/docs/performance/core-write-path/#counters",
@@ -275,6 +275,16 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "recovery-by-boundary": "/docs/concepts/error-handling/#recovery-by-boundary",
       "stable-failure-envelope": "/docs/concepts/error-handling/#stable-failure-envelope",
       "typed-error-index": "/docs/concepts/error-handling/#typed-error-index",
+    },
+  },
+  "/docs/start/choose-an-engine/": {
+    to: "/docs/start/engine-families/",
+    anchors: {
+      "call-the-engine-directly": "/docs/start/engine-families/#call-the-engine-directly",
+      "compare-the-builds": "/docs/start/engine-families/#the-families",
+      "initialize-the-engine": "/docs/start/engine-families/#preload-families",
+      "see-also": "/docs/start/engine-families/#see-also",
+      "selection-rules": "/docs/start/engine-families/#while-a-family-loads",
     },
   },
 };

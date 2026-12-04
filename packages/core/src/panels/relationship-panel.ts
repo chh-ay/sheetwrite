@@ -39,7 +39,8 @@ function status_text(status: RelationshipStatus): string {
     case "duplicateKey":
       return `The lookup table repeats a key in rows ${status.rows[0] + 1} and ${status.rows[1] + 1}.`;
     case "unavailable":
-      return "Keys can't be checked in this app.";
+      // The engine checks keys once its pivot family loads; a custom store never does.
+      return "The keys aren't checked yet.";
   }
 }
 

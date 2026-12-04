@@ -440,14 +440,13 @@ jobs:
         with:
           path: |
             packages/wasm/target
-            packages/wasm/target-analysis
             packages/wasm/pkg
-            packages/formulas/pkg
+            packages/wasm/pkg-full
             ~/.cargo/registry
             ~/.cargo/git
-          key: wasm-target-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/Cargo.*', 'packages/wasm/src/**', 'packages/wasm/build.rs', 'packages/wasm/package.json', 'packages/formulas/package.json', 'scripts/wasm-factory.ts', 'scripts/wasm-function-sizes.ts', 'scripts/workspace-tooling.ts', 'bun.lock') }}
+          key: wasm-target-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/Cargo.*', 'packages/wasm/src/**', 'packages/wasm/build.rs', 'packages/wasm/package.json', 'packages/wasm/families.json', 'scripts/engine-families.ts', 'scripts/wasm-binary.ts', 'scripts/wasm-factory.ts', 'scripts/wasm-function-sizes.ts', 'scripts/workspace-tooling.ts', 'bun.lock') }}
           restore-keys: |
-            wasm-target-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.WASM_PACK_VERSION }}-
+            wasm-target-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.WASM_PACK_VERSION }}-
       - name: Cache release verification tools
         id: release-verification-tools
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -468,6 +467,15 @@ jobs:
           bun scripts/install-wasm-pack.ts
       - name: Validate compatibility test set
         run: bun run compatibility:validate
+      # The engine build splits the module into its families with binaryen's wasm-split and reads
+      # the call graph with wasm-opt (scripts/engine-families.ts). This workflow installs no
+      # binaryen: the runner must provide both tools on PATH, and this step fails before the
+      # build when either is missing.
+      - name: Require binaryen (wasm-split and wasm-opt) on PATH
+        run: |
+          command -v wasm-split
+          command -v wasm-opt
+          wasm-opt --version
       # Any rustc warning in an engine build fails the job (docs/contributing/rust.md).
       - name: Build and pack once
         env:
@@ -497,9 +505,8 @@ jobs:
         with:
           path: |
             packages/wasm/target
-            packages/wasm/target-analysis
             packages/wasm/pkg
-            packages/formulas/pkg
+            packages/wasm/pkg-full
             ~/.cargo/registry
             ~/.cargo/git
           key: ${{ steps.rust-and-wasm-compilation.outputs.cache-primary-key }}

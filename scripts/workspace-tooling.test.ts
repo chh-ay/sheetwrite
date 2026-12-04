@@ -148,18 +148,20 @@ describe("canonical workspace graph", () => {
 
     expect(BUILD_NODES[0]?.command).toEqual(["bun", "scripts/workspace-tooling.ts", "build-rust"]);
     expect(RUST_BUILD_NODES).toHaveLength(wasm_pack_builds.length);
-    // The full engine's wasm-pack build reuses the target directory its cargo build fills.
-    const wasm_pack = wasm_pack_builds.find(([name]) => name === "@sheetwrite/formulas")?.[1] ?? "";
-    const cargo = RUST_BUILD_NODES.find((node) => node.id === "cargo:@sheetwrite/formulas");
-    if (cargo === undefined) throw new Error("No cargo build for @sheetwrite/formulas");
-    const cargo_target_dir = cargo.command[cargo.command.indexOf("--target-dir") + 1] ?? "";
-    const wasm_pack_target_dir = /CARGO_TARGET_DIR=(\S+)/.exec(wasm_pack)?.[1] ?? "";
-    expect(resolve(root, "packages/formulas", wasm_pack_target_dir)).toBe(
-      resolve(root, cargo.cwd ?? "", cargo_target_dir),
-    );
-    const features = /--features (\S+)/.exec(wasm_pack)?.[1] ?? "";
-    expect(features).not.toBe("");
-    expect(cargo.command[cargo.command.indexOf("--features") + 1]).toBe(features);
+    // The engine's wasm-pack build reuses the cargo build only when the features and the
+    // link map path its build script passes to the linker are the same.
+    const wasm_pack =
+      wasm_pack_builds.find(
+        ([name, command]) => name === "@sheetwrite/wasm" && command.includes("--features"),
+      )?.[1] ?? "";
+    const cargo = RUST_BUILD_NODES.find((node) => node.id === "cargo:@sheetwrite/wasm");
+    if (cargo === undefined) throw new Error("No cargo build for @sheetwrite/wasm");
+    const cargo_command = cargo.command.join(" ");
+    for (const setting of [/--features (\S+)/, /SHEETWRITE_LINK_MAP=(\S+)/]) {
+      const expected = setting.exec(wasm_pack)?.[1] ?? "";
+      expect(expected).not.toBe("");
+      expect(setting.exec(cargo_command)?.[1]).toBe(expected);
+    }
   });
 });
 

@@ -131,8 +131,7 @@ describe("ContextMenu", () => {
 
   it("offers Show Field List only on a pivot's output, and not on a read-only grid", () => {
     const { host, grid, menu } = live_menu();
-    // A pivot over A1:B3 with its output anchored at C1. The default engine keeps
-    // the definition without output, so the anchor alone is the output cell.
+    // A pivot over A1:B3 with its output anchored at C1.
     const placed = grid.setPivot(
       {
         id: "p1",
