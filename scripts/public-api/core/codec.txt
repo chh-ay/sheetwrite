@@ -183,6 +183,9 @@ function isCellFontFamily
 function isCellIndent
   (value: unknown): value is number
 
+function isCellPatternStyle
+  (value: unknown): value is CellPatternStyle
+
 function isDynamicDateFilter
   (name: string): name is DynamicDateFilter
 
@@ -201,6 +204,10 @@ function pivotValueNumberFormat
 
 function rangeA1
   (a: CellRef, b: CellRef): string
+
+function sanitizeGradientFill
+  (value: unknown): CellGradientFill
+    | null
 
 function serialToDate
   (serial: number): Date

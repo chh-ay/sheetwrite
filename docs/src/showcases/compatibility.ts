@@ -662,7 +662,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "A LibreOffice-produced workbook with a recorded file hash imports formulas, styles, merges, a decimal validation, a note, frozen panes, a named range, and a hidden worksheet, with one rich-text warning. Retyped exceljs and openpyxl vectors cover font flags, borders, fills, sheet views, merges, scoped and formula defined names, and multi-author notes.",
     divergence:
-      "Note text imports as plain text: its rich formatting is flattened with a rich-text warning. Double and accounting underlines become single underlines, and diagonal borders, patterned and gradient fills, split panes, right-to-left and zoomed views, print areas, and names that refer to a union of areas are dropped, each with a warning. Threaded comments have no test, so this page makes no claim about them.",
+      "Note text imports as plain text: its rich formatting is flattened with a rich-text warning. Double and accounting underlines, diagonal borders, pattern and gradient fills, split panes, right-to-left and zoomed views, and print areas and titles import and export as Excel wrote them, but the grid does not draw them yet. Threaded comments have no test, so this page makes no claim about them.",
     source: "packages/xlsx/test/fixtures/manifest.json",
     evidence: [
       "packages/xlsx/test/xlsx-import.test.ts",

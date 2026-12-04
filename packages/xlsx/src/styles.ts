@@ -1,13 +1,22 @@
 import type {
   CellAlign,
   CellBorder,
+  CellDiagonalBorder,
+  CellGradientFill,
+  CellPatternStyle,
   CellStyle,
   CellTextRotation,
+  CellUnderline,
   CellVerticalAlign,
   SheetSnapshot,
   WorkbookFont,
 } from "@sheetwrite/core";
-import { isCellFontFamily, isCellIndent } from "@sheetwrite/core/codec";
+import {
+  isCellFontFamily,
+  isCellIndent,
+  isCellPatternStyle,
+  sanitizeGradientFill,
+} from "@sheetwrite/core/codec";
 
 import {
   type DefaultFontMetrics,
@@ -131,15 +140,19 @@ const INDEXED_COLORS = [
 interface FontRecord {
   readonly bold?: boolean;
   readonly italic?: boolean;
-  readonly underline?: boolean;
+  readonly underline?: boolean | CellUnderline;
   readonly strikethrough?: boolean;
   readonly fontSize?: number;
   readonly fontFamily?: string;
   readonly color?: string;
 }
 
+/** A cell's fill: a solid color, a pattern over a color, or a gradient. */
 interface FillRecord {
   readonly backgroundColor?: string;
+  readonly patternStyle?: CellPatternStyle;
+  readonly patternColor?: string;
+  readonly gradientFill?: CellGradientFill;
 }
 
 interface BorderRecord {
@@ -147,7 +160,18 @@ interface BorderRecord {
   right?: CellBorder;
   bottom?: CellBorder;
   left?: CellBorder;
+  diagonal?: CellDiagonalBorder;
 }
+
+const GRADIENT_INSETS = ["left", "right", "top", "bottom"] as const;
+
+/** Cell underlines by their XLSX `<u val>`; `single` is Sheetwrite's `true`. */
+const XLSX_UNDERLINES: Readonly<Record<string, true | CellUnderline>> = {
+  single: true,
+  double: "double",
+  singleAccounting: "singleAccounting",
+  doubleAccounting: "doubleAccounting",
+};
 
 export interface ParsedCellStyle {
   readonly style?: CellStyle;
@@ -320,6 +344,7 @@ function canonical_style(style: CellStyle | undefined): CellStyle | undefined {
         ...(border.right ? { right: { ...border.right } } : {}),
         ...(border.bottom ? { bottom: { ...border.bottom } } : {}),
         ...(border.left ? { left: { ...border.left } } : {}),
+        ...(border.diagonal ? { diagonal: { ...border.diagonal } } : {}),
       }
     : undefined;
   const ordered: CellStyle = {
@@ -331,6 +356,9 @@ function canonical_style(style: CellStyle | undefined): CellStyle | undefined {
     ...(style.fontFamily !== undefined ? { fontFamily: style.fontFamily } : {}),
     ...(style.color !== undefined ? { color: style.color } : {}),
     ...(style.backgroundColor !== undefined ? { backgroundColor: style.backgroundColor } : {}),
+    ...(style.patternStyle !== undefined ? { patternStyle: style.patternStyle } : {}),
+    ...(style.patternColor !== undefined ? { patternColor: style.patternColor } : {}),
+    ...(style.gradientFill !== undefined ? { gradientFill: style.gradientFill } : {}),
     ...(style.align !== undefined ? { align: style.align } : {}),
     ...(style.verticalAlign !== undefined ? { verticalAlign: style.verticalAlign } : {}),
     ...(style.indent ? { indent: style.indent } : {}),
@@ -487,7 +515,7 @@ function font_xml(font: FontRecord, defaults?: FontRecord): string {
   let xml = "<font>";
   if (font.bold) xml += "<b/>";
   if (font.italic) xml += "<i/>";
-  if (font.underline) xml += "<u/>";
+  if (font.underline) xml += font.underline === true ? "<u/>" : `<u val="${font.underline}"/>`;
   if (font.strikethrough) xml += "<strike/>";
   const font_size = font.fontSize ?? defaults?.fontSize;
   if (font_size !== undefined) xml += `<sz val="${(font_size * 72) / 96}"/>`;
@@ -506,12 +534,66 @@ function border_side_xml(name: string, border: CellBorder | undefined): string {
   return `<${name} style="${style}">${color ? `<color rgb="${color}"/>` : ""}</${name}>`;
 }
 
+function border_xml(border: BorderRecord): string {
+  const diagonal = border.diagonal;
+  return `<border${diagonal?.up ? ' diagonalUp="1"' : ""}${diagonal?.down ? ' diagonalDown="1"' : ""}>${border_side_xml("left", border.left)}${border_side_xml("right", border.right)}${border_side_xml("top", border.top)}${border_side_xml("bottom", border.bottom)}${border_side_xml("diagonal", diagonal)}</border>`;
+}
+
+/**
+ * A fill as Excel writes it: a gradient with its stops; a pattern in its
+ * pattern color (`fgColor`) over its background (`bgColor`), either left out
+ * for Excel's Automatic; or a solid fill in `fgColor`.
+ */
+function fill_xml(fill: FillRecord): string {
+  const gradient = fill.gradientFill;
+  if (gradient) {
+    let xml = `<fill><gradientFill${gradient.type === "path" ? ' type="path"' : ""}${gradient.degree ? ` degree="${gradient.degree}"` : ""}`;
+    for (const inset of GRADIENT_INSETS) {
+      if (gradient[inset]) xml += ` ${inset}="${gradient[inset]}"`;
+    }
+
+    xml += ">";
+    for (const stop of gradient.stops) {
+      xml += `<stop position="${stop.position}"><color rgb="${argb(stop.color)}"/></stop>`;
+    }
+    return `${xml}</gradientFill></fill>`;
+  }
+
+  const background = argb(fill.backgroundColor);
+  if (fill.patternStyle) {
+    const pattern = argb(fill.patternColor);
+    return `<fill><patternFill patternType="${fill.patternStyle}">${pattern ? `<fgColor rgb="${pattern}"/>` : ""}${background ? `<bgColor rgb="${background}"/>` : ""}</patternFill></fill>`;
+  }
+
+  if (background === undefined) throw new TypeError("Sheetwrite: XLSX fill has no valid color");
+  return `<fill><patternFill patternType="solid"><fgColor rgb="${background}"/><bgColor indexed="64"/></patternFill></fill>`;
+}
+
+function style_fill(style: CellStyle | undefined): FillRecord {
+  if (style?.gradientFill) return { gradientFill: style.gradientFill };
+  const background_color =
+    style?.backgroundColor !== undefined && argb(style.backgroundColor)
+      ? style.backgroundColor
+      : undefined;
+  if (style?.patternStyle) {
+    const pattern_color = style.patternColor;
+    return {
+      patternStyle: style.patternStyle,
+      ...(pattern_color !== undefined && argb(pattern_color)
+        ? { patternColor: pattern_color }
+        : {}),
+      ...(background_color !== undefined ? { backgroundColor: background_color } : {}),
+    };
+  }
+  return background_color !== undefined ? { backgroundColor: background_color } : {};
+}
+
 function style_font(style: CellStyle | undefined): FontRecord {
   const color = style?.color;
   return {
     ...(style?.bold ? { bold: true } : {}),
     ...(style?.italic ? { italic: true } : {}),
-    ...(style?.underline ? { underline: true } : {}),
+    ...(style?.underline ? { underline: style.underline } : {}),
     ...(style?.strikethrough ? { strikethrough: true } : {}),
     ...(style?.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
     ...(style?.fontFamily !== undefined ? { fontFamily: style.fontFamily } : {}),
@@ -525,6 +607,9 @@ function style_border(style: CellStyle | undefined): BorderRecord {
     const value = style?.border?.[side] ?? style?.border?.all;
     if (value && (border_style(value) || argb(value.color))) result[side] = value;
   }
+  // Excel draws the diagonal line only toward the corners it names.
+  const diagonal = style?.border?.diagonal;
+  if (diagonal?.up || diagonal?.down) result.diagonal = diagonal;
   return result;
 }
 
@@ -680,11 +765,7 @@ export class StylesRegistry {
     for (const record of this.#styles) {
       const style = record.style;
       const font = style_font(style);
-      const background_color = style?.backgroundColor;
-      const fill: FillRecord =
-        background_color !== undefined && argb(background_color)
-          ? { backgroundColor: background_color }
-          : {};
+      const fill = style_fill(style);
       const border = style_border(style);
       const font_key = JSON.stringify(font);
       const fill_key = JSON.stringify(fill);
@@ -735,20 +816,11 @@ export class StylesRegistry {
       `<fills count="${fills.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`,
     );
     for (const [index, fill] of fills.entries()) {
-      if (index < 2) continue;
-      const color = argb(fill.backgroundColor);
-      if (color === undefined) throw new TypeError("Sheetwrite: XLSX fill has no valid color");
-      xml.append(
-        `<fill><patternFill patternType="solid"><fgColor rgb="${color}"/><bgColor indexed="64"/></patternFill></fill>`,
-      );
+      if (index >= 2) xml.append(fill_xml(fill));
     }
     xml.append("</fills>");
     xml.append(`<borders count="${borders.length}">`);
-    for (const border of borders) {
-      xml.append(
-        `<border>${border_side_xml("left", border.left)}${border_side_xml("right", border.right)}${border_side_xml("top", border.top)}${border_side_xml("bottom", border.bottom)}<diagonal/></border>`,
-      );
-    }
+    for (const border of borders) xml.append(border_xml(border));
     xml.append("</borders>");
     xml.append(
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment vertical="center"/></xf></cellStyleXfs>',
@@ -794,6 +866,116 @@ function font_property_enabled(element: XmlElement | undefined): boolean {
   return value === undefined || xmlBoolean(value);
 }
 
+/** A font's `<u>` as a cell underline: without `val` it is Single; `none` or a false flag is none. */
+function imported_underline(font: XmlElement | undefined): CellStyle["underline"] {
+  const underline = font ? xmlChild(font, "u") : undefined;
+  if (!underline) return undefined;
+  const value = xmlAttribute(underline, "val");
+  if (value === undefined || xmlBoolean(value)) return true;
+  return Object.hasOwn(XLSX_UNDERLINES, value) ? XLSX_UNDERLINES[value] : undefined;
+}
+
+/** A pattern's color, or undefined for Excel's Automatic: `auto`, or system color 64 or 65. */
+function pattern_color(
+  element: XmlElement | undefined,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): string | undefined {
+  if (!element || xmlBoolean(xmlAttribute(element, "auto"))) return undefined;
+  const indexed = xmlAttribute(element, "indexed");
+  if (indexed === "64" || indexed === "65") return undefined;
+  return resolved_color(element, theme, context, warnings, part);
+}
+
+/** A `<gradientFill>`, or undefined when a stop has no color or the gradient breaks a rule. */
+function imported_gradient(
+  element: XmlElement,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): CellGradientFill | undefined {
+  const degree = Number(xmlAttribute(element, "degree") ?? 0);
+  const gradient: Record<string, unknown> = {
+    ...(xmlAttribute(element, "type") === "path" ? { type: "path" } : {}),
+    ...(degree ? { degree } : {}),
+    stops: xmlChildren(element, "stop").map((stop) => ({
+      position: Number(xmlAttribute(stop, "position")),
+      color: resolved_color(xmlChild(stop, "color"), theme, context, warnings, part),
+    })),
+  };
+  for (const inset of GRADIENT_INSETS) {
+    const value = Number(xmlAttribute(element, inset) ?? 0);
+    if (value) gradient[inset] = value;
+  }
+  return sanitizeGradientFill(gradient) ?? undefined;
+}
+
+/** The fill of a cell: solid, patterned or gradient. */
+function imported_fill(
+  fill: XmlElement,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): CellStyle {
+  const gradient = xmlChild(fill, "gradientFill");
+  if (gradient) {
+    const gradient_fill = imported_gradient(gradient, theme, context, warnings, part);
+    if (gradient_fill) return { gradientFill: gradient_fill };
+    emitWarning(context, {
+      code: "format-loss",
+      message: "A gradient fill without valid stops was dropped",
+      part,
+    });
+    return {};
+  }
+
+  const pattern = xmlChild(fill, "patternFill");
+  if (!pattern) return {};
+  const pattern_type = xmlAttribute(pattern, "patternType") ?? "none";
+  if (pattern_type === "solid") {
+    const color = resolved_color(xmlChild(pattern, "fgColor"), theme, context, warnings, part);
+    return color ? { backgroundColor: color } : {};
+  }
+
+  if (!isCellPatternStyle(pattern_type)) {
+    if (pattern_type !== "none") {
+      emitWarning(context, {
+        code: "format-loss",
+        message: `Fill pattern ${pattern_type} is not one of Excel's and was dropped`,
+        part,
+      });
+    }
+    return {};
+  }
+
+  const foreground = pattern_color(xmlChild(pattern, "fgColor"), theme, context, warnings, part);
+  const background = pattern_color(xmlChild(pattern, "bgColor"), theme, context, warnings, part);
+  return {
+    patternStyle: pattern_type,
+    ...(foreground ? { patternColor: foreground } : {}),
+    ...(background ? { backgroundColor: background } : {}),
+  };
+}
+
+/** A border's diagonal line, drawn toward the corners `diagonalUp` and `diagonalDown` name. */
+function imported_diagonal(
+  border: XmlElement,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): CellDiagonalBorder | undefined {
+  const up = xmlBoolean(xmlAttribute(border, "diagonalUp"));
+  const down = xmlBoolean(xmlAttribute(border, "diagonalDown"));
+  if (!up && !down) return undefined;
+  const line = imported_border(xmlChild(border, "diagonal"), theme, context, warnings, part);
+  return line && { ...line, ...(up ? { up } : {}), ...(down ? { down } : {}) };
+}
+
 function parsed_differential_style(
   dxf: XmlElement,
   theme: ReadonlyMap<number, string>,
@@ -805,16 +987,8 @@ function parsed_differential_style(
   const font = xmlChild(dxf, "font");
   if (font_property_enabled(font ? xmlChild(font, "b") : undefined)) style.bold = true;
   if (font_property_enabled(font ? xmlChild(font, "i") : undefined)) style.italic = true;
-  const underline = font ? xmlChild(font, "u") : undefined;
-  const underline_value = underline ? xmlAttribute(underline, "val") : undefined;
-  if (
-    underline &&
-    underline_value !== "none" &&
-    underline_value !== "0" &&
-    underline_value?.toLowerCase() !== "false"
-  ) {
-    style.underline = true;
-  }
+  const underline = imported_underline(font);
+  if (underline) style.underline = underline;
   if (font_property_enabled(font ? xmlChild(font, "strike") : undefined)) {
     style.strikethrough = true;
   }
@@ -1018,28 +1192,8 @@ export class ParsedStyles {
       const style: CellStyle = {};
       if (font_property_enabled(xmlChild(font, "b"))) style.bold = true;
       if (font_property_enabled(xmlChild(font, "i"))) style.italic = true;
-      const underline = xmlChild(font, "u");
-      const underline_value = underline ? xmlAttribute(underline, "val") : undefined;
-      if (
-        underline &&
-        underline_value !== "none" &&
-        underline_value !== "0" &&
-        underline_value?.toLowerCase() !== "false"
-      ) {
-        style.underline = true;
-      }
-      if (
-        underline_value &&
-        ["double", "singleAccounting", "doubleAccounting"].includes(underline_value) &&
-        !color_warnings.has(`underline:${font_id}`)
-      ) {
-        color_warnings.add(`underline:${font_id}`);
-        emitWarning(context, {
-          code: "format-loss",
-          message: `Excel ${underline_value} underline was reduced to boolean underline`,
-          part,
-        });
-      }
+      const underline = imported_underline(font);
+      if (underline) style.underline = underline;
       if (font_property_enabled(xmlChild(font, "strike"))) style.strikethrough = true;
       const size = Number(
         xmlAttribute(
@@ -1073,62 +1227,23 @@ export class ParsedStyles {
         }
       }
 
-      if (fill_id > 1) {
-        const pattern = xmlChild(fill, "patternFill");
-        const pattern_type = pattern ? (xmlAttribute(pattern, "patternType") ?? "none") : undefined;
-        if (pattern && pattern_type === "solid") {
-          const color = resolved_color(
-            xmlChild(pattern, "fgColor"),
-            theme,
-            context,
-            color_warnings,
-            part,
-          );
-          if (color) style.backgroundColor = color;
-        } else if (
-          pattern_type !== undefined &&
-          pattern_type !== "none" &&
-          pattern_type !== "gray125"
-        ) {
-          emitWarning(context, {
-            code: "format-loss",
-            message: `Non-solid fill pattern ${pattern_type} cannot be represented and was dropped`,
-            part,
-          });
-        } else if (xmlChild(fill, "gradientFill")) {
-          emitWarning(context, {
-            code: "format-loss",
-            message: "Gradient fill cannot be represented and was dropped",
-            part,
-          });
-        }
-      }
+      if (fill_id > 1)
+        Object.assign(style, imported_fill(fill, theme, context, color_warnings, part));
 
-      if (
-        (xmlBoolean(xmlAttribute(border, "diagonalUp")) ||
-          xmlBoolean(xmlAttribute(border, "diagonalDown")) ||
-          xmlAttribute(xmlChild(border, "diagonal") ?? border, "style")) &&
-        !color_warnings.has(`diagonal:${border_id}`)
-      ) {
-        color_warnings.add(`diagonal:${border_id}`);
-        emitWarning(context, {
-          code: "format-loss",
-          message: "Diagonal border presentation cannot be represented and was dropped",
-          part,
-        });
-      }
       const parsed = {
         top: imported_border(xmlChild(border, "top"), theme, context, color_warnings, part),
         right: imported_border(xmlChild(border, "right"), theme, context, color_warnings, part),
         bottom: imported_border(xmlChild(border, "bottom"), theme, context, color_warnings, part),
         left: imported_border(xmlChild(border, "left"), theme, context, color_warnings, part),
+        diagonal: imported_diagonal(border, theme, context, color_warnings, part),
       };
-      if (parsed.top || parsed.right || parsed.bottom || parsed.left) {
+      if (parsed.top || parsed.right || parsed.bottom || parsed.left || parsed.diagonal) {
         style.border = {};
         if (parsed.top) style.border.top = parsed.top;
         if (parsed.right) style.border.right = parsed.right;
         if (parsed.bottom) style.border.bottom = parsed.bottom;
         if (parsed.left) style.border.left = parsed.left;
+        if (parsed.diagonal) style.border.diagonal = parsed.diagonal;
       }
       Object.assign(style, imported_alignment(xmlChild(xf, "alignment")));
       const number_format = formats.get(num_fmt_id);

@@ -263,22 +263,24 @@ describe("XLSX streaming", () => {
       (_, row) =>
         `<row r="${row + 1}">${columns.map((column, col) => `<c r="${column}${row + 1}"><v>${row * columns.length + col}</v></c>`).join("")}</row>`,
     ).join("");
-    // The zoom warning is sent after the last row is read and before the snapshot is built.
+    // The warning for an unknown worksheet relationship is sent after the last row is read and
+    // before the snapshot is built.
     const bytes = rawXlsx({
       sheets: [
         {
-          xml: worksheet(
-            `<sheetViews><sheetView workbookViewId="0" zoomScale="80"/></sheetViews><sheetData>${rows}</sheetData>`,
-          ),
+          xml: worksheet(`<sheetData>${rows}</sheetData>`),
+          relationships:
+            '<Relationship Id="rId1" Type="https://example.com/relationships/probe" Target="../probe.xml"/>',
         },
       ],
+      extraFiles: { "xl/probe.xml": "<probe/>" },
     });
     const cells = row_count * columns.length;
     const before = live_objects();
     let at_worksheet_end = 0;
     const imported = await fromXlsxWorkbook(bytes, {
       onWarning: (warning) => {
-        if (warning.message.includes("zoom")) at_worksheet_end = live_objects();
+        if (warning.message.includes("relationship probe")) at_worksheet_end = live_objects();
       },
     });
 

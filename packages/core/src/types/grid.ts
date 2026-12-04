@@ -252,7 +252,10 @@ export interface GridActions {
   setAlign(align: CellAlign): void;
   /** Set the selection's text color; null returns it to automatic (the theme color). */
   setTextColor(color: string | null): void;
-  /** Set the selection's fill; null removes it (Excel's "No Fill"). */
+  /**
+   * Set the selection's solid fill, in place of any pattern or gradient fill;
+   * null removes them all (Excel's "No Fill").
+   */
   setFillColor(color: string | null): void;
   /** Add a thin border on every side of the selected cells, or remove it when the focus cell has one. */
   toggleBorder(): void;
