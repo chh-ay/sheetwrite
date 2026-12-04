@@ -37,6 +37,13 @@
   pointer-events: none;
 }
 
+/* Tabs that show with the grid's first frame load their code first
+   (src/grid.ts): until then the grid stays hidden, under its covers if it
+   has them, so the cells never show without their tabs. */
+.sheetwrite-tabs-loading > :not(.sheetwrite-fallback, .sheetwrite-skeleton) {
+  visibility: hidden;
+}
+
 /* Toolbar and tab bands, header bar, row strip, then row and column lines,
    from gridSkeletonStyle(); each band hides the lines under it. */
 .sheetwrite-skeleton {
@@ -869,6 +876,60 @@
 .sheetwrite-format-cells-narrow {
   max-width: var(--sheetwrite-width-sm);
   gap: var(--sheetwrite-space-4);
+}
+
+/* Alignment's Orientation, as Excel's: the Vertical Text button with its
+   letters stacked, the dial beside it, and the Degrees box under both. */
+.sheetwrite-format-cells-orientation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sheetwrite-space-3);
+}
+
+.sheetwrite-format-cells-orientation > .sheetwrite-dialog-field {
+  grid-column: 1 / -1;
+}
+
+/* Its letters stack, so its width is a line's height: at least a control's,
+   as square icon buttons are, which reaches the 44 px touch size. */
+.sheetwrite-format-cells-stacked {
+  min-width: var(--sheetwrite-control-height);
+  height: auto;
+  min-height: calc(3 * var(--sheetwrite-control-height));
+  padding-block: var(--sheetwrite-space-2);
+  writing-mode: vertical-lr;
+  text-orientation: upright;
+}
+
+/* As tall as the Vertical Text button, its width from the view box. */
+.sheetwrite-format-cells-dial {
+  width: auto;
+  height: calc(3 * var(--sheetwrite-control-height));
+  color: var(--sheetwrite-color-ink);
+  cursor: pointer;
+  touch-action: none;
+  fill: currentColor;
+}
+
+.sheetwrite-format-cells-dial[data-off="true"] {
+  opacity: 0.4;
+}
+
+.sheetwrite-format-cells-dial-arc,
+.sheetwrite-format-cells-dial-pointer > path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.sheetwrite-format-cells-dial-arc {
+  stroke: var(--sheetwrite-color-muted);
+}
+
+.sheetwrite-format-cells-dial-pointer {
+  color: var(--sheetwrite-color-accent);
+  font-size: var(--sheetwrite-text-sm);
 }
 
 /* Font: Excel's Font, Font style and Size lists side by side; on a phone,

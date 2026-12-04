@@ -8,7 +8,7 @@
 import { colToA1 } from "../a1.js";
 import { formatNumber } from "../number-format.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
-import { autoFilterBody } from "../store/autofilter.js";
+import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { Range, Selection } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
@@ -100,28 +100,43 @@ function describe_history_step({ direction, step, range }: GridEvents["history-s
   return `${direction === "undo" ? "Undo" : "Redo"}: ${step}${place}`;
 }
 
-/** Whether `patch` turns the AutoFilter of `sheet` on or off, or changes its filters. */
-function changes_filter(patch: DocumentOp, sheet: string): boolean {
-  return (
+/**
+ * The filter scope of the active sheet whose AutoFilter `patch` turns on or
+ * off or whose filters it changes: the worksheet's or a table's.
+ */
+function changed_scope(grid: Grid, patch: DocumentOp): FilterScope | undefined {
+  const sheet_id = grid.getActiveSheet();
+  const sheet_changed =
     patch.op === "setSheetMeta" &&
-    patch.sheet === sheet &&
-    (patch.patch.filters !== undefined || patch.patch.autoFilter !== undefined)
+    patch.sheet === sheet_id &&
+    (patch.patch.filters !== undefined || patch.patch.autoFilter !== undefined);
+  const table_id =
+    patch.op === "updateTable" &&
+    patch.sheet === sheet_id &&
+    (patch.patch.columns !== undefined || patch.patch.autoFilter !== undefined)
+      ? patch.tableId
+      : undefined;
+  if (!sheet_changed && table_id === undefined) return undefined;
+
+  const sheet = grid.store.getWorkbook().sheets.find(({ id }) => id === sheet_id);
+  return (
+    sheet &&
+    filterScopes(sheet).find(({ table }) =>
+      table_id === undefined ? table === undefined : table?.id === table_id,
+    )
   );
 }
 
 /**
- * Excel's "12 of 48 records found": how many rows below the header of the
- * active sheet's AutoFilter its filters keep. Empty without an AutoFilter or
- * a filter.
+ * Excel's "12 of 48 records found": how many rows below the header of an
+ * AutoFilter its filters keep. Empty without an AutoFilter or a filter.
  */
-function describe_records(grid: Grid): string {
-  const auto_filter = grid.getAutoFilter();
-  const filters = grid.getColumnFilters();
+function describe_records(grid: Grid, scope: FilterScope): string {
   const engine = storeEngine(grid.store);
-  if (!auto_filter || filters.size === 0 || !engine) return "";
-  const body = autoFilterBody(auto_filter);
+  if (!scope.autoFilter || scope.filters.size === 0 || !engine) return "";
+  const body = autoFilterBody(scope.autoFilter);
   let found = 0;
-  for (const row of engine.filteredRows(grid.getActiveSheet(), filters)) {
+  for (const row of engine.filteredRows(grid.getActiveSheet(), scope.filters)) {
     if (row >= body.start && row <= body.end) found++;
   }
   return `${found} of ${body.end - body.start + 1} records found`;
@@ -277,10 +292,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   // Like Excel, the count shows after the filter changes and goes with the
   // next edit, as edits do not filter again.
   const on_change = (event: ChangeEvent): void => {
-    const sheet = grid.getActiveSheet();
-    records = event.transaction.patches.some((patch) => changes_filter(patch, sheet))
-      ? describe_records(grid)
-      : "";
+    let scope: FilterScope | undefined;
+    for (const patch of event.transaction.patches) {
+      scope = changed_scope(grid, patch);
+      if (scope) break;
+    }
+    records = scope ? describe_records(grid, scope) : "";
     show();
     summarize();
   };

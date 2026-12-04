@@ -114,6 +114,24 @@ function gear(teeth: number, outer: number, root: number): string {
   return `M${corners.join(" ")}Z`;
 }
 
+/**
+ * Orientation's letter A, its feet 7 units apart from (`x`, `y`) times
+ * `scale`, turned `degrees` counterclockwise about that foot, as the text it
+ * turns would be.
+ */
+function turned_letter_a(x: number, y: number, degrees: number, scale = 1): string[] {
+  const radians = (degrees * Math.PI) / 180;
+  const point = (across: number, up: number): string => {
+    const turned_across = scale * (across * Math.cos(radians) - up * Math.sin(radians));
+    const turned_up = scale * (across * Math.sin(radians) + up * Math.cos(radians));
+    return `${+(x + turned_across).toFixed(2)} ${+(y - turned_up).toFixed(2)}`;
+  };
+  return [
+    `M${point(0, 0)} ${point(3.5, 9.5)} ${point(7, 0)}`,
+    `M${point(1.4, 3.8)} ${point(5.6, 3.8)}`,
+  ];
+}
+
 export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   // History, clipboard and search.
   [
@@ -229,6 +247,21 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["fontShrink", [LETTER_A, LETTER_A_BAR, "m15.5 5 3 3 3-3"]],
     ["clearFormat", ["M5 5h10", "M10 5v14", "m14 14 6 6", "m20 14-6 6"]],
     ["separator", ["M12 4v16"]],
+    // Orientation (Home › Alignment, whose row has no room for all five):
+    // the letter turned as the text will be, and an arrow the way it reads.
+    ["angleCounterclockwise", [...turned_letter_a(7, 20, 45), "M12 12 20 4", "M17 4h3v3"]],
+    ["angleClockwise", [...turned_letter_a(3, 9, -45), "m12 12 8 8", "M20 17v3h-3"]],
+    [
+      "verticalText",
+      [
+        ...turned_letter_a(3, 11, 0, 0.85),
+        ...turned_letter_a(3, 20.5, 0, 0.85),
+        "M16.5 4v16",
+        "m13.5 17 3 3 3-3",
+      ],
+    ],
+    ["rotateTextUp", [...turned_letter_a(12, 20, 90), "M17 20V4", "m14 7 3-3 3 3"]],
+    ["rotateTextDown", [...turned_letter_a(2.5, 4, -90), "M17 4v16", "m14 17 3 3 3-3"]],
   ],
   // Alignment and merging.
   [
@@ -249,6 +282,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [CELL_EDGES, guide("M12 5v14"), "M10.5 12h-4m2-2-2 2 2 2", "M13.5 12h4m-2-2 2 2-2 2"],
     ],
     ["mergeAndCenter", [CELL_EDGES, "M8.5 9h7M7 12.5h10M9.5 16h5"]],
+    // Indent: the text lines step in from the left edge, and the arrow says
+    // which way the next step moves them.
+    ["decreaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M7.5 9.5 4.5 12l3 2.5"]],
+    ["increaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M4.5 9.5 7.5 12l-3 2.5"]],
   ],
   // Borders: dotted guides, solid applied edges.
   [
@@ -347,6 +384,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M7.9 16.1a2.8 2.8 0 0 0 3.96.24l2.1-2.1a2.8 2.8 0 0 0-3.96-3.96l-1.19 1.19",
         "M10.7 13.3a2.8 2.8 0 0 0-3.96-.24l-2.1 2.1a2.8 2.8 0 0 0 3.96 3.96l1.19-1.19",
         "M14.5 3.5h6v6M20.5 3.5l-5 5",
+      ],
+    ],
+    // Number Format…: a value cell holding ".00", the format it sets.
+    [
+      "pivotNumberFormat",
+      [
+        frame(3, 6, 18, 12),
+        bold("M8 15.5h.01"),
+        "M12.5 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5ZM17 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5Z",
       ],
     ],
   ],
@@ -512,6 +558,8 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // a chevron, and a funnel beside it once the column is filtered, as in Excel.
     ["filterArrow", ["m7.5 10 4.5 4.5 4.5-4.5"]],
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
+    // Hide Selected Items: the funnel with a minus, the items it takes out.
+    ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -572,6 +620,56 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         frame(4, 4, 16, 16),
         "M4 9h16M4 14.5h16M12 4v16",
       ],
+    ],
+    // Format as Table: a small table under a paint roller, the style it lays on.
+    [
+      "formatAsTable",
+      [
+        tint("M3 14v-2.5A1.5 1.5 0 0 1 4.5 10h8a1.5 1.5 0 0 1 1.5 1.5V14Z"),
+        frame(3, 10, 11, 11),
+        "M3 14h11M3 17.5h11M8.5 10v11",
+        frame(12, 3, 9, 4),
+        "M21 5h.5V9H17v2",
+      ],
+    ],
+    // Resize Table: the table with an arrow out of its corner.
+    [
+      "resizeTable",
+      [
+        tint("M3 7.5V4.5A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5v3Z"),
+        frame(3, 3, 12, 12),
+        "M3 7.5h12M9 3v12",
+        "m15.5 15.5 5 5m0-4v4h-4",
+      ],
+    ],
+    // Show Details: the pivot's grid, and an arrow from it down to the
+    // source rows it lists on a new sheet.
+    [
+      "pivotShowDetails",
+      [
+        tint("M3 6.5V4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v2Z"),
+        frame(3, 3, 10, 9),
+        "M3 6.5h10M7 6.5V12",
+        "M8 12v6.5h3.5m-2-2 2 2-2 2",
+        "M14.5 14.5h6.5M14.5 18.5h6.5",
+      ],
+    ],
+    // Field Settings and Value Field Settings: a field list's chip over two
+    // sliders, the settings it opens.
+    [
+      "pivotFieldSettings",
+      [
+        tint(frame(3, 4, 18, 6)),
+        frame(3, 4, 18, 6),
+        "M6 7h7",
+        "M3 15.5h18M3 19.5h18",
+        bold("M8 15.5h.01M16 19.5h.01"),
+      ],
+    ],
+    // Remove "Field": the field's chip with Delete's cross.
+    [
+      "pivotRemoveField",
+      [tint(frame(3, 9, 11, 6)), frame(3, 9, 11, 6), "M6 12h5", "m16.5 9.5 5 5m0-5-5 5"],
     ],
   ],
   // Formulas: functions, names and formula help.
@@ -852,6 +950,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         tint("M3.5 4H9v8H3.5Z"),
         "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
         "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
+      ],
+    ],
+    // Move "Field": the field's chip, as Remove draws it, with an arrow up and down.
+    [
+      "pivotMoveField",
+      [
+        tint(frame(3, 9, 11, 6)),
+        frame(3, 9, 11, 6),
+        "M6 12h5",
+        "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
       ],
     ],
   ],

@@ -3,11 +3,36 @@
 
 import type { CellAddress, Range } from "./coordinates.js";
 
-/** Horizontal text alignment supported by cell styles. */
-export type CellAlign = "left" | "center" | "right";
+/**
+ * Horizontal text alignment supported by cell styles, as Excel's Format
+ * Cells › Alignment › Horizontal list: `left`, `center` and `right`; `fill`
+ * repeats the text across the cell; `justify` wraps the text and spreads each
+ * line but the last to both edges; `centerAcrossSelection` centers the text
+ * over the empty cells to its right that have this alignment too;
+ * `distributed` wraps the text and spreads every line to both edges.
+ */
+export type CellAlign =
+  | "left"
+  | "center"
+  | "right"
+  | "fill"
+  | "justify"
+  | "centerAcrossSelection"
+  | "distributed";
 
-/** Vertical text placement within a cell's height. */
-export type CellVerticalAlign = "top" | "middle" | "bottom";
+/**
+ * Vertical text placement within a cell's height. `justify` wraps the text
+ * and spreads its lines from the top edge to the bottom one; `distributed`
+ * spreads them evenly, with the same space above, between and below.
+ */
+export type CellVerticalAlign = "top" | "middle" | "bottom" | "justify" | "distributed";
+
+/**
+ * Orientation of cell text: degrees counterclockwise from -90 to 90 (Excel's
+ * Format Cells › Alignment › Orientation), or `"vertical"` for letters
+ * stacked from top to bottom (Excel's Vertical Text).
+ */
+export type CellTextRotation = number | "vertical";
 
 /** Visual border applied to one or more sides of a cell. */
 export interface CellBorder {
@@ -60,11 +85,18 @@ export interface CellStyle {
   /** Vertical placement of cell text; omitted keeps text centered. */
   verticalAlign?: CellVerticalAlign;
   /**
-   * Indent level of left- or right-aligned text, 0 to 250, as Excel's
-   * Format Cells › Alignment › Indent sets it; each level moves the text
-   * about one character width from its edge.
+   * Indent level of left-aligned, right-aligned or distributed text, 0 to
+   * 250, as Excel's Format Cells › Alignment › Indent sets it; each level
+   * moves the text about one character width from its edge.
    */
   indent?: number;
+  /**
+   * Shrinks the font of text wider than the cell until it fits, as Excel's
+   * Shrink to fit does. It applies only to text that does not wrap.
+   */
+  shrinkToFit?: boolean;
+  /** Text orientation: an angle from -90 to 90 degrees, or stacked letters. */
+  textRotation?: CellTextRotation;
   /**
    * Excel number-format code for this cell, e.g. "0.00%". Overrides the
    * column's `numberFormat`; at most 255 characters.
@@ -132,12 +164,27 @@ export type CellFormat = "general" | "text" | "number" | "date" | "currency";
 export type CellScalar = string | number | boolean | null;
 
 /**
- * A cell's persisted input: a literal, a cross-reference, or a formula.
- * References resolve through the store's reference graph; formulas resolve in
- * the WASM calculation engine.
+ * An error constant a user can type into a cell, as in Excel: `#NULL!`,
+ * `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`.
+ */
+export type CellErrorCode =
+  | "#NULL!"
+  | "#DIV/0!"
+  | "#VALUE!"
+  | "#REF!"
+  | "#NAME?"
+  | "#NUM!"
+  | "#N/A";
+
+/**
+ * A cell's persisted input: a literal, an error constant, a cross-reference,
+ * or a formula. An error constant is an error value, as a typed `#N/A` is in
+ * Excel; text that reads `#N/A` is a literal. References resolve through the
+ * store's reference graph; formulas resolve in the WASM calculation engine.
  */
 export type CellValue =
   | { kind: "literal"; value: CellScalar }
+  | { kind: "error"; error: CellErrorCode }
   | { kind: "ref"; target: CellAddress }
   | { kind: "formula"; src: string };
 
@@ -165,4 +212,91 @@ export interface Column {
   renderer?: string;
   /** Name of a registered custom editor (see `GridOptions.editors`). */
   editor?: string;
+}
+
+/**
+ * One column's filter predicate. All active column filters AND together;
+ * matching is against the cell's resolved value (text or number).
+ */
+export type ColumnFilter =
+  | { kind: "values"; values: readonly CellScalar[] }
+  | { kind: "contains"; text: string; matchCase?: boolean }
+  | { kind: "compare"; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq"; value: number }
+  | { kind: "empty" }
+  | { kind: "nonEmpty" }
+  | CustomColumnFilter
+  | { kind: "dynamic"; type: DynamicDateFilter };
+
+/**
+ * An Excel Date Filter that needs no value. It picks dates relative to today,
+ * as the computer's clock gives it when the filter applies (`today`,
+ * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates in a
+ * quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as All Dates in
+ * the Period. Weeks start on Sunday. The names are those of Excel's XLSX
+ * `dynamicFilter`.
+ */
+export type DynamicDateFilter =
+  | "tomorrow"
+  | "today"
+  | "yesterday"
+  | "nextWeek"
+  | "thisWeek"
+  | "lastWeek"
+  | "nextMonth"
+  | "thisMonth"
+  | "lastMonth"
+  | "nextQuarter"
+  | "thisQuarter"
+  | "lastQuarter"
+  | "nextYear"
+  | "thisYear"
+  | "lastYear"
+  | "yearToDate"
+  | "Q1"
+  | "Q2"
+  | "Q3"
+  | "Q4"
+  | "M1"
+  | "M2"
+  | "M3"
+  | "M4"
+  | "M5"
+  | "M6"
+  | "M7"
+  | "M8"
+  | "M9"
+  | "M10"
+  | "M11"
+  | "M12";
+
+/**
+ * Excel's custom AutoFilter: one or two conditions joined by AND or OR. A
+ * condition matches as a COUNTIF criterion does: text compares without case,
+ * and `*` and `?` in text are wildcards (`~` escapes them).
+ */
+export interface CustomColumnFilter {
+  kind: "custom";
+  /** How the two conditions combine; ignored with one condition. */
+  join: "and" | "or";
+  conditions: readonly [FilterCondition] | readonly [FilterCondition, FilterCondition];
+}
+
+/** One condition of a {@link CustomColumnFilter}. */
+export interface FilterCondition {
+  /**
+   * The comparison. `beginsWith`, `endsWith`, `contains` and `notContains`
+   * take text; the others take a number (a date is its serial) or text.
+   */
+  op:
+    | "eq"
+    | "neq"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "beginsWith"
+    | "endsWith"
+    | "contains"
+    | "notContains";
+  value: number | string;
 }

@@ -109,6 +109,26 @@
       "column": 9,
       "row": 1
     },
+    "angleCounterclockwise": {
+      "column": 10,
+      "row": 1
+    },
+    "angleClockwise": {
+      "column": 11,
+      "row": 1
+    },
+    "verticalText": {
+      "column": 12,
+      "row": 1
+    },
+    "rotateTextUp": {
+      "column": 13,
+      "row": 1
+    },
+    "rotateTextDown": {
+      "column": 14,
+      "row": 1
+    },
     "alignLeft": {
       "column": 0,
       "row": 2
@@ -147,6 +167,14 @@
     },
     "mergeAndCenter": {
       "column": 9,
+      "row": 2
+    },
+    "decreaseIndent": {
+      "column": 10,
+      "row": 2
+    },
+    "increaseIndent": {
+      "column": 11,
       "row": 2
     },
     "border": {
@@ -257,6 +285,10 @@
       "column": 14,
       "row": 4
     },
+    "pivotNumberFormat": {
+      "column": 15,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
@@ -361,6 +393,10 @@
       "column": 9,
       "row": 6
     },
+    "pivotHideItems": {
+      "column": 10,
+      "row": 6
+    },
     "chart": {
       "column": 0,
       "row": 7
@@ -403,6 +439,26 @@
     },
     "table": {
       "column": 10,
+      "row": 7
+    },
+    "formatAsTable": {
+      "column": 11,
+      "row": 7
+    },
+    "resizeTable": {
+      "column": 12,
+      "row": 7
+    },
+    "pivotShowDetails": {
+      "column": 13,
+      "row": 7
+    },
+    "pivotFieldSettings": {
+      "column": 14,
+      "row": 7
+    },
+    "pivotRemoveField": {
+      "column": 15,
       "row": 7
     },
     "insertFunction": {
@@ -567,6 +623,10 @@
     },
     "fillRight": {
       "column": 7,
+      "row": 15
+    },
+    "pivotMoveField": {
+      "column": 8,
       "row": 15
     }
   }

@@ -7,13 +7,33 @@
 use super::*;
 
 /// Argument errors keep their code across families, and the empty
-/// aggregates, lazy branches and arity rules give Excel's results.
+/// aggregates, lazy branches and arity rules give Excel's results. AND, OR
+/// and XOR skip the text in `C1` and the empty `C2:C3`, and with no logical
+/// value left they are `#VALUE!`, as their Microsoft Support pages say.
+/// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
+/// and COUNTA pages say; the counting functions that read cells do too.
 #[allow(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(
-        &[&["1", "10"], &["2", "20"], &["3", "30"]],
         &[
+            &["1", "10", "x", "4"],
+            &["2", "20", "", "=NA()"],
+            &["3", "30", "", "8"],
+            &["", "", "", "=1/0"],
+        ],
+        &[
+            ("=COUNT(D1:D4)", "2"),
+            ("=COUNTA(D1:D4)", "4"),
+            ("=COUNT(D2)", "0"),
+            ("=COUNTA(D2)", "1"),
+            ("=COUNT(D1:D4,NA(),5)", "3"),
+            ("=COUNTA(D1:D4,1/0)", "5"),
+            ("=COUNTBLANK(D1:D5)", "1"),
+            ("=SUBTOTAL(2,D1:D4)", "2"),
+            ("=SUBTOTAL(3,D1:D4)", "4"),
+            ("=SUBTOTAL(102,D1:D4)", "2"),
+            ("=SUBTOTAL(103,D1:D4)", "4"),
             ("=ROUND(\"x\",2)", "#VALUE!"),
             ("=ROUND(1,\"x\")", "#VALUE!"),
             ("=ROUND(1,400)", "#NUM!"),
@@ -57,8 +77,13 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=MAX(\"x\")", "#VALUE!"),
             ("=MIN()", "0"),
             ("=MAX()", "0"),
-            ("=AND()", "TRUE"),
-            ("=OR()", "FALSE"),
+            ("=AND()", "#VALUE!"),
+            ("=OR()", "#VALUE!"),
+            ("=AND(C1:C3,TRUE)", "TRUE"),
+            ("=OR(C1,FALSE)", "FALSE"),
+            ("=XOR(C1:C3,TRUE)", "TRUE"),
+            ("=OR(C2)", "#VALUE!"),
+            ("=AND(FALSE,\"not-bool\")", "#VALUE!"),
             ("=SIGN(0)", "0"),
             ("=POWER(2)", "#VALUE!"),
             ("=PRODUCT()", "#VALUE!"),
@@ -70,8 +95,11 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=ISERR(NA())", "FALSE"),
             ("=XOR(TRUE,FALSE,TRUE)", "FALSE"),
             ("=TODAY(1)", "#VALUE!"),
+            ("=PI(1/0)", "#VALUE!"),
             ("=COUNTIF(A1:A2)", "#VALUE!"),
             ("=COUNTIF(1,\">0\")", "#VALUE!"),
+            // A value where a reference must be, which Excel refuses at entry.
+            ("=COUNTBLANK(0)", "#VALUE!"),
             ("=COUNTIF(A1:A2,1/0)", "#DIV/0!"),
             ("=COUNTIFS()", "#VALUE!"),
             ("=COUNTIFS(A1:A2,\">0\",B1:B3,\">0\")", "#VALUE!"),
@@ -111,6 +139,10 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             &["a~b", "4", "1"],
         ],
         &[
+            // Empty or blank text is not a number, in arithmetic and in SUM.
+            ("=\"\"+1", "#VALUE!"),
+            ("=\" \"*2", "#VALUE!"),
+            ("=SUM(\"\",1)", "#VALUE!"),
             // A group separator, a percent and a date read alike everywhere.
             ("=VALUE(\"1,000\")", "1000"),
             ("=\"1,000\"+0", "1000"),
@@ -159,6 +191,87 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=XLOOKUP(2.5,B1:B4,B1:B4,,-1,2)", "2"),
             ("=XLOOKUP(2.5,B1:B4,B1:B4,,1,2)", "3"),
             ("=MATCH(2.5,C1:C4,-1)", "2"),
+        ],
+    );
+}
+
+/// A typed error constant, such as `#N/A` typed into a cell, is an error
+/// value to every reader, as in Excel: the information functions, folds over
+/// literal columns, criteria and SUMPRODUCT read it as a formula's error
+/// result, and the cell shows its code. It is no formula.
+#[test]
+fn typed_error_constants_are_errors_to_every_reader() {
+    let na = crate::types::FormulaError::Na.slot() as u32;
+    let div_zero = crate::types::FormulaError::DivZero.slot() as u32;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 12);
+    // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.
+    store.set_number(sheet, 0, 0, 4.0, 0);
+    assert!(store.set_error(sheet, 1, 0, na, 0));
+    store.set_number(sheet, 2, 0, 8.0, 0);
+    assert!(store.set_error(sheet, 3, 0, div_zero, 0));
+    // A slot that names no error writes nothing.
+    assert!(!store.set_error(sheet, 4, 0, u32::MAX, 0));
+    assert_eq!(shown(&store, sheet, 1, 0), "#N/A");
+    assert_eq!(shown(&store, sheet, 4, 0), "");
+    assert_eq!(formula_text(&store, sheet, 1, 0), "");
+    // The cell read keeps the typed error's kind, so the host can tell it
+    // from text; a formula's error still reads as text.
+    assert_eq!(store.get_cell(sheet, 1, 0).kind(), crate::types::KIND_ERROR);
+    // A packed block names an error by its slot, as the entry's number.
+    let kinds = [crate::types::KIND_ERROR; 2];
+    assert_eq!(
+        store.set_column_block_packed(
+            sheet,
+            5,
+            0,
+            2,
+            1,
+            &kinds,
+            &[f64::from(na), f64::from(u32::MAX)],
+            &[],
+            &[0],
+            &[0, 0],
+            &[],
+            Vec::new(),
+            &[],
+            &[],
+        ),
+        crate::store::BLOCK_OK,
+    );
+    assert_eq!(shown(&store, sheet, 5, 0), "#N/A");
+    assert_eq!(shown(&store, sheet, 6, 0), "");
+    // A window shows the error's code as its text.
+    let window = decode_window(store.get_window(sheet, 1, 2, &[0]));
+    let local = usize::try_from(window.string_index[0]).expect("the error's local string");
+    assert_eq!(window.strings[local], "#N/A");
+    // A saved workbook keeps the error: its persisted record has the error
+    // kind, with the slot as its number. Literal records are eight numbers.
+    let persisted = store.persisted_cell_data(sheet);
+    let record = persisted
+        .chunks(8)
+        .find(|record| record[..2] == [1.0, 0.0])
+        .expect("A2 is persisted");
+    assert_eq!(
+        record[2..4],
+        [f64::from(crate::types::KIND_ERROR), f64::from(na)]
+    );
+
+    assert_formulas(
+        &mut store,
+        sheet,
+        2,
+        &[
+            ("=ISERROR(A2)", "TRUE"),
+            ("=ISNA(A2)", "TRUE"),
+            ("=ERROR.TYPE(A4)", "2"),
+            ("=ISFORMULA(A2)", "FALSE"),
+            ("=IFERROR(A2,\"x\")", "x"),
+            ("=A2", "#N/A"),
+            ("=SUM(A1:A3)", "#N/A"),
+            ("=COUNTIF(A1:A4,\"#N/A\")", "1"),
+            ("=SUMIF(A1:A4,\">0\")", "12"),
+            ("=SUMPRODUCT(A1:A3,A1:A3)", "#N/A"),
         ],
     );
 }

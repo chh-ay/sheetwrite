@@ -401,6 +401,12 @@ export interface PivotDefinition {
   /** Collapsed items of row and column fields; at most one entry per field. */
   collapsed?: PivotCollapsed[];
   /**
+   * Excel's PivotTable Options › Data › Enable show details (OOXML
+   * `enableDrill`): whether a double-click on a value, or Show Details,
+   * lists the source rows behind it on a new sheet. Default `true`.
+   */
+  enableShowDetails?: boolean;
+  /**
    * Output cells a file saved for this pivot, row-major from `anchor`: for
    * example the cells Excel rendered. At most 1,000,000 cells, and
    * `cells.length` is `rows * cols`.

@@ -213,13 +213,13 @@
       "id": 30,
       "status": "ported",
       "source": "openpyxl:openpyxl/reader/tests/test_workbook.py#test_assign_names",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and constant, dynamic and union names"
     },
     {
       "id": 31,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/book/defined-name-xform.spec.js#range/OFFSET",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges and constant, dynamic and union names"
     },
     {
       "id": 32,

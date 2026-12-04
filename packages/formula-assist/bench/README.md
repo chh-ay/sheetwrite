@@ -43,7 +43,7 @@ The row "Excel floor" uses no signal: only the function list, as Excel has it. `
 | `enron-dev-large-whole` | The same 500 workbooks and formulas with all their cells, not committed: `enron/build.ts --dev-large-whole` builds it | Tune here |
 | `enron-heldout` | 50 workbooks neither development set nor a burned draw holds | Gate only, never read while tuning |
 | `enron-heldout-whole` | 50 whole workbooks no other set or draw holds, not committed: `enron/build.ts --held-out-whole` builds it | Measured once, never read while tuning |
-| `conformance` | Every formula case of the conformance corpus | Regression floor |
+| `conformance` | Every formula case of the conformance corpus, without the probes transcribed from Microsoft's examples | Regression floor |
 | `fixtures` | Every formula of the XLSX fixtures | Wrong-suggestion ceiling |
 
 `bench/bar.ts` holds the bar. `test/replay.test.ts` checks it in CI.

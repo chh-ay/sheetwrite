@@ -707,7 +707,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     issue(issues, problem_path, message, limit ? "resource-limit" : "invalid-value"),
   );
 
-  for (const key of ["rowTotals", "columnTotals"]) {
+  for (const key of ["rowTotals", "columnTotals", "enableShowDetails"]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
       issue(issues, `${path}.${key}`, `${key} must be a boolean`);
@@ -959,6 +959,7 @@ const SCALAR_KEYS = [
   "errorText",
   "rowHeaderCaption",
   "columnHeaderCaption",
+  "enableShowDetails",
 ] as const satisfies readonly (keyof PivotDefinition)[];
 
 function copy_key<K extends keyof PivotDefinition>(

@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import {
   fromXlsxWorkbook,
   initSheetwrite,
+  PIVOT_CALCULATED_FIELD_BASE,
+  PIVOT_GROUP_FIELD_BASE,
   type PivotDefinition,
   type SheetSnapshot,
   SheetwriteStore,
@@ -28,6 +30,10 @@ import {
 const SAMPLE = "preserve-ExcelPivotTableSample.xlsx";
 const TABLE_ONE = "xl/pivotTables/pivotTable1.xml";
 const TABLE_TWO = "xl/pivotTables/pivotTable2.xml";
+const CACHE_ONE = "xl/pivotCache/pivotCacheDefinition1.xml";
+/** Show All Items on the sample's row fields, which keeps a pivot an opaque part. */
+const ROW_FIELD = '<pivotField axis="axisRow" showAll="0">';
+const ROW_FIELD_SHOWING_ALL = '<pivotField axis="axisRow" showAll="1">';
 /** Serials of the sample's dates: 2022-01-01, 2022-01-03, 2022-11-11 and 2022-11-13. */
 const [JAN_1, JAN_3, NOV_11, NOV_13] = [44562, 44564, 44876, 44878];
 const DATA_RANGE = range("data", 0, 0, 5, 3);
@@ -188,7 +194,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, totals, subtotals, sorting, layout, style, blank or logical filters, and label and value filters", async () => {
+  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -200,6 +206,7 @@ describe("XLSX pivot tables", () => {
         { field: 2, aggregation: "AVERAGE" },
         { field: 2, aggregation: "MIN" },
         { field: 2, aggregation: "MAX" },
+        { field: 2, aggregation: "SUM", showValuesAs: { calculation: "percentOfColumnTotal" } },
       ],
       filters: [
         { field: 0, values: ["East", "West"] },
@@ -218,12 +225,17 @@ describe("XLSX pivot tables", () => {
       columnTotals: false,
       subtotals: false,
       layout: "tabular",
+      enableShowDetails: false,
       style: { name: "PivotStyleMedium9", rowHeaders: false, bandedRows: true },
     });
     const saved = await toXlsxWorkbook(authored([pivot]));
     expect(partNames(saved)).toContain(TABLE_ONE);
     expect(partText(saved, TABLE_ONE)).toContain(
       '<pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="0" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/>',
+    );
+    // A share is written as Excel writes it: its calculation and the built-in 0.00% format.
+    expect(partText(saved, TABLE_ONE)).toContain(
+      'fld="2" showDataAs="percentOfCol" baseField="0" baseItem="0" numFmtId="10"/>',
     );
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
@@ -274,10 +286,21 @@ describe("XLSX pivot tables", () => {
     expect(sheetNamed(await fromXlsxWorkbook(edited), "Report").pivots).toEqual([metadata_only]);
   });
 
-  it("gives new pivots part names and cache ids that preserved pivots do not use", async () => {
-    const imported = await fromXlsxWorkbook(
-      await edited_sample('baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'),
+  it("gives each written cache its own x14 pivotCacheId, which slicer caches name", async () => {
+    const second = pivot_on({ id: "second", name: "Second", anchor: { row: 10, col: 0 } });
+    const saved = await toXlsxWorkbook(authored([pivot_on({}), second]));
+    const ids = [1, 2].map(
+      (number) =>
+        partText(saved, `xl/pivotCache/pivotCacheDefinition${number}.xml`).match(
+          /<x14:pivotCacheDefinition pivotCacheId="(\d+)"\/>/,
+        )?.[1],
     );
+    expect(ids).not.toContain(undefined);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("gives new pivots part names and cache ids that preserved pivots do not use", async () => {
+    const imported = await fromXlsxWorkbook(await edited_sample(ROW_FIELD, ROW_FIELD_SHOWING_ALL));
     const source = sheetNamed(imported, "Tabelle1");
     source.pivots = [
       pivot_on({
@@ -294,7 +317,7 @@ describe("XLSX pivot tables", () => {
       ...partText(saved, "xl/workbook.xml").matchAll(/<pivotCache cacheId="(\d+)"/g),
     ].map((match) => match[1]);
     expect(new Set(cache_ids).size).toBe(3);
-    expect(partText(saved, TABLE_ONE)).toContain("percentOfTotal");
+    expect(partText(saved, TABLE_ONE)).toContain(ROW_FIELD_SHOWING_ALL);
     const reopened = await fromXlsxWorkbook(saved);
     expect(sheetNamed(reopened, "Tabelle1").pivots?.map((pivot) => pivot.id)).toEqual(["added"]);
     expect(
@@ -456,5 +479,300 @@ describe("XLSX pivot value number formats", () => {
       first_units?.style?.numberFormat ?? sheetNamed(reread, "Data").columns[2]?.numberFormat,
     ).toBe("$#,##0.00");
     expect(sheetNamed(reread, "Report").pivots?.[0]?.columns).toEqual([2]);
+  });
+});
+
+const GROUP = PIVOT_GROUP_FIELD_BASE;
+const SALES_RANGE = range("sales", 0, 0, 4, 2);
+
+/** Sales on 1/5/2026, 2/10/2026, 3/20/2026 and 7/4/2027, and a report sheet that holds `pivots`. */
+function dated(pivots: PivotDefinition[]): WorkbookSnapshot {
+  return book(
+    [
+      sheet("sales", "Sales", [
+        ["Date", "Region", "Units"],
+        [46027, "East", 3],
+        [46063, "West", 5],
+        [46101, "East", 2],
+        [46572, "North", 7],
+      ]),
+      sheet("report", "Report", [[null]], { rowCount: 20, pivots }),
+    ],
+    { activeSheet: "report" },
+  );
+}
+
+const sales_pivot = (overrides: Partial<PivotDefinition>): PivotDefinition => ({
+  id: "sales",
+  name: "Sales",
+  source: { range: SALES_RANGE },
+  anchor: { row: 0, col: 0 },
+  rows: [1],
+  columns: [],
+  values: [{ field: 2, aggregation: "SUM" }],
+  ...overrides,
+});
+
+/**
+ * The sample with `edits` to the cache and the table of its first pivot:
+ * hand-built XML in the shape ECMA-376 and [MS-XLSX] give, on a file Excel
+ * wrote. Field1 (a, b, c) groups its rows, Field2 its values and Field3
+ * (dates in January 2022) its columns.
+ */
+async function edited_first_pivot(edits: {
+  cache?: [find: string, replace: string][];
+  table?: [find: string, replace: string][];
+}) {
+  const apply = (pairs: [string, string][]) => (xml: string) =>
+    pairs.reduce((text, [find, replace]) => {
+      if (!text.includes(find)) throw new Error(`the sample has no ${find}`);
+      return text.replace(find, replace);
+    }, xml);
+  return editParts(await fixture(SAMPLE), {
+    [CACHE_ONE]: apply(edits.cache ?? []),
+    [TABLE_ONE]: apply(edits.table ?? []),
+  });
+}
+
+const JANUARY_FIELD =
+  '<pivotField axis="axisCol" numFmtId="16" showAll="0"><items count="4"><item x="0"/><item h="1" x="1"/><item x="2"/><item t="default"/></items></pivotField>';
+const MONTH_ITEMS = [
+  "&lt;1/1/2022",
+  ..."Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "),
+  "&gt;1/4/2022",
+];
+const items_xml = (count: number) =>
+  `<items count="${count + 1}">${Array.from({ length: count }, (_, x) => `<item x="${x}"/>`).join("")}<item t="default"/></items>`;
+const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+
+describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by value", () => {
+  it.each<[string, PivotDefinition]>([
+    [
+      "a date field grouped by months and a years field",
+      sales_pivot({
+        rows: [GROUP + 1, GROUP],
+        groups: [
+          { field: 0, name: "Date", dates: { by: "months" } },
+          { field: 0, dates: { by: "years", start: 46023, end: 46752 } },
+        ],
+      }),
+    ],
+    [
+      "day runs, number ranges and a Group Selection with a filter",
+      sales_pivot({
+        rows: [GROUP + 2],
+        columns: [GROUP + 1],
+        groups: [
+          { field: 0, dates: { by: "days", days: 7, start: 46027 } },
+          { field: 2, numbers: { by: 2, start: 0, end: 8 } },
+          { field: 1, items: [{ name: "Coasts", items: ["East", "West"] }] },
+        ],
+        filters: [{ field: GROUP + 2, values: ["Coasts"] }],
+      }),
+    ],
+    [
+      "Show Values As with base fields and base items",
+      sales_pivot({
+        columns: [GROUP],
+        groups: [{ field: 0, dates: { by: "quarters" } }],
+        values: [
+          {
+            field: 2,
+            aggregation: "SUM",
+            showValuesAs: {
+              calculation: "differenceFrom",
+              baseField: 1,
+              baseItem: { item: "West" },
+            },
+          },
+          {
+            field: 2,
+            aggregation: "SUM",
+            showValuesAs: { calculation: "percentOf", baseField: GROUP, baseItem: "previous" },
+          },
+          {
+            field: 2,
+            aggregation: "MAX",
+            showValuesAs: { calculation: "rankLargestToSmallest", baseField: 1 },
+          },
+          {
+            field: 2,
+            aggregation: "SUM",
+            showValuesAs: { calculation: "percentOfParentRowTotal" },
+          },
+          { field: 2, aggregation: "SUM", showValuesAs: { calculation: "percentOfGrandTotal" } },
+        ],
+      }),
+    ],
+    [
+      "a calculated field",
+      sales_pivot({
+        calculatedFields: [{ name: "Double units", formula: "=Units * 2" }],
+        values: [
+          { field: 2, aggregation: "SUM" },
+          { field: PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM", name: "Sum of Double units" },
+        ],
+      }),
+    ],
+    [
+      "sorts by value in an item and in the grand total",
+      sales_pivot({
+        columns: [GROUP],
+        groups: [{ field: 0, dates: { by: "years" } }],
+        sort: [
+          { axis: "rows", field: 1, descending: true, byValue: { value: 0, column: [2026] } },
+          { axis: "columns", field: GROUP, descending: false, byValue: { value: 0 } },
+        ],
+      }),
+    ],
+  ])("round-trips %s as a native pivot", async (_feature, pivot) => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await toXlsxWorkbook(dated([pivot]), { onWarning: on_warning });
+    expect(warnings).toEqual([]);
+    expect(partNames(saved)).toContain(TABLE_ONE);
+    expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
+  });
+
+  it.each<[string, Parameters<typeof edited_first_pivot>[0], Partial<PivotDefinition>]>([
+    [
+      "Show Values As, Excel 2010's in an x14:dataField",
+      {
+        table: [
+          [
+            '<dataFields count="1"><dataField name="Summe von Field2" fld="1" baseField="0" baseItem="0"/>',
+            `<dataFields count="2"><dataField name="Anteil" fld="1" showDataAs="percent" baseField="0" baseItem="2"/><dataField name="Rang" fld="1" baseField="2" baseItem="0"><extLst><ext uri="{E15A36E0-9728-4e99-A89B-3F7291B0FE68}" xmlns:x14="${X14}"><x14:dataField pivotShowAs="rankDescending"/></ext></extLst></dataField>`,
+          ],
+        ],
+      },
+      {
+        values: [
+          {
+            field: 1,
+            aggregation: "SUM",
+            name: "Anteil",
+            showValuesAs: { calculation: "percentOf", baseField: 0, baseItem: { item: "c" } },
+          },
+          {
+            field: 1,
+            aggregation: "SUM",
+            name: "Rang",
+            showValuesAs: { calculation: "rankLargestToSmallest", baseField: 2 },
+          },
+        ],
+      },
+    ],
+    [
+      "a date field grouped by months and a years field",
+      {
+        cache: [
+          ['<cacheFields count="3">', '<cacheFields count="4">'],
+          [
+            '<d v="2022-01-03T00:00:00"/></sharedItems></cacheField>',
+            `<d v="2022-01-03T00:00:00"/></sharedItems><fieldGroup par="3" base="2"><rangePr groupBy="months" startDate="2022-01-01T00:00:00" endDate="2022-01-04T00:00:00"/><groupItems count="14">${MONTH_ITEMS.map((item) => `<s v="${item}"/>`).join("")}</groupItems></fieldGroup></cacheField><cacheField name="Jahre" numFmtId="0" databaseField="0"><fieldGroup base="2"><rangePr groupBy="years" startDate="2022-01-01T00:00:00" endDate="2022-01-04T00:00:00"/><groupItems count="3"><s v="&lt;1/1/2022"/><s v="2022"/><s v="&gt;1/4/2022"/></groupItems></fieldGroup></cacheField>`,
+          ],
+        ],
+        table: [
+          ['<pivotFields count="3">', '<pivotFields count="4">'],
+          [
+            JANUARY_FIELD,
+            `<pivotField axis="axisCol" numFmtId="16" showAll="0">${items_xml(14)}</pivotField><pivotField axis="axisCol" showAll="0">${items_xml(3)}</pivotField>`,
+          ],
+          [
+            '<colFields count="1"><field x="2"/>',
+            '<colFields count="2"><field x="3"/><field x="2"/>',
+          ],
+        ],
+      },
+      {
+        columns: [GROUP + 1, GROUP],
+        groups: [
+          { field: 2, name: "Field3", dates: { by: "months" } },
+          { field: 2, name: "Jahre", dates: { by: "years" } },
+        ],
+      },
+    ],
+    [
+      "a Group Selection",
+      {
+        cache: [
+          ['<cacheFields count="3">', '<cacheFields count="4">'],
+          [
+            '<s v="c"/></sharedItems></cacheField>',
+            '<s v="c"/></sharedItems><fieldGroup par="3"/></cacheField>',
+          ],
+          [
+            "</cacheFields>",
+            '<cacheField name="Field12" numFmtId="0" databaseField="0"><fieldGroup base="0"><discretePr count="3"><x v="1"/><x v="1"/><x v="0"/></discretePr><groupItems count="2"><s v="c"/><s v="Gruppe1"/></groupItems></fieldGroup></cacheField></cacheFields>',
+          ],
+        ],
+        table: [
+          ['<pivotFields count="3">', '<pivotFields count="4">'],
+          [
+            "</pivotFields>",
+            `<pivotField axis="axisRow" showAll="0">${items_xml(2)}</pivotField></pivotFields>`,
+          ],
+          [
+            '<rowFields count="1"><field x="0"/>',
+            '<rowFields count="2"><field x="3"/><field x="0"/>',
+          ],
+        ],
+      },
+      {
+        rows: [GROUP, 0],
+        groups: [{ field: 0, items: [{ name: "Gruppe1", items: ["a", "b"] }] }],
+      },
+    ],
+    [
+      "a calculated field",
+      {
+        cache: [
+          ['<cacheFields count="3">', '<cacheFields count="4">'],
+          [
+            "</cacheFields>",
+            '<cacheField name="Doppelt" numFmtId="0" formula="Field2 *2" databaseField="0"/></cacheFields>',
+          ],
+        ],
+        table: [
+          ['<pivotFields count="3">', '<pivotFields count="4">'],
+          [
+            "</pivotFields>",
+            '<pivotField dataField="1" dragToRow="0" dragToCol="0" dragToPage="0" showAll="0" defaultSubtotal="0"/></pivotFields>',
+          ],
+          [
+            '<dataFields count="1"><dataField name="Summe von Field2" fld="1" baseField="0" baseItem="0"/>',
+            '<dataFields count="1"><dataField name="Summe von Doppelt" fld="3" baseField="0" baseItem="0"/>',
+          ],
+        ],
+      },
+      {
+        calculatedFields: [{ name: "Doppelt", formula: "=Field2 *2" }],
+        values: [
+          { field: PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM", name: "Summe von Doppelt" },
+        ],
+      },
+    ],
+    [
+      "a sort by the values of a column item",
+      {
+        table: [
+          [
+            `${ROW_FIELD}<items count="4"><item x="0"/><item h="1" x="1"/><item x="2"/><item t="default"/></items></pivotField>`,
+            `<pivotField axis="axisRow" showAll="0" sortType="descending"><items count="4"><item x="0"/><item h="1" x="1"/><item x="2"/><item t="default"/></items><autoSortScope><pivotArea dataOnly="0" outline="0" fieldPosition="0"><references count="2"><reference field="4294967294" count="1" selected="0"><x v="0"/></reference><reference field="2" count="1" selected="0"><x v="2"/></reference></references></pivotArea></autoSortScope></pivotField>`,
+          ],
+        ],
+      },
+      {
+        sort: [
+          { axis: "rows", field: 0, descending: true, byValue: { value: 0, column: [JAN_3] } },
+        ],
+      },
+    ],
+  ])("reads %s from Excel's XML", async (_feature, edits, expected) => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const snapshot = await fromXlsxWorkbook(await edited_first_pivot(edits), {
+      onWarning: on_warning,
+    });
+    expect(warnings.filter((warning) => warning.message.includes("Pivot"))).toEqual([]);
+    expect(sheetNamed(snapshot, "Tabelle2").pivots?.[0]).toMatchObject(expected);
   });
 });
