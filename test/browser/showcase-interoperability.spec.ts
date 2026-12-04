@@ -113,9 +113,13 @@ test("a link to #<lab> opens that lab; the evidence vault reports the served che
       count.toLocaleString("en-US"),
     );
   }
-  await expect(vault_panel).toContainText(
-    `${test_set.unsupported.toLocaleString("en-US")} checks don't apply`,
-  );
+  // The vault lists checks that don't apply only when there are some.
+  if (test_set.unsupported === 0) await expect(vault_panel).not.toContainText("don't apply");
+  else {
+    await expect(vault_panel).toContainText(
+      `${test_set.unsupported.toLocaleString("en-US")} checks don't apply`,
+    );
+  }
   if (test_set.reviewedResults === 0) {
     await expect(vault_panel).toContainText("No results from Excel, Google Sheets and LibreOffice");
   }

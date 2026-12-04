@@ -8,10 +8,11 @@
 
 const RANGE_TAG: u32 = 0x3248_4d53;
 
-/// Source kinds, as the engine stores them.
+/// Source kinds, as the engine stores them (`packages/wasm/src/types.rs`). A
+/// typed error constant (kind 4) compares by its payload, the error's slot.
 pub(crate) const KIND_EMPTY: u8 = 0;
 pub(crate) const KIND_STRING: u8 = 2;
-pub(crate) const KIND_FORMULA: u8 = 4;
+pub(crate) const KIND_FORMULA: u8 = 8;
 
 /// High word of a payload that holds a block-local string ID.
 const STRING_TAG_HIGH: u64 = 0xFFFC_0000;
