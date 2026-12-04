@@ -30,6 +30,7 @@ import type {
   WorkbookSnapshot,
   WorkbookTable,
 } from "../../packages/core/dist/index.js";
+import type * as Testing from "../../packages/core/dist/testing.js";
 import { detectFillSeries, type FillOptions } from "../../packages/core/src/fill-series.js";
 import {
   type ChartSource,
@@ -48,6 +49,9 @@ export interface Sheetwrite {
 
 const ROOT = resolve(import.meta.dir, "../..");
 const NODE_LOADER = "../../packages/formulas/loader-node.mjs";
+// The XLSX add-on resolves `@sheetwrite/core` to the bundled build under Bun; load the same copy.
+const BUNDLED_CORE: string = "../../packages/core/dist/bundled/index.js";
+const BUNDLED_TESTING: string = "../../packages/core/dist/bundled/testing.js";
 
 export const WORKBOOK_NAME = "excel-checks-0.7.0.xlsx";
 
@@ -55,13 +59,14 @@ export const WORKBOOK_NAME = "excel-checks-0.7.0.xlsx";
 export async function loadSheetwrite(): Promise<Sheetwrite> {
   GlobalRegistrator.register();
   const formulas: typeof Formulas = await import(NODE_LOADER);
-  const core: Core = await import("../../packages/core/dist/index.js");
+  const core = (await import(BUNDLED_CORE)) as Core;
   const { xlsxAddon: xlsx_addon } = await import("../../packages/xlsx/dist/index.js");
   const { loadPowerQueryCodec: load_power_query_codec } =
     await import("../../packages/queries/dist/node.js");
   await core.initSheetwrite({ engine: formulas, addons: [xlsx_addon()] });
-  const { installCanvasTestStubs: install_canvas_test_stubs } =
-    await import("../../packages/core/dist/testing.js");
+  const { installCanvasTestStubs: install_canvas_test_stubs } = (await import(
+    BUNDLED_TESTING
+  )) as typeof Testing;
   install_canvas_test_stubs();
   install_memory_clipboard();
   return { core, powerQuery: await load_power_query_codec() };
@@ -1354,6 +1359,48 @@ function text_overflow_check(): BuiltCheck {
   };
 }
 
+/** Check coercion: what Sheetwrite gives where Microsoft's function pages say nothing. */
+function coercion_check(): BuiltCheck {
+  const sheet = new CheckSheet("c25", "coercion");
+  const empty = a1(INPUT_ROW, 6);
+  const text = a1(INPUT_ROW, 7);
+  const numbers = `${a1(INPUT_ROW, 8)}:${a1(INPUT_ROW + 1, 8)}`;
+  sheet.put(INPUT_ROW, 7, "2");
+  sheet.put(INPUT_ROW, 8, 1);
+  sheet.put(INPUT_ROW + 1, 8, 2);
+  const formulas = [
+    `VALUE(${empty})`,
+    `TEXT(${empty},"0.00")`,
+    `WEEKNUM(${empty})`,
+    "WEEKNUM(0)",
+    "WEEKNUM(0,2)",
+    `LARGE(${text},1)`,
+    `PERCENTILE.INC(${text},0.5)`,
+    `LOOKUP(${text},{-100;60;60},{1;2;3})`,
+    `N(${numbers})`,
+    `T(${numbers})`,
+  ];
+  sheet.results(
+    INPUT_ROW,
+    0,
+    formulas.map((source) => ({ what: `=${source}`, excel: shown(source) })),
+  );
+  sheet.intro(
+    "coercion: coercion that Microsoft's function pages don't state",
+    `${empty} is empty, ${text} holds the text 2, and ${numbers} hold 1 and 2.`,
+    [],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "25. Coercion the function pages don't state",
+      issues: "none",
+      seconds: 0,
+    },
+    sheet,
+  };
+}
+
 /** Check fraction-text-formats: the number format cases no Excel capture has confirmed. */
 function number_format_check(): BuiltCheck {
   const sheet = new CheckSheet("c16", "fraction-text-formats");
@@ -1788,6 +1835,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
       number_format_check(),
       paste_special_check(),
       auto_fill_check(),
+      coercion_check(),
       group_by_blank_key_check(),
       spill_export_check(),
       empty_reference_check(),
