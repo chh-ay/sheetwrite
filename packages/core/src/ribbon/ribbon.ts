@@ -5,7 +5,6 @@
 // the element; the ribbon never positions itself.
 
 import { dialogHostOf } from "../grid-dialogs.js";
-import { isMac } from "../keymap.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -119,8 +118,6 @@ export class Ribbon {
   private expanded_for_key_tips = false;
   /** Keys typed after the chord while key-tips.ts loads; null while none is loading. */
   private key_tip_queue: string[] | null = null;
-  /** Whether the chord is the Mac's Control+Option rather than Alt. */
-  private readonly mac = isMac();
   /** Where the ribbon and its popups mount. */
   private readonly host: HTMLElement;
 
@@ -326,11 +323,14 @@ export class Ribbon {
 
     const groups = new Map<string, GroupView>();
     const controls: RibbonControlView[] = [];
-    for (const group of spec.groups) {
-      const view = this.create_group(group, controls);
+    // More takes its letter last, so the groups keep the first letters of their names.
+    const group_tips = collapsed_key_tips([...spec.groups.map((group) => group.label), "More"]);
+    const more_tip = group_tips.pop();
+    spec.groups.forEach((group, group_index) => {
+      const view = this.create_group(group, controls, group_tips[group_index]);
       groups.set(group.id, view);
       element.appendChild(view.element);
-    }
+    });
     for (const group of groups.values()) this.show_available(group);
 
     const reduce_order: RibbonFitGroup[] = [];
@@ -346,6 +346,7 @@ export class Ribbon {
     more.setAttribute("aria-expanded", "false");
     more.hidden = true;
     more.append(buttonLabel("More"), chevron());
+    if (more_tip !== undefined) more.dataset.keyTip = more_tip;
     element.appendChild(more);
 
     const panel = { element, groups, controls, fitSteps: ribbonFitSteps(reduce_order), more };
@@ -356,7 +357,11 @@ export class Ribbon {
     return panel;
   }
 
-  private create_group(spec: RibbonGroupSpec, controls: RibbonControlView[]): GroupView {
+  private create_group(
+    spec: RibbonGroupSpec,
+    controls: RibbonControlView[],
+    key_tip: string | undefined,
+  ): GroupView {
     const group_controls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
     const element = document.createElement("div");
     element.className = "sheetwrite-ribbon-group";
@@ -390,6 +395,7 @@ export class Ribbon {
     collapsed.setAttribute("aria-label", spec.label);
     collapsed.setAttribute("aria-haspopup", "true");
     collapsed.setAttribute("aria-expanded", "false");
+    if (key_tip !== undefined) collapsed.dataset.keyTip = key_tip;
     // At most two lines in the full ribbon; the compact ribbon shows one.
     collapsed.append(
       iconSlot(spec.icon, this.options.icons),
@@ -709,14 +715,14 @@ export class Ribbon {
   };
 
   /**
-   * Excel's KeyTips chord: Alt pressed and released alone, or Control+Option
-   * on a Mac, as in Excel for the web there. A key between the press and the
-   * release makes a shortcut (Alt+Enter, Alt+Down), which keeps its meaning.
-   * Text fields, the cell editor among them, keep the chord.
+   * Excel's KeyTips chord: Alt pressed and released alone, which is Option on
+   * a Mac, as Excel for Mac offers it. A key between the press and the release
+   * makes a shortcut (Alt+Enter, Alt+Down), which keeps its meaning. Text
+   * fields, the cell editor among them, keep the chord.
    */
   private readonly on_chord_down = (event: KeyboardEvent): void => {
-    const modifier = event.key === "Alt" || event.key === "Control";
-    if (event.repeat && modifier) return;
+    const alt = event.key === "Alt";
+    if (event.repeat && alt) return;
     const queue = this.key_tip_queue;
     if (queue !== null && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
       // Typed before key-tips.ts loaded: the KeyTips take it once they show.
@@ -725,14 +731,13 @@ export class Ribbon {
       queue.push(event.key);
       return;
     }
-    const alone = this.mac ? event.ctrlKey && event.altKey : event.altKey && !event.ctrlKey;
     this.arm_chord(
-      modifier && alone && !event.shiftKey && !event.metaKey && !is_text_field(event.target),
+      alt && !event.ctrlKey && !event.shiftKey && !event.metaKey && !is_text_field(event.target),
     );
   };
 
   private readonly on_chord_up = (event: KeyboardEvent): void => {
-    if (event.key !== "Alt" && event.key !== "Control") return;
+    if (event.key !== "Alt") return;
     this.arm_chord(false);
     // Firefox shows its menu bar on Alt's release.
     event.preventDefault();
@@ -794,6 +799,7 @@ export class Ribbon {
       },
       topPopup: () => this.popup.top(),
       closePopups: (return_focus) => this.popup.closeAll(return_focus),
+      closeTopPopup: () => this.popup.closeTop(true),
       focusGrid: () => this.context.focusGrid(),
       ended: () => {
         if (!this.expanded_for_key_tips) return;
@@ -811,4 +817,22 @@ function is_text_field(target: EventTarget | null): boolean {
     target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLElement && target.isContentEditable)
   );
+}
+
+/**
+ * KeyTips for a tab's collapsed group buttons, in order: Z and the first
+ * letter of the name that no earlier name took (ZF for Font), so typing it
+ * opens the group and shows its commands' letters. The `ribbon-key-tips`
+ * Excel check records the letters Excel gives collapsed groups.
+ */
+function collapsed_key_tips(labels: readonly string[]): string[] {
+  const used = new Set<string>();
+  return labels.map((label) => {
+    const letter = [...label.toUpperCase()].find(
+      (character) => character >= "A" && character <= "Z" && !used.has(character),
+    );
+    if (letter === undefined) return "Z";
+    used.add(letter);
+    return `Z${letter}`;
+  });
 }

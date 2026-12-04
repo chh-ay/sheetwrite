@@ -9,16 +9,10 @@ declare global {
   }
 }
 
-// Excel's KeyTips: pressing and releasing Alt (Control+Option on a Mac, as in
-// Excel for the web) badges the ribbon tabs with their letters; a tab's letter
-// badges its commands, and a command's letter runs it or opens its menu. Esc
-// steps back one level, and a click anywhere dismisses them.
-
-/** The KeyTips chord: Excel's Alt, or Control+Option on a Mac. */
-async function key_tips_chord(page: Page): Promise<string> {
-  const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
-  return mac ? "Control+Alt" : "Alt";
-}
+// Excel's KeyTips: pressing and releasing Alt (Option on a Mac, as Excel for
+// Mac offers) badges the ribbon tabs with their letters; a tab's letter badges
+// its commands, and a command's letter runs it or opens its menu. Esc steps
+// back one level, and a click anywhere dismisses them.
 
 const badge = (page: Page, letters: string) =>
   page.locator(".sheetwrite-key-tip:visible", { hasText: new RegExp(`^${letters}$`) });
@@ -27,7 +21,6 @@ test("Alt, H, B opens Borders; Esc steps back; a click dismisses", async ({ page
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
-  const chord = await key_tips_chord(page);
   await page.locator(".sheetwrite").first().focus();
 
   // An existing Alt shortcut is not a KeyTips press.
@@ -35,7 +28,7 @@ test("Alt, H, B opens Borders; Esc steps back; a click dismisses", async ({ page
   await page.keyboard.press("Escape");
   await expect(page.locator(".sheetwrite-key-tip")).toHaveCount(0);
 
-  await page.keyboard.press(chord);
+  await page.keyboard.press("Alt");
   for (const letter of ["H", "N", "M", "A", "R", "W"])
     await expect(badge(page, letter)).toBeVisible();
 
@@ -74,11 +67,44 @@ test("Alt, H, B opens Borders; Esc steps back; a click dismisses", async ({ page
   await expect(page.locator(".sheetwrite-key-tip")).toHaveCount(0);
 });
 
+test("in a narrow window a collapsed group has a KeyTip that opens it: Alt, H, ZF, B", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/showcases/spreadsheet/");
+  await page.locator(".sheetwrite").first().focus();
+  const font = page.locator('.sheetwrite-ribbon-group[aria-label="Font"]');
+  await expect(font).toHaveAttribute("data-size", "collapsed");
+
+  await page.keyboard.press("Alt");
+  await page.keyboard.press("h");
+  // The collapsed groups' buttons carry the letters; their commands are hidden.
+  await expect(badge(page, "ZF")).toBeVisible();
+  await expect(badge(page, "B")).toHaveCount(0);
+
+  await page.keyboard.press("z");
+  await page.keyboard.press("f");
+  const group = page.locator(".sheetwrite-ribbon-group-popup");
+  await expect(font.locator(".sheetwrite-ribbon-group-button")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(badge(page, "B")).toBeVisible();
+
+  await page.keyboard.press("b");
+  const borders = page.getByRole("menu", { name: "Borders" });
+  await expect(borders).toBeVisible();
+  // Esc steps back one level: to the open group and its letters.
+  await page.keyboard.press("Escape");
+  await expect(borders).toHaveCount(0);
+  await expect(group).toBeVisible();
+  await expect(badge(page, "B")).toBeVisible();
+});
+
 test("a two-key KeyTip runs its command: Alt, H, A, C centers the cell", async ({ page }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
-  const chord = await key_tips_chord(page);
   await expect
     .poll(() => page.evaluate(() => Boolean(window.__sheetwriteSpreadsheetGrid)))
     .toBe(true);
@@ -92,7 +118,7 @@ test("a two-key KeyTip runs its command: Alt, H, A, C centers the cell", async (
   const center = page.locator('.sheetwrite-ribbon [data-command="alignCenter"]');
   await expect(center).toHaveAttribute("aria-pressed", "false");
 
-  await page.keyboard.press(chord);
+  await page.keyboard.press("Alt");
   await page.keyboard.press("h");
   await page.keyboard.press("a");
   // The prefix leaves only the Alignment letters that start with it.

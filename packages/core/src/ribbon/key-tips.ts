@@ -1,5 +1,5 @@
 // Excel's KeyTips: the letters a press and release of Alt shows on the ribbon
-// (Control+Option on a Mac, as in Excel for the web; Excel for Mac has none).
+// (Option on a Mac, as Excel for Mac offers it).
 // A tab's letter selects the tab and shows its commands' letters; a command's
 // letter runs it, or opens its menu and shows the menu's letters. A letter
 // that starts longer KeyTips (A for AT, AM, AB…) keeps only those. Esc steps
@@ -21,6 +21,8 @@ export interface KeyTipRibbon {
   /** The innermost open popup. */
   topPopup(): HTMLElement | undefined;
   closePopups(returnFocus: boolean): void;
+  /** Close the innermost popup, focusing its trigger. */
+  closeTopPopup(): void;
   focusGrid(): void;
   /** The KeyTips ended: a ribbon they expanded collapses again. */
   ended(): void;
@@ -106,8 +108,11 @@ export class KeyTips {
     this.ribbon.host.appendChild(this.layer);
     for (const element of elements) {
       const tip = element.dataset.keyTip;
-      // Unavailable commands and tabs are hidden; collapsed ones are not.
-      if (tip !== undefined && element.closest("[hidden]") === null) {
+      // Unavailable commands and tabs are hidden; collapsed commands are not,
+      // and a group's button counts only while the group is collapsed.
+      const idle_group =
+        element.classList.contains("sheetwrite-ribbon-group-button") && !laid_out(element);
+      if (tip !== undefined && element.closest("[hidden]") === null && !idle_group) {
         this.targets.push({ element, tip });
       }
     }
@@ -117,7 +122,6 @@ export class KeyTips {
   /** A badge on each laid-out target whose KeyTip starts with the typed letters. */
   private render(): void {
     const origin = this.layer.getBoundingClientRect();
-    const menu = this.level?.kind === "menu";
     const badges: HTMLElement[] = [];
     for (const { element, tip } of this.targets) {
       if (!tip.startsWith(this.typed) || !laid_out(element)) continue;
@@ -126,11 +130,12 @@ export class KeyTips {
       badge.className = "sheetwrite-key-tip";
       badge.textContent = tip;
       // Under the middle of a tab or command; over the start of a menu row.
-      const left = menu ? box.left + MENU_INSET_PX : box.left + box.width / 2;
-      const top = menu ? box.top + box.height / 2 : box.bottom;
+      const row = element.getAttribute("role") === "menuitem";
+      const left = row ? box.left + MENU_INSET_PX : box.left + box.width / 2;
+      const top = row ? box.top + box.height / 2 : box.bottom;
       badge.style.left = `${left - origin.left}px`;
       badge.style.top = `${top - origin.top}px`;
-      if (menu) badge.dataset.side = "start";
+      if (row) badge.dataset.side = "start";
       badges.push(badge);
     }
     this.layer.replaceChildren(...badges);
@@ -176,15 +181,18 @@ export class KeyTips {
     this.activate(exact.element);
   }
 
-  /** Esc: drop typed letters, close the menu, leave the tab, then end. */
+  /** Esc: drop typed letters, close the innermost popup, leave the tab, then end. */
   private back(): void {
     const level = this.level;
     if (this.typed !== "") {
       this.typed = "";
       this.render();
     } else if (level?.kind === "menu") {
-      this.ribbon.closePopups(true);
-      this.show_commands(level.panel);
+      this.ribbon.closeTopPopup();
+      // A menu opened from a collapsed group steps back to the group.
+      const outer = this.ribbon.topPopup();
+      if (outer?.querySelector("[data-key-tip]")) this.show_menu(outer, level.panel);
+      else this.show_commands(level.panel);
     } else if (level?.kind === "commands") {
       this.show_tabs();
     } else {
@@ -194,6 +202,10 @@ export class KeyTips {
 
   private show_commands(panel: HTMLElement): void {
     this.show({ kind: "commands", panel }, panel.querySelectorAll<HTMLElement>("[data-key-tip]"));
+  }
+
+  private show_menu(surface: HTMLElement, panel: HTMLElement): void {
+    this.show({ kind: "menu", panel }, surface.querySelectorAll<HTMLElement>("[data-key-tip]"));
   }
 
   private activate(element: HTMLElement): void {
@@ -226,7 +238,7 @@ export class KeyTips {
       opened !== opened_before &&
       opened.querySelector("[data-key-tip]")
     ) {
-      this.show({ kind: "menu", panel: level.panel }, opened.querySelectorAll("[data-key-tip]"));
+      this.show_menu(opened, level.panel);
       return;
     }
     // The command ran, or opened a palette or form that keeps the focus. Focus

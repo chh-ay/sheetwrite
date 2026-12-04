@@ -181,6 +181,11 @@ export class RibbonPopup {
     this.close_above(0, returnFocus);
   }
 
+  /** Close the innermost popup only, as Esc does. */
+  closeTop(returnFocus: boolean): void {
+    this.close_above(Math.max(0, this.stack.length - 1), returnFocus);
+  }
+
   destroy(): void {
     this.closeAll(false);
     this.listeners.abort();

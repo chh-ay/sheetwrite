@@ -36,7 +36,7 @@ type WidthId = (typeof WIDTHS)[number]["id"];
 const KEYS = [
   { keys: ["Tab"], does: "Reach the ribbon tabs" },
   { keys: ["←", "→"], does: "Move between tabs" },
-  { keys: ["Alt"], does: "Show KeyTips (⌃⌥ on a Mac)" },
+  { keys: ["Alt"], does: "Show KeyTips (⌥ on a Mac)" },
   { keys: ["Esc"], does: "Return to the grid" },
   { keys: ["Ctrl/⌘", "F"], does: "Find" },
   { keys: ["Ctrl/⌘", "H"], does: "Replace" },

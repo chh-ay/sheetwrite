@@ -211,7 +211,7 @@ const grid = createGrid(host, {
 
 ### KeyTips
 
-As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribbon tab ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). On a Mac, press and release **Control+Option**, as in Excel for the web on a Mac; Excel for Mac itself has no KeyTips. The ribbon loads them on the first press, so a page that never uses them downloads none of their code.
+As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribbon tab ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). On a Mac, press and release **Option**, the activation key Excel for Mac offers for the same KeyTips ([Use the keyboard to work with the ribbon](https://support.microsoft.com/en-us/office/use-the-keyboard-to-work-with-the-ribbon-954cd3f7-2f77-4983-978d-c09b20e31f0e)). The ribbon loads them on the first press, so a page that never uses them downloads none of their code.
 
 | Tab | File | Home | Insert | Formulas | Data | Review | View |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -219,8 +219,8 @@ As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribb
 
 - A tab's letter selects the tab and shows its commands' letters, Excel's: **Alt, H, B** opens Borders, **Alt, H, O** opens Format and **Alt, H, A, C** centers the selection. A letter that starts longer KeyTips (A for AT, AM, AB, AL, AC, AR) keeps only those.
 - A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns.
-- Escape steps back one level: from a menu to its tab's commands, from the commands to the tabs, then to the grid. A click anywhere, or pressing the chord again, hides them; arrow keys, Tab and Enter hide them and keep their meaning in the ribbon.
-- Commands of a collapsed group keep their letter: typing it opens the group and runs the command.
+- Escape steps back one level: from a menu to the group or tab it opened from, from the commands to the tabs, then to the grid. A click anywhere, or pressing Alt again, hides them; arrow keys, Tab and Enter hide them and keep their meaning in the ribbon.
+- In a narrow window, a group that collapses into one button shows a KeyTip of its own, Z and a letter of its name (ZF for Font), and **More** shows one too. Typing it opens the group with its commands' letters, so **Alt, H, ZF, B** opens Borders. A command of a collapsed group also keeps its own letter: **Alt, H, B** opens the group and Borders at once.
 - The press counts only alone, so Alt shortcuts such as **Alt+Enter** and **Alt+Down** keep working. The cell editor and other text fields keep Alt, and a touch screen shows no KeyTips.
 - Commands that Excel's ribbon does not have, such as Strikethrough and Sort View, have no KeyTip. There are no Quick Access numbers: Excel hides its Quick Access Toolbar by default and keeps Undo and Redo on the Home tab ([Visual update in Office for Windows](https://techcommunity.microsoft.com/blog/microsoft_365blog/visual-update-in-office-for-windows-now-available/3016080)).
 
