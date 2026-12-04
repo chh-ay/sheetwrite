@@ -19,6 +19,7 @@ use crate::types::{
     RANGE_CELL_LIMIT,
 };
 
+use super::areas::has_areas;
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
@@ -490,7 +491,7 @@ impl Reader<'_> {
                 } else {
                     self.range(area, pass, depth + 1)?
                 }
-            } else if matches!(arg, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_)) {
+            } else if has_areas(arg, self.store.name_scope(self.sheet)) {
                 self.areas(arg, pass, depth + 1)?
             } else {
                 self.value(arg, pass, depth)?

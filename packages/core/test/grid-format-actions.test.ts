@@ -145,3 +145,32 @@ it("steps the focus font and number format over the selection and restores colum
   grid.actions.stepDecimals(-1);
   expect(cell(1, 1).style.numberFormat).toBe("General");
 });
+
+// Excel's Increase Indent, Decrease Indent and Orientation (Home › Alignment):
+// https://support.microsoft.com/en-us/office/align-or-rotate-text-in-a-cell-8b9d6b3a-1a2f-4ab5-9e61-81e3fd4bbe39
+it("steps the indent as Excel does, making centered text Left (Indent), and turns text", () => {
+  const { grid, select, cell } = setup();
+  grid.styleRange(
+    { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+    { align: "right" },
+  );
+  select(0, 0);
+  grid.actions.setAlign("center");
+  grid.actions.stepIndent(1);
+  expect(cell(0, 0).style).toMatchObject({ align: "left", indent: 1 });
+  grid.actions.stepIndent(-1);
+  expect(cell(0, 0).style).toMatchObject({ align: "left" });
+  expect(cell(0, 0).style.indent).toBeUndefined();
+  // Nothing below level 0.
+  grid.actions.stepIndent(-1);
+  expect(cell(0, 0).style.indent).toBeUndefined();
+  // Right (Indent) keeps its edge.
+  select(1, 0);
+  grid.actions.stepIndent(1);
+  expect(cell(1, 0).style).toMatchObject({ align: "right", indent: 1 });
+
+  grid.actions.setTextRotation(45);
+  expect(cell(1, 0).style.textRotation).toBe(45);
+  grid.actions.setTextRotation(null);
+  expect(cell(1, 0).style.textRotation).toBeUndefined();
+});

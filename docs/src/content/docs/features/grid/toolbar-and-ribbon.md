@@ -88,7 +88,7 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Tab | Groups and controls |
 | --- | --- |
 | File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
-| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, wrap, left, center, right, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
+| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart. **Dashboard**: New Dashboard, KPI Card. **Filters**: Slicer. **Links**: link form. **Notes**: note form. |
 | Page Layout | **Sheet Options**: Sheet Right-to-Left. |
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/), which need the full engine. **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
@@ -181,7 +181,7 @@ As the grid narrows, the ribbon shrinks the way Excel does:
 
 Groups fold in Excel order. On Home, Editing folds first, then Cells, Number, Alignment, Clipboard, Font and Undo.
 
-When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab. The selected tab always shows its whole name: when it alone does not fit, as **Page Layout** on a phone, the compact ribbon's **Shortcuts** button gives way, and **File › Options › Keyboard Shortcuts** opens the same panel.
+When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab. The selected tab shows its whole name where it can: when it alone does not fit, as **Page Layout** on a phone, the compact ribbon's **Shortcuts** button gives way, and **File › Options › Keyboard Shortcuts** opens the same panel. A tab that still does not fit shows its short name, such as **Table** for **Table Design**, as Excel does on a phone.
 
 Double-click a tab, or use the arrow at the right, to hide the panel and keep only the tab row. The grid takes the space back.
 
@@ -281,7 +281,7 @@ These `GridConfig` fields ([`CommandFlags`](/docs/api/core/command-flags/)) choo
 | `undo` | `true` | Undo and Redo (also bound to Ctrl/Cmd+Z, and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y). |
 | `bold` | `true` | Bold. Underline and Strikethrough show while `bold` or `italic` is on. |
 | `italic` | `true` | Italic. |
-| `align` | `true` | Align Left, Center, Align Right, and Top, Middle and Bottom Align. |
+| `align` | `true` | Align Left, Center, Align Right, Top, Middle and Bottom Align, Decrease Indent, Increase Indent and Orientation. |
 | `textColor` | `true` | Font Color palette. |
 | `fillColor` | `true` | Fill Color palette. |
 | `border` | `true` | Borders. |

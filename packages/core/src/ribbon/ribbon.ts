@@ -236,6 +236,14 @@ export class Ribbon {
     const tab = ribbonButton("sheetwrite-ribbon-tab");
     tab.id = `sheetwrite-ribbon-${this.id}-tab-${index}`;
     tab.append(buttonLabel(spec.label));
+    if (spec.shortLabel !== undefined) {
+      // The row may show the short name; the tab keeps its full name for assistive tech.
+      tab.dataset.label = spec.label;
+      tab.dataset.short = spec.shortLabel;
+      tab.setAttribute("aria-label", spec.label);
+    }
+    // A contextual tab (contextual-tabs.ts) names itself in the accent colour, as Excel's do.
+    if (spec.contextual !== undefined) tab.dataset.contextual = "";
     tab.setAttribute("role", "tab");
     tab.addEventListener("click", () => {
       if (this.minimized) this.set_minimized(false);
@@ -485,13 +493,22 @@ export class Ribbon {
   /**
    * Move the tabs that do not fit, last first, into the More tabs menu, so no
    * tab label is cut off. The selected tab always stays in the row with its
-   * whole name: when it alone does not fit, as a long name such as Page
-   * Layout on a phone, the Shortcuts gear gives way, since File › Options
-   * has the same command.
+   * whole name where it can: when it alone does not fit, as Page Layout on a
+   * phone, the Shortcuts gear gives way, since File › Options has the same
+   * command; when it still does not fit, it shows its short name (Table for
+   * Table Design), as Excel does on a phone.
    */
   private fit_tabs(): void {
     const list = this.tab_list;
-    for (const tab of this.tabs) delete tab.dataset.overflow;
+    const name = (tab: HTMLButtonElement, label: string | undefined): void => {
+      const text = tab.querySelector(".sheetwrite-label");
+      if (text !== null && label !== undefined && text.textContent !== label)
+        text.textContent = label;
+    };
+    for (const tab of this.tabs) {
+      delete tab.dataset.overflow;
+      name(tab, tab.dataset.label);
+    }
     // Both widths round to whole pixels, so fractional tab widths can differ by one.
     const overflows = (): boolean => list.scrollWidth > list.clientWidth + 1;
     this.more_tabs_button.hidden = !overflows();
@@ -502,6 +519,8 @@ export class Ribbon {
     if (this.settings_button !== null && !this.settings_button.hidden && overflows()) {
       this.settings_button.hidden = true;
     }
+    const active = this.tabs[this.active_tab];
+    if (active !== undefined && overflows()) name(active, active.dataset.short);
   }
 
   /** List the tabs that did not fit; picking one selects it, which brings it into the row. */

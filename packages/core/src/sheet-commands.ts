@@ -7,13 +7,29 @@ import { sheetNameKey } from "./name-key.js";
 import type { SheetTabCommand, SheetTabs } from "./sheet-tabs.js";
 import type { Column } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { SheetSnapshot } from "./types/document.js";
+import type { DocumentOp, SheetSnapshot } from "./types/document.js";
 import type { Grid, KeyboardAction, SheetLifecycleResult } from "./types/grid.js";
 
 /** A sheet tab bar's Delete and its menu's commands, which open the grid's dialogs. */
 export interface SheetTabActions {
   readonly remove: (id: SheetId) => SheetLifecycleResult;
   readonly command: (command: SheetTabCommand, id: SheetId) => void;
+}
+
+/**
+ * Whether an operation changes what tabs show (id, name, order or visibility).
+ * A tab update rebuilds the tabs and closes an open tab menu, so cell edits
+ * must not trigger one.
+ */
+export function changesSheetTabs(operation: DocumentOp): boolean {
+  return (
+    operation.op === "addSheet" ||
+    operation.op === "removeSheet" ||
+    operation.op === "renameSheet" ||
+    operation.op === "moveSheet" ||
+    operation.op === "setSheetVisibility" ||
+    (operation.op === "setSheetMeta" && operation.patch.tabColor !== undefined)
+  );
 }
 
 type SheetTabActionsFactory = (tabs: () => SheetTabs | null) => SheetTabActions;

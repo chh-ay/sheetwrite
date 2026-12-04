@@ -6,6 +6,6 @@
     "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
     "@sheetwrite/react": "file:artifacts/sheetwrite-react.tgz",
     "@sheetwrite/wasm": "file:artifacts/sheetwrite-wasm.tgz",
-    "react": "19.2.7"
+    "react": "19.3.1"
   }
 }

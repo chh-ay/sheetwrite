@@ -109,6 +109,26 @@
       "column": 9,
       "row": 1
     },
+    "angleCounterclockwise": {
+      "column": 10,
+      "row": 1
+    },
+    "angleClockwise": {
+      "column": 11,
+      "row": 1
+    },
+    "verticalText": {
+      "column": 12,
+      "row": 1
+    },
+    "rotateTextUp": {
+      "column": 13,
+      "row": 1
+    },
+    "rotateTextDown": {
+      "column": 14,
+      "row": 1
+    },
     "alignLeft": {
       "column": 0,
       "row": 2
@@ -147,6 +167,14 @@
     },
     "mergeAndCenter": {
       "column": 9,
+      "row": 2
+    },
+    "decreaseIndent": {
+      "column": 10,
+      "row": 2
+    },
+    "increaseIndent": {
+      "column": 11,
       "row": 2
     },
     "border": {
@@ -403,6 +431,14 @@
     },
     "table": {
       "column": 10,
+      "row": 7
+    },
+    "formatAsTable": {
+      "column": 11,
+      "row": 7
+    },
+    "resizeTable": {
+      "column": 12,
       "row": 7
     },
     "insertFunction": {

@@ -31,7 +31,14 @@ import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-copy.js";
 import { rangeContains, rangesIntersect } from "./store/ranges.js";
-import type { CellHyperlink, CellScalar, CellStyle, CellValue } from "./types/cell.js";
+import type {
+  CellAlign,
+  CellHyperlink,
+  CellScalar,
+  CellStyle,
+  CellValue,
+  CellVerticalAlign,
+} from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
   CommitReason,
@@ -53,6 +60,29 @@ import { copiedValidation, validationPastePatches } from "./validation-transfer.
 
 /** Paste Special's code, which loads on first use. */
 type PasteSpecialModule = typeof import("./paste-special.js");
+
+/**
+ * The CSS a copied cell's alignment is written as: Fill, Center Across
+ * Selection and Distributed have no CSS of their own, so they go as the
+ * nearest alignment CSS has.
+ */
+const CSS_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "left",
+  justify: "justify",
+  centerAcrossSelection: "center",
+  distributed: "justify",
+};
+
+const CSS_VERTICAL_ALIGN: Readonly<Record<CellVerticalAlign, string>> = {
+  top: "top",
+  middle: "middle",
+  bottom: "bottom",
+  justify: "top",
+  distributed: "middle",
+};
 
 export interface ClipboardControllerDeps {
   /** The grid's scope; its close stops every clipboard action that is still running. */
@@ -422,8 +452,9 @@ function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
         : undefined;
       if (color) css.push(`color:${color}`);
       if (background_color) css.push(`background-color:${background_color}`);
-      if (style.align) css.push(`text-align:${style.align}`);
-      if (style.verticalAlign) css.push(`vertical-align:${style.verticalAlign}`);
+      if (style.align) css.push(`text-align:${CSS_TEXT_ALIGN[style.align]}`);
+      if (style.verticalAlign)
+        css.push(`vertical-align:${CSS_VERTICAL_ALIGN[style.verticalAlign]}`);
       // The family is validated to need no escaping beyond its quotes.
       if (style.fontFamily) css.push(`font-family:"${style.fontFamily}"`);
 
@@ -668,7 +699,9 @@ function style_from_html(cell: HTMLElement): CellStyle | undefined {
     ...(safe_css_color(cell.style.backgroundColor)
       ? { backgroundColor: safe_css_color(cell.style.backgroundColor) }
       : {}),
-    ...(align === "left" || align === "center" || align === "right" ? { align } : {}),
+    ...(align === "left" || align === "center" || align === "right" || align === "justify"
+      ? { align }
+      : {}),
     ...(isCellVerticalAlign(cell.style.verticalAlign)
       ? { verticalAlign: cell.style.verticalAlign }
       : {}),
