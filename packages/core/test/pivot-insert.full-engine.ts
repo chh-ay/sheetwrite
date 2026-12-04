@@ -201,6 +201,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   const grid = mount();
   const place = (anchor: string) => ({ kind: "cell" as const, text: anchor });
   const last = () => grid.getPivots("data").at(-1)?.source;
+  // An empty pivot reserves Excel's 18 x 3 report box, so no two of these anchors share one.
 
   expect(
     insertPivot(grid, place("H2"), {
@@ -211,7 +212,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   expect(last()).toEqual({ table: "orders" });
 
   expect(
-    insertPivot(grid, place("H10"), {
+    insertPivot(grid, place("K2"), {
       data: { kind: "range", text: "Orders" },
       addToDataModel: true,
     }),
@@ -227,7 +228,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   });
 
   expect(
-    insertPivot(grid, place("K2"), { data: { kind: "model" }, addToDataModel: false }),
+    insertPivot(grid, place("A6"), { data: { kind: "model" }, addToDataModel: false }),
   ).toBeNull();
   expect(last()).toEqual({
     model: {
@@ -240,7 +241,7 @@ it("reads the Table/Range box, the workbook's Data Model and Add this data to th
   });
 
   expect(
-    insertPivot(grid, place("K10"), {
+    insertPivot(grid, place("D6"), {
       data: { kind: "range", text: "Nowhere!" },
       addToDataModel: false,
     }),
@@ -280,6 +281,13 @@ it("shows Excel's empty-PivotTable box until a field is added", () => {
 
   const [pivot] = grid.getPivots(grid.getActiveSheet());
   if (pivot === undefined) throw new Error("the new sheet holds the pivot");
+  // A Filters field takes a report filter row and a blank row above the
+  // box, as in Excel, so the box starts two rows lower.
+  const top = Number.parseFloat(placeholder()?.style.top ?? "");
+  grid.setPivot({ ...pivot, filters: [{ field: 0, values: ["East"] }] });
+  expect(Number.parseFloat(placeholder()?.style.top ?? "") - top).toBeGreaterThan(0);
+  expect(grid.getPivotResult(grid.getActiveSheet(), pivot.id)?.pageRows).toBe(2);
+
   grid.setPivot({ ...pivot, rows: [0] });
   expect(placeholder()).toBeNull();
 });

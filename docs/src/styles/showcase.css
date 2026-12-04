@@ -1854,10 +1854,11 @@ button[aria-busy="true"]::after {
   display: none;
 }
 
-/* A sheet wider than its panel fades out at the right edge while columns stay
+/* A sheet wider than its panel fades out at its far edge while columns stay
    hidden there (marked by lib/grid-scroll-hint.ts), so a cut column reads as
-   "scroll for more" and not as a broken layout. Only the right edge fades: the
-   left edge holds row numbers and frozen columns. */
+   "scroll for more" and not as a broken layout. Only the far edge fades: the
+   near edge holds row numbers and frozen columns. That is the right edge, or
+   the left of a right-to-left sheet, whose vertical scrollbar is on the left. */
 .sheetwrite-viewport::after {
   content: "";
   position: absolute;
@@ -1871,6 +1872,11 @@ button[aria-busy="true"]::after {
   pointer-events: none;
   transition: opacity 160ms ease;
 }
-.sheetwrite-viewport[data-more-right]::after {
+.sheetwrite-viewport[data-more-left]::after {
+  right: auto;
+  left: var(--grid-scrollbar-width, 0px);
+  background: linear-gradient(to right, var(--sheetwrite-bg, var(--sw-surface-1)), transparent);
+}
+.sheetwrite-viewport:is([data-more-right], [data-more-left])::after {
   opacity: 0.92;
 }

@@ -117,6 +117,10 @@
       "reason": "Bun unit coverage cannot execute the browser Worker entrypoint faithfully"
     },
     {
+      "path": "packages/core/src/ribbon/key-tips.ts",
+      "reason": "Real keyboard input over the laid-out ribbon is covered by test/browser/key-tips.spec.ts"
+    },
+    {
       "path": "packages/queries/engine/src/lib.rs",
       "reason": "Module wiring only; query behavior is covered through crate contract tests"
     },
