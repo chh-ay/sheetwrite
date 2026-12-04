@@ -545,6 +545,7 @@
     "@sheetwrite/core#./codec#isVisualPredicate": "f337556227a2",
     "@sheetwrite/core#./codec#labelToCol": "c446916e6166",
     "@sheetwrite/core#./codec#mapPredicateFormulas": "742e72fa9609",
+    "@sheetwrite/core#./codec#pivotValueNumberFormat": "4463fbac59c2",
     "@sheetwrite/core#./codec#predicateFormula": "ca131fcdd3c2",
     "@sheetwrite/core#./codec#rangeA1": "f90c27d5d4fd",
     "@sheetwrite/core#./codec#sheetNameKey": "be0ed76caa08",
