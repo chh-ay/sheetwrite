@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 
 use super::{
     caption_text, compare_group_values, field_name, key_part, sort_indices_by, Axis, AxisOrder,
-    PivotCache, PivotDefinition, PivotSource, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
+    PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
     GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT, ROW_LABELS_CAPTION,
 };
 use crate::eval::analysis::grouping::TOTAL_LABEL;
@@ -632,7 +632,11 @@ fn shown(positions: &[u32], group: u32, slots: usize, slot: usize) -> Option<usi
 
 /// The groups of `lines` that show values, once each in line order, and
 /// each group's index among them (`NO_GROUP` for others), by group id.
-fn shown_groups(lines: &[Line], groups: usize) -> (Vec<u32>, Vec<u32>) {
+/// Each shown group's index among them by group id, and the shown groups
+/// in line order.
+type ShownGroups = (Vec<u32>, Vec<u32>);
+
+fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
     let mut index = vec![NO_GROUP; groups];
     let mut shown = Vec::new();
     for line in lines.iter().filter(|line| line.shows_values()) {
@@ -795,14 +799,8 @@ impl PivotCache {
         let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
         let orders = [
-            AxisOrder {
-                descending: &definition.row_descending,
-                sort: &row_sort,
-            },
-            AxisOrder {
-                descending: &definition.column_descending,
-                sort: &col_sort,
-            },
+            self.axis_order(true, &row_sort),
+            self.axis_order(false, &col_sort),
         ];
         let row_lines = self.walk_axis(true, &row_levels, row_values, &orders[0]);
 
@@ -868,6 +866,20 @@ impl PivotCache {
             col_slots,
             pages,
         })
+    }
+
+    /// The item order of the row axis (`on_rows`) or the column axis, with
+    /// `sort`, its levels sorted by value.
+    fn axis_order<'a>(&'a self, on_rows: bool, sort: &'a ValueOrder) -> AxisOrder<'a> {
+        let definition = &self.definition;
+        AxisOrder {
+            descending: if on_rows {
+                &definition.row_descending
+            } else {
+                &definition.column_descending
+            },
+            sort,
+        }
     }
 
     /// The lines of the row axis (`on_rows`) or the column axis.
