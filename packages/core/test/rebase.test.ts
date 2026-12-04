@@ -8,11 +8,10 @@ import {
   type DocumentOp,
   type PivotDefinition,
   type Range,
-  type RebaseConflictCode,
-  rebaseDocumentOperations,
   type SheetSnapshot,
 } from "../src/index.js";
 import { decodeRestoreBlock, encodeRestoreBlock } from "../src/restore-block.js";
+import { type RebaseConflictCode, rebaseDocumentOperations } from "../src/sync-entry.js";
 
 // A conditional-format formula is rewritten by the engine.
 beforeAll(async () => {

@@ -1,21 +1,23 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import {
+  createGridFromSnapshot,
+  type Grid,
+  initSheetwrite,
+  type WorkbookSnapshot,
+} from "../src/index.js";
+import {
   type CommentAdapter,
   CommentCoordinator,
   type CommentListResult,
   type CommentMutationRequest,
   type CommentMutationResponse,
   type CommentThread,
-  createGridFromSnapshot,
-  type Grid,
-  initSheetwrite,
   PresenceCoordinator,
   type PresenceMessage,
   type PresenceTransport,
   type VersionedCommentEvent,
-  type WorkbookSnapshot,
-} from "../src/index.js";
+} from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {

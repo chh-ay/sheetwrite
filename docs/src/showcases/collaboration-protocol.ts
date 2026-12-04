@@ -5,12 +5,11 @@ import {
   type PersistenceBatchCommitRequest,
   type PersistenceCommitRequest,
   type PersistenceCommitResponse,
-  type PresenceMessage,
-  type PresenceTransport,
   type RemoteOperationSource,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import type { PresenceMessage, PresenceTransport } from "@sheetwrite/core/sync";
 
 /**
  * In-page stand-in for the collaboration backend a host owns in production.
