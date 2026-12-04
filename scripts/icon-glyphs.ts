@@ -386,6 +386,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M14.5 3.5h6v6M20.5 3.5l-5 5",
       ],
     ],
+    // Number Format…: a value cell holding ".00", the format it sets.
+    [
+      "pivotNumberFormat",
+      [
+        frame(3, 6, 18, 12),
+        bold("M8 15.5h.01"),
+        "M12.5 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5ZM17 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5Z",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [
@@ -549,6 +558,8 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // a chevron, and a funnel beside it once the column is filtered, as in Excel.
     ["filterArrow", ["m7.5 10 4.5 4.5 4.5-4.5"]],
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
+    // Hide Selected Items: the funnel with a minus, the items it takes out.
+    ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -631,36 +642,34 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m15.5 15.5 5 5m0-4v4h-4",
       ],
     ],
-    // Two columns on the axes, and the plus of Insert at the top right.
+    // Show Details: the pivot's grid, and an arrow from it down to the
+    // source rows it lists on a new sheet.
     [
-      "chartAddElement",
+      "pivotShowDetails",
       [
-        AXES,
-        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
-        "M7 20v-7h2.5v7M11.5 20V10H14v10",
-        "M18.5 3.5v5M16 6h5",
+        tint("M3 6.5V4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v2Z"),
+        frame(3, 3, 10, 9),
+        "M3 6.5h10M7 6.5V12",
+        "M8 12v6.5h3.5m-2-2 2 2-2 2",
+        "M14.5 14.5h6.5M14.5 18.5h6.5",
       ],
     ],
-    // The chart frame laid out: a title bar, columns and a legend block.
+    // Field Settings and Value Field Settings: a field list's chip over two
+    // sliders, the settings it opens.
     [
-      "chartQuickLayout",
+      "pivotFieldSettings",
       [
-        frame(3.5, 3.5, 17, 17),
-        tint("M6 6h12v2.5H6Z"),
-        "M6 6h12v2.5H6Z",
-        "M7 18v-4M10 18v-6",
-        tint("M14 12h4v6h-4Z"),
-        "M14 12h4v6h-4Z",
+        tint(frame(3, 4, 18, 6)),
+        frame(3, 4, 18, 6),
+        "M6 7h7",
+        "M3 15.5h18M3 19.5h18",
+        bold("M8 15.5h.01M16 19.5h.01"),
       ],
     ],
-    // Three plain columns and a colour droplet: recolour the series.
+    // Remove "Field": the field's chip with Delete's cross.
     [
-      "chartChangeColors",
-      [
-        AXES,
-        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
-        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
-      ],
+      "pivotRemoveField",
+      [tint(frame(3, 9, 11, 6)), frame(3, 9, 11, 6), "M6 12h5", "m16.5 9.5 5 5m0-5-5 5"],
     ],
   ],
   // Formulas: functions, names and formula help.
@@ -892,8 +901,40 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "pasteVisibleRows",
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
     ],
-    // Chart Design continued, as the chart row is full: Chart Styles, the
-    // chart's Chart Elements button and its Format Chart Area.
+    // Chart Design and the chart's own buttons, as the chart row is full:
+    // Add Chart Element, Quick Layout, Change Colors, Chart Styles, the Chart
+    // Elements button and Format Chart Area.
+    // Two columns on the axes, and the plus of Insert at the top right.
+    [
+      "chartAddElement",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
+        "M7 20v-7h2.5v7M11.5 20V10H14v10",
+        "M18.5 3.5v5M16 6h5",
+      ],
+    ],
+    // The chart frame laid out: a title bar, columns and a legend block.
+    [
+      "chartQuickLayout",
+      [
+        frame(3.5, 3.5, 17, 17),
+        tint("M6 6h12v2.5H6Z"),
+        "M6 6h12v2.5H6Z",
+        "M7 18v-4M10 18v-6",
+        tint("M14 12h4v6h-4Z"),
+        "M14 12h4v6h-4Z",
+      ],
+    ],
+    // Three plain columns and a colour droplet: recolour the series.
+    [
+      "chartChangeColors",
+      [
+        AXES,
+        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
+        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
+      ],
+    ],
     // Columns and the brush that restyles them.
     [
       "chartStyles",
@@ -962,6 +1003,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         tint("M3.5 4H9v8H3.5Z"),
         "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
         "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
+      ],
+    ],
+    // Move "Field": the field's chip, as Remove draws it, with an arrow up and down.
+    [
+      "pivotMoveField",
+      [
+        tint(frame(3, 9, 11, 6)),
+        frame(3, 9, 11, 6),
+        "M6 12h5",
+        "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
       ],
     ],
   ],

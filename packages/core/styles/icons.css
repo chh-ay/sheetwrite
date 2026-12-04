@@ -313,6 +313,10 @@
   --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -6;
 }
+.sheetwrite-icon[data-icon="pivotNumberFormat"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -6;
+}
 .sheetwrite-icon[data-icon="insert"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -7.5;
@@ -417,6 +421,10 @@
   --sheetwrite-icon-x: -13.5;
   --sheetwrite-icon-y: -9;
 }
+.sheetwrite-icon[data-icon="pivotHideItems"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -9;
+}
 .sheetwrite-icon[data-icon="chart"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -10.5;
@@ -469,15 +477,15 @@
   --sheetwrite-icon-x: -18;
   --sheetwrite-icon-y: -10.5;
 }
-.sheetwrite-icon[data-icon="chartAddElement"] {
+.sheetwrite-icon[data-icon="pivotShowDetails"] {
   --sheetwrite-icon-x: -19.5;
   --sheetwrite-icon-y: -10.5;
 }
-.sheetwrite-icon[data-icon="chartQuickLayout"] {
+.sheetwrite-icon[data-icon="pivotFieldSettings"] {
   --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -10.5;
 }
-.sheetwrite-icon[data-icon="chartChangeColors"] {
+.sheetwrite-icon[data-icon="pivotRemoveField"] {
   --sheetwrite-icon-x: -22.5;
   --sheetwrite-icon-y: -10.5;
 }
@@ -593,16 +601,28 @@
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -19.5;
 }
-.sheetwrite-icon[data-icon="chartStyles"] {
+.sheetwrite-icon[data-icon="chartAddElement"] {
   --sheetwrite-icon-x: -1.5;
   --sheetwrite-icon-y: -19.5;
 }
-.sheetwrite-icon[data-icon="chartElements"] {
+.sheetwrite-icon[data-icon="chartQuickLayout"] {
   --sheetwrite-icon-x: -3;
   --sheetwrite-icon-y: -19.5;
 }
-.sheetwrite-icon[data-icon="formatChartArea"] {
+.sheetwrite-icon[data-icon="chartChangeColors"] {
   --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="chartStyles"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="chartElements"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="formatChartArea"] {
+  --sheetwrite-icon-x: -9;
   --sheetwrite-icon-y: -19.5;
 }
 .sheetwrite-icon[data-icon="findPrevious"] {
@@ -655,5 +675,9 @@
 }
 .sheetwrite-icon[data-icon="fillRight"] {
   --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="pivotMoveField"] {
+  --sheetwrite-icon-x: -12;
   --sheetwrite-icon-y: -22.5;
 }

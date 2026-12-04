@@ -9,12 +9,13 @@
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
-import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
+import type { ContextMenuItem, Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { visibleCellsOf } from "../visible-cells.js";
 import { openChartElements } from "./chart-elements.js";
@@ -34,6 +35,13 @@ import { kpiPanel } from "./kpi-panel.js";
 import { measurePanel } from "./measure-panel.js";
 import { namePanel } from "./name-panel.js";
 import { rejectionMessage } from "./panel-dom.js";
+import {
+  editPivotCell,
+  type PivotFieldListHooks,
+  pivotDataFormula,
+  pivotDoubleClick,
+  pivotMenuItems,
+} from "./pivot-actions.js";
 import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
@@ -67,6 +75,8 @@ interface PanelState {
   open: OpenPanel | null;
   /** The latest lazy panel request; an older one that finishes loading later opens nothing. */
   lazyRequest: symbol | null;
+  /** Hide Field List: a selected pivot cell no longer shows the field list until Show Field List. */
+  fieldListHidden: boolean;
 }
 
 const STATES = new WeakMap<Grid, PanelState>();
@@ -74,11 +84,43 @@ const STATES = new WeakMap<Grid, PanelState>();
 function state_of(grid: Grid): PanelState {
   let state = STATES.get(grid);
   if (state === undefined) {
-    state = { icons: undefined, open: null, lazyRequest: null };
+    state = { icons: undefined, open: null, lazyRequest: null, fieldListHidden: false };
     STATES.set(grid, state);
   }
   return state;
 }
+
+/** The field list as the PivotTable menu drives it. */
+const FIELD_LIST: PivotFieldListHooks = {
+  open: (grid, sheet, id) => {
+    state_of(grid).fieldListHidden = false;
+    openPivotPanel(grid, sheet, id);
+  },
+  shown: (grid) => !state_of(grid).fieldListHidden,
+  setShown: (grid, shown) => {
+    const state = state_of(grid);
+    state.fieldListHidden = !shown;
+    const pivot = selectedPivot(grid);
+    if (shown && pivot !== null) {
+      const cell = selectionCell(grid.getSelection());
+      if (cell !== null) openPivotPanel(grid, cell.sheet, pivot.id);
+    } else if (!shown && state.open?.kind === "pivot") {
+      grid.openPanel(null);
+    }
+  },
+};
+
+/** The PivotTable menu of the pivot cell at `cell`, or null outside every pivot (see `pivotMenuItems`). */
+export function pivotMenu(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
+  return pivotMenuItems(grid, cell, FIELD_LIST);
+}
+
+/** A double-click on a pivot cell (see `pivotDoubleClick` in pivot-actions.ts). */
+export function pivotCellDoubleClick(grid: Grid, cell: CellAddress): void {
+  pivotDoubleClick(grid, cell, FIELD_LIST);
+}
+
+export { editPivotCell, pivotDataFormula };
 
 /** Where Excel puts a pivot on a new sheet: A3, which leaves room for filters above it. */
 const NEW_SHEET_ANCHOR = { row: 2, col: 0 };
@@ -264,6 +306,7 @@ export function syncPivotPanel(
     if (open?.kind === "pivot") grid.openPanel(null);
     return;
   }
+  if (state_of(grid).fieldListHidden) return;
   if (open?.kind !== "pivot" || open.sheet !== hit.sheet || open.id !== hit.id) {
     openPivotPanel(grid, hit.sheet, hit.id, false);
   }

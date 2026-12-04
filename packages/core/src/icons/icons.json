@@ -285,6 +285,10 @@
       "column": 14,
       "row": 4
     },
+    "pivotNumberFormat": {
+      "column": 15,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
@@ -389,6 +393,10 @@
       "column": 9,
       "row": 6
     },
+    "pivotHideItems": {
+      "column": 10,
+      "row": 6
+    },
     "chart": {
       "column": 0,
       "row": 7
@@ -441,15 +449,15 @@
       "column": 12,
       "row": 7
     },
-    "chartAddElement": {
+    "pivotShowDetails": {
       "column": 13,
       "row": 7
     },
-    "chartQuickLayout": {
+    "pivotFieldSettings": {
       "column": 14,
       "row": 7
     },
-    "chartChangeColors": {
+    "pivotRemoveField": {
       "column": 15,
       "row": 7
     },
@@ -565,16 +573,28 @@
       "column": 0,
       "row": 13
     },
-    "chartStyles": {
+    "chartAddElement": {
       "column": 1,
       "row": 13
     },
-    "chartElements": {
+    "chartQuickLayout": {
       "column": 2,
       "row": 13
     },
-    "formatChartArea": {
+    "chartChangeColors": {
       "column": 3,
+      "row": 13
+    },
+    "chartStyles": {
+      "column": 4,
+      "row": 13
+    },
+    "chartElements": {
+      "column": 5,
+      "row": 13
+    },
+    "formatChartArea": {
+      "column": 6,
       "row": 13
     },
     "findPrevious": {
@@ -627,6 +647,10 @@
     },
     "fillRight": {
       "column": 7,
+      "row": 15
+    },
+    "pivotMoveField": {
+      "column": 8,
       "row": 15
     }
   }

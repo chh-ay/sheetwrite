@@ -1,7 +1,7 @@
 import type { SheetSnapshot } from "@sheetwrite/core";
 import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core/codec";
 
-import { parseCellReference } from "./cell-reference.js";
+import { type CellRect, parseCellReference } from "./cell-reference.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
 import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
@@ -134,14 +134,6 @@ export async function parseSheet(
   assertResource(context, "maxColumnsPerSheet", max_col + 1);
 
   const auto_filter = parseAutoFilter(root, context, reference.name);
-  const shown_row_meta =
-    auto_filter && auto_filter.columns.length > 0
-      ? rowMetaShownByFilter(row_meta, auto_filter.range)
-      : row_meta;
-  const hidden_outline_rows = new Set(
-    shown_row_meta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
-  );
-  const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
 
   // Each sheetView belongs to the workbook window its workbookViewId names; Excel opens the
   // first window, so its view is the one the sheet shows.
@@ -274,6 +266,31 @@ export async function parseSheet(
     context,
   );
   const tables = parseTables(packageFile, root, relationships, reference.name, context, styles);
+  // Excel stores the rows an AutoFilter hides, the sheet's or a table's, as
+  // hidden rows; a table's filters only its data rows, below the header.
+  const filter_ranges: CellRect[] = tables.flatMap((table) =>
+    table.headerRow &&
+    (table.filterColumns.length > 0 ||
+      table.autoFilter?.children.some(
+        (child) => child.name === "filterColumn" && child.children.length > 0,
+      ))
+      ? [
+          {
+            r0: table.range.start.row,
+            c0: table.range.start.col,
+            r1: table.range.end.row - (table.totalsRow ? 1 : 0),
+            c1: table.range.end.col,
+          },
+        ]
+      : [],
+  );
+  if (auto_filter && auto_filter.columns.length > 0) filter_ranges.push(auto_filter.range);
+  const shown_row_meta =
+    filter_ranges.length > 0 ? rowMetaShownByFilter(row_meta, filter_ranges) : row_meta;
+  const hidden_outline_rows = new Set(
+    shown_row_meta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
+  );
+  const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
   for (const relationship of relationships) {
     if (
       ["comments", "vmlDrawing", "hyperlink", "table"].some((kind) =>
