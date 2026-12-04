@@ -460,6 +460,12 @@ struct SingleBlock {
     block: u32,
 }
 
+// One per isolated unacknowledged edit of a paged sheet.
+const _: () = assert!(
+    std::mem::size_of::<SingleBlock>() == 8,
+    "SingleBlock changed size: measure, then update this number"
+);
+
 const FREE_SINGLE_BLOCK: SingleBlock = SingleBlock {
     col: FREE_ENTRY,
     block: 0,
