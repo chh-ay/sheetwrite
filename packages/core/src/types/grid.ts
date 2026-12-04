@@ -16,6 +16,7 @@ import type {
   CellHyperlink,
   CellScalar,
   CellStyle,
+  CellTextRotation,
   CellValue,
   CellVerticalAlign,
   Column,
@@ -272,6 +273,18 @@ export interface GridActions {
   stepFontSize(direction: 1 | -1): void;
   /** Set the selection's vertical text alignment. */
   setVerticalAlign(align: CellVerticalAlign): void;
+  /**
+   * Move the selection's text one indent level in (1) or out (-1) from the
+   * focus cell's level, as Excel's Increase Indent and Decrease Indent do.
+   * Increase Indent keeps a right or distributed alignment and makes any
+   * other one Left (Indent). Does nothing below level 0 or above 250.
+   */
+  stepIndent(direction: 1 | -1): void;
+  /**
+   * Set the selection's text orientation: an angle from -90 to 90 degrees, or
+   * `"vertical"` for stacked letters; null returns it to horizontal text.
+   */
+  setTextRotation(rotation: CellTextRotation | null): void;
   /** Turn text wrapping on or off for the selection, based on the focus cell. */
   toggleWrap(): void;
   /** Set the selection's number format; null returns it to the column's format. */
@@ -382,15 +395,20 @@ export interface GridActions {
     ask?: boolean;
   }): void;
   /**
-   * Ctrl+1, Format Cells. With `format`, merge `format.style` into the style
-   * of every selected cell and apply the border preset `format.border`, as
-   * one undoable step that applies before the call returns, as the dialog's
-   * OK does. Without it, open the Format Cells dialog for the selection, with
-   * Number, Alignment, Font, Border and Fill tabs, showing the active cell's
+   * Ctrl+1, Format Cells. With `format.style` or `format.border`, merge
+   * `format.style` into the style of every selected cell and apply the
+   * border preset `format.border`, as one undoable step that applies before
+   * the call returns, as the dialog's OK does. Without them, open the Format
+   * Cells dialog for the selection, with Number, Alignment, Font, Border and
+   * Fill tabs, on `format.tab` (Number by default), showing the active cell's
    * format; OK applies what changed. The dialog's code loads the first time it
    * opens. Does nothing on a read-only grid.
    */
-  formatCells(format?: { style?: Partial<CellStyle>; border?: BorderPreset }): void;
+  formatCells(format?: {
+    style?: Partial<CellStyle>;
+    border?: BorderPreset;
+    tab?: FormatCellsTab;
+  }): void;
   /**
    * Open the Data Validation dialog for the selection (Data › Data Validation).
    * As in Excel, its Settings, Input Message and Error Alert tabs show the
@@ -624,6 +642,9 @@ export type BorderPreset =
   | "left"
   | "right"
   | "none";
+
+/** A tab of the Format Cells dialog. */
+export type FormatCellsTab = "number" | "alignment" | "font" | "border" | "fill";
 
 /** Text, DOM node, or node factory used as toolbar icon content. */
 export type ToolbarIcon = string | Node | (() => Node);
@@ -929,7 +950,7 @@ export interface GridConfig {
   bold?: boolean;
   /** Show Italic, and Underline and Strikethrough with Bold (default true). */
   italic?: boolean;
-  /** Show the horizontal and vertical alignment commands (default true). */
+  /** Show the horizontal and vertical alignment, indent and Orientation commands (default true). */
   align?: boolean;
   /** Show the Font Color command (default true). */
   textColor?: boolean;

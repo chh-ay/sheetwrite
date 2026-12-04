@@ -36,7 +36,9 @@ impl RangeSnapshot {
 /// string of the range's own pool, before any cell reaches the store.
 #[cfg(any(target_arch = "wasm32", test))]
 fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferResult<()> {
-    let kinds_valid = kind.iter().all(|&cell_kind| cell_kind <= KIND_FORMULA);
+    let kinds_valid = kind
+        .iter()
+        .all(|&cell_kind| crate::types::is_source_kind(cell_kind));
     let strings_valid = payload.iter().all(|&cell_payload| {
         let id = payload_str_id(cell_payload);
         id == NO_STRING || (id as usize) < strings
@@ -207,7 +209,7 @@ impl SourceSnapshot {
 pub struct RangeSnapshot {
     rows: usize,
     cols: usize,
-    kind: Vec<u8>,
+    pub(super) kind: Vec<u8>,
     pub(super) payload: Vec<u64>,
     style: Vec<u32>,
     formulas: Vec<(u32, u32, FormulaEntry)>,
@@ -501,7 +503,8 @@ impl CellStore {
     }
 
     /// Sparse persisted-cell records. Each record starts with
-    /// `[row, col, kind, number, style, string_id, source_kind, source_length]`.
+    /// `[row, col, kind, number, style, string_id, source_kind, source_length]`;
+    /// a typed error's number is its error slot.
     /// Formula UTF-8 is packed into little-endian u32 words; references append
     /// one `[sheet, row, col]` triple. The allocation scales with serialized
     /// cells and source bytes, never the logical sheet rectangle.
@@ -548,7 +551,11 @@ impl CellStore {
                 f64::from(row),
                 f64::from(col),
                 f64::from(kind),
-                payload_num(source_payload),
+                if kind == KIND_ERROR {
+                    source_payload as f64
+                } else {
+                    payload_num(source_payload)
+                },
                 f64::from(s.cells.style_at(index)),
                 string_id,
                 f64::from(source_kind),

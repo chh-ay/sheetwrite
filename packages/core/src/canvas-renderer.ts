@@ -100,7 +100,7 @@ export class CanvasRenderer implements Renderer {
     const round = Math.round;
     this.viewport.scrollTop = round(this.viewport.scrollTop * this.dpr) / this.dpr;
     this.viewport.scrollLeft = round(this.viewport.scrollLeft * this.dpr) / this.dpr;
-    const sideways_safe = sidewaysBlitSafe(view);
+    const sideways_safe = sidewaysBlitSafe(view, this.layout);
     const damage = blitScroll(
       this.ctx,
       this.canvas,
@@ -158,7 +158,7 @@ export class CanvasRenderer implements Renderer {
         viewport,
         clip: pane.clip,
         dpr: this.dpr,
-        sidewaysSafe: sidewaysBlitSafe(pane.view),
+        sidewaysSafe: sidewaysBlitSafe(pane.view, layout),
       };
       const damage = paneDamage(ctx, canvas, theme, this.last_panes[slot], frame, can_move);
       this.last_panes[slot] = frame;

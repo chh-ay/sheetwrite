@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
@@ -76,7 +77,7 @@ function add_chunk(key, role) {
   add_file(chunk.file, role);
   for (const file of chunk.css ?? []) add_file(file, role);
   for (const file of chunk.assets ?? []) {
-    if (file.endsWith(".js") && !/(?:^|\/)worker-[^/]*\.js$/.test(file)) {
+    if (file.endsWith(".js") && !/(?:^|\/)(?:recipe-)?worker-[^/]*\.js$/.test(file)) {
       throw new Error(`Unclassified Vite JavaScript URL asset: ${file}`);
     }
     add_file(file, file.endsWith(".js") ? "worker-async" : role);
@@ -265,6 +266,9 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
 // The grid UI that loads on first use (packages/core/src/lazy-ui.ts): each
 // module is a dynamic entry of its own and in no framework's first load. The
 // shell imports the sheet tabs itself, so its first load is not checked.
+// Rolldown may emit a dynamic entry as a facade over a chunk it shares with a
+// static importer (the shell's tabs), so the marker is looked for in every
+// chunk that loading the entry loads.
 const LAZY_GRID_UI_MARKERS = {
   "context-menu.js": "sheetwrite-context-menu-item-disabled",
   "sheet-tabs.js": "data-tabs-cut-start",
@@ -285,8 +289,10 @@ for (const [module, marker] of Object.entries(LAZY_GRID_UI_MARKERS)) {
   if (keys.length !== 1) {
     throw new Error(`Expected one lazy Vite chunk for ${module}, got ${keys.length}`);
   }
-  if (!(await chunk_source(keys[0])).includes(marker)) {
-    throw new Error(`The lazy Vite chunk for ${module} does not contain "${marker}"`);
+  const loaded = [...static_graph(keys[0])];
+  const sources = await Promise.all(loaded.map((key) => chunk_source(key)));
+  if (!sources.some((source) => source.includes(marker))) {
+    throw new Error(`The lazy Vite chunks for ${module} do not contain "${marker}"`);
   }
   for (const key of grid_initial_chunks) {
     if ((await chunk_source(key)).includes(marker)) {
@@ -307,10 +313,17 @@ add_file(worker_files[0], "worker-async");
 
 // Core's own default worker (`renderer: "worker"` with no `workerUrl`) must be
 // bundled, not copied: a copied worker keeps relative imports that do not
-// exist beside it, so it fails to load and the grid falls back.
-const default_workers = public_files.filter((path) =>
-  /(?:^|\/)assets\/worker-[^/]*\.js$/.test(path),
-);
+// exist beside it, so it fails to load and the grid falls back. The grid's
+// chunk lists it among its assets. Vite 8 bundles it once, into the same file
+// as the `?worker&url` recipe, since both start from the same module.
+const default_workers = [
+  ...new Set(
+    Object.entries(manifest)
+      .filter(([key]) => key !== find_entry("worker.html"))
+      .flatMap(([, chunk]) => chunk.assets ?? [])
+      .filter((file) => file.endsWith(".js")),
+  ),
+];
 if (default_workers.length !== 1) {
   throw new Error(`Expected one bundled core default worker, got ${default_workers.length}`);
 }
@@ -394,27 +407,41 @@ const assets = public_files.map((file) => {
 });
 const core_graph = static_graphs_by_html.get("index.html");
 if (core_graph === undefined) throw new Error("Vite core entry graph was not recorded");
+const core_graph_scripts = [...core_graph]
+  .map((key) => manifest[key]?.file)
+  .filter((file) => typeof file === "string" && file.endsWith(".js"));
+// Vite 8 writes no source map for its own helpers (the module preload polyfill
+// and the preload helper) or for facade chunks that only re-export other
+// chunks. None of them holds a package's code; any other chunk needs its map.
+const VITE_HELPER = /(?:^|\/)(?:modulepreload-polyfill|preload-helper)-[^/]+\.js$/;
+const FACADE = /^(?:(?:import\{[^}]*\}from"[^"]+"|export\{[^}]*\}(?:from"[^"]+")?);?)+$/;
+const opaque_scripts = [];
+for (const file of core_graph_scripts) {
+  if (existsSync(resolve(root, `${file}.map`))) continue;
+  const code = (await readFile(resolve(root, file), "utf8")).trim();
+  if (VITE_HELPER.test(file) || FACADE.test(code)) opaque_scripts.push(file);
+}
 const attribution = [
   await attributeEntry({
-    assetFiles: [...core_graph]
-      .map((key) => manifest[key]?.file)
-      .filter((file) => typeof file === "string" && file.endsWith(".js")),
+    assetFiles: core_graph_scripts,
     bundler: "vite",
     eagerImports: ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
     entry: "index.html",
     name: "core-first-paint",
+    opaqueAssetFiles: opaque_scripts,
     repositoryRoot: repository_root,
     root,
   }),
 ];
-const esbuild_version = package_lock.packages?.["node_modules/esbuild"]?.version;
-if (typeof esbuild_version !== "string") throw new Error("Vite fixture lock is missing esbuild");
+// Vite 8 minifies with the Oxc minifier built into Rolldown, so Rolldown's version names it.
+const rolldown_version = package_lock.packages?.["node_modules/rolldown"]?.version;
+if (typeof rolldown_version !== "string") throw new Error("Vite fixture lock is missing rolldown");
 const evidence = {
   schemaVersion: 2,
   bundler: "vite",
   version: package_manifest.dependencies.vite,
   assets,
-  provenance: attributionProvenance({ minifier: "esbuild", version: esbuild_version }),
+  provenance: attributionProvenance({ minifier: "oxc", version: rolldown_version }),
   attribution,
 };
 const evidence_path = resolve(repository_root, "test-results/bundlers/vite.json");
