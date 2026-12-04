@@ -535,6 +535,7 @@ export class InteractionSessions {
         value: cell.resolved,
         text:
           formula ??
+          cell.error ??
           cellEditText(
             cell.resolved,
             column.type,
@@ -875,6 +876,7 @@ export class InteractionSessions {
 
   private entry_text(value: CellValue, type: CellFormat): string {
     if (value.kind === "formula") return value.src;
+    if (value.kind === "error") return value.error;
     return value.kind === "literal" ? cellEditText(value.value, type) : "";
   }
 
@@ -987,6 +989,7 @@ export class InteractionSessions {
     const text =
       initial ??
       formula ??
+      cell.error ??
       cellEditText(
         current,
         column.type,
