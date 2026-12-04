@@ -461,6 +461,12 @@ export class OverlayPainter {
   private fill_handle_element: HTMLDivElement | null = null;
   /** Whether this paint drew the fill handle. */
   private fill_handle_painted = false;
+  /** Whether the handle's element shows, kept here so a paint reads no attribute. */
+  private fill_handle_shown = false;
+  /** What the handle's element was last given, so a paint writes only changes. */
+  private fill_handle_color = "";
+  private fill_handle_x = Number.NaN;
+  private fill_handle_y = Number.NaN;
   /** The Auto Fill Options button; made after the first fill. */
   private auto_fill_button: HTMLButtonElement | null = null;
 
@@ -588,8 +594,10 @@ export class OverlayPainter {
       this.paint_fill_preview(theme, sheet, contentTop, scrollLeft);
       this.paint_fill_handle(theme, contentTop, scrollLeft);
     }
-    if (!this.fill_handle_painted && this.fill_handle_element)
+    if (!this.fill_handle_painted && this.fill_handle_shown && this.fill_handle_element) {
       this.fill_handle_element.hidden = true;
+      this.fill_handle_shown = false;
+    }
     this.fill_handle_painted = false;
 
     this.paint_fill_tip();
@@ -1587,6 +1595,10 @@ export class OverlayPainter {
   private paint_fill_handle(theme: Theme, content_top: number, scroll_left: number): void {
     const fill_handle = this.deps.fillHandleScreen(content_top, scroll_left);
     if (!fill_handle || this.deps.isEditing()) return;
+    // Scrolled away from the selection, the handle is not drawn at all, so a
+    // scroll writes nothing to it.
+    const { x, y } = fill_handle;
+    if (x < -3 || y < -3 || x > this.paint_client_w + 3 || y > this.paint_client_h + 3) return;
 
     // Its own element, moved only by `translate`: a pooled box changes its
     // left and top as it is reused, and a handle that follows the selection
@@ -1601,10 +1613,21 @@ export class OverlayPainter {
       this.overlay.appendChild(handle);
       this.fill_handle_element = handle;
     }
-    handle.hidden = false;
-    handle.style.background = theme.selectionBorder;
-    handle.style.outlineColor = theme.selectionBorder;
-    handle.style.translate = `${fill_handle.x - 3}px ${fill_handle.y - 3}px`;
+    // Written only when they change: many paints (an edit, a value arriving) leave it in place.
+    if (!this.fill_handle_shown) {
+      handle.hidden = false;
+      this.fill_handle_shown = true;
+    }
+    if (this.fill_handle_color !== theme.selectionBorder) {
+      this.fill_handle_color = theme.selectionBorder;
+      handle.style.background = theme.selectionBorder;
+      handle.style.outlineColor = theme.selectionBorder;
+    }
+    if (this.fill_handle_x !== fill_handle.x || this.fill_handle_y !== fill_handle.y) {
+      this.fill_handle_x = fill_handle.x;
+      this.fill_handle_y = fill_handle.y;
+      handle.style.translate = `${fill_handle.x - 3}px ${fill_handle.y - 3}px`;
+    }
     this.fill_handle_painted = true;
   }
 
