@@ -169,7 +169,7 @@ Sheetwrite never calls `window.open`. Ctrl/Meta-click, the cell menu's **Open Hy
 
 Rules run in array order. Earlier rules have style precedence. A matching `stopIfTrue` rule stops later rules from applying to that cell. Formula predicates are anchored at the rule range's top-left: relative A1 references move per cell; `$`-absolute components stay fixed.
 
-A sheet supports at most 32 rules. One predicate formula is limited to 8,192 characters. SpreadsheetML `cellIs`, blank/text and expression rules round-trip with priority and stop behavior. Color scales, data bars, icon sets and unrepresentable differential styles enter neither the live model nor the renderer. Import emits a deterministic `format-loss` warning naming the dropped rule kind.
+A sheet supports at most 65,536 rules. One predicate formula is limited to 8,192 characters. Every SpreadsheetML rule type round-trips with priority and stop behavior: cell-value comparisons with all operators and reference operands, text, blank, error, date, top/bottom, average, duplicate and unique rules, colour scales, data bars and icon sets, with the Excel 2010 (x14) extensions of data bars and icon sets. x14 rules of other types and unrepresentable differential styles enter neither the live model nor the renderer; import emits a deterministic `format-loss` warning naming the dropped rule kind. See [Conditional formats](/docs/features/formatting/conditional-formats/#xlsx-import-and-export) for the mapping.
 
 ## Options and limits
 

@@ -15,13 +15,13 @@ import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
 import { ingestWorksheetRows } from "./reader-rows.js";
-import { parseValidation, parseConditionalFormats, xmlHasDescendant } from "./reader-rules.js";
+import { hasConditionalFormats, parseConditionalFormats, parseValidation } from "./reader-rules.js";
 import { parseTables, parseSortState } from "./reader-tables.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { ParsedStyles } from "./styles.js";
-import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren, xmlLocalName } from "./xml.js";
+import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 type RowGroups = NonNullable<SheetSnapshot["rowGroups"]>;
 
@@ -226,7 +226,13 @@ export async function parseSheet(
     });
     validations.length = MAX_VALIDATION_RULES;
   }
-  const conditional_formats = parseConditionalFormats(root, styles, reference.name, context);
+  const conditional_formats = parseConditionalFormats(
+    root,
+    styles,
+    reference.name,
+    context,
+    reference.relationship.target,
+  );
   const sort_state = parseSortState(root, styles, context, reference.name);
 
   const relationships = packageFile.relationships(reference.relationship.target);
@@ -263,17 +269,6 @@ export async function parseSheet(
   }
   assertResource(context, "maxRowsPerSheet", max_row + 1);
   assertResource(context, "maxColumnsPerSheet", max_col + 1);
-
-  const extension_list = xmlChild(root, "extLst");
-  const has_conditional_format_extensions =
-    extension_list !== undefined && xmlHasDescendant(extension_list, "conditionalFormattings");
-  if (has_conditional_format_extensions) {
-    emitWarning(context, {
-      code: "format-loss",
-      message: "Extended conditional formatting is unsupported and was dropped",
-      sheet: reference.name,
-    });
-  }
 
   const comments = parseComments(
     packageFile,
@@ -359,14 +354,11 @@ export async function parseSheet(
     hyperlinks,
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
-    hasConditionalFormatting: root.children.some(
-      (child) => xmlLocalName(child.name) === "conditionalFormatting",
-    ),
+    hasConditionalFormatting: hasConditionalFormats(root),
     hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
     hasValidationCollection: Boolean(validation_collection),
     hasComments: comments.present,
     hasHyperlinks: hyperlink_collection !== undefined,
-    hasConditionalFormatExtensions: has_conditional_format_extensions,
   };
 }

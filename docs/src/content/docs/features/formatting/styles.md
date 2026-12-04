@@ -248,6 +248,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-bg` | `bg` |
 | `--sheetwrite-fg` | `fg` |
 | `--sheetwrite-grid-line` | `gridLine` |
+| `--sheetwrite-automatic-border` | `automaticBorder`: a border with no color of its own, Excel's Automatic (black, light in the dark theme) |
 | `--sheetwrite-header-bg` | `headerBg` |
 | `--sheetwrite-header-fg` | `headerFg` |
 | `--sheetwrite-accent` | `accent` |
