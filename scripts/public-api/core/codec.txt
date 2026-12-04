@@ -147,9 +147,6 @@ class SheetwriteError
     toJSON: () => SheetwriteErrorEnvelope
   }
 
-type SheetwriteMessageId
-  export type SheetwriteMessageId = keyof typeof SHEETWRITE_ERROR_MESSAGES;
-
 class XlsxResourceError
   class XlsxResourceError extends SheetwriteError {
     constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
@@ -176,14 +173,14 @@ function colToA1
   (col: number): string
 
 function conditionalPredicateProblem
-  (value: Fields): string
+  (value: Fields): SheetwriteErrorMessage
     | undefined
 
 function dateToSerial
   (date: Date): number
 
 function errorMessage
-  (id: SheetwriteMessageId, params?: ErrorMessageParams): SheetwriteErrorMessage
+  (id: string, text: string): SheetwriteErrorMessage
 
 function formatNumber
   (value: number | string, format?: string, locale?: string): string
