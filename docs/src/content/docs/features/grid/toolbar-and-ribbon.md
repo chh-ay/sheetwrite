@@ -216,9 +216,9 @@ const grid = createGrid(host, {
 
 As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribbon tab ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). On a Mac, press and release **Option**, the activation key Excel for Mac offers for the same KeyTips ([Use the keyboard to work with the ribbon](https://support.microsoft.com/en-us/office/use-the-keyboard-to-work-with-the-ribbon-954cd3f7-2f77-4983-978d-c09b20e31f0e)). The ribbon loads them on the first press, so a page that never uses them downloads none of their code.
 
-| Tab | File | Home | Insert | Formulas | Data | Review | View |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| KeyTip | F | H | N | M | A | R | W |
+| Tab | File | Home | Insert | Page Layout | Formulas | Data | Review | View |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| KeyTip | F | H | N | P | M | A | R | W |
 
 - A tab's letter selects the tab and shows its commands' letters, Excel's: **Alt, H, B** opens Borders, **Alt, H, O** opens Format and **Alt, H, A, C** centers the selection. A letter that starts longer KeyTips (A for AT, AM, AB, AL, AC, AR) keeps only those.
 - A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns.

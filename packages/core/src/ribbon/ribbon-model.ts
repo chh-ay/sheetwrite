@@ -987,6 +987,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "Page Layout",
+    keyTip: "P",
     reduceOrder: ["sheetOptions"],
     groups: [
       {
@@ -1000,6 +1001,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               grid.actions.sheetRightToLeft(),
             ),
             large: true,
+            keyTip: "SR",
           },
         ],
       },
