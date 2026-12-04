@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("the model pivot regroups by related fields and reports broken keys", async ({ page }) => {
   await page.goto("/showcases/data-model/");
@@ -39,4 +40,19 @@ test.describe("on a phone", () => {
     );
     expect(hidden_width).toBeLessThanOrEqual(0);
   });
+});
+
+test("Download .xlsx writes the model pivot as cells, without a data model", async ({ page }) => {
+  await page.goto("/showcases/data-model/");
+  await expect(
+    page.getByTestId("model-relationship-orders-products").getByText("Keys match"),
+  ).toBeVisible({ timeout: 30_000 });
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-data-model.xlsx");
+  const names = [...parts.keys()];
+  expect(names.filter((name) => name.startsWith("xl/tables/"))).toHaveLength(3);
+  expect(names.some((name) => /pivot|model/i.test(name))).toBe(false);
+  await expect(page.getByTestId("excel-download-warnings")).toContainText(
+    "its current values were written as cells",
+  );
 });

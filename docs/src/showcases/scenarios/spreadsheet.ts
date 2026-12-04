@@ -4,6 +4,7 @@ import {
   type DocumentOp,
   type Grid,
   type SavedQuery,
+  type Theme,
   type Workbook,
 } from "@sheetwrite/core";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
@@ -11,7 +12,7 @@ import type { QuerySession } from "@sheetwrite/queries";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { fitColumnsToHost } from "../lib/grid-view.js";
-import { siteGridTheme } from "../site-grid-theme.js";
+import { siteColorScheme, siteGridTheme } from "../site-grid-theme.js";
 
 // A three-sheet sales workbook for the ribbon showcase: a ledger of orders, a
 // summary that reads it through cross-sheet SUMIF formulas, and targets from a
@@ -244,12 +245,26 @@ export interface SpreadsheetTotals {
   readonly summary: string;
 }
 
+/** A color for each of the site's schemes. */
+export interface SchemeColor {
+  readonly light: string;
+  readonly dark: string;
+}
+
 export interface SpreadsheetScenario {
   readonly ready: Promise<void>;
   grid(): Grid | null;
   /** Select the Revenue column's orders, ready for AutoSum. */
   selectRevenue(): void;
   totals(): SpreadsheetTotals;
+  /**
+   * Paint the grid and its chrome with `accent` (`Theme.accent`) in the
+   * site's light or dark scheme, or with the site's accent for `null`. It
+   * follows the site's light and dark switch.
+   */
+  setAccent(accent: SchemeColor | null): void;
+  /** The `Theme.accent` the grid paints with now, as a CSS color. */
+  accent(): string;
   dispose(): void;
 }
 
@@ -267,6 +282,13 @@ const SUMMARY_TOTAL = { sheet: SUMMARY_SHEET, row: REGIONS.length + 1, col: 2 } 
 export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenario {
   let shell: SpreadsheetShell | null = null;
   let disposed = false;
+  let accent_override: SchemeColor | null = null;
+  const grid_theme = (): Partial<Theme> => {
+    const theme = siteGridTheme();
+    return accent_override === null
+      ? theme
+      : { ...theme, accent: accent_override[siteColorScheme()] };
+  };
 
   const ready = (async () => {
     // The query and chart packages are separate chunks. The query engine and
@@ -287,7 +309,7 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
       ribbon: { mode: "auto" },
       grid: {
         workbook,
-        theme: siteGridTheme(),
+        theme: grid_theme(),
         config: { keyboardSettings: true },
         addons: {
           queries: {
@@ -311,7 +333,7 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
     await load_targets(await query_session_of(shell.grid));
   })();
 
-  const stop_theme = observeSiteTheme(() => shell?.setTheme(siteGridTheme()));
+  const stop_theme = observeSiteTheme(() => shell?.setTheme(grid_theme()));
 
   return {
     ready,
@@ -334,6 +356,13 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
         autoSum: grid.getCellText({ sheet: SALES_SHEET, row: AUTOSUM_ROW, col: REVENUE_COL }),
         summary: grid.getCellText(SUMMARY_TOTAL),
       };
+    },
+    setAccent(accent) {
+      accent_override = accent;
+      shell?.setTheme(grid_theme());
+    },
+    accent() {
+      return grid_theme().accent ?? "";
     },
     dispose() {
       disposed = true;

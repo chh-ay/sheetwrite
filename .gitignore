@@ -3,8 +3,10 @@ node_modules
 
 # Build outputs
 dist/
-# The webpack bundler fixture's stylesheet build (webpack.styles.config.js).
+# The webpack bundler fixture's stylesheet and charts builds (webpack.styles.config.js,
+# webpack.charts.config.js).
 test/bundler-fixtures/webpack/dist-styles/
+test/bundler-fixtures/webpack/dist-charts/
 # Written by `next build` in the Next.js bundler fixtures.
 test/bundler-fixtures/**/next-env.d.ts
 *.tsbuildinfo
