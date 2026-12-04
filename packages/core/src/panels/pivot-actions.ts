@@ -1,8 +1,9 @@
 // What a pivot's cells do in the grid, as Excel's PivotTable does: the
 // right-click PivotTable menu, a double-click (Show Details on a value, Field
-// Settings on a field's caption), typing over a value caption (its custom
-// name) and Generate GetPivotData while a formula points at a value. The
-// panel chunk loads this with the field list; panel-loader.ts reaches it.
+// Settings on a field's caption, expand or collapse on an outer item's
+// label), typing over a caption or an item's label (its custom name), the
+// +/- buttons and Generate GetPivotData while a formula points at a value.
+// The panel chunk loads this with the field list; panel-loader.ts reaches it.
 // https://support.microsoft.com/en-us/office/overview-of-pivottables-and-pivotcharts-527c8fa3-02c0-445a-a2db-7794676bce96
 
 import { cellA1 } from "../a1.js";
@@ -16,6 +17,7 @@ import type { PivotDefinition } from "../types/pivot.js";
 import { rejectionMessage } from "./panel-dom.js";
 import { type PivotCell, pivotCellAt } from "./pivot-cell.js";
 import { PIVOT_CANNOT_CHANGE, pivotAlert, showPivotDetails } from "./pivot-drill.js";
+import { expandCollapseRows, isSamePivotItem, togglePivotItem } from "./pivot-expand.js";
 import {
   AGGREGATION_LABELS,
   type PivotPlacement,
@@ -329,6 +331,16 @@ export function pivotMenuItems(
         items: filter_rows(grid, cell, address, caption),
       },
       {
+        id: "pivotExpandCollapse",
+        label: "Expand/Collapse",
+        icon: "pivotExpand",
+        items: expandCollapseRows(
+          cell,
+          (field) => names[field] ?? "",
+          (next) => commit(grid, cell, next),
+        ),
+      },
+      {
         id: "pivotSubtotal",
         label: `Subtotal "${caption}"`,
         checked: pivot.subtotals !== false,
@@ -422,8 +434,9 @@ function refresh_pivot(grid: Grid, cell: PivotCell): void {
 
 /**
  * A double-click on a pivot cell, as Excel: Show Details on a value, Field
- * Settings or Value Field Settings on a field's or a value's caption. Item
- * labels keep the selection. Never the cell editor: the output is read-only.
+ * Settings or Value Field Settings on a field's or a value's caption, and
+ * expand or collapse on the label of an outer field's item. Other labels
+ * keep the selection. Never the cell editor: the output is read-only.
  */
 export function pivotDoubleClick(
   grid: Grid,
@@ -436,6 +449,11 @@ export function pivotDoubleClick(
     showPivotDetails(grid, address);
     return;
   }
+  if (cell.area === "rowLabel" || cell.area === "columnLabel") {
+    const next = togglePivotItem(cell);
+    if (next !== null) commit(grid, cell, next);
+    return;
+  }
   const placement = placement_of(cell);
   const header =
     cell.area === "valueHeader" || cell.area === "rowHeader" || cell.area === "columnHeader";
@@ -443,29 +461,99 @@ export function pivotDoubleClick(
 }
 
 /**
- * Typing over a pivot cell: a value field's caption takes the text as its
- * custom name, unless a source field has that name, as Excel refuses; other
- * output cells cannot change.
+ * A press on the +/- button of the item label at `address`: the item
+ * expands or collapses, as Excel's button does.
+ */
+export function togglePivotItemAt(grid: Grid, address: CellAddress): void {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null || grid.getCommandState("clearFormat").disabled) return;
+  const next = togglePivotItem(cell);
+  if (next !== null) commit(grid, cell, next);
+}
+
+/** `pivot` with the custom name of item `item` of field `field` set, or removed for "". */
+function set_item_name(
+  pivot: PivotDefinition,
+  field: number,
+  item: CellScalar,
+  name: string,
+): PivotDefinition {
+  const others = (pivot.itemNames ?? []).filter(
+    (entry) => entry.field !== field || !isSamePivotItem(entry.item, item),
+  );
+  const item_names = name === "" ? others : [...others, { field, item, name }];
+  const next: PivotDefinition = { ...pivot, itemNames: item_names };
+  if (item_names.length === 0) delete next.itemNames;
+  return next;
+}
+
+/** `pivot` with the custom name of axis field `field` set, or removed for "". */
+function set_field_name(pivot: PivotDefinition, field: number, name: string): PivotDefinition {
+  const own = pivot.fields?.find((entry) => entry.field === field);
+  const rest = (pivot.fields ?? []).filter((entry) => entry.field !== field);
+  const { name: _old, ...kept } = own ?? { field };
+  const entry = name === "" ? kept : { ...kept, name };
+  const fields = Object.keys(entry).length > 1 ? [...rest, entry] : rest;
+  const next: PivotDefinition = { ...pivot, fields };
+  if (fields.length === 0) delete next.fields;
+  return next;
+}
+
+/**
+ * Typing over a pivot cell, as Excel renames in place: a value field's
+ * caption takes the text as its custom name, unless a source field has that
+ * name; an item's label as the item's name, unique in its field, and empty
+ * text gives the item its value back; an outline or tabular field caption as
+ * the field's name; a compact "Row Labels" or "Column Labels" as that
+ * caption. Values and totals cannot change.
+ * https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart
  */
 export function editPivotCell(grid: Grid, address: CellAddress, text: string): void {
   const cell = pivotCellAt(grid, address);
-  if (cell === null || cell.area !== "valueHeader" || cell.value === null) {
-    pivotAlert(grid, PIVOT_CANNOT_CHANGE);
-    return;
-  }
   const name = text.trim();
-  if (name === "") {
+  const next = cell === null ? null : renamed(grid, cell, name);
+  if (cell === null || next === null) {
     pivotAlert(grid, PIVOT_CANNOT_CHANGE);
     return;
   }
-  const taken = source_names(grid, cell).some(
-    (field) => field.toLowerCase() === name.toLowerCase(),
-  );
-  if (taken) {
-    pivotAlert(grid, NAME_EXISTS);
+  if (typeof next === "string") {
+    pivotAlert(grid, next);
     return;
   }
-  commit(grid, cell, setValueName(cell.pivot, cell.value, name));
+  commit(grid, cell, next);
+}
+
+/** The pivot after renaming what `cell` shows to `name`, an alert to show, or null when it cannot. */
+function renamed(grid: Grid, cell: PivotCell, name: string): PivotDefinition | string | null {
+  const { pivot, field } = cell;
+  const taken = (names: readonly string[]) =>
+    names.some((other) => other.toLowerCase() === name.toLowerCase());
+  if (cell.area === "valueHeader" && cell.value !== null) {
+    if (name === "") return null;
+    return taken(source_names(grid, cell)) ? NAME_EXISTS : setValueName(pivot, cell.value, name);
+  }
+  if ((cell.area === "rowLabel" || cell.area === "columnLabel") && field !== null) {
+    const item = (field.axis === "rows" ? cell.rowItems : cell.columnItems).at(-1);
+    if (item === undefined) return null;
+    const others = (pivot.itemNames ?? []).filter(
+      (entry) => entry.field === field.field && !isSamePivotItem(entry.item, item.value),
+    );
+    if (name !== "" && taken(others.map((entry) => entry.name))) return null;
+    return set_item_name(pivot, field.field, item.value, name);
+  }
+  if (cell.area === "rowHeader" || cell.area === "columnHeader") {
+    if (field !== null) {
+      if (name !== "" && taken(source_names(grid, cell).filter((_, at) => at !== field.field))) {
+        return NAME_EXISTS;
+      }
+      return set_field_name(pivot, field.field, name);
+    }
+    const key = cell.area === "rowHeader" ? "rowHeaderCaption" : "columnHeaderCaption";
+    const next: PivotDefinition = { ...pivot, [key]: name };
+    if (name === "") delete next[key];
+    return next;
+  }
+  return null;
 }
 
 /** An item as GETPIVOTDATA takes it: text in quotes, a date as DATE(), a number, TRUE or FALSE. */

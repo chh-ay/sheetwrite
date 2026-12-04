@@ -10,6 +10,8 @@
 //! field, subtotals at the top or the bottom, blank lines, Σ Values on
 //! either axis, hidden field headers, report filter rows) answers alike.
 
+use std::ops::Range;
+
 use super::layout::{Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
 use super::{PivotCache, NO_GROUP};
 use crate::types::Value;
@@ -388,30 +390,35 @@ impl PivotCache {
         rows
     }
 
-    /// Excel's +/- buttons: `[row, col, collapsed]` for each output cell
-    /// that shows the label of an item of a field that is not the innermost
-    /// of its axis, with `collapsed` 1 when its inner items are hidden.
-    /// Totals and blank lines have none.
-    pub(crate) fn expand_buttons(&self, layout: &PivotLayout) -> Vec<u32> {
+    /// Excel's +/- buttons in output rows `rows`: `[row, col, collapsed,
+    /// depth]`, the depth (from 1) of the item's field on its axis,
+    /// for each output cell that shows the label of an item of a field that
+    /// is not the innermost of its axis, with `collapsed` 1 when its inner
+    /// items are hidden. Totals and blank lines have none. It walks only the
+    /// lines of `rows`, so a window of a long pivot costs its own rows.
+    pub(crate) fn expand_buttons(&self, layout: &PivotLayout, rows: Range<usize>) -> Vec<u32> {
         let mut buttons = Vec::new();
         if layout.placeholder {
             return buttons;
         }
         let body = layout.header_rows;
-        for (index, &line) in layout.row_lines.iter().enumerate() {
-            self.push_line_buttons(layout, true, line, &mut |level, collapsed| {
+        let lines = rows.start.saturating_sub(body)..rows.end.saturating_sub(body);
+        let row_lines = layout.row_lines.get(lines.clone()).unwrap_or_default();
+        for (offset, &line) in row_lines.iter().enumerate() {
+            self.push_line_buttons(layout, true, line, &mut |level, depth, collapsed| {
                 let Some(&column) = layout.level_columns.get(level as usize) else {
                     return;
                 };
-                buttons.extend([
-                    (body + index) as u32,
-                    u32::from(column),
-                    u32::from(collapsed),
-                ]);
+                let row = body + lines.start + offset;
+                buttons.extend([row as u32, u32::from(column), u32::from(collapsed), depth]);
             });
         }
+        let header_rows = layout.page_rows + 1..layout.header_rows;
+        if rows.start >= header_rows.end || rows.end <= header_rows.start {
+            return buttons;
+        }
         for (index, &line) in layout.col_lines.iter().enumerate() {
-            self.push_line_buttons(layout, false, line, &mut |level, collapsed| {
+            self.push_line_buttons(layout, false, line, &mut |level, depth, collapsed| {
                 let Some(header) = layout
                     .col_header_levels
                     .iter()
@@ -420,14 +427,16 @@ impl PivotCache {
                     return;
                 };
                 let row = layout.page_rows + 1 + header;
-                let col = layout.label_cols + index;
-                buttons.extend([row as u32, col as u32, u32::from(collapsed)]);
+                if rows.contains(&row) {
+                    let col = layout.label_cols + index;
+                    buttons.extend([row as u32, col as u32, u32::from(collapsed), depth]);
+                }
             });
         }
         buttons
     }
 
-    /// Calls `push(level, collapsed)` for each level whose item label `line`
+    /// Calls `push(level, depth, collapsed)` for each level whose item label `line`
     /// shows and whose field has inner fields: its own level, and in tabular
     /// form the outer levels whose items start on it.
     fn push_line_buttons(
@@ -435,7 +444,7 @@ impl PivotCache {
         layout: &PivotLayout,
         on_rows: bool,
         line: Line,
-        push: &mut dyn FnMut(u16, bool),
+        push: &mut dyn FnMut(u16, u32, bool),
     ) {
         if line.level == ROOT_LEVEL || !matches!(line.kind, LineKind::Item | LineKind::Label) {
             return;
@@ -467,7 +476,7 @@ impl PivotCache {
                 .iter()
                 .find(|collapsed| collapsed.field == field)
                 .is_some_and(|collapsed| collapsed.collapses(&entry.label));
-            push(level, collapsed);
+            push(level, *depth, collapsed);
         }
     }
 }

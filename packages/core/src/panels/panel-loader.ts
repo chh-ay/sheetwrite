@@ -246,6 +246,11 @@ export function pivotDoubleClickAt(grid: Grid, cell: CellAddress): boolean {
   return true;
 }
 
+/** A press on the +/- button of the pivot item label at `cell`: the item expands or collapses. */
+export function pivotToggleItemAt(grid: Grid, cell: CellAddress): void {
+  requestPanel(grid, (controller) => controller.togglePivotItemAt(grid, cell));
+}
+
 /** An entry typed over `cell`: true when a pivot's output holds it, which takes the entry. */
 export function pivotEntryAt(grid: Grid, cell: CellAddress, text: string): boolean {
   if (!in_pivot_output(grid, cell)) return false;

@@ -74,9 +74,14 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
-import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
+import {
+  type PivotExpandButton,
+  type PivotFieldButton,
+  pivotFieldButtons,
+} from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
+import { pivotLabelIndent } from "../pivot-styles.js";
 import {
   applyPivotRewrites,
   clonePivot,
@@ -284,6 +289,9 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "boolean",
   "mixed",
 ];
+
+/** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
+const BUTTON_STRIDE = 4;
 
 /** Error sentinels by engine `FormulaError` slot; `pivotStatus` sends slot + 1. */
 export const PIVOT_ERRORS: readonly string[] = [
@@ -2157,7 +2165,10 @@ export class StoreDataEngine {
    * those rows cross. Empty on the default engine.
    */
   pivotStyleLayouts(sheet: SheetId, rows: { start: number; end: number }): PivotStyleLayout[] {
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const pivots = owner?.pivots;
+    // A dashboard's pivots draw no +/- buttons.
+    const no_buttons = isDashboard(owner);
     if (!pivots?.length || !this.wasm.pivotStatus) return [];
 
     const handle = this.sheets.handleOf(sheet);
@@ -2174,15 +2185,91 @@ export class StoreDataEngine {
         end > first && this.wasm.pivotRowDepths
           ? this.wasm.pivotRowDepths(handle, index, first, end)
           : new Uint32Array(0);
+      const buttons = no_buttons
+        ? new Set<number>()
+        : this.expand_button_cells(handle, index, pivot, record, rows);
       layouts.push({
         pivot,
         row: record.row,
         col: record.col,
         shape: record,
         depthAt: (data_row) => depths[data_row - first],
+        buttonAt: (row, col) => buttons.has(row * record.cols + col),
       });
     }
     return layouts;
+  }
+
+  /**
+   * The +/- buttons of the computed pivot at `index` of a sheet, in sheet
+   * rows `rows`, as `[row, col, collapsed, depth]` records counted from its
+   * anchor;
+   * none for a pivot that hides them or on the default engine.
+   */
+  private expand_button_records(
+    handle: number,
+    index: number,
+    pivot: PivotDefinition,
+    record: PivotStatusRecord,
+    rows: { start: number; end: number },
+  ): Uint32Array {
+    if (pivot.showExpandButtons === false || !this.wasm.pivotExpandButtons) {
+      return new Uint32Array(0);
+    }
+    const first = Math.max(0, rows.start - record.row);
+    const end = Math.min(record.rows, rows.end - record.row);
+    return end > first
+      ? this.wasm.pivotExpandButtons(handle, index, first, end)
+      : new Uint32Array(0);
+  }
+
+  /** The output offsets (`row * cols + col`) of the +/- buttons in sheet rows `rows`. */
+  private expand_button_cells(
+    handle: number,
+    index: number,
+    pivot: PivotDefinition,
+    record: PivotStatusRecord,
+    rows: { start: number; end: number },
+  ): Set<number> {
+    const records = this.expand_button_records(handle, index, pivot, record, rows);
+    const cells = new Set<number>();
+    for (let at = 0; at + 3 < records.length; at += BUTTON_STRIDE) {
+      cells.add((records[at] ?? 0) * record.cols + (records[at + 1] ?? 0));
+    }
+    return cells;
+  }
+
+  /**
+   * Excel's +/- buttons of the computed worksheet pivots on `sheet` in sheet
+   * rows `rows`; none on the default engine and for pivots that hide them.
+   */
+  pivotExpandButtons(sheet: SheetId, rows: { start: number; end: number }): PivotExpandButton[] {
+    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const pivots = owner?.pivots;
+    if (!pivots?.length || isDashboard(owner) || !this.wasm.pivotStatus) return [];
+
+    const handle = this.sheets.handleOf(sheet);
+    const status = this.wasm.pivotStatus(handle);
+    const buttons: PivotExpandButton[] = [];
+    for (const [index, pivot] of pivots.entries()) {
+      const record = pivotStatusAt(status, index);
+      if (!record || record.error !== 0 || record.rows === 0) continue;
+      const records = this.expand_button_records(handle, index, pivot, record, rows);
+      for (let at = 0; at + 3 < records.length; at += BUTTON_STRIDE) {
+        buttons.push({
+          pivot: pivot.id,
+          row: record.row + (records[at] ?? 0),
+          col: record.col + (records[at + 1] ?? 0),
+          collapsed: records[at + 2] === 1,
+          // A row item's button starts at its label's compact indent.
+          indent:
+            (records[at] ?? 0) < record.headerRows
+              ? 0
+              : pivotLabelIndent(pivot, records[at + 3] ?? 1),
+        });
+      }
+    }
+    return buttons;
   }
 
   /**
@@ -2714,7 +2801,7 @@ export class StoreDataEngine {
     const handle = this.sheets.handles.get(patch.sheet);
     if (handle === undefined) return [];
 
-    const triples = this.wasm.moveLosses(
+    const records = this.wasm.moveLosses(
       handle,
       patch.op === "moveColumns",
       patch.from,
@@ -2722,10 +2809,10 @@ export class StoreDataEngine {
       patch.to,
     );
     const losses: CellAddress[] = [];
-    for (let index = 0; index + 2 < triples.length; index += 3) {
-      const sheet = this.sheet_ids_by_handle[triples[index] ?? -1];
-      const row = triples[index + 1];
-      const col = triples[index + 2];
+    for (let index = 0; index + 2 < records.length; index += 3) {
+      const sheet = this.sheet_ids_by_handle[records[index] ?? -1];
+      const row = records[index + 1];
+      const col = records[index + 2];
       if (sheet !== undefined && row !== undefined && col !== undefined) {
         losses.push({ sheet, row, col });
       }
@@ -2745,7 +2832,7 @@ export class StoreDataEngine {
     const to_handle = this.sheets.handles.get(to.sheet);
     if (handle === undefined || to_handle === undefined) return [];
 
-    const triples = this.wasm.moveCellsLosses(
+    const records = this.wasm.moveCellsLosses(
       handle,
       from.start.row,
       from.start.col,
@@ -2757,10 +2844,10 @@ export class StoreDataEngine {
       move.shift,
     );
     const losses: CellAddress[] = [];
-    for (let index = 0; index + 2 < triples.length; index += 3) {
-      const sheet = this.sheet_ids_by_handle[triples[index] ?? -1];
-      const row = triples[index + 1];
-      const col = triples[index + 2];
+    for (let index = 0; index + 2 < records.length; index += 3) {
+      const sheet = this.sheet_ids_by_handle[records[index] ?? -1];
+      const row = records[index + 1];
+      const col = records[index + 2];
       if (sheet !== undefined && row !== undefined && col !== undefined) {
         losses.push({ sheet, row, col });
       }

@@ -1369,13 +1369,20 @@ impl CellStore {
         }
     }
 
-    /// Excel's +/- buttons of pivot `index` on `sheet`: `[row, col,
-    /// collapsed]` per button, counted from the anchor; empty while the pivot
+    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
+    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// the anchor, `depth` that of the item's field; empty while the pivot
     /// has no layout.
     #[wasm_bindgen(js_name = pivotExpandButtons)]
-    pub fn pivot_expand_buttons(&self, sheet: usize, index: usize) -> Vec<u32> {
+    pub fn pivot_expand_buttons(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
         self.pivot_cache_layout(sheet, index)
-            .map(|(cache, layout)| cache.expand_buttons(layout))
+            .map(|(cache, layout)| cache.expand_buttons(layout, start..end))
             .unwrap_or_default()
     }
 

@@ -14,6 +14,8 @@ export interface PivotStyleLayout {
   readonly shape: PivotStatusRecord;
   /** Axis depth of data row `n` (counted below the header rows), or undefined outside the read. */
   depthAt(dataRow: number): number | undefined;
+  /** Whether output cell (`row`, `col`) shows a +/- button, inside the read rows. */
+  buttonAt(row: number, col: number): boolean;
 }
 
 /** `pivotStatus` values per pivot: error, row, col, rows, cols, headerRows, labelCols, pageRows. */

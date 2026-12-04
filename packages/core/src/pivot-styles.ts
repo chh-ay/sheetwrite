@@ -66,11 +66,21 @@ function label_place(pivot: PivotDefinition, depth: number): { column: number; l
 }
 
 /**
+ * The compact indent, in levels, before the label of an item of row field
+ * `depth` (from 1): where its +/- button starts.
+ */
+export function pivotLabelIndent(pivot: PivotDefinition, depth: number): number {
+  return label_place(pivot, depth).level * (pivot.compactIndent ?? 1);
+}
+
+/**
  * The place of output cell (`row`, `col`) of `pivot`, as bits with the
  * compact indent level above `INDENT_SHIFT`. `depth` is the axis depth of
  * the cell's data row, as `pivotRowDepths` reports it: 0 for the Grand Total
- * row, `n` for a group of the `n`th row field. Excel's None style (a style
- * without a name) keeps only the indent.
+ * row, `n` for a group of the `n`th row field. With `button` true the cell
+ * shows a +/- button before its label, which moves the label one level in,
+ * as Excel's does, so an inner item's label starts where its outer item's
+ * does. Excel's None style (a style without a name) keeps only the indent.
  */
 export function pivotCellPlace(
   pivot: PivotDefinition,
@@ -78,11 +88,12 @@ export function pivotCellPlace(
   row: number,
   col: number,
   depth: number | undefined,
+  button = false,
 ): number {
   const { style } = pivot;
   const styled = style === undefined || style.name !== undefined;
   const data_row = row - shape.headerRows;
-  let place = 0;
+  let place = button ? 1 << INDENT_SHIFT : 0;
 
   if (data_row < 0) {
     if (row >= shape.pageRows && styled && style?.columnHeaders !== false) {
@@ -94,7 +105,7 @@ export function pivotCellPlace(
 
   if (col < shape.labelCols && depth !== undefined && depth > 1) {
     const { column, level } = label_place(pivot, depth);
-    if (col === column) place |= (level * (pivot.compactIndent ?? 1)) << INDENT_SHIFT;
+    if (col === column) place += (level * (pivot.compactIndent ?? 1)) << INDENT_SHIFT;
   }
   if (!styled) return place;
 
@@ -155,7 +166,7 @@ export function pivotRegion(sheet: SheetId, layout: PivotStyleLayout, theme: The
     },
     styleAt(row, col) {
       const depth = row < shape.headerRows ? undefined : layout.depthAt(row - shape.headerRows);
-      const place = pivotCellPlace(pivot, shape, row, col, depth);
+      const place = pivotCellPlace(pivot, shape, row, col, depth, layout.buttonAt(row, col));
       let style = styles.get(place);
       if (style === undefined) {
         style = place_style(place, theme);

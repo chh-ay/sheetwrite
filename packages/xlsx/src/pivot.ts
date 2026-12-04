@@ -716,6 +716,7 @@ function pivot_from_xml(
   const row_grand_totals = xmlAttribute(table, "rowGrandTotals");
   const col_grand_totals = xmlAttribute(table, "colGrandTotals");
   const enable_drill = xmlAttribute(table, "enableDrill");
+  const show_drill = xmlAttribute(table, "showDrill");
   return {
     pivot: {
       id: "",
@@ -752,6 +753,7 @@ function pivot_from_xml(
       ...(enable_drill !== undefined && !xmlBoolean(enable_drill)
         ? { enableShowDetails: false }
         : {}),
+      ...(show_drill !== undefined && !xmlBoolean(show_drill) ? { showExpandButtons: false } : {}),
       ...style_of(xmlChild(table, "pivotTableStyleInfo")),
     },
     body,
@@ -1479,6 +1481,7 @@ function pivot_table_xml(
     pivot.columnTotals === false ? ' rowGrandTotals="0"' : "",
     pivot.rowTotals === false ? ' colGrandTotals="0"' : "",
     pivot.enableShowDetails === false ? ' enableDrill="0"' : "",
+    pivot.showExpandButtons === false ? ' showDrill="0"' : "",
     pivot.valuesOnRows === true && pivot.values.length > 1 ? ' dataOnRows="1"' : "",
     pivot.showFieldHeaders === false ? ' showHeaders="0"' : "",
     pivot.compactIndent !== undefined && pivot.compactIndent !== 1

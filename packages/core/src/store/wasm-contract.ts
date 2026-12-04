@@ -55,6 +55,12 @@ export type RecomputingCellStore = Omit<CellStore, "setSavedPivots" | "setHostFu
     pivotDetailRows?(sheet: number, index: number, row: number, col: number): Uint32Array;
 
     /**
+     * Full engine only: a pivot's +/- buttons in its output rows `start..end`,
+     * `[row, col, collapsed]` each, counted from its anchor.
+     */
+    pivotExpandButtons?(sheet: number, index: number, start: number, end: number): Uint32Array;
+
+    /**
      * Full engine only: replace every relationship and measure; five strings
      * each (`setRelationships`).
      */

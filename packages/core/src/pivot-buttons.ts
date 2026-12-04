@@ -7,6 +7,22 @@
 import type { PivotStatusRecord } from "./store/pivot-status.js";
 import type { PivotDefinition } from "./types/pivot.js";
 
+/**
+ * One of Excel's +/- buttons: before the label of an item whose field has
+ * inner fields, which expands or collapses the item.
+ */
+export interface PivotExpandButton {
+  /** The pivot's ID. */
+  readonly pivot: string;
+  /** The label cell, in sheet rows and columns of the pivot's sheet. */
+  readonly row: number;
+  readonly col: number;
+  /** Whether the item's inner items are hidden: the button shows +. */
+  readonly collapsed: boolean;
+  /** The label's indent, in levels: where the button starts in its cell. */
+  readonly indent: number;
+}
+
 /** One field button of a pivot's header. */
 export interface PivotFieldButton {
   /** The pivot's ID. */

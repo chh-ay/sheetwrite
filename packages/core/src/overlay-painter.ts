@@ -1,5 +1,6 @@
 import {
   filterButtonRect,
+  pivotExpandButtonRect,
   fontFor,
   intersectingMerges,
   prepareMergeIndex,
@@ -8,7 +9,7 @@ import { contrastRatio, relativeLuminance } from "./color-contrast.js";
 import type { EditRect } from "./editor.js";
 import type { FillTip } from "./fill-controller.js";
 import { iconNode } from "./icons/resolve.js";
-import type { PivotFieldButton } from "./pivot-buttons.js";
+import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import type { SearchMatchSet } from "./search-controller.js";
 import type { SelectionModel, SelRect } from "./selection.js";
 import { checkStylePart } from "./style-parts.js";
@@ -337,6 +338,8 @@ export interface OverlayPainterDeps {
   validationRuleAt: (row: number, col: number) => DataValidationRule | undefined;
   /** Excel's field buttons in the headers of the sheet's pivots, in sheet rows. */
   pivotButtons: () => readonly PivotFieldButton[];
+  /** The +/- buttons of the sheet's pivots in the rows a viewport `height` tall from `contentTop` shows. */
+  pivotExpandButtons: (contentTop: number, height: number) => readonly PivotExpandButton[];
   scheduleRender: () => void;
 }
 
@@ -615,6 +618,7 @@ export class OverlayPainter {
     const frame = { contentTop, scrollLeft, clientW, clientH };
     this.paint_filter_buttons(sheet, frame);
     this.paint_pivot_buttons(frame);
+    this.paint_expand_buttons(frame);
     this.paint_pivot_placeholders(theme, sheet, contentTop, scrollLeft, clientW, clientH);
     this.paint_validation(theme, contentTop, scrollLeft, clientW, clientH);
     this.hide_surplus();
@@ -1860,6 +1864,31 @@ export class OverlayPainter {
     for (const button of this.deps.pivotButtons()) {
       const row = this.deps.toViewRow(button.row);
       if (row !== null) this.paint_filter_button(row, button.col, button.filtered, true, frame);
+    }
+  }
+
+  /**
+   * The +/- buttons before the labels of pivot items whose field has inner
+   * fields that are in view: `pivotCollapse` on an expanded item,
+   * `pivotExpand` on a collapsed one, as Excel's buttons show.
+   */
+  private paint_expand_buttons(frame: ButtonFrame): void {
+    if (this.deps.sheet().kind === "dashboard") return;
+    const header = this.deps.theme().headerHeight;
+    for (const button of this.deps.pivotExpandButtons(frame.contentTop, frame.clientH)) {
+      const row = this.deps.toViewRow(button.row);
+      if (row === null) continue;
+      const cell = this.deps.screenRect(row, button.col, frame.contentTop, frame.scrollLeft);
+      if (cell.w <= 0 || cell.x >= frame.clientW || cell.y >= frame.clientH) continue;
+      if (cell.x + cell.w <= 0 || cell.y < header) continue;
+      const rect = pivotExpandButtonRect(cell, button.indent, this.deps.zoom());
+      if (rect.x + rect.w > cell.x + cell.w) continue;
+      const glyph = this.acquire_rect(rect.x, rect.y, rect.w, rect.h, "", "transparent");
+      glyph.className = "sheetwrite-icon sheetwrite-pivot-expand-button";
+      glyph.style.outlineStyle = "none";
+      glyph.style.setProperty("--sheetwrite-icon-size", `${rect.w}px`);
+      glyph.dataset.icon = button.collapsed ? "pivotExpand" : "pivotCollapse";
+      checkStylePart(glyph, "icons", "The +/- buttons");
     }
   }
 
