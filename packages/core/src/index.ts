@@ -341,6 +341,7 @@ export type {
   PersistenceCommitResponse,
   PivotAggregation,
   PivotCalculatedField,
+  PivotDateFilter,
   PivotDateGroupBy,
   PivotDefinition,
   PivotFieldGroup,

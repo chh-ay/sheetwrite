@@ -40,7 +40,7 @@ const literal = (row: number, col: number, value: string | number) => ({
   value: { kind: "literal" as const, value },
 });
 
-/** Sales by region, its Region field filtered by a list, a label filter and a value filter. */
+/** Sales by region, its Region field filtered by a list, a label, a date and a value filter. */
 const PIVOT: PivotDefinition = {
   id: "sales",
   name: "Sales",
@@ -51,6 +51,7 @@ const PIVOT: PivotDefinition = {
   values: [{ field: 1, aggregation: "SUM" }],
   filters: [{ field: REGION, values: ["East", "West"] }],
   labelFilters: [{ field: REGION, op: "contains", value: "st" }],
+  dateFilters: [{ field: REGION, start: 45_658, end: 45_688 }],
   valueFilters: [{ field: REGION, valueField: 0, top: "top", count: 1, by: "items" }],
 };
 
@@ -163,16 +164,21 @@ const named = (dialog: HTMLElement, name: string): HTMLElement => {
 
 const filters_of = (grid: Grid) => {
   const pivot = grid.getPivots("report")[0];
-  return [pivot?.filters, pivot?.labelFilters, pivot?.valueFilters];
+  return [pivot?.filters, pivot?.labelFilters, pivot?.dateFilters, pivot?.valueFilters];
 };
 
 describe("a pivot field dropdown's filter choices", () => {
-  it("clears the field's list, label filter and value filter in one undo step", () => {
+  it("clears the field's list, label, date and value filter in one undo step", () => {
     const { grid, host } = mount();
     named(open(host), 'Clear Filter From "Region"').click();
-    expect(filters_of(grid)).toEqual([[], [], []]);
+    expect(filters_of(grid)).toEqual([[], [], [], []]);
     grid.undo();
-    expect(filters_of(grid)).toEqual([PIVOT.filters, PIVOT.labelFilters, PIVOT.valueFilters]);
+    expect(filters_of(grid)).toEqual([
+      PIVOT.filters,
+      PIVOT.labelFilters,
+      PIVOT.dateFilters,
+      PIVOT.valueFilters,
+    ]);
   });
 
   it("replaces the field's other filters with a label filter, as Excel keeps one per field", () => {
@@ -184,7 +190,12 @@ describe("a pivot field dropdown's filter choices", () => {
     if (!value) throw new Error("the Label Filter dialog has no value");
     value.value = "N";
     dialog.querySelector("form")?.requestSubmit();
-    expect(filters_of(grid)).toEqual([[], [{ field: REGION, op: "beginsWith", value: "N" }], []]);
+    expect(filters_of(grid)).toEqual([
+      [],
+      [{ field: REGION, op: "beginsWith", value: "N" }],
+      [],
+      [],
+    ]);
   });
 
   it("takes the Label Filter condition chosen in its dropdown", () => {
@@ -208,6 +219,11 @@ describe("a pivot field dropdown's filter choices", () => {
     expect(condition.textContent).toBe("ends with");
     value.value = "st";
     dialog.querySelector("form")?.requestSubmit();
-    expect(filters_of(grid)).toEqual([[], [{ field: REGION, op: "endsWith", value: "st" }], []]);
+    expect(filters_of(grid)).toEqual([
+      [],
+      [{ field: REGION, op: "endsWith", value: "st" }],
+      [],
+      [],
+    ]);
   });
 });

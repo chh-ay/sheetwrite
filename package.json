@@ -2,7 +2,7 @@
   "name": "sheetwrite",
   "version": "0.0.0",
   "private": true,
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "type": "module",
   "description": "Framework-agnostic, high-performance spreadsheet grid.",
   "license": "MIT",
@@ -15,7 +15,7 @@
   ],
   "engines": {
     "bun": ">=1.4.4",
-    "node": "24.22.1"
+    "node": "24.23.0"
   },
   "scripts": {
     "api:check": "bun scripts/public-api.ts check && bun run api:unused:internal",
@@ -78,25 +78,25 @@
     "test": "bun test"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "1.0.1",
-    "@changesets/cli": "3.0.3",
+    "@changesets/changelog-github": "2.0.1",
+    "@changesets/cli": "3.1.0",
     "@happy-dom/global-registrator": "^21.0.4",
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "~1.64.1",
     "@sheetwrite/formulas": "workspace:*",
     "@sheetwrite/wasm": "workspace:*",
-    "@types/bun": "^1.4.3",
-    "@types/node": "^26.6.1",
-    "@types/react": "^19.3.0",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "fake-indexeddb": "6.2.5",
-    "knip": "6.45.1",
-    "oxlint": "1.93.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
+    "fake-indexeddb": "6.2.8",
+    "knip": "6.51.1",
+    "oxlint": "1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "rolldown": "1.1.5",
-    "svelte": "5.57.1",
+    "svelte": "5.60.2",
     "typescript": "^7.0.2",
-    "vue": "^3.5.43"
+    "vue": "^3.5.47"
   },
   "overrides": {
     "launch-editor": "^2.14.2",

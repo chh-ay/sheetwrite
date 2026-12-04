@@ -22,6 +22,11 @@ const WARMUPS = 3;
 const SAMPLES = 15;
 const EDITS_PER_SAMPLE = 100;
 const TARGET_SPEEDUP = 100;
+/** The column field, which the slicer case filters; it has `AXIS_CARDINALITY` items. */
+const SLICER_FIELD = 3;
+/** Wire kind of a number in a keep-list. */
+const FILTER_NUMBER = 1;
+const CLICKS_PER_SAMPLE = 10;
 
 function retained_bytes(stats: Float64Array): number {
   const allocated = stats.at(-1);
@@ -90,9 +95,25 @@ try {
     -1,
     ...definition.slice(-TAIL),
   ]);
+  // A slicer on the column field that keeps one item: the definition with
+  // one keep-list in place of its empty filter count.
+  const slicer_definitions = Array.from(
+    { length: AXIS_CARDINALITY },
+    (_, item) =>
+      new Float64Array([
+        ...definition.slice(0, -TAIL),
+        1,
+        SLICER_FIELD,
+        1,
+        FILTER_NUMBER,
+        item,
+        ...definition.slice(1 - TAIL),
+      ]),
+  );
   const builds: number[] = [];
   const edits: number[] = [];
   const key_edits: number[] = [];
+  const clicks: number[] = [];
   const max_builds: number[] = [];
   const max_edits: number[] = [];
   let edit_value = SOURCE_ROWS;
@@ -164,6 +185,22 @@ try {
       throw new Error(`Pivot failed after key edits: ${Array.from(key_status).join(",")}`);
     }
 
+    // Slicer clicks: each keeps the next item of the column field, so it
+    // drops a tenth of the rows and adds another tenth.
+    const click_start = now();
+    for (let click = 0; click < CLICKS_PER_SAMPLE; click++) {
+      const slicer = slicer_definitions[click % AXIS_CARDINALITY];
+      if (!slicer || !store.setPivots(output, slicer, ["benchmark"])) {
+        throw new Error("Rejected slicer pivot");
+      }
+      store.recompute(output);
+    }
+    const click_ms = (now() - click_start) / CLICKS_PER_SAMPLE;
+    const click_status = store.pivotStatus(output);
+    if (click_status[0] !== 0) {
+      throw new Error(`Pivot failed after slicer clicks: ${Array.from(click_status).join(",")}`);
+    }
+
     // Each phase times one pivot: the SUM/AVERAGE pivot also reads field 5,
     // so it is removed while the MAX pivot runs, and the MAX pivot is
     // removed before the next sample.
@@ -198,6 +235,7 @@ try {
       edits.push(edit_ms);
       key_edits.push(key_edit_ms);
       max_builds.push(max_build_ms);
+      clicks.push(click_ms);
       max_edits.push(max_edit_ms);
     }
   }
@@ -234,6 +272,7 @@ try {
     speedup,
     donorKeyEditMs: key_edit,
     donorKeyEditSpeedup: key_edit_speedup,
+    slicerClickMs: summarize(clicks),
     maxBuildMs: max_build,
     maxExtremeEditMs: max_edit,
     maxExtremeEditSpeedup: max_edit_speedup,
