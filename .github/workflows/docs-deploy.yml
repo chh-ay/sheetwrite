@@ -100,8 +100,11 @@ jobs:
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       # CI artifacts expire after 7 days, so a redeploy of an older release
-      # builds the packages again from the same commit.
+      # builds the packages again from the same commit. The flags match CI's
+      # canonical build, whose compilations the cache step restored.
       - name: Build packages
+        env:
+          RUSTFLAGS: "-D warnings"
         run: bun run build
       - name: Save wasm-opt cache
         if: github.ref == 'refs/heads/develop' && steps.wasm-opt.outputs.cache-hit != 'true'
