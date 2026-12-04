@@ -277,6 +277,11 @@ fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
 const MAX_SECOND_DIGITS: usize = 3;
 /// Room for the 20 digits of the largest `u64` and a few padding zeros.
 const MAX_PADDED_DIGITS: usize = 24;
+/// Date and time codes up to this length lowercase without an allocation.
+const SHORT_CODE_LEN: usize = 32;
+/// Room in the result beyond the code's length, for names longer than
+/// their codes (`mmmm` shows `September`), so the result rarely grows.
+const SHOWN_EXTRA_LEN: usize = 16;
 const SECONDS_PER_HOUR: u64 = 3_600;
 const SECONDS_PER_MINUTE: u64 = 60;
 
@@ -405,6 +410,24 @@ fn run_len(code: &[u8], index: usize) -> usize {
         .count()
 }
 
+/// `section` in lowercase, in `short` when it fits so that the usual short
+/// code needs no allocation. Lowercase only changes ASCII letters, so its
+/// byte positions are the section's: codes match on the lowercase bytes,
+/// literal text copies from `section`.
+fn lowercase<'b>(
+    section: &str,
+    short: &'b mut [u8; SHORT_CODE_LEN],
+    long: &'b mut Vec<u8>,
+) -> &'b [u8] {
+    if let Some(stack) = short.get_mut(..section.len()) {
+        stack.copy_from_slice(section.as_bytes());
+        stack.make_ascii_lowercase();
+        return stack;
+    }
+    *long = section.as_bytes().to_ascii_lowercase();
+    long
+}
+
 /// `serial` shown with a date or time format section, as TEXT and the grid
 /// show it; `None` when the section has no date or time code or `serial` is
 /// not a date Excel shows. `m` and `mm` are minutes right after an hour or
@@ -413,16 +436,13 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
     if serial.is_nan() || serial < 0.0 {
         return None;
     }
-    // Lowercase only changes ASCII letters, so its byte positions are the
-    // section's: codes match on `code`, literal text copies from `section`.
-    let lower = section.to_ascii_lowercase();
-    let code = lower.as_bytes();
+    let mut short = [0u8; SHORT_CODE_LEN];
+    let mut long = Vec::new();
+    let code = lowercase(section, &mut short, &mut long);
     let is_twelve_hour = (0..code.len()).any(|at| meridiem_len(&code[at..]) > 0);
-    let fraction_start = (0..code.len()).find(|&at| code[at..].starts_with(b"s.0"));
-    let fraction_digits = fraction_start.map_or(0, |at| {
-        let zeros = code[at + 2..].iter().take_while(|&&byte| byte == b'0');
-        zeros.count().min(MAX_SECOND_DIGITS)
-    });
+    let fraction_digits = (0..code.len())
+        .find(|&at| code[at..].starts_with(b"s.0"))
+        .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units / fraction_scale;
@@ -433,7 +453,7 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
     let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
     let weekday_name = packed_name(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, ((days + 6) % 7) as usize);
 
-    let mut shown = Vec::new();
+    let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
     let mut after_hour = false;
     let mut index = 0;
