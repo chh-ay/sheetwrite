@@ -23,11 +23,20 @@
   ],
   "sideEffects": [
     "*.css",
-    "./dist/worker.js"
+    "./dist/worker.js",
+    "./dist/error-messages-register.js"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "imports": {
+    "#error-messages": {
+      "development": "./dist/error-messages-register.js",
+      "bun": "./dist/error-messages-register.js",
+      "node": "./dist/error-messages-register.js",
+      "default": "./dist/no-error-messages.js"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -70,6 +79,12 @@
       "bun": "./dist/bundled/codec.js",
       "node": "./dist/bundled/codec.js",
       "default": "./dist/codec.js"
+    },
+    "./error-messages": {
+      "types": "./dist/error-messages-addon.d.ts",
+      "bun": "./dist/bundled/error-messages-addon.js",
+      "node": "./dist/bundled/error-messages-addon.js",
+      "default": "./dist/error-messages-addon.js"
     },
     "./external-links": {
       "types": "./dist/external-links.d.ts",

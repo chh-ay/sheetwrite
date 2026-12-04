@@ -9,6 +9,7 @@ import {
   resolveDelimitedTextResourceLimits,
   scanDelimitedText,
 } from "./delimited-text.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { readableBytes, utf8Chunks } from "./export-stream.js";
 import type { Scope } from "./scope.js";
@@ -61,7 +62,7 @@ function csv_rows(
         throw new SheetwriteError(
           "export-failed",
           "delimited-export",
-          "Sheetwrite: sheet view changed during CSV export",
+          errorMessage("csv-export-view-changed"),
           {
             context: { sheet: sheet.id },
           },

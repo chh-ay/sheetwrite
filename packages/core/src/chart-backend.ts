@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { ChartRenderer, ChartViewProvider } from "./types/chart.js";
 import type { ChartRendererFactory, ChartViewProviderFactory, Store } from "./types/store.js";
@@ -35,7 +36,7 @@ export function openChartViews(store: Store): ChartViewProvider {
     throw new SheetwriteError(
       "optional-backend-unavailable",
       "chart-view",
-      "Sheetwrite: charts add-on not installed. Install @sheetwrite/charts and call initSheetwrite({ addons: [chartsAddon()] }) before calling openChartViews.",
+      errorMessage("charts-addon-not-installed"),
       { context: { backend: "charts" }, retryable: false },
     );
   }

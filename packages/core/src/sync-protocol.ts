@@ -8,7 +8,8 @@ import {
   validateDocumentOperationShape,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import type { DocumentOp } from "./types/document.js";
 import type {
@@ -118,7 +119,11 @@ export class SyncProtocolError extends SheetwriteError {
   declare readonly code: SyncProtocolErrorCode;
 
   /** Creates the error; `options.cause` keeps the underlying error. */
-  constructor(code: SyncProtocolErrorCode, message: string, options?: ErrorOptions) {
+  constructor(
+    code: SyncProtocolErrorCode,
+    message: string | SheetwriteErrorMessage,
+    options?: ErrorOptions,
+  ) {
     super(code, "synchronize", message, { cause: options?.cause });
   }
 }
@@ -156,12 +161,9 @@ export function assertPendingCommit(
   documentId: string,
   limits: Readonly<SyncCoordinatorLimits>,
 ): number {
-  const record = assert_plain_record(commit, "Durable queue returned an invalid pending commit");
+  const record = assert_plain_record(commit, errorMessage("sync-durable-commit-not-plain-object"));
   if (own_data_value(record, "documentId") !== documentId) {
-    throw new SyncProtocolError(
-      "invalid-id",
-      "Durable queue returned a commit for the wrong document",
-    );
+    throw new SyncProtocolError("invalid-id", errorMessage("sync-durable-commit-wrong-document"));
   }
 
   assertVersion(own_data_value(record, "baseVersion"), "pending baseVersion");
@@ -183,10 +185,7 @@ export function assertPendingCommit(
     !validVersionOperationCounts(counts, operation_count, limits.maxBatchVersions) ||
     bytes > limits.maxBatchBytes
   ) {
-    throw new SyncProtocolError(
-      "invalid-batch",
-      "Durable queue returned invalid atomic batch version operation counts",
-    );
+    throw new SyncProtocolError("invalid-batch", errorMessage("sync-durable-batch-counts-invalid"));
   }
 
   assertCommitOperations(commit, limits);
@@ -197,17 +196,17 @@ export function resolveLimits(
   overrides: Partial<SyncCoordinatorLimits> | undefined,
 ): Readonly<SyncCoordinatorLimits> {
   if (overrides === undefined) return DEFAULT_SYNC_COORDINATOR_LIMITS;
-  const record = assert_plain_record(overrides, "Sync limits must be a plain object");
+  const record = assert_plain_record(overrides, errorMessage("sync-limits-not-plain-object"));
   const resolved: SyncCoordinatorLimits = { ...DEFAULT_SYNC_COORDINATOR_LIMITS };
   for (const key in record) {
     if (!is_limit_key(key)) {
-      throw new SyncProtocolError("invalid-limits", `Unknown sync limit ${key}`);
+      throw new SyncProtocolError("invalid-limits", errorMessage("sync-limit-unknown", { key }));
     }
     const value = own_data_value(record, key);
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
       throw new SyncProtocolError(
         "invalid-limits",
-        `Sync limit ${key} must be a positive safe integer`,
+        errorMessage("sync-limit-not-positive-integer", { key }),
       );
     }
     resolved[key] = value;
@@ -218,7 +217,10 @@ export function resolveLimits(
   ) {
     throw new SyncProtocolError(
       "invalid-limits",
-      `Sync batch limits cannot exceed ${MAX_ATOMIC_BATCH_VERSIONS} versions or ${MAX_ATOMIC_BATCH_ENCODED_BYTES} bytes, the largest batch a Grid applies`,
+      errorMessage("sync-batch-limits-too-large", {
+        maxVersions: MAX_ATOMIC_BATCH_VERSIONS,
+        maxBytes: MAX_ATOMIC_BATCH_ENCODED_BYTES,
+      }),
     );
   }
   return Object.freeze(resolved);
@@ -230,19 +232,22 @@ function is_limit_key(key: string): key is keyof SyncCoordinatorLimits {
 
 export function assertDocumentId(value: unknown): asserts value is string {
   if (typeof value !== "string" || value.length === 0) {
-    throw new SyncProtocolError("invalid-id", "documentId must be a nonempty string");
+    throw new SyncProtocolError("invalid-id", errorMessage("sync-document-id-empty"));
   }
 }
 
 export function assertVersion(value: unknown, field: string): asserts value is number {
   if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new SyncProtocolError("invalid-version", `${field} must be a nonnegative safe integer`);
+    throw new SyncProtocolError(
+      "invalid-version",
+      errorMessage("sync-version-not-nonnegative-integer", { field }),
+    );
   }
 }
 
 export function incrementVersion(version: number): number {
   if (version >= Number.MAX_SAFE_INTEGER) {
-    throw new SyncProtocolError("invalid-version", "Server version cannot advance safely");
+    throw new SyncProtocolError("invalid-version", errorMessage("sync-version-cannot-advance"));
   }
   return version + 1;
 }
@@ -258,7 +263,7 @@ export function assertMutationId(
   ) {
     throw new SyncProtocolError(
       "invalid-id",
-      `clientMutationId must be nonempty and at most ${limits.maxMutationIdBytes} UTF-8 bytes`,
+      errorMessage("sync-mutation-id-invalid", { maxBytes: limits.maxMutationIdBytes }),
     );
   }
 }
@@ -274,7 +279,7 @@ export function assertAuthorId(
   ) {
     throw new SyncProtocolError(
       "invalid-id",
-      `authorId must be nonempty and at most ${limits.maxMutationIdBytes} UTF-8 bytes`,
+      errorMessage("sync-author-id-invalid", { maxBytes: limits.maxMutationIdBytes }),
     );
   }
 }
@@ -283,10 +288,10 @@ function assert_restore_provenance(
   value: unknown,
   limits: Readonly<SyncCoordinatorLimits>,
 ): asserts value is RestoreProvenance {
-  const record = assert_plain_record(value, "Restore provenance must be a plain object");
+  const record = assert_plain_record(value, errorMessage("sync-restore-not-plain-object"));
   const scope = own_data_value(record, "scope");
   if (scope !== "workbook" && scope !== "sheet" && scope !== "range") {
-    throw new SyncProtocolError("invalid-id", "Restore scope must be workbook, sheet or range");
+    throw new SyncProtocolError("invalid-id", errorMessage("sync-restore-scope-invalid"));
   }
 
   assertAuthorId(own_data_value(record, "versionId"), limits);
@@ -306,24 +311,24 @@ function assert_operation_resources(
   max_encoded_bytes: number,
 ): number {
   if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
-    throw new SyncProtocolError("invalid-operations", "operations must be an array");
+    throw new SyncProtocolError("invalid-operations", errorMessage("sync-operations-not-array"));
   }
   if (value.length > max_operations) {
     throw new SyncProtocolError(
       "operation-limit",
-      `operations exceeds the ${max_operations} operation limit`,
+      errorMessage("sync-operation-limit", { max: max_operations }),
     );
   }
   const encoded_bytes = json_encoded_byte_length(value, max_encoded_bytes);
   for (let index = 0; index < value.length; index++) {
     const operation = value[index];
-    assert_plain_record(operation, "Each document operation must be a plain object");
+    assert_plain_record(operation, errorMessage("sync-operation-not-plain-object"));
     const errors = validateDocumentOperationShape(operation, `operations[${index}]`);
     if (errors.length > 0) {
       const error = errors[0]!;
       throw new SyncProtocolError(
         "invalid-operations",
-        `Invalid document operation at ${error.path}: ${error.message}`,
+        errorMessage("sync-operation-invalid", { path: error.path, reason: error.message }),
       );
     }
   }
@@ -334,7 +339,7 @@ export function inspectVersionedOperation(
   value: unknown,
   limits: Readonly<SyncCoordinatorLimits>,
 ): InspectedVersionedOperation {
-  const record = assert_plain_record(value, "Versioned operation must be a plain object");
+  const record = assert_plain_record(value, errorMessage("sync-versioned-not-plain-object"));
   const version = own_data_value(record, "version");
   assertVersion(version, "version");
   const operations = own_data_value(record, "operations");
@@ -365,7 +370,7 @@ function assert_batch_member(
   value: unknown,
   limits: Readonly<SyncCoordinatorLimits>,
 ): VersionBatchMember {
-  const record = assert_plain_record(value, "Versioned operation batch must be a plain object");
+  const record = assert_plain_record(value, errorMessage("sync-batch-not-plain-object"));
   const index = own_data_value(record, "index");
   const count = own_data_value(record, "count");
   if (
@@ -375,15 +380,12 @@ function assert_batch_member(
     (index as number) < 0 ||
     (index as number) >= (count as number)
   ) {
-    throw new SyncProtocolError(
-      "invalid-batch",
-      "Versioned operation batch needs an index below a count of at least 2",
-    );
+    throw new SyncProtocolError("invalid-batch", errorMessage("sync-batch-member-invalid"));
   }
   if ((count as number) > limits.maxBatchVersions) {
     throw new SyncProtocolError(
       "batch-limit",
-      `Atomic batch exceeds the ${limits.maxBatchVersions} version limit`,
+      errorMessage("sync-batch-version-limit", { max: limits.maxBatchVersions }),
     );
   }
   return { index: index as number, count: count as number };
@@ -413,7 +415,7 @@ export function assertPersistenceResponse(
   value: PersistenceCommitResponse,
   limits: Readonly<SyncCoordinatorLimits>,
 ): void {
-  const record = assert_plain_record(value, "Persistence response must be a plain object");
+  const record = assert_plain_record(value, errorMessage("sync-response-not-plain-object"));
   const status = own_data_value(record, "status");
   if (status === "conflict") {
     assertVersion(own_data_value(record, "currentVersion"), "currentVersion");
@@ -429,7 +431,11 @@ export function assertPersistenceResponse(
           validation.errors.some((error) => error.code === "resource-limit")
             ? "buffer-byte-limit"
             : "invalid-operations",
-          validation.errors[0]?.message ?? "Conflict snapshot is invalid",
+          validation.errors.length === 0
+            ? errorMessage("sync-conflict-snapshot-invalid")
+            : errorMessage("sync-conflict-snapshot-rejected", {
+                reason: validation.errors[0]?.message ?? "",
+              }),
         );
       }
     }
@@ -440,13 +446,16 @@ export function assertPersistenceResponse(
       !Array.isArray(operations_since_base) ||
       Object.getPrototypeOf(operations_since_base) !== Array.prototype
     ) {
-      throw new SyncProtocolError("invalid-operations", "operationsSinceBase must be an array");
+      throw new SyncProtocolError(
+        "invalid-operations",
+        errorMessage("sync-conflict-tail-not-array"),
+      );
     }
 
     if (operations_since_base.length > limits.maxBufferedVersions) {
       throw new SyncProtocolError(
         "buffer-count-limit",
-        "Conflict operation tail exceeds the version count limit",
+        errorMessage("sync-conflict-tail-version-limit"),
       );
     }
 
@@ -459,14 +468,14 @@ export function assertPersistenceResponse(
       if (operation_count > limits.maxBufferedOperations) {
         throw new SyncProtocolError(
           "buffer-operation-limit",
-          "Conflict operation tail exceeds the operation count limit",
+          errorMessage("sync-conflict-tail-operation-limit"),
         );
       }
 
       if (byte_count > limits.maxBufferedBytes) {
         throw new SyncProtocolError(
           "buffer-byte-limit",
-          "Conflict operation tail exceeds the byte limit",
+          errorMessage("sync-conflict-tail-byte-limit"),
         );
       }
     }
@@ -475,7 +484,7 @@ export function assertPersistenceResponse(
   }
 
   if (status !== "applied" && status !== "duplicate") {
-    throw new SyncProtocolError("invalid-operations", "Persistence response status is invalid");
+    throw new SyncProtocolError("invalid-operations", errorMessage("sync-response-status-invalid"));
   }
 
   assertVersion(own_data_value(record, "version"), "version");
@@ -483,7 +492,7 @@ export function assertPersistenceResponse(
   if (Object.getOwnPropertyDescriptor(record, "canonicalOperations") !== undefined) {
     throw new SyncProtocolError(
       "invalid-operations",
-      "Persistence responses cannot contain canonical operations",
+      errorMessage("sync-response-canonical-operations"),
     );
   }
 }
@@ -495,7 +504,7 @@ export function assertConflictRecovery(
   if (response.currentVersion < baseVersion) {
     throw new SyncProtocolError(
       "invalid-version",
-      "Conflict currentVersion cannot precede the pending baseVersion",
+      errorMessage("sync-conflict-version-before-base"),
     );
   }
 
@@ -505,7 +514,7 @@ export function assertConflictRecovery(
   ) {
     throw new SyncProtocolError(
       "invalid-version",
-      "Conflict snapshot version must equal currentVersion",
+      errorMessage("sync-conflict-snapshot-version-mismatch"),
     );
   }
 
@@ -515,7 +524,7 @@ export function assertConflictRecovery(
     if (response.currentVersion !== baseVersion) {
       throw new SyncProtocolError(
         "invalid-version",
-        "An empty conflict operation tail cannot advance currentVersion",
+        errorMessage("sync-conflict-empty-tail-advances"),
       );
     }
 
@@ -527,7 +536,7 @@ export function assertConflictRecovery(
     if (tail[index]!.version !== expected_version) {
       throw new SyncProtocolError(
         "invalid-version",
-        "Conflict operationsSinceBase must be contiguous from the pending baseVersion",
+        errorMessage("sync-conflict-tail-not-contiguous"),
       );
     }
 
@@ -536,14 +545,11 @@ export function assertConflictRecovery(
 
   // The loop proved the last entry carries `expected_version`.
   if (expected_version !== response.currentVersion) {
-    throw new SyncProtocolError(
-      "invalid-version",
-      "Conflict operationsSinceBase must end at currentVersion",
-    );
+    throw new SyncProtocolError("invalid-version", errorMessage("sync-conflict-tail-wrong-end"));
   }
 }
 
-function assert_plain_record(value: unknown, message: string): PlainRecord {
+function assert_plain_record(value: unknown, message: SheetwriteErrorMessage): PlainRecord {
   if (
     value === null ||
     typeof value !== "object" ||
@@ -558,7 +564,10 @@ function assert_plain_record(value: unknown, message: string): PlainRecord {
 function own_data_value(record: PlainRecord, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   if (!descriptor?.enumerable || !("value" in descriptor)) {
-    throw new SyncProtocolError("invalid-operations", `${key} must be an enumerable data field`);
+    throw new SyncProtocolError(
+      "invalid-operations",
+      errorMessage("sync-field-not-enumerable-data", { key }),
+    );
   }
   return descriptor.value;
 }
@@ -567,7 +576,10 @@ function optional_own_data_value(record: PlainRecord, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   if (!descriptor) return undefined;
   if (!descriptor.enumerable || !("value" in descriptor)) {
-    throw new SyncProtocolError("invalid-operations", `${key} must be an enumerable data field`);
+    throw new SyncProtocolError(
+      "invalid-operations",
+      errorMessage("sync-field-not-enumerable-data", { key }),
+    );
   }
   return descriptor.value;
 }
@@ -579,7 +591,7 @@ export function validReceivedVersion(value: unknown): number | undefined {
 export function asSyncProtocolError(error: unknown): SyncProtocolError {
   return error instanceof SyncProtocolError
     ? error
-    : new SyncProtocolError("invalid-operations", "Synchronization input is invalid", {
+    : new SyncProtocolError("invalid-operations", errorMessage("sync-input-invalid"), {
         cause: error,
       });
 }
@@ -589,13 +601,11 @@ function json_encoded_byte_length(value: unknown, limit: number): number {
     return boundedJsonByteLength(value, limit);
   } catch (error) {
     if (error instanceof JsonByteLengthError && error.code === "payload-limit") {
-      throw new SyncProtocolError(
-        "payload-limit",
-        `Encoded operation payload exceeds the ${limit} byte limit`,
-        { cause: error },
-      );
+      throw new SyncProtocolError("payload-limit", errorMessage("sync-payload-limit", { limit }), {
+        cause: error,
+      });
     }
-    throw new SyncProtocolError("invalid-operations", "Operations must contain JSON-safe values", {
+    throw new SyncProtocolError("invalid-operations", errorMessage("sync-operations-not-json"), {
       cause: error,
     });
   }

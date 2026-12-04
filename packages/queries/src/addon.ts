@@ -1,4 +1,5 @@
 import { type Grid, SheetwriteError, type SheetwriteAddon } from "@sheetwrite/core";
+import { errorMessage } from "@sheetwrite/core/codec";
 
 import type { SyncInitInput } from "../pkg/sheetwrite_queries.js";
 import type { QueryFetchSource, QuerySession } from "./session.js";
@@ -93,7 +94,7 @@ export function querySessionOf(grid: Grid): Promise<QuerySession> {
     new SheetwriteError(
       "optional-backend-unavailable",
       "query",
-      "Sheetwrite: this grid has no query session. Install queriesAddon({ fetchSource }) through initSheetwrite before creating the grid.",
+      errorMessage("query-session-missing"),
       { context: { backend: "queries" }, retryable: false },
     ),
   );

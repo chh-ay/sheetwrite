@@ -7,6 +7,7 @@ import type {
 } from "@sheetwrite/core";
 import {
   DEFAULT_XLSX_RESOURCE_LIMITS,
+  errorMessage,
   isSheetwriteError,
   SheetwriteError,
   validateBuiltWorkbookSnapshot,
@@ -47,6 +48,7 @@ const LOW_SURROGATE_MAX = 0xdfff;
 const ERROR_TEXT_ENCODER = new TextEncoder();
 
 const RESOURCE_KEYS = Object.keys(DEFAULT_XLSX_RESOURCE_LIMITS) as (keyof XlsxResourceLimits)[];
+const XLSX_OPERATION = { import: "xlsx-import", export: "xlsx-export" } as const;
 
 function positive_limit(
   operation: "import" | "export",
@@ -61,8 +63,13 @@ function positive_limit(
   ) {
     throw new SheetwriteError(
       "xlsx-invalid-options",
-      `xlsx-${operation}`,
-      `Sheetwrite: XLSX ${name} must be ${integer_only ? "a positive integer" : "positive"}`,
+      XLSX_OPERATION[operation],
+      errorMessage(
+        integer_only
+          ? "xlsx-resource-limit-not-positive-integer"
+          : "xlsx-resource-limit-not-positive",
+        { resource: name },
+      ),
       { context: { format: "xlsx", resource: name } },
     );
   }
@@ -81,8 +88,8 @@ export function createCodecContext(
         const resource = boundedErrorText(key);
         throw new SheetwriteError(
           "xlsx-invalid-options",
-          `xlsx-${operation}`,
-          `Sheetwrite: unknown XLSX resource limit ${resource}`,
+          XLSX_OPERATION[operation],
+          errorMessage("xlsx-resource-limit-unknown", { resource }),
           { context: { format: "xlsx", resource } },
         );
       }
@@ -136,18 +143,26 @@ export function xlsxFailure(
   if (signal?.aborted) return signal.reason;
   if (error instanceof SheetwriteError) return error;
   if (isSheetwriteError(error)) {
-    return new SheetwriteError(error.code, error.operation, boundedErrorText(error.message), {
-      cause: error,
-      context: error.context,
-      retryable: error.retryable,
-    });
+    return new SheetwriteError(
+      error.code,
+      error.operation,
+      // A failure from another realm keeps its own message and id.
+      error.messageId === undefined
+        ? boundedErrorText(error.message)
+        : { id: error.messageId, text: boundedErrorText(error.message) },
+      {
+        cause: error,
+        context: error.context,
+        retryable: error.retryable,
+      },
+    );
   }
   return new SheetwriteError(
     operation === "import" ? "xlsx-import-failed" : "export-failed",
-    `xlsx-${operation}`,
+    XLSX_OPERATION[operation],
     error instanceof Error
-      ? boundedErrorText(error.message)
-      : `Sheetwrite XLSX ${operation} failed`,
+      ? errorMessage("xlsx-relayed-failure", { reason: boundedErrorText(error.message) })
+      : errorMessage("xlsx-operation-failed", { operation }),
     { cause: error, context: { format: "xlsx", backend } },
   );
 }

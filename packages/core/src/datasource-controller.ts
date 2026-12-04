@@ -7,6 +7,7 @@ import {
   type VisibleWaitSample,
 } from "./datasource-intervals.js";
 import { ScrollAxisMotion } from "./datasource-motion.js";
+import { errorMessage } from "./error-text.js";
 import { datasourceFailure } from "./errors.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
@@ -209,7 +210,7 @@ function empty_telemetry(): MutableTelemetry {
 
 function normalize_row_count(row_count: number): number {
   if (!Number.isFinite(row_count) || !Number.isSafeInteger(row_count)) {
-    throw datasourceFailure("Datasource row count must be a finite safe integer");
+    throw datasourceFailure(errorMessage("datasource-row-count-invalid"));
   }
   return Math.max(0, row_count);
 }
@@ -221,7 +222,7 @@ function normalize_bounds(start: number, end: number, row_count: number): RowBan
     Math.abs(start) > Number.MAX_SAFE_INTEGER ||
     Math.abs(end) > Number.MAX_SAFE_INTEGER
   ) {
-    throw datasourceFailure("Datasource row bounds must be finite and safely representable");
+    throw datasourceFailure(errorMessage("datasource-row-bounds-invalid"));
   }
   const normalized_start = Math.min(row_count, Math.max(0, Math.floor(start)));
   const normalized_end = Math.min(row_count, Math.max(normalized_start, Math.ceil(end)));
@@ -733,7 +734,7 @@ export class DatasourceController {
     for (const column of source) {
       const key = column?.key;
       if (typeof key !== "string" || key.length === 0 || unique.has(key)) {
-        throw datasourceFailure("Datasource schema keys must be non-empty and unique");
+        throw datasourceFailure(errorMessage("datasource-schema-keys-invalid"));
       }
       unique.add(key);
       keys.push(key);
@@ -773,7 +774,7 @@ export class DatasourceController {
     let write = 0;
     for (const column of normalized) {
       if (!Number.isSafeInteger(column) || column < 0 || column >= schema.keys.length) {
-        throw datasourceFailure("Datasource column indices must reference the current schema");
+        throw datasourceFailure(errorMessage("datasource-column-indices-invalid"));
       }
       if (write === 0 || normalized[write - 1] !== column) normalized[write++] = column;
     }
@@ -783,11 +784,11 @@ export class DatasourceController {
     const datasource = this.options.datasource;
     if (datasource) {
       if (datasource.capabilities?.protocol !== 2) {
-        throw datasourceFailure("Datasource must declare protocol 2 capabilities");
+        throw datasourceFailure(errorMessage("datasource-protocol-2-required"));
       }
       if (datasource.capabilities.columns === "full-width") return this.all_columns(schema);
       if (datasource.capabilities.columns !== "windowed") {
-        throw datasourceFailure("Datasource column capability must be windowed or full-width");
+        throw datasourceFailure(errorMessage("datasource-column-capability-invalid"));
       }
     }
 
@@ -1181,7 +1182,7 @@ export class DatasourceController {
 
         if (!this.loaded.covers(active_request.start, active_request.end, active_request.columns)) {
           if (!progressed && active_request.attempt >= DATASOURCE_NO_PROGRESS_RETRIES) {
-            throw datasourceFailure("Datasource page made no coverage progress");
+            throw datasourceFailure(errorMessage("datasource-page-no-progress"));
           }
 
           this.requeue_partial(active_request, progressed ? 0 : active_request.attempt + 1);
@@ -1208,11 +1209,11 @@ export class DatasourceController {
 
   private validate_page(page: DataSourcePage, request: ActiveRequest): readonly number[] {
     if (page?.protocol !== 2 || !Array.isArray(page.rows) || !Array.isArray(page.columns)) {
-      throw datasourceFailure("Datasource page must use protocol 2 arrays");
+      throw datasourceFailure(errorMessage("datasource-page-not-protocol-2"));
     }
 
     if (!Number.isSafeInteger(page.start)) {
-      throw datasourceFailure("Datasource page start must be a safe integer");
+      throw datasourceFailure(errorMessage("datasource-page-start-invalid"));
     }
 
     const loaded_end = page.start + page.rows.length;
@@ -1223,11 +1224,11 @@ export class DatasourceController {
       loaded_end > request.end ||
       loaded_end > current_row_count
     ) {
-      throw datasourceFailure("Datasource page rows exceed requested coverage");
+      throw datasourceFailure(errorMessage("datasource-page-rows-exceed-request"));
     }
 
     if (this.options.activeSheet() !== request.sheet || this.schema() !== request.schema) {
-      throw datasourceFailure("Datasource schema changed while a page was pending");
+      throw datasourceFailure(errorMessage("datasource-schema-changed-while-pending"));
     }
 
     const response_columns: number[] = [];
@@ -1246,7 +1247,7 @@ export class DatasourceController {
         band.keys.length !== band.end - band.start ||
         band.start < previous_end
       ) {
-        throw datasourceFailure("Datasource page contains malformed column bands");
+        throw datasourceFailure(errorMessage("datasource-page-column-bands-malformed"));
       }
 
       while (
@@ -1258,13 +1259,13 @@ export class DatasourceController {
 
       const requested_band = request.bands[request_cursor];
       if (!requested_band || band.start < requested_band.start || band.end > requested_band.end) {
-        throw datasourceFailure("Datasource page column coverage exceeds the request");
+        throw datasourceFailure(errorMessage("datasource-page-columns-exceed-request"));
       }
 
       for (let offset = 0; offset < band.keys.length; offset += 1) {
         const expected = request.schema.keys[band.start + offset]!;
         if (band.keys[offset] !== expected) {
-          throw datasourceFailure("Datasource page column keys do not match the current schema");
+          throw datasourceFailure(errorMessage("datasource-page-column-keys-mismatch"));
         }
 
         declared_keys.push(expected);
@@ -1277,23 +1278,23 @@ export class DatasourceController {
     const declared = new Set(declared_keys);
     for (const row of page.rows) {
       if (row === null || typeof row !== "object" || Array.isArray(row)) {
-        throw datasourceFailure("Datasource page rows must be keyed objects");
+        throw datasourceFailure(errorMessage("datasource-page-row-not-object"));
       }
 
       const own_keys = Reflect.ownKeys(row);
       if (own_keys.length !== declared_keys.length) {
-        throw datasourceFailure("Datasource page row keys do not match declared coverage");
+        throw datasourceFailure(errorMessage("datasource-page-row-keys-mismatch"));
       }
 
       for (const key of own_keys) {
         if (typeof key !== "string" || !declared.has(key)) {
-          throw datasourceFailure("Datasource page row contains an undeclared key");
+          throw datasourceFailure(errorMessage("datasource-page-row-key-undeclared"));
         }
       }
 
       for (const key of declared_keys) {
         if (!Object.hasOwn(row, key)) {
-          throw datasourceFailure("Datasource page row is missing a declared key");
+          throw datasourceFailure(errorMessage("datasource-page-row-key-missing"));
         }
       }
     }

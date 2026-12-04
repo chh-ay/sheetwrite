@@ -1,6 +1,7 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
 import { CellStore, createEngine, isLoaded, load } from "@sheetwrite/wasm";
 
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 
 /** A complete engine module from `@sheetwrite/wasm` or `@sheetwrite/formulas`. */
@@ -44,15 +45,12 @@ const failure_listeners = new Set<(failure: SheetwriteError) => void>();
 
 export let engineFunctionNames: readonly string[] | undefined;
 
-export const ENGINE_LOAD_HINT =
-  "Calling load() from @sheetwrite/wasm or @sheetwrite/formulas does not initialize core.";
-
 /** The one `engine-failed` shape: the first trap is its `cause`; later refusals have none. */
 export function engineFailedError(cause?: unknown): SheetwriteError {
   return new SheetwriteError(
     "engine-failed",
     "engine",
-    "Sheetwrite: the engine stopped after an internal failure. Call initSheetwrite() again and recreate the grid from a saved document.",
+    errorMessage("engine-stopped"),
     cause === undefined ? undefined : { cause },
   );
 }
@@ -67,7 +65,7 @@ export function getEngine(): defaultEngine.EngineInstance {
     throw new SheetwriteError(
       "initialization-required",
       "engine",
-      `Sheetwrite: await initSheetwrite() first. ${ENGINE_LOAD_HINT}`,
+      errorMessage("engine-initialization-required"),
     );
   }
 
@@ -170,7 +168,7 @@ export async function loadEngine(
     throw new SheetwriteError(
       "initialization-failed",
       "initialize",
-      "Sheetwrite: select one engine before initialization; the engine cannot change.",
+      errorMessage("engine-selection-fixed"),
     );
   }
 
@@ -179,7 +177,7 @@ export async function loadEngine(
       throw new SheetwriteError(
         "initialization-failed",
         "initialize",
-        "Sheetwrite: concurrent load() with a different source while initialization is in flight",
+        errorMessage("engine-concurrent-source"),
       );
     }
 

@@ -1,3 +1,4 @@
+import { errorMessage } from "../error-text.js";
 import type { SheetwriteStore } from "../store.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -93,7 +94,7 @@ function page_key(row: number, col: number): string {
 function sheet_id(sheet: CheckpointSheet): SheetId {
   const { id } = sheet.fields;
   if (typeof id !== "string") {
-    throw new HistoryError("integrity", "Invalid history sheet manifest");
+    throw new HistoryError("integrity", errorMessage("history-invalid-sheet-manifest"));
   }
 
   return id;
@@ -450,7 +451,7 @@ export function calculatedDetails(
 ): CalculatedDetail[] {
   const engine = storeEngine(sparse);
   if (!engine) {
-    throw new HistoryError("integrity", "A rebuilt version has no document engine");
+    throw new HistoryError("integrity", errorMessage("history-rebuilt-version-no-document-engine"));
   }
 
   const { cells } = page;

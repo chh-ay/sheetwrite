@@ -28,6 +28,7 @@ import {
   validateRelationshipShape,
 } from "./data-model.js";
 import { isStoredName } from "./defined-name.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -181,7 +182,7 @@ export function resolveTransactionResourceLimits(
       throw new SheetwriteError(
         "invalid-limits",
         "transaction",
-        `Transaction resource limit ${resource} must be a non-negative safe integer`,
+        errorMessage("transaction-limit-invalid", { resource }),
         { context: { resource } },
       );
     }
@@ -208,7 +209,7 @@ export function validateTransactionResources(
     throw new SheetwriteError(
       "invalid-operations",
       "transaction",
-      "Transaction patches must be an array of DocumentOps",
+      errorMessage("transaction-operations-not-array"),
     );
   }
 
@@ -499,8 +500,8 @@ export class SnapshotResourceError extends SheetwriteError {
       "resource-limit",
       "snapshot-allocate",
       actual > limit
-        ? `Snapshot ${resource} limit ${limit} exceeded by ${actual}`
-        : `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+        ? errorMessage("snapshot-limit-exceeded", { resource, limit, actual })
+        : errorMessage("snapshot-allocation-failed", { resource, limit, actual }),
       { cause: options?.cause, context: { resource, limit, actual } },
     );
   }
@@ -547,7 +548,9 @@ export class SnapshotValidationError extends SheetwriteError {
     super(
       "invalid-snapshot",
       "snapshot-validate",
-      errors[0]?.message ?? "Invalid workbook snapshot",
+      errors[0] === undefined
+        ? errorMessage("snapshot-invalid")
+        : errorMessage("snapshot-issue", { reason: errors[0].message }),
       {
         cause: options?.cause,
         context: {
@@ -883,7 +886,11 @@ export function assertWorkbookAllocationLimits(
     throw new SheetwriteError(
       resolved.path === "options.storage" ? "invalid-argument" : "invalid-limits",
       "snapshot-allocate",
-      resolved.message,
+      resolved.path === "options.storage"
+        ? errorMessage("snapshot-storage-invalid")
+        : errorMessage("snapshot-limit-invalid", {
+            resource: resolved.path.slice("options.resourceLimits.".length),
+          }),
       { context: { path: resolved.path } },
     );
   }

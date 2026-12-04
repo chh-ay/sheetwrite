@@ -2,6 +2,7 @@
 // installs add-ons, so a page without add-ons carries none of it.
 
 import { setChartRendererFactory, setChartViewProviderFactory } from "./chart-backend.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { SheetwriteAddon, SheetwriteAddonContext } from "./types/addon.js";
 import type { Grid, SheetwriteAddonSettings } from "./types/grid.js";
@@ -60,7 +61,7 @@ export class AddonRegistry {
         throw new SheetwriteError(
           "invalid-argument",
           "initialize",
-          `Sheetwrite: add-on "${addon.name}" is listed more than once.`,
+          errorMessage("addon-listed-twice", { addon: addon.name }),
           { context: { addon: addon.name }, retryable: false },
         );
       }

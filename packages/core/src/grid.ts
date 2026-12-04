@@ -50,7 +50,6 @@ import {
 import { DomOverlay } from "./dom-overlay.js";
 import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
-  ENGINE_LOAD_HINT,
   engineFailedError,
   engineGeneration,
   isEngineLoaded as isLoaded,
@@ -59,6 +58,7 @@ import {
   type SheetwriteEngine,
   stopEngine,
 } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import {
   isSheetwriteError,
   normalizeSheetwriteError,
@@ -622,7 +622,7 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
     throw new SheetwriteError(
       "initialization-required",
       "create-grid",
-      `Sheetwrite: await initSheetwrite() before createGrid(). ${ENGINE_LOAD_HINT}`,
+      errorMessage("grid-engine-initialization-required"),
     );
   }
 
@@ -893,7 +893,7 @@ export class GridImpl implements Grid {
         throw new SheetwriteError(
           "invalid-argument",
           "create-grid",
-          `Sheetwrite: add-on "${name}" is not installed.`,
+          errorMessage("addon-not-installed", { addon: name }),
           { context: { addon: name } },
         );
       }
@@ -1088,7 +1088,9 @@ export class GridImpl implements Grid {
               : new SheetwriteError(
                   "datasource-request-failed",
                   "datasource-request",
-                  error instanceof Error ? error.message : "Sheetwrite datasource-request failed",
+                  error instanceof Error
+                    ? errorMessage("datasource-request-error", { reason: error.message })
+                    : errorMessage("datasource-request-failed-unknown"),
                   { cause: error, context },
                 );
           for (const fn of this.listeners["datasource-error"]) {
@@ -3527,7 +3529,7 @@ export class GridImpl implements Grid {
       throw new SheetwriteError(
         "unavailable",
         "resource-diagnostics",
-        "Runtime resource diagnostics require a SheetwriteStore",
+        errorMessage("resource-diagnostics-need-store"),
       );
     }
     const store = this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
@@ -4397,7 +4399,7 @@ export class GridImpl implements Grid {
       throw new SheetwriteError(
         "unavailable",
         "store",
-        "Sheetwrite: the injected Store does not support snapshot export",
+        errorMessage("store-snapshot-export-unsupported"),
       );
     }
     // The grid's own view state: the sheet it shows and each sheet's active cell.

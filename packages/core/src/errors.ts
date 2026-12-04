@@ -1,3 +1,10 @@
+// English message texts register here when the `development` condition (or
+// Node or Bun) resolves this import; other builds carry ids only.
+import "#error-messages";
+import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
+
+export type { SheetwriteErrorMessage } from "./error-text.js";
+
 /**
  * Every `SheetwriteErrorCode`, for hosts that list the codes at run time.
  * Sheetwrite itself does not read this array, so a bundle that does not import
@@ -128,8 +135,14 @@ export type SheetwriteErrorContext = Readonly<Record<string, SheetwriteErrorCont
 export interface SheetwriteErrorEnvelope {
   /** Error class name, such as `"SheetwriteError"` or `"PersistenceError"`. */
   readonly name: string;
-  /** Human-readable explanation for logs; branch on `code`, not on this text. */
+  /**
+   * Human-readable explanation for logs; branch on `code`, not on this text.
+   * Without the English messages it is the message id, its parameters and a
+   * link to the errors reference.
+   */
   readonly message: string;
+  /** Stable id of a message Sheetwrite wrote, such as `"addon-not-installed"`. */
+  readonly messageId?: string;
   /** Stable failure category to branch on, such as `"resource-limit"`. */
   readonly code: SheetwriteErrorCode;
   /** The Sheetwrite operation that failed, such as `"xlsx-import"`. */
@@ -400,18 +413,28 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
   readonly context?: SheetwriteErrorContext;
   /** Whether trying the same call again can succeed; absent when Sheetwrite cannot tell. */
   readonly retryable?: boolean;
+  /**
+   * Stable id of the message, such as `"addon-not-installed"`, when Sheetwrite
+   * wrote it; absent for a message a host passed as text. The errors reference
+   * lists every id with its English text.
+   */
+  readonly messageId?: string;
 
-  /** Creates an error for `operation` with the stable `code`; a message over 8 KiB of UTF-8 is shortened. */
+  /**
+   * Creates an error for `operation` with the stable `code`. `message` is the
+   * text, or a message Sheetwrite wrote with its id. A message over 8 KiB of
+   * UTF-8 is shortened.
+   */
   constructor(
     /** Stable failure category to branch on, such as `"resource-limit"`. */
     readonly code: SheetwriteErrorCode,
     /** The Sheetwrite operation that failed, such as `"xlsx-import"`. */
     readonly operation: SheetwriteErrorOperation,
-    message: string,
+    message: string | SheetwriteErrorMessage,
     options: SheetwriteErrorOptions = {},
   ) {
     super(
-      bounded_error_text(message),
+      bounded_error_text(typeof message === "string" ? message : message.text),
       options.cause === undefined ? undefined : { cause: options.cause },
     );
     Object.defineProperty(this, "context", {
@@ -424,6 +447,7 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
       configurable: false,
     });
     this.retryable = options.retryable;
+    if (typeof message !== "string") this.messageId = message.id;
   }
 
   /** The envelope as a plain object, for `JSON.stringify` or `postMessage`; `name` is always `"SheetwriteError"`. */
@@ -433,6 +457,7 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
       message: this.message,
       code: this.code,
       operation: this.operation,
+      ...(this.messageId === undefined ? {} : { messageId: this.messageId }),
       ...(this.context === undefined ? {} : { context: this.context }),
       ...(this.retryable === undefined ? {} : { retryable: this.retryable }),
     };
@@ -465,7 +490,8 @@ export function isSheetwriteError(value: unknown): value is SheetwriteErrorEnvel
       typeof candidate.operation === "string" &&
       candidate.operation.length > 0 &&
       (candidate.context === undefined || is_sheetwrite_error_context(candidate.context)) &&
-      (candidate.retryable === undefined || typeof candidate.retryable === "boolean")
+      (candidate.retryable === undefined || typeof candidate.retryable === "boolean") &&
+      (candidate.messageId === undefined || typeof candidate.messageId === "string")
     );
   } catch {
     // A throwing getter or proxy trap means the value has no readable failure
@@ -492,19 +518,19 @@ export function normalizeSheetwriteError(
   return new SheetwriteError(
     code,
     operation,
-    error instanceof Error ? error.message : `Sheetwrite ${operation} failed`,
+    error instanceof Error ? error.message : errorMessage("operation-failed", { operation }),
     { cause: error, context },
   );
 }
 
 /** The one failure for a sheet ID that no sheet of the workbook has. */
 export function unknownSheetError(sheet: string): SheetwriteError {
-  return new SheetwriteError("not-found", "store", `Sheetwrite: unknown sheet ${sheet}`, {
+  return new SheetwriteError("not-found", "store", errorMessage("unknown-sheet", { sheet }), {
     context: { sheet },
   });
 }
 
 /** A datasource page or option that breaks the datasource protocol. */
-export function datasourceFailure(message: string): SheetwriteError {
+export function datasourceFailure(message: SheetwriteErrorMessage): SheetwriteError {
   return new SheetwriteError("datasource-request-failed", "datasource-request", message);
 }

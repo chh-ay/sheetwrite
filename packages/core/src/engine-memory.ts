@@ -8,6 +8,7 @@ import {
   replaceEngineInstance,
   stopEngine,
 } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { PreparedEngineMemoryRelease } from "./store/data-engine.js";
 import { liveStoreEngines } from "./store/engine-registry.js";
@@ -105,8 +106,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
     // instance as well as from the replacement; only a stop is safe.
     if (isEngineTrap(cause)) throw stopEngine(cause, owner);
 
-    const message =
-      "Sheetwrite: engine memory release preparation failed; live stores are unchanged";
+    const message = errorMessage("engine-memory-release-failed");
 
     // The copy allocates as much as every live store holds; that is the expected
     // failure. History migration wraps it, so look through the causes.
@@ -115,7 +115,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
     }
 
     // Anything else is a broken engine export or import, a programmer bug.
-    throw new Error(message, { cause });
+    throw new Error(message.text, { cause });
   }
 
   const after = replacement.getMemory().buffer.byteLength;

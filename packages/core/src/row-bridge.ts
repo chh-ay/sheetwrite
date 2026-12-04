@@ -1,4 +1,5 @@
 import { capturedClearCells } from "./clear-capture.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_SHEET_ID } from "./grid-constants.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
@@ -487,7 +488,7 @@ export class RowBridge<
       throw new SheetwriteError(
         "invalid-argument",
         "row-bridge",
-        "Sheetwrite: maxRecentTransactions must be a positive safe integer",
+        errorMessage("row-bridge-max-recent-transactions-invalid"),
       );
     }
 
@@ -498,7 +499,7 @@ export class RowBridge<
       throw new SheetwriteError(
         "invalid-argument",
         "row-bridge",
-        "Sheetwrite: row bridge columns must have unique semantic keys",
+        errorMessage("row-bridge-column-keys-duplicate"),
       );
     }
 
@@ -510,7 +511,7 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          `Sheetwrite: getRowId must return a stable string or number at row ${index}`,
+          errorMessage("row-bridge-row-id-invalid", { index }),
         );
       }
 
@@ -518,7 +519,7 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          `Sheetwrite: duplicate row ID "${String(id)}"`,
+          errorMessage("row-bridge-row-id-duplicate", { id: String(id) }),
         );
       row_id_set.add(id);
       row_ids.push(id);
@@ -1086,7 +1087,7 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          "Sheetwrite: createRowId must return a stable string or number",
+          errorMessage("row-bridge-created-row-id-invalid"),
         );
       }
 
@@ -1094,7 +1095,7 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          `Sheetwrite: duplicate inserted row ID "${String(id)}"`,
+          errorMessage("row-bridge-inserted-row-id-duplicate", { id: String(id) }),
         );
       }
 

@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { checkAbort, HistoryError, integer, object, validId } from "./version-history/codec.js";
 import {
   AtomicHistoryStorage,
@@ -44,7 +45,10 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 
   request.onsuccess = () => resolve(request.result);
   request.onerror = () =>
-    reject(request.error ?? new HistoryError("transaction", "IndexedDB history request failed"));
+    reject(
+      request.error ??
+        new HistoryError("transaction", errorMessage("history-indexeddb-request-failed")),
+    );
 
   return promise;
 }
@@ -52,7 +56,7 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 /** A browser can report exhausted quota from a request or from the transaction abort. */
 function storage_failure(failure: unknown): unknown {
   if (failure instanceof DOMException && failure.name === "QuotaExceededError") {
-    return new HistoryError("capacity", "IndexedDB history storage quota is exhausted", {
+    return new HistoryError("capacity", errorMessage("history-indexeddb-storage-quota-exhausted"), {
       cause: failure,
     });
   }
@@ -97,11 +101,14 @@ function open_database(
     }
   };
 
-  request.onblocked = () => fail(new HistoryError("blocked", "IndexedDB history open is blocked"));
+  request.onblocked = () =>
+    fail(new HistoryError("blocked", errorMessage("history-indexeddb-open-blocked")));
 
   request.onerror = () =>
     fail(
-      new HistoryError("transaction", "Unable to open IndexedDB history", { cause: request.error }),
+      new HistoryError("transaction", errorMessage("history-unable-open-indexeddb"), {
+        cause: request.error,
+      }),
     );
 
   request.onsuccess = () => {
@@ -139,12 +146,12 @@ function check_index_metadata(
   kind: HistoryStoredRecord["kind"],
 ): HistoryRecordMetadata {
   if (!object(value)) {
-    throw new HistoryError("integrity", "Invalid history record index");
+    throw new HistoryError("integrity", errorMessage("history-invalid-record-index"));
   }
 
   const { id, encodedBytes: encoded_bytes, decodedBytes: decoded_bytes } = value;
   if (!validId(id) || value.kind !== kind || !integer(encoded_bytes) || !integer(decoded_bytes)) {
-    throw new HistoryError("integrity", "Invalid history record index");
+    throw new HistoryError("integrity", errorMessage("history-invalid-record-index"));
   }
 
   return { id, kind, encodedBytes: encoded_bytes, decodedBytes: decoded_bytes };
@@ -175,7 +182,10 @@ export class IndexedDbHistoryStorage extends AtomicHistoryStorage {
   ): Promise<T> {
     const factory = this.factory ?? globalThis.indexedDB;
     if (!factory) {
-      throw new HistoryError("unavailable", "IndexedDB history storage is not available");
+      throw new HistoryError(
+        "unavailable",
+        errorMessage("history-indexeddb-storage-not-available"),
+      );
     }
 
     const database = await open_database(factory, this.database_name, request.signal);
@@ -189,14 +199,14 @@ export class IndexedDbHistoryStorage extends AtomicHistoryStorage {
     transaction.onabort = () => {
       failure ??=
         transaction.error ??
-        new HistoryError("transaction", "IndexedDB history transaction aborted");
+        new HistoryError("transaction", errorMessage("history-indexeddb-transaction-aborted"));
       completion.resolve();
     };
 
     transaction.onerror = () => {
       failure ??=
         transaction.error ??
-        new HistoryError("transaction", "IndexedDB history transaction failed");
+        new HistoryError("transaction", errorMessage("history-indexeddb-transaction-failed"));
     };
 
     const abort = () => {

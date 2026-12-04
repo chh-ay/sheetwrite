@@ -1,4 +1,5 @@
 import { isAtomicBatch, markAtomicBatch } from "./atomic-batch.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { CANONICAL_ARRAY_INDEX, isOwnedArray, markOwnedArray } from "./json-bytes.js";
 import type { DocumentOp } from "./types/document.js";
@@ -58,7 +59,7 @@ function read_entries_once(value: unknown): unknown[] | undefined {
     throw new SheetwriteError(
       "invalid-argument",
       "transaction",
-      `setBlock array entry ${index} could not be read`,
+      errorMessage("set-block-entry-unreadable", { index }),
       { cause: error, context: { index } },
     );
   }

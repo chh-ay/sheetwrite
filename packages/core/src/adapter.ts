@@ -1,4 +1,5 @@
 import { fadeOutCover } from "./cover.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
 import { Scope, ScopeSlot } from "./scope.js";
@@ -207,7 +208,7 @@ export function assertGridSize(size: OptionalGridSizeProps): void {
     throw new SheetwriteError(
       "invalid-argument",
       "create-grid",
-      "Sheetwrite: provide exactly one of height or fill",
+      errorMessage("grid-size-needs-height-or-fill"),
     );
   }
 }

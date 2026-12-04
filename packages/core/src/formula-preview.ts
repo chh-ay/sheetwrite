@@ -2,7 +2,8 @@
 // cell, read from the engine without changing the store (`previewFormula` in
 // packages/wasm/src/eval/preview.rs).
 
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { FormulaPreview } from "./store/formula-preview-result.js";
 import type { CellAddress } from "./types/coordinates.js";
@@ -47,9 +48,9 @@ export type {
  */
 export function previewFormula(store: Store, cell: CellAddress, text: string): FormulaPreview {
   const engine = storeEngine(store);
-  if (engine === null) throw invalid_preview("previewFormula needs a SheetwriteStore");
+  if (engine === null) throw invalid_preview(errorMessage("formula-preview-needs-store"));
   if (!is_cell_index(cell.row) || !is_cell_index(cell.col)) {
-    throw invalid_preview("previewFormula needs a whole-number row and column from 0");
+    throw invalid_preview(errorMessage("formula-preview-cell-invalid"));
   }
 
   return engine.previewFormula(cell, text);
@@ -59,6 +60,6 @@ function is_cell_index(value: number): boolean {
   return Number.isInteger(value) && value >= 0 && value <= 0xff_ff_ff_ff;
 }
 
-function invalid_preview(message: string): SheetwriteError {
-  return new SheetwriteError("invalid-argument", "store", `Sheetwrite: ${message}`);
+function invalid_preview(message: SheetwriteErrorMessage): SheetwriteError {
+  return new SheetwriteError("invalid-argument", "store", message);
 }

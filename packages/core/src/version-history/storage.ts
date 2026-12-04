@@ -1,3 +1,4 @@
+import { errorMessage } from "../error-text.js";
 import { compareCodeUnits } from "../plain-data.js";
 import {
   checkAbort,
@@ -113,7 +114,7 @@ function check_owner(
     owner.checkpoints.every(validId);
 
   if (!valid) {
-    throw new HistoryError("invalid-history", "Invalid history revision references");
+    throw new HistoryError("invalid-history", errorMessage("history-invalid-revision-references"));
   }
 }
 
@@ -130,7 +131,7 @@ function check_head(head: HistoryHead): void {
   ];
 
   if (!counters.every(integer)) {
-    throw new HistoryError("invalid-history", "Invalid history recorder cursor");
+    throw new HistoryError("invalid-history", errorMessage("history-invalid-recorder-cursor"));
   }
 }
 
@@ -153,7 +154,7 @@ function check_version(version: HistoryVersion): void {
     valid_name;
 
   if (!valid) {
-    throw new HistoryError("invalid-history", "Invalid history version marker");
+    throw new HistoryError("invalid-history", errorMessage("history-invalid-version-marker"));
   }
 }
 
@@ -165,7 +166,10 @@ async function retain(
   for (const id of ids) {
     const stored = await transaction.record(id);
     if (!stored) {
-      throw new HistoryError("integrity", "Published history references a missing record");
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-published-references-missing-record"),
+      );
     }
 
     await transaction.saveRecord({ ...stored, owners: stored.owners + 1 });
@@ -180,13 +184,13 @@ async function release(
   depth = 0,
 ): Promise<void> {
   if (depth > MAX_REFERENCE_DEPTH) {
-    throw new HistoryError("integrity", "History dependency graph is too deep");
+    throw new HistoryError("integrity", errorMessage("history-dependency-graph-too-deep"));
   }
 
   for (const id of ids) {
     const stored = await transaction.record(id);
     if (!stored || stored.owners <= 0) {
-      throw new HistoryError("integrity", "Invalid history reference count");
+      throw new HistoryError("integrity", errorMessage("history-invalid-reference-count"));
     }
 
     if (stored.owners > 1) {
@@ -246,7 +250,10 @@ async function admit_publication(input: HistoryPublishRequest): Promise<HistoryP
     input.records.length > MAX_PUBLICATION_RECORDS;
 
   if (too_large) {
-    throw new HistoryError("capacity", "History publication exceeds the working-set reservation");
+    throw new HistoryError(
+      "capacity",
+      errorMessage("history-publication-exceeds-working-set-reservation"),
+    );
   }
 
   const request: HistoryPublishRequest = {
@@ -263,7 +270,10 @@ async function admit_publication(input: HistoryPublishRequest): Promise<HistoryP
   }
 
   if (submitted_bytes > request.limits.maxSnapshotBytes + request.limits.maxTransactionBytes) {
-    throw new HistoryError("capacity", "One history publication exceeds its byte ceiling");
+    throw new HistoryError(
+      "capacity",
+      errorMessage("history-one-publication-exceeds-byte-ceiling"),
+    );
   }
 
   if (request.head) {
@@ -322,11 +332,11 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     }
 
     if (pins.length >= MAX_READER_LEASES) {
-      throw new HistoryError("capacity", "Too many concurrent history readers");
+      throw new HistoryError("capacity", errorMessage("history-too-many-concurrent-readers"));
     }
 
     if (existing || request.token.length > MAX_LABEL_LENGTH) {
-      throw new HistoryError("invalid-history", "Invalid history reader token");
+      throw new HistoryError("invalid-history", errorMessage("history-invalid-reader-token"));
     }
 
     const versions = request.versionId === "head" ? [] : await transaction.versions();
@@ -345,7 +355,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
           }
         : versions.find((candidate) => candidate.id === request.versionId);
     if (!version) {
-      throw new HistoryError("not-found", "History version does not exist");
+      throw new HistoryError("not-found", errorMessage("history-version-not-exist"));
     }
 
     const pin = { token: request.token, expires: Date.now() + READER_LEASE_MS, version };
@@ -365,7 +375,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     await expire_pins(transaction, manifest);
 
     if (manifest.generation !== request.expectedGeneration) {
-      throw new HistoryError("conflict", "History manifest advanced");
+      throw new HistoryError("conflict", errorMessage("history-manifest-advanced"));
     }
 
     const inserted = await this.insert_records(transaction, manifest, request.records);
@@ -384,7 +394,10 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     for (const id of inserted) {
       const stored = await transaction.record(id);
       if (stored?.owners === 0) {
-        throw new HistoryError("invalid-history", "Publication includes an unreachable record");
+        throw new HistoryError(
+          "invalid-history",
+          errorMessage("history-publication-includes-unreachable-record"),
+        );
       }
     }
 
@@ -398,7 +411,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     if (over_capacity) {
       throw new HistoryError(
         "capacity",
-        "Pinned history or the current head exceeds archive capacity",
+        errorMessage("history-pinned-current-head-exceeds-archive-capacity"),
       );
     }
 
@@ -444,7 +457,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     head: HistoryHead,
   ): Promise<void> {
     if (manifest.head && head.revision < manifest.head.revision) {
-      throw new HistoryError("conflict", "History head cannot move backwards");
+      throw new HistoryError("conflict", errorMessage("history-head-cannot-move-backwards"));
     }
 
     // Retain the new head first: it can share records with the old head.
@@ -471,14 +484,14 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     // Marker IDs are content-addressed, so a retry of the same marker changes nothing.
     if (duplicate) {
       if (JSON.stringify(duplicate) !== JSON.stringify(version)) {
-        throw new HistoryError("integrity", "History marker ID was reused");
+        throw new HistoryError("integrity", errorMessage("history-marker-id-was-reused"));
       }
 
       return;
     }
 
     if (!head || version.revision > head.revision) {
-      throw new HistoryError("invalid-history", "Version is ahead of the history head");
+      throw new HistoryError("invalid-history", errorMessage("history-version-ahead-head"));
     }
 
     await retain(transaction, roots(version));
@@ -527,21 +540,24 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
         const versions = await transaction.versions();
         const version = versions.find((candidate) => candidate.id === request.id);
         if (!version) {
-          throw new HistoryError("not-found", "History version does not exist");
+          throw new HistoryError("not-found", errorMessage("history-version-not-exist"));
         }
 
         return version;
       }
 
       if (!integer(request.maxBytes) || request.maxBytes === 0) {
-        throw new HistoryError("invalid-history", "A positive read byte ceiling is required");
+        throw new HistoryError(
+          "invalid-history",
+          errorMessage("history-positive-read-byte-ceiling-required"),
+        );
       }
 
       if (request.pin) {
         const pins = await transaction.pins();
         const pin = pins.find((candidate) => candidate.token === request.pin);
         if (!pin || pin.expires <= Date.now()) {
-          throw new HistoryError("conflict", "History reader lease expired");
+          throw new HistoryError("conflict", errorMessage("history-reader-lease-expired"));
         }
 
         await transaction.savePin({ ...pin, expires: Date.now() + READER_LEASE_MS });
@@ -549,11 +565,11 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
 
       const stored = await transaction.record(request.id);
       if (!stored) {
-        throw new HistoryError("not-found", "History record does not exist");
+        throw new HistoryError("not-found", errorMessage("history-record-not-exist"));
       }
 
       if (stored.record.bytes.length > request.maxBytes) {
-        throw new HistoryError("capacity", "History read exceeds its byte ceiling");
+        throw new HistoryError("capacity", errorMessage("history-read-exceeds-byte-ceiling"));
       }
 
       return structuredClone(stored.record);
@@ -570,7 +586,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
       request.maxBytes <= request.limits.maxPageBytes;
 
     if (!valid_page) {
-      throw new HistoryError("capacity", "History metadata page exceeds its bounds");
+      throw new HistoryError("capacity", errorMessage("history-metadata-page-exceeds-bounds"));
     }
 
     const valid_interval =
@@ -578,7 +594,10 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
       (request.toRevision === undefined || integer(request.toRevision));
 
     if (!valid_interval) {
-      throw new HistoryError("invalid-history", "Invalid history listing revision interval");
+      throw new HistoryError(
+        "invalid-history",
+        errorMessage("history-invalid-listing-revision-interval"),
+      );
     }
 
     return this.transact(request, async (transaction) => {
@@ -593,7 +612,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
         if (!request.cursor.startsWith(scope)) {
           throw new HistoryError(
             "conflict",
-            "History metadata cursor is stale or belongs to another listing",
+            errorMessage("history-metadata-cursor-stale-belongs-another-listing"),
           );
         }
 
@@ -617,7 +636,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
   ): Promise<HistoryListPage> {
     const start = position === "" ? 0 : Number(position);
     if (!integer(start)) {
-      throw new HistoryError("invalid-history", "Invalid history version cursor");
+      throw new HistoryError("invalid-history", errorMessage("history-invalid-version-cursor"));
     }
 
     const from = request.fromRevision ?? 0;
@@ -639,7 +658,10 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
       const size = metadata_bytes(version);
       if (bytes + size > request.maxBytes) {
         if (page.length === 0) {
-          throw new HistoryError("capacity", "A history marker exceeds the metadata page limit");
+          throw new HistoryError(
+            "capacity",
+            errorMessage("history-marker-exceeds-metadata-page-limit"),
+          );
         }
 
         break;
@@ -663,7 +685,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     after_id: string,
   ): Promise<HistoryListPage> {
     if (after_id !== "" && !validId(after_id)) {
-      throw new HistoryError("invalid-history", "Invalid history record cursor");
+      throw new HistoryError("invalid-history", errorMessage("history-invalid-record-cursor"));
     }
 
     // One extra candidate tells whether another page exists.
@@ -683,7 +705,10 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     }
 
     if (records.length === 0 && candidates.length > 0) {
-      throw new HistoryError("capacity", "A history record exceeds the metadata page ceiling");
+      throw new HistoryError(
+        "capacity",
+        errorMessage("history-record-exceeds-metadata-page-ceiling"),
+      );
     }
 
     const last = records[records.length - 1];
@@ -697,7 +722,7 @@ export abstract class AtomicHistoryStorage implements HistoryStorageAdapter {
     return this.transact(request, async (transaction) => {
       const manifest = await transaction.manifest();
       if (manifest.generation !== request.expectedGeneration) {
-        throw new HistoryError("conflict", "History manifest advanced before prune");
+        throw new HistoryError("conflict", errorMessage("history-manifest-advanced-before-prune"));
       }
 
       await expire_pins(transaction, manifest);

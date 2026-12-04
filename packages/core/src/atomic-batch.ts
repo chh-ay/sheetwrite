@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { preparedHistoryBlock } from "./transaction-preparation.js";
 import type { CellErrorCode, CellStyle } from "./types/cell.js";
@@ -118,7 +119,7 @@ export function measureOperationBytes(operations: readonly DocumentOp[], limit: 
         const actual = total + separator + (error.actual ?? 0);
         throw new JsonByteLengthError(
           "payload-limit",
-          `Encoded JSON exceeds the ${limit} byte limit`,
+          errorMessage("json-payload-limit-exceeded", { limit }),
           actual,
           limit,
         );
@@ -130,7 +131,7 @@ export function measureOperationBytes(operations: readonly DocumentOp[], limit: 
   if (total > limit) {
     throw new JsonByteLengthError(
       "payload-limit",
-      `Encoded JSON exceeds the ${limit} byte limit`,
+      errorMessage("json-payload-limit-exceeded", { limit }),
       total,
       limit,
     );

@@ -6,6 +6,7 @@ import {
   validateDocumentOperationShape,
 } from "./document-protocol.js";
 import { buildOnEngineInstance, prepareEngineInstance } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import { commitRestore } from "./restore-commit.js";
 import { SheetwriteStore } from "./store.js";
 import { forgetLiveStoreEngine } from "./store/engine-registry.js";
@@ -233,13 +234,16 @@ function check_commit(
   if (!valid) {
     throw new HistoryError(
       "invalid-history",
-      "History requires a contiguous, authored committed transaction",
+      errorMessage("history-requires-contiguous-authored-committed-transaction"),
     );
   }
 
   const bytes = historyJsonSize(commit.operations, limits.maxTransactionBytes);
   if (bytes * TRANSACTION_RESERVATION_MULTIPLIER > limits.maxWorkingBytes) {
-    throw new HistoryError("capacity", "History transaction exceeds its working-set reservation");
+    throw new HistoryError(
+      "capacity",
+      errorMessage("history-transaction-exceeds-working-set-reservation"),
+    );
   }
 
   return bytes;
@@ -292,7 +296,10 @@ async function read_commit(
   const record = await read(id);
   const envelope = await decodeRecord(record, limits);
   if (record.kind !== "transaction" || !object(envelope)) {
-    throw new HistoryError("integrity", "Invalid archived transaction envelope");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-archived-transaction-envelope"),
+    );
   }
 
   const {
@@ -319,29 +326,44 @@ async function read_commit(
     (envelope.restore === undefined || restore !== undefined);
 
   if (!valid) {
-    throw new HistoryError("integrity", "Invalid archived transaction envelope");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-archived-transaction-envelope"),
+    );
   }
 
   const reservation = operation_bytes * TRANSACTION_RESERVATION_MULTIPLIER + REPLAY_WINDOW_BYTES;
   if (reservation > limits.maxWorkingBytes) {
-    throw new HistoryError("capacity", "Archived transaction exceeds its replay reservation");
+    throw new HistoryError(
+      "capacity",
+      errorMessage("history-archived-transaction-exceeds-replay-reservation"),
+    );
   }
 
   const payload = new Uint8Array(operation_bytes);
   let offset = 0;
   for (const segment_id of segments) {
     if (!record.references.includes(segment_id)) {
-      throw new HistoryError("integrity", "Transaction references an unowned log segment");
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-transaction-references-unowned-log-segment"),
+      );
     }
 
     const segment = await read(segment_id);
     if (segment.kind !== "segment") {
-      throw new HistoryError("integrity", "Expected an archived operation segment");
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-expected-archived-operation-segment"),
+      );
     }
 
     const bytes = await decodeBytes(segment, limits);
     if (offset + bytes.length > payload.length) {
-      throw new HistoryError("integrity", "Archived transaction exceeds its declared size");
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-archived-transaction-exceeds-declared-size"),
+      );
     }
 
     payload.set(bytes, offset);
@@ -349,18 +371,23 @@ async function read_commit(
   }
 
   if (offset !== payload.length) {
-    throw new HistoryError("integrity", "Archived transaction is incomplete");
+    throw new HistoryError("integrity", errorMessage("history-archived-transaction-incomplete"));
   }
 
   let operations: unknown;
   try {
     operations = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload));
   } catch (cause) {
-    throw new HistoryError("integrity", "Invalid archived operation JSON", { cause });
+    throw new HistoryError("integrity", errorMessage("history-invalid-archived-operation-json"), {
+      cause,
+    });
   }
 
   if (!Array.isArray(operations) || !operations.every(is_operation)) {
-    throw new HistoryError("integrity", "Invalid archived document operations");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-archived-document-operations"),
+    );
   }
 
   return {
@@ -378,7 +405,7 @@ function manifest_response(
   value: HistoryManifest | HistoryVersion | HistoryStoredRecord,
 ): HistoryManifest {
   if (!("generation" in value)) {
-    throw new HistoryError("integrity", "History adapter returned an invalid manifest");
+    throw new HistoryError("integrity", errorMessage("history-adapter-returned-invalid-manifest"));
   }
 
   return value;
@@ -392,7 +419,7 @@ function version_response(
     !("kind" in value) ||
     !["named", "automatic"].includes(value.kind)
   ) {
-    throw new HistoryError("integrity", "History adapter returned an invalid version");
+    throw new HistoryError("integrity", errorMessage("history-adapter-returned-invalid-version"));
   }
 
   return value;
@@ -425,7 +452,10 @@ function apply_batch(store: SheetwriteStore, operations: DocumentOp[]): void {
     !outcome.rejections?.length;
 
   if (!complete) {
-    throw new HistoryError("integrity", "Archived transaction could not be replayed completely");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-archived-transaction-not-replayed-completely"),
+    );
   }
 }
 
@@ -612,7 +642,10 @@ export class HistoryArchive {
   /** Open an archive by reading its manifest only; no workbook is loaded. */
   static async open(options: HistoryArchiveOptions, signal?: AbortSignal): Promise<HistoryArchive> {
     if (!stored_id(options.documentId)) {
-      throw new HistoryError("invalid-history", "History requires a bounded document ID");
+      throw new HistoryError(
+        "invalid-history",
+        errorMessage("history-requires-bounded-document-id"),
+      );
     }
 
     const limits = resolveHistoryLimits(options.limits);
@@ -671,7 +704,7 @@ export class HistoryArchive {
       if (this.manifest.head || !integer(time)) {
         throw new HistoryError(
           "invalid-history",
-          "History baseline already exists or has an invalid time",
+          errorMessage("history-baseline-already-exists-invalid-time"),
         );
       }
 
@@ -709,7 +742,10 @@ export class HistoryArchive {
 
       const current = this.manifest.head;
       if (!current) {
-        throw new HistoryError("invalid-history", "History baseline is required before recording");
+        throw new HistoryError(
+          "invalid-history",
+          errorMessage("history-baseline-required-before-recording"),
+        );
       }
 
       const encoded_bytes = check_commit(
@@ -722,7 +758,10 @@ export class HistoryArchive {
       const records = await write_commit(commit, this.limits);
       const envelope = records[records.length - 1];
       if (!envelope) {
-        throw new HistoryError("integrity", "Archived transaction envelope is missing");
+        throw new HistoryError(
+          "integrity",
+          errorMessage("history-archived-transaction-envelope-missing"),
+        );
       }
 
       // Idle time counts as at most one automatic interval, so a pause makes one version.
@@ -749,7 +788,7 @@ export class HistoryArchive {
         if (!capture) {
           throw new HistoryError(
             "invalid-history",
-            "A committed snapshot provider is required when a checkpoint is due",
+            errorMessage("history-committed-snapshot-provider-required-when-checkpoint-due"),
           );
         }
 
@@ -828,7 +867,7 @@ export class HistoryArchive {
       if (!head) {
         throw new HistoryError(
           "invalid-history",
-          "History baseline is required before naming a version",
+          errorMessage("history-baseline-required-before-naming-version"),
         );
       }
 
@@ -869,7 +908,7 @@ export class HistoryArchive {
             }));
 
       if (rebuilt.version !== version.revision) {
-        throw new HistoryError("integrity", "History log does not reach its version marker");
+        throw new HistoryError("integrity", errorMessage("history-log-not-reach-version-marker"));
       }
 
       return rebuilt;
@@ -912,11 +951,14 @@ export class HistoryArchive {
       revision: number,
     ): ApplyTransactionResult => {
       if (revision !== version.revision) {
-        throw new HistoryError("integrity", "History log does not reach its version marker");
+        throw new HistoryError("integrity", errorMessage("history-log-not-reach-version-marker"));
       }
 
       if (changed) {
-        throw new HistoryError("conflict", "The document changed while the version was read");
+        throw new HistoryError(
+          "conflict",
+          errorMessage("history-document-changed-while-version-was-read"),
+        );
       }
 
       assertIdle(options.sync);
@@ -927,7 +969,10 @@ export class HistoryArchive {
       });
 
       if (!outcome) {
-        throw new HistoryError("capacity", "A restored cell block does not fit one server version");
+        throw new HistoryError(
+          "capacity",
+          errorMessage("history-restored-cell-block-not-fit-one-server-version"),
+        );
       }
 
       return outcome;
@@ -1033,7 +1078,10 @@ export class HistoryArchive {
     return this.with_pinned_version(request.from, signal, (earlier, read_earlier) =>
       this.with_pinned_version(request.to, signal, async (later, read) => {
         if (later.revision < earlier.revision) {
-          throw new HistoryError("invalid-scope", "The later version precedes the earlier one");
+          throw new HistoryError(
+            "invalid-scope",
+            errorMessage("history-later-version-precedes-earlier-one"),
+          );
         }
 
         const log = await interval_log(later, earlier.revision, read, this.limits);
@@ -1164,7 +1212,10 @@ export class HistoryArchive {
   ): Promise<CheckpointManifest> {
     const manifest = await readCheckpointManifest(version.checkpoint, read, this.limits);
     if (manifest.documentId !== this.document_id) {
-      throw new HistoryError("integrity", "History checkpoint belongs to another document");
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-checkpoint-belongs-another-document"),
+      );
     }
 
     return manifest;
@@ -1249,7 +1300,10 @@ export class HistoryArchive {
   ): Promise<CheckedSnapshot> {
     const checkpoint = await readCheckpoint(version.checkpoint, read, this.limits);
     if (checkpoint.snapshot.documentId !== this.document_id) {
-      throw new HistoryError("integrity", "History checkpoint belongs to another document");
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-checkpoint-belongs-another-document"),
+      );
     }
 
     return checkpoint;
@@ -1295,12 +1349,18 @@ export class HistoryArchive {
         });
 
         if (!("bytes" in stored)) {
-          throw new HistoryError("integrity", "History adapter returned an invalid record");
+          throw new HistoryError(
+            "integrity",
+            errorMessage("history-adapter-returned-invalid-record"),
+          );
         }
 
         read_bytes += stored.decodedBytes;
         if (read_bytes > max_read_bytes) {
-          throw new HistoryError("capacity", "History replay exceeds its input reservation");
+          throw new HistoryError(
+            "capacity",
+            errorMessage("history-replay-exceeds-input-reservation"),
+          );
         }
 
         return stored;

@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { cellRange } from "./store/ranges.js";
@@ -118,7 +119,11 @@ export class PresenceCoordinator {
     private readonly options: PresenceCoordinatorOptions,
   ) {
     if (!options.actor.id) {
-      throw new SheetwriteError("invalid-argument", "presence", "Presence actor ID is required");
+      throw new SheetwriteError(
+        "invalid-argument",
+        "presence",
+        errorMessage("collaboration-presence-actor-id-required"),
+      );
     }
     this.now = options.now ?? Date.now;
     this.heartbeat_ms = options.heartbeatMs ?? DEFAULT_PRESENCE_HEARTBEAT_MS;

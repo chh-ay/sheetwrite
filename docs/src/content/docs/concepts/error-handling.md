@@ -84,6 +84,19 @@ Normal mutation denials remain `mutation-rejected` results/events, and
 incomplete paged queries retain their explicit capability/result contracts;
 they are not converted into generic exceptions.
 
+## Message ids
+
+A message Sheetwrite writes has a stable `messageId`, such as
+`"addon-listed-twice"`; `toJSON()` includes it. The [errors
+reference](/docs/reference/errors/) lists every id with its English text. The
+English texts load in development builds (the `development` export
+condition), in Node and in Bun. A production browser build leaves them out to
+keep the first load small: there `message` reads `Sheetwrite error <id>
+<parameters>: <link to the id>`. Install `errorMessagesAddon()` from
+`@sheetwrite/core/error-messages` to get English messages in production.
+Errors thrown before `initSheetwrite` installs it keep the id form. A message
+a host passes as text, such as an adapter's `PersistenceError`, has no id.
+
 ## Typed error index
 
 Start with [`SheetwriteError`](/docs/api/core/sheetwrite-error/) and

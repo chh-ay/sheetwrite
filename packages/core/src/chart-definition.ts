@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
   dataProperties,
@@ -343,7 +344,7 @@ export function assertWorkbookCharts(
       throw new SheetwriteError(
         "invalid-snapshot",
         "snapshot-allocate",
-        `Sheetwrite: invalid chart on sheet ${sheet.id}`,
+        errorMessage("sheet-chart-invalid", { sheet: sheet.id }),
         { context: { sheet: sheet.id } },
       );
     }

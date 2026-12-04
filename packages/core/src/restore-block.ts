@@ -1,6 +1,7 @@
 import { deflateSync } from "fflate";
 
 import { validateDocumentOperationShape } from "./document-protocol.js";
+import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import {
   assertRestoreBlockCells,
@@ -32,7 +33,7 @@ export function encodeRestoreBlock(range: Range, block: PackedCellBlock): Restor
     });
   } catch (error) {
     if (error instanceof JsonByteLengthError && error.code === "payload-limit") {
-      throw restoreBlockLimit("Restore block exceeds the decoded byte limit");
+      throw restoreBlockLimit(errorMessage("restore-block-byte-limit"));
     }
     invalidRestoreBlock(error);
   }
@@ -52,11 +53,11 @@ export function encodeMeasuredRestoreBlock(
 ): RestoreBlock {
   assertRestoreBlockCells(block);
   if (decodedBytes !== undefined && decodedBytes > MAX_RESTORE_BLOCK_DECODED_BYTES) {
-    throw restoreBlockLimit("Restore block exceeds the decoded byte limit");
+    throw restoreBlockLimit(errorMessage("restore-block-byte-limit"));
   }
   const bytes = new TextEncoder().encode(JSON.stringify(block));
   if (bytes.length > MAX_RESTORE_BLOCK_DECODED_BYTES) {
-    throw restoreBlockLimit("Restore block exceeds the decoded byte limit");
+    throw restoreBlockLimit(errorMessage("restore-block-byte-limit"));
   }
   // The fastest level: undo data is mostly numbers and text that higher levels
   // shrink by under 5 percent at two to three times the cost.

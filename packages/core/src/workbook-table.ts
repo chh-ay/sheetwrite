@@ -1,5 +1,6 @@
 import { colToA1, labelToCol } from "./a1.js";
 import { sanitizeCellStyle } from "./cell-style-fields.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
 import { rangesIntersect, validColumnFilter } from "./store/ranges.js";
@@ -515,7 +516,10 @@ export function assertWorkbookTables(
     throw new SheetwriteError(
       "resource-limit",
       "snapshot-allocate",
-      `Sheetwrite: workbook table limit is ${limits.maxTables}; observed ${table_count}`,
+      errorMessage("workbook-table-limit-exceeded", {
+        limit: limits.maxTables,
+        actual: table_count,
+      }),
       { context: { resource: "tables", limit: limits.maxTables, actual: table_count } },
     );
   }
@@ -530,7 +534,7 @@ export function assertWorkbookTables(
         throw new SheetwriteError(
           "invalid-snapshot",
           "snapshot-allocate",
-          `Sheetwrite: invalid or namespace-conflicting workbook table ${table.id || "<empty>"}`,
+          errorMessage("workbook-table-invalid", { table: table.id || "<empty>" }),
           { context: { tableId: table.id, sheet: sheet.id } },
         );
       }

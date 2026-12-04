@@ -1,6 +1,7 @@
 import { inflateSync } from "fflate";
 
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp, PackedCellBlock } from "./types/document.js";
 
@@ -13,20 +14,20 @@ export function invalidRestoreBlock(cause?: unknown): never {
   throw new SheetwriteError(
     "invalid-operations",
     "transaction",
-    "Invalid restore block",
+    errorMessage("restore-block-invalid"),
     cause === undefined ? {} : { cause },
   );
 }
 
 /** A restore block above its cell or decoded byte limit. */
-export function restoreBlockLimit(message: string): SheetwriteError {
+export function restoreBlockLimit(message: SheetwriteErrorMessage): SheetwriteError {
   return new SheetwriteError("resource-limit", "transaction", message);
 }
 
 /** Check that `block` stays within `MAX_RESTORE_BLOCK_CELLS`. */
 export function assertRestoreBlockCells(block: PackedCellBlock): void {
   if (block.rowCount > Math.floor(MAX_RESTORE_BLOCK_CELLS / block.colCount)) {
-    throw restoreBlockLimit("Restore block exceeds the cell limit");
+    throw restoreBlockLimit(errorMessage("restore-block-cell-limit"));
   }
 }
 

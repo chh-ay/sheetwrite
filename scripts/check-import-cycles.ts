@@ -58,6 +58,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/table.ts",
   ],
   "view-state.ts": [
+    "../error-text.ts",
     "../errors.ts",
     "../plain-data.ts",
     "../types/cell.ts",

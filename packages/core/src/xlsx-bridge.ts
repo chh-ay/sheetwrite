@@ -1,5 +1,6 @@
 import { withActiveCells } from "./active-cells.js";
 import { isDashboard } from "./dashboard.js";
+import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
 import { SheetwriteStore } from "./store.js";
@@ -32,7 +33,7 @@ function missing_xlsx_backend(
   return new SheetwriteError(
     "optional-backend-unavailable",
     operation,
-    `Sheetwrite: XLSX add-on not installed. Install @sheetwrite/xlsx and call initSheetwrite({ addons: [xlsxAddon()] }) before calling ${function_name}.`,
+    errorMessage("xlsx-addon-not-installed", { function: function_name }),
     { context: { backend: "xlsx", functionName: function_name }, retryable: false },
   );
 }
@@ -246,7 +247,7 @@ async function with_engine_content(
     await import("./dashboard/dashboard-export.js");
   // The store can be disposed, with its grid, while the module loads.
   if (storeEngine(store)?.isDisposed) {
-    throw new SheetwriteError("aborted", "xlsx-export", "The store was disposed during the export");
+    throw new SheetwriteError("aborted", "xlsx-export", errorMessage("xlsx-export-store-disposed"));
   }
   return {
     ...context,

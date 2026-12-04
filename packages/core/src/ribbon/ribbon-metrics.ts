@@ -4,6 +4,7 @@
 // ribbon.css, as sums of the chrome's control height; the stand-in carries the
 // chrome's classes and takes them from there.
 
+import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
 import type { GridConfig, RibbonConfig, RibbonMode } from "../types/grid.js";
 
@@ -55,6 +56,6 @@ export function assertRibbonConfig(config: GridConfig["ribbon"]): void {
   throw new SheetwriteError(
     "invalid-argument",
     "create-grid",
-    "Ribbon compactWidth must be a positive finite number",
+    errorMessage("ribbon-compact-width-invalid"),
   );
 }
