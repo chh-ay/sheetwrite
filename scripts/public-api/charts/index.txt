@@ -1,0 +1,115 @@
+interface ChartAnchor
+  export interface ChartAnchor {
+    row: number;
+    col: number;
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    height: number;
+  }
+
+interface ChartCategoryLevel
+  export interface ChartCategoryLevel {
+    labels: Array<string | number | boolean | null>;
+    formats: Array<string | null>;
+  }
+
+interface ChartChangeEvent
+  export interface ChartChangeEvent {
+    readonly epoch: number | undefined;
+    readonly charts: readonly ChartRef[];
+  }
+
+interface ChartDefinition
+  export interface ChartDefinition {
+    id: string;
+    kind: ChartKind;
+    title?: string;
+    axes?: {
+      xTitle?: string;
+      yTitle?: string;
+      multiLevelLabels?: boolean;
+    };
+    legend?: "none"
+      | "top"
+      | "right"
+      | "bottom"
+      | "left";
+    anchor: ChartAnchor;
+    series: ChartSeries[];
+    pivot?: string;
+    pivotValues?: number[];
+  }
+
+type ChartKind
+  export type ChartKind = "column"
+    | "bar"
+    | "line"
+    | "area"
+    | "pie"
+    | "doughnut"
+    | "scatter";
+
+type ChartRange
+  export type ChartRange = Range
+    | "#REF!";
+
+interface ChartRef
+  export interface ChartRef {
+    readonly sheet: SheetId;
+    readonly id: string;
+  }
+
+interface ChartRenderer
+  export interface ChartRenderer {
+    mount(host: HTMLElement, chart: ChartRef, size: {
+      width: number;
+      height: number;
+    }): MountedChart;
+    dispose(): void;
+  }
+
+interface ChartSeries
+  export interface ChartSeries {
+    name?: string;
+    nameRange?: ChartRange;
+    values: ChartRange;
+    categories?: ChartRange;
+  }
+
+interface ChartSeriesView
+  export interface ChartSeriesView {
+    name: string;
+    values: Array<number | null>;
+    categories: Array<string | number | boolean | null>;
+    categoryLevels: ChartCategoryLevel[];
+    numberFormats: Array<string | null>;
+    categoryFormats: Array<string | null>;
+    numberLocale: string | null;
+    truncated: boolean;
+    referenceError: boolean;
+  }
+
+interface ChartView
+  export interface ChartView {
+    chart: ReadonlyChartDefinition;
+    series: ChartSeriesView[];
+  }
+
+type ChartViewCache
+  export type ChartViewCache = ChartViewProvider;
+
+interface MountedChart
+  export interface MountedChart {
+    resize(width: number, height: number): void;
+    dispose(): void;
+  }
+
+type ReadonlyChartDefinition
+  export type ReadonlyChartDefinition = DeepReadonly<ChartDefinition>;
+
+function chartsAddon
+  (): SheetwriteAddon
+
+function createChartViewCache
+  (store: Store): ChartViewCache
