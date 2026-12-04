@@ -205,12 +205,13 @@ kind, the ranges and the titles. Each change is one undo step.
 
 On a grid too narrow to share its width with a panel, as on a phone, the panel
 would cover the new chart, so it does not open: the chart shows, selected. To
-edit it, open its menu and choose **Edit chart**: on a touch screen, press and
-hold the chart where the browser opens menus that way, such as Chrome on
-Android.
+edit it, tap **Edit chart** on its frame.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
-and **Delete chart**.
+and **Delete chart**. On a touch screen, where iOS opens no menu on a long
+press, a selected chart shows an **Edit chart** button in its top-right corner,
+and a tap on the selected chart opens its menu, as a tap on the active cell
+opens the cell menu (see [Touch](/docs/features/grid/touch/#touch-gestures)).
 
 Charts sit above the cells, as in Excel: a selection or highlight under a chart
 is hidden by it, while the cell editor and its tips show above. Click a chart to
@@ -226,7 +227,8 @@ grid you can select a chart, but not change it.
 | Escape | Return to the grid |
 
 The grid emits `chart-select` with `{ sheet, id }`, or `null`, when the
-selection changes, and `chart-activate` when Enter is pressed on a chart.
+selection changes, and `chart-activate` when Enter, **Edit chart** in its menu
+or the **Edit chart** button opens a chart.
 
 ## Charts over pivots
 
@@ -249,6 +251,11 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   source. Changes to an Excel PivotTable show in its PivotChart the same way
   ([Overview of PivotTables and PivotCharts](https://support.microsoft.com/en-us/office/overview-of-pivottables-and-pivotcharts-527c8fa3-02c0-445a-a2db-7794676bce96)).
 - A measure point is the pivot's measure cell for the same items.
+- The value axis shows the first plotted value field's number format, as its
+  cells do: its own `numberFormat`, else `0.00%` for a Show Values As share
+  such as % of Column Total. Excel's value axis is linked to its source in the
+  same way
+  ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
 The chart keeps no values of its own. Charts over pivots need the full engine,
 which computes the pivot, and the code that reads them loads the first time

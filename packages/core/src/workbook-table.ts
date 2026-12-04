@@ -2,7 +2,7 @@ import { colToA1, labelToCol } from "./a1.js";
 import { sanitizeCellStyle } from "./cell-style-fields.js";
 import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
-import { rangesIntersect } from "./store/ranges.js";
+import { rangesIntersect, validColumnFilter } from "./store/ranges.js";
 import type { Sheet } from "./types/document.js";
 import type {
   WorkbookTable,
@@ -11,6 +11,16 @@ import type {
   WorkbookTableUnsupportedFeature,
   WorkbookTableXmlElement,
 } from "./types/table.js";
+
+/** Excel's default style for a new table. */
+export const DEFAULT_TABLE_STYLE = "TableStyleMedium2";
+
+/** Excel's built-in table style families and their style counts, as its gallery shows them. */
+export const TABLE_STYLE_FAMILIES = [
+  ["Light", 21],
+  ["Medium", 28],
+  ["Dark", 11],
+] as const;
 
 /** Resource ceilings for canonical workbook-table metadata and identifiers. */
 export interface WorkbookTableResourceLimits {
@@ -376,6 +386,7 @@ function valid_column(
     !validWorkbookTableXmlElement(column.calculatedColumnFormula, "calculatedColumnFormula", budget)
   )
     return false;
+  if (column.filter !== undefined && !validColumnFilter(column.filter)) return false;
   ids.add(id_key);
   names.add(key);
   return true;

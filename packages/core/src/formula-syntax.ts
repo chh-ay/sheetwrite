@@ -75,10 +75,27 @@ const OPEN_ENDED: ReadonlySet<RawKind> = new Set(["op", "colon", "bang", "comma"
 /**
  * The formula Excel's Enter stores for `text`: `text` when it parses, or
  * `text` with the closing parentheses added when only they are missing at
- * the end. Otherwise the first syntax error: Excel stores nothing and says
- * "There's a problem with this formula".
+ * the end. Otherwise the first problem Excel refuses the formula for: a
+ * syntax error, a call of a known function with the wrong number of
+ * arguments, or a value where an argument must be a reference
+ * (`=COUNTIF(1,">0")`). Excel stores nothing and says "There's a problem
+ * with this formula". Without `functions`, argument counts are not checked.
  */
-export function formulaEntry(text: string): string | FormulaDiagnostic {
+export function formulaEntry(
+  text: string,
+  functions: ReadonlyMap<string, FormulaFunctionMetadata> = NO_FUNCTIONS,
+): string | FormulaDiagnostic {
+  const entry = parsed_entry(text);
+  if (typeof entry !== "string") return entry;
+
+  const refused = call_problems(formulaTokens(entry), functions).find((problem) => problem.refused);
+  return refused === undefined ? entry : refused.diagnostic;
+}
+
+const NO_FUNCTIONS: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
+
+/** `text`, or `text` with its missing closing parentheses, when it parses; else its syntax error. */
+function parsed_entry(text: string): string | FormulaDiagnostic {
   const error = syntaxError(text);
   if (error === null) return text;
   if (!error.incomplete) return error;
@@ -99,6 +116,8 @@ export function formulaEntry(text: string): string | FormulaDiagnostic {
 /** A function call: its name token, and its arguments once its `)` is read. */
 interface CallSpan {
   readonly name: RawToken;
+  /** Index of the call's `(` in the tokens. */
+  readonly open: number;
   /** Commas at the call's own depth. */
   commas: number;
   /** Whether a token stands between `(` and the first comma or `)`. */
@@ -135,7 +154,7 @@ export function scanCalls(
 
     const name = tokens[index - 1];
     if (token.kind === "lparen" && name !== undefined && isCallName(tokens, index - 1)) {
-      const call: CallSpan = { name, commas: 0, empty: true, closed: false };
+      const call: CallSpan = { name, open: index, commas: 0, empty: true, closed: false };
       calls.push(call);
       frames.push({ call });
     } else if (token.kind === "lparen" || token.kind === "lbrace") {
@@ -172,30 +191,120 @@ function mark(token: RawToken, message: string): FormulaDiagnostic {
 }
 
 /**
- * Unknown functions and wrong argument counts. A called name that the formula
- * also uses bare is a LET or LAMBDA parameter, so it is not unknown. An
- * argument count is checked only after the call's `)`, so a call that is still
- * being typed is not short of arguments. Without `functions`, nothing is checked.
+ * The arguments that must be references, by function and argument index.
+ * Excel refuses a formula that gives one of them a value, such as
+ * `=COUNTIF(1/0,">1")`, `=ROW(1)` or `=OFFSET(1,0,0)`.
  */
-export function checkCalls(
+const REFERENCE_ARGUMENTS: Readonly<Record<string, (index: number) => boolean>> = {
+  COUNTIF: (index) => index === 0,
+  SUMIF: (index) => index === 0 || index === 2,
+  AVERAGEIF: (index) => index === 0 || index === 2,
+  COUNTIFS: (index) => index % 2 === 0,
+  SUMIFS: (index) => index === 0 || index % 2 === 1,
+  AVERAGEIFS: (index) => index === 0 || index % 2 === 1,
+  MAXIFS: (index) => index === 0 || index % 2 === 1,
+  MINIFS: (index) => index === 0 || index % 2 === 1,
+  COUNTBLANK: (index) => index === 0,
+  ROW: (index) => index === 0,
+  COLUMN: (index) => index === 0,
+  AREAS: (index) => index === 0,
+  OFFSET: (index) => index === 0,
+};
+
+/** Token kinds a value written in the formula is made of; a reference needs a name, a cell or a call. */
+const VALUE_KINDS: ReadonlySet<RawKind> = new Set([
+  "num",
+  "str",
+  "bool",
+  "error",
+  "op",
+  "lparen",
+  "rparen",
+  "lbrace",
+  "rbrace",
+  "comma",
+  "semicolon",
+]);
+
+/** The tokens of each argument of the call whose `(` is at `open`. */
+function call_arguments(tokens: readonly RawToken[], open: number): RawToken[][] {
+  const args: RawToken[][] = [];
+  let current: RawToken[] = [];
+  let depth = 0;
+  for (const token of tokens.slice(open + 1)) {
+    if (token.kind === "lparen" || token.kind === "lbrace") depth += 1;
+    if (token.kind === "rparen" || token.kind === "rbrace") {
+      if (depth === 0) break;
+      depth -= 1;
+    }
+    if (token.kind === "comma" && depth === 0) {
+      args.push(current);
+      current = [];
+    } else {
+      current.push(token);
+    }
+  }
+  args.push(current);
+  return args;
+}
+
+/** A problem with one call, and whether Excel refuses the formula for it at entry. */
+interface CallProblem {
+  readonly diagnostic: FormulaDiagnostic;
+  readonly refused: boolean;
+}
+
+/**
+ * Unknown functions, wrong argument counts and values where a reference must
+ * be. A called name that the formula also uses bare is a LET or LAMBDA
+ * parameter, so it is not unknown. An argument count is checked only after
+ * the call's `)`, so a call that is still being typed is not short of
+ * arguments, and only for a function in `functions`. Excel refuses the last
+ * two at entry; an unknown name is stored and shows #NAME?.
+ */
+function call_problems(
   tokens: readonly RawToken[],
   functions: ReadonlyMap<string, FormulaFunctionMetadata>,
-): FormulaDiagnostic[] {
-  if (functions.size === 0) return [];
-
+): CallProblem[] {
   const bare_names = new Set(
     tokens
       .filter((token, index) => token.kind === "ident" && !isCallName(tokens, index))
       .map((token) => token.text.toUpperCase()),
   );
-  const diagnostics: FormulaDiagnostic[] = [];
+  const problems: CallProblem[] = [];
 
   for (const call of scanCalls(tokens).calls) {
     const key = call.name.text.toUpperCase();
+    const takes_reference = REFERENCE_ARGUMENTS[key];
+    if (call.closed && takes_reference !== undefined) {
+      const value = call_arguments(tokens, call.open).find(
+        (arg, index) =>
+          takes_reference(index) &&
+          arg.length > 0 &&
+          arg.every((token) => VALUE_KINDS.has(token.kind)),
+      );
+      const first = value?.[0];
+      const last = value?.at(-1);
+      if (first !== undefined && last !== undefined) {
+        problems.push({
+          diagnostic: {
+            from: first.from,
+            to: last.to,
+            message: `${key} needs a reference here, such as A1:A10, not a value.`,
+            incomplete: false,
+          },
+          refused: true,
+        });
+      }
+    }
+
     const fn = functions.get(key);
     if (fn === undefined) {
-      if (!bare_names.has(key) && !key.startsWith(FUTURE_FUNCTION_PREFIX)) {
-        diagnostics.push(mark(call.name, `${key} is not a known function. The cell shows #NAME?.`));
+      if (functions.size > 0 && !bare_names.has(key) && !key.startsWith(FUTURE_FUNCTION_PREFIX)) {
+        problems.push({
+          diagnostic: mark(call.name, `${key} is not a known function. The cell shows #NAME?.`),
+          refused: false,
+        });
       }
       continue;
     }
@@ -204,11 +313,29 @@ export function checkCalls(
     const count = call.empty ? 0 : call.commas + 1;
     const { min, max } = arity(fn.arguments);
     if (count < min) {
-      diagnostics.push(mark(call.name, `${key} needs at least ${min} ${argument_word(min)}.`));
+      problems.push({
+        diagnostic: mark(call.name, `${key} needs at least ${min} ${argument_word(min)}.`),
+        refused: true,
+      });
     } else if (count > max) {
-      diagnostics.push(mark(call.name, `${key} takes at most ${max} ${argument_word(max)}.`));
+      problems.push({
+        diagnostic: mark(call.name, `${key} takes at most ${max} ${argument_word(max)}.`),
+        refused: true,
+      });
     }
   }
 
-  return diagnostics;
+  return problems;
+}
+
+/**
+ * Unknown functions, wrong argument counts and values where a reference must
+ * be, as formula help marks them (see `call_problems`). Without `functions`,
+ * only the reference arguments are checked.
+ */
+export function checkCalls(
+  tokens: readonly RawToken[],
+  functions: ReadonlyMap<string, FormulaFunctionMetadata>,
+): FormulaDiagnostic[] {
+  return call_problems(tokens, functions).map((problem) => problem.diagnostic);
 }

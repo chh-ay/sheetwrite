@@ -9,12 +9,13 @@
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
-import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
+import type { ContextMenuItem, Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { visibleCellsOf } from "../visible-cells.js";
 import {
@@ -24,7 +25,6 @@ import {
   DEFAULT_CHART_HEIGHT,
   DEFAULT_CHART_WIDTH,
   nextChartId,
-  selectionRange,
   selectionRanges,
 } from "./chart-model.js";
 import { chartPanel } from "./chart-panel.js";
@@ -33,8 +33,16 @@ import { kpiPanel } from "./kpi-panel.js";
 import { measurePanel } from "./measure-panel.js";
 import { namePanel } from "./name-panel.js";
 import { rejectionMessage } from "./panel-dom.js";
-import { nextPivotIdentity, pivotSourceFor } from "./pivot-model.js";
+import {
+  editPivotCell,
+  type PivotFieldListHooks,
+  pivotDataFormula,
+  pivotDoubleClick,
+  pivotMenuItems,
+} from "./pivot-actions.js";
+import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
+import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
@@ -49,7 +57,6 @@ type OpenPanel =
         | "names"
         | "queries"
         | "links"
-        | "sort"
         | "dataModel"
         | "measures"
         | "history"
@@ -62,6 +69,8 @@ interface PanelState {
   open: OpenPanel | null;
   /** The latest lazy panel request; an older one that finishes loading later opens nothing. */
   lazyRequest: symbol | null;
+  /** Hide Field List: a selected pivot cell no longer shows the field list until Show Field List. */
+  fieldListHidden: boolean;
 }
 
 const STATES = new WeakMap<Grid, PanelState>();
@@ -69,11 +78,43 @@ const STATES = new WeakMap<Grid, PanelState>();
 function state_of(grid: Grid): PanelState {
   let state = STATES.get(grid);
   if (state === undefined) {
-    state = { icons: undefined, open: null, lazyRequest: null };
+    state = { icons: undefined, open: null, lazyRequest: null, fieldListHidden: false };
     STATES.set(grid, state);
   }
   return state;
 }
+
+/** The field list as the PivotTable menu drives it. */
+const FIELD_LIST: PivotFieldListHooks = {
+  open: (grid, sheet, id) => {
+    state_of(grid).fieldListHidden = false;
+    openPivotPanel(grid, sheet, id);
+  },
+  shown: (grid) => !state_of(grid).fieldListHidden,
+  setShown: (grid, shown) => {
+    const state = state_of(grid);
+    state.fieldListHidden = !shown;
+    const pivot = selectedPivot(grid);
+    if (shown && pivot !== null) {
+      const cell = selectionCell(grid.getSelection());
+      if (cell !== null) openPivotPanel(grid, cell.sheet, pivot.id);
+    } else if (!shown && state.open?.kind === "pivot") {
+      grid.openPanel(null);
+    }
+  },
+};
+
+/** The PivotTable menu of the pivot cell at `cell`, or null outside every pivot (see `pivotMenuItems`). */
+export function pivotMenu(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
+  return pivotMenuItems(grid, cell, FIELD_LIST);
+}
+
+/** A double-click on a pivot cell (see `pivotDoubleClick` in pivot-actions.ts). */
+export function pivotCellDoubleClick(grid: Grid, cell: CellAddress): void {
+  pivotDoubleClick(grid, cell, FIELD_LIST);
+}
+
+export { editPivotCell, pivotDataFormula };
 
 /** Where Excel puts a pivot on a new sheet: A3, which leaves room for filters above it. */
 const NEW_SHEET_ANCHOR = { row: 2, col: 0 };
@@ -161,18 +202,6 @@ export function openKpiPanel(grid: Grid): void {
   const open: OpenPanel = { kind: "kpi" };
   const panel = kpiPanel(grid, grid.getActiveSheet());
   grid.openPanel({ ...panel, render: (body) => track_open(state, open, panel.render(body)) });
-}
-
-/** Data › Custom Sort: the Sort panel for the selection or the current region. */
-export function openSortPanel(grid: Grid): void {
-  // A dynamic import, so bundlers emit the Sort panel as its own chunk that
-  // loads on first open instead of with every grid.
-  open_lazy_panel(
-    grid,
-    { kind: "sort" },
-    "Sort",
-    async () => (await import("./sort-panel.js")).sortPanel,
-  );
 }
 
 /** Data › Queries & Connections, or Get Data with the new-query form open. */
@@ -271,6 +300,7 @@ export function syncPivotPanel(
     if (open?.kind === "pivot") grid.openPanel(null);
     return;
   }
+  if (state_of(grid).fieldListHidden) return;
   if (open?.kind !== "pivot" || open.sheet !== hit.sheet || open.id !== hit.id) {
     openPivotPanel(grid, hit.sheet, hit.id, false);
   }
@@ -426,18 +456,27 @@ export type PivotDestination =
   | { readonly kind: "dashboard"; readonly table: string };
 
 /**
- * Insert › PivotTable: a pivot with no fields over the selection, or over the
- * table that holds it, at `destination`, in one undo step: a new sheet and
- * its pivot are one transaction, so a rejected pivot leaves no sheet behind.
- * The pivot's anchor is selected and the field list opens. Returns an error
- * message for the form, or null.
+ * Insert › PivotTable: a pivot with no fields over the data `choice` names
+ * (by default Excel's Table/Range box: the current region around a single
+ * selected cell, or the table that holds the selection) at `destination`, in
+ * one undo step: a new sheet and its pivot are one transaction, so a rejected
+ * pivot leaves no sheet behind. The pivot's anchor is selected and the field
+ * list opens. Returns an error message for the form, or null.
  */
-export function insertPivot(grid: Grid, destination: PivotDestination): string | null {
+export function insertPivot(
+  grid: Grid,
+  destination: PivotDestination,
+  choice: PivotSourceChoice = {
+    data: { kind: "range", text: pivotSourceText(grid) },
+    addToDataModel: false,
+  },
+): string | null {
   if (destination.kind === "dashboard") return insert_dashboard_pivot(grid, destination.table);
-  const workbook = grid.store.getWorkbook();
-  const range = selectionRange(grid.getSelection(), workbook.sheets);
-  if (range === null) return NO_SELECTION;
+  if (choice.data.kind === "range" && choice.data.text.trim() === "") return NO_SELECTION;
+  const source = resolvePivotSource(grid, choice);
+  if (typeof source === "string") return source;
 
+  const workbook = grid.store.getWorkbook();
   let anchor: CellAddress;
   let new_sheet: SheetSnapshot | null = null;
   if (destination.kind === "cell") {
@@ -453,14 +492,13 @@ export function insertPivot(grid: Grid, destination: PivotDestination): string |
     }
     anchor = { sheet: parsed.range.sheet, ...parsed.range.start };
   } else {
-    new_sheet = pivot_sheet(workbook.sheets);
+    new_sheet = pivot_sheet(workbook.sheets, grid.getActiveSheet());
     anchor = { sheet: new_sheet.id, ...NEW_SHEET_ANCHOR };
   }
 
-  const tables = workbook.sheets.flatMap((sheet) => sheet.tables ?? []);
   const pivot: PivotDefinition = {
     ...nextPivotIdentity(grid.getPivots()),
-    source: pivotSourceFor(range, tables),
+    source,
     anchor: { row: anchor.row, col: anchor.col },
     rows: [],
     columns: [],
@@ -524,18 +562,23 @@ function insert_dashboard_pivot(grid: Grid, table: string): string | null {
   return null;
 }
 
-/** An empty sheet for a new pivot, with Excel's next free `SheetN` name and a free ID. */
+/**
+ * An empty sheet for a new pivot, with Excel's next free `SheetN` name and a
+ * free ID, to the left of the `active` sheet as Excel puts it.
+ */
 function pivot_sheet(
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
+  active: SheetId,
 ): SheetSnapshot {
   const ids = new Set(sheets.map((sheet) => sheet.id));
   let suffix = sheets.length + 1;
   while (ids.has(`sheet-${suffix}`)) suffix += 1;
+  const at = sheets.findIndex((sheet) => sheet.id === active);
 
   return {
     id: `sheet-${suffix}`,
     name: nextSheetName(sheets),
-    order: sheets.length,
+    order: at < 0 ? sheets.length : at,
     ...newSheetShape(),
     cells: [],
   };

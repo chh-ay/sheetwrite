@@ -105,7 +105,7 @@ status.destroy();
 | --- | --- |
 | Cell mode | Always, as in [Excel](https://support.microsoft.com/en-us/office/excel-status-bar-options-6055ecd9-e20f-4a7a-a611-4481bd488c55): **Ready** with no edit open, **Enter** after typing opened the editor, **Edit** after F2 or a double-click, and **Point** while an arrow key or a click has just picked a reference for a formula. See [Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing). |
 | Undo or redo step | Right after Ctrl/Cmd + Z or Ctrl/Cmd + Y, until the selection changes: the step and the cells it changed, such as `Undo: Paste in B2:D9` or `Redo: Insert Rows`. Steps are named as in Excel's undo list: Typing, Paste, Clear, Auto Fill, Replace, Sort, Format Cells, Insert Rows and so on. |
-| Records found | After a change to the filters of an AutoFilter, until the next other change or sheet switch: how many data rows the filters keep, such as `12 of 48 records found`, as in Excel. |
+| Records found | After a change to the filters of an AutoFilter, the worksheet's or a table's, until the next other change or sheet switch: how many data rows the filters keep, such as `12 of 48 records found`, as in Excel. |
 | Average | Two or more selected cells hold values, at least one of them is a number, and none holds an error value. |
 | Count | Two or more selected cells hold values. Text and errors count. |
 | Sum | Two or more selected cells hold values, at least one of them is a number, and none holds an error value. |

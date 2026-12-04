@@ -9,6 +9,7 @@ import type {
   PivotFilter,
   PivotLabelFilter,
   PivotLabelOp,
+  PivotShowValuesAs,
   PivotSort,
   PivotStyle,
   PivotValueField,
@@ -18,7 +19,12 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, sheetNameKey, workbookTableNameKey } from "@sheetwrite/core/codec";
+import {
+  cellA1,
+  pivotValueNumberFormat,
+  sheetNameKey,
+  workbookTableNameKey,
+} from "@sheetwrite/core/codec";
 
 import { type CellRect, parseCellRect, rectA1 } from "./cell-reference.js";
 import { staticCell } from "./dashboard.js";
@@ -90,6 +96,20 @@ const AGGREGATION_BY_SUBTOTAL: ReadonlyMap<string, PivotAggregation> = new Map([
 ]);
 const SUBTOTAL_BY_AGGREGATION: ReadonlyMap<PivotAggregation, string> = new Map(
   [...AGGREGATION_BY_SUBTOTAL].map(([subtotal, aggregation]) => [aggregation, subtotal]),
+);
+/**
+ * OOXML `ST_ShowDataAs` values for the Show Values As calculations that need
+ * no base field or base item. The others are written only in Sheetwrite
+ * metadata.
+ */
+const SHOW_DATA_AS_BY_CALCULATION: ReadonlyMap<PivotShowValuesAs, string> = new Map([
+  ["percentOfRowTotal", "percentOfRow"],
+  ["percentOfColumnTotal", "percentOfCol"],
+  ["percentOfGrandTotal", "percentOfTotal"],
+  ["index", "index"],
+]);
+const CALCULATION_BY_SHOW_DATA_AS: ReadonlyMap<string, PivotShowValuesAs> = new Map(
+  [...SHOW_DATA_AS_BY_CALCULATION].map(([calculation, show_as]) => [show_as, calculation]),
 );
 /** Per-function subtotal flags of `CT_PivotField`; Sheetwrite has only the default subtotal. */
 const CUSTOM_SUBTOTAL_FLAGS = [
@@ -463,19 +483,30 @@ function pivot_from_xml(
   const values: PivotValueField[] = [];
   for (const [index, data] of data_elements.entries()) {
     const show_as = xmlAttribute(data, "showDataAs");
-    if (show_as !== undefined && show_as !== "normal") return `it shows values as ${show_as}`;
+    const calculation =
+      show_as === undefined || show_as === "normal"
+        ? undefined
+        : CALCULATION_BY_SHOW_DATA_AS.get(show_as);
+    if (show_as !== undefined && show_as !== "normal" && calculation === undefined) {
+      return `it shows values as ${show_as}`;
+    }
     const subtotal = xmlAttribute(data, "subtotal") ?? "sum";
     const aggregation = AGGREGATION_BY_SUBTOTAL.get(subtotal);
     if (!aggregation) return `it uses the ${subtotal} summary`;
     const caption = xmlAttribute(data, "name");
     const format_id = xmlAttribute(data, "numFmtId");
     const format = format_id === undefined ? undefined : number_format(Number(format_id));
-    values.push({
+    const value: PivotValueField = {
       field: value_fields[index] ?? 0,
       aggregation,
       ...(caption !== undefined ? { name: decodeXstring(caption) } : {}),
-      ...(format !== undefined ? { numberFormat: format } : {}),
-    });
+      ...(calculation !== undefined ? { showValuesAs: { calculation } } : {}),
+    };
+    // A share's 0.00% is the format it takes anyway, so it stays implied.
+    if (format !== undefined && format !== pivotValueNumberFormat(value)) {
+      value.numberFormat = format;
+    }
+    values.push(value);
   }
 
   const axis_fields = [...rows, ...columns];
@@ -616,6 +647,7 @@ function pivot_from_xml(
 
   const row_grand_totals = xmlAttribute(table, "rowGrandTotals");
   const col_grand_totals = xmlAttribute(table, "colGrandTotals");
+  const enable_drill = xmlAttribute(table, "enableDrill");
   return {
     pivot: {
       id: "",
@@ -642,6 +674,9 @@ function pivot_from_xml(
         : {}),
       ...(hidden_subtotals > 0 ? { subtotals: false } : {}),
       ...(tabular_rows > 0 ? { layout: "tabular" as const } : {}),
+      ...(enable_drill !== undefined && !xmlBoolean(enable_drill)
+        ? { enableShowDetails: false }
+        : {}),
       ...style_of(xmlChild(table, "pivotTableStyleInfo")),
     },
     body,
@@ -973,6 +1008,14 @@ function definition_blocker(pivot: PivotDefinition, width: number): string | und
   }
   if (values.some((value) => !SUBTOTAL_BY_AGGREGATION.has(value.aggregation))) {
     return "Excel pivot caches have no distinct count";
+  }
+  const unwritten = values.find(
+    (value) =>
+      value.showValuesAs !== undefined &&
+      !SHOW_DATA_AS_BY_CALCULATION.has(value.showValuesAs.calculation),
+  )?.showValuesAs?.calculation;
+  if (unwritten !== undefined) {
+    return `it shows a value as ${unwritten}, which needs a base field the export does not write`;
   }
   if (pivot.filters?.some((filter) => filter.values.length === 0)) {
     return "it filters out every value";
@@ -1353,7 +1396,7 @@ function pivot_table_xml(
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the
@@ -1423,8 +1466,13 @@ function pivot_table_xml(
     xml.append(`<dataFields count="${data_fields.length}">`);
     for (const value of data_fields) {
       const subtotal = SUBTOTAL_BY_AGGREGATION.get(value.aggregation) ?? "sum";
+      const calculation = value.showValuesAs?.calculation;
+      const show_as =
+        calculation === undefined ? undefined : SHOW_DATA_AS_BY_CALCULATION.get(calculation);
+      // A share without its own format shows as 0.00%, the built-in format 10, as Excel writes it.
+      const format = pivotValueNumberFormat(value);
       xml.append(
-        `<dataField${value.name !== undefined ? ` name="${escapeXml(encodeXstring(value.name))}"` : ""} fld="${value.field}"${subtotal === "sum" ? "" : ` subtotal="${subtotal}"`} baseField="0" baseItem="0"${value.numberFormat ? ` numFmtId="${styles.numberFormatId(value.numberFormat)}"` : ""}/>`,
+        `<dataField${value.name !== undefined ? ` name="${escapeXml(encodeXstring(value.name))}"` : ""} fld="${value.field}"${subtotal === "sum" ? "" : ` subtotal="${subtotal}"`}${show_as === undefined ? "" : ` showDataAs="${show_as}"`} baseField="0" baseItem="0"${format ? ` numFmtId="${styles.numberFormatId(format)}"` : ""}/>`,
       );
     }
     xml.append("</dataFields>");

@@ -1,7 +1,22 @@
-import type { CellBorder, CellStyle, CellVerticalAlign, SheetSnapshot } from "@sheetwrite/core";
+import type {
+  CellAlign,
+  CellBorder,
+  CellStyle,
+  CellTextRotation,
+  CellVerticalAlign,
+  SheetSnapshot,
+  WorkbookFont,
+} from "@sheetwrite/core";
 import { isCellFontFamily, isCellIndent } from "@sheetwrite/core/codec";
 
-import { DRAWINGML_NAMESPACES, MAIN_NAMESPACES, MAIN_NS } from "./format.js";
+import {
+  type DefaultFontMetrics,
+  defaultFontMetrics,
+  DRAWINGML_NAMESPACES,
+  FALLBACK_DEFAULT_FONT,
+  MAIN_NAMESPACES,
+  MAIN_NS,
+} from "./format.js";
 import { readerFailure } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
@@ -319,6 +334,8 @@ function canonical_style(style: CellStyle | undefined): CellStyle | undefined {
     ...(style.align !== undefined ? { align: style.align } : {}),
     ...(style.verticalAlign !== undefined ? { verticalAlign: style.verticalAlign } : {}),
     ...(style.indent ? { indent: style.indent } : {}),
+    ...(style.shrinkToFit !== undefined ? { shrinkToFit: style.shrinkToFit } : {}),
+    ...(style.textRotation ? { textRotation: style.textRotation } : {}),
     ...(style.wrap !== undefined ? { wrap: style.wrap } : {}),
     ...(ordered_border && Object.keys(ordered_border).length > 0 ? { border: ordered_border } : {}),
   };
@@ -377,14 +394,52 @@ const XLSX_VERTICAL: Readonly<Record<CellVerticalAlign, string>> = {
   top: "top",
   middle: "center",
   bottom: "bottom",
+  justify: "justify",
+  distributed: "distributed",
 };
+
+/** XLSX spells Center Across Selection `centerContinuous`; the other names are the same. */
+const XLSX_HORIZONTAL: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "fill",
+  justify: "justify",
+  centerAcrossSelection: "centerContinuous",
+  distributed: "distributed",
+};
+
+const IMPORTED_HORIZONTAL: ReadonlyMap<string, CellAlign> = new Map(
+  Object.entries(XLSX_HORIZONTAL).map(([align, xlsx]) => [xlsx, align as CellAlign]),
+);
+
+/** `textRotation="255"` stacks the letters, Excel's Vertical Text. */
+const XLSX_VERTICAL_TEXT = 255;
+
+/**
+ * XLSX writes an angle below zero as 90 plus its size: -45 degrees is 135,
+ * -90 is 180.
+ */
+function xlsx_text_rotation(rotation: CellTextRotation): number {
+  if (rotation === "vertical") return XLSX_VERTICAL_TEXT;
+  return rotation < 0 ? 90 - rotation : rotation;
+}
+
+function imported_text_rotation(raw: string | undefined): CellTextRotation | undefined {
+  const value = Number(raw ?? 0);
+  if (value === XLSX_VERTICAL_TEXT) return "vertical";
+  if (!Number.isInteger(value) || value <= 0 || value > 180) return undefined;
+  return value > 90 ? 90 - value : value;
+}
 
 function has_alignment(style: CellStyle): boolean {
   return (
     style.align !== undefined ||
     style.verticalAlign !== undefined ||
     style.wrap !== undefined ||
-    Boolean(style.indent)
+    style.shrinkToFit !== undefined ||
+    Boolean(style.indent) ||
+    Boolean(style.textRotation)
   );
 }
 
@@ -396,35 +451,37 @@ function alignment_xml(style: CellStyle | undefined, differential = false): stri
     : style?.verticalAlign === "bottom"
       ? undefined
       : XLSX_VERTICAL[style?.verticalAlign ?? "middle"];
-  return `<alignment${style?.align ? ` horizontal="${style.align}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${style?.indent ? ` indent="${style.indent}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}/>`;
+  const horizontal = style?.align && XLSX_HORIZONTAL[style.align];
+  const rotation = style?.textRotation ? xlsx_text_rotation(style.textRotation) : 0;
+  return `<alignment${horizontal ? ` horizontal="${horizontal}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${rotation ? ` textRotation="${rotation}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}${style?.indent ? ` indent="${style.indent}"` : ""}${style?.shrinkToFit ? ' shrinkToFit="1"' : ""}/>`;
 }
 
 /** Alignment fields of a cell or differential style from its `<alignment>` element. */
 function imported_alignment(alignment: XmlElement | undefined, differential = false): CellStyle {
   const style: CellStyle = differential ? {} : { verticalAlign: "bottom" };
   if (!alignment) return style;
-  const horizontal = xmlAttribute(alignment, "horizontal");
-  if (horizontal === "left" || horizontal === "center" || horizontal === "right") {
-    style.align = horizontal;
-  }
+  const horizontal = IMPORTED_HORIZONTAL.get(xmlAttribute(alignment, "horizontal") ?? "");
+  if (horizontal !== undefined) style.align = horizontal;
   const vertical = xmlAttribute(alignment, "vertical");
-  if (vertical === "top" || vertical === "bottom") style.verticalAlign = vertical;
-  else if (vertical === "center") {
+  if (
+    vertical === "top" ||
+    vertical === "bottom" ||
+    vertical === "justify" ||
+    vertical === "distributed"
+  ) {
+    style.verticalAlign = vertical;
+  } else if (vertical === "center") {
     if (differential) style.verticalAlign = "middle";
     else delete style.verticalAlign;
   }
   const indent = Number(xmlAttribute(alignment, "indent") ?? 0);
   if (isCellIndent(indent) && indent > 0) style.indent = indent;
+  const rotation = imported_text_rotation(xmlAttribute(alignment, "textRotation"));
+  if (rotation !== undefined) style.textRotation = rotation;
   if (xmlBoolean(xmlAttribute(alignment, "wrapText"))) style.wrap = true;
+  if (xmlBoolean(xmlAttribute(alignment, "shrinkToFit"))) style.shrinkToFit = true;
   return style;
 }
-
-// Column widths use the seven-pixel maximum digit width of Calibri 11pt.
-// An unnamed font lets producers choose a different metric and resize columns.
-const DEFAULT_CELL_FONT: FontRecord = {
-  fontFamily: "Calibri",
-  fontSize: (11 * 96) / 72,
-};
 
 function font_xml(font: FontRecord, defaults?: FontRecord): string {
   let xml = "<font>";
@@ -498,6 +555,10 @@ interface ColumnStyleIds {
 /** Deterministic style table shared by table and workbook writers. */
 export class StylesRegistry {
   readonly #context: XlsxCodecContext;
+  /** Font 0, which every cell font without a family or size takes them from. */
+  readonly #default_font: WorkbookFont;
+  /** Excel's metrics of the default font: the units of column widths and the default row height. */
+  readonly metrics: DefaultFontMetrics;
   readonly #styles: { style?: CellStyle; numberFormat?: string }[] = [{}];
   readonly #style_ids = new Map<string, number>([[style_key(undefined, undefined), 0]]);
   readonly #differentials: CellStyle[] = [];
@@ -506,8 +567,11 @@ export class StylesRegistry {
   readonly #custom_format_ids = new Map<string, number>();
   readonly #column_style_ids = new WeakMap<SheetColumn, ColumnStyleIds>();
 
-  constructor(context: XlsxCodecContext) {
+  /** `defaultFont` is the workbook's; a workbook without one is written in Calibri 11. */
+  constructor(context: XlsxCodecContext, defaultFont: WorkbookFont = FALLBACK_DEFAULT_FONT) {
     this.#context = context;
+    this.#default_font = defaultFont;
+    this.metrics = defaultFontMetrics(defaultFont);
   }
 
   /**
@@ -665,7 +729,7 @@ export class StylesRegistry {
       xml.append("</numFmts>");
     }
     xml.append(`<fonts count="${fonts.length}">`);
-    for (const font of fonts) xml.append(font_xml(font, DEFAULT_CELL_FONT));
+    for (const font of fonts) xml.append(font_xml(font, this.#default_font));
     xml.append("</fonts>");
     xml.append(
       `<fills count="${fills.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`,
@@ -806,10 +870,34 @@ function parsed_differential_style(
   return style;
 }
 
+/**
+ * The font of Excel's Normal cell style (`builtinId` 0): the font of its
+ * `cellStyleXfs` record. A file without one, or with a broken reference,
+ * gets font 0, which Excel writes for it.
+ */
+function normal_font_id(root: XmlElement): number {
+  const cell_styles = xmlChild(root, "cellStyles");
+  const normal = cell_styles
+    ? xmlChildren(cell_styles, "cellStyle").find(
+        (style) => xmlAttribute(style, "builtinId") === "0",
+      )
+    : undefined;
+  const style_xfs = xmlChild(root, "cellStyleXfs");
+  const xf = style_xfs
+    ? xmlChildren(style_xfs, "xf")[Number(normal ? xmlAttribute(normal, "xfId") : 0)]
+    : undefined;
+  const font_id = Number(xf ? xmlAttribute(xf, "fontId") : 0);
+  return Number.isInteger(font_id) && font_id >= 0 ? font_id : 0;
+}
+
 export class ParsedStyles {
   readonly #styles: ParsedCellStyle[];
   readonly #differentials: CellStyle[];
   readonly #formats = new Map<number, string>();
+  /** The Normal style font, when a cell style could name its family. */
+  readonly defaultFont: WorkbookFont | undefined;
+  /** Maximum digit width of the Normal style font: the unit of column widths. */
+  readonly digitWidth: number;
 
   /** The format code of `numFmtId`, or undefined for an unknown id or General. */
   numberFormat(numFmtId: number): string | undefined {
@@ -827,6 +915,7 @@ export class ParsedStyles {
     if (!root) {
       this.#styles = [{ date: false, style: { verticalAlign: "bottom" } }];
       this.#differentials = [];
+      this.digitWidth = defaultFontMetrics(FALLBACK_DEFAULT_FONT).digitWidth;
       return;
     }
     assertXmlRoot(root, "styleSheet", MAIN_NAMESPACES, part);
@@ -852,17 +941,32 @@ export class ParsedStyles {
       xmlChild(root, "fonts") ?? { attributes: {}, children: [], name: "", text: "" },
       "font",
     );
-    // Every XLSX font names a family and size, usually the workbook default.
+    // Every XLSX font names a family and size, usually the Normal style's.
     // Only a different family or size becomes a cell style, so ordinary text
-    // keeps the grid's theme font.
-    const default_name_element = fonts[0] ? xmlChild(fonts[0], "name") : undefined;
+    // keeps the workbook default font.
+    const normal_font = fonts[normal_font_id(root)] ?? fonts[0];
+    const default_name_element = normal_font ? xmlChild(normal_font, "name") : undefined;
     const default_font_name = default_name_element
       ? xmlAttribute(default_name_element, "val")
       : undefined;
-    const default_size_element = fonts[0] ? xmlChild(fonts[0], "sz") : undefined;
+    const default_size_element = normal_font ? xmlChild(normal_font, "sz") : undefined;
     const default_font_size = default_size_element
       ? Number(xmlAttribute(default_size_element, "val"))
       : undefined;
+    const default_font_px =
+      default_font_size !== undefined && Number.isFinite(default_font_size) && default_font_size > 0
+        ? (default_font_size * 96) / 72
+        : undefined;
+    this.defaultFont =
+      default_font_name !== undefined &&
+      isCellFontFamily(default_font_name) &&
+      default_font_px !== undefined
+        ? { fontFamily: default_font_name, fontSize: default_font_px }
+        : undefined;
+    this.digitWidth = defaultFontMetrics({
+      fontFamily: default_font_name ?? FALLBACK_DEFAULT_FONT.fontFamily,
+      fontSize: default_font_px ?? FALLBACK_DEFAULT_FONT.fontSize,
+    }).digitWidth;
     const fills = xmlChildren(
       xmlChild(root, "fills") ?? { attributes: {}, children: [], name: "", text: "" },
       "fill",

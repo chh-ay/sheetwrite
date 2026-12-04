@@ -24,10 +24,12 @@ permissions:
   contents: read
 
 env:
-  BUN_VERSION: "1.4.4"
-  NODE_VERSION: "26.12.1"
-  RUST_VERSION: "1.99.0"
+  BUN_VERSION: "1.4.5"
+  NODE_VERSION: "26.14.0"
+  RUST_VERSION: "1.100.1"
   WASM_TARGET: "wasm32-unknown-unknown"
+  MBX_GC_MAX_TOTAL_SIZE: "4GiB"
+  MBX_LEARNED_INCREMENTAL: "0"
 
 jobs:
   build:
@@ -72,14 +74,45 @@ jobs:
       # cargo builds; otherwise each build races to download them.
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component rustfmt --component llvm-tools-preview --target "$WASM_TARGET"
-      - name: Install dependencies and wasm-pack
+      - name: Install dependencies, wasm-pack and mbx
         run: |
           bun install --frozen-lockfile
-          bun scripts/install-tools.ts wasm-pack
+          bun scripts/install-tools.ts wasm-pack mbx
+      # Restores CI's develop entry. The release workflow runs on develop and
+      # saves its build too; a hand-started redeploy from another ref saves only
+      # into that ref's own scope.
+      - name: Cache Rust compilations
+        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        with:
+          github-cache-mode: objects
+          isolate-objects-cache: true
+          cache-generation: artifact-build-v1
+          save-on-workflow-dispatch: true
+      - name: Route Cargo through mbx
+        run: |
+          mbx setup --yes
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin" >> "$GITHUB_PATH"
+      - name: Cache wasm-opt results
+        id: wasm-opt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sheetwrite/wasm-opt
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/**/Cargo.toml', 'packages/wasm/**/Cargo.lock', 'packages/wasm/**/*.rs', 'packages/queries/engine/**/Cargo.*', 'packages/queries/engine/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          restore-keys: |
+            wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       # CI artifacts expire after 7 days, so a redeploy of an older release
-      # builds the packages again from the same commit.
+      # builds the packages again from the same commit. The flags match CI's
+      # canonical build, whose compilations the cache step restored.
       - name: Build packages
+        env:
+          RUSTFLAGS: "-D warnings"
         run: bun run build
+      - name: Save wasm-opt cache
+        if: github.ref == 'refs/heads/develop' && steps.wasm-opt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sheetwrite/wasm-opt
+          key: ${{ steps.wasm-opt.outputs.cache-primary-key }}
       # The production build has no /test/ fixture pages.
       - name: Type check and build production docs
         run: |
@@ -105,7 +138,7 @@ jobs:
     # The image ships the browsers and their system libraries (as in ci.yml).
     # Keep the tag equal to the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --user 1001
     timeout-minutes: 20
     steps:

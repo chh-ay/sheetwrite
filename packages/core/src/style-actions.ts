@@ -213,7 +213,7 @@ export class StyleActions {
         : cell.error !== undefined
           ? { kind: "error", error: cell.error }
           : { kind: "literal", value: cell.resolved };
-      const style = patch ? { ...cell.style, ...patch } : undefined;
+      const style = patch ? { ...cell.style, ...patch } : {};
       if (scalar_writes) patches.push({ op: "set", addr, value, style });
       else {
         cells.push({ rowOffset: addr.row, colOffset: addr.col, value, style });

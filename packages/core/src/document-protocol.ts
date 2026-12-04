@@ -1,12 +1,15 @@
 import { cellErrorCode } from "./cell-error.js";
 import {
+  isCellAlign,
   isCellFontFamily,
   isCellIndent,
   isCellNumberFormat,
+  isCellTextRotation,
   isCellVerticalAlign,
   MAX_CELL_INDENT,
   MAX_FONT_FAMILY_LENGTH,
   MAX_NUMBER_FORMAT_LENGTH,
+  MAX_TEXT_ROTATION,
 } from "./cell-style-fields.js";
 import {
   MAX_CHART_SERIES,
@@ -1139,7 +1142,7 @@ function validate_cell_style(
 ): void {
   const style = record_at(value, path, errors);
   if (!style) return;
-  for (const key of ["bold", "italic", "underline", "strikethrough", "wrap"]) {
+  for (const key of ["bold", "italic", "underline", "strikethrough", "wrap", "shrinkToFit"]) {
     optional_boolean(style, key, path, errors, read);
   }
 
@@ -1153,18 +1156,35 @@ function validate_cell_style(
   }
 
   const align = read(style, "align");
-  if (align !== undefined && !["left", "center", "right"].includes(String(align))) {
-    invalid(errors, `${path}.align`, "align must be left, center, or right");
+  if (align !== undefined && !isCellAlign(align)) {
+    invalid(
+      errors,
+      `${path}.align`,
+      "align must be left, center, right, fill, justify, centerAcrossSelection, or distributed",
+    );
   }
 
   const vertical_align = read(style, "verticalAlign");
   if (vertical_align !== undefined && !isCellVerticalAlign(vertical_align)) {
-    invalid(errors, `${path}.verticalAlign`, "verticalAlign must be top, middle, or bottom");
+    invalid(
+      errors,
+      `${path}.verticalAlign`,
+      "verticalAlign must be top, middle, bottom, justify, or distributed",
+    );
   }
 
   const indent = read(style, "indent");
   if (indent !== undefined && !isCellIndent(indent)) {
     invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
+  }
+
+  const text_rotation = read(style, "textRotation");
+  if (text_rotation !== undefined && !isCellTextRotation(text_rotation)) {
+    invalid(
+      errors,
+      `${path}.textRotation`,
+      `textRotation must be an integer from -${MAX_TEXT_ROTATION} to ${MAX_TEXT_ROTATION}, or vertical`,
+    );
   }
 
   const font_family = read(style, "fontFamily");
@@ -1882,6 +1902,15 @@ function validate_sheet_shape(
     }
   }
 
+  const active_cell = ownValue(sheet, "activeCell");
+  if (active_cell !== undefined) {
+    const cell = record_at(active_cell, `${path}.activeCell`, errors);
+    if (cell) {
+      require_non_negative_integer(cell, "row", `${path}.activeCell`, errors);
+      require_non_negative_integer(cell, "col", `${path}.activeCell`, errors);
+    }
+  }
+
   const row_meta = optional_array(sheet, "rowMeta", path, errors);
   row_meta?.forEach((entry, index) => {
     const entry_path = `${path}.rowMeta[${index}]`;
@@ -2268,6 +2297,30 @@ function validate_calculation_shape(
   const max_change = ownValue(calculation, "maxChange");
   if (!finite_number(max_change) || max_change < 0) {
     invalid(errors, `${path}.maxChange`, "maxChange must be a finite number >= 0");
+  }
+}
+
+/** A workbook default font names a family a cell style could name, at a size it can draw. */
+function validate_default_font_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const font = record_at(value, path, errors);
+  if (!font) return;
+
+  const font_family = ownValue(font, "fontFamily");
+  if (typeof font_family !== "string" || !isCellFontFamily(font_family)) {
+    invalid(
+      errors,
+      `${path}.fontFamily`,
+      `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
+    );
+  }
+
+  const font_size = ownValue(font, "fontSize");
+  if (!finite_number(font_size) || font_size <= 0) {
+    invalid(errors, `${path}.fontSize`, "fontSize must be a finite number > 0");
   }
 }
 
@@ -3541,6 +3594,11 @@ function validate_json_safe_snapshot(
       validate_calculation_shape(calculation, "workbook.calculation", errors);
     }
 
+    const default_font = ownValue(workbook, "defaultFont");
+    if (default_font !== undefined) {
+      validate_default_font_shape(default_font, "workbook.defaultFont", errors);
+    }
+
     const data_model = ownValue(workbook, "dataModel");
     if (data_model !== undefined) {
       validateDataModelShape(data_model, "workbook.dataModel", errors);
@@ -3869,6 +3927,7 @@ function validate_json_safe_snapshot(
     const normalized_sheet: SheetSnapshot = {
       ...sheet,
       merges: merges.length > 0 ? merges : undefined,
+      activeCell: sheet.activeCell && { ...sheet.activeCell },
       conditionalFormats: sheet.conditionalFormats
         ? sheet.conditionalFormats.map((rule) => structuredClone(rule))
         : undefined,
@@ -3908,6 +3967,7 @@ function validate_json_safe_snapshot(
     };
 
     if (normalized_sheet.merges === undefined) delete normalized_sheet.merges;
+    if (normalized_sheet.activeCell === undefined) delete normalized_sheet.activeCell;
     if (normalized_sheet.conditionalFormats === undefined)
       delete normalized_sheet.conditionalFormats;
     if (normalized_sheet.hyperlinks === undefined) delete normalized_sheet.hyperlinks;

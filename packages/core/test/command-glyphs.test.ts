@@ -66,12 +66,16 @@ describe("command glyphs", () => {
 
   it("gives every row of the built-in context menu and its submenus a glyph", () => {
     const host = mounted_host();
-    // A cell with a note, so Edit Note and Delete Note show, after a paste
-    // that can go to the shown rows only.
+    // A cell with a note, so Edit Note and Delete Note show, and with a link,
+    // so Open Hyperlink shows, after a paste that can go to the shown rows only.
     const grid = {
       getNote: () => "Check the Q3 total",
+      getActiveSheetCell: () => ({ sheet: "s1", row: 0, col: 0 }),
+      getHyperlink: () => ({ id: "l1" }),
       getCommandState: () => ({ disabled: true }),
       canPasteVisibleRows: () => true,
+      // A cell outside every pivot, so the cell menu opens, not the PivotTable menu.
+      getPivots: () => [],
     } as unknown as Grid;
     const menu = new ContextMenu(host, {}, DEFAULT_THEME, {} as GridActions, grid);
     menu.open({ cell: { sheet: "s1", row: 0, col: 0 }, clientX: 10, clientY: 10 });

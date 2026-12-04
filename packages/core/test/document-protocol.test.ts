@@ -111,6 +111,10 @@ function rich_snapshot(): WorkbookSnapshot {
                   fontSize: 18,
                   fontFamily: "Calibri Light",
                   verticalAlign: "top",
+                  align: "distributed",
+                  indent: 1,
+                  shrinkToFit: true,
+                  textRotation: -45,
                   numberFormat: "0.00%",
                 },
               },
@@ -234,6 +238,10 @@ describe("workbook document protocol", () => {
         fontSize: 18,
         fontFamily: "Calibri Light",
         verticalAlign: "top",
+        align: "distributed",
+        indent: 1,
+        shrinkToFit: true,
+        textRotation: -45,
         numberFormat: "0.00%",
       },
     });
@@ -328,6 +336,14 @@ describe("workbook document protocol", () => {
       {
         value: with_first_cell({ style: { verticalAlign: "center" } }),
         path: `${cell_path}.style.verticalAlign`,
+      },
+      {
+        value: with_first_cell({ style: { textRotation: 91 } }),
+        path: `${cell_path}.style.textRotation`,
+      },
+      {
+        value: with_first_cell({ style: { shrinkToFit: "yes" } }),
+        path: `${cell_path}.style.shrinkToFit`,
       },
       {
         value: with_first_cell({ style: { numberFormat: "0".repeat(256) } }),
@@ -684,6 +700,27 @@ describe("workbook document protocol", () => {
           (error) => error.path,
         ),
       ).toEqual([`operation.calculation.${field}`]);
+    }
+  });
+
+  it("accepts a workbook default font a cell style could name and rejects any other", () => {
+    const valid = { fontFamily: "等线", fontSize: (11 * 96) / 72 };
+    expect(validateWorkbookSnapshot(with_workbook({ defaultFont: valid })).ok).toBe(true);
+
+    const invalid: Array<[field: string, value: unknown]> = [
+      ["fontFamily", undefined],
+      ["fontFamily", 'Aptos", serif'],
+      ["fontSize", undefined],
+      ["fontSize", 0],
+      ["fontSize", Number.NaN],
+      ["fontSize", "11pt"],
+    ];
+    for (const [field, value] of invalid) {
+      const snapshot = validateWorkbookSnapshot(
+        with_workbook({ defaultFont: { ...valid, [field]: value } }),
+      );
+      if (snapshot.ok) throw new Error(`defaultFont.${field} = ${String(value)} accepted`);
+      expect(snapshot.errors.map((error) => error.path)).toEqual([`workbook.defaultFont.${field}`]);
     }
   });
 

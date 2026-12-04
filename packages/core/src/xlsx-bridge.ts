@@ -1,8 +1,9 @@
+import { withActiveCells } from "./active-cells.js";
 import { isDashboard } from "./dashboard.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
 import { SheetwriteStore } from "./store.js";
-import { autoFilterBody } from "./store/autofilter.js";
+import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
@@ -201,9 +202,12 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
   return {
-    snapshot: switched
-      ? { ...snapshot, workbook: { ...snapshot.workbook, activeSheet: active_sheet } }
-      : snapshot,
+    // And each sheet's active cell, which a grid keeps as view state.
+    snapshot: {
+      ...snapshot,
+      workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
+      sheets: withActiveCells(input, snapshot.sheets),
+    },
     context: { sourceTracked: hasAdmittedXlsxSource(store) },
     store,
   };
@@ -251,20 +255,29 @@ async function with_engine_content(
   };
 }
 
-/** The rows each sheet's AutoFilter hides now, which Excel stores as hidden rows. */
+/**
+ * The rows each sheet's AutoFilter and its tables' AutoFilters hide now,
+ * which Excel stores as hidden rows.
+ */
 function auto_filtered_rows(
   store: SheetwriteStore,
   sheets: readonly SheetSnapshot[],
 ): Map<SheetId, number[]> {
   const hidden = new Map<SheetId, number[]>();
   for (const sheet of sheets) {
-    if (!sheet.autoFilter || (sheet.filters?.length ?? 0) === 0) continue;
-    const { start, end } = autoFilterBody(sheet.autoFilter);
-    const rows: number[] = [];
-    for (let row = start; row <= end; row++) {
-      if (store.viewRowOf(sheet.id, row) === null) rows.push(row);
+    const rows = new Set<number>();
+    for (const { autoFilter: auto_filter, filters } of filterScopes(sheet)) {
+      if (!auto_filter || filters.size === 0) continue;
+      const { start, end } = autoFilterBody(auto_filter);
+      for (let row = start; row <= end; row++) {
+        if (store.viewRowOf(sheet.id, row) === null) rows.add(row);
+      }
     }
-    if (rows.length > 0) hidden.set(sheet.id, rows);
+    if (rows.size > 0)
+      hidden.set(
+        sheet.id,
+        [...rows].sort((left, right) => left - right),
+      );
   }
   return hidden;
 }

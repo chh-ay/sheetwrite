@@ -8,6 +8,7 @@ import type {
   CellStyle,
   CellValue,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition } from "./chart.js";
@@ -104,6 +105,14 @@ export interface Sheet {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body (0/undefined = none). */
   frozenCols?: number;
+  /**
+   * The cell that was active when the workbook was saved (Excel's
+   * `<selection activeCell>`), as a sheet row and column. The grid opens the
+   * sheet on it; without it, on the top-left cell. It is view state: moving
+   * the selection never changes it through an operation, and a grid writes
+   * its own active cell only when it saves (`exportSnapshot`, XLSX export).
+   */
+  activeCell?: { row: number; col: number };
   /** Native workbook tables anchored to this stable worksheet identity. */
   tables?: WorkbookTable[];
   /** Charts anchored to this sheet; series sources use stable sheet IDs. */
@@ -119,93 +128,6 @@ export interface SortKey {
   col: number;
   /** `true` sorts smallest first (A to Z for text); `false` the reverse. */
   ascending: boolean;
-}
-
-/**
- * One column's filter predicate. All active column filters AND together;
- * matching is against the cell's resolved value (text or number).
- */
-export type ColumnFilter =
-  | { kind: "values"; values: readonly CellScalar[] }
-  | { kind: "contains"; text: string; matchCase?: boolean }
-  | { kind: "compare"; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq"; value: number }
-  | { kind: "empty" }
-  | { kind: "nonEmpty" }
-  | CustomColumnFilter
-  | { kind: "dynamic"; type: DynamicDateFilter };
-
-/**
- * An Excel Date Filter that needs no value. It picks dates relative to today,
- * as the computer's clock gives it when the filter applies (`today`,
- * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates in a
- * quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as All Dates in
- * the Period. Weeks start on Sunday. The names are those of Excel's XLSX
- * `dynamicFilter`.
- */
-export type DynamicDateFilter =
-  | "tomorrow"
-  | "today"
-  | "yesterday"
-  | "nextWeek"
-  | "thisWeek"
-  | "lastWeek"
-  | "nextMonth"
-  | "thisMonth"
-  | "lastMonth"
-  | "nextQuarter"
-  | "thisQuarter"
-  | "lastQuarter"
-  | "nextYear"
-  | "thisYear"
-  | "lastYear"
-  | "yearToDate"
-  | "Q1"
-  | "Q2"
-  | "Q3"
-  | "Q4"
-  | "M1"
-  | "M2"
-  | "M3"
-  | "M4"
-  | "M5"
-  | "M6"
-  | "M7"
-  | "M8"
-  | "M9"
-  | "M10"
-  | "M11"
-  | "M12";
-
-/**
- * Excel's custom AutoFilter: one or two conditions joined by AND or OR. A
- * condition matches as a COUNTIF criterion does: text compares without case,
- * and `*` and `?` in text are wildcards (`~` escapes them).
- */
-export interface CustomColumnFilter {
-  kind: "custom";
-  /** How the two conditions combine; ignored with one condition. */
-  join: "and" | "or";
-  conditions: readonly [FilterCondition] | readonly [FilterCondition, FilterCondition];
-}
-
-/** One condition of a {@link CustomColumnFilter}. */
-export interface FilterCondition {
-  /**
-   * The comparison. `beginsWith`, `endsWith`, `contains` and `notContains`
-   * take text; the others take a number (a date is its serial) or text.
-   */
-  op:
-    | "eq"
-    | "neq"
-    | "gt"
-    | "gte"
-    | "lt"
-    | "lte"
-    | "beginsWith"
-    | "endsWith"
-    | "contains"
-    | "notContains";
-  value: number | string;
 }
 
 /** Excel's AutoFilter on a sheet: filter buttons on the first row of `range`. */
@@ -240,6 +162,19 @@ export interface CalculationSettings {
   maxChange: number;
 }
 
+/**
+ * The workbook's default font: the font of Excel's Normal cell style. Cells
+ * without their own font family or size use it, on screen and in XLSX files.
+ * A workbook without one paints those cells in `Theme.font` and saves them
+ * as Calibri 11.
+ */
+export interface WorkbookFont {
+  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  fontFamily: string;
+  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  fontSize: number;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -252,6 +187,8 @@ export interface Workbook {
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
+  /** Font of cells without their own family or size; absent means `Theme.font`. */
+  defaultFont?: WorkbookFont;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -669,6 +606,8 @@ export interface SheetSnapshot {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body; absent or 0 means none. */
   frozenCols?: number;
+  /** See `Sheet.activeCell`. */
+  activeCell?: { row: number; col: number };
   /** Height and hidden state of rows that differ from the default, as `[row, metadata]` pairs. */
   rowMeta?: Array<[row: number, meta: RowMetadata]>;
   /** Merged-cell regions; covered cells render and export from the top-left cell. */
@@ -826,6 +765,8 @@ export interface WorkbookSnapshot {
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;
+    /** Font of cells without their own family or size; omitted when the workbook has none. */
+    defaultFont?: WorkbookFont;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */
@@ -839,6 +780,11 @@ export interface WorkbookSnapshot {
 
 /** Exhaustive serializable operation union for workbook mutations. */
 export type DocumentOp =
+  /**
+   * Write a cell's value, reference or formula. `style` replaces the cell's
+   * style; left out, the cell keeps its style, as entering a value or formula
+   * does in Excel, and `{}` removes it.
+   */
   | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
   | { op: "setBlock"; range: Range; block: PackedCellBlock }

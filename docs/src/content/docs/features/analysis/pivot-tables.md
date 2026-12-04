@@ -106,9 +106,26 @@ it does not create a pivot table.
 
 ## Insert and edit in the grid
 
-Grids with the ribbon have **Insert › PivotTable**. It takes the selection, or
-the table that holds it, as the source, and asks for the destination: a new
-sheet or a cell. Then the PivotTable Fields panel opens in the side panel.
+Grids with the ribbon have **Insert › PivotTable**. Its dialog works like
+Excel's Create PivotTable dialog:
+
+- **Table/Range** starts with the data to analyze: the table that holds the
+  selection, the selected range, or, with one cell selected, the current
+  region around it (the block of filled cells that Ctrl+A selects). Type a
+  table name or a range such as `Sheet1!$A$1:$D$20` to change it.
+- **Use this workbook's Data Model** starts from the workbook's tables and
+  their relationships, with the table on the many side as the base.
+- **Add this data to the Data Model** makes a table source a model source, so
+  the field list also offers related tables and measures. A plain range has to
+  be formatted as a table first.
+- **New worksheet** puts the pivot at A3 of a new sheet, to the left of the
+  active sheet; **Existing worksheet** at the cell typed in **Location**. A
+  location inside another pivot's output is refused with Excel's "A PivotTable
+  report cannot overlap another PivotTable report."
+
+A pivot with no fields shows Excel's box with its name and "To build a
+report, choose fields from the PivotTable Field List". The PivotTable Fields
+panel opens in the side panel.
 
 The panel is laid out like Excel's PivotTable Fields pane: the source fields,
 each with a checkbox, above the **Filters**, **Columns**, **Rows** and
@@ -130,9 +147,9 @@ each with a checkbox, above the **Filters**, **Columns**, **Rows** and
   field sets its custom name, its aggregation and the number format of its
   value cells: a category (Number, Currency, Percentage, Scientific) or a
   custom format code. A new value field shows General, as in Excel.
-- Each change is one undo step. Select a cell in a pivot's output, or
-  right-click it and choose **Show Field List**, to open its PivotTable Fields panel again.
-  Hosts can do the same with `grid.actions.showPivotFields()`.
+- Each change is one undo step. Select a cell in a pivot's output to open its
+  PivotTable Fields panel again. Hosts can do the same with
+  `grid.actions.showPivotFields()`.
 - A pivot over a table also lists the columns of related tables. See
   [Pivots across related tables](/docs/features/analysis/data-model/#pivots-across-related-tables).
 - The pivot's header shows Excel's field buttons. See [Filter and sort from the header](#filter-and-sort-from-the-header).
@@ -167,6 +184,41 @@ A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
 shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
+
+## Right-click, double-click and type in a pivot
+
+A pivot's output is read-only, so the grid gives its cells Excel's PivotTable
+commands instead of the cell commands
+([Overview of PivotTables and PivotCharts](https://support.microsoft.com/en-us/excel/overview-of-pivottables-and-pivotcharts)):
+
+- **Right-click** a pivot cell for the PivotTable menu: **Copy**, **Format
+  Cells…**, **Number Format…** (on a value), **Refresh**, then on an item's
+  label **Sort**, **Filter** (**Clear Filter From "Field"**, **Keep Only
+  Selected Items**, **Hide Selected Items**), **Subtotal "Field"** and
+  **Move**; **Remove "Field"**; on a value **Summarize Values By** and **Show
+  Details**; **Field Settings…** or **Value Field Settings…**; and **Show
+  Field List** or **Hide Field List**. Insert, Delete and Clear Contents are
+  not offered. A read-only grid offers **Copy** only.
+- **Double-click** a value, or choose **Show Details**, to list the source
+  rows behind it on a new sheet, left of the pivot's, as a table
+  ([Expand, collapse, or show details](https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart)).
+  A row is listed when its items are those of the value, it passes the
+  pivot's filters, and the items it falls under are shown, so a label or
+  value filter leaves its rows out of a grand total's details too. Set
+  `enableShowDetails: false` on the definition (Excel's **Enable show
+  details**) to turn this off. Double-click a field's or a value's caption
+  for its settings. A double-click never opens the cell editor in a pivot.
+- **Type** over a value field's caption, such as **Sum of Revenue**, to give
+  it a custom name. As in Excel, a source field's name is refused. Other
+  output cells cannot be changed.
+- While entering a formula, **point** at a pivot value to insert
+  `GETPIVOTDATA(...)` for it, as Excel's **Generate GetPivotData** does. Set
+  `generateGetPivotData: false` in the grid's config to insert the plain cell
+  reference instead.
+
+**Refresh** keeps Excel's place in the menu, but a computed pivot is always
+current: it recomputes as its source changes. On a pivot that shows output a
+file saved, it replaces that output with the computed one.
 
 ## Styles
 
@@ -273,7 +325,9 @@ saved output because it no longer matches the changed definition.
 ## Output
 
 The output starts at the anchor and fills cells to the right and down, like a
-spill. If source cells, formulas, another spill or another pivot are in the
+spill. On a spreadsheet, a sheet with fewer rows or columns than the output
+needs grows to fit, in the same undo step as the `setPivot`; a data grid keeps
+its size. If source cells, formulas, another spill or another pivot are in the
 way, the anchor shows `#SPILL!`. The pivot appears when the blocking cells are
 cleared. Output that would cover its own source also shows `#SPILL!`.
 
@@ -352,6 +406,12 @@ and saved. Supported definitions are written as native XLSX pivot tables and
 caches. Definitions that cannot be written natively are preserved in Sheetwrite
 metadata, with a warning. Export also writes their current output as cells with
 its number formats, so Excel shows the values but does not recalculate them.
+
+A value field's % of Row Total, % of Column Total, % of Grand Total and Index
+are written as Excel writes them: the data field's `showDataAs`, and for a share
+without its own format the built-in `0.00%` format. The other Show Values As
+calculations need a base field or Excel 2010 extensions, so a pivot that uses
+one stays in metadata.
 
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
 removes them from ordinary source cells. The default engine installs those

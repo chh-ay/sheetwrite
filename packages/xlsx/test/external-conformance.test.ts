@@ -22,6 +22,7 @@ import {
   book,
   collectWarnings,
   editParts,
+  partText,
   patchEntries,
   range,
   sheet,
@@ -301,7 +302,7 @@ describe("pinned external XLSX behavioral vectors", () => {
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
   // https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64
-  it("ports cases 30-31: imports scoped ranges and constant and dynamic names, and reports the union name it cannot read", async () => {
+  it("ports cases 30-31: imports scoped ranges and constant, dynamic and union names", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
@@ -327,15 +328,15 @@ describe("pinned external XLSX behavioral vectors", () => {
       { name: "Sheet1Ref", scope: sheet2, range: range(sheet2, 0, 0) },
       { name: "GlobalValue", formula: "=9.99" },
       { name: "Dynamic", formula: "=OFFSET(Sheet1!$A$1,0,0,2,1)" },
+      { name: "Union", formula: "=Sheet1!$A$1,Sheet1!$A$3" },
     ]);
-    // Excel keeps a union name; Sheetwrite reads a union only in parentheses, so it drops
-    // this one with a warning (#1482). It has no print setup, so the print area goes too.
-    expect(warnings).toHaveLength(2);
-    expect(warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "unsupported-feature", name: "_xlnm.Print_Area" }),
-        expect.objectContaining({ code: "unsupported-feature", name: "Union" }),
-      ]),
+    // It has no print setup, so the print area goes.
+    expect(warnings).toEqual([
+      expect.objectContaining({ code: "unsupported-feature", name: "_xlnm.Print_Area" }),
+    ]);
+    // Excel writes a union name without parentheses, and so does the export.
+    expect(partText(await backend.toXlsxWorkbook(imported), "xl/workbook.xml")).toContain(
+      '<definedName name="Union">Sheet1!$A$1,Sheet1!$A$3</definedName>',
     );
   });
 

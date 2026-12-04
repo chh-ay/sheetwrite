@@ -7,13 +7,33 @@
 use super::*;
 
 /// Argument errors keep their code across families, and the empty
-/// aggregates, lazy branches and arity rules give Excel's results.
+/// aggregates, lazy branches and arity rules give Excel's results. AND, OR
+/// and XOR skip the text in `C1` and the empty `C2:C3`, and with no logical
+/// value left they are `#VALUE!`, as their Microsoft Support pages say.
+/// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
+/// and COUNTA pages say; the counting functions that read cells do too.
 #[allow(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(
-        &[&["1", "10"], &["2", "20"], &["3", "30"]],
         &[
+            &["1", "10", "x", "4"],
+            &["2", "20", "", "=NA()"],
+            &["3", "30", "", "8"],
+            &["", "", "", "=1/0"],
+        ],
+        &[
+            ("=COUNT(D1:D4)", "2"),
+            ("=COUNTA(D1:D4)", "4"),
+            ("=COUNT(D2)", "0"),
+            ("=COUNTA(D2)", "1"),
+            ("=COUNT(D1:D4,NA(),5)", "3"),
+            ("=COUNTA(D1:D4,1/0)", "5"),
+            ("=COUNTBLANK(D1:D5)", "1"),
+            ("=SUBTOTAL(2,D1:D4)", "2"),
+            ("=SUBTOTAL(3,D1:D4)", "4"),
+            ("=SUBTOTAL(102,D1:D4)", "2"),
+            ("=SUBTOTAL(103,D1:D4)", "4"),
             ("=ROUND(\"x\",2)", "#VALUE!"),
             ("=ROUND(1,\"x\")", "#VALUE!"),
             ("=ROUND(1,400)", "#NUM!"),
@@ -57,8 +77,13 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=MAX(\"x\")", "#VALUE!"),
             ("=MIN()", "0"),
             ("=MAX()", "0"),
-            ("=AND()", "TRUE"),
-            ("=OR()", "FALSE"),
+            ("=AND()", "#VALUE!"),
+            ("=OR()", "#VALUE!"),
+            ("=AND(C1:C3,TRUE)", "TRUE"),
+            ("=OR(C1,FALSE)", "FALSE"),
+            ("=XOR(C1:C3,TRUE)", "TRUE"),
+            ("=OR(C2)", "#VALUE!"),
+            ("=AND(FALSE,\"not-bool\")", "#VALUE!"),
             ("=SIGN(0)", "0"),
             ("=POWER(2)", "#VALUE!"),
             ("=PRODUCT()", "#VALUE!"),
@@ -70,8 +95,11 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=ISERR(NA())", "FALSE"),
             ("=XOR(TRUE,FALSE,TRUE)", "FALSE"),
             ("=TODAY(1)", "#VALUE!"),
+            ("=PI(1/0)", "#VALUE!"),
             ("=COUNTIF(A1:A2)", "#VALUE!"),
             ("=COUNTIF(1,\">0\")", "#VALUE!"),
+            // A value where a reference must be, which Excel refuses at entry.
+            ("=COUNTBLANK(0)", "#VALUE!"),
             ("=COUNTIF(A1:A2,1/0)", "#DIV/0!"),
             ("=COUNTIFS()", "#VALUE!"),
             ("=COUNTIFS(A1:A2,\">0\",B1:B3,\">0\")", "#VALUE!"),
@@ -111,6 +139,10 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             &["a~b", "4", "1"],
         ],
         &[
+            // Empty or blank text is not a number, in arithmetic and in SUM.
+            ("=\"\"+1", "#VALUE!"),
+            ("=\" \"*2", "#VALUE!"),
+            ("=SUM(\"\",1)", "#VALUE!"),
             // A group separator, a percent and a date read alike everywhere.
             ("=VALUE(\"1,000\")", "1000"),
             ("=\"1,000\"+0", "1000"),

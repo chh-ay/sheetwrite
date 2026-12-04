@@ -100,6 +100,7 @@ As in Excel, each of these keys checks a formula before it stores it ([How to av
 
 - When only closing parentheses are missing at the end, they are added: `=SUM(A1:A3` stores `=SUM(A1:A3)`.
 - Any other syntax error stores nothing. A message says "There's a problem with this formula." and names the problem, for example "This ) has no matching (.". After OK the edit stays open with the problem selected, so you can fix it; Escape cancels the edit as usual. Enter in the formula bar does the same, and the bar keeps the focus.
+- A call of a known function with the wrong number of arguments (`=PI(1)`, `=AND()`) and a value where an argument must be a reference (`=COUNTIF(1/0,">1")`, `=ROW(1)`, `=OFFSET(1,0,0)`) are refused the same way, with "PI takes at most 0 arguments." or "COUNTIF needs a reference here, such as A1:A10, not a value.". A workbook or API call that holds such a formula still loads it, and its cell shows `#VALUE!`.
 
 An unknown function name is not a syntax error: `=SUMM(A1:A3)` is stored and the cell shows `#NAME?`, as in Excel.
 
