@@ -64,6 +64,7 @@ export const ICON_NAMES = [
   "nextNote",
   "showHideNote",
   "showAllNotes",
+  "openHyperlink",
   "insert",
   "delete",
   "format",

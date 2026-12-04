@@ -81,7 +81,11 @@ function snapshot_columns(
         // still represents the metadata width; native edits remain authoritative.
         if (
           property === "width" &&
-          value === columnWidthPixels(columnWidthCharacters(meta_column.width))
+          value ===
+            columnWidthPixels(
+              columnWidthCharacters(meta_column.width, styles.digitWidth),
+              styles.digitWidth,
+            )
         )
           continue;
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });

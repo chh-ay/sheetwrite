@@ -94,8 +94,8 @@ These `CellStyle` fields control text. All of them are optional.
 
 | Field | Type | Effect |
 | --- | --- | --- |
-| `fontFamily` | `string` | One font family, for example `"Calibri"`. The theme font is the fallback. |
-| `fontSize` | `number` | Font size in CSS pixels. |
+| `fontFamily` | `string` | One font family, for example `"Calibri"`. Without one, the cell uses the [workbook default font](/docs/features/formatting/styles/#the-workbook-default-font), else the theme font. |
+| `fontSize` | `number` | Font size in CSS pixels. Without one, the cell uses the workbook default font's size, else the theme font's. |
 | `bold` | `boolean` | Bold text. |
 | `italic` | `boolean` | Italic text. |
 | `underline` | `boolean` | Underlined text. |
@@ -110,7 +110,7 @@ Paint, column auto-fit, snapshots, the clipboard and hyperlink styles all honor 
 
 ### Font family names
 
-`fontFamily` names one family. Sheetwrite draws it before the theme font's families, so a font that the browser does not have falls back to the theme font.
+`fontFamily` names one family. Sheetwrite draws it before the families of the cell's default font (the workbook default font and its fallbacks, else the theme font), so a font that the browser does not have falls back to them.
 
 A valid name has 1 to 128 characters: letters, digits, spaces, `.`, `_` and `-`. It starts with a letter or a digit and does not end in a space. `isCellFontFamily(value)` from `@sheetwrite/core` applies this rule. The same rule guards snapshots, hyperlinks, the clipboard and XLSX import.
 

@@ -91,7 +91,7 @@ function VaultAnswer() {
                 <b>{nf(excel_recorded)}</b> recorded from Excel
               </span>
               <span>
-                <b>{nf(TEST_SET.regressions)}</b> regressions
+                <b>{nf(TEST_SET.excelDifferences)}</b> differ from Excel
               </span>
               <Show when={TEST_SET.knownDifferences > 0}>
                 <span>
@@ -134,6 +134,17 @@ function VaultGaps() {
             No results from {spokenList(OTHER_APPS.map((app) => app.label))} are recorded yet. Every
             pass compares Sheetwrite with an expected value Sheetwrite generated, not with another
             app.
+          </span>
+        </p>
+      </Show>
+      <Show when={TEST_SET.excelRecordedChecks > 0}>
+        <p class="sw-vault-gap" data-gap="excel">
+          <Icon name="info" />
+          <span>
+            <b>{nf(TEST_SET.excelRecordedChecks)} checks have a result recorded from Excel.</b>{" "}
+            {TEST_SET.excelDifferences === 0
+              ? "Every one matches the expected value."
+              : `${nf(TEST_SET.excelDifferences)} differ from the expected value; choose "${OUTCOME_LABELS.regression}" to list them.`}
           </span>
         </p>
       </Show>
@@ -206,10 +217,14 @@ function CheckDetail(props: Readonly<{ entry: CompatibilityResultCase; onClose?:
         <dd>
           <Show fallback="No recorded result yet" when={reviewed().length > 0}>
             {spokenList(
-              reviewed().map(
-                (observation) =>
-                  `${OTHER_APPS.find((app) => app.id === observation.testedApp)?.label ?? observation.testedApp} ${observation.differences.length === 0 ? "matches" : "differs"}`,
-              ),
+              reviewed().map((observation) => {
+                const app =
+                  OTHER_APPS.find((candidate) => candidate.id === observation.testedApp)?.label ??
+                  observation.testedApp;
+                return observation.differences.length === 0 || observation.result === undefined
+                  ? `${app} matches`
+                  : `${app} differs: ${expectedText(observation.result)}`;
+              }),
             )}
           </Show>
         </dd>

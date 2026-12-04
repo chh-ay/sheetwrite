@@ -70,6 +70,11 @@ For `pointerType: "touch"` the policy is:
 | Drag starting on a row/column resize boundary | Resize (pointer captured). |
 | Drag starting on the border of a multi-cell selection (±6px band) | Extend the selection (pointer captured). |
 | Double-tap on a cell | Begin editing (the browser's synthesized `dblclick`). |
+| Tap on the active cell | Open the cell menu over the selection, as a right-click does, once the double-tap window (300 ms) has passed. As in Excel for iPad, where a tap opens a cell's Edit menu ([Excel for iPad touch guide](https://support.microsoft.com/en-us/excel/excel-for-ipad-touch-guide)). |
+| Tap on a selected chart | Open the chart's menu: **Edit chart** and **Delete chart**. |
+| **Edit chart** on a selected chart's frame | Open the Chart panel. The button shows on a coarse pointer only. |
+
+The cell menu is the touch route to its commands, such as **New Note**, **Show Field List** on a pivot, and **Open Hyperlink**, which a mouse also reaches with Ctrl+click on the link.
 
 ## Mouse and pen
 
@@ -83,7 +88,7 @@ Touch has no options of its own. The gestures above follow the same settings as 
 
 - A `pointercancel` (for example, when the browser reclaims the gesture) abandons the drag without committing.
 - The scroller sets `touch-action: pan-x pan-y`. This keeps native panning but disables double-tap zoom. A drag the grid captures cancels its `touchstart`, so the browser does not pan instead.
-- A long press on a cell does not open the context menu.
+- A long press opens the cell or chart menu only where the browser fires `contextmenu` for one, such as Chrome on Android; iOS Safari does not. A tap on the active cell or the selected chart works in both.
 
 ## See also
 

@@ -1553,7 +1553,7 @@ test("Insert › Chart over Date, Units and Revenue puts the chart in view besid
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("Insert › Chart shows the new chart selected, in the cells on screen and under no panel", async ({
+  test("Insert › Chart shows the new chart selected, in the cells on screen and under no panel, and touch reaches its menu and panel without a long press", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
@@ -1581,6 +1581,32 @@ test.describe("on a phone", () => {
     );
     expect(hits, JSON.stringify({ chart, points })).toEqual(points.map(() => true));
     await expect_chart_over_selection(page, 0);
+
+    // iOS opens no menu on a long press. A tap on the selected chart opens
+    // its menu, and the Edit chart button on its frame opens its panel.
+    const frame = page.locator("[data-chart-id]").first();
+    await frame.tap();
+    const menu = page.locator(".sheetwrite-context-menu");
+    await expect(menu.getByText("Delete chart")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await frame.getByRole("button", { name: "Edit chart" }).tap();
+    await expect(page.locator(".sheetwrite-panel")).toBeVisible();
+  });
+
+  test("a tap on the active cell opens the cell menu, as a right-click does", async ({ page }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await select(page, "C5");
+    const scroller = page.locator(".sheetwrite-scroller").first();
+    await scroller.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const target = await cell_middle(page, 4, 2);
+    await page.touchscreen.tap(target.x, target.y);
+    const menu = page.locator(".sheetwrite-context-menu");
+    await expect(menu.getByText("New Note")).toBeVisible();
+    expect(
+      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getActiveSheetCell()),
+    ).toEqual({ sheet: "sales", row: 4, col: 2 });
   });
 
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
