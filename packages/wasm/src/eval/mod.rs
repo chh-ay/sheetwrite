@@ -1,5 +1,4 @@
 //! Formula recompute: dependency index, affected-set growth, evaluation.
-// TEMP: shifts this file's panic locations to measure CI after a one-file Rust change.
 
 #[cfg(feature = "analysis")]
 pub(crate) mod analysis;
