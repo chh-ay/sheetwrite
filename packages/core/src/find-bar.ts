@@ -1,5 +1,6 @@
 import { colToA1 } from "./a1.js";
 import { actionFeedbackFor } from "./action-feedback.js";
+import { dropdown, type Dropdown } from "./dropdown.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";
@@ -603,9 +604,9 @@ export class FindBar {
    */
   private build_options(): {
     panel: HTMLDivElement;
-    within: HTMLSelectElement;
-    searchBy: HTMLSelectElement;
-    lookIn: HTMLSelectElement;
+    within: Dropdown;
+    searchBy: Dropdown;
+    lookIn: Dropdown;
     matchCase: HTMLInputElement;
     wholeCell: HTMLInputElement;
   } {
@@ -671,7 +672,7 @@ export class FindBar {
   }
 
   /** Show the options, then focus `control`, or toggle a checkbox, as Alt+letter does in Excel. */
-  private focus_option(control: HTMLSelectElement | HTMLInputElement, toggle = false): void {
+  private focus_option(control: Dropdown | HTMLInputElement, toggle = false): void {
     if (this.elements?.options.hidden) this.toggle_options();
     control.focus();
     if (toggle) control.click();
@@ -819,34 +820,21 @@ export class FindBar {
     return row;
   }
 
-  /** A label and its select, two cells of the options grid; `access_key` is Excel's Alt letter. */
+  /** A label and its dropdown, two cells of the options grid; `access_key` is Excel's Alt letter. */
   private select(
     panel: HTMLDivElement,
     text: string,
     access_key: string,
     choices: readonly (readonly [value: string, label: string])[],
-  ): HTMLSelectElement {
-    const select = document.createElement("select");
+  ): Dropdown {
+    const select = dropdown(choices, choices[0]?.[0] ?? "");
     select.id = unique_id("option");
     select.setAttribute("aria-keyshortcuts", `Alt+${access_key}`);
-    for (const [value, name] of choices) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = name;
-      select.appendChild(option);
-    }
     const label = document.createElement("label");
     label.className = "sheetwrite-find-option";
     label.htmlFor = select.id;
     label.textContent = text;
-    // The select primitive wraps the native select and draws its chevron.
-    const box = document.createElement("span");
-    box.className = "sheetwrite-select";
-    const chevron = document.createElement("span");
-    chevron.className = "sheetwrite-chevron";
-    chevron.setAttribute("aria-hidden", "true");
-    box.append(select, chevron);
-    panel.append(label, box);
+    panel.append(label, select);
     return select;
   }
 

@@ -7,6 +7,7 @@
 // with Excel's update options (pivot-update.ts); Defer Layout Update holds
 // the changes until Update.
 
+import { dropdown } from "../dropdown.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -34,7 +35,6 @@ import {
   panelTextInput,
   rebuildPanel,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
 import {
@@ -931,7 +931,7 @@ function settings_form(
     apply = filter_settings(form, pivot, index, field, field_name, first_key, actions);
   } else {
     const select = panelControl(
-      selectOf(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
+      dropdown(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
     );
     select.setAttribute("aria-label", `Sort ${field_name}`);
     form.appendChild(panelField("Sort", select, first_key).element);

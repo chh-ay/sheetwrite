@@ -8,6 +8,8 @@ Several people can edit one workbook at the same time (real-time collaboration) 
 
 <CollaborationFlow />
 
+`SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator` and `rebaseDocumentOperations` come from `@sheetwrite/core/sync`, so a grid that does not sync never loads them. Before 0.8.0 they came from `@sheetwrite/core`; see [Upgrade to 0.8.0](/docs/start/upgrade-to-0-8-0/).
+
 ## Load, mount, queue, and acknowledge
 
 ```ts prelude="collaboration" partial="requires the grid and sync from Full setup, loaded at server version 41" title="Queue two edits, then flush them"
@@ -41,10 +43,10 @@ Result with a server that applies both commits: the grid shows both edits at onc
 import {
   createGridFromSnapshot,
   initSheetwrite,
-  SyncCoordinator,
   type PersistenceAdapter,
   type RemoteOperationSource,
 } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 import "@sheetwrite/core/styles.css";
 
 declare const persistenceAdapter: PersistenceAdapter; // see the HTTP adapter below
@@ -240,7 +242,7 @@ Await `coordinator.ready()` before declaring startup synchronized. Use `initialC
 The browser IndexedDB implementation is intentionally isolated from Node and SSR entrypoints:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import { SyncCoordinator } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 
 const pendingStorage = new IndexedDbPendingCommitStorage({
@@ -308,7 +310,8 @@ moves the queue onto the server head, and emits `recovered`; call
 `sync.flush()` to resend:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import type { PersistenceCommitResponse, SyncConflictReloadReason } from "@sheetwrite/core";
+import type { PersistenceCommitResponse } from "@sheetwrite/core";
+import type { SyncConflictReloadReason } from "@sheetwrite/core/sync";
 
 /** Host fallback: the rebase-and-remount recipe below. */
 declare function reloadSession(
@@ -332,13 +335,8 @@ clear the old durable IDs, remount, and submit the safe results as new
 mutations:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import {
-  createGridFromSnapshot,
-  rebaseDocumentOperations,
-  SyncCoordinator,
-  type Grid,
-  type PersistenceCommitResponse,
-} from "@sheetwrite/core";
+import { createGridFromSnapshot, type Grid, type PersistenceCommitResponse } from "@sheetwrite/core";
+import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
 
 type ConflictResponse = Extract<PersistenceCommitResponse, { status: "conflict" }>;
 interface SyncSession {

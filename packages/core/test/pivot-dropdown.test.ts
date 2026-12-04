@@ -186,4 +186,28 @@ describe("a pivot field dropdown's filter choices", () => {
     dialog.querySelector("form")?.requestSubmit();
     expect(filters_of(grid)).toEqual([[], [{ field: REGION, op: "beginsWith", value: "N" }], []]);
   });
+
+  it("takes the Label Filter condition chosen in its dropdown", () => {
+    const { grid, host } = mount();
+    const dialog = open(host);
+    named(dialog, "Label Filters").click();
+    named(dialog, "Begins With…").click();
+    const condition = dialog.querySelector<HTMLButtonElement>(
+      '[role="combobox"][aria-label="Condition"]',
+    );
+    const value = dialog.querySelector<HTMLInputElement>('input[aria-label="Value"]');
+    if (!condition || !value) throw new Error("the Label Filter dialog has no condition or value");
+    condition.focus();
+    // Typing "e" opens the list on the next option that starts with it, and Enter chooses it.
+    for (const key of ["e", "Enter"]) {
+      condition.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    }
+    expect(condition.value).toBe("endsWith");
+    expect(condition.textContent).toBe("ends with");
+    value.value = "st";
+    dialog.querySelector("form")?.requestSubmit();
+    expect(filters_of(grid)).toEqual([[], [{ field: REGION, op: "endsWith", value: "st" }], []]);
+  });
 });

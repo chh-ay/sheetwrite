@@ -1,6 +1,6 @@
 import { type ActionState, createActionGuard } from "@docs/lib/action-guard.js";
 import type { ShowcaseDatabaseStats } from "@docs/showcases/showcase-database.js";
-import type { SyncStateSnapshot } from "@sheetwrite/core";
+import type { SyncStateSnapshot } from "@sheetwrite/core/sync";
 import { createSignal } from "solid-js";
 
 import type { DatabaseEngine } from "./engine.js";

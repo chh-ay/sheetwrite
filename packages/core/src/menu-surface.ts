@@ -66,3 +66,16 @@ export function fitPopup(
   surface.style.maxHeight = `${Math.max(room_below, room_above)}px`;
   return surface.getBoundingClientRect();
 }
+
+/**
+ * Scroll only the surface to show an element of a popup, when the surface is
+ * taller than its maximum height. `scrollIntoView` and a focus scroll can also
+ * scroll the document (WebKit does, even for a fixed surface); that moves the
+ * trigger, which closes the popup.
+ */
+export function showInSurface(surface: HTMLElement, element: HTMLElement): void {
+  const shown = surface.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  if (box.top < shown.top) surface.scrollTop -= shown.top - box.top;
+  else if (box.bottom > shown.bottom) surface.scrollTop += box.bottom - shown.bottom;
+}
