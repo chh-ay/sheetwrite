@@ -129,6 +129,8 @@ export const ICON_NAMES = [
   "colorScales",
   "iconSets",
   "clearRules",
+  "newRule",
+  "manageRules",
   "getData",
   "refreshAll",
   "queries",

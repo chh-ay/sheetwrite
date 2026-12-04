@@ -206,16 +206,33 @@ The ribbon's **Home › Styles › Conditional Formatting** menu has Excel's sub
 
 | Submenu | Commands |
 | --- | --- |
-| Highlight Cells Rules | Greater Than…, Less Than…, Between…, Equal To…, Text that Contains…, A Date Occurring…, Duplicate Values… |
-| Top/Bottom Rules | Top 10 Items…, Top 10%…, Bottom 10 Items…, Bottom 10%…, Above Average…, Below Average… |
-| Data Bars | Six colours, each with a gradient or a solid fill: bars from the lowest to the highest number (`autoMin`, `autoMax`). A gradient bar has a border in its colour. |
-| Color Scales | Excel's twelve scales: three colours at the lowest number, the 50th percentile and the highest, or two colours at the lowest and the highest. |
-| Icon Sets | Excel's twenty sets, Directional, Shapes, Indicators and Ratings, with bands at equal percents (33 and 67 for three icons). |
+| Highlight Cells Rules | Greater Than…, Less Than…, Between…, Equal To…, Text that Contains…, A Date Occurring…, Duplicate Values…, More Rules… |
+| Top/Bottom Rules | Top 10 Items…, Top 10%…, Bottom 10 Items…, Bottom 10%…, Above Average…, Below Average…, More Rules… |
+| Data Bars | Six colours, each with a gradient or a solid fill: bars from the lowest to the highest number (`autoMin`, `autoMax`). A gradient bar has a border in its colour. More Rules… |
+| Color Scales | Excel's twelve scales: three colours at the lowest number, the 50th percentile and the highest, or two colours at the lowest and the highest. More Rules… |
+| Icon Sets | Excel's twenty sets, Directional, Shapes, Indicators and Ratings, with bands at equal percents (33 and 67 for three icons). More Rules… |
+| New Rule… | Excel's New Formatting Rule dialog. |
 | Clear Rules | Clear Rules from Selected Cells takes the selection out of every rule; a rule that keeps cells on both sides keeps them as one rule over several areas. Clear Rules from Entire Sheet removes every rule of the sheet. |
+| Manage Rules… | Excel's Conditional Formatting Rules Manager. |
 
-The commands with **…** open Excel's small dialog: the value, two values for Between, a rank for Top/Bottom, a date period or Duplicate/Unique, and **with** one of Excel's formats (Light Red Fill with Dark Red Text, the default, Yellow Fill with Dark Yellow Text, Green Fill with Dark Green Text, Light Red Fill, Red Text, Red Border). A typed value is read as Excel reads it: a number, a formula when it starts with `=`, else text. Relative references in a typed formula are read from the active cell, and the rule stores them for its top-left cell. OK keeps the dialog open, with a message, while a box is empty or a rank is not a whole number from 1 to 1,000 (100 for a percent).
+The commands with **…** in Highlight Cells Rules and Top/Bottom Rules open Excel's small dialog: the value, two values for Between, a rank for Top/Bottom, a date period or Duplicate/Unique, and **with** one of Excel's formats (Light Red Fill with Dark Red Text, the default, Yellow Fill with Dark Yellow Text, Green Fill with Dark Green Text, Light Red Fill, Red Text, Red Border) or **Custom Format…**, which opens Format Cells. A typed value is read as Excel reads it: a number, a formula when it starts with `=`, else text. Relative references in a typed formula are read from the active cell, and the rule stores them for its top-left cell. OK keeps the dialog open, with a message, while a box is empty or a rank is not a whole number from 1 to 1,000 (100 for a percent).
 
-Excel previews a rule on the sheet while its dialog is open; Sheetwrite applies it on OK.
+**New Rule…** and **More Rules…** open New Formatting Rule. More Rules… opens it on its submenu's rule type: Format only cells that contain for Highlight Cells Rules, Format only top or bottom ranked values for Top/Bottom Rules, and Format all cells based on their values with Data Bar, 2-Color Scale or Icon Sets. The six rule types are Excel's:
+
+| Rule type | Edits |
+| --- | --- |
+| Format all cells based on their values | 2-Color Scale and 3-Color Scale: each point's type (Lowest Value, Number, Percent, Formula, Percentile, Highest Value), value and colour. Data Bar: the minimum and maximum (Automatic and the same types), Solid or Gradient fill, its colour, No Border or Solid Border and its colour, Bar Direction, Show Bar Only. Icon Sets: Icon Style, Reverse Icon Order, Show Icon Only, and for each icon but the lowest, `>=` or `>` a value of a type. |
+| Format only cells that contain | Cell Value with Excel's eight comparisons, Specific Text (containing, not containing, beginning with, ending with), Dates Occurring, Blanks, No Blanks, Errors, No Errors. |
+| Format only top or bottom ranked values | Top or Bottom, the rank, % of the selected range. |
+| Format only values that are above or below average | Above, below, equal or above, equal or below, or 1, 2 or 3 standard deviations above or below. |
+| Format only unique or duplicate values | Duplicate or unique. |
+| Use a formula to determine which cells to format | A formula that starts with `=`. |
+
+**Format…** opens Format Cells for the rule's format, over the rule dialog, and Preview shows the result. Data bars keep the negative-bar and axis settings they have; New Formatting Rule gives a new bar Excel's red negative bars and automatic axis.
+
+**Manage Rules…** opens Excel's Conditional Formatting Rules Manager. **Show formatting rules for** lists the rules on the selected cells (Current Selection) or every rule of the sheet (This Worksheet), in the order they apply. Each row shows the rule, a picture of its format, its **Applies to** (`=$A$1:$A$8,$C$1`, which you can edit) and **Stop If True** (not for colour scales, data bars and icon sets, as in Excel). **New Rule…**, **Edit Rule…** (or a double-click), **Delete Rule**, **Duplicate Rule**, **Move Up** and **Move Down** change the list; **Apply** and **OK** replace the sheet's rules with it, as one undo step each, and **Cancel** leaves the sheet as the last Apply left it. Formulas show written for the active cell, as Excel shows them: a rule over B1 with `=B1>4` reads `=A1>4` with A1 active.
+
+Excel previews a rule on the sheet while its small dialog is open; Sheetwrite applies it on OK.
 
 On a desktop, a submenu opens beside its row on a click, a hover or Right, and Left goes back to the row. On a phone or touch screen, it opens in its menu's place, with Back first. **Alt, H, L** opens the menu with its KeyTips, Excel's letters.
 

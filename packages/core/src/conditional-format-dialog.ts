@@ -1,17 +1,72 @@
 // Excel's small conditional-format dialogs, which Home › Conditional
 // Formatting › Highlight Cells Rules and Top/Bottom Rules open: a prompt, the
-// value boxes or a choice, and "with" one of Excel's preset formats. They load
-// with the first one opened.
+// value boxes or a choice, and "with" one of Excel's preset formats or a
+// Custom Format… from Format Cells. They load with the first one opened.
 //
-// The dialog code is the grid's (`dialogCodeOf`, grid-dialogs.ts), never a
-// static import: that would put it, and the fields it shares a chunk with,
-// into this chunk too, and bundlers would then copy that shared chunk into
-// every dialog's own.
+// The dialog code and Format Cells are the grid's (`dialogCodeOf`,
+// grid-dialogs.ts), never static imports: those would put the shared dialog
+// code into this chunk too, and bundlers would then copy it into every
+// dialog's own.
 
+import type { BorderEdits } from "./border-edits.js";
 import type { DialogHost } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
-import type { DialogCode } from "./grid-dialogs.js";
-import type { CellStyle } from "./types/cell.js";
+import type { DialogCodeLoads } from "./grid-dialogs.js";
+import type { CellBorders, CellStyle } from "./types/cell.js";
+
+/**
+ * A host for a dialog opened from inside another, as Format Cells from a
+ * rule dialog: the grid's own host would close the outer dialog when it
+ * opens. The inner one is added to `closers`, for the outer one to close as
+ * it closes, and gives the focus back to `focus`.
+ */
+export function nestedDialogHost(
+  host: DialogHost,
+  closers: Set<() => void>,
+  focus: () => void,
+): DialogHost {
+  return {
+    host: host.host,
+    theme: () => host.theme(),
+    icons: () => host.icons(),
+    returnFocus: focus,
+    adopt: (close) => closers.add(close),
+  };
+}
+
+/**
+ * Open Format Cells, nested in a rule dialog, on a rule's format `style`.
+ * Resolves to the format OK makes, its outer border lines included, or to
+ * null on Cancel.
+ */
+export async function ruleFormatDialog(
+  code: DialogCodeLoads,
+  host: DialogHost,
+  style: CellStyle,
+): Promise<CellStyle | null> {
+  const theme = host.theme();
+  const format = await code.formatCells();
+  const change = await format.formatCellsDialog(host, {
+    style,
+    sample: 1234.5,
+    font: theme.font,
+    lineColor: theme.fg,
+    tab: "font",
+  }).result;
+  return change === null ? null : with_border_edits({ ...style, ...change.style }, change.borders);
+}
+
+function with_border_edits(style: CellStyle, edits: BorderEdits | null): CellStyle {
+  if (edits === null) return style;
+  const border: CellBorders = { ...style.border };
+  for (const side of ["top", "bottom", "left", "right"] as const) {
+    const line = edits[side];
+    if (line === null) delete border[side];
+    else if (line !== undefined) border[side] = line;
+  }
+  const { border: _old, ...rest } = style;
+  return Object.keys(border).length === 0 ? rest : { ...rest, border };
+}
 
 /** Words between a dialog's controls on one line, as Excel's "and" and "with". */
 function words(text: string): HTMLSpanElement {
@@ -75,10 +130,11 @@ const MAX_VALUE_LENGTH = 8_192;
  * range, with Excel's message.
  */
 export async function ruleDialog(
-  dialogs: DialogCode,
+  code: DialogCodeLoads,
   host: DialogHost,
   spec: RuleDialogSpec,
 ): Promise<RuleDialogResult | null> {
+  const dialogs = await code.dialogs();
   const body = document.createElement("div");
   const prompt = document.createElement("p");
   prompt.className = "sheetwrite-dialog-message";
@@ -112,13 +168,34 @@ export async function ruleDialog(
     choice.setAttribute("aria-label", spec.prompt);
     row.append(choice);
   }
+  const CUSTOM = "custom";
   const preset = dropdown(
-    PRESETS.map(([label], index) => [String(index), label] as const),
+    [
+      ...PRESETS.map(([label], index) => [String(index), label] as const),
+      [CUSTOM, "Custom Format…"],
+    ],
     "0",
   );
-  const with_words = words(spec.with ?? "with");
   preset.setAttribute("aria-label", `${spec.with ?? "with"} format`);
-  row.append(with_words, preset);
+  row.append(words(spec.with ?? "with"), preset);
+  // Custom Format… opens Format Cells; Cancel there goes back to the last pick.
+  const closers = new Set<() => void>();
+  let custom: CellStyle | null = null;
+  let last = "0";
+  preset.addEventListener("change", () => {
+    if (preset.value !== CUSTOM) {
+      last = preset.value;
+      return;
+    }
+    const inner = nestedDialogHost(host, closers, () => preset.focus());
+    void ruleFormatDialog(code, inner, custom ?? {}).then((style) => {
+      if (style === null) preset.value = last;
+      else {
+        custom = style;
+        last = CUSTOM;
+      }
+    });
+  });
   const error = document.createElement("p");
   error.className = "sheetwrite-dialog-error";
   error.setAttribute("role", "alert");
@@ -156,11 +233,16 @@ export async function ruleDialog(
     },
   });
   boxes[0]?.box.select();
-  if ((await dialog.result) !== "ok") return null;
+  const answer = await dialog.result;
+  for (const close of closers) close();
+  if (answer !== "ok") return null;
   return {
     values: boxes.map(({ box }) => box.value.trim()),
     choice: choice?.value,
-    style: structuredClone(PRESETS[Number(preset.value)]?.[1] ?? {}),
+    style:
+      preset.value === CUSTOM
+        ? (custom ?? {})
+        : structuredClone(PRESETS[Number(preset.value)]?.[1] ?? {}),
   };
 }
 
