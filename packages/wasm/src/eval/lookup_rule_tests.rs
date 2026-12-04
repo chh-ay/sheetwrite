@@ -111,15 +111,16 @@ const CASES: &[(&str, &str)] = &[
     ("=MATCH(2.5,A1:A10,0)", "10"),
     ("=MATCH(4,A1:A10,0)", "#N/A"),
     ("=MATCH(\"c\",A1:A10,0)", "#N/A"),
-    // Approximate matches, both directions and both list orders. A sorted
-    // search answers with the first position of the nearest value.
-    ("=MATCH(2.5,B1:B6,1)", "2"),
+    // Approximate matches, both directions and both list orders. MATCH's
+    // halving answers with the last position of the nearest value, as Excel
+    // gives 3 for `MATCH(1,{1,1,1},1)`; XLOOKUP's linear search the first.
+    ("=MATCH(2.5,B1:B6,1)", "3"),
     ("=MATCH(0,B1:B6,1)", "#N/A"),
     ("=MATCH(9,B1:B6,1)", "6"),
     ("=VLOOKUP(4,B1:E6,4,TRUE)", "40"),
-    ("=MATCH(\"c\",C1:C6,1)", "2"),
+    ("=MATCH(\"c\",C1:C6,1)", "3"),
     ("=MATCH(\"zz\",C1:C6,1)", "6"),
-    ("=MATCH(5,G1:G6,-1)", "2"),
+    ("=MATCH(5,G1:G6,-1)", "3"),
     ("=MATCH(10,G1:G6,-1)", "#N/A"),
     ("=XLOOKUP(6,B1:B6,E1:E6,\"none\",1)", "60"),
     ("=XLOOKUP(6,B1:B6,E1:E6,\"none\",-1)", "50"),
@@ -131,15 +132,16 @@ const CASES: &[(&str, &str)] = &[
     // Binary search on a list in the wrong order.
     ("=XMATCH(5,G1:G6,0,2)", "#N/A"),
     ("=XMATCH(3,B1:B6,0,-2)", "#N/A"),
-    // Mixed keys against a typed list.
+    // Mixed keys against a typed list: the halving compares the key with
+    // values of its own type only.
     ("=MATCH(\"2\",B1:B6,0)", "#N/A"),
     ("=MATCH(TRUE,B1:B6,0)", "#N/A"),
     ("=MATCH(2,C1:C6,1)", "#N/A"),
-    ("=VLOOKUP(\"x\",B1:E6,2,TRUE)", "fig"),
-    // Errors in the list and in the key.
+    ("=VLOOKUP(\"x\",B1:E6,2,TRUE)", "#N/A"),
+    // Errors in the list and in the key. The halving skips an error.
     ("=MATCH(3,D1:D4,0)", "#DIV/0!"),
     ("=MATCH(1,D1:D4,0)", "1"),
-    ("=MATCH(5,D1:D4,1)", "#DIV/0!"),
+    ("=MATCH(5,D1:D4,1)", "4"),
     ("=XMATCH(4,D1:D4,0,-1)", "4"),
     ("=MATCH(1/0,B1:B6,0)", "#DIV/0!"),
     ("=XLOOKUP(1/0,B1:B6,E1:E6)", "#DIV/0!"),

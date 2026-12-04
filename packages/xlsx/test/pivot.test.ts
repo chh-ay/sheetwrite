@@ -189,7 +189,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, totals, subtotals, sorting, layout, style, blank or logical filters, and label and value filters", async () => {
+  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -201,6 +201,7 @@ describe("XLSX pivot tables", () => {
         { field: 2, aggregation: "AVERAGE" },
         { field: 2, aggregation: "MIN" },
         { field: 2, aggregation: "MAX" },
+        { field: 2, aggregation: "SUM", showValuesAs: { calculation: "percentOfColumnTotal" } },
       ],
       filters: [
         { field: 0, values: ["East", "West"] },
@@ -225,6 +226,10 @@ describe("XLSX pivot tables", () => {
     expect(partNames(saved)).toContain(TABLE_ONE);
     expect(partText(saved, TABLE_ONE)).toContain(
       '<pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="0" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/>',
+    );
+    // A share is written as Excel writes it: its calculation and the built-in 0.00% format.
+    expect(partText(saved, TABLE_ONE)).toContain(
+      'fld="2" showDataAs="percentOfCol" baseField="0" baseItem="0" numFmtId="10"/>',
     );
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
@@ -273,6 +278,19 @@ describe("XLSX pivot tables", () => {
       ),
     );
     expect(sheetNamed(await fromXlsxWorkbook(edited), "Report").pivots).toEqual([metadata_only]);
+  });
+
+  it("gives each written cache its own x14 pivotCacheId, which slicer caches name", async () => {
+    const second = pivot_on({ id: "second", name: "Second", anchor: { row: 10, col: 0 } });
+    const saved = await toXlsxWorkbook(authored([pivot_on({}), second]));
+    const ids = [1, 2].map(
+      (number) =>
+        partText(saved, `xl/pivotCache/pivotCacheDefinition${number}.xml`).match(
+          /<x14:pivotCacheDefinition pivotCacheId="(\d+)"\/>/,
+        )?.[1],
+    );
+    expect(ids).not.toContain(undefined);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("gives new pivots part names and cache ids that preserved pivots do not use", async () => {

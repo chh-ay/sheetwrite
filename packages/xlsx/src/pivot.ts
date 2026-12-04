@@ -26,6 +26,7 @@ import {
   cellA1,
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
+  pivotValueNumberFormat,
   sheetNameKey,
   workbookTableNameKey,
 } from "@sheetwrite/core/codec";
@@ -349,6 +350,14 @@ const PREVIOUS_ITEM = 1_048_828;
 const NEXT_ITEM = 1_048_829;
 /** The ext URI of `x14:dataField`. */
 const DATA_FIELD_EXT = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
+/** The ext URI of `x14:pivotCacheDefinition`. */
+const PIVOT_CACHE_EXT = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}";
+/**
+ * The x14 `pivotCacheId` of the first cache Sheetwrite writes. Excel's ids
+ * are its own choice; starting high keeps them apart from those of caches a
+ * file keeps as opaque parts.
+ */
+const FIRST_PIVOT_CACHE_ID = 2_000_000_000;
 const X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 /** The values pseudo-field in a `pivotArea` reference: -2 as an unsignedInt. */
 const VALUES_REFERENCE = "4294967294";
@@ -705,13 +714,17 @@ function pivot_from_xml(
     const caption = xmlAttribute(data, "name");
     const format_id = xmlAttribute(data, "numFmtId");
     const format = format_id === undefined ? undefined : number_format(Number(format_id));
-    values.push({
+    const value: PivotValueField = {
       field: fields.value[value_fields[index] ?? 0] ?? 0,
       aggregation,
       ...(caption !== undefined ? { name: decodeXstring(caption) } : {}),
-      ...(format !== undefined ? { numberFormat: format } : {}),
       ...(show ? { showValuesAs: show } : {}),
-    });
+    };
+    // A share's 0.00% is the format it takes anyway, so it stays implied.
+    if (format !== undefined && format !== pivotValueNumberFormat(value)) {
+      value.numberFormat = format;
+    }
+    values.push(value);
   }
 
   const axis_fields = [...rows, ...columns];
@@ -1641,6 +1654,7 @@ function field_number_format(plan: WritePlan, field: number): string | undefined
 function cache_definition_xml(
   plan: WritePlan,
   layout: CacheLayout,
+  pivot_cache_id: number,
   styles: StylesRegistry,
   context: XlsxCodecContext,
 ): Uint8Array {
@@ -1696,7 +1710,10 @@ function cache_definition_xml(
     field_group(index);
     xml.append("</cacheField>");
   }
-  xml.append("</cacheFields></pivotCacheDefinition>");
+  // Slicers name a cache by its x14 pivotCacheId ([MS-XLSX] CT_PivotCacheDefinition).
+  xml.append(
+    `</cacheFields><extLst><ext uri="${PIVOT_CACHE_EXT}" xmlns:x14="${X14_NS}"><x14:pivotCacheDefinition pivotCacheId="${pivot_cache_id}"/></ext></extLst></pivotCacheDefinition>`,
+  );
   return xml.finish();
 }
 
@@ -1813,6 +1830,8 @@ function data_field_xml(
   styles: StylesRegistry,
 ): string {
   const subtotal = SUBTOTAL_BY_AGGREGATION.get(value.aggregation) ?? "sum";
+  // A share without its own format shows as 0.00%, the built-in format 10, as Excel writes it.
+  const format = pivotValueNumberFormat(value);
   const show = value.showValuesAs;
   const spec = show ? SHOW_AS[show.calculation] : undefined;
   const base_field = show?.baseField;
@@ -1830,7 +1849,7 @@ function data_field_xml(
     subtotal === "sum" ? "" : ` subtotal="${subtotal}"`,
     spec && !spec.x14 ? ` showDataAs="${spec.type}"` : "",
     ` baseField="${base_field === undefined ? 0 : layout.cache_of(base_field)}" baseItem="${item_index}"`,
-    value.numberFormat ? ` numFmtId="${styles.numberFormatId(value.numberFormat)}"` : "",
+    format ? ` numFmtId="${styles.numberFormatId(format)}"` : "",
   ].join("");
   return spec?.x14
     ? `${head}><extLst><ext uri="${DATA_FIELD_EXT}" xmlns:x14="${X14_NS}"><x14:dataField pivotShowAs="${spec.type}"/></ext></extLst></dataField>`
@@ -2017,6 +2036,8 @@ export interface PivotWrite {
    * is not listed: metadata keeps its saved output.
    */
   readonly nativeIds: ReadonlySet<string>;
+  /** The x14 `pivotCacheId` of each native pivot's cache, by pivot ID, which slicer caches name. */
+  readonly pivotCacheIds: ReadonlyMap<string, number>;
 }
 
 /**
@@ -2095,6 +2116,7 @@ export function preparePivots(
   const overrides: ContentTypeOverride[] = [];
   const parts: ZipPart[] = [];
   const native_ids = new Set<string>();
+  const pivot_cache_ids = new Map<string, number>();
   for (const plan of plans) {
     checkAbort(context);
     const names = field_names(plan);
@@ -2133,8 +2155,13 @@ export function preparePivots(
       saved_blocks.set(plan.owner.id, blocks);
     }
     if (!saved || saved_rect) native_ids.add(plan.pivot.id);
+    const pivot_cache_id = FIRST_PIVOT_CACHE_ID + cache_id;
+    pivot_cache_ids.set(plan.pivot.id, pivot_cache_id);
     parts.push(
-      { name: cache_part, data: cache_definition_xml(plan, layout, styles, context) },
+      {
+        name: cache_part,
+        data: cache_definition_xml(plan, layout, pivot_cache_id, styles, context),
+      },
       {
         name: table_part,
         data: pivot_table_xml(plan, layout, cache_id, saved_rect, styles, context),
@@ -2184,5 +2211,6 @@ export function preparePivots(
       return blocks ? { ...sheet, cells: [...sheet.cells, ...blocks] } : sheet;
     },
     nativeIds: native_ids,
+    pivotCacheIds: pivot_cache_ids,
   };
 }
