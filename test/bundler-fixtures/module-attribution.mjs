@@ -48,7 +48,7 @@ function decode_vlq(segment) {
 }
 
 /**
- * The mappings of a source map v3 per generated line, as `{ generatedColumn,
+ * The mappings of a source map v3 per generated line, as `{ generated_column,
  * source }` with `sourceRoot` applied. An index map (`sections`, which
  * Turbopack writes) is flattened: each section's lines start at its offset.
  */
@@ -79,7 +79,7 @@ function decoded_mappings(map) {
         }
         source = `${map.sourceRoot ?? ""}${name}`;
       }
-      mappings.push({ generatedColumn: generated_column, source });
+      mappings.push({ generated_column, source });
     }
     lines.push(mappings);
   }
@@ -95,13 +95,13 @@ function decoded_index_mappings(sections) {
     decoded_mappings(map).forEach((mappings, index) => {
       const shift = index === 0 ? offset.column : 0;
       const line = (lines[offset.line + index] ??= []);
-      for (const { generatedColumn, source } of mappings) {
-        line.push({ generatedColumn: generatedColumn + shift, source });
+      for (const { generated_column, source } of mappings) {
+        line.push({ generated_column: generated_column + shift, source });
       }
     });
   }
   return Array.from(lines, (mappings = []) =>
-    mappings.sort((left, right) => left.generatedColumn - right.generatedColumn),
+    mappings.sort((left, right) => left.generated_column - right.generated_column),
   );
 }
 
@@ -193,12 +193,12 @@ function attribute_source(source, map, bundler) {
     let cursor = 0;
     let owner = runtime;
     for (const mapping of mappings) {
-      if (mapping.generatedColumn < cursor) {
+      if (mapping.generated_column < cursor) {
         throw new Error(`Source-map generated columns go backwards on line ${line_index + 1}`);
       }
       // A mapping past the end of its line owns no text. Next 16 ships such
       // mappings for its own template literals (src/shared/lib/instant-messages.ts).
-      const column = Math.min(mapping.generatedColumn, content_length);
+      const column = Math.min(mapping.generated_column, content_length);
       append_span(spans, owner, line.slice(cursor, column));
       owner = mapping.source === undefined ? runtime : normalize_source(mapping.source, bundler);
       cursor = column;
