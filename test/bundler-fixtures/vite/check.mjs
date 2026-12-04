@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
@@ -368,15 +369,28 @@ const assets = public_files.map((file) => {
 });
 const core_graph = static_graphs_by_html.get("index.html");
 if (core_graph === undefined) throw new Error("Vite core entry graph was not recorded");
+const core_graph_scripts = [...core_graph]
+  .map((key) => manifest[key]?.file)
+  .filter((file) => typeof file === "string" && file.endsWith(".js"));
+// Vite 8 writes no source map for its own helpers (the module preload polyfill
+// and the preload helper) or for facade chunks that only re-export other
+// chunks. None of them holds a package's code; any other chunk needs its map.
+const VITE_HELPER = /(?:^|\/)(?:modulepreload-polyfill|preload-helper)-[^/]+\.js$/;
+const FACADE = /^(?:(?:import\{[^}]*\}from"[^"]+"|export\{[^}]*\}(?:from"[^"]+")?);?)+$/;
+const opaque_scripts = [];
+for (const file of core_graph_scripts) {
+  if (existsSync(resolve(root, `${file}.map`))) continue;
+  const code = (await readFile(resolve(root, file), "utf8")).trim();
+  if (VITE_HELPER.test(file) || FACADE.test(code)) opaque_scripts.push(file);
+}
 const attribution = [
   await attributeEntry({
-    assetFiles: [...core_graph]
-      .map((key) => manifest[key]?.file)
-      .filter((file) => typeof file === "string" && file.endsWith(".js")),
+    assetFiles: core_graph_scripts,
     bundler: "vite",
     eagerImports: ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
     entry: "index.html",
     name: "core-first-paint",
+    opaqueAssetFiles: opaque_scripts,
     repositoryRoot: repository_root,
     root,
   }),
