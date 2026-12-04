@@ -37,14 +37,101 @@ export type PivotSource =
   | { model: { table: WorkbookTableId; fields: TableColumnRef[] }; invalid?: true };
 
 /**
+ * Excel's Show Values As calculations (Value Field Settings › Show Values
+ * As). Each shows a value cell against other cells of the same value field:
+ * a share of a total, a difference from a base item, a running total, a
+ * rank, or Excel's Index.
+ */
+export type PivotShowValuesAs =
+  | "percentOfGrandTotal"
+  | "percentOfColumnTotal"
+  | "percentOfRowTotal"
+  | "percentOf"
+  | "percentOfParentRowTotal"
+  | "percentOfParentColumnTotal"
+  | "percentOfParentTotal"
+  | "differenceFrom"
+  | "percentDifferenceFrom"
+  | "runningTotalIn"
+  | "percentRunningTotalIn"
+  | "rankSmallestToLargest"
+  | "rankLargestToSmallest"
+  | "index";
+
+/**
+ * A value field's Show Values As calculation. `baseField` (a source or
+ * grouped field) is needed by percentOf, differenceFrom,
+ * percentDifferenceFrom, percentOfParentTotal, runningTotalIn,
+ * percentRunningTotalIn and the ranks; a base field on neither axis shows
+ * `#N/A`, as in Excel. `baseItem` is needed by percentOf, differenceFrom and
+ * percentDifferenceFrom: an item of the base field as the pivot shows it,
+ * or Excel's (previous) and (next).
+ */
+export interface PivotShowValues {
+  calculation: PivotShowValuesAs;
+  baseField?: number;
+  baseItem?: { item: CellScalar } | "previous" | "next";
+}
+
+/**
  * One implicit aggregation or saved measure; `name` overrides its caption.
  * `numberFormat` is the Excel number-format code of its value cells, as
  * Excel's Value Field Settings › Number Format sets it; absent shows them as
- * General, as Excel does for a new value field.
+ * General, as Excel does for a new value field. `field` may name a
+ * calculated field (`PIVOT_CALCULATED_FIELD_BASE + c`), which always sums.
+ * `showValuesAs` absent is No Calculation.
  */
 export type PivotValueField =
-  | { field: number; aggregation: PivotAggregation; name?: string; numberFormat?: string }
+  | {
+      field: number;
+      aggregation: PivotAggregation;
+      name?: string;
+      numberFormat?: string;
+      showValuesAs?: PivotShowValues;
+    }
   | { measure: string; name?: string; numberFormat?: string };
+
+/** The date and time parts of Excel's Grouping dialog. */
+export type PivotDateGroupBy =
+  | "years"
+  | "quarters"
+  | "months"
+  | "days"
+  | "hours"
+  | "minutes"
+  | "seconds";
+
+/**
+ * One grouped field, as Excel's Group Field and Group Selection make it.
+ * Grouped field `g` is field `PIVOT_GROUP_FIELD_BASE + g` in `rows`,
+ * `columns`, the filters, the sorts and `baseField`. `field` is the source
+ * field it groups; `name` replaces the default caption ("Months (Date)",
+ * the field's own name for number ranges, "Region2" for a Group Selection).
+ *
+ * - `dates`: one part per grouped field; `days` above 1 groups runs of that
+ *   many days from `start`. `start` and `end` are date serials; absent is
+ *   Excel's Auto, the field's first or last date. Dates outside them fall in
+ *   `<start` and `>end` items.
+ * - `numbers`: ranges `by` wide from `start` to `end` (absent: the field's
+ *   smallest and largest number).
+ * - `items`: each named group holds the listed items; other items stay
+ *   themselves.
+ */
+export type PivotFieldGroup = { field: number; name?: string } & (
+  | { dates: { by: PivotDateGroupBy; days?: number; start?: number; end?: number } }
+  | { numbers: { by: number; start?: number; end?: number } }
+  | { items: { name: string; items: CellScalar[] }[] }
+);
+
+/**
+ * A calculated field: a pivot formula over other fields, evaluated on their
+ * sums in each cell, totals included, as Excel does. Names a source field by
+ * its name, quoted (`'Unit Price'`) when it is not one word.
+ */
+export interface PivotCalculatedField {
+  name: string;
+  formula: string;
+}
 
 /** Keep-list filter: only source rows whose `field` value is in `values` contribute. */
 export interface PivotFilter {
@@ -123,14 +210,20 @@ export type PivotValueFilter =
       by: "items" | "percent" | "sum";
     };
 
-/** Sort of one axis field by its labels. Fields without a sort key sort ascending. */
+/**
+ * Sort of one axis field: by its labels, or with `byValue` by the
+ * aggregate of value field `byValue.value` (an index into `values`) in the
+ * Grand Total, or in the item of the other axis that `byValue.column`
+ * names, outer item first. Fields without a sort key sort ascending.
+ */
 export interface PivotSort {
   /** Whether the field is on the row or the column axis. */
   axis: "rows" | "columns";
-  /** Zero-based index of the source field whose labels are sorted. */
+  /** Index of the field whose items are sorted. */
   field: number;
-  /** `true` sorts Z to A; `false` sorts A to Z. */
+  /** `true` sorts Z to A, or largest to smallest by value. */
   descending: boolean;
+  byValue?: { value: number; column?: CellScalar[] };
 }
 
 /** Layout of row labels: one indented label column, or one label column per row field. */
@@ -189,6 +282,10 @@ export interface PivotDefinition {
   valueFilters?: PivotValueFilter[];
   /** Label order of grouped fields; each key names a field that groups its axis. */
   sort?: PivotSort[];
+  /** Grouped fields; see {@link PivotFieldGroup}. */
+  groups?: PivotFieldGroup[];
+  /** Calculated fields, which value fields name by `PIVOT_CALCULATED_FIELD_BASE + c`. */
+  calculatedFields?: PivotCalculatedField[];
   /** PivotTable style and Style Options. Default: `PivotStyleLight16` with Excel's default options. */
   style?: PivotStyle;
   /**
@@ -235,6 +332,13 @@ export interface PivotSourceField {
   header: string;
   /** Type inferred from the field's data rows. */
   type: PivotFieldType;
+  /**
+   * For a field of numbers, the date parts Excel's automatic grouping adds
+   * when it is a date field put on Rows or Columns: years, quarters and
+   * months for dates over a whole year or more, months for dates in part of
+   * a year, none for one month. Empty otherwise.
+   */
+  automaticDateGroups: PivotDateGroupBy[];
 }
 
 /**

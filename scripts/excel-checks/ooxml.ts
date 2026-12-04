@@ -189,6 +189,7 @@ function unzip(bytes: Uint8Array): { entries: Map<string, Uint8Array>; newest?: 
 export class XlsxPackage {
   private readonly files: Map<string, Uint8Array>;
   private shared_strings: string[] | undefined;
+  private sheet_paths: Map<string, string> | undefined;
   /** The newest time the ZIP entries record, in milliseconds since 1970, read as UTC. */
   readonly newestEntryTime: number | undefined;
 
@@ -233,13 +234,19 @@ export class XlsxPackage {
 
   /** Worksheet part of the sheet named `name`. */
   sheetPath(name: string): string | undefined {
-    const workbook = this.xml("xl/workbook.xml");
-    const rels = this.relationships("xl/workbook.xml");
-    const sheet = descendants(workbook, "sheet").find(
-      (candidate) => candidate.attributes.name === name,
-    );
-    const id = sheet?.attributes.id;
-    return id === undefined ? undefined : rels.get(id)?.target;
+    // Read the workbook's sheet list once: a capture workbook has one sheet per check.
+    if (this.sheet_paths === undefined) {
+      const rels = this.relationships("xl/workbook.xml");
+      this.sheet_paths = new Map();
+      for (const sheet of descendants(this.xml("xl/workbook.xml"), "sheet")) {
+        const { name: sheet_name, id } = sheet.attributes;
+        const target = id === undefined ? undefined : rels.get(id)?.target;
+        if (sheet_name !== undefined && target !== undefined && !this.sheet_paths.has(sheet_name)) {
+          this.sheet_paths.set(sheet_name, target);
+        }
+      }
+    }
+    return this.sheet_paths.get(name);
   }
 
   private strings(): string[] {

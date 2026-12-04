@@ -9,8 +9,8 @@ import { createGridController, type GridController } from "../grid-controller.js
 import { DEFAULT_THEME } from "../grid.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
-import { insertSheet, sheetTabActions } from "../sheet-commands.js";
-import { changesSheetTabs, SheetTabs } from "../sheet-tabs.js";
+import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
+import { SheetTabs } from "../sheet-tabs.js";
 import type { Selection, SheetId } from "../types/coordinates.js";
 import type {
   CommandFlags,

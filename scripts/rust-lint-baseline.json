@@ -9,7 +9,7 @@
     "clippy::fn_params_excessive_bools": 1,
     "clippy::if_then_some_else_none": 2,
     "clippy::iter_with_drain": 1,
-    "clippy::map_err_ignore": 59,
+    "clippy::map_err_ignore": 58,
     "clippy::match_same_arms": 4,
     "clippy::missing_assert_message": 11,
     "clippy::missing_const_for_fn": 95,
@@ -32,7 +32,7 @@
     "clippy::use_self": 1,
     "clippy::useless_let_if_seq": 1,
     "clippy::while_float": 7,
-    "clippy::wildcard_enum_match_arm": 11
+    "clippy::wildcard_enum_match_arm": 10
   },
   "history": {},
   "queries": {}
