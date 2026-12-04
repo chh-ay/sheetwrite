@@ -305,6 +305,27 @@ await assertIconSheetEmitted({
   packagedSheet: resolve("node_modules/@sheetwrite/core/styles/icons.svg"),
 });
 
+// webpack.charts.config.js builds a page that installs the charts add-on with
+// a static import. The chart drawing code, whose legend class survives
+// minifiers, must be in one lazy chunk and not in charts.js.
+const CHART_DRAWING_MARKER = "sheetwrite-chart-legend";
+const charts_root = resolve("dist-charts");
+const charts_scripts = (await walk(charts_root))
+  .map((path) => relative(charts_root, path).replaceAll("\\", "/"))
+  .filter((path) => path.endsWith(".js"));
+if (!charts_scripts.includes("charts.js")) throw new Error("webpack emitted no charts.js");
+const chart_drawing_chunks = [];
+for (const file of charts_scripts) {
+  if ((await readFile(resolve(charts_root, file), "utf8")).includes(CHART_DRAWING_MARKER)) {
+    chart_drawing_chunks.push(file);
+  }
+}
+if (chart_drawing_chunks.length !== 1 || chart_drawing_chunks[0] === "charts.js") {
+  throw new Error(
+    `Expected the chart drawing code in one lazy webpack chunk, got ${chart_drawing_chunks.join(", ") || "none"}`,
+  );
+}
+
 const assets = public_files.map((file) => {
   const kind = file.endsWith(".js") ? "javascript" : file.endsWith(".css") ? "css" : "wasm";
   let owner;
