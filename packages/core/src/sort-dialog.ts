@@ -17,6 +17,7 @@ import { readRowValues } from "./data-window-reads.js";
 import { dialogCheckbox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { type DropdownOption, dropdown } from "./dropdown.js";
+import { numberFormatDateKind } from "./general-entry.js";
 import { looksLikeHeader } from "./sort-target.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 
@@ -43,6 +44,10 @@ const TEXT_ORDERS: readonly DropdownOption[] = [
 const NUMBER_ORDERS: readonly DropdownOption[] = [
   [ASCENDING, "Smallest to Largest"],
   [DESCENDING, "Largest to Smallest"],
+];
+const DATE_ORDERS: readonly DropdownOption[] = [
+  [ASCENDING, "Oldest to Newest"],
+  [DESCENDING, "Newest to Oldest"],
 ];
 const SORT_ON: readonly DropdownOption[] = [["values", "Cell Values"]];
 /** Excel's messages. */
@@ -71,9 +76,9 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const width = range.end.col - range.start.col + 1;
   const levels: SortLevel[] = [{ col: -1, ascending: true }];
   let selected = 0;
-  // The column choices and which columns hold numbers, for the header choice.
+  // The column choices and each column's orders, for the header choice.
   let columns: DropdownOption[] = [];
-  let numbers: boolean[] = [];
+  let column_orders: (readonly DropdownOption[])[] = [];
 
   const body = document.createElement("div");
   body.className = "sheetwrite-sort-dialog";
@@ -124,8 +129,10 @@ export function sortDialogCommand(host: SortDialogHost): void {
   status.className = "sheetwrite-dialog-error";
   status.setAttribute("role", "alert");
 
-  // The header row's text names the columns; the first data row tells
-  // numbers, which sort Smallest to Largest, from text, which sorts A to Z.
+  // The header row's text names the columns. The first data row tells dates
+  // (a date column, or a number shown in a date format, the cell's own before
+  // its column's), which sort Oldest to Newest, from other numbers, Smallest
+  // to Largest, and from text, A to Z.
   const read_columns = (): void => {
     const span = (row: number) => ({
       sheet: range.sheet,
@@ -137,21 +144,33 @@ export function sortDialogCommand(host: SortDialogHost): void {
     const names = has_header ? readRowValues(store, span(range.start.row)) : [];
     const first_row = range.start.row + (has_header ? 1 : 0);
     const first = first_row <= range.end.row ? readRowValues(store, span(first_row)) : [];
+    const sheet_columns = cells.style.sheet().columns;
     columns = [];
-    numbers = [];
+    column_orders = [];
     for (let offset = 0; offset < width; offset++) {
+      const col = range.start.col + offset;
       const name = names[offset];
       const label =
         name === null || name === undefined || name === ""
-          ? `Column ${colToA1(range.start.col + offset)}`
+          ? `Column ${colToA1(col)}`
           : String(name);
-      columns.push([String(range.start.col + offset), label]);
-      numbers.push(typeof first[offset] === "number");
+      columns.push([String(col), label]);
+      if (typeof first[offset] !== "number") {
+        column_orders.push(TEXT_ORDERS);
+        continue;
+      }
+      const column = sheet_columns[col];
+      const format =
+        store.getCell({ sheet: range.sheet, row: first_row, col }).style?.numberFormat ??
+        column?.cellStyle?.numberFormat ??
+        column?.numberFormat;
+      const date = column?.type === "date" || numberFormatDateKind(format) === "date";
+      column_orders.push(date ? DATE_ORDERS : NUMBER_ORDERS);
     }
   };
 
   const orders = (col: number): readonly DropdownOption[] =>
-    numbers[col - range.start.col] ? NUMBER_ORDERS : TEXT_ORDERS;
+    column_orders[col - range.start.col] ?? TEXT_ORDERS;
 
   const show_selected = (): void => {
     for (const [index, row] of [...rows.children].entries()) {

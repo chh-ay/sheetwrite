@@ -154,3 +154,28 @@ it("the Sort dialog sorts the cells, or only the view", async () => {
   expect(column(0)).toEqual(["Name", "pear", "fig", "apple"]);
   expect(grid.store.getWorkbook().sheets[0]?.sortKeys).toEqual([{ col: 0, ascending: true }]);
 });
+
+/** Excel names a date column's orders Oldest to Newest and Newest to Oldest. */
+it("the Sort dialog orders a date column Oldest to Newest", async () => {
+  const { grid, store, host, focus } = setup();
+  store.applyTransaction({
+    patches: [
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 3, col: 1 } },
+        style: { numberFormat: "m/d/yyyy" },
+      },
+    ],
+  });
+  focus(1, 0);
+
+  grid.actions.customSort();
+  const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+  const [column_box, , order_box] = dialog.querySelectorAll<HTMLButtonElement>("[role=combobox]");
+  if (!column_box || !order_box) throw new Error("The Sort dialog has no level");
+  column_box.value = "1";
+  column_box.dispatchEvent(new Event("change"));
+
+  expect(order_box.textContent).toBe("Oldest to Newest");
+  await answerDialog(host, "Cancel");
+});
