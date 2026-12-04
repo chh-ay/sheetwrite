@@ -4628,8 +4628,19 @@ export class GridImpl implements Grid {
     if (this.geometry.frozenRowCount() > 0 || this.geometry.frozenColumnCount() > 0) {
       this.setFrozen(0, 0);
     }
+    const sheet = this.active_sheet;
     this.load_command(import("./split-bars.js"), ({ splitAtCell: split_at_cell }) => {
-      if (this.lifetime.closed) return;
+      // Another sheet, a freeze or a split that came while the chunk loaded wins.
+      const { geometry } = this;
+      if (
+        this.lifetime.closed ||
+        this.active_sheet !== sheet ||
+        geometry.split() ||
+        geometry.frozenRowCount() > 0 ||
+        geometry.frozenColumnCount() > 0
+      ) {
+        return;
+      }
       this.set_split(
         split_at_cell(this.geometry, this.theme, focus, {
           contentTop: this.geometry.toContent(this.scroller.scrollTop),

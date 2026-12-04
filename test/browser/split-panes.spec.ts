@@ -208,6 +208,7 @@ test("splitting and freezing are exclusive: Freeze Panes freezes at the split, S
   await select(page, "E12");
   const split = await split_button(page);
   await split.click();
+  await expect(page.locator('.sheetwrite-split-bar[data-axis="rows"]')).toBeVisible();
   const frozen = () =>
     page.evaluate(() => {
       const grid = window.__sheetwriteSpreadsheetGrid;
