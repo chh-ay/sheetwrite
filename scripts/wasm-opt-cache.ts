@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes } from "node:fs/promises";
-import { availableParallelism, homedir } from "node:os";
+import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 
 import { captureProcess } from "./script-io.js";
@@ -26,12 +26,15 @@ const STORE_BUDGET_ENV = "SHEETWRITE_WASM_OPT_CACHE_MAX_MIB";
 const DEFAULT_STORE_BUDGET_MIB = 2048;
 const BYTES_PER_MIB = 1024 * 1024;
 /**
- * Cores a cache miss holds in mbx's machine-wide scheduler. wasm-opt starts
- * one thread per core by default, so ten concurrent engine builds would run
- * ten times the machine's threads; under `mbx reserve` each run is limited to
- * what it holds (`BINARYEN_CORES`) and waits for its turn with the compilers.
+ * The cores a cache miss holds in mbx's machine-wide scheduler, and the
+ * threads wasm-opt then runs (`BINARYEN_CORES`). By default wasm-opt starts a
+ * thread per core in every build at once. On a loaded 20-thread Linux machine,
+ * the default engine's optimization took 122 s with the default threads, 98 s
+ * with 12, 92 s with 4 and 75 s with 1, all writing the same bytes: its
+ * passes gain little from threads, so one core lets concurrent builds each
+ * optimize at once without oversubscribing the machine.
  */
-const MAX_RESERVED_CORES = 4;
+const RESERVED_CORES = "1";
 const SHIM_DIRECTORY = resolve(import.meta.dir, "bin");
 
 /**
@@ -149,8 +152,8 @@ async function resolve_wasm_opt(): Promise<string> {
   if (!existsSync(pinned)) {
     // Loaded only on first use: install-tools.ts imports this module and
     // loads Playwright, which every cached wasm-opt call would otherwise pay for.
-    const { installBinaryen } = await import("./install-tools.js");
-    await installBinaryen();
+    const install_tools = await import("./install-tools.js");
+    await install_tools.installBinaryen();
   }
   return pinned;
 }
@@ -164,12 +167,11 @@ async function run_wasm_opt(wasm_opt: string, args: readonly string[]): Promise<
   const mbx = process.env.MBX_DISABLE
     ? undefined
     : find_executable("mbx", process.env.PATH ?? "", SHIM_DIRECTORY);
-  const cores = Math.min(MAX_RESERVED_CORES, availableParallelism());
   const command =
     mbx === undefined
       ? [wasm_opt, ...args]
-      : [mbx, "reserve", "--cpus", String(cores), "--", wasm_opt, ...args];
-  const env = mbx === undefined ? process.env : { ...process.env, BINARYEN_CORES: String(cores) };
+      : [mbx, "reserve", "--cpus", RESERVED_CORES, "--", wasm_opt, ...args];
+  const env = mbx === undefined ? process.env : { ...process.env, BINARYEN_CORES: RESERVED_CORES };
   const child = Bun.spawn(command, { env, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
   return child.exited;
 }
