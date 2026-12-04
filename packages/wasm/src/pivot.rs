@@ -147,11 +147,22 @@ pub(crate) struct PivotValue {
     pub(crate) name: Option<String>,
     /// Saved measure identity; measure values keep no row contributions.
     pub(crate) measure: Option<String>,
-    /// How the value cells show the aggregate (Show Values As).
-    pub(crate) show_as: ShowAs,
-    /// The calculated field this value shows, an index into
-    /// [`PivotDefinition::calculated`]; it keeps no row contributions.
-    pub(crate) calculated: Option<u32>,
+    /// How the value cells show the aggregate (Show Values As); `None`
+    /// shows it as it is, and keeps the common value field small.
+    pub(crate) show_as: Option<Box<ShowAs>>,
+}
+
+impl PivotValue {
+    /// The calculated field this value shows, when calculated fields are
+    /// numbered from `first`: [`CALC_FIELD_BASE`] in a saved definition,
+    /// after the source's and grouped fields in a cache. It keeps no row
+    /// contributions.
+    pub(crate) fn calculated(&self, first: usize) -> Option<usize> {
+        self.measure
+            .is_none()
+            .then(|| self.field.checked_sub(first))
+            .flatten()
+    }
 }
 
 /// The one letter whose lowercase depends on its neighbors: `to_lowercase`
@@ -604,7 +615,7 @@ impl PivotDefinition {
             .chain(
                 self.values
                     .iter()
-                    .filter(|value| value.calculated.is_none())
+                    .filter(|value| value.calculated(CALC_FIELD_BASE).is_none())
                     .map(|value| &value.field),
             )
             .chain(self.filters.iter().map(|filter| &filter.field))
@@ -639,8 +650,8 @@ impl PivotDefinition {
         definition.rows.iter_mut().for_each(&renumber);
         definition.columns.iter_mut().for_each(&renumber);
         for value in &mut definition.values {
-            match value.calculated {
-                Some(calculated) => value.field = width + self.groups.len() + calculated as usize,
+            match value.calculated(CALC_FIELD_BASE) {
+                Some(calculated) => value.field = width + self.groups.len() + calculated,
                 None => renumber(&mut value.field),
             }
         }
@@ -1851,14 +1862,17 @@ impl ValuePlan {
     /// not parse has no plan, and its cells show `#NAME?`.
     fn new(definition: &PivotDefinition, headers: &[Value]) -> Self {
         let mut values: Vec<PivotValue> = Vec::new();
+        let first_calculated = headers.len() + definition.groups.len();
         let aggregated = definition
             .values
             .iter()
             .map(|value| {
-                (value.measure.is_none() && value.calculated.is_none()).then(|| {
-                    values.push(value.clone());
-                    (values.len() - 1) as u32
-                })
+                (value.measure.is_none() && value.calculated(first_calculated).is_none()).then(
+                    || {
+                        values.push(value.clone());
+                        (values.len() - 1) as u32
+                    },
+                )
             })
             .collect();
         let mut resolve = |name: &str| {
@@ -1897,8 +1911,7 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
             aggregation: Aggregation::Sum,
             name: None,
             measure: None,
-            show_as: ShowAs::Normal,
-            calculated: None,
+            show_as: None,
         });
         values.len() - 1
     });
@@ -2554,8 +2567,8 @@ impl PivotCache {
             return Value::Blank;
         };
         let base = pair as usize * self.definition.values.len();
-        if let Some(calculated) = value.calculated {
-            let Some(Some(parsed)) = self.formulas.get(calculated as usize) else {
+        if let Some(calculated) = value.calculated(self.source_width + self.groups.len()) {
+            let Some(Some(parsed)) = self.formulas.get(calculated) else {
                 return Value::Error(FormulaError::Name);
             };
             return parsed.formula.evaluate(&|operand| {
@@ -3180,21 +3193,16 @@ impl PivotCache {
         cols: &[u32],
         orders: &[AxisOrder<'_>; 2],
     ) -> Vec<Vec<Value>> {
-        if self
-            .outputs
-            .iter()
-            .all(|value| value.show_as == ShowAs::Normal)
-        {
+        if self.outputs.iter().all(|value| value.show_as.is_none()) {
             return Vec::new();
         }
         let row_axis = self.show_as_axis(true, &orders[0]);
         let col_axis = self.show_as_axis(false, &orders[1]);
         (0..self.outputs.len())
             .map(|slot| {
-                let show = &self.outputs[slot].show_as;
-                if *show == ShowAs::Normal {
+                let Some(show) = self.outputs[slot].show_as.as_deref() else {
                     return Vec::new();
-                }
+                };
                 let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, col| {
                     self.slot_value(slot, (row, col))
                 });
@@ -3504,10 +3512,7 @@ impl PivotCache {
         // A cell shown as Show Values As reads other pairs, and a sort by
         // value may reorder the items: any change lays the output out again.
         let reads_other_pairs = !self.definition.value_sorts.is_empty()
-            || self
-                .outputs
-                .iter()
-                .any(|value| value.show_as != ShowAs::Normal);
+            || self.outputs.iter().any(|value| value.show_as.is_some());
         if reads_other_pairs && !pairs.is_empty() {
             return None;
         }
@@ -3610,8 +3615,7 @@ mod tests {
                 aggregation: Aggregation::Sum,
                 name: None,
                 measure: None,
-                show_as: ShowAs::Normal,
-                calculated: None,
+                show_as: None,
             }],
             filters: Vec::new(),
             label_filters: Vec::new(),

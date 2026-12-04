@@ -301,13 +301,9 @@ impl Payload<'_> {
                 None
             };
             let field = if measure.is_some() { 0 } else { field_slot };
-            let calculated = match field.checked_sub(CALC_FIELD_BASE) {
-                Some(index) if measure.is_none() => Some(u32::try_from(index).ok()?),
-                Some(_) | None => None,
-            };
             let aggregation = if measure.is_some() {
                 Aggregation::Count
-            } else if calculated.is_some() {
+            } else if field >= CALC_FIELD_BASE {
                 // Excel sums a calculated field, whatever it is set to.
                 Aggregation::Sum
             } else {
@@ -325,8 +321,7 @@ impl Payload<'_> {
                 aggregation,
                 name,
                 measure,
-                show_as: ShowAs::Normal,
-                calculated,
+                show_as: None,
             });
         }
         Some(values)
@@ -517,7 +512,8 @@ impl Payload<'_> {
                 BASE_ITEM_NEXT => BaseItem::Next,
                 _ => return None,
             };
-            value.show_as = ShowAs::from_code(code, base, item)?;
+            let show = ShowAs::from_code(code, base, item)?;
+            value.show_as = (show != ShowAs::Normal).then(|| Box::new(show));
         }
         Some(())
     }
@@ -594,8 +590,8 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
     let values_ok = definition
         .values
         .iter()
-        .all(|value| match value.calculated {
-            Some(calculated) => (calculated as usize) < definition.calculated.len(),
+        .all(|value| match value.calculated(CALC_FIELD_BASE) {
+            Some(calculated) => calculated < definition.calculated.len(),
             None => grouped_ok(value.field),
         });
     values_ok
