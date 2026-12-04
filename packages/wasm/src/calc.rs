@@ -18,7 +18,8 @@
 //!
 //! A space between two references is the intersection operator. It binds
 //! tighter than every other operator except `:`. A comma inside parentheses
-//! that do not belong to a call joins areas into a union. With the
+//! that do not belong to a call joins areas into a union; in a defined
+//! name's formula (`parse_name`), so does a comma outside them. With the
 //! `analysis` feature, `(args)` after a unary calls its value as a LAMBDA,
 //! as in `LAMBDA(x, x + 1)(2)`. `@` before an operand is Excel's implicit
 //! intersection operator: it reads the operand as one value.

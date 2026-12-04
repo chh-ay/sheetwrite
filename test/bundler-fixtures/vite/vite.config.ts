@@ -8,7 +8,7 @@ export default defineConfig({
   build: {
     sourcemap: "hidden",
     manifest: true,
-    minify: "esbuild",
+    minify: "oxc",
     rollupOptions: {
       input: {
         core: resolve(import.meta.dirname, "index.html"),

@@ -109,6 +109,16 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         if (arrow != null && arrow !== button && has_text(arrow)) continue;
         found.push(`${where} shows an icon without its label`);
       }
+      // A group's caption and a checkbox's label are cut the same way.
+      for (const label of ribbon.querySelectorAll(
+        ".sheetwrite-ribbon-group-label, .sheetwrite-ribbon-check",
+      )) {
+        if (!shown(label) || hidden(label, label)) continue;
+        const clipped = cut(label);
+        if (clipped !== undefined) {
+          found.push(`${tab.textContent ?? ""}: label "${clipped.trim()}" is cut`);
+        }
+      }
       // Every shown line of text and every chevron, with the button, caption
       // or tab it belongs to.
       const lines: { owner: Element; text: string; box: DOMRect }[] = [];
@@ -179,6 +189,35 @@ test("every ribbon button shows its whole label, on any tab, 1440 px to 320 px",
   expect([...problems]).toEqual([]);
 });
 
+test("in a table, the contextual Table Design tab and its commands show whole labels, 1440 px to 320 px", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("B2");
+  await name_box.press("Enter");
+  await page.getByRole("tab", { name: "Insert" }).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Create Table" })
+    .getByRole("button", { name: "OK" })
+    .click();
+  await expect(page.getByRole("tab", { name: "Table Design" })).toBeVisible();
+
+  const problems = new Set<string>();
+  for (let width = 1_440; width >= 320; width -= 20) {
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrames(page);
+    for (const problem of await label_problems_on_every_tab(page)) {
+      problems.add(`at ${width} px, ${problem}`);
+    }
+  }
+  expect([...problems]).toEqual([]);
+});
+
 // Excel's large buttons put a label of several words on two lines, broken at
 // a space, and grow to fit a long word; a dropdown's chevron ends the second
 // line. Between them the three workbooks show every tab: File (spreadsheet),
@@ -229,6 +268,38 @@ test("no ribbon label overlaps another or leaves its button, full and compact, 1
     }
   }
   expect([...problems]).toEqual([]);
+});
+
+test("in a pivot, the contextual PivotTable Analyze and Design tabs and their commands show whole labels, 1440 px to 320 px", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/analysis/");
+  await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
+    timeout: 30_000,
+  });
+  // The showcase opens on Summary, whose pivot starts at A1.
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("B3");
+  await name_box.press("Enter");
+  await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Design", exact: true })).toBeVisible();
+
+  const problems = new Set<string>();
+  for (let width = 1_440; width >= 320; width -= 20) {
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrames(page);
+    for (const problem of await label_problems_on_every_tab(page)) {
+      problems.add(`at ${width} px, ${problem}`);
+    }
+  }
+  expect([...problems]).toEqual([]);
+
+  // Leaving the pivot hides both tabs, as Excel does.
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.getByRole("tab", { name: "Orders sheet" }).click();
+  await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeHidden();
 });
 
 test("a collapsed group is one labelled button that opens its labelled commands", async ({

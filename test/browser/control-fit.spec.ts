@@ -161,20 +161,21 @@ async function pivot_problems(page: Page): Promise<string[]> {
   const problems = (await overflowing_controls(page, OPEN_PANEL)).map(
     (problem) => `PivotTable Fields: ${problem}`,
   );
-  // Each settings form opens under its entry, in the panel.
-  for (const [area, settings] of [
-    ["Values", "Value Field Settings…"],
-    ["Rows", "Field Settings…"],
-  ] as const) {
+  const open_entry = async (area: string, settings: string): Promise<void> => {
     await panel
       .getByRole("button", { name: new RegExp(` in ${area} actions$`) })
       .first()
       .click();
     await page.getByRole("menuitem", { name: settings, exact: true }).click();
-    await expect(panel.getByRole("button", { name: "OK", exact: true })).toBeVisible();
-    for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
-      problems.push(`${settings}: ${problem}`);
-    }
+  };
+  // A value field's settings are Excel's Value Field Settings dialog.
+  await open_entry("Values", "Value Field Settings…");
+  await check_dialog(page, "Value Field Settings", problems);
+  // A row field's settings form opens under its entry, in the panel.
+  await open_entry("Rows", "Field Settings…");
+  await expect(panel.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+  for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
+    problems.push(`Field Settings…: ${problem}`);
   }
   return problems;
 }

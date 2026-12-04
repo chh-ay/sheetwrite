@@ -88,7 +88,7 @@ export class CanvasRenderer implements Renderer {
     const round = Math.round;
     this.viewport.scrollTop = round(this.viewport.scrollTop * this.dpr) / this.dpr;
     this.viewport.scrollLeft = round(this.viewport.scrollLeft * this.dpr) / this.dpr;
-    const sideways_safe = sidewaysBlitSafe(view);
+    const sideways_safe = sidewaysBlitSafe(view, this.layout);
     const damage = blitScroll(
       this.ctx,
       this.canvas,

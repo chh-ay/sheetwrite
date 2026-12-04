@@ -3,7 +3,6 @@ import { iconNode } from "./icons/resolve.js";
 import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { DocumentOp } from "./types/document.js";
 import type { IconOverrides, SheetLifecycleResult } from "./types/grid.js";
 
 /** One selectable sheet record; activation is by `id`, never by display name. */
@@ -13,22 +12,6 @@ export interface SheetTabRecord {
   visibility?: "visible" | "hidden" | "veryHidden";
   /** The tab's color as `#RRGGBB`; absent shows the default tab. */
   tabColor?: string;
-}
-
-/**
- * Whether an operation changes what tabs show (id, name, order or visibility).
- * A tab update rebuilds the tabs and closes an open tab menu, so cell edits
- * must not trigger one.
- */
-export function changesSheetTabs(operation: DocumentOp): boolean {
-  return (
-    operation.op === "addSheet" ||
-    operation.op === "removeSheet" ||
-    operation.op === "renameSheet" ||
-    operation.op === "moveSheet" ||
-    operation.op === "setSheetVisibility" ||
-    (operation.op === "setSheetMeta" && operation.patch.tabColor !== undefined)
-  );
 }
 
 /** The sheet menu's Move or Copy… and Tab Color…, whose panels load on first use. */
@@ -1138,9 +1121,16 @@ export class SheetTabs {
       }
       if (arrow.getAttribute("aria-disabled") !== "true") this.scroll_by_sheet(direction);
     });
-    // As in Excel, a right-click on the arrows lists every sheet. The context
-    // menu key and Shift+F10 send the same event from the keyboard.
+    // As in Excel, a right-click on the arrows lists every sheet.
     arrow.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      this.open_sheet_list(arrow);
+    });
+    // The context menu key and Shift+F10 do the same. Browsers on macOS send
+    // no contextmenu event for them, so the keys open the list here; holding
+    // back their default keeps other browsers from sending it as well.
+    arrow.addEventListener("keydown", (event) => {
+      if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       event.preventDefault();
       this.open_sheet_list(arrow);
     });

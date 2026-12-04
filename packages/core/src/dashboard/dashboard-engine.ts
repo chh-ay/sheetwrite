@@ -5,10 +5,11 @@
 import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import { compareScalars, sourceDataRange } from "../panels/pivot-model.js";
+import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
-import { PIVOT_ERRORS } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
+import { ERROR_SENTINELS } from "../store/wire-tags.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -69,7 +70,7 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
       if (kind === 1) return number;
       if (kind === 2) return texts[text++] ?? "";
       if (kind === 3) return number !== 0;
-      if (kind === 4) return PIVOT_ERRORS[number] ?? "#VALUE!";
+      if (kind === 4) return ERROR_SENTINELS[number] ?? "#VALUE!";
       return null;
     });
     return {
@@ -134,10 +135,12 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
       : pivotOutputOf(store, owner, hiddenPivotIndex(store, owner, reader));
   const pivot = sheet?.pivots?.find((candidate) => candidate.id === chart.pivot);
   const axis_formats = pivot ? (storeEngine(store)?.pivotAxisFormats(pivot) ?? null) : null;
+  // Each value field's format as its cells show it, a Show Values As share's
+  // percentage included, as an Excel PivotChart's axis is linked to its source.
   return pivotChartView(
     chart,
     output,
-    pivot?.values.map((value) => value.numberFormat) ?? [],
+    pivot?.values.map(pivotValueNumberFormat) ?? [],
     axis_formats,
   );
 }

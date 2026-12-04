@@ -54,6 +54,11 @@ export interface RibbonButtonSpec extends CommandIdentity {
   readonly run: (grid: Grid) => unknown;
   readonly availability: RibbonAvailability;
   readonly toggle?: boolean;
+  /**
+   * Whether a toggle that no grid command backs is on, as Analyze › Field
+   * List; read on every command state change.
+   */
+  readonly pressed?: (grid: Grid) => boolean;
   readonly large?: boolean;
 }
 
@@ -148,6 +153,47 @@ interface RibbonZoomSpec extends CommandIdentity {
   readonly kind: "zoom";
 }
 
+/**
+ * A gallery of styles under a large button (Format as Table): headed
+ * sections of thumbnails, the selected one marked. A pick runs `apply`.
+ */
+export interface RibbonGallerySpec extends CommandIdentity {
+  readonly kind: "gallery";
+  readonly label: string;
+  readonly icon: IconName;
+  readonly availability: RibbonAvailability;
+  readonly sections: readonly {
+    readonly label: string;
+    readonly items: readonly { readonly value: string; readonly label: string }[];
+  }[];
+  /** A picture of `value` in the grid's theme. */
+  readonly thumbnail: (grid: Grid, value: string) => HTMLElement;
+  /** The value to mark as chosen now, if any. */
+  readonly selected?: (grid: Grid) => string | null;
+  readonly apply: (grid: Grid, value: string) => unknown;
+}
+
+/** A checkbox with its label, as Excel's Table Style Options. */
+export interface RibbonCheckSpec extends CommandIdentity {
+  readonly kind: "check";
+  readonly label: string;
+  readonly availability: RibbonAvailability;
+  readonly read: (grid: Grid) => boolean;
+  readonly apply: (grid: Grid, checked: boolean) => unknown;
+}
+
+/** A labelled text box that applies on Enter or when it loses focus, as Excel's Table Name. */
+export interface RibbonFieldSpec extends CommandIdentity {
+  readonly kind: "field";
+  readonly label: string;
+  /** Width of the box in characters. */
+  readonly chars: number;
+  readonly availability: RibbonAvailability;
+  readonly read: (grid: Grid) => string;
+  /** Apply `value`; returns Excel's message when it refuses it, or null. */
+  readonly apply: (grid: Grid, value: string) => string | null;
+}
+
 export type RibbonControlSpec =
   | RibbonButtonSpec
   | RibbonMenuSpec
@@ -155,6 +201,9 @@ export type RibbonControlSpec =
   | RibbonColorSpec
   | RibbonFormSpec
   | RibbonPlacementSpec
+  | RibbonGallerySpec
+  | RibbonCheckSpec
+  | RibbonFieldSpec
   | RibbonZoomSpec;
 
 /**
@@ -180,6 +229,16 @@ export type RibbonGroupSpec =
 
 export interface RibbonTabSpec {
   readonly label: string;
+  /**
+   * The name a tab row too narrow for `label` shows while the tab is
+   * selected, as Excel's phone apps name Table Design "Table".
+   */
+  readonly shortLabel?: string;
+  /**
+   * Makes the tab one of Excel's contextual tabs (`contextual-tabs.ts`): it
+   * shows only while this holds, such as while the active cell is in a table.
+   */
+  readonly contextual?: (grid: Grid) => boolean;
   /** The tab the ribbon opens on while it shows, as Excel opens on Home; else the first tab shown. */
   readonly opensFirst?: true;
   readonly groups: readonly RibbonGroupSpec[];
@@ -226,8 +285,9 @@ export function commandAvailable(spec: RibbonControlSpec, grid: Grid): boolean {
   return spec.available?.(grid) ?? true;
 }
 
-/** Whether any command of `tab` can show now, so the tab itself shows. */
+/** Whether `tab` shows now: a contextual tab while it applies, and while any of its commands can show. */
 export function tabAvailable(tab: RibbonTabSpec, grid: Grid): boolean {
+  if (tab.contextual !== undefined && !tab.contextual(grid)) return false;
   return tab.groups.some((group) =>
     (group.layout === "flow" ? group.controls : group.rows.flat()).some((control) =>
       commandAvailable(control, grid),
@@ -238,11 +298,13 @@ export function tabAvailable(tab: RibbonTabSpec, grid: Grid): boolean {
 /**
  * Every command once, in tab and group order, grouped as the toolbar shows
  * them. A command that two tabs share (Insert, Delete) keeps its first place.
+ * Contextual tabs stay out: their commands act on the object they belong to.
  */
 export function commandGroups(tabs: readonly RibbonTabSpec[]): RibbonControlSpec[][] {
   const seen = new Set<string>();
   const groups: RibbonControlSpec[][] = [];
   for (const tab of tabs) {
+    if (tab.contextual !== undefined) continue;
     for (const group of tab.groups) {
       const controls = (group.layout === "flow" ? group.controls : group.rows.flat()).filter(
         (control) => !seen.has(control.id),
