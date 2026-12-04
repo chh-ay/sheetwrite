@@ -93,3 +93,37 @@ export function tickScale(
 
   return { min: ticks[0] ?? low, max: ticks[ticks.length - 1] ?? high, step, ticks };
 }
+
+/** At most this many ticks: a tiny Major unit over a wide axis falls back to rounded steps. */
+const MAX_BOUNDED_TICKS = 1_000;
+/** Significant digits that hide float drift in ticks such as 0.1 × 3. */
+const TICK_PRECISION = 12;
+
+/**
+ * `scale` with Format Axis's Bounds and Major unit: `min` and `max` replace
+ * its ends and `majorUnit` its step, and ticks run from the minimum by the
+ * step, as in Excel. Bounds that do not leave a span keep `scale`.
+ */
+export function boundedTickScale(
+  scale: TickScale,
+  bounds: { readonly min?: number; readonly max?: number; readonly majorUnit?: number },
+  maxTicks: number,
+): TickScale {
+  if (bounds.min === undefined && bounds.max === undefined && bounds.majorUnit === undefined) {
+    return scale;
+  }
+  const min = bounds.min ?? scale.min;
+  const max = bounds.max ?? scale.max;
+  if (!(min < max)) return scale;
+  const fixed_ends = bounds.min !== undefined || bounds.max !== undefined;
+  let step = bounds.majorUnit ?? (fixed_ends ? rounded_step(max - min, maxTicks).step : scale.step);
+  if ((max - min) / step > MAX_BOUNDED_TICKS) step = rounded_step(max - min, maxTicks).step;
+
+  const ticks: number[] = [];
+  for (let index = 0; ; index += 1) {
+    const tick = Number((min + index * step).toPrecision(TICK_PRECISION)) + 0;
+    if (tick > max + step * TICK_INDEX_TOLERANCE) break;
+    ticks.push(tick);
+  }
+  return { min, max, step, ticks };
+}

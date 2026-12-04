@@ -56,8 +56,8 @@ function edits_reach(edits: BorderEdits, edges: CellEdges): boolean {
 /**
  * `border` after `edits`, for a cell whose sides lie on `edges`: an outer
  * side takes its edge's edit, an inner side the inside line's. A border's
- * `all` becomes its four sides first, so one side can change alone.
- * Undefined when no line is left.
+ * `all` becomes its four sides first, so one side can change alone; the
+ * diagonals stay. Undefined when no line is left.
  */
 export function editedBorder(
   border: CellBorders | undefined,
@@ -70,6 +70,7 @@ export function editedBorder(
     const side = edit === undefined ? (border?.[edge] ?? border?.all) : edit;
     if (side) result[edge] = side;
   }
+  if (border?.diagonal) result.diagonal = border.diagonal;
 
   return Object.keys(result).length > 0 ? result : undefined;
 }

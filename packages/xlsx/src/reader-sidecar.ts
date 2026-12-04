@@ -181,7 +181,7 @@ function projected_conditional_style(style: CellStyle): string {
   const projected: CellStyle = {
     ...(style.bold ? { bold: true } : {}),
     ...(style.italic ? { italic: true } : {}),
-    ...(style.underline ? { underline: true } : {}),
+    ...(style.underline ? { underline: style.underline } : {}),
     ...(style.strikethrough ? { strikethrough: true } : {}),
     ...(style.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
     ...(style.color ? { color: `#${color(style.color)}` } : {}),
