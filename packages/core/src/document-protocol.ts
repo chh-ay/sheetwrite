@@ -1,11 +1,14 @@
 import {
+  isCellAlign,
   isCellFontFamily,
   isCellIndent,
   isCellNumberFormat,
+  isCellTextRotation,
   isCellVerticalAlign,
   MAX_CELL_INDENT,
   MAX_FONT_FAMILY_LENGTH,
   MAX_NUMBER_FORMAT_LENGTH,
+  MAX_TEXT_ROTATION,
 } from "./cell-style-fields.js";
 import {
   MAX_CHART_SERIES,
@@ -1139,7 +1142,7 @@ function validate_cell_style(
 ): void {
   const style = record_at(value, path, errors);
   if (!style) return;
-  for (const key of ["bold", "italic", "underline", "strikethrough", "wrap"]) {
+  for (const key of ["bold", "italic", "underline", "strikethrough", "wrap", "shrinkToFit"]) {
     optional_boolean(style, key, path, errors, read);
   }
 
@@ -1153,18 +1156,35 @@ function validate_cell_style(
   }
 
   const align = read(style, "align");
-  if (align !== undefined && !["left", "center", "right"].includes(String(align))) {
-    invalid(errors, `${path}.align`, "align must be left, center, or right");
+  if (align !== undefined && !isCellAlign(align)) {
+    invalid(
+      errors,
+      `${path}.align`,
+      "align must be left, center, right, fill, justify, centerAcrossSelection, or distributed",
+    );
   }
 
   const vertical_align = read(style, "verticalAlign");
   if (vertical_align !== undefined && !isCellVerticalAlign(vertical_align)) {
-    invalid(errors, `${path}.verticalAlign`, "verticalAlign must be top, middle, or bottom");
+    invalid(
+      errors,
+      `${path}.verticalAlign`,
+      "verticalAlign must be top, middle, bottom, justify, or distributed",
+    );
   }
 
   const indent = read(style, "indent");
   if (indent !== undefined && !isCellIndent(indent)) {
     invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
+  }
+
+  const text_rotation = read(style, "textRotation");
+  if (text_rotation !== undefined && !isCellTextRotation(text_rotation)) {
+    invalid(
+      errors,
+      `${path}.textRotation`,
+      `textRotation must be an integer from -${MAX_TEXT_ROTATION} to ${MAX_TEXT_ROTATION}, or vertical`,
+    );
   }
 
   const font_family = read(style, "fontFamily");

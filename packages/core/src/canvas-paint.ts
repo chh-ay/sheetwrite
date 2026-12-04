@@ -2,6 +2,7 @@ import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-paint.js";
+import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
 import type {
@@ -10,6 +11,7 @@ import type {
   CellFormat,
   CellScalar,
   CellStyle,
+  CellTextRotation,
   CellVerticalAlign,
 } from "./types/cell.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
@@ -121,6 +123,9 @@ const FONT_ANGLE_TOKEN_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|grad|rad|turn)$
 
 /** Gap between a top- or bottom-aligned text block and the cell edge, unzoomed. */
 const VERTICAL_TEXT_PAD = 2;
+
+/** A text line's height, in ems of its font size. */
+const LINE_HEIGHT_EM = 1.2;
 
 // Border dash patterns, hoisted so paint_borders allocates no array per cell.
 const SOLID_DASH: number[] = [];
@@ -536,6 +541,18 @@ function paint_text_decoration(
   else if (align === "center") left = x + w / 2 - run_width / 2;
   else left = x + pad;
 
+  paint_decoration_run(ctx, style, left, run_width, cy, font_px);
+}
+
+/** Underline and strikethrough of a run `run_width` wide from `left`, on the line at `cy`. */
+function paint_decoration_run(
+  ctx: Ctx,
+  style: CellStyle,
+  left: number,
+  run_width: number,
+  cy: number,
+  font_px: number,
+): void {
   const effective_font_px = font_px || 12;
 
   if (style.underline) {
@@ -580,6 +597,8 @@ interface PaintState {
    * sides share one object, so a frame strokes each kind of line once.
    */
   borders: Map<CellBorder, number[]>;
+  /** What excel-text-layout.ts needs from this frame; made by the first cell that uses it. */
+  textFrame: TextFrame | undefined;
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -640,10 +659,15 @@ function empty_value(value: CellScalar | undefined): boolean {
  * Whether a frame of `view` can be shifted sideways and still match a full
  * repaint. Text spills only through the empty cells of the painted window, so
  * a text cell beside an empty one may paint differently once the window has
- * moved; such frames repaint in full. Borders shift with their cells; the
- * strip a shift exposes grows past its seam to repaint the strokes on it.
+ * moved, as may text centered across a selection; such frames repaint in
+ * full. Borders shift with their cells; the strip a shift exposes grows past
+ * its seam to repaint the strokes on it.
  */
-export function sidewaysBlitSafe(view: VisibleWindowView): boolean {
+export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout): boolean {
+  for (const style of view.styles) if (style.align === "centerAcrossSelection") return false;
+  for (const col of view.cols) {
+    if (layout.columns[col]?.cellStyle?.align === "centerAcrossSelection") return false;
+  }
   const n_cols = view.cols.length;
   for (let index = 0; index < view.values.length; index++) {
     const value = view.values[index];
@@ -1001,6 +1025,7 @@ export function paintFrame(
     headerTextOnFill: new Map(),
     textSpans: [],
     borders: new Map(),
+    textFrame: undefined,
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -1022,6 +1047,13 @@ export function paintFrame(
     visible_merges === undefined
       ? undefined
       : build_merge_map(visible_merges, view.rows.start, view.rows.end, view.cols);
+
+  // Center Across Selection is rare, so the cells look for it only in a frame
+  // whose styles have it.
+  let centers_across = view.styles.some((style) => style.align === "centerAcrossSelection");
+  for (const col of view.cols) {
+    if (layout.columns[col]?.cellStyle?.align === "centerAcrossSelection") centers_across = true;
+  }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.save();
@@ -1110,10 +1142,32 @@ export function paintFrame(
       // occupied cells. Compute the contiguous empty run around this cell; the
       // painter chooses the relevant side after resolving alignment. Numbers
       // and custom renderers deliberately keep their own cell bounds, and a
-      // filter header cell keeps its text in its box.
+      // filter header cell keeps its text in its box. Text centered across a
+      // selection, a number too, covers the empty cells to its right that have
+      // that alignment, as in Excel.
       let spill_x = x;
       let spill_right = x + cw;
-      if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
+      if (
+        centers_across &&
+        !merge &&
+        text_right === undefined &&
+        !empty_value(value) &&
+        (style.align ?? layout.columns[col]?.cellStyle?.align) === "centerAcrossSelection"
+      ) {
+        for (let k = cj + 1; k < n_cols; k++) {
+          const next_col = view.cols[k]!;
+          const next = ri * n_cols + k;
+          const next_align =
+            view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
+          if (
+            next_col !== view.cols[k - 1]! + 1 ||
+            !empty_value(view.values[next]) ||
+            next_align !== "centerAcrossSelection"
+          )
+            break;
+          spill_right = col_x[next_col + 1]! - scroll_left + g;
+        }
+      } else if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
         for (let k = cj - 1; k >= 0; k--) {
           const adjacent = view.cols[k]! + 1 === view.cols[k + 1]!;
           const neighbour = view.values[ri * n_cols + k];
@@ -1419,6 +1473,48 @@ function narrow_general(
 }
 
 /**
+ * Share of the available width a number's digit-width estimate must pass
+ * before its run is measured: below it, the run surely fits.
+ */
+const OVERFLOW_ESTIMATE_SHARE = 0.8;
+
+/**
+ * A number's text as it fits `available` pixels: as formatted when it fits,
+ * else narrowed as Excel narrows a General number, else `#` marks.
+ */
+function fitted_number_text(
+  ctx: Ctx,
+  state: PaintState,
+  value: number,
+  text: string,
+  format: string | undefined,
+  locale: string | undefined,
+  available: number,
+): string {
+  if (state.measuredFont !== state.lastFont) {
+    state.measuredFont = state.lastFont;
+    state.digitWidth = ctx.measureText("0").width;
+    state.hashWidth = ctx.measureText("#").width || 1;
+  }
+
+  // Most numeric cells are comfortably wider than their formatted value.
+  // Only pay for exact measurement when a cached digit-width estimate says
+  // the run is close enough to the edge to plausibly overflow.
+  const may_overflow = text.length * state.digitWidth > available * OVERFLOW_ESTIMATE_SHARE;
+  if (!may_overflow || ctx.measureText(text).width <= available) return text;
+
+  return (
+    narrow_general(ctx, value, format, locale, available) ??
+    "#".repeat(Math.max(1, Math.floor(available / state.hashWidth)))
+  );
+}
+
+/** How far a style's indent moves its text, in canvas px at `zoom`. */
+function indent_width(style: CellStyle, zoom: number): number {
+  return style.indent ? style.indent * INDENT_STEP * zoom : 0;
+}
+
+/**
  * The style a cell paints in: the column's `cellStyle` under the cell's own,
  * which wins on any shared property. Without a column style there is no
  * merge (and no allocation); otherwise one merge is kept per (column,
@@ -1524,41 +1620,67 @@ function paint_cell_content(
 
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
+  const font_px =
+    effective.fontSize === undefined
+      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
+      : effective.fontSize * zoom;
+  // A rotation, Shrink to fit, or an alignment other than left, center and
+  // right goes to the Excel alignment painter (excel-text-layout.ts). The
+  // paths below handle every other cell, so this check is all those options
+  // cost them. Until the painter has loaded, such a cell paints as level
+  // text below, and the grid repaints it once the painter is in.
+  if (
+    Boolean(effective.textRotation) ||
+    effective.shrinkToFit === true ||
+    (align !== "left" && align !== "right" && align !== "center") ||
+    effective.verticalAlign === "justify" ||
+    effective.verticalAlign === "distributed"
+  ) {
+    if (excel_text_layout !== undefined) {
+      state.textFrame ??= text_frame(ctx, state, theme, zoom);
+      excel_text_layout.paint(ctx, TEXT_PAINT_KIT, state.textFrame, {
+        style: effective,
+        align,
+        value,
+        text,
+        numberFormat: number_format,
+        numberLocale: column?.numberLocale,
+        x,
+        y,
+        w,
+        h,
+        textRight: text_right,
+        spillX: spill_x,
+        spillW: spill_w,
+        zoom,
+        fontPx: font_px,
+      });
+      return;
+    }
+
+    load_excel_text_layout();
+  }
+
   // A filter header's text pads on the left as usual and ends at its text box.
   // An indent moves left-aligned text right and right-aligned text left.
-  const pad = cellPadding(layout.zoom ?? 1);
-  const indent_px =
-    align === "center" || !effective.indent
-      ? 0
-      : effective.indent * INDENT_STEP * (layout.zoom ?? 1);
+  const pad = cellPadding(zoom);
+  const indent_px = align === "center" ? 0 : indent_width(effective, zoom);
   const text_x = align === "left" ? x + indent_px : x;
   const text_w = (text_right === undefined ? w : text_right + pad - x) - indent_px;
   const available_text_width = Math.max(0, text_w - pad * 2);
   if (numeric) {
-    if (state.measuredFont !== state.lastFont) {
-      state.measuredFont = state.lastFont;
-      state.digitWidth = ctx.measureText("0").width;
-      state.hashWidth = ctx.measureText("#").width || 1;
-    }
-
-    // Most numeric cells are comfortably wider than their formatted value.
-    // Only pay for exact measurement when a cached digit-width estimate says
-    // the run is close enough to the edge to plausibly overflow.
-    const may_overflow = text.length * state.digitWidth > available_text_width * 0.8;
-    const exact_width = may_overflow ? ctx.measureText(text).width : 0;
-    if (exact_width > available_text_width) {
-      text =
-        narrow_general(ctx, value, number_format, column?.numberLocale, available_text_width) ??
-        "#".repeat(Math.max(1, Math.floor(available_text_width / state.hashWidth)));
-    }
+    text = fitted_number_text(
+      ctx,
+      state,
+      value,
+      text,
+      number_format,
+      column?.numberLocale,
+      available_text_width,
+    );
   }
 
-  const font_px =
-    effective.fontSize === undefined
-      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
-      : effective.fontSize * (layout.zoom ?? 1);
-
-  const line_height = font_px * 1.2;
+  const line_height = font_px * LINE_HEIGHT_EM;
 
   ctx.save();
   if (effective.wrap && !numeric) {
@@ -1629,6 +1751,126 @@ function paint_cell_content(
   }
 
   ctx.restore();
+}
+
+const DEGREES_PER_HALF_TURN = 180;
+
+/** The Excel alignment painter (excel-text-layout.ts), once loaded. */
+let excel_text_layout: ExcelTextLayout | undefined;
+let excel_text_layout_loading = false;
+const excel_text_layout_listeners = new Set<() => void>();
+
+/**
+ * Installs the Excel alignment painter. The worker installs it as it starts;
+ * on the main thread the first cell that needs it loads it.
+ */
+export function installExcelTextLayout(layout: ExcelTextLayout): void {
+  excel_text_layout = layout;
+  for (const listener of excel_text_layout_listeners) listener();
+}
+
+/**
+ * Calls `listener` when the Excel alignment painter is installed, so a grid
+ * repaints the cells it painted as level text until then.
+ *
+ * @returns A function that removes the listener.
+ */
+export function onExcelTextLayoutInstalled(listener: () => void): () => void {
+  excel_text_layout_listeners.add(listener);
+  return () => excel_text_layout_listeners.delete(listener);
+}
+
+function load_excel_text_layout(): void {
+  if (excel_text_layout_loading) return;
+  excel_text_layout_loading = true;
+  void import("./excel-text-layout.js").then(
+    (module) => installExcelTextLayout(module.EXCEL_TEXT_LAYOUT),
+    (error: unknown) => {
+      // A chunk that fails to load (offline, a deploy in between) is asked
+      // for again by the next frame that needs it; the cells meanwhile paint
+      // as level text.
+      excel_text_layout_loading = false;
+      throw error;
+    },
+  );
+}
+
+export function resetExcelTextLayoutForTest(): void {
+  excel_text_layout = undefined;
+  excel_text_layout_loading = false;
+}
+
+/**
+ * Whether a cell's text wraps onto lines: Wrap text, or Justify or
+ * Distributed alignment, which Excel always lays out in lines.
+ */
+export function cellWrapsText(style: CellStyle): boolean {
+  return (
+    style.wrap === true ||
+    style.align === "justify" ||
+    style.align === "distributed" ||
+    style.verticalAlign === "justify" ||
+    style.verticalAlign === "distributed"
+  );
+}
+
+/**
+ * The box rotated or stacked cell text takes at the context's font, which
+ * row and column auto-fit make room for: a run turned by its angle, or the
+ * widest letter by one line per letter.
+ */
+export function turnedTextSize(
+  ctx: Ctx,
+  text: string,
+  rotation: CellTextRotation,
+  font_px: number,
+): { readonly width: number; readonly height: number } {
+  const line_height = font_px * LINE_HEIGHT_EM;
+  if (rotation === "vertical") {
+    let width = 0;
+    let count = 0;
+    for (const letter of text) {
+      width = Math.max(width, ctx.measureText(letter).width);
+      count += 1;
+    }
+    return { width, height: count * line_height };
+  }
+
+  let run = 0;
+  for (const line of text.split("\n")) run = Math.max(run, ctx.measureText(line).width);
+  const radians = (rotation * Math.PI) / DEGREES_PER_HALF_TURN;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  return { width: run * cos + line_height * sin, height: run * sin + line_height * cos };
+}
+
+/** The text primitives excel-text-layout.ts draws with; one object for every cell. */
+const TEXT_PAINT_KIT: TextPaintKit = {
+  lineHeightEm: LINE_HEIGHT_EM,
+  verticalTextPad: VERTICAL_TEXT_PAD,
+  padding: cellPadding,
+  indentWidth: indent_width,
+  wrapsText: cellWrapsText,
+  clip: clip_cell,
+  layoutLines: (ctx, text, width, max_lines) =>
+    layout_text_lines_into(ctx, text, width, max_lines, []),
+  blockTop: text_block_top,
+  fillAligned: fill_aligned_text,
+  decorate: paint_text_decoration,
+  decorateRun: paint_decoration_run,
+};
+
+/** The frame's side of excel-text-layout.ts, made once per frame that needs it. */
+function text_frame(ctx: Ctx, state: PaintState, theme: Theme, zoom: number): TextFrame {
+  return {
+    fontAt: (style, font_px) =>
+      fontFor(theme, { ...style, fontSize: font_px / zoom }, zoom, state.fontCache),
+    fitNumber: (value, text, format, locale, width) =>
+      fitted_number_text(ctx, state, value, text, format, locale, width),
+    hideGridlines: (top, bottom, left, right) => {
+      state.textSpans.push({ top, bottom, left, right });
+    },
+  };
 }
 
 /**

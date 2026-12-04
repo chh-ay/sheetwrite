@@ -1,6 +1,8 @@
 import type {
+  CellAlign,
   CellBorder,
   CellStyle,
+  CellTextRotation,
   CellVerticalAlign,
   SheetSnapshot,
   WorkbookFont,
@@ -332,6 +334,8 @@ function canonical_style(style: CellStyle | undefined): CellStyle | undefined {
     ...(style.align !== undefined ? { align: style.align } : {}),
     ...(style.verticalAlign !== undefined ? { verticalAlign: style.verticalAlign } : {}),
     ...(style.indent ? { indent: style.indent } : {}),
+    ...(style.shrinkToFit !== undefined ? { shrinkToFit: style.shrinkToFit } : {}),
+    ...(style.textRotation ? { textRotation: style.textRotation } : {}),
     ...(style.wrap !== undefined ? { wrap: style.wrap } : {}),
     ...(ordered_border && Object.keys(ordered_border).length > 0 ? { border: ordered_border } : {}),
   };
@@ -390,14 +394,52 @@ const XLSX_VERTICAL: Readonly<Record<CellVerticalAlign, string>> = {
   top: "top",
   middle: "center",
   bottom: "bottom",
+  justify: "justify",
+  distributed: "distributed",
 };
+
+/** XLSX spells Center Across Selection `centerContinuous`; the other names are the same. */
+const XLSX_HORIZONTAL: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "fill",
+  justify: "justify",
+  centerAcrossSelection: "centerContinuous",
+  distributed: "distributed",
+};
+
+const IMPORTED_HORIZONTAL: ReadonlyMap<string, CellAlign> = new Map(
+  Object.entries(XLSX_HORIZONTAL).map(([align, xlsx]) => [xlsx, align as CellAlign]),
+);
+
+/** `textRotation="255"` stacks the letters, Excel's Vertical Text. */
+const XLSX_VERTICAL_TEXT = 255;
+
+/**
+ * XLSX writes an angle below zero as 90 plus its size: -45 degrees is 135,
+ * -90 is 180.
+ */
+function xlsx_text_rotation(rotation: CellTextRotation): number {
+  if (rotation === "vertical") return XLSX_VERTICAL_TEXT;
+  return rotation < 0 ? 90 - rotation : rotation;
+}
+
+function imported_text_rotation(raw: string | undefined): CellTextRotation | undefined {
+  const value = Number(raw ?? 0);
+  if (value === XLSX_VERTICAL_TEXT) return "vertical";
+  if (!Number.isInteger(value) || value <= 0 || value > 180) return undefined;
+  return value > 90 ? 90 - value : value;
+}
 
 function has_alignment(style: CellStyle): boolean {
   return (
     style.align !== undefined ||
     style.verticalAlign !== undefined ||
     style.wrap !== undefined ||
-    Boolean(style.indent)
+    style.shrinkToFit !== undefined ||
+    Boolean(style.indent) ||
+    Boolean(style.textRotation)
   );
 }
 
@@ -409,26 +451,35 @@ function alignment_xml(style: CellStyle | undefined, differential = false): stri
     : style?.verticalAlign === "bottom"
       ? undefined
       : XLSX_VERTICAL[style?.verticalAlign ?? "middle"];
-  return `<alignment${style?.align ? ` horizontal="${style.align}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${style?.indent ? ` indent="${style.indent}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}/>`;
+  const horizontal = style?.align && XLSX_HORIZONTAL[style.align];
+  const rotation = style?.textRotation ? xlsx_text_rotation(style.textRotation) : 0;
+  return `<alignment${horizontal ? ` horizontal="${horizontal}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${rotation ? ` textRotation="${rotation}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}${style?.indent ? ` indent="${style.indent}"` : ""}${style?.shrinkToFit ? ' shrinkToFit="1"' : ""}/>`;
 }
 
 /** Alignment fields of a cell or differential style from its `<alignment>` element. */
 function imported_alignment(alignment: XmlElement | undefined, differential = false): CellStyle {
   const style: CellStyle = differential ? {} : { verticalAlign: "bottom" };
   if (!alignment) return style;
-  const horizontal = xmlAttribute(alignment, "horizontal");
-  if (horizontal === "left" || horizontal === "center" || horizontal === "right") {
-    style.align = horizontal;
-  }
+  const horizontal = IMPORTED_HORIZONTAL.get(xmlAttribute(alignment, "horizontal") ?? "");
+  if (horizontal !== undefined) style.align = horizontal;
   const vertical = xmlAttribute(alignment, "vertical");
-  if (vertical === "top" || vertical === "bottom") style.verticalAlign = vertical;
-  else if (vertical === "center") {
+  if (
+    vertical === "top" ||
+    vertical === "bottom" ||
+    vertical === "justify" ||
+    vertical === "distributed"
+  ) {
+    style.verticalAlign = vertical;
+  } else if (vertical === "center") {
     if (differential) style.verticalAlign = "middle";
     else delete style.verticalAlign;
   }
   const indent = Number(xmlAttribute(alignment, "indent") ?? 0);
   if (isCellIndent(indent) && indent > 0) style.indent = indent;
+  const rotation = imported_text_rotation(xmlAttribute(alignment, "textRotation"));
+  if (rotation !== undefined) style.textRotation = rotation;
   if (xmlBoolean(xmlAttribute(alignment, "wrapText"))) style.wrap = true;
+  if (xmlBoolean(xmlAttribute(alignment, "shrinkToFit"))) style.shrinkToFit = true;
   return style;
 }
 

@@ -3,11 +3,36 @@
 
 import type { CellAddress, Range } from "./coordinates.js";
 
-/** Horizontal text alignment supported by cell styles. */
-export type CellAlign = "left" | "center" | "right";
+/**
+ * Horizontal text alignment supported by cell styles, as Excel's Format
+ * Cells › Alignment › Horizontal list: `left`, `center` and `right`; `fill`
+ * repeats the text across the cell; `justify` wraps the text and spreads each
+ * line but the last to both edges; `centerAcrossSelection` centers the text
+ * over the empty cells to its right that have this alignment too;
+ * `distributed` wraps the text and spreads every line to both edges.
+ */
+export type CellAlign =
+  | "left"
+  | "center"
+  | "right"
+  | "fill"
+  | "justify"
+  | "centerAcrossSelection"
+  | "distributed";
 
-/** Vertical text placement within a cell's height. */
-export type CellVerticalAlign = "top" | "middle" | "bottom";
+/**
+ * Vertical text placement within a cell's height. `justify` wraps the text
+ * and spreads its lines from the top edge to the bottom one; `distributed`
+ * spreads them evenly, with the same space above, between and below.
+ */
+export type CellVerticalAlign = "top" | "middle" | "bottom" | "justify" | "distributed";
+
+/**
+ * Orientation of cell text: degrees counterclockwise from -90 to 90 (Excel's
+ * Format Cells › Alignment › Orientation), or `"vertical"` for letters
+ * stacked from top to bottom (Excel's Vertical Text).
+ */
+export type CellTextRotation = number | "vertical";
 
 /** Visual border applied to one or more sides of a cell. */
 export interface CellBorder {
@@ -60,11 +85,18 @@ export interface CellStyle {
   /** Vertical placement of cell text; omitted keeps text centered. */
   verticalAlign?: CellVerticalAlign;
   /**
-   * Indent level of left- or right-aligned text, 0 to 250, as Excel's
-   * Format Cells › Alignment › Indent sets it; each level moves the text
-   * about one character width from its edge.
+   * Indent level of left-aligned, right-aligned or distributed text, 0 to
+   * 250, as Excel's Format Cells › Alignment › Indent sets it; each level
+   * moves the text about one character width from its edge.
    */
   indent?: number;
+  /**
+   * Shrinks the font of text wider than the cell until it fits, as Excel's
+   * Shrink to fit does. It applies only to text that does not wrap.
+   */
+  shrinkToFit?: boolean;
+  /** Text orientation: an angle from -90 to 90 degrees, or stacked letters. */
+  textRotation?: CellTextRotation;
   /**
    * Excel number-format code for this cell, e.g. "0.00%". Overrides the
    * column's `numberFormat`; at most 255 characters.

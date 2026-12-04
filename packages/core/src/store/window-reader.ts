@@ -882,13 +882,13 @@ export class StoreWindowReader {
       .slice(0, MAX_CONDITIONAL_FORMAT_RULES);
     // Rules wait for the code they need: until it loads a scale or a formula
     // rule is sent as one that holds nowhere, and the arrival resends them.
-    const painter = conditionalPaint.current;
+    const painter = conditionalPaint.loaded;
     const present =
       (packable.length > 0 ? CONDITIONAL_HAS_RULES : 0) |
       (painter && packable.some((rule) => isVisualPredicate(rule.when))
         ? CONDITIONAL_HAS_SCALES
         : 0);
-    const loaded = `${conditionalFormulas.current ? 1 : 0}${painter ? 1 : 0}`;
+    const loaded = `${conditionalFormulas.loaded ? 1 : 0}${painter ? 1 : 0}`;
     const signature = `${loaded}${conditional_rules_signature(packable)}`;
     if (this.cond_rules_synced.get(sheet) === signature) {
       this.conditional_rule_input_bytes = 0;
@@ -940,7 +940,7 @@ export class StoreWindowReader {
         kinds[i] = CONDITIONAL_FORMULA;
         strs[i] = when.source;
       } else if (isFormulaPredicate(when)) {
-        const formulas = conditionalFormulas.current;
+        const formulas = conditionalFormulas.loaded;
         if (!formulas) requestPaintModule(conditionalFormulas);
         kinds[i] = CONDITIONAL_FORMULA;
         strs[i] = formulas?.predicateFormula(when, r0, c0) ?? NEVER_HOLDS;
@@ -1138,7 +1138,7 @@ export class StoreWindowReader {
     const { condActive: active, condMatches: matches, styleIds: style_ids, numbers } = window;
     const words = Math.ceil(active.length / 32);
     // Each active scale's resolved thresholds, by its place among the active rules.
-    const painter = conditionalPaint.current;
+    const painter = conditionalPaint.loaded;
     const thresholds = painter ? painter.activeThresholds(rules, active, conditional_values) : [];
 
     // A cell's merged style depends on its value only where a scale holds.
@@ -1197,7 +1197,7 @@ function rule_contribution(
   rule: ConditionalFormatRule | undefined,
   thresholds: Float64Array | undefined,
   value: number,
-  painter: typeof conditionalPaint.current,
+  painter: typeof conditionalPaint.loaded,
 ): ConditionalCellStyle {
   if (!rule) return {};
   const when = rule.when;

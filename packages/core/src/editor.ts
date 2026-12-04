@@ -92,6 +92,20 @@ export interface EditorLook {
 }
 
 /**
+ * The CSS `text-align` the editor shows each cell alignment with: Fill and
+ * Center Across Selection edit as the text they repeat or center does.
+ */
+const EDITOR_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "left",
+  justify: "justify",
+  centerAcrossSelection: "center",
+  distributed: "center",
+};
+
+/**
  * Put on the declarations of `look` that differ from what `.sheetwrite-editor`
  * (grid.css) already gives the editor: the theme's font and colour, left
  * alignment, no decoration and the cell padding at zoom 1.
@@ -99,7 +113,7 @@ export interface EditorLook {
 function write_look(style: CSSStyleDeclaration, look: EditorLook, theme: Theme): void {
   if (look.font !== theme.font) style.font = look.font;
   if (look.color !== theme.fg) style.color = look.color;
-  if (look.align !== "left") style.textAlign = look.align;
+  if (look.align !== "left") style.textAlign = EDITOR_TEXT_ALIGN[look.align];
   if (look.decoration !== "none") style.textDecoration = look.decoration;
   if (look.pad !== cellPadding(1)) style.setProperty("--sheetwrite-cell-pad", `${look.pad}px`);
 }

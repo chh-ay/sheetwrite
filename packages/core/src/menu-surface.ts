@@ -3,6 +3,19 @@
 /** Least distance between a popup and the viewport edge. */
 export const POPUP_VIEWPORT_MARGIN = 8;
 
+/**
+ * Screens with no room for a popup beside the one it opens from: phone widths
+ * (grid.css's phone breakpoint) and touch screens, where a fly-out would cover
+ * the rows the finger just used. There the second popup drills down in place
+ * of the first, with Back.
+ */
+const DRILL_DOWN_QUERY = "(max-width: 37.5em), (pointer: coarse)";
+
+/** Whether a popup opened from another drills down in its place (`DRILL_DOWN_QUERY`). */
+export function drillsDown(): boolean {
+  return typeof matchMedia === "function" && matchMedia(DRILL_DOWN_QUERY).matches;
+}
+
 /** Where an anchored popup goes: on which side of its anchor, and how far from it. */
 export interface PopupPlacement {
   /** Side tried first; the popup flips to the other side when it does not fit. */

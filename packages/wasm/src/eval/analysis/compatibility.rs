@@ -164,7 +164,9 @@ fn beta_cumulative(values: &FuncAccumulator) -> NumberResult {
     beta_probability((x - lower) / (upper - lower), alpha, beta)
 }
 
-/// `CRITBINOM(trials, probability_s, alpha)`.
+/// `CRITBINOM(trials, probability_s, alpha)`. Microsoft's page returns
+/// `#NUM!` for alpha at or outside 0 and 1, and accepts `probability_s`
+/// from 0 to 1.
 fn critical_binomial(values: &FuncAccumulator) -> NumberResult {
     require_arity(values, 3, 3)?;
     let trials = number_arg(values, 0, None)?.trunc();
@@ -172,7 +174,7 @@ fn critical_binomial(values: &FuncAccumulator) -> NumberResult {
     let criterion = number_arg(values, 2, None)?;
 
     ensure(trials >= 0.0)?;
-    ensure((0.0..=1.0).contains(&probability) && (0.0..=1.0).contains(&criterion))?;
+    ensure((0.0..=1.0).contains(&probability) && criterion > 0.0 && criterion < 1.0)?;
 
     binomial_inverse(trials, probability, criterion)
 }

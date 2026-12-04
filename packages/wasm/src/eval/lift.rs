@@ -81,8 +81,9 @@ const LOOKUP_ARGS: ValueArgs = ValueArgs::at(&[0, 2, 3]);
 /// listed is never lifted: its arguments take ranges or arrays (SUM, CONCAT,
 /// INDEX, XLOOKUP's return array), a reference (ISREF, ISFORMULA, CELL), the
 /// value as a whole (TYPE, N, T), or the call belongs to one cell (HYPERLINK).
-/// TODAY, NOW and RAND take no argument. Each analysis family declares its
-/// own functions.
+/// TODAY, NOW and RAND take no argument. ADDRESS takes values only, so
+/// `ADDRESS(A1:A2,2)` gives one address for each row. Each analysis family
+/// declares its own functions.
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "every other function takes no argument that lifts; listing the other Func variants adds nothing"
@@ -109,6 +110,7 @@ pub(crate) fn value_args(func: Func) -> ValueArgs {
         Func::Match => MATCH_ARGS,
         Func::Lookup => LOOKUP_VALUE_ARGS,
         Func::VLookup | Func::HLookup | Func::XMatch => LOOKUP_ARGS,
+        Func::Address => ValueArgs::ALL,
         _ if is_math_of_values(func) || is_text_date_or_test_of_values(func) => ValueArgs::ALL,
         _ => ValueArgs::NONE,
     }

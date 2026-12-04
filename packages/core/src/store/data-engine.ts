@@ -262,6 +262,7 @@ import type { PivotOutputCells, RecomputingCellStore } from "./wasm-contract.js"
 import { StoreWindowReader } from "./window-reader.js";
 import {
   KIND_BOOL,
+  KIND_ERROR,
   KIND_FORMULA,
   KIND_NUMBER,
   KIND_STRING,
@@ -5754,7 +5755,8 @@ function write_columnar_value(
 function resolved_scalar(kind: number, num: number, text: string | null): CellScalar {
   if (kind === KIND_NUMBER || kind === KIND_FORMULA) return num;
   if (kind === KIND_BOOL) return num !== 0;
-  if (kind === KIND_STRING) return text;
+  // A typed error shows its code, as a formula's error does.
+  if (kind === KIND_STRING || kind === KIND_ERROR) return text;
   return null;
 }
 

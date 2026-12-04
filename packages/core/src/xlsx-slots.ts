@@ -41,3 +41,17 @@ export function xlsxTableImportBackend(): XlsxTableImportBackend | null {
 export function xlsxWorkbookBackend(): XlsxWorkbookBackend | null {
   return workbook_backend;
 }
+
+/**
+ * Installs `backend` as the table XLSX exporter through the public testing
+ * entry point, in place of any installed one.
+ *
+ * @returns A function that puts the previous exporter back.
+ */
+export function installXlsxTableExportForTest(backend: XlsxTableExportBackend): () => void {
+  const previous = table_export_backend;
+  table_export_backend = backend;
+  return () => {
+    table_export_backend = previous;
+  };
+}

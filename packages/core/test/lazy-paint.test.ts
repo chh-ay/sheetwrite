@@ -12,11 +12,11 @@ describe("lazy paint modules", () => {
     let repaints = 0;
     const stop = onPaintModuleLoaded(() => repaints++);
 
-    expect(module.current).toBeUndefined();
+    expect(module.loaded).toBeNull();
     await Promise.all([module.load(), module.load()]);
     stop();
 
-    expect(module.current).toEqual({ painter: "loaded" });
+    expect(module.loaded).toEqual({ painter: "loaded" });
     expect(imports).toBe(1);
     expect(repaints).toBe(1);
   });
@@ -31,6 +31,6 @@ describe("lazy paint modules", () => {
 
     await expect(module.load()).rejects.toThrow("offline");
     expect(await module.load()).toBe(42);
-    expect(module.current).toBe(42);
+    expect(module.loaded).toBe(42);
   });
 });

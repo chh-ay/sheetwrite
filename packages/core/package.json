@@ -31,50 +31,74 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "bun": "./dist/bundled/index.js",
+      "node": "./dist/bundled/index.js",
       "default": "./dist/index.js"
     },
     "./adapter": {
       "types": "./dist/adapter.d.ts",
+      "bun": "./dist/bundled/adapter.js",
+      "node": "./dist/bundled/adapter.js",
       "default": "./dist/adapter.js"
     },
     "./browser": {
       "types": "./dist/indexeddb.d.ts",
+      "bun": "./dist/bundled/indexeddb.js",
+      "node": "./dist/bundled/indexeddb.js",
       "default": "./dist/indexeddb.js"
     },
     "./functions": {
       "types": "./dist/functions.d.ts",
+      "bun": "./dist/bundled/functions.js",
+      "node": "./dist/bundled/functions.js",
       "default": "./dist/functions.js"
     },
     "./history": {
       "types": "./dist/history-archive.d.ts",
+      "bun": "./dist/bundled/history-archive.js",
+      "node": "./dist/bundled/history-archive.js",
       "default": "./dist/history-archive.js"
     },
     "./browser/history": {
       "types": "./dist/history-indexeddb.d.ts",
+      "bun": "./dist/bundled/history-indexeddb.js",
+      "node": "./dist/bundled/history-indexeddb.js",
       "default": "./dist/history-indexeddb.js"
     },
     "./codec": {
       "types": "./dist/codec.d.ts",
+      "bun": "./dist/bundled/codec.js",
+      "node": "./dist/bundled/codec.js",
       "default": "./dist/codec.js"
     },
     "./external-links": {
       "types": "./dist/external-links.d.ts",
+      "bun": "./dist/bundled/external-links.js",
+      "node": "./dist/bundled/external-links.js",
       "default": "./dist/external-links.js"
     },
     "./shell": {
       "types": "./dist/shell.d.ts",
+      "bun": "./dist/bundled/shell.js",
+      "node": "./dist/bundled/shell.js",
       "default": "./dist/shell.js"
     },
     "./sync": {
       "types": "./dist/sync-entry.d.ts",
+      "bun": "./dist/bundled/sync-entry.js",
+      "node": "./dist/bundled/sync-entry.js",
       "default": "./dist/sync-entry.js"
     },
     "./worker": {
       "types": "./dist/worker.d.ts",
+      "bun": "./dist/bundled/worker.js",
+      "node": "./dist/bundled/worker.js",
       "default": "./dist/worker.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
+      "bun": "./dist/bundled/testing.js",
+      "node": "./dist/bundled/testing.js",
       "default": "./dist/testing.js"
     },
     "./styles.css": "./styles.css",
@@ -110,7 +134,7 @@
   },
   "scripts": {
     "generate": "bun ../../scripts/function-metadata.ts",
-    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
+    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
     "prepublishOnly": "bun run build",
     "typecheck": "bun run generate && tsc --noEmit -p tsconfig.json"
   },

@@ -278,16 +278,10 @@ export function preloadConditionalModules(
   rules: readonly ConditionalFormatRule[] | undefined,
 ): void {
   if (!rules) return;
-  if (
-    conditionalPaint.current === undefined &&
-    rules.some((rule) => isVisualPredicate(rule.when))
-  ) {
+  if (conditionalPaint.loaded === null && rules.some((rule) => isVisualPredicate(rule.when))) {
     void conditionalPaint.load();
   }
-  if (
-    conditionalFormulas.current === undefined &&
-    rules.some((rule) => isFormulaPredicate(rule.when))
-  ) {
+  if (conditionalFormulas.loaded === null && rules.some((rule) => isFormulaPredicate(rule.when))) {
     void conditionalFormulas.load();
   }
 }
