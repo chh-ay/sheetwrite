@@ -43,37 +43,47 @@ function restyled(table: WorkbookTable, change: WorkbookTableStyle): WorkbookTab
 const THUMBNAIL_ROWS = 5;
 const THUMBNAIL_COLS = 4;
 
-/** A picture of the built-in table style `name`: five rows of four cells in the grid's theme. */
+/**
+ * A picture of the built-in table style `name`: five rows of four cells in
+ * the grid's theme, coloured once the grid's table styles have loaded.
+ */
 function table_thumbnail(grid: Grid, name: string): HTMLElement {
   const picture = document.createElement("span");
   picture.className = "sheetwrite-table-thumbnail";
   picture.setAttribute("aria-hidden", "true");
-  const region = tableCommandsOf(grid)?.region({
-    id: name,
-    name,
-    range: {
-      sheet: "",
-      start: { row: 0, col: 0 },
-      end: { row: THUMBNAIL_ROWS - 1, col: THUMBNAIL_COLS - 1 },
-    },
-    columns: [],
-    headerRow: true,
-    totalsRow: false,
-    style: { name, showRowStripes: true },
-  });
-  for (let row = 0; row < THUMBNAIL_ROWS; row++) {
-    for (let col = 0; col < THUMBNAIL_COLS; col++) {
-      const cell = document.createElement("span");
-      const style = region?.styleAt(row, col);
-      cell.style.backgroundColor = style?.backgroundColor ?? grid.getTheme().bg;
-      for (const side of ["top", "right", "bottom", "left"] as const) {
-        const line = style?.border?.[side];
-        if (line?.color !== undefined)
-          cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
-      }
-      picture.appendChild(cell);
-    }
+  const cells: HTMLElement[] = [];
+  for (let index = 0; index < THUMBNAIL_ROWS * THUMBNAIL_COLS; index++) {
+    const cell = document.createElement("span");
+    cell.style.backgroundColor = grid.getTheme().bg;
+    cells.push(picture.appendChild(cell));
   }
+  void tableCommandsOf(grid)
+    ?.regions()
+    .then((region_of) => {
+      const region = region_of({
+        id: name,
+        name,
+        range: {
+          sheet: "",
+          start: { row: 0, col: 0 },
+          end: { row: THUMBNAIL_ROWS - 1, col: THUMBNAIL_COLS - 1 },
+        },
+        columns: [],
+        headerRow: true,
+        totalsRow: false,
+        style: { name, showRowStripes: true },
+      });
+      cells.forEach((cell, index) => {
+        const style = region?.styleAt(Math.floor(index / THUMBNAIL_COLS), index % THUMBNAIL_COLS);
+        if (style?.backgroundColor !== undefined)
+          cell.style.backgroundColor = style.backgroundColor;
+        for (const side of ["top", "right", "bottom", "left"] as const) {
+          const line = style?.border?.[side];
+          if (line?.color !== undefined)
+            cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
+        }
+      });
+    });
   return picture;
 }
 

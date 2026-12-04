@@ -16,8 +16,11 @@ export interface GridTableCommands {
   resize(table: WorkbookTable): void;
   /** Table Design › Header Row or Total Row: `table` gains or loses the row. */
   setRow(table: WorkbookTable, part: "header" | "total", on: boolean): void;
-  /** The cells' styles `table` draws in the grid's theme; null for no or a custom style. */
-  region(table: WorkbookTable): StyledRegion | null;
+  /**
+   * What draws a table's cells in the grid's theme: `table-styles.ts`, which
+   * loads on first use. Its result is null for no style or a custom one.
+   */
+  regions(): Promise<(table: WorkbookTable) => StyledRegion | null>;
 }
 
 const table_commands = new WeakMap<Grid, GridTableCommands>();

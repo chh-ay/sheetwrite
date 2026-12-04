@@ -89,7 +89,7 @@ import {
   type PaintedWindowTransform,
   ReadWindowController,
 } from "./read-window-controller.js";
-import { regionStylesTransform } from "./region-styles.js";
+import { regionStylesTransform, type StyledRegion } from "./region-styles.js";
 import {
   createRuntimeResourceSnapshot,
   type RuntimeMemoryObservation,
@@ -138,7 +138,6 @@ import {
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import { checkStylePart } from "./style-parts.js";
 import type { TableCommandsHost } from "./table-commands.js";
-import { tableRegion } from "./table-styles.js";
 import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
@@ -204,6 +203,7 @@ import type {
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
+import type { WorkbookTable } from "./types/table.js";
 import type {
   ApplyTransactionResult,
   ChangeEvent,
@@ -754,6 +754,12 @@ export class GridImpl implements Grid {
   private readonly virtual_column_targets = new Map<SheetId, number>();
   /** Format Cells' preview of the selection while the dialog is open; nothing reaches the document. */
   private format_preview: PaintedWindowTransform | null = null;
+  /**
+   * `table-styles.ts`'s `tableRegion`, once loaded: the first sheet with a
+   * table loads it, so a workbook without tables never downloads it.
+   */
+  private table_region: ((table: WorkbookTable, theme: Theme) => StyledRegion | null) | null = null;
+  private table_styles_requested = false;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
   /** Each sheet's selection and scroll when another sheet became active. */
@@ -1153,7 +1159,10 @@ export class GridImpl implements Grid {
         this.load_command(import("./table-commands.js"), ({ tableRowCommand: set_row }) => {
           if (!this.lifetime.closed) set_row(this.table_commands_host(), table, part, on);
         }),
-      region: (table) => tableRegion(table, this.theme),
+      regions: async () => {
+        const { tableRegion: table_region } = await import("./table-styles.js");
+        return (table) => table_region(table, this.theme);
+      },
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
@@ -2323,7 +2332,11 @@ export class GridImpl implements Grid {
   private region_styles_window(): PaintedWindowTransform | null {
     const sheet = this.sheet();
     const theme = this.theme;
-    const tables = (sheet.tables ?? []).flatMap((table) => tableRegion(table, theme) ?? []);
+    const table_region = sheet.tables?.length ? this.loaded_table_region() : null;
+    const tables =
+      table_region === null
+        ? []
+        : (sheet.tables ?? []).flatMap((table) => table_region(table, theme) ?? []);
     const to_data_row = (row: number) => this.to_data_row(row);
     if (!sheet.pivots?.length) return regionStylesTransform(tables, to_data_row);
 
@@ -2346,6 +2359,20 @@ export class GridImpl implements Grid {
         .map((layout) => pivotRegion(sheet.id, layout, theme));
       return regionStylesTransform([...tables, ...pivots], to_data_row)?.(view) ?? view;
     };
+  }
+
+  /** `tableRegion`, or null while it loads; the frame after it loads draws the tables. */
+  private loaded_table_region(): typeof this.table_region {
+    if (this.table_region === null && !this.table_styles_requested) {
+      this.table_styles_requested = true;
+      void import("./table-styles.js").then(({ tableRegion: table_region }) => {
+        if (this.lifetime.closed) return;
+        this.table_region = table_region;
+        this.read_windows.invalidateData();
+        this.schedule_render();
+      });
+    }
+    return this.table_region;
   }
 
   private to_data_row(view_row: number): number {

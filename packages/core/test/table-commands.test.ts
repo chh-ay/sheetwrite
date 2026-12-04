@@ -253,9 +253,13 @@ describe("Create Table", () => {
 });
 
 describe("table styles", () => {
-  it("draws an imported table in its style under the cells' own formats, and redraws a new style", () => {
+  it("draws an imported table in its style under the cells' own formats, and redraws a new style", async () => {
     const { grid } = mount([SALES_TABLE]);
     const painted = record_paint(grid);
+    // The first frame of a sheet with a table loads the table styles; the next draws them.
+    painted(0, 0);
+    await import("../src/table-styles.js");
+    await settle();
     // TableStyleMedium2: Excel's blue header with white bold text, then banded rows.
     expect(painted(0, 0)).toMatchObject({
       backgroundColor: "#4472c4",
