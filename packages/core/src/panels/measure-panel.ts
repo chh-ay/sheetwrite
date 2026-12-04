@@ -3,6 +3,7 @@
 // `setMeasure` and `removeMeasure`, so undo, sync and the admission rules
 // (unique names, an existing home table) apply.
 
+import { dropdown } from "../dropdown.js";
 import type { SheetwriteStore } from "../store.js";
 import type { Measure, MeasureStatus } from "../types/data-model.js";
 import type { Grid, GridPanel } from "../types/grid.js";
@@ -21,7 +22,6 @@ import {
   panelSubmit,
   panelTextInput as text_input,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 
 const NEEDS_NAME_AND_FORMULA = "Enter a name and a formula.";
@@ -92,7 +92,7 @@ export function measurePanel(grid: Grid): GridPanel {
       const form = document.createElement("form");
       form.className = "sheetwrite-panel-form";
       const name = panelField("Name", text_input(), "measure-name");
-      const table = panelField("Table", selectOf([], ""), "measure-table");
+      const table = panelField("Table", dropdown([], ""), "measure-table");
       const formula = panelField("Formula", text_input(), "measure-formula");
       formula.control.classList.add("sheetwrite-explain-formula");
       const save = panelSubmit("Save measure");
@@ -167,11 +167,7 @@ export function measurePanel(grid: Grid): GridPanel {
           candidate.id,
           candidate.name,
         ]);
-        const value = options.some(([id]) => id === table.control.value)
-          ? table.control.value
-          : (options[0]?.[0] ?? "");
-        table.control.replaceChildren(...selectOf(options, value).childNodes);
-        table.control.value = value;
+        table.control.setOptions(options);
 
         const groups = measures_by_table(workbook.dataModel?.measures ?? [], current);
         entries.replaceChildren();

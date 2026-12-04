@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 
 import { renderEvidenceText } from "../../scripts/docs-performance.js";
-import { RELEASE_ARTIFACTS, RELEASE_SMOKE_COMMANDS } from "../src/release-capture.js";
+import { RELEASE_ARTIFACTS, RELEASE_SMOKE_COMMANDS } from "../src/suites.js";
 
 // The Performance pages are generated from this text, so the test renders it
 // instead of reading pages that only exist after `docs:generate`.

@@ -16,6 +16,7 @@ import {
   type HarnessFingerprint,
   MATRIX_IDS,
 } from "./gate-protocol.js";
+import { commandOutput } from "./harness.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import { type RenderBenchmarkArtifact, RENDER_WARMUP_SAMPLES } from "./render-protocol.js";
 import { medianOfSorted, ms, summarizeFinite } from "./stats.js";
@@ -214,18 +215,6 @@ function print_table(rows: readonly ControlledComparisonRow[]): void {
   console.log(lines.join("\n"));
 }
 
-function git_head(): string {
-  const result = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
-    cwd: REPOSITORY_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(`cannot identify current commit: ${result.stderr.toString().trim()}`);
-  }
-  return result.stdout.toString().trim();
-}
-
 export async function runCheck(args: readonly string[]): Promise<number> {
   const report_only = args.includes("--report-only");
   if (report_only) {
@@ -253,7 +242,7 @@ export async function runCheck(args: readonly string[]): Promise<number> {
     });
     if (fresh.metadata.dirty)
       throw new Error("fresh controlled result was recorded from a dirty tree");
-    const head = git_head();
+    const head = commandOutput(["git", "rev-parse", "HEAD"], REPOSITORY_ROOT);
     if (fresh.metadata.commit !== head) {
       throw new Error(
         `stale controlled result commit: expected ${head}, observed ${fresh.metadata.commit}`,

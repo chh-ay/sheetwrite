@@ -1,69 +1,4 @@
 /**
- * Stable discriminator for every consumer-visible Sheetwrite failure. Messages
- * are diagnostic and are not API contracts. Each `SheetwriteError` subclass
- * narrows `code` to its own codes; this union is the sum of all of them, so a
- * host can `switch (error.code)`. The union costs no bytes at run time.
- */
-export type SheetwriteErrorCode =
-  | "initialization-failed"
-  | "initialization-required"
-  | "engine-failed"
-  | "datasource-request-failed"
-  | "renderer-fallback"
-  | "export-failed"
-  | "xlsx-import-failed"
-  | "optional-backend-unavailable"
-  | "delimited-text-resource-limit"
-  | "delimited-text-invalid-limit"
-  | "xlsx-resource-limit"
-  | "resource-limit"
-  | "invalid-snapshot"
-  | "invalid-history"
-  | "invalid-scope"
-  | "capacity"
-  | "integrity"
-  | "invalid-argument"
-  | "aborted"
-  | "not-found"
-  | "commit-rejected"
-  | "unavailable"
-  | "blocked"
-  | "quota"
-  | "unsupported-schema"
-  | "transaction"
-  | "conflict"
-  | "limit"
-  | "invalid-limits"
-  | "invalid-version"
-  | "invalid-id"
-  | "invalid-operations"
-  | "operation-limit"
-  | "payload-limit"
-  | "response-id-mismatch"
-  | "future-distance-limit"
-  | "buffer-count-limit"
-  | "buffer-operation-limit"
-  | "buffer-byte-limit"
-  | "pending-count-limit"
-  | "pending-operation-limit"
-  | "pending-byte-limit"
-  | "late-echo"
-  | "remote-operations-rejected"
-  | "invalid-batch"
-  | "batch-limit"
-  | "pending-capacity"
-  | "presence-failed"
-  | "comment-failed"
-  | "sync-failed"
-  | "sync-storage-failed"
-  | "incomplete-data"
-  | "xlsx-invalid-options"
-  | "unsafe-hyperlink"
-  | "invalid-shortcut"
-  | "shortcut-conflict"
-  | "invalid-function";
-
-/**
  * Every `SheetwriteErrorCode`, for hosts that list the codes at run time.
  * Sheetwrite itself does not read this array, so a bundle that does not import
  * it does not contain it.
@@ -126,41 +61,15 @@ export const SHEETWRITE_ERROR_CODES = [
   "invalid-shortcut",
   "shortcut-conflict",
   "invalid-function",
-] as const satisfies readonly SheetwriteErrorCode[];
+] as const;
 
-/** Stable operation at which a consumer-visible failure can surface. */
-export type SheetwriteErrorOperation =
-  | "initialize"
-  | "create-grid"
-  | "engine"
-  | "store"
-  | "transaction"
-  | "render"
-  | "datasource-request"
-  | "renderer-worker"
-  | "xlsx-import"
-  | "xlsx-export"
-  | "delimited-parse"
-  | "delimited-import"
-  | "delimited-encode"
-  | "delimited-export"
-  | "delimited-options"
-  | "snapshot-validate"
-  | "snapshot-allocate"
-  | "persistence"
-  | "pending-storage"
-  | "history"
-  | "synchronize"
-  | "presence"
-  | "comment"
-  | "query"
-  | "row-bridge"
-  | "resource-diagnostics"
-  | "hyperlink-activate"
-  | "keyboard-configure"
-  | "chart-view"
-  | "host-function"
-  | "external-link";
+/**
+ * Stable discriminator for every consumer-visible Sheetwrite failure. Messages
+ * are diagnostic and are not API contracts. Each `SheetwriteError` subclass
+ * narrows `code` to its own codes; this union is the sum of all of them, so a
+ * host can `switch (error.code)`. The union costs no bytes at run time.
+ */
+export type SheetwriteErrorCode = (typeof SHEETWRITE_ERROR_CODES)[number];
 
 /**
  * Every `SheetwriteErrorOperation`, for hosts that list the operations at run
@@ -198,7 +107,10 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "chart-view",
   "host-function",
   "external-link",
-] as const satisfies readonly SheetwriteErrorOperation[];
+] as const;
+
+/** Stable operation at which a consumer-visible failure can surface. */
+export type SheetwriteErrorOperation = (typeof SHEETWRITE_ERROR_OPERATIONS)[number];
 
 /** JSON-safe values accepted in a public failure context. */
 export type SheetwriteErrorContextValue =
