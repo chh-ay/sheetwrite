@@ -2,15 +2,22 @@ import { describe, expect, it } from "bun:test";
 
 import {
   FIELD_NAME_TAKEN,
+  fieldNameProblem,
+  fieldSettingsOf,
+  pivotFieldName,
   pivotNameProblem,
   pivotPartRanges,
   valueNameProblem,
+  withFieldSettings,
   withGrandTotals,
   withoutFilters,
+  withReportLayout,
   withSource,
+  withSubtotals,
   withValueSettings,
 } from "../src/panels/pivot-dialog-model.js";
 import { recommendPivots } from "../src/panels/pivot-recommend.js";
+import { PIVOT_GROUP_FIELD_BASE } from "../src/pivot-calculations.js";
 import type { PivotDefinition, PivotResultView } from "../src/types/pivot.js";
 
 const HEADERS = ["Region", "Product", "Revenue", "Units"];
@@ -133,6 +140,7 @@ describe("Analyze › Select", () => {
     rows: 5,
     cols: 4,
     headerRows: 2,
+    pageRows: 0,
     labelCols: 1,
     cells: [],
   };
@@ -148,6 +156,113 @@ describe("Analyze › Select", () => {
     ["labels", [box(2, 7, 3, 9), box(4, 6, 6, 6)]],
   ] as const)("%s selects its part of the output", (part, ranges) => {
     expect(pivotPartRanges(result, "s", part)).toEqual([...ranges]);
+  });
+
+  it.each([
+    ["entire", [box(2, 6, 9, 9)]],
+    ["labelsAndValues", [box(5, 6, 9, 9)]],
+    ["values", [box(7, 7, 9, 9)]],
+    ["labels", [box(5, 7, 6, 9), box(7, 6, 9, 6)]],
+  ] as const)("%s leaves the report filter rows to Entire PivotTable", (part, ranges) => {
+    const filtered = { ...result, rows: 8, headerRows: 5, pageRows: 3 };
+    expect(pivotPartRanges(filtered, "s", part)).toEqual([...ranges]);
+  });
+});
+
+describe("Design › Layout", () => {
+  it("sets subtotals, form and labels for every field, replacing the per-field settings of the same kind", () => {
+    const set = pivot({
+      fields: [
+        { field: 0, name: "Area", subtotals: "none", subtotalsAtTop: false, layout: "tabular" },
+        { field: 1, subtotalsAtTop: true },
+      ],
+    });
+    expect(withSubtotals(set, "bottom")).toMatchObject({
+      subtotals: "bottom",
+      fields: [{ field: 0, name: "Area", layout: "tabular" }],
+    });
+    expect(withReportLayout(set, "outline").fields).toEqual([
+      { field: 0, name: "Area", subtotals: "none", subtotalsAtTop: false },
+      { field: 1, subtotalsAtTop: true },
+    ]);
+    const one = pivot({ fields: [{ field: 1, subtotals: "none" }] });
+    expect(withSubtotals(one, false)).not.toHaveProperty("fields");
+  });
+});
+
+describe("Field Settings", () => {
+  it("shows a field's own settings over the pivot-wide ones", () => {
+    const set = pivot({
+      layout: "tabular",
+      subtotals: "bottom",
+      blankRows: true,
+      fields: [{ field: 0, name: "Area", repeatLabels: true }],
+    });
+    expect(fieldSettingsOf(set, 0)).toEqual({
+      name: "Area",
+      subtotals: "automatic",
+      layout: "tabular",
+      subtotalsAtTop: false,
+      repeatLabels: true,
+      blankRowAfter: true,
+      pageBreakAfter: false,
+    });
+    expect(fieldSettingsOf(pivot({ subtotals: false }), 1)).toMatchObject({
+      subtotals: "none",
+      layout: "compact",
+      subtotalsAtTop: true,
+    });
+  });
+
+  it("replaces the field's settings and keeps the other fields'", () => {
+    const set = pivot({
+      fields: [
+        { field: 0, name: "Area" },
+        { field: 1, layout: "outline" },
+      ],
+    });
+    expect(withFieldSettings(set, { field: 0, subtotals: "none" }).fields).toEqual([
+      { field: 1, layout: "outline" },
+      { field: 0, subtotals: "none" },
+    ]);
+  });
+
+  it.each([
+    ["another source field's name", "product", FIELD_NAME_TAKEN],
+    ["a value field's default caption", "Sum of Revenue", FIELD_NAME_TAKEN],
+    ["a value field's custom name", "UNITS SOLD", FIELD_NAME_TAKEN],
+    ["another field's custom name", "Item", FIELD_NAME_TAKEN],
+    ["its own source name in other case", "REGION", null],
+    ["a new name", "Area", null],
+  ])("refuses a custom name that is %s as Excel does", (_, name, expected) => {
+    const set = pivot({ fields: [{ field: 1, name: "Item" }] });
+    expect(fieldNameProblem(set, 0, name, HEADERS, no_measures)).toBe(expected);
+  });
+
+  it("names a grouped field as Excel's field list does", () => {
+    const grouped = pivot({
+      groups: [
+        { field: 0, dates: { by: "months" } },
+        { field: 1, name: "Line", numbers: { by: 5 } },
+      ],
+    });
+    expect(pivotFieldName(grouped, HEADERS, PIVOT_GROUP_FIELD_BASE)).toBe("Months (Region)");
+    expect(pivotFieldName(grouped, HEADERS, PIVOT_GROUP_FIELD_BASE + 1)).toBe("Line");
+  });
+});
+
+describe("Value Field Settings › Show Values As", () => {
+  it("sets a calculation, keeps it when absent and drops it for No Calculation", () => {
+    const percent = { calculation: "percentOf", baseField: 0, baseItem: "previous" } as const;
+    const shown = withValueSettings(pivot(), 0, { showValuesAs: percent });
+    expect(shown.values[0]).toEqual({ field: 2, aggregation: "SUM", showValuesAs: percent });
+    expect(withValueSettings(shown, 0, { aggregation: "AVERAGE" }).values[0]).toMatchObject({
+      showValuesAs: percent,
+    });
+    expect(withValueSettings(shown, 0, { showValuesAs: null }).values[0]).toEqual({
+      field: 2,
+      aggregation: "SUM",
+    });
   });
 });
 

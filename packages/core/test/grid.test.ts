@@ -446,6 +446,40 @@ describe("Grid transaction resource ingress", () => {
     },
   );
 
+  it.each([
+    { laterEdit: false, first: 0.5, second: 10.5 },
+    { laterEdit: true, first: 7, second: 5 },
+  ])(
+    "reverts an edit and the commits joined to it, leaving nothing to redo, unless a later edit came (later: $laterEdit)",
+    ({ laterEdit: later_edit, first, second }) => {
+      const grid = new GridImpl(mountHost(), {
+        workbook: makeWorkbook(6),
+        data: makeColumnarData(6),
+      });
+      const host = pivotFitHostOf(grid);
+      if (host === undefined) throw new Error("no pivot fit host");
+      const cells = () =>
+        [0, 1].map((row) => grid.store.getCell({ sheet: "s1", row, col: 1 }).resolved);
+      const set = (row: number, literal: number) =>
+        ({
+          op: "set",
+          addr: { sheet: "s1", row, col: 1 },
+          value: { kind: "literal", value: literal },
+        }) as const;
+      expect(grid.applyTransaction({ patches: [set(0, 999)] }).status).toBe("applied");
+      const join = host.joinToken();
+      if (join === null) throw new Error("no join token");
+      expect(host.commitJoined([set(1, 5)], join).status).toBe("applied");
+      if (later_edit) grid.applyTransaction({ patches: [set(0, 7)] });
+
+      host.revertLast(join);
+      expect(cells()).toEqual([first, second]);
+      grid.redo();
+      expect(cells()).toEqual([first, second]);
+      grid.destroy();
+    },
+  );
+
   it("reports an undo whose restore payload exceeds the limit and still undoes older edits", () => {
     const rows = 200;
     // The forward clear is one small range operation; its undo restores every

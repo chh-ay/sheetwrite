@@ -664,6 +664,30 @@
     "selectPivotEntire": {
       "column": 9,
       "row": 15
+    },
+    "pivotOutlineForm": {
+      "column": 10,
+      "row": 15
+    },
+    "pivotRepeatLabels": {
+      "column": 11,
+      "row": 15
+    },
+    "pivotNoRepeatLabels": {
+      "column": 12,
+      "row": 15
+    },
+    "pivotBlankRows": {
+      "column": 13,
+      "row": 15
+    },
+    "pivotNoBlankRows": {
+      "column": 14,
+      "row": 15
+    },
+    "pivotFieldHeaders": {
+      "column": 15,
+      "row": 15
     }
   }
 }
