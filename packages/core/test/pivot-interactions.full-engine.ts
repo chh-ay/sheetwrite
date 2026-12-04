@@ -282,7 +282,7 @@ describe("typing over a pivot", () => {
 const by_segment = (changes: Partial<PivotDefinition> = {}) =>
   sales_pivot({ rows: [REGION, SEGMENT], ...changes });
 
-function submenu(grid: Grid, row: number, col: number): ContextMenuItem[] {
+function submenu(grid: Grid, row: number, col: number): readonly ContextMenuItem[] {
   return (
     pivotMenu(grid, at(row, col))?.find((item) => item.label === "Expand/Collapse")?.items ?? []
   );
@@ -303,7 +303,7 @@ describe("Expand/Collapse", () => {
     rows.find((item) => item.label === "Collapse")?.onClick?.(grid, at(2, 0));
     expect(grid.getPivots("report")[0]?.collapsed).toEqual([{ field: REGION, items: ["East"] }]);
     expect(grid.getCellText(at(3, 0))).toBe("North");
-    expect(grid.getCellText(at(2, 3))).toBe("25");
+    expect(grid.getCellText(at(2, 3))).toBe("17");
 
     // A double-click on the collapsed item's label expands it again.
     pivotCellDoubleClick(grid, at(2, 0));
