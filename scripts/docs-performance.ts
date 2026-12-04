@@ -57,7 +57,7 @@ import {
   validateReleaseComparisonArtifact,
 } from "./release-performance-docs.js";
 import {
-  ENGINE_0_7_4_FIRST_LOAD_BROTLI_BYTES,
+  DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES,
   formatMetricDelta,
   formatMetricDisplay,
   type Metric,
@@ -257,7 +257,7 @@ const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
 
 /**
  * The "Engine download" section, from the size report: the primary module,
- * each family, and the first load against the 0.7.4 default engine and its glue.
+ * each family, and the first load against the default engine before the split.
  */
 function render_engine_download(engine: SizeReport["engine"] | undefined): string[] {
   if (engine === undefined) {
@@ -284,7 +284,7 @@ function render_engine_download(engine: SizeReport["engine"] | undefined): strin
     `| Primary | The store and the core spreadsheet functions | ${formatBytes(primary.brotliBytes)} |`,
     ...rows,
     "",
-    `The first load, the primary module with its glue and the family loader, is ${formatBytes(first_load)} (${formatCount(first_load)} bytes). The 0.7.4 default engine and its glue were ${formatBytes(ENGINE_0_7_4_FIRST_LOAD_BROTLI_BYTES)} (${formatCount(ENGINE_0_7_4_FIRST_LOAD_BROTLI_BYTES)} bytes). \`bun run size:report\` measures these sizes and fails when a module grows past its budget.`,
+    `The first load, the primary module with its glue and the family loader, is ${formatBytes(first_load)} (${formatCount(first_load)} bytes). The default engine before the split and its glue were ${formatBytes(DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES)} (${formatCount(DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES)} bytes). \`bun run size:report\` measures these sizes and fails when a module grows past its budget.`,
     "",
   ];
 }
