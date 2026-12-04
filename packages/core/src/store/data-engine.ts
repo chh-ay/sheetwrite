@@ -302,6 +302,8 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "mixed",
 ];
 
+/** Info words of `pivotCellPath` before the item fields: area, slot, axis, depth, page, item counts. */
+const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
 const BUTTON_STRIDE = 4;
 
@@ -2097,7 +2099,7 @@ export class StoreDataEngine {
 
   /**
    * What sheet cell (`row`, `col`) of the computed pivot with `id` on
-   * `sheet` is, as the engine lays the pivot out (`PivotCellPath`): the
+   * `sheet` is, as the engine lays the pivot out (`pivotCellPath`): the
    * pivot's status record, the path's info and its item keys, row items
    * first. Null for a pivot that shows an error, and outside its output.
    */
@@ -2117,12 +2119,15 @@ export class StoreDataEngine {
 
     const path = this.wasm.pivotCellPath(this.sheets.handleOf(sheet), index, out_row, out_col);
     try {
-      const info = path.takeInfo();
       const kinds = path.takeKinds();
       const numbers = path.takeNumbers();
       const texts = path.takeTexts();
+      // The info words lead as numbers: seven, then each item's field.
+      const words = CELL_PATH_HEADER + (numbers[5] ?? 0) + (numbers[6] ?? 0);
+      const info = Uint32Array.from(numbers.subarray(0, words));
       let text = 0;
-      const keys = Array.from(kinds, (kind, at): CellScalar => {
+      const keys = Array.from(kinds.subarray(words), (kind, offset): CellScalar => {
+        const at = words + offset;
         const number = numbers[at] ?? 0;
         if (kind === 1) return number;
         if (kind === 2) return texts[text++] ?? "";

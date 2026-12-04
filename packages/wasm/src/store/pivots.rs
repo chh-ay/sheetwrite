@@ -1261,9 +1261,14 @@ impl CellStore {
     }
 
     /// What output cell (`row`, `col`), counted from the anchor, of pivot
-    /// `index` on `sheet` is: its part of the report, value field, item
-    /// paths and named field (see `PivotCellPath`). An empty path while the
-    /// pivot has no layout.
+    /// `index` on `sheet` is, for core's in-grid commands, in a
+    /// `PivotOutput`'s cells: first the info words as numbers, `[area, slot
+    /// + 1, field axis (0 none, 1 rows, 2 columns), field depth, page field
+    /// + 1, row items, column items]` and each row item's field then each
+    /// column item's field, outermost first; then those items' keys in the
+    /// same order. Areas: 0 outside, 1 report filter, 2 row caption, 3
+    /// column caption, 4 value caption, 5 row label, 6 column label, 7
+    /// value, 8 blank. No cells while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotCellPath)]
     pub fn pivot_cell_path(
         &self,
@@ -1271,9 +1276,9 @@ impl CellStore {
         index: usize,
         row: usize,
         col: usize,
-    ) -> PivotCellPath {
+    ) -> PivotOutput {
         if self.pivots.is_none() {
-            return PivotCellPath::default();
+            return PivotOutput::default();
         }
         self.pivot_cell_path_family(sheet, index, row, col)
     }
@@ -1448,12 +1453,12 @@ impl CellStore {
         index: usize,
         row: usize,
         col: usize,
-    ) -> PivotCellPath {
-        let mut path = PivotCellPath::default();
+    ) -> PivotOutput {
+        let mut output = PivotOutput::default();
         if let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) {
-            path.fill(cache, &cache.cell_path(layout, row, col));
+            output.push_cell_path(cache, &cache.cell_path(layout, row, col));
         }
-        path
+        output
     }
 
     #[inline(never)]
@@ -1503,89 +1508,6 @@ impl CellStore {
     }
 }
 
-/// What one pivot output cell is, for core's in-grid commands. `takeInfo`
-/// is `[area, slot + 1, field axis (0 none, 1 rows, 2 columns), field depth,
-/// page field + 1, row items, column items]`, then each row item's field and
-/// each column item's field, outermost first. The items' keys follow in the
-/// same order in `takeKinds`, `takeNumbers` and `takeTexts`, encoded as
-/// `PivotOutput` encodes cells. Areas: 0 outside, 1 report filter, 2 row
-/// caption, 3 column caption, 4 value caption, 5 row label, 6 column label,
-/// 7 value, 8 blank.
-#[wasm_bindgen]
-#[derive(Default)]
-pub struct PivotCellPath {
-    info: Vec<u32>,
-    keys: PivotOutput,
-}
-
-impl std::fmt::Debug for PivotCellPath {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PivotCellPath")
-            .field("info", &self.info)
-            .finish_non_exhaustive()
-    }
-}
-
-impl PivotCellPath {
-    fn fill(&mut self, cache: &PivotCache, path: &CellPath) {
-        let index = |value: Option<usize>| value.map_or(0, |at| u32::try_from(at + 1).unwrap_or(0));
-        let (axis, depth) = match path.field {
-            Some((true, depth)) => (1, depth),
-            Some((false, depth)) => (2, depth),
-            None => (0, 0),
-        };
-        let row_items = path
-            .row_group
-            .map(|group| cache.group_items(true, group))
-            .unwrap_or_default();
-        let col_items = path
-            .col_group
-            .map(|group| cache.group_items(false, group))
-            .unwrap_or_default();
-        self.info = vec![
-            path.area as u32,
-            index(path.slot),
-            axis,
-            depth,
-            index(path.page_field),
-            u32::try_from(row_items.len()).unwrap_or(0),
-            u32::try_from(col_items.len()).unwrap_or(0),
-        ];
-        for (field, key) in row_items.iter().chain(&col_items) {
-            self.info.push(u32::try_from(*field).unwrap_or(u32::MAX));
-            self.keys.push(key);
-        }
-    }
-}
-
-#[wasm_bindgen]
-impl PivotCellPath {
-    /// Surrenders the header and item fields; see `PivotCellPath`.
-    #[wasm_bindgen(js_name = takeInfo)]
-    pub fn take_info(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.info)
-    }
-
-    /// Surrenders the item keys' kinds, as `PivotOutput::takeKinds`.
-    #[wasm_bindgen(js_name = takeKinds)]
-    pub fn take_kinds(&mut self) -> Vec<u8> {
-        self.keys.take_kinds()
-    }
-
-    /// Surrenders the item keys' numbers, as `PivotOutput::takeNumbers`.
-    #[wasm_bindgen(js_name = takeNumbers)]
-    pub fn take_numbers(&mut self) -> Vec<f64> {
-        self.keys.take_numbers()
-    }
-
-    /// Surrenders the item keys' texts, as `PivotOutput::takeTexts`.
-    #[wasm_bindgen(js_name = takeTexts)]
-    pub fn take_texts(&mut self) -> Vec<String> {
-        self.keys.take_texts()
-    }
-}
-
 /// The output cells of a pivot that places none in cells, in row-major order.
 #[wasm_bindgen]
 #[derive(Default)]
@@ -1608,6 +1530,44 @@ impl std::fmt::Debug for PivotOutput {
 }
 
 impl PivotOutput {
+    /// Pushes `path`'s info words, then its items' keys (see
+    /// `CellStore::pivot_cell_path`).
+    fn push_cell_path(&mut self, cache: &PivotCache, path: &CellPath) {
+        let index = |value: Option<usize>| value.map_or(0, |at| at + 1);
+        let (axis, depth) = match path.field {
+            Some((true, depth)) => (1, depth as usize),
+            Some((false, depth)) => (2, depth as usize),
+            None => (0, 0),
+        };
+        let row_items = path
+            .row_group
+            .map(|group| cache.group_items(true, group))
+            .unwrap_or_default();
+        let col_items = path
+            .col_group
+            .map(|group| cache.group_items(false, group))
+            .unwrap_or_default();
+        let info = [
+            path.area as usize,
+            index(path.slot),
+            axis,
+            depth,
+            index(path.page_field),
+            row_items.len(),
+            col_items.len(),
+        ];
+        let items = row_items.iter().chain(&col_items);
+        for word in info
+            .into_iter()
+            .chain(items.clone().map(|(field, _)| *field))
+        {
+            self.push(&Value::Number(word as f64));
+        }
+        for (_, key) in items {
+            self.push(key);
+        }
+    }
+
     fn push(&mut self, value: &Value) {
         let (kind, number) = match value {
             Value::Blank => (0, 0.0),
