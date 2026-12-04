@@ -283,11 +283,8 @@ test("Keyboard shortcuts on a phone keeps each column header inside its row @por
   const panel = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(panel).toBeVisible();
   // The headers are for screen readers there, but stay within their row.
-  // The cells are read inside the dialog's own evaluate: Playwright 1.65's
-  // Firefox crashes its content process on `evaluateAll` of a locator chained
-  // from this named role locator (#1536).
-  const past = await panel.evaluate((dialog) =>
-    Array.from(dialog.querySelectorAll("thead th"), (cell) => {
+  const past = await panel.locator("thead th").evaluateAll((cells) =>
+    cells.map((cell) => {
       const row = cell.parentElement;
       if (!row) throw new Error("a header cell outside a row");
       const box = cell.getBoundingClientRect();
