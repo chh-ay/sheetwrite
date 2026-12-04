@@ -143,10 +143,10 @@ const DISTANCE_BITS = [
   0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
 ];
 const CODE_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-const FIXED_LITERAL = /* @__PURE__ */ huffman(
+const FIXED_LITERAL = huffman(
   Array.from({ length: 288 }, (_, i) => (i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)),
 );
-const FIXED_DISTANCE = /* @__PURE__ */ huffman(new Array<number>(32).fill(5));
+const FIXED_DISTANCE = huffman(new Array<number>(32).fill(5));
 
 // RFC 1951 Huffman symbols are read most-significant-bit first, whereas other
 // fields are little-endian. Tracking output length validates back-reference

@@ -404,7 +404,7 @@ function letter_key(text: string): number {
   );
 }
 
-const MONTH_KEYS = /* @__PURE__ */ new Set(MONTHS.map(letter_key));
+const MONTH_KEYS = new Set(MONTHS.map(letter_key));
 
 /**
  * Whether General could read `text` (trimmed, not empty) as a number, date or

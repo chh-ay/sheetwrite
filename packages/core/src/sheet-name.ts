@@ -2,7 +2,7 @@ import { sheetNameKey } from "./name-key.js";
 import type { SheetNameIssueCode, SheetNameValidationResult } from "./types/document.js";
 
 /** Excel reserves History, in any case, for its change-tracking sheet. */
-const RESERVED_KEY = /* @__PURE__ */ sheetNameKey("History");
+const RESERVED_KEY = sheetNameKey("History");
 
 function has_forbidden_sheet_name_character(name: string): boolean {
   for (let index = 0; index < name.length; index++) {

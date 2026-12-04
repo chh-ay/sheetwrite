@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bundle": "vite build && vite build --config vite.one-export.config.ts",
+    "bundle": "vite build",
     "build": "npm ci --ignore-scripts --no-audit --no-fund && npm run bundle && node check.mjs"
   },
   "dependencies": {

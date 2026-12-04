@@ -62,7 +62,7 @@ const MAX_BORDER_WIDTH = 64;
 const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
 const BOOLEAN_STYLE_KEYS = ["bold", "italic", "underline", "strikethrough", "wrap"] as const;
 const BORDER_SIDE_KEYS = ["all", "top", "right", "bottom", "left"] as const;
-const STYLE_KEYS = /* @__PURE__ */ new Set<string>([
+const STYLE_KEYS = new Set<string>([
   ...BOOLEAN_STYLE_KEYS,
   "fontSize",
   "fontFamily",
@@ -74,8 +74,8 @@ const STYLE_KEYS = /* @__PURE__ */ new Set<string>([
   "indent",
   "border",
 ]);
-const BORDER_SIDES = /* @__PURE__ */ new Set<string>(BORDER_SIDE_KEYS);
-const BORDER_KEYS = /* @__PURE__ */ new Set(["color", "width", "style"]);
+const BORDER_SIDES = new Set<string>(BORDER_SIDE_KEYS);
+const BORDER_KEYS = new Set(["color", "width", "style"]);
 
 /** Absent, a valid `#rrggbb` color, or null for anything else. */
 function sanitize_color(value: unknown): string | undefined | null {

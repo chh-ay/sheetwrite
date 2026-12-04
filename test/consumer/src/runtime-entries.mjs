@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import * as Core from "@sheetwrite/core";
@@ -10,14 +11,12 @@ import * as ExternalLinks from "@sheetwrite/core/external-links";
 import * as Functions from "@sheetwrite/core/functions";
 import * as History from "@sheetwrite/core/history";
 import * as Shell from "@sheetwrite/core/shell";
-import * as Ribbon from "@sheetwrite/core/shell/ribbon";
-import * as Toolbar from "@sheetwrite/core/shell/toolbar";
 import * as Sync from "@sheetwrite/core/sync";
 import * as Testing from "@sheetwrite/core/testing";
 
-// Core's entry points are bundled into shared files. Each module still exists
-// once, whichever entry points load it: an export that two entry points share
-// is the same value, so `instanceof` and module state agree across them.
+// Node and Bun load core's bundled build (the `node` and `bun` export
+// conditions); bundlers keep the per-module files. Every entry point must
+// resolve into the bundled build, or a runtime would hold two copies of core.
 const entries = {
   "@sheetwrite/core": Core,
   "@sheetwrite/core/adapter": Adapter,
@@ -28,11 +27,29 @@ const entries = {
   "@sheetwrite/core/functions": Functions,
   "@sheetwrite/core/history": History,
   "@sheetwrite/core/shell": Shell,
-  "@sheetwrite/core/shell/ribbon": Ribbon,
-  "@sheetwrite/core/shell/toolbar": Toolbar,
   "@sheetwrite/core/sync": Sync,
   "@sheetwrite/core/testing": Testing,
 };
+for (const name of Object.keys(entries)) {
+  if (!/[/\\]dist[/\\]bundled[/\\]/.test(fileURLToPath(import.meta.resolve(name)))) {
+    throw new Error(`${name} resolves to ${import.meta.resolve(name)}, not the bundled build`);
+  }
+}
+// The packages built on core load the same copy.
+for (const dependent of ["@sheetwrite/xlsx", "@sheetwrite/charts", "@sheetwrite/react"]) {
+  const resolved = createRequire(import.meta.resolve(dependent)).resolve("@sheetwrite/core");
+  if (resolved !== fileURLToPath(import.meta.resolve("@sheetwrite/core"))) {
+    throw new Error(`${dependent} loads @sheetwrite/core from ${resolved}`);
+  }
+}
+// Each module exists once, whichever entry points load it: subclasses from
+// two entry points extend the same error class, and an export that two entry
+// points share is the same value, so `instanceof` and module state agree.
+for (const subclass of [Sync.SyncProtocolError, Browser.IndexedDbPendingCommitStorageError]) {
+  if (!(subclass.prototype instanceof Core.SheetwriteError)) {
+    throw new Error(`${subclass.name} extends a different copy of SheetwriteError`);
+  }
+}
 const first_owner = new Map();
 let shared = 0;
 for (const [name, entry] of Object.entries(entries)) {

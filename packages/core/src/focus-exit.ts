@@ -8,7 +8,7 @@
 export const GRID_EXIT_HINT =
   "Tab and Shift+Tab move between cells. To leave the grid, press F6, or Escape then Tab.";
 
-const FOCUSABLE = /* @__PURE__ */ [
+const FOCUSABLE = [
   "a[href]",
   "area[href]",
   "button:not([disabled])",

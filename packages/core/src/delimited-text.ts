@@ -35,7 +35,7 @@ export interface DelimitedTextOptions {
  * sheet-compatible dimensions remain independently valid.
  */
 export const DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS: Readonly<DelimitedTextResourceLimits> =
-  /* @__PURE__ */ Object.freeze({
+  Object.freeze({
     // Bound the caller-owned string before parser field/row allocations begin.
     maxInputBytes: 32 * 1024 * 1024,
     // Bound the single returned string; exports cannot stream partial output.
@@ -113,7 +113,7 @@ export class DelimitedTextOptionsError extends SheetwriteError {
   }
 }
 
-const RESOURCE_KEYS = /* @__PURE__ */ Object.freeze([
+const RESOURCE_KEYS = Object.freeze([
   "maxInputBytes",
   "maxOutputBytes",
   "maxRows",

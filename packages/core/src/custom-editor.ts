@@ -9,7 +9,7 @@ import type {
   Grid,
 } from "./types/grid.js";
 
-const NO_EDITOR_ERROR = /* @__PURE__ */ Symbol("no-editor-error");
+const NO_EDITOR_ERROR = Symbol("no-editor-error");
 
 function report_custom_editor_error(error: unknown): void {
   const reporter = "reportError" in globalThis ? globalThis.reportError : undefined;

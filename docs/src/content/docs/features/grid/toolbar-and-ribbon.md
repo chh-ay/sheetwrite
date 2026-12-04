@@ -219,10 +219,10 @@ The ribbon and the toolbar load with `import()` as their own chunk, only when a 
 
 ### Ribbon outside the grid
 
-The composable shell mounts the same ribbon. Pass `ribbon: true` (or a `RibbonConfig` object) to `createSpreadsheetShell`, or call [`createRibbon`](/docs/api/core-shell-ribbon/create-ribbon/) to place it yourself:
+The composable shell mounts the same ribbon. Pass `ribbon: true` (or a `RibbonConfig` object) to `createSpreadsheetShell`, or call [`createRibbon`](/docs/api/core-shell/create-ribbon/) to place it yourself:
 
 ```ts prelude="core" partial="requires a mounted grid and a ribbon host element" title="Place the ribbon yourself"
-import { createRibbon } from "@sheetwrite/core/shell/ribbon";
+import { createRibbon } from "@sheetwrite/core/shell";
 
 const ribbonHost = document.createElement("div");
 host.before(ribbonHost);
@@ -400,4 +400,4 @@ The toolbar and the ribbon need `@sheetwrite/core/styles/ribbon.css`, and `@shee
 - [Search](/docs/features/grid/search/)
 - [Grid methods](/docs/features/grid/grid-methods/)
 - [Styles and themes → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling)
-- Generated [`GridConfig`](/docs/api/core/grid-config/), [`GridActions`](/docs/api/core/grid-actions/), [`GridCommandState`](/docs/api/core/grid-command-state/) and [`createRibbon`](/docs/api/core-shell-ribbon/create-ribbon/) contracts
+- Generated [`GridConfig`](/docs/api/core/grid-config/), [`GridActions`](/docs/api/core/grid-actions/), [`GridCommandState`](/docs/api/core/grid-command-state/) and [`createRibbon`](/docs/api/core-shell/create-ribbon/) contracts

@@ -45,7 +45,7 @@ interface RangeRead {
   readonly width: number;
 }
 
-const EMPTY_READ: RangeRead = /* @__PURE__ */ Object.freeze({
+const EMPTY_READ: RangeRead = Object.freeze({
   values: [],
   formats: [],
   locale: null,

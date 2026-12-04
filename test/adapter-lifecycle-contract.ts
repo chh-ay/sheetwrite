@@ -19,10 +19,10 @@ import type * as Core from "../packages/core/src/index.js";
 import type * as Testing from "../packages/core/src/testing.js";
 import { expectDifferent, expectSame } from "./expect-same.js";
 
-// The adapters load core's built entry, so the test loads the testing entry's
-// runtime from dist too, typed by the source module.
-const BUILT_CORE: string = "../packages/core/dist/index.js";
-const BUILT_TESTING: string = "../packages/core/dist/testing.js";
+// The adapters load core's bundled build (Bun's `bun` export condition), so the
+// test loads its runtime from there too, typed by the source modules.
+const BUILT_CORE: string = "../packages/core/dist/bundled/index.js";
+const BUILT_TESTING: string = "../packages/core/dist/bundled/testing.js";
 const { initSheetwrite } = (await import(BUILT_CORE)) as typeof Core;
 const { installCanvasTestStubs, installXlsxTableExportForTest } = (await import(
   BUILT_TESTING

@@ -89,12 +89,11 @@ export const DEFAULT_MAX_CHANGE = 0.001;
 export const MAX_ITERATIONS = 32_767;
 
 /** Settings of a workbook that has never touched iterative calculation. */
-export const DEFAULT_CALCULATION_SETTINGS: Readonly<CalculationSettings> =
-  /* @__PURE__ */ Object.freeze({
-    iterate: false,
-    maxIterations: DEFAULT_MAX_ITERATIONS,
-    maxChange: DEFAULT_MAX_CHANGE,
-  });
+export const DEFAULT_CALCULATION_SETTINGS: Readonly<CalculationSettings> = Object.freeze({
+  iterate: false,
+  maxIterations: DEFAULT_MAX_ITERATIONS,
+  maxChange: DEFAULT_MAX_CHANGE,
+});
 
 /** Limits the engine accepts; anything else would be rejected by `setIterativeCalculation`. */
 export function isValidCalculationSettings(settings: CalculationSettings): boolean {
@@ -136,7 +135,7 @@ export function storedCalculationSettings(
  * exact UTF-8 JSON size bounds hostile or accidentally oversized payloads.
  */
 export const DEFAULT_TRANSACTION_RESOURCE_LIMITS: Readonly<TransactionResourceLimits> =
-  /* @__PURE__ */ Object.freeze({
+  Object.freeze({
     maxOperations: 10_000,
     maxEncodedBytes: 8 * 1024 * 1024,
   });
@@ -444,25 +443,24 @@ const ENGINE_STORAGE_CEILINGS = {
 } as const;
 
 /** Conservative defaults that allow a sheet as tall as Excel's. */
-export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> =
-  /* @__PURE__ */ Object.freeze({
-    // Bound sheet-indexed schema and store allocations.
-    maxSheets: 256,
-    // Excel's worksheet height, shared with XLSX.
-    maxRowsPerSheet: 1_048_576,
-    // Match the XLSX worksheet-width boundary.
-    maxColumnsPerSheet: 16_384,
-    // Bound aggregate names, ranges, cells, and sheet metadata inspection.
-    maxMetadataEntries: 1_000_000,
-    // Bound synchronous JSON-safety traversal without constructing a JSON string.
-    // The 4,194,304 cells an XLSX import allows take about 320 MiB of JSON.
-    maxSerializedBytes: 512 * 1024 * 1024,
-    // Bound logical sheet area even when paged storage defers physical allocation.
-    maxLogicalCellsPerSheet: 0xffff_ffff,
-    maxDenseCells: ENGINE_STORAGE_CEILINGS.maxDenseCells,
-    // Bound local pages, which a full sheet fills at about 13 bytes a cell.
-    maxLocalPagedCells: ENGINE_STORAGE_CEILINGS.maxLocalPagedCells,
-  });
+export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> = Object.freeze({
+  // Bound sheet-indexed schema and store allocations.
+  maxSheets: 256,
+  // Excel's worksheet height, shared with XLSX.
+  maxRowsPerSheet: 1_048_576,
+  // Match the XLSX worksheet-width boundary.
+  maxColumnsPerSheet: 16_384,
+  // Bound aggregate names, ranges, cells, and sheet metadata inspection.
+  maxMetadataEntries: 1_000_000,
+  // Bound synchronous JSON-safety traversal without constructing a JSON string.
+  // The 4,194,304 cells an XLSX import allows take about 320 MiB of JSON.
+  maxSerializedBytes: 512 * 1024 * 1024,
+  // Bound logical sheet area even when paged storage defers physical allocation.
+  maxLogicalCellsPerSheet: 0xffff_ffff,
+  maxDenseCells: ENGINE_STORAGE_CEILINGS.maxDenseCells,
+  // Bound local pages, which a full sheet fills at about 13 bytes a cell.
+  maxLocalPagedCells: ENGINE_STORAGE_CEILINGS.maxLocalPagedCells,
+});
 
 /** Validation and allocation policy for an untrusted workbook snapshot. */
 export interface SnapshotValidationOptions {

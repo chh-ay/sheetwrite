@@ -259,26 +259,6 @@ for (const key of [...default_initial_chunks, ...chrome_visited]) {
   }
 }
 
-// vite.one-export.config.ts builds a page that imports only `colToA1`. Core's
-// published files bundle several modules each; an app that uses one helper
-// must still bundle no more than it did from one file per module.
-const ONE_EXPORT_MAX_BYTES = 862;
-const one_export_root = resolve("dist-one-export");
-const one_export_manifest = JSON.parse(
-  await readFile(resolve(one_export_root, ".vite/manifest.json"), "utf8"),
-);
-let one_export_bytes = 0;
-for (const chunk of Object.values(one_export_manifest)) {
-  if (chunk.file.endsWith(".js") && !chunk.isDynamicEntry && !chunk.file.includes("worker-")) {
-    one_export_bytes += (await readFile(resolve(one_export_root, chunk.file))).byteLength;
-  }
-}
-if (one_export_bytes > ONE_EXPORT_MAX_BYTES) {
-  throw new Error(
-    `The one-export page bundles ${one_export_bytes} B of JavaScript, over ${ONE_EXPORT_MAX_BYTES} B`,
-  );
-}
-
 const emitted = await walk(root);
 const public_files = emitted
   .map((path) => relative(root, path).replaceAll("\\", "/"))

@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync, and createRibbon and createToolbar to their own entry points.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync.
 ---
 
 Each section lists what changed in 0.8.0 and what replaces it. "Before" code
@@ -14,8 +14,6 @@ different versions are not supported together.
 | 0.7 | 0.8.0 |
 | --- | --- |
 | `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
-| `import { createRibbon } from "@sheetwrite/core/shell"` | `import { createRibbon } from "@sheetwrite/core/shell/ribbon"` |
-| `import { createToolbar } from "@sheetwrite/core/shell"` | `import { createToolbar } from "@sheetwrite/core/shell/toolbar"` |
 
 ## Sync and collaboration move to `@sheetwrite/core/sync`
 
@@ -50,26 +48,3 @@ The persistence contract stays in `@sheetwrite/core`: `PersistenceAdapter`,
 `MemoryPersistenceAdapter`, `PendingCommit`, `VersionedOperation`,
 `SyncMutationRecord`, `RemoteOperationSource` and `grid.applyRemoteOperations`.
 `IndexedDbPendingCommitStorage` stays in `@sheetwrite/core/browser`.
-
-## `createRibbon` and `createToolbar` move to their own entry points
-
-`createRibbon` and `RibbonOptions` move from `@sheetwrite/core/shell` to
-`@sheetwrite/core/shell/ribbon`. `createToolbar` and `ToolbarOptions` move to
-`@sheetwrite/core/shell/toolbar`. Nothing else about them changes.
-`createSpreadsheetShell` and the other shell pieces stay in
-`@sheetwrite/core/shell`.
-
-The shell loads the ribbon and the toolbar only when it shows them. Core's
-published JavaScript now comes in a few bundled files instead of one per
-module, and an entry point that re-exported them would load them with every
-shell.
-
-```ts compile title="Import the ribbon and the toolbar from their entry points"
-import type { Grid } from "@sheetwrite/core";
-import { createRibbon } from "@sheetwrite/core/shell/ribbon";
-import { createToolbar } from "@sheetwrite/core/shell/toolbar";
-
-export function mountChrome(grid: Grid, ribbonHost: HTMLElement, toolbarHost: HTMLElement) {
-  return [createRibbon(ribbonHost, grid), createToolbar(toolbarHost, grid)];
-}
-```

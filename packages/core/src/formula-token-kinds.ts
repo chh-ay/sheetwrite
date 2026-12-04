@@ -28,7 +28,7 @@ export type RawKind = (typeof ENGINE_KINDS)[number];
 export const TOKEN_FIELDS = 4;
 
 /** Kind index of text the engine's lexer cannot read. */
-const BAD_TOKEN_KIND = /* @__PURE__ */ ENGINE_KINDS.indexOf("bad");
+const BAD_TOKEN_KIND = ENGINE_KINDS.indexOf("bad");
 
 /** Whether the lexer of `engine` reads all of `text`, so its references can be rewritten. */
 export function formulaLexes(engine: EngineInstance, text: string): boolean {

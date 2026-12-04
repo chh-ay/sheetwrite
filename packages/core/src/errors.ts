@@ -165,14 +165,12 @@ const MAX_UTF8_BYTES_PER_UNIT = 3;
 const LOW_SURROGATE_MIN = 0xdc00;
 const LOW_SURROGATE_MAX = 0xdfff;
 const ELLIPSIS = "…";
-const ERROR_TEXT_ENCODER = /* @__PURE__ */ new TextEncoder();
-const INVALID_CONTEXT_VALUE = /* @__PURE__ */ Symbol("invalid-context-value");
+const ERROR_TEXT_ENCODER = new TextEncoder();
+const INVALID_CONTEXT_VALUE = Symbol("invalid-context-value");
 /** The context is JSON-safe but passes a depth, width or entry cap. */
-const OVERSIZED_CONTEXT = /* @__PURE__ */ Symbol("oversized-context");
+const OVERSIZED_CONTEXT = Symbol("oversized-context");
 /** Replaces a context that passes a cap, so the error itself can still be built. */
-const TRUNCATED_CONTEXT: SheetwriteErrorContext = /* @__PURE__ */ Object.freeze({
-  truncated: true,
-});
+const TRUNCATED_CONTEXT: SheetwriteErrorContext = Object.freeze({ truncated: true });
 
 type MutableContextContainer =
   | SheetwriteErrorContextValue[]

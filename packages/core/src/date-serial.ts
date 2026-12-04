@@ -16,8 +16,8 @@
 // timezone offsets never shift calendar dates.
 
 /** Real-date base used before Excel's synthetic leap day. */
-const EPOCH_MS = /* @__PURE__ */ Date.UTC(1899, 11, 31);
-const LEAP_BUG_CUTOFF_MS = /* @__PURE__ */ Date.UTC(1900, 2, 1);
+const EPOCH_MS = Date.UTC(1899, 11, 31);
+const LEAP_BUG_CUTOFF_MS = Date.UTC(1900, 2, 1);
 const MS_PER_DAY = 86_400_000;
 
 /**

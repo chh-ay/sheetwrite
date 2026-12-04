@@ -38,8 +38,6 @@
         "src/history-indexeddb.ts",
         "src/indexeddb.ts",
         "src/shell.ts",
-        "src/shell/ribbon-factory.ts",
-        "src/shell/toolbar-factory.ts",
         "src/sync-entry.ts",
         "src/testing.ts",
         "src/worker.ts",

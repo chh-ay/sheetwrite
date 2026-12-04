@@ -97,7 +97,7 @@ class FlatSearchMatchSet implements SearchMatchSet {
   }
 }
 
-const EMPTY_MATCHES = /* @__PURE__ */ new FlatSearchMatchSet(null, new Uint32Array(0));
+const EMPTY_MATCHES = new FlatSearchMatchSet(null, new Uint32Array(0));
 
 /** One sheet's matches, its place in the tab order, and its first index in the whole list. */
 interface SheetMatches {
@@ -157,7 +157,7 @@ class MatchList {
   }
 }
 
-const NO_MATCHES = /* @__PURE__ */ new MatchList([]);
+const NO_MATCHES = new MatchList([]);
 
 /** One replacement: the change it shows, and the style its cell keeps. */
 interface Planned {

@@ -430,8 +430,6 @@ const SNIPPET_COMPILER_OPTIONS = {
     "@sheetwrite/core/browser": ["../packages/core/dist/indexeddb.d.ts"],
     "@sheetwrite/core/browser/history": ["../packages/core/dist/history-indexeddb.d.ts"],
     "@sheetwrite/core/sync": ["../packages/core/dist/sync-entry.d.ts"],
-    "@sheetwrite/core/shell/ribbon": ["../packages/core/dist/shell/ribbon-factory.d.ts"],
-    "@sheetwrite/core/shell/toolbar": ["../packages/core/dist/shell/toolbar-factory.d.ts"],
     "@sheetwrite/core/*": ["../packages/core/dist/*"],
     "@sheetwrite/queries": ["../packages/queries/dist/index.d.ts"],
     "@sheetwrite/react": ["../packages/react/dist/index.d.ts"],

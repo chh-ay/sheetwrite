@@ -70,11 +70,11 @@ export function setTransactionStorageRevision(transaction: Transaction, revision
 export function transactionStorageRevision(transaction: Transaction): bigint | undefined {
   return storage_revision_by_transaction.get(transaction);
 }
-const EMPTY_RESERVATION: GridTransactionAdmissionReservation = /* @__PURE__ */ Object.freeze({
+const EMPTY_RESERVATION: GridTransactionAdmissionReservation = Object.freeze({
   cancel: () => {},
   finish: () => {},
 });
-const EMPTY_DECISION: GridTransactionAdmissionDecision = /* @__PURE__ */ Object.freeze({
+const EMPTY_DECISION: GridTransactionAdmissionDecision = Object.freeze({
   ok: true,
   reservation: EMPTY_RESERVATION,
 });

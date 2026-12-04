@@ -32,9 +32,9 @@ import {
   createFormulaBar,
   createNameBox,
   createSelectionStatus,
+  createToolbar,
   type ShellPiece,
 } from "@sheetwrite/core/shell";
-import { createToolbar } from "@sheetwrite/core/shell/toolbar";
 import workerRendererUrl from "@sheetwrite/core/worker?worker&url";
 
 import { installXlsx } from "../lib/addons.js";

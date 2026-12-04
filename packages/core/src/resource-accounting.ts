@@ -223,7 +223,7 @@ const OPERATION_INDEX: Record<RuntimeResourceOperation, number> = {
   teardown: 10,
 };
 
-const NO_CROSSINGS: Readonly<MutableBoundaryOperationStats> = /* @__PURE__ */ Object.freeze({
+const NO_CROSSINGS: Readonly<MutableBoundaryOperationStats> = Object.freeze({
   ffiCalls: 0,
   jsToWasmBytes: 0,
   wasmToJsBytes: 0,
