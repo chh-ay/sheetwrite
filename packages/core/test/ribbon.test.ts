@@ -917,9 +917,16 @@ it("drills a submenu in place of its menu, with Back, on a touch screen", async 
   }
 });
 
-/** The rule dialogs load on first use: wait for the chunk and the dialog it opens. */
+/**
+ * The rule dialogs load on first use, with the grid's dialog code: wait for
+ * those chunks and the dialog they open.
+ */
 async function rule_dialogs_loaded(): Promise<void> {
-  await import("../src/conditional-rules-dialog.js");
+  await Promise.all([
+    import("../src/conditional-rules-dialog.js"),
+    import("../src/dialog.js"),
+    import("../src/dialog-fields.js"),
+  ]);
   for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
 }
 
@@ -1044,4 +1051,84 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
       stopIfTrue: true,
     },
   ]);
+});
+
+it("keeps every rule type as it is through Edit Formatting Rule and OK, and duplicates a rule after itself", async () => {
+  const harness = await setup();
+  const { host, grid, press, select } = harness;
+  const menu = conditional_formatting(harness);
+  const predicates: ConditionalFormatRule["when"][] = [
+    {
+      kind: "colorScale",
+      points: [
+        { type: "min", color: "#F8696B" },
+        { type: "percentile", value: 50, color: "#FFEB84" },
+        { type: "max", color: "#63BE7B" },
+      ],
+    },
+    {
+      kind: "dataBar",
+      min: { type: "autoMin" },
+      max: { type: "number", value: 9 },
+      color: "#638EC6",
+      gradient: false,
+      direction: "rightToLeft",
+      showValue: false,
+    },
+    {
+      kind: "iconSet",
+      icons: "3Arrows",
+      thresholds: [
+        { type: "percent", value: 0 },
+        { type: "percent", value: 33 },
+        { type: "number", value: 5, operator: ">" },
+      ],
+      reverse: true,
+    },
+    { kind: "compare", operator: "between", min: 1, max: "=$B$1" },
+    { kind: "compare", operator: "notEqual", value: '="x"' },
+    { kind: "text", operator: "beginsWith", text: "N" },
+    { kind: "contains", text: "late" },
+    { kind: "date", period: "lastWeek" },
+    { kind: "equal", value: null },
+    { kind: "noBlanks" },
+    { kind: "errors" },
+    { kind: "top", rank: 3, percent: true, bottom: true },
+    { kind: "average", below: true, stdDev: 2 },
+    { kind: "unique" },
+    { kind: "formula", source: "=$A1>2" },
+  ];
+  const rules: ConditionalFormatRule[] = predicates.map((when) => ({
+    range: area(0, 0, 2, 0),
+    when,
+    style:
+      when.kind === "colorScale" || when.kind === "dataBar" || when.kind === "iconSet"
+        ? {}
+        : { bold: true },
+  }));
+  grid.setConditionalFormats(rules);
+  select(0, 0);
+  menu.open();
+  press(menu.row("Manage Rules…"));
+  await rule_dialogs_loaded();
+  const manager = top_dialog(host, "Conditional Formatting Rules Manager");
+  const rows = () => [...manager.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
+  for (let index = 0; index < rules.length; index += 1) {
+    rows()[index]?.click();
+    dialog_button(manager, "Edit Rule…").click();
+    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+    const editor = top_dialog(host, "Edit Formatting Rule");
+    dialog_button(editor, "OK").click();
+    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+    expect(editor.isConnected).toBe(false);
+  }
+  rows()[0]?.click();
+  dialog_button(manager, "Duplicate Rule").click();
+  expect(rows()).toHaveLength(rules.length + 1);
+  dialog_button(manager, "Move Down").click();
+  dialog_button(manager, "Apply").click();
+  expect(manager.isConnected).toBe(true);
+  // The copy follows the first rule and is selected; Move Down takes it past the data bar.
+  expect(menu.rules()).toEqual([...rules.slice(0, 2), ...rules.slice(0, 1), ...rules.slice(2)]);
+  dialog_button(manager, "Cancel").click();
 });
