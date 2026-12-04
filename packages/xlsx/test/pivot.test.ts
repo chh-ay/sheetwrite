@@ -163,13 +163,13 @@ describe("XLSX pivot tables", () => {
     expect(warnings.filter((warning) => warning.message.includes("Pivot"))).toEqual([]);
   });
 
-  it("loads Excel output into the default engine, formulas and a refreshable saved XLSX without persisting derived cells", async () => {
+  it("computes an imported pivot, formulas over it and a refreshable saved XLSX without persisting derived cells", async () => {
     const imported = await fromXlsxWorkbook(await fixture(SAMPLE));
     const report = sheetNamed(imported, "Tabelle3");
     report.rowCount = Math.max(report.rowCount, 10);
     const store = SheetwriteStore.fromSnapshot(imported);
     expect(store.getCell({ sheet: report.id, row: 5, col: 1 }).resolved).toBe(44);
-    expect(store.getPivotResult(report.id, "xlsx-pivot-3-1")?.status).toBe("saved");
+    expect(store.getPivotResult(report.id, "xlsx-pivot-3-1")?.status).toBe("ok");
     const sum = { sheet: report.id, row: 8, col: 0 };
     const patch = {
       op: "set" as const,

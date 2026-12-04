@@ -94,7 +94,7 @@ export interface PivotCell {
 
 /**
  * The cell of a computed worksheet pivot at `address`, or null outside every
- * pivot's output, on the default engine, and on a pivot that shows an error.
+ * pivot's output, and on a pivot that shows an error.
  * One engine call, which reads no output cells.
  */
 export function pivotCellAt(grid: Grid, address: CellAddress): PivotCell | null {

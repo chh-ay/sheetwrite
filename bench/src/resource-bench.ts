@@ -117,19 +117,19 @@ function runtime_memory(): RuntimeMemoryObservation {
   };
 }
 
-function store_snapshot(
+async function store_snapshot(
   store: SheetwriteStore,
   operation: RuntimeResourceOperation,
   phase: RuntimeResourcePhase,
-): RuntimeResourceSnapshot {
+): Promise<RuntimeResourceSnapshot> {
   return store.getRuntimeResourceSnapshot(operation, phase, runtime_memory());
 }
 
-function grid_snapshot(
+async function grid_snapshot(
   grid: Grid,
   operation: RuntimeResourceOperation,
   phase: RuntimeResourcePhase,
-): RuntimeResourceSnapshot {
+): Promise<RuntimeResourceSnapshot> {
   return grid.getRuntimeResourceSnapshot(operation, phase, runtime_memory());
 }
 
@@ -168,7 +168,7 @@ function result(
   };
 }
 
-function dense_ingest(mode: BenchmarkMode): ResourceScenarioResult {
+async function dense_ingest(mode: BenchmarkMode): Promise<ResourceScenarioResult> {
   const operation = "ingest" as const;
   const rows = mode === "smoke" ? 10_000 : 1_000_000;
   Bun.gc(true);
@@ -176,17 +176,17 @@ function dense_ingest(mode: BenchmarkMode): ResourceScenarioResult {
   const started = performance.now();
   let input: ColumnarDataset | undefined = makeColumnar(rows);
   const store = new SheetwriteStore(workbook(rows), toSheetwriteColumnar(input));
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   const sentinel = String(store.getCell({ sheet: "resource", row: rows - 1, col: 0 }).resolved);
   input = undefined;
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const measured = result("dense-ingest", operation, started, { before, peak, settled }, sentinel);
   store.dispose();
   return measured;
 }
 
-function paged_startup(): ResourceScenarioResult {
+async function paged_startup(): Promise<ResourceScenarioResult> {
   const operation = "startup" as const;
   Bun.gc(true);
   const before = empty_snapshot(operation, "before");
@@ -197,9 +197,9 @@ function paged_startup(): ResourceScenarioResult {
     cacheBytes: CACHE_BYTES,
     dirtyCellLimit: DIRTY_LIMIT,
   });
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const measured = result(
     "paged-startup",
     operation,
@@ -211,7 +211,7 @@ function paged_startup(): ResourceScenarioResult {
   return measured;
 }
 
-function paged_load(id: "first-page" | "deep-jump"): ResourceScenarioResult {
+async function paged_load(id: "first-page" | "deep-jump"): Promise<ResourceScenarioResult> {
   const operation = id === "first-page" ? ("ingest" as const) : ("scroll" as const);
   const store = new SheetwriteStore(workbook(PAGED_ROWS), undefined, {
     storage: "paged",
@@ -221,22 +221,22 @@ function paged_load(id: "first-page" | "deep-jump"): ResourceScenarioResult {
   });
   if (id === "deep-jump") load_datasource_page(store, "resource", 0, numeric_rows(0, 120));
   Bun.gc(true);
-  const before = store_snapshot(store, operation, "before");
+  const before = await store_snapshot(store, operation, "before");
   const started = performance.now();
   const start = id === "first-page" ? 0 : 742_000;
   store.withResourceOperation(operation, () =>
     load_datasource_page(store, "resource", start, numeric_rows(start, 120)),
   );
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const sentinel = String(store.getCell({ sheet: "resource", row: start, col: 0 }).resolved);
   const measured = result(id, operation, started, { before, peak, settled }, sentinel);
   store.dispose();
   return measured;
 }
 
-function dirty_edit_clear(): ResourceScenarioResult {
+async function dirty_edit_clear(): Promise<ResourceScenarioResult> {
   const operation = "dirty-clear" as const;
   const store = new SheetwriteStore(workbook(PAGED_ROWS), undefined, {
     storage: "paged",
@@ -250,14 +250,14 @@ function dirty_edit_clear(): ResourceScenarioResult {
     value: { kind: "literal" as const, value: index % 2 === 0 ? index : `dirty-${index}` },
   }));
   Bun.gc(true);
-  const before = store_snapshot(store, operation, "before");
+  const before = await store_snapshot(store, operation, "before");
   const started = performance.now();
   const outcome = store.withResourceOperation(operation, () => store.applyTransaction({ patches }));
   if (outcome.status !== "applied") throw new Error(`dirty transaction ${outcome.status}`);
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   store.withResourceOperation(operation, () => store.acknowledgeOperations(patches));
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const sentinel = `${peak.wasm.owners.find((owner) => owner.owner === "wasm.paged.dirty-overlay")?.entries ?? 0}:dirty-entries`;
   const measured = result(
     "dirty-edit-clear",
@@ -270,7 +270,7 @@ function dirty_edit_clear(): ResourceScenarioResult {
   return measured;
 }
 
-function formula_recompute(mode: BenchmarkMode): ResourceScenarioResult {
+async function formula_recompute(mode: BenchmarkMode): Promise<ResourceScenarioResult> {
   const operation = "formula-recompute" as const;
   const rows = mode === "smoke" ? 500 : 100_000;
   const store = new SheetwriteStore(workbook(rows, 2));
@@ -294,16 +294,16 @@ function formula_recompute(mode: BenchmarkMode): ResourceScenarioResult {
   Bun.gc(true);
   store.resetFormulaMatrixResourcePeak();
   store.resetRuntimeResourceAccounting();
-  const before = store_snapshot(store, operation, "before");
+  const before = await store_snapshot(store, operation, "before");
   const started = performance.now();
   const outcome = store.withResourceOperation(operation, () =>
     store.applyTransaction({ patches: formula_patch }),
   );
   if (outcome.status !== "applied") throw new Error(`formula transaction ${outcome.status}`);
   const matrix_peak = store.getFormulaMatrixResourcePeak();
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const sentinel = String(store.getCell({ sheet: "resource", row: 0, col: 1 }).resolved);
   const measured = result(
     "formula-recompute",
@@ -317,7 +317,7 @@ function formula_recompute(mode: BenchmarkMode): ResourceScenarioResult {
   return measured;
 }
 
-function exact_auto_fit(mode: BenchmarkMode): ResourceScenarioResult {
+async function exact_auto_fit(mode: BenchmarkMode): Promise<ResourceScenarioResult> {
   const operation = "auto-fit" as const;
   const rows = mode === "smoke" ? 10_000 : 100_000;
   let input: ColumnarDataset | undefined = makeColumnar(rows);
@@ -328,12 +328,12 @@ function exact_auto_fit(mode: BenchmarkMode): ResourceScenarioResult {
   }) as ResourceGrid;
   input = undefined;
   Bun.gc(true);
-  const before = grid_snapshot(grid, operation, "before");
+  const before = await grid_snapshot(grid, operation, "before");
   const started = performance.now();
   grid.autoFitColumns([0]);
-  const peak = grid_snapshot(grid, operation, "peak");
+  const peak = await grid_snapshot(grid, operation, "peak");
   Bun.gc(true);
-  const settled = grid_snapshot(grid, operation, "settled");
+  const settled = await grid_snapshot(grid, operation, "settled");
   const sentinel = `${grid.getAutoFitResourceStats().windowRequests}:windows`;
   const measured = result(
     "exact-auto-fit",
@@ -346,47 +346,47 @@ function exact_auto_fit(mode: BenchmarkMode): ResourceScenarioResult {
   return measured;
 }
 
-function export_scenario(mode: BenchmarkMode): ResourceScenarioResult {
+async function export_scenario(mode: BenchmarkMode): Promise<ResourceScenarioResult> {
   const operation = "export" as const;
   const rows = mode === "smoke" ? 1_000 : 100_000;
   const store = new SheetwriteStore(workbook(rows), toSheetwriteColumnar(makeColumnar(rows)));
   Bun.gc(true);
-  const before = store_snapshot(store, operation, "before");
+  const before = await store_snapshot(store, operation, "before");
   const started = performance.now();
   let exported: string | undefined = store.withResourceOperation(operation, () =>
     toCsv(store.getWorkbook().sheets[0]!, store),
   );
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   const sentinel = `${exported.length}:csv-bytes`;
   exported = undefined;
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const measured = result("export", operation, started, { before, peak, settled }, sentinel);
   store.dispose();
   return measured;
 }
 
-function snapshot_scenario(mode: BenchmarkMode): ResourceScenarioResult {
+async function snapshot_scenario(mode: BenchmarkMode): Promise<ResourceScenarioResult> {
   const operation = "snapshot" as const;
   const rows = mode === "smoke" ? 1_000 : 100_000;
   const store = new SheetwriteStore(workbook(rows), toSheetwriteColumnar(makeColumnar(rows)));
   Bun.gc(true);
-  const before = store_snapshot(store, operation, "before");
+  const before = await store_snapshot(store, operation, "before");
   const started = performance.now();
   let snapshot: WorkbookSnapshot | undefined = store.withResourceOperation(operation, () =>
     store.exportSnapshot(),
   );
-  const peak = store_snapshot(store, operation, "peak");
+  const peak = await store_snapshot(store, operation, "peak");
   const sentinel = `${snapshot.sheets[0]!.columns.length}:columns`;
   snapshot = undefined;
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
+  const settled = await store_snapshot(store, operation, "settled");
   const measured = result("snapshot", operation, started, { before, peak, settled }, sentinel);
   store.dispose();
   return measured;
 }
 
-function sort_filter_refusal(): ResourceScenarioResult {
+async function sort_filter_refusal(): Promise<ResourceScenarioResult> {
   const operation = "scroll" as const;
   const grid = createGrid(document.createElement("div"), {
     workbook: workbook(PAGED_ROWS),
@@ -399,7 +399,7 @@ function sort_filter_refusal(): ResourceScenarioResult {
     config: { toolbar: false, tabs: false },
   });
   Bun.gc(true);
-  const before = grid_snapshot(grid, operation, "before");
+  const before = await grid_snapshot(grid, operation, "before");
   const started = performance.now();
   grid.setViewSort([{ col: 0, ascending: true }]);
   grid.setColumnFilter(0, { kind: "contains", text: "blocked" });
@@ -411,9 +411,9 @@ function sort_filter_refusal(): ResourceScenarioResult {
     refusal = `${error.name}:sort+filter`;
   }
   if (!refusal) throw new Error("incomplete sorted/filtered export did not fail closed");
-  const peak = grid_snapshot(grid, operation, "peak");
+  const peak = await grid_snapshot(grid, operation, "peak");
   Bun.gc(true);
-  const settled = grid_snapshot(grid, operation, "settled");
+  const settled = await grid_snapshot(grid, operation, "settled");
   const measured = result(
     "sort-filter-refusal",
     operation,
@@ -425,18 +425,18 @@ function sort_filter_refusal(): ResourceScenarioResult {
   return measured;
 }
 
-function teardown(mode: BenchmarkMode): ResourceScenarioResult {
+async function teardown(mode: BenchmarkMode): Promise<ResourceScenarioResult> {
   const operation = "teardown" as const;
   const rows = mode === "smoke" ? 10_000 : 100_000;
   const store = new SheetwriteStore(workbook(rows), toSheetwriteColumnar(makeColumnar(rows)));
   Bun.gc(true);
-  const before = store_snapshot(store, operation, "before");
-  const peak = store_snapshot(store, operation, "peak");
+  const before = await store_snapshot(store, operation, "before");
+  const peak = await store_snapshot(store, operation, "peak");
   const started = performance.now();
   store.dispose();
   Bun.gc(true);
-  const settled = store_snapshot(store, operation, "settled");
-  const after_destroy = store_snapshot(store, operation, "after-destroy");
+  const settled = await store_snapshot(store, operation, "settled");
+  const after_destroy = await store_snapshot(store, operation, "after-destroy");
   return result(
     "teardown",
     operation,
@@ -463,26 +463,26 @@ async function run_scenario(
   try {
     switch (id) {
       case "dense-ingest":
-        return dense_ingest(mode);
+        return await dense_ingest(mode);
       case "paged-startup":
-        return paged_startup();
+        return await paged_startup();
       case "first-page":
       case "deep-jump":
-        return paged_load(id);
+        return await paged_load(id);
       case "dirty-edit-clear":
-        return dirty_edit_clear();
+        return await dirty_edit_clear();
       case "formula-recompute":
-        return formula_recompute(mode);
+        return await formula_recompute(mode);
       case "exact-auto-fit":
-        return exact_auto_fit(mode);
+        return await exact_auto_fit(mode);
       case "export":
-        return export_scenario(mode);
+        return await export_scenario(mode);
       case "snapshot":
-        return snapshot_scenario(mode);
+        return await snapshot_scenario(mode);
       case "sort-filter-refusal":
-        return sort_filter_refusal();
+        return await sort_filter_refusal();
       case "teardown":
-        return teardown(mode);
+        return await teardown(mode);
     }
   } finally {
     globalThis.requestAnimationFrame = original_request_animation_frame;

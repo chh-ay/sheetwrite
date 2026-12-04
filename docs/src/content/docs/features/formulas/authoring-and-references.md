@@ -85,7 +85,7 @@ grid.applyTransaction({
 
 ## Supported formulas
 
-The checked, versioned `sheetwrite.formula-capabilities` contract is the source of truth for function registration. Its generated reference lists every function in both engines, grouped by family, with aliases, exact signature and semantic profiles, implementation and evidence paths, source links, and behavior status. Do not infer support from an Excel, Google Sheets, or OpenFormula function with a similar name.
+The checked, versioned `sheetwrite.formula-capabilities` contract is the source of truth for function registration. Its generated reference lists every function, grouped by family, with aliases, exact signature and semantic profiles, implementation and evidence paths, source links, and behavior status. Do not infer support from an Excel, Google Sheets, or OpenFormula function with a similar name.
 
 [Browse the generated formula function contract →](/docs/reference/formula-functions/)
 
@@ -107,7 +107,7 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
 | `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
+| `#LOADING!` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
@@ -126,7 +126,7 @@ Coercion follows these documented rules:
 
 Bindings are lazy. Only names reachable from `calculation` are expanded and evaluated, so an unused cell read, error, or `NOW()` does not become a dependency, error, or volatile marker. A used binding preserves ordinary formula dependency, spill, copy/fill, and structural-reference behavior. `LET(x,1/0,7)` therefore returns `7`, while `LET(x,A1,x+1)` tracks `A1`.
 
-One `LET` admits at most 126 bindings. Expansion admits at most 16,384 AST nodes across reachable bindings. Invalid name/arity/binding structure returns `#VALUE!`; expansion beyond the node ceiling returns `#NUM!`. In the full engine, a `LET` value can be a `LAMBDA`; see [Full formula engine](/docs/features/formulas/analysis-formulas/#full-formula-engine).
+One `LET` admits at most 126 bindings. Expansion admits at most 16,384 AST nodes across reachable bindings. Invalid name/arity/binding structure returns `#VALUE!`; expansion beyond the node ceiling returns `#NUM!`. A `LET` value can be a `LAMBDA`; see [Function families](/docs/features/formulas/analysis-formulas/#function-families).
 
 ## References, ranges, and named ranges
 
@@ -214,7 +214,7 @@ name that holds no single range (such as `Rate` below), shows Excel's
 when you place the name box yourself without a `focusGrid` callback.
 
 A definition holds either `range` or `formula`, never both. Plain named formulas
-work in both engines: constants, calculated values, ranges, relative references,
+cover constants, calculated values, ranges, relative references,
 and sheet-scoped names. Relative references are based on A1: a name defined as
 `=A1*2`, used in C5, reads C5. Use `$` markers for fixed references.
 
@@ -229,8 +229,8 @@ grid.applyTransaction({
 });
 ```
 
-Named `LAMBDA` calls require `@sheetwrite/formulas`. The default engine stores,
-syncs, and round-trips the same definitions, but a call returns `#NAME?`.
+Named `LAMBDA` calls load the engine's `lambda` family, and show `#LOADING!`
+until it arrives.
 Recursive named functions stop after 64 nested calls with `#NUM!`. This differs
 from Excel, whose recursion allowance depends on the parameter count (about
 1024 divided by parameters plus one).
@@ -274,13 +274,13 @@ Cells inside a spilled range and host-linked reference cells hold no formula. A 
 
 ## Unsupported categories
 
-Formula evaluation performs no network request. It runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). `RANDARRAY`, network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook. Database functions such as `DSUM` and `LAMBDA` helpers such as `MAP` are in the full engine only.
+A formula reads no data over the network: the only download it can start is the engine's own [function family](/docs/start/engine-families/), from the page's assets, the first time it needs one. Formula evaluation runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). `RANDARRAY`, network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook.
 
 Unsupported names evaluate to `#NAME?` while preserving source for snapshots and interchange. There is no compatibility shim or side-effecting fallback. [Unsupported functions](/docs/reference/formula-functions/#unsupported-functions) lists each group, why it is unsupported, and what its cells show.
 
 ## Performance evidence
 
-The [engine guide](/docs/performance/formula-engine/#choose-a-formula-engine) shows function coverage, download size, and analysis workloads. Shared functions use the same implementation in both builds. Small timing differences do not show that one package is faster. Follow the [performance evidence guide](/docs/performance/) to capture and check measurements; resource ceilings are not benchmark results.
+The [engine guide](/docs/performance/formula-engine/) shows function coverage, download size, and analysis workloads. Small timing differences do not show that one function is faster. Follow the [performance evidence guide](/docs/performance/) to capture and check measurements; resource ceilings are not benchmark results.
 
 ## Point mode and reference rewriting
 

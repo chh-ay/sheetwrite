@@ -394,6 +394,10 @@ impl CellStore {
                 })
             }
             #[cfg(feature = "analysis")]
+            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
+                Some(Err(FormulaError::Loading))
+            }
+            #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
                 let names = self.name_scope(formula_sheet);
                 if let Some(hooks) = super::analysis::array_hooks(*id, args, pass.shapes(names)) {
@@ -615,6 +619,10 @@ impl CellStore {
                 )
             }
             #[cfg(feature = "analysis")]
+            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
+                Err(FormulaError::Loading)
+            }
+            #[cfg(feature = "analysis")]
             Ast::Func(Func::Analysis(id), args, _) => {
                 match super::analysis::array_hooks(*id, args, pass.shapes(self.name_scope(sheet))) {
                     Some(hooks) => (hooks.evaluate)(self, *id, args, sheet, pass, depth + 1),
@@ -695,6 +703,15 @@ impl CellStore {
                     self.eval_take_drop(args, true, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
+            }
+            // Rarely used dynamic-array built-ins live in the array family;
+            // see `families.json`.
+            #[cfg(feature = "analysis")]
+            Ast::Func(
+                Func::ChooseCols | Func::ChooseRows | Func::Transpose | Func::TrimRange,
+                ..,
+            ) if !crate::families::is_resident(crate::families::Module::Array) => {
+                Err(FormulaError::Loading)
             }
             Ast::Func(Func::ChooseCols, args, _) => {
                 return Some(
@@ -848,6 +865,10 @@ impl CellStore {
                     formula_sheet,
                     pass,
                 );
+            }
+            #[cfg(feature = "analysis")]
+            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
+                return Err(FormulaError::Loading);
             }
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
@@ -1311,6 +1332,7 @@ impl CellStore {
         }
         Ok(ValueRows::matrix(EvalMatrix::new(rows, cols, values)))
     }
+    #[inline(never)]
     fn eval_transpose(
         &self,
         args: &[Ast],
@@ -1340,6 +1362,7 @@ impl CellStore {
     /// leading and trailing blank rows and columns. Each trim argument is 0
     /// (none), 1 (leading), 2 (trailing) or 3 (both, the default). A range
     /// with no value left is `#REF!`, as in Excel.
+    #[inline(never)]
     fn eval_trim_range(
         &self,
         args: &[Ast],
@@ -1530,6 +1553,7 @@ impl CellStore {
         )))
     }
 
+    #[inline(never)]
     fn eval_choose_axis(
         &self,
         args: &[Ast],

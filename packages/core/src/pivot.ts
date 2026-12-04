@@ -18,7 +18,7 @@ import {
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { moveIndex, remapSpan } from "./store/ranges.js";
 import type { CellScalar } from "./types/cell.js";
-import type { Range, SheetId } from "./types/coordinates.js";
+import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type {
   PivotAggregation,
@@ -1532,31 +1532,20 @@ export function clonePivots(sheets: readonly Sheet[], sheet?: SheetId): PivotDef
 }
 
 /**
- * Result view of a pivot whose engine computes no pivots (the default engine,
- * or a custom store): its saved output, or `unavailable` without one.
+ * Result view of a pivot that the engine has not computed: the engine's
+ * pivot family has not loaded yet, or the store has no engine. Its saved
+ * output is not shown.
  */
 export function uncomputedPivotResult(sheet: SheetId, pivot: PivotDefinition): PivotResultView {
-  const saved = pivot.savedOutput;
   return {
-    status: saved ? "saved" : "unavailable",
+    status: "unavailable",
     anchor: { sheet, row: pivot.anchor.row, col: pivot.anchor.col },
-    rows: saved?.rows ?? 0,
-    cols: saved?.cols ?? 0,
+    rows: 0,
+    cols: 0,
     headerRows: 0,
     pageRows: 0,
     labelCols: 0,
-    cells: saved ? saved.cells.slice() : [],
-  };
-}
-
-/** The rectangle `pivot.savedOutput` covers on `sheet`, or null without saved output. */
-export function savedOutputRange(sheet: SheetId, pivot: PivotDefinition): Range | null {
-  const saved = pivot.savedOutput;
-  if (!saved) return null;
-  return {
-    sheet,
-    start: { row: pivot.anchor.row, col: pivot.anchor.col },
-    end: { row: pivot.anchor.row + saved.rows - 1, col: pivot.anchor.col + saved.cols - 1 },
+    cells: [],
   };
 }
 
@@ -1608,8 +1597,8 @@ export interface PivotPayload {
 /**
  * Encode the pivots of one sheet in the wire format `setPivots` reads.
  * Defaults are resolved here so the engine never guesses. A range source on a
- * sheet without an engine handle is sent as invalid. The full engine computes
- * the output, so saved output is not sent. `reportFilterRows` shows the
+ * sheet without an engine handle is sent as invalid. The engine computes the
+ * output, so saved output is not sent. `reportFilterRows` shows the
  * filters of fields off both axes as Excel's report filter rows: worksheet
  * pivots show them, a dashboard's slicers filter without them.
  */
@@ -1856,77 +1845,4 @@ function push_output_options(
     numbers.push(entry.field, entry.all ? 1 : 0, items.length);
     for (const item of items) push_scalar(item);
   }
-}
-
-/** Cell kinds in the `setSavedPivots` payload. */
-const SAVED_BLANK = 0;
-const SAVED_NUMBER = 1;
-const SAVED_TEXT = 2;
-const SAVED_BOOLEAN = 3;
-/** `layout` values per saved output: anchor row, anchor column, rows, cols. */
-const SAVED_LAYOUT_STRIDE = 4;
-
-/** Bulk `setSavedPivots` arguments for every saved output of one sheet. */
-export interface SavedPivotPayload {
-  readonly layout: Uint32Array;
-  readonly kinds: Uint8Array;
-  readonly numbers: Float64Array;
-  /** Text cells joined in order. */
-  readonly text: string;
-  /** Length of each text cell in UTF-16 code units, the unit of `string.length`. */
-  readonly textLengths: Uint32Array;
-}
-
-/**
- * Encode the saved output of one sheet's pivots for the default engine,
- * which computes no pivots and shows saved output only. Pivots without saved
- * output are not sent.
- */
-export function encodeSavedPivotPayload(pivots: readonly PivotDefinition[]): SavedPivotPayload {
-  const saved = pivots.filter((pivot) => pivot.savedOutput !== undefined);
-  const cell_count = saved.reduce(
-    (total, pivot) => total + (pivot.savedOutput?.cells.length ?? 0),
-    0,
-  );
-
-  const layout = new Uint32Array(saved.length * SAVED_LAYOUT_STRIDE);
-  const kinds = new Uint8Array(cell_count);
-  const numbers = new Float64Array(cell_count);
-  const texts: string[] = [];
-  const text_lengths: number[] = [];
-
-  let cell = 0;
-  saved.forEach((pivot, index) => {
-    const output = pivot.savedOutput;
-    if (!output) return;
-    layout.set(
-      [pivot.anchor.row, pivot.anchor.col, output.rows, output.cols],
-      index * SAVED_LAYOUT_STRIDE,
-    );
-
-    for (const value of output.cells) {
-      if (value === null) kinds[cell] = SAVED_BLANK;
-      else if (typeof value === "number") {
-        kinds[cell] = SAVED_NUMBER;
-        numbers[cell] = value;
-      } else if (typeof value === "string") {
-        kinds[cell] = SAVED_TEXT;
-        texts.push(value);
-        text_lengths.push(value.length);
-      } else {
-        kinds[cell] = SAVED_BOOLEAN;
-        numbers[cell] = value ? 1 : 0;
-      }
-
-      cell += 1;
-    }
-  });
-
-  return {
-    layout,
-    kinds,
-    numbers,
-    text: texts.join(""),
-    textLengths: Uint32Array.from(text_lengths),
-  };
 }

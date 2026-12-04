@@ -5,8 +5,8 @@ import { createGrid, initSheetwrite, SheetwriteStore, type Workbook } from "@she
 // An "orders" table (Product, Amount) and a "products" table (ID, Category), and a "report" sheet
 declare const workbook: Workbook;
 
-// Pivots over the data model need the full engine
-await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
+// The relationship status is read below at once, so the pivot family loads first
+await initSheetwrite({ engine: { preload: ["pivot"] } });
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");

@@ -205,26 +205,6 @@ describe("chart change events", () => {
   });
 });
 
-// Engine selection is process-wide, and only the full engine computes pivot output.
-// So the cases run the full provider in a process of their own.
-it("refreshes a chart over pivot output on a source edit, a set and a removal, and no chart on another sheet", async () => {
-  const probe = Bun.spawn(
-    [
-      process.execPath,
-      "--preload",
-      "./test-setup.ts",
-      "./packages/core/test/charts-live-pivot-probe.ts",
-    ],
-    { cwd: new URL("../../..", import.meta.url).pathname, stdout: "pipe", stderr: "pipe" },
-  );
-  const [exit_code, stdout, stderr] = await Promise.all([
-    probe.exited,
-    new Response(probe.stdout).text(),
-    new Response(probe.stderr).text(),
-  ]);
-  expect({ exitCode: exit_code, stdout, stderr }).toEqual({ exitCode: 0, stdout: "", stderr: "" });
-});
-
 it("calls no engine when its grid is destroyed while the pivot views load", async () => {
   const restore = installCanvasTestStubs();
   const host = document.createElement("div");

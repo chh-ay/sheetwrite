@@ -3,7 +3,7 @@
  * check's slug: those of docs/contributing/excel-checks, #605's GROUPBY blank keys, whether a
  * spilling formula Sheetwrite exported still spills in Excel, and the value
  * of a formula that reads an empty cell. Sheetwrite writes it through the
- * full-engine XLSX export a user runs.
+ * XLSX export a user runs.
  *
  * Each check sheet holds its steps (none when Excel computes everything on
  * open), its inputs and a results block: what is compared, Sheetwrite's
@@ -37,7 +37,6 @@ import {
   chartFromRange,
   chartSourceReader,
 } from "../../packages/core/src/panels/chart-model.js";
-import type * as Formulas from "../../packages/formulas/loader.js";
 
 type Core = typeof import("../../packages/core/dist/index.js");
 
@@ -48,22 +47,20 @@ export interface Sheetwrite {
 }
 
 const ROOT = resolve(import.meta.dir, "../..");
-const NODE_LOADER = "../../packages/formulas/loader-node.mjs";
 // The XLSX add-on resolves `@sheetwrite/core` to the bundled build under Bun; load the same copy.
 const BUNDLED_CORE: string = "../../packages/core/dist/bundled/index.js";
 const BUNDLED_TESTING: string = "../../packages/core/dist/bundled/testing.js";
 
 export const WORKBOOK_NAME = "excel-checks-0.7.0.xlsx";
 
-/** Load the full engine with the XLSX add-on in a DOM, as excel-check-fixtures.ts does. */
+/** Load the engine with the XLSX add-on in a DOM, as excel-check-fixtures.ts does. */
 export async function loadSheetwrite(): Promise<Sheetwrite> {
   GlobalRegistrator.register();
-  const formulas: typeof Formulas = await import(NODE_LOADER);
   const core = (await import(BUNDLED_CORE)) as Core;
   const { xlsxAddon: xlsx_addon } = await import("../../packages/xlsx/dist/index.js");
   const { loadPowerQueryCodec: load_power_query_codec } =
     await import("../../packages/queries/dist/node.js");
-  await core.initSheetwrite({ engine: formulas, addons: [xlsx_addon()] });
+  await core.initSheetwrite({ addons: [xlsx_addon()] });
   const { installCanvasTestStubs: install_canvas_test_stubs } = (await import(
     BUNDLED_TESTING
   )) as typeof Testing;
