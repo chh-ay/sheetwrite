@@ -37,6 +37,13 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `cargo deny` for the licenses, bans and sources of every dependency
   (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
   the versions CI uses.
+- **No unused or brand-new dependencies.** The `[lints.cargo]` table denies
+  `unused_dependencies`. `.cargo/config.toml` sets a minimum publish age of
+  seven days, so `cargo update` resolves only to releases that old; versions
+  already in a `Cargo.lock` stay. To take a newer release on purpose, such as
+  a fix for a yanked series, run
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>`
+  and say why in the pull request.
 
 The existing Type Checks & Generated Docs job checks engine exports. Every
 exported Rust function and method names its JavaScript binding with an
@@ -117,8 +124,8 @@ SHA-256 of the input `.wasm`, the `wasm-opt --version` of the binary that
 would run and its flags from `Cargo.toml`; an engine whose code did not change
 skips `wasm-opt` entirely, and the restored file is the one the same command
 wrote. A miss runs the first other `wasm-opt` on `PATH`, else binaryen
-`BINARYEN_VERSION` from `scripts/workspace-tooling.ts`, the release
-`wasm-pack` 0.15.0 downloads, installed with a checked digest on first use
+`BINARYEN_VERSION` from `scripts/workspace-tooling.ts` (not the binaryen
+`wasm-pack` itself would download), installed with a checked digest on first use
 (`bun scripts/install-tools.ts wasm-opt` installs it ahead of time). With
 `mbx` on `PATH`, the miss runs under `mbx reserve` on one core of the same
 pool as the compilers, with one `wasm-opt` thread (`BINARYEN_CORES=1`):

@@ -1415,9 +1415,15 @@ type SalesSelection = "name box" | "Ctrl and drag" | "touch";
  * box, by dragging each column with Ctrl or Cmd held after the first, or by
  * touch on a phone, where Insert and Chart may sit behind More tabs and More
  * groups. A docked Chart panel opens on a desktop; on a phone, where a panel
- * covers the grid, the chart shows selected and no panel opens.
+ * covers the grid, the chart shows selected and no panel opens. `reference`
+ * selects other ranges through the name box, and `kind` picks that chart kind
+ * from the Chart menu instead of the button's column chart.
  */
-async function insert_sales_chart(page: Page, how: SalesSelection = "name box"): Promise<void> {
+async function insert_sales_chart(
+  page: Page,
+  how: SalesSelection = "name box",
+  { reference = "A1:A12,E1:E12,G1:G12", kind }: { reference?: string; kind?: string } = {},
+): Promise<void> {
   if (how === "Ctrl and drag") {
     for (const [index, col] of [0, 4, 6].entries()) {
       const start = await cell_middle(page, 0, col);
@@ -1429,7 +1435,7 @@ async function insert_sales_chart(page: Page, how: SalesSelection = "name box"):
       await page.mouse.up();
       if (index > 0) await page.keyboard.up("ControlOrMeta");
     }
-  } else await select(page, "A1:A12,E1:E12,G1:G12");
+  } else await select(page, reference);
   const touch = how === "touch";
   const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
   const ribbon = page.getByRole("region", { name: "Ribbon" });
@@ -1441,7 +1447,13 @@ async function insert_sales_chart(page: Page, how: SalesSelection = "name box"):
   }
   const chart = page.getByRole("button", { name: "Chart", exact: true }).locator("visible=true");
   if ((await chart.count()) === 0) await press(ribbon.getByRole("button", { name: "More groups" }));
-  await press(chart.first());
+  if (kind === undefined) await press(chart.first());
+  else {
+    await press(
+      page.getByRole("button", { name: "Chart options", exact: true }).locator("visible=true"),
+    );
+    await press(page.getByRole("menuitem", { name: kind, exact: true }));
+  }
   await expect(page.locator("[data-chart-id]").first()).toHaveAttribute("data-selected");
   if (touch) await expect(page.locator(".sheetwrite-panel")).toBeHidden();
   else await expect(page.locator(".sheetwrite-panel")).toBeVisible();
@@ -1568,8 +1580,144 @@ test("Insert › Chart over Date, Units and Revenue puts the chart in view besid
   await expect(frame).toHaveAttribute("data-selected");
 });
 
+/**
+ * The page's "Name a range" and "Chart two columns" steps: name G2:G49
+ * Revenue in the name box, total it with =SUM(Revenue) in G50, then chart the
+ * union A1:A49,G1:G49 as a line, where Date gives the categories and Revenue
+ * is the one series.
+ */
+async function walk_name_and_chart_steps(page: Page, how: SalesSelection): Promise<void> {
+  await select(page, "G2:G49");
+  await select(page, "Revenue");
+  const names = await page.evaluate(() =>
+    window.__sheetwriteSpreadsheetGrid?.store
+      .getWorkbook()
+      .namedRanges?.map((definition) => definition.name),
+  );
+  expect(names).toContain("Revenue");
+  await select(page, "G50");
+  await page.keyboard.type("=SUM(Revenue)");
+  await page.keyboard.press("Enter");
+  // SUM and the Summary's SUMIFs add the same orders in another order.
+  const total = (await cell(page, "sales", 49, 6)).resolved;
+  const summary = (await cell(page, "summary", 5, 2)).resolved;
+  if (typeof total !== "number" || typeof summary !== "number")
+    throw new Error(`G50 and the Summary total must be numbers: ${total}, ${summary}`);
+  expect(total).toBeCloseTo(summary, 2);
+
+  await insert_sales_chart(page, how, { reference: "A1:A49,G1:G49", kind: "Line" });
+  const charts = await page.evaluate(() =>
+    window.__sheetwriteSpreadsheetGrid?.getCharts().map((chart) => ({
+      kind: chart.kind,
+      series: chart.series.map((series) => ({
+        values: series.values === "#REF!" ? null : series.values.start.col,
+        categories:
+          series.categories === undefined || series.categories === "#REF!"
+            ? null
+            : series.categories.start.col,
+      })),
+    })),
+  );
+  expect(charts).toEqual([{ kind: "line", series: [{ values: 6, categories: 0 }] }]);
+}
+
+/**
+ * The Theme control: Blue sets Theme.accent and the code shows it; Compact and
+ * Square set the density and radius tokens the shell reads.
+ */
+async function walk_theme_control(page: Page, touch: boolean): Promise<void> {
+  const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
+  const code = page.getByTestId("spreadsheet-theme-code");
+  await press(page.getByRole("group", { name: "Accent" }).getByRole("button", { name: "Blue" }));
+  await expect(code).toContainText(/accent: "#(0f6cbd|62abf5)"/);
+  await press(
+    page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" }),
+  );
+  await press(page.getByRole("group", { name: "Corners" }).getByRole("button", { name: "Square" }));
+  await expect(code).toContainText("--sheetwrite-py: 0.3em;");
+  await expect(code).toContainText("--sheetwrite-radius-policy: 0;");
+  const tokens = await page
+    .locator(".sheetwrite-shell")
+    .first()
+    .evaluate((shell) => {
+      const style = getComputedStyle(shell);
+      return {
+        py: style.getPropertyValue("--sheetwrite-py").trim(),
+        radius: style.getPropertyValue("--sheetwrite-radius-policy").trim(),
+        accent: style.getPropertyValue("--sheetwrite-color-accent").trim(),
+      };
+    });
+  expect(tokens.py).toBe("0.3em");
+  expect(tokens.radius).toBe("0");
+  expect(tokens.accent).not.toBe("");
+}
+
+test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await walk_name_and_chart_steps(page, "name box");
+
+  await open(page, 1_440, 900);
+  await select(page, "A2:A49");
+  const grid = page.getByRole("group", { name: "Spreadsheet grid" });
+  await grid.press("ControlOrMeta+1");
+  const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
+  await dialog.getByRole("tab", { name: "Number", exact: true }).click();
+  await dialog.getByRole("option", { name: "Date", exact: true }).click();
+  await dialog.getByRole("option", { name: "2-Jan-26", exact: true }).click();
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
+  expect(
+    await page.evaluate(() =>
+      window.__sheetwriteSpreadsheetGrid?.getCellText({ sheet: "sales", row: 1, col: 0 }),
+    ),
+  ).toBe("2-Jan-26");
+
+  const before = await cell(page, "sales", 4, 3);
+  const target = await cell_middle(page, 4, 3);
+  await page.mouse.click(target.x, target.y, { button: "right" });
+  await page.getByRole("menuitem", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Row Above", exact: true }).click();
+  expect((await cell(page, "sales", 4, 3)).resolved).toBe(null);
+  expect((await cell(page, "sales", 5, 3)).resolved).toBe(before.resolved);
+
+  // Create a table: Insert › Table over the orders, then its name selects its rows.
+  await open(page, 1_440, 900);
+  await select(page, "A1:G49");
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert", exact: true }).click();
+  await ribbon.getByRole("button", { name: "Table", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Create Table", exact: true })
+    .getByRole("button", { name: "OK", exact: true })
+    .click();
+  const tables = await page.evaluate(() =>
+    window.__sheetwriteSpreadsheetGrid?.store
+      .getWorkbook()
+      .sheets.find((sheet) => sheet.id === "sales")
+      ?.tables?.map((table) => table.name),
+  );
+  expect(tables).toEqual(["Table1"]);
+  await select(page, "Table1");
+  const selected = await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getSelection());
+  expect(selected?.kind === "range" && [selected.range.start.row, selected.range.end.row]).toEqual([
+    1, 48,
+  ]);
+
+  await walk_theme_control(page, false);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("the try steps by touch: a named range, the union in the name box charted as a line, and the theme control", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await walk_name_and_chart_steps(page, "touch");
+    await walk_theme_control(page, true);
+  });
 
   test("Insert › Chart shows the new chart selected, in the cells on screen and under no panel, and touch reaches its menu and panel without a long press", async ({
     page,

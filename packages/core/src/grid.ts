@@ -80,7 +80,7 @@ import { type NoteCell, type NotedCell, NotePopover } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import { ObjectLayer } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
-import { attachPanelTriggers, showPivotFields, showSortPanel } from "./panels/panel-loader.js";
+import { attachPanelTriggers, showPivotFields } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
@@ -3875,6 +3875,14 @@ export class GridImpl implements Grid {
     return { dialogs: this.dialog_host, cells: this.cell_commands() };
   }
 
+  /** Data › Custom Sort; the command and its dialog load the first time it opens. */
+  private custom_sort(): void {
+    this.load_command(import("./sort-dialog.js"), ({ sortDialogCommand: sort_dialog }) => {
+      if (this.lifetime.closed) return;
+      sort_dialog({ dialogs: this.dialog_host, cells: this.cell_commands() });
+    });
+  }
+
   /** What the commands of `cell-commands.ts` use; built on first use. */
   private cell_commands(): CellCommandsHost {
     this.cell_commands_host ??= {
@@ -4928,7 +4936,7 @@ export class GridImpl implements Grid {
         const f = this.selection.focusCell;
         if (f) this.setViewSort([{ col: f.col, ascending }]);
       },
-      customSort: () => showSortPanel(this),
+      customSort: () => this.custom_sort(),
       // As in Excel, row and column commands act on every row or column of the
       // selection, not only the active cell's.
       insertRowAbove: () => {
