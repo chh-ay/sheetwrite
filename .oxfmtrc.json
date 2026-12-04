@@ -30,7 +30,6 @@
     "**/*.toml",
     "**/*.vue",
     "bun.lock",
-    "scripts/public-api-baseline.json",
     "bench/src/matched-formula-harness.ts"
   ],
   "sortImports": {

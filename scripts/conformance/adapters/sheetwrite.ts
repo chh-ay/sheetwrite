@@ -16,26 +16,20 @@ function a1(cell: string): { row: number; col: number } {
 }
 
 /**
- * Every error the engine can produce, as `FormulaError::sentinel` in
- * `packages/wasm/src/types.rs` spells it. A resolved cell carries an error as
- * this text, so any other text is a string result.
+ * Whether the oracle cell holds an error. A resolved cell carries an error as
+ * its text, such as `#DIV/0!`; the window marks that text as an error, so a
+ * text result spelled the same way (`=VALUETOTEXT(1/0)`) stays a string.
  */
-const ENGINE_ERRORS: ReadonlySet<string> = new Set([
-  "#CYCLE!",
-  "#DIV/0!",
-  "#REF!",
-  "#NUM!",
-  "#VALUE!",
-  "#NAME?",
-  "#N/A",
-  "#SPILL!",
-  "#CALC!",
-  "#LOADING!",
-  "#NULL!",
-]);
+function holds_error(store: SheetwriteStore, cell: { row: number; col: number }): boolean {
+  const window = store.getVisibleWindow("oracle", { start: cell.row, end: cell.row + 1 }, [
+    cell.col,
+  ]);
+  return (window.stringLocalIds?.[0] ?? -1) >= 0;
+}
 
 function classify(
   value: CellScalar,
+  is_error: boolean,
   number_format: string | undefined,
   formatter: typeof formatNumberType,
 ): CellResult {
@@ -46,7 +40,7 @@ function classify(
   if (value === null) return { type: "blank" };
   if (typeof value === "number") return { type: "number", value, displayedText: displayed_text };
   if (typeof value === "boolean") return { type: "boolean", value };
-  if (ENGINE_ERRORS.has(value)) return { type: "error", error: value };
+  if (is_error) return { type: "error", error: value };
   return { type: "string", value };
 }
 
@@ -619,6 +613,7 @@ function run_formula_case(
   const target = a1(entry.target!);
   const anchor = classify(
     store.getCell({ sheet: "oracle", ...target }).resolved,
+    holds_error(store, target),
     entry.numberFormat,
     format_number,
   );
