@@ -69,7 +69,7 @@ function FormulasShowcase() {
         }}
         eyebrow="Formulas"
         facts={[
-          { label: "Function names", value: functionCount.toLocaleString("en") },
+          { label: "Functions", value: functionCount.toLocaleString("en") },
           { label: "Orders", value: ORDER_ROWS.toLocaleString("en") },
           { label: "Live formulas", value: FORMULA_PANELS.length.toLocaleString("en") },
         ]}

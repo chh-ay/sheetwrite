@@ -164,7 +164,10 @@ for (const key of default_initial_chunks) {
 }
 
 // A page that installs every add-on with static imports keeps each add-on's
-// heavy code out of its initial graph. Minifiers keep these strings.
+// heavy code out of its initial graph. Minifiers keep these strings. The same
+// build imports the whole `@sheetwrite/charts` root on demand (charts.html), so
+// a bundler that shares the root's chunk between the two pages must still keep
+// the chart drawing code out of this one.
 const LAZY_ADDON_MARKERS = {
   "chart drawing": "sheetwrite-chart-legend",
   "XLSX codec": "xl/workbook.xml",

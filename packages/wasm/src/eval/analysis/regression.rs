@@ -662,8 +662,8 @@ fn fit(
     };
     let mut responses = Vec::with_capacity(observation_count);
     let mut columns = vec![Vec::with_capacity(observation_count); predictor_count];
-    for observation in 0..observation_count {
-        let response = strict_number(&y_matrix.values[observation])?;
+    for (observation, y_value) in y_matrix.values.iter().enumerate() {
+        let response = strict_number(y_value)?;
         if is_exponential && response <= 0.0 {
             return Err(FormulaError::Num);
         }

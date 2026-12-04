@@ -16,7 +16,7 @@ const revenue = { sheet: "budget", start: { row: 2, col: 1 }, end: { row: 2, col
 
 // Styles and number formats are cell metadata: one undo step each, kept in XLSX
 grid.styleRange(revenue, { bold: true, fontFamily: "Georgia", align: "right" });
-grid.styleRange(revenue, { numberFormat: "0.0%" });
+grid.styleRange(revenue, { numberFormat: "$#,##0.00" });
 
 // The display changes; the stored numbers stay the same
 console.info(grid.store.getCell({ sheet: "budget", row: 2, col: 1 }).resolved);

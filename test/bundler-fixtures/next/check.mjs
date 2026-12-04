@@ -100,6 +100,31 @@ if (lifecycleInitialUrls.has(queryPanelUrl) || attributionInitialUrls.has(queryP
   throw new Error(`The query panel is in the initial Next.js chunk ${queryPanelUrl}`);
 }
 
+// app/charts installs the charts add-on with a static import. The chart drawing
+// code, whose legend class survives minifiers, is one lazy chunk, not one of
+// the charts page's initial chunks.
+const CHART_DRAWING_MARKER = "sheetwrite-chart-legend";
+const chartsInitialUrls = initialUrls(
+  await readFile(resolve("out/charts.html"), "utf8").catch(() =>
+    readFile(resolve("out/charts/index.html"), "utf8"),
+  ),
+);
+const chartDrawingChunks = [];
+for (const path of selected.filter((file) => file.endsWith(".js"))) {
+  if ((await readFile(path, "utf8")).includes(CHART_DRAWING_MARKER)) chartDrawingChunks.push(path);
+}
+if (chartDrawingChunks.length !== 1) {
+  throw new Error(
+    `Expected one lazy Next.js chart drawing chunk, got ${chartDrawingChunks.length}`,
+  );
+}
+const chartDrawingUrl = relative(nextRoot, chartDrawingChunks[0]).replaceAll("\\", "/");
+if (chartsInitialUrls.has(chartDrawingUrl)) {
+  throw new Error(
+    `The chart drawing code is in the charts page's initial chunk ${chartDrawingUrl}`,
+  );
+}
+
 await assertIconSheetEmitted({
   bundler: "Next.js",
   stylesheets: await Promise.all(

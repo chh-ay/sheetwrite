@@ -859,6 +859,11 @@ export interface WorkbookSnapshot {
 
 /** Exhaustive serializable operation union for workbook mutations. */
 export type DocumentOp =
+  /**
+   * Write a cell's value, reference or formula. `style` replaces the cell's
+   * style; left out, the cell keeps its style, as entering a value or formula
+   * does in Excel, and `{}` removes it.
+   */
   | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
   | { op: "setBlock"; range: Range; block: PackedCellBlock }

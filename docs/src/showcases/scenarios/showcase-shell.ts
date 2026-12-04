@@ -8,6 +8,7 @@ import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { whenStylesReady } from "../../lib/styles-ready.js";
+import { shareLiveWorkbook } from "../lib/live-workbook.js";
 import { siteGridTheme } from "../site-grid-theme.js";
 
 /** A spreadsheet shell with the site's theme, as the feature showcases mount it. */
@@ -20,8 +21,9 @@ export interface ShowcaseShell {
 /**
  * Initialize the engine with `addons`, then mount the spreadsheet shell
  * (ribbon, name box, formula bar, sheet tabs) in `host` with the site's
- * colours, following the site theme. Resolves `null` when `signal` aborted
- * first; create nothing then.
+ * colours, following the site theme, and share its grid as the page's live
+ * workbook for the Download .xlsx section. Resolves `null` when `signal`
+ * aborted first; create nothing then.
  */
 export async function mountShowcaseShell(
   host: HTMLElement,
@@ -38,11 +40,13 @@ export async function mountShowcaseShell(
     grid: { ...grid, theme: siteGridTheme() },
   });
   const stop_theme = observeSiteTheme(() => shell.setTheme(siteGridTheme()));
+  const withdraw_workbook = shareLiveWorkbook(shell.grid);
 
   return {
     grid: shell.grid,
     element: shell.element,
     dispose() {
+      withdraw_workbook();
       stop_theme();
       shell.destroy();
     },

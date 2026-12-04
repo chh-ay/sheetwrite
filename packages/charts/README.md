@@ -58,14 +58,16 @@ const charts = openChartViews(store);
 const view = charts.get({ sheet: "s", id: "sales" });
 ```
 
-The `@sheetwrite/charts` root entry installs nothing when you import it.
+The `@sheetwrite/charts` root entry installs nothing when you import it, and it does not hold the drawing code: `chartsAddon()` loads that on its own, when a grid first draws a chart.
 
 ## Draw a chart
+
+The drawing code is its own entry, `@sheetwrite/charts/svg`. Import it only where you draw charts yourself; a page that imports it loads the drawing code with it.
 
 `renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It draws column, bar, line, area, pie, doughnut and scatter charts:
 
 ```ts
-import { renderChartSvg } from "@sheetwrite/charts";
+import { renderChartSvg } from "@sheetwrite/charts/svg";
 
 host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 ```
