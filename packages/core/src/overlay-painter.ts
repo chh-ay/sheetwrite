@@ -588,7 +588,8 @@ export class OverlayPainter {
       this.paint_fill_preview(theme, sheet, contentTop, scrollLeft);
       this.paint_fill_handle(theme, contentTop, scrollLeft);
     }
-    if (!this.fill_handle_painted && this.fill_handle_element) this.fill_handle_element.hidden = true;
+    if (!this.fill_handle_painted && this.fill_handle_element)
+      this.fill_handle_element.hidden = true;
     this.fill_handle_painted = false;
 
     this.paint_fill_tip();
