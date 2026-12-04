@@ -4,6 +4,8 @@
 // built-in chrome and the composable shell mount the same class. Owners place
 // the element; the ribbon never positions itself.
 
+import { dialogHostOf } from "../grid-dialogs.js";
+import { isMac } from "../keymap.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -17,6 +19,7 @@ import {
   type RibbonTabSpec,
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
+import type { KeyTipRibbon, KeyTips } from "./key-tips.js";
 import {
   buttonLabel,
   chevron,
@@ -37,6 +40,9 @@ import {
 import { assertRibbonConfig, ribbonIsCompact } from "./ribbon-metrics.js";
 import { RIBBON_TABS } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
+
+/** Pointers no finer than a finger: a touch screen. */
+const TOUCH_SCREEN = "(pointer: coarse)";
 
 export interface RibbonMountOptions extends RibbonConfig {
   /**
@@ -103,11 +109,24 @@ export class Ribbon {
   private fitted_width = -1;
   /** The height last passed to `onHeightChange`. */
   private reported_height = -1;
+  /** Excel's KeyTips, loaded on the first chord (key-tips.ts). */
+  private key_tips: Promise<KeyTips> | null = null;
+  /** Whether the keys down since the last keydown are the KeyTips chord alone. */
+  private key_tip_chord = false;
+  /** Whether the KeyTips expanded a minimized ribbon, which collapses again after them. */
+  private expanded_for_key_tips = false;
+  /** Keys typed after the chord while key-tips.ts loads; null while none is loading. */
+  private key_tip_queue: string[] | null = null;
+  /** Whether the chord is the Mac's Control+Option rather than Alt. */
+  private readonly mac = isMac();
+  /** Where the ribbon and its popups mount. */
+  private readonly host: HTMLElement;
 
   constructor(host: HTMLElement, grid: Grid, options: RibbonMountOptions) {
     ribbon_serial += 1;
     this.id = ribbon_serial;
     this.grid = grid;
+    this.host = host;
     this.options = options;
     assertRibbonConfig(options);
     this.mode = options.mode ?? "full";
@@ -187,10 +206,18 @@ export class Ribbon {
     tab_row.append(this.mode_button, this.minimize_button);
     this.element.appendChild(tab_row);
     this.element.addEventListener("keydown", this.on_keydown);
+    // The chord counts from the grid too; in the shell the grid is not in `host`.
+    const grid_root = dialogHostOf(grid)?.host;
+    for (const scope of new Set(grid_root === undefined ? [host] : [host, grid_root])) {
+      const listen = { capture: true, signal: this.lifetime.signal };
+      scope.addEventListener("keydown", this.on_chord_key, listen);
+      scope.addEventListener("keyup", this.on_chord_key, listen);
+    }
     host.appendChild(this.element);
     checkStylePart(this.element, "ribbon", "The ribbon");
     this.lifetime.add(() => this.element.remove());
     this.lifetime.add(() => this.popup.destroy());
+    this.lifetime.add(() => void this.key_tips?.then((key_tips) => key_tips.end(false)));
 
     this.lifetime.add(
       grid.on("command-state-change", (event) => this.refresh((command) => event.states[command])),
@@ -236,6 +263,7 @@ export class Ribbon {
     const tab = ribbonButton("sheetwrite-ribbon-tab");
     tab.id = `sheetwrite-ribbon-${this.id}-tab-${index}`;
     tab.append(buttonLabel(spec.label));
+    tab.dataset.keyTip = spec.keyTip;
     tab.setAttribute("role", "tab");
     tab.addEventListener("click", () => {
       if (this.minimized) this.set_minimized(false);
@@ -654,4 +682,94 @@ export class Ribbon {
     event.preventDefault();
     this.select_tab(next, true);
   };
+
+  /**
+   * Excel's KeyTips chord: Alt pressed and released alone, or Control+Option
+   * on a Mac, as in Excel for the web there. A key between the press and the
+   * release makes a shortcut (Alt+Enter, Alt+Down), which keeps its meaning.
+   * Text fields, the cell editor among them, keep the chord.
+   */
+  private readonly on_chord_key = (event: KeyboardEvent): void => {
+    const modifier = event.key === "Alt" || event.key === "Control";
+    if (event.type === "keyup") {
+      if (!this.key_tip_chord || !modifier) return;
+      this.key_tip_chord = false;
+      // Firefox shows its menu bar on Alt's release.
+      event.preventDefault();
+      this.toggle_key_tips();
+      return;
+    }
+    if (event.repeat && modifier) return;
+    const queue = this.key_tip_queue;
+    if (queue !== null && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      // Typed before key-tips.ts loaded: the KeyTips take it once they show.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      queue.push(event.key);
+      return;
+    }
+    const alone = this.mac ? event.ctrlKey && event.altKey : event.altKey && !event.ctrlKey;
+    this.key_tip_chord =
+      modifier && alone && !event.shiftKey && !event.metaKey && !is_text_field(event.target);
+  };
+
+  private toggle_key_tips(): void {
+    // A touch screen has no keyboard to type KeyTips with.
+    if (matchMedia(TOUCH_SCREEN).matches) return;
+    const queue: string[] = [];
+    this.key_tip_queue = queue;
+    this.key_tips ??= import("./key-tips.js").then(
+      ({ KeyTips: KeyTipsClass }) => new KeyTipsClass(this.key_tip_ribbon()),
+      (error: unknown) => {
+        // Letters go back to the grid, and the next chord tries the chunk again.
+        this.key_tip_queue = null;
+        this.key_tips = null;
+        throw error;
+      },
+    );
+    void this.key_tips.then((key_tips) => {
+      if (this.key_tip_queue === queue) this.key_tip_queue = null;
+      if (this.lifetime.closed) return;
+      if (key_tips.active) {
+        key_tips.end(true);
+        return;
+      }
+      key_tips.start();
+      for (const key of queue) key_tips.type(key);
+    });
+  }
+
+  private key_tip_ribbon(): KeyTipRibbon {
+    return {
+      element: this.element,
+      host: this.host,
+      tabs: this.tabs,
+      selectTab: (index) => {
+        // The commands' letters need the panel: a minimized ribbon opens until the KeyTips end.
+        if (this.minimized) {
+          this.expanded_for_key_tips = true;
+          this.set_minimized(false);
+        }
+        this.select_tab(index, true);
+        return this.panel_at(index).element;
+      },
+      topPopup: () => this.popup.top(),
+      closePopups: (return_focus) => this.popup.closeAll(return_focus),
+      focusGrid: () => this.context.focusGrid(),
+      ended: () => {
+        if (!this.expanded_for_key_tips) return;
+        this.expanded_for_key_tips = false;
+        // A value box the KeyTips focused (Font) keeps the ribbon open.
+        if (!this.element.contains(document.activeElement)) this.set_minimized(true);
+      },
+    };
+  }
+}
+
+function is_text_field(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
 }

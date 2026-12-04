@@ -723,6 +723,36 @@
   user-select: text;
 }
 
+/* Excel's KeyTips (key-tips.ts): a layer fixed at the viewport's origin, on
+   the popups' layer and mounted after them, holding one badge per letter. */
+.sheetwrite-key-tips {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: var(--sheetwrite-z-float);
+  pointer-events: none;
+}
+
+.sheetwrite-key-tip {
+  position: absolute;
+  translate: -50% -50%;
+  min-width: 2ex;
+  padding: 0 var(--sheetwrite-space-1);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-surface);
+  box-shadow: var(--sheetwrite-shadow-sm);
+  color: var(--sheetwrite-color-ink);
+  font: var(--sheetwrite-widget-font);
+  font-size: var(--sheetwrite-text-xs);
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sheetwrite-key-tip[data-side="start"] {
+  translate: 0 -50%;
+}
+
 /* A colour menu: a clear row, then headed grids of swatches, then the
    native picker. */
 .sheetwrite-ribbon-palette {

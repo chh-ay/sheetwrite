@@ -228,6 +228,7 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
     item.setAttribute("role", "menuitem");
     item.tabIndex = -1;
     if (entry.description !== undefined) item.title = entry.description;
+    if (entry.keyTip !== undefined) item.dataset.keyTip = entry.keyTip;
     if (entry.icon !== undefined) item.appendChild(iconSlot(entry.icon, context.icons));
     item.appendChild(row_label(entry.label));
     item.addEventListener("mousedown", keep_focus);
@@ -867,6 +868,7 @@ function render_zoom(context: RibbonContext): RibbonControlView {
 export function renderControl(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
   const view = render_spec(spec, context);
   view.element.dataset.command = spec.id;
+  if (spec.keyTip !== undefined) view.element.dataset.keyTip = spec.keyTip;
   return view;
 }
 

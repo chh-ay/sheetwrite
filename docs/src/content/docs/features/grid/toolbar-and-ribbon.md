@@ -209,6 +209,21 @@ const grid = createGrid(host, {
 | Escape | Returns focus to the grid. |
 | Ctrl/Cmd shortcuts | Still reach the grid, for example undo. Plain keys stay in the ribbon. |
 
+### KeyTips
+
+As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribbon tab ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). On a Mac, press and release **Control+Option**, as in Excel for the web on a Mac; Excel for Mac itself has no KeyTips. The ribbon loads them on the first press, so a page that never uses them downloads none of their code.
+
+| Tab | File | Home | Insert | Formulas | Data | Review | View |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| KeyTip | F | H | N | M | A | R | W |
+
+- A tab's letter selects the tab and shows its commands' letters, Excel's: **Alt, H, B** opens Borders, **Alt, H, O** opens Format and **Alt, H, A, C** centers the selection. A letter that starts longer KeyTips (A for AT, AM, AB, AL, AC, AR) keeps only those.
+- A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns.
+- Escape steps back one level: from a menu to its tab's commands, from the commands to the tabs, then to the grid. A click anywhere, or pressing the chord again, hides them; arrow keys, Tab and Enter hide them and keep their meaning in the ribbon.
+- Commands of a collapsed group keep their letter: typing it opens the group and runs the command.
+- The press counts only alone, so Alt shortcuts such as **Alt+Enter** and **Alt+Down** keep working. The cell editor and other text fields keep Alt, and a touch screen shows no KeyTips.
+- Commands that Excel's ribbon does not have, such as Strikethrough and Sort View, have no KeyTip. There are no Quick Access numbers: Excel hides its Quick Access Toolbar by default and keeps Undo and Redo on the Home tab ([Visual update in Office for Windows](https://techcommunity.microsoft.com/blog/microsoft_365blog/visual-update-in-office-for-windows-now-available/3016080)).
+
 ### Loading
 
 The ribbon and the toolbar load with `import()` as their own chunk, only when a grid asks for one. A grid without chrome does not download it.

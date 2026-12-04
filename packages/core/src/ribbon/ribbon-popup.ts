@@ -76,6 +76,11 @@ export class RibbonPopup {
     return node !== null && this.stack.some((popup) => popup.surface.contains(node));
   }
 
+  /** The innermost open popup's surface. */
+  top(): HTMLElement | undefined {
+    return this.stack.at(-1)?.surface;
+  }
+
   /**
    * Open `surface` below `trigger`. Popups that contain the trigger stay open
    * as its parents; any others close first.
