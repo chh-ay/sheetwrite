@@ -794,7 +794,7 @@ jobs:
     # with apt on every run took up to the whole timeout on slow mirrors.
     # Keep the tag equal to the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --user 1001
     timeout-minutes: 20
     strategy:
