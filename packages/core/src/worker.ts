@@ -11,7 +11,7 @@ import {
   sidewaysBlitSafe,
 } from "./canvas-paint.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
-import * as conditional_draw from "./conditional-draw.js";
+import { conditionalDrawing } from "./conditional-draw.js";
 import { EXCEL_TEXT_LAYOUT } from "./excel-text-layout.js";
 import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
@@ -26,7 +26,7 @@ import type { VisibleWindowView } from "./types/store.js";
 
 // The worker draws data bars and icons with its own copy: a worker built as
 // one file cannot load a chunk.
-conditionalDraw.current = conditional_draw;
+conditionalDraw.current = conditionalDrawing;
 
 /** Packed window payload (data fields shared by single-frame and pane paints). */
 interface PackedPaintData {

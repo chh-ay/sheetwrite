@@ -1,5 +1,6 @@
 import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
+import type { ConditionalPaint } from "../conditional-draw.js";
 import {
   isFormulaPredicate,
   isVisualPredicate,
@@ -7,7 +8,6 @@ import {
   preloadConditionalModules,
 } from "../conditional-format.js";
 import { conditionalFormulas, conditionalPaint } from "../conditional-paint-loader.js";
-import type { ConditionalPaint } from "../conditional-paint.js";
 import { requestPaintModule } from "../lazy-paint.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import {

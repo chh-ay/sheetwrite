@@ -4,8 +4,32 @@
 // the main thread loads it with `conditionalPaint` (conditional-paint-loader.ts).
 // Both reach it through `conditionalDraw` (conditional-draw-slot.ts).
 
-import type { ConditionalBarPaint } from "./conditional-paint.js";
 import type { ConditionalIcon, ConditionalIconSetName } from "./types/cell.js";
+
+/** A data bar as one cell draws it, in fractions of the cell's width from its left edge. */
+export interface ConditionalBarPaint {
+  readonly start: number;
+  readonly end: number;
+  readonly color: string;
+  readonly gradient: boolean;
+  /** The colour end of a gradient: the axis side, or the left edge without an axis. */
+  readonly solidAt: "start" | "end";
+  readonly border?: string;
+  readonly axis?: { readonly at: number; readonly color: string };
+}
+
+/**
+ * Fields a window merges into a cell's style for the colour scales, data
+ * bars and icon sets that hold there. They travel with the style to the
+ * painter, including the worker's.
+ */
+export interface ConditionalPaint {
+  conditionalBar?: ConditionalBarPaint;
+  /** The icon to draw; `null` keeps the cell's band without an icon. */
+  conditionalIcon?: ConditionalIcon | null;
+  /** The rule shows its bar or icon without the cell's value. */
+  hideValue?: boolean;
+}
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -44,7 +68,7 @@ const DOWN = Math.PI;
  * Excel fades to white, its cells' colour; the grid passes its own
  * background, so the cell's text stays readable in a dark theme.
  */
-export function paintDataBar(
+function paint_data_bar(
   ctx: Ctx,
   bar: ConditionalBarPaint,
   [x, y, w, h]: readonly [number, number, number, number],
@@ -90,12 +114,12 @@ export function paintDataBar(
 }
 
 /** The width an icon takes at the cell's left, its inset included, for a cell `h` high. */
-export function iconWidth(h: number, zoom: number): number {
+function icon_width(h: number, zoom: number): number {
   return Math.min(ICON_SIZE * zoom, h - 2) + ICON_INSET * zoom * 2;
 }
 
 /** Paints `icon` at the left of the cell at `x`, `y` that is `h` high, centred on its middle. */
-export function paintConditionalIcon(
+function paint_conditional_icon(
   ctx: Ctx,
   icon: ConditionalIcon,
   [x, y, h]: readonly [number, number, number],
@@ -372,3 +396,15 @@ const ICON_DRAWINGS: Readonly<Record<ConditionalIconSetName, readonly IconDrawin
   "5Quarters": [quarters(0), quarters(1), quarters(2), quarters(3), quarters(4)],
   "5Boxes": [boxes(0), boxes(1), boxes(2), boxes(3), boxes(4)],
 };
+
+/**
+ * How a cell draws a bar or an icon, as one object: the render worker and
+ * the main thread's painter slot hold it (conditional-draw-slot.ts).
+ */
+export const conditionalDrawing = {
+  paintDataBar: paint_data_bar,
+  iconWidth: icon_width,
+  paintConditionalIcon: paint_conditional_icon,
+};
+
+export type ConditionalDrawing = typeof conditionalDrawing;

@@ -1,4 +1,4 @@
-import type * as ConditionalDraw from "./conditional-draw.js";
+import type { ConditionalDrawing } from "./conditional-draw.js";
 
 /**
  * How a cell draws data bars and icons, once this thread has it. The render
@@ -6,4 +6,4 @@ import type * as ConditionalDraw from "./conditional-draw.js";
  * the main thread loads it with `conditionalPaint`, before any window style
  * carries a bar or an icon. Painters read it, never import it.
  */
-export const conditionalDraw: { current?: typeof ConditionalDraw } = {};
+export const conditionalDraw: { current?: ConditionalDrawing } = {};

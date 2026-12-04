@@ -9,11 +9,8 @@ import { lazyPaintModule } from "./lazy-paint.js";
  * of dynamic imports.
  */
 export const conditionalPaint = lazyPaintModule(async () => {
-  const [paint, draw] = await Promise.all([
-    import("./conditional-paint.js"),
-    import("./conditional-draw.js"),
-  ]);
-  conditionalDraw.current = draw;
+  const paint = await import("./conditional-paint.js");
+  conditionalDraw.current = paint.conditionalDrawing;
   return paint;
 });
 
