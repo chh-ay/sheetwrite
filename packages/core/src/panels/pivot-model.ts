@@ -235,6 +235,37 @@ export function shiftField(
   return placeField(pivot, field, placement.area, facts, placement, target);
 }
 
+/** `pivot` with value field `index` captioned `name`; undefined restores the default caption. */
+export function setValueName(
+  pivot: PivotDefinition,
+  index: number,
+  name: string | undefined,
+): PivotDefinition {
+  return {
+    ...pivot,
+    values: pivot.values.map((value, position) => {
+      if (position !== index) return value;
+      const next = { ...value };
+      if (name === undefined) delete next.name;
+      else next.name = name;
+      return next;
+    }),
+  };
+}
+
+export function setAggregation(
+  pivot: PivotDefinition,
+  index: number,
+  aggregation: PivotAggregation,
+): PivotDefinition {
+  return {
+    ...pivot,
+    values: pivot.values.map((value, position) =>
+      position === index && "field" in value ? { ...value, aggregation } : value,
+    ),
+  };
+}
+
 /** Ascending order is the default, so only a descending field keeps a sort key. */
 export function setSortOrder(
   pivot: PivotDefinition,

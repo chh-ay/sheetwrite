@@ -43,6 +43,7 @@ import {
 import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
+import { refreshPivot } from "./pivot-update.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
@@ -85,9 +86,16 @@ function state_of(grid: Grid): PanelState {
   return state;
 }
 
-/** The field list as the PivotTable menu drives it. */
+/** The field list as the PivotTable menu and the PivotTable Analyze tab drive it. */
 const FIELD_LIST: PivotFieldListHooks = {
-  open: (grid, sheet, id) => {
+  open: (grid, sheet, id, placement) => {
+    if (placement?.area === "values") {
+      // Excel's Value Field Settings dialog, a chunk of its own.
+      void import("./pivot-dialogs.js").then((dialogs) =>
+        dialogs.openValueFieldSettings(grid, sheet, id, placement.index),
+      );
+      return;
+    }
     state_of(grid).fieldListHidden = false;
     openPivotPanel(grid, sheet, id);
   },
@@ -104,6 +112,16 @@ const FIELD_LIST: PivotFieldListHooks = {
     }
   },
 };
+
+/** Whether a selected pivot cell shows the field list (Analyze › Show › Field List). */
+export function pivotFieldListShown(grid: Grid): boolean {
+  return FIELD_LIST.shown(grid);
+}
+
+/** Show or hide the field list beside a selected pivot, as Analyze › Field List does. */
+export function setPivotFieldListShown(grid: Grid, shown: boolean): void {
+  FIELD_LIST.setShown(grid, shown);
+}
 
 /** The PivotTable menu of the pivot cell at `cell`, or null outside every pivot (see `pivotMenuItems`). */
 export function pivotMenu(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {

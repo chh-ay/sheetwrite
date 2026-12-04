@@ -179,6 +179,19 @@ export function showPivotFields(grid: Grid): void {
 }
 
 /**
+ * Whether a selected pivot cell shows the field list: true until Analyze ›
+ * Field List or Hide Field List turns it off, which needs the panel chunk.
+ */
+export function pivotFieldListShown(grid: Grid): boolean {
+  return state_of(grid).controller?.pivotFieldListShown(grid) ?? true;
+}
+
+/** Show or hide the field list beside a selected pivot, as Analyze › Field List does. */
+export function setPivotFieldListShown(grid: Grid, shown: boolean): void {
+  requestPanel(grid, (controller) => controller.setPivotFieldListShown(grid, shown));
+}
+
+/**
  * The load of the panel chunk the PivotTable menu of `cell` waits for, or
  * null when the menu can be built now: the chunk has loaded, or no pivot's
  * output holds `cell`.
