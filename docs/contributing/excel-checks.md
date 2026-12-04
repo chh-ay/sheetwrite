@@ -436,3 +436,21 @@ Microsoft documents where Excel shows `@` in a formula without dynamic-array met
 3. Open the file in Excel. Expected: B2 to B5 show the formulas with `@` as Sheetwrite does, and B6 shows `=SUM(A1:A3*A3:A5)` without `@` or braces, with the same values. Record each formula and value that differs.
 4. In Excel, type `=@Prices` in B8 and save as `implicit-intersection-excel.xlsx`. Record the `<f>` of B8 in `xl/worksheets/sheet1.xml`.
 5. Import the saved file in Sheetwrite. Expected: B2 to B6 come back as Excel showed them. If Excel wrote B8 as `<f>Prices</f>`, Sheetwrite reads it as `=Prices`, which spills: the formula text does not tell that `Prices` refers to several cells. Record what Sheetwrite shows for B8.
+
+## 29. Column widths and row height of the workbook default font (#1500)
+
+Excel counts column widths in characters of the default font's widest digit and derives the default row height from the default font, but Microsoft does not publish either for each font. Sheetwrite uses these values, at 96 DPI and 100% zoom:
+
+| Default font | Digit width | Default row height |
+|---|---|---|
+| Calibri 11, Aptos Narrow 11 | 7 px | 15 (20 px) |
+| Arial 10 | 7 px | 12.75 (17 px) |
+| 等线 11 | 8 px | 14.25 (19 px) |
+| 宋体 11 | 8 px | 13.5 (18 px) |
+
+1. For each font of the table, in Excel at 100% zoom on a 96 DPI display, set **Home › Cell Styles › Normal › Modify › Font** to it in a new workbook. Type `x` in A1, set column B to width 9 and save as `default-font-<font>.xlsx`.
+2. Record what Excel shows when you drag the right edge of column B (`9.00 (… pixels)`) and the bottom edge of row 2 (`… (… pixels)`).
+3. Import each file in Sheetwrite. Expected: column B is as many pixels wide as Excel showed in step 2 (68 px with a 7 px digit, 77 px with an 8 px digit), and A1 shows `x` in the workbook's font.
+4. Export the workbook from Sheetwrite and open it in Excel. Expected: column B still shows `9.00`, and `xl/worksheets/sheet1.xml` holds `<sheetFormatPr defaultRowHeight="…"/>` with the row height of the table.
+
+Record each value that differs from the table, and attach the files.

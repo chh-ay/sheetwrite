@@ -377,12 +377,14 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
       `<pane${sheet.frozenCols ? ` xSplit="${sheet.frozenCols}"` : ""}${sheet.frozenRows ? ` ySplit="${sheet.frozenRows}"` : ""} topLeftCell="${top_left}" activePane="${active_pane}" state="frozen"/>`,
     );
   }
-  xml.append('</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>');
+  xml.append(
+    `</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${styles.metrics.rowHeight}"/>`,
+  );
   if (sheet.columns.length > 0) {
     xml.append("<cols>");
     for (const [index, column] of sheet.columns.entries()) {
       // The stored character width includes OOXML's five-pixel padding.
-      const width = columnWidthCharacters(column.width);
+      const width = columnWidthCharacters(column.width, styles.metrics.digitWidth);
       // A `text` column is Excel's Text format, so typing there keeps text.
       const number_format =
         column.cellStyle?.numberFormat ??
