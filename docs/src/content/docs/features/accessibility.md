@@ -192,7 +192,8 @@ virtualization or renderer replacement removes it.
 The mirror contains **only the rows and columns currently rendered** (the same
 virtualized window the canvas paints, plus overscan) — not the entire sheet. This
 is deliberate: materializing 100k+ rows of DOM would defeat the point of canvas
-rendering.
+rendering. Frozen rows and columns are always on screen, so they are always in
+the mirror, however far the other cells scroll.
 
 The consequences to be aware of:
 

@@ -159,7 +159,7 @@ Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable
 
 External mutation and activation allow only absolute `https://` and `mailto:` targets. `javascript:`, `data:`, `file:`, HTTP, credentials, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation.
 
-Sheetwrite never calls `window.open`. Ctrl/Meta-click and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
+Sheetwrite never calls `window.open`. Ctrl/Meta-click, the cell menu's **Open Hyperlink** and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
 
 ## Conditional formats
 

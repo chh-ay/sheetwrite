@@ -84,6 +84,11 @@ export interface DocumentControllerOptions {
   readOnly: () => boolean;
   epoch: () => number;
   materializeVirtualColumns: (patches: DocumentOp[]) => DocumentOp[];
+  /**
+   * The rows and columns to add after `applied` so that each pivot it set
+   * fits its sheet; they apply in the same undo step. Empty when all fit.
+   */
+  fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
   /**
    * Called after an undo or redo applies, with the operations it applied and
@@ -305,12 +310,15 @@ export class DocumentController {
 
     const applied = outcome.transaction.patches;
     const inverse = this.take_applied_inverses(patches, inverse_by_patch, applied);
+    const grown = this.apply_pivot_growth(applied, reason);
+    inverse.push(...grown.inverse);
     for (const operation of trailingInverse) {
       inverse.push({ kind: "patches", patches: [operation] });
     }
 
-    this.rebase_history_for(applied);
-    this.history.push(inverse, applied, historyStepName(reason, applied));
+    const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
+    this.rebase_history_for(recorded);
+    this.history.push(inverse, recorded, historyStepName(reason, applied));
 
     return outcome;
   }
@@ -423,6 +431,27 @@ export class DocumentController {
       withAdmittedTransactionResources({ patches }, admitted),
       { commitReason: reason },
     );
+  }
+
+  /**
+   * Excel's sheet always has room for a pivot: a pivot output that runs
+   * past the last row or column grows the sheet, in the transaction that
+   * set the pivot, instead of showing #SPILL!.
+   */
+  private apply_pivot_growth(
+    applied: readonly DocumentOp[],
+    reason: CommitReason,
+  ): { inverse: HistoryAction; applied: readonly DocumentOp[] } {
+    const growth = this.options.fitPivotOutputs?.(applied) ?? [];
+    if (growth.length === 0) return { inverse: [], applied: [] };
+    const captured = this.capture_inverses(growth);
+    const outcome = this.store_apply(growth, reason, undefined);
+    if (outcome.status !== "applied") {
+      this.dispose_inverses(captured);
+      return { inverse: [], applied: [] };
+    }
+    const grown = outcome.transaction.patches;
+    return { inverse: this.take_applied_inverses(growth, captured, grown), applied: grown };
   }
 
   private capture_inverses(
@@ -1506,6 +1535,7 @@ export class DocumentController {
       columns: sheet.columns.map((column) => ({ ...column })),
       frozenRows: sheet.frozenRows,
       frozenCols: sheet.frozenCols,
+      activeCell: sheet.activeCell && { ...sheet.activeCell },
       rowMeta: row_meta,
       merges: sheet.merges?.map((candidate) => ({ ...candidate })),
       conditionalFormats: sheet.conditionalFormats?.map((rule) => ({ ...rule })),
