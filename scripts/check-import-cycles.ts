@@ -20,7 +20,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "../types/table.ts",
   ],
-  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts", "wasm-contract.ts"],
+  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts"],
   "mutation-policy.ts": [
     "../restore-block.ts",
     "../types/cell.ts",
@@ -66,11 +66,9 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "autofilter.ts",
     "engine-hidden-rows.ts",
     "sheet-registry.ts",
-    "wasm-contract.ts",
     "../types/store.ts",
     "wire-tags.ts",
   ],
-  "wasm-contract.ts": [],
   "wire-tags.ts": [],
   "window-reader.ts": [
     // Reads a persisted typed error's code back from its engine slot.
@@ -94,7 +92,6 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/store.ts",
     "pivot-status.ts",
     "sheet-registry.ts",
-    "wasm-contract.ts",
     "wire-tags.ts",
   ],
 };

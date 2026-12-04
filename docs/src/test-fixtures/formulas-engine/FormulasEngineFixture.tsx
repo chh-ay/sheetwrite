@@ -1,11 +1,12 @@
 import { errorText } from "@docs/lib/errors.js";
 import { createGrid, type Grid, initSheetwrite, type Workbook } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 import "@sheetwrite/core/styles.css";
 
 const DISTRIBUTION_GRID_STYLE = { width: "600px", height: "300px" } as const;
+/** A formula shows this while the engine family of its function loads. */
+const LOADING_VALUE = "#LOADING!";
 
 const workbook: Workbook = {
   activeSheet: "distribution",
@@ -19,6 +20,11 @@ const workbook: Workbook = {
   ],
 };
 
+/**
+ * A grid with one NORM.S.DIST formula. The function is in the engine's stats
+ * family, so the cell shows `#LOADING!` first; the fixture reports the value
+ * once the family arrives and the formula calculates again.
+ */
 export function FormulasEngineFixture() {
   let host: HTMLElement | undefined;
   const [status, set_status] = createSignal("loading");
@@ -29,18 +35,26 @@ export function FormulasEngineFixture() {
     if (!element) return;
     let is_disposed = false;
     let grid: Grid | undefined;
+    let stop_changes: (() => void) | undefined;
     onCleanup(() => {
       is_disposed = true;
+      stop_changes?.();
       grid?.destroy();
     });
 
-    const is_full_engine = new URLSearchParams(location.search).get("engine") === "full";
-    void initSheetwrite({ engine: is_full_engine ? formulas : undefined }).then(
+    void initSheetwrite().then(
       () => {
         if (is_disposed) return;
-        grid = createGrid(element, { workbook });
+        const mounted = createGrid(element, { workbook });
+        grid = mounted;
         const address = { sheet: "distribution", row: 0, col: 0 };
-        const result = grid.applyTransaction({
+        const report_value = () => {
+          const resolved = String(mounted.store.getCell(address).resolved);
+          set_value(resolved);
+          if (resolved !== LOADING_VALUE) set_status("ready");
+        };
+        stop_changes = mounted.on("change", report_value);
+        const result = mounted.applyTransaction({
           patches: [
             {
               op: "set",
@@ -50,8 +64,7 @@ export function FormulasEngineFixture() {
           ],
         });
         if (result.status !== "applied") throw new Error("Formula fixture edit was not applied.");
-        set_value(String(grid.store.getCell(address).resolved));
-        set_status("ready");
+        report_value();
       },
       (error: unknown) => {
         if (!is_disposed) set_status(errorText(error));

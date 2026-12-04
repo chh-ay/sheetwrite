@@ -1,6 +1,6 @@
-// A picture in a docs page: a labelled diagram (framed, or bare inside an
-// existing figure) or a section card's illustration. Pages get it from
-// lib/rehype-docs-pictures.ts; the placements are in docs-pictures.ts.
+// A picture in a docs page: a labelled diagram in its own frame, or a section
+// card's illustration. Pages get it from lib/rehype-docs-pictures.ts; the
+// placements are in docs-pictures.ts.
 import type { JSX } from "solid-js";
 
 import { DOCS_CARD_ART, DOCS_DIAGRAMS } from "./docs-art.js";
@@ -24,11 +24,10 @@ const DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
 
 /**
  * One docs picture. `card` draws a section card's illustration in the card's
- * art box; `name` draws a diagram, in its own frame unless `bare` (the page's
- * figure frames it).
+ * art box; `name` draws a diagram in its own frame.
  */
 export default function DocsPicture(
-  props: Readonly<{ name?: string; card?: string; bare?: string }>,
+  props: Readonly<{ name?: string; card?: string }>,
 ): JSX.Element {
   if (props.card !== undefined) {
     const Card = DOCS_CARD_ART[props.card];
@@ -37,9 +36,7 @@ export default function DocsPicture(
   }
   const Diagram = props.name === undefined ? undefined : DIAGRAMS[props.name];
   if (Diagram === undefined) throw new Error(`No docs diagram named "${props.name}"`);
-  return props.bare === "true" ? (
-    <Diagram />
-  ) : (
+  return (
     <figure class="sw-art-figure">
       <Diagram />
     </figure>

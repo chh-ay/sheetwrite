@@ -75,6 +75,13 @@ describe("analyzeFormula: completion", () => {
     expect(at("=ZZ|").completion).toBeNull();
   });
 
+  it("lists the functions workbooks call most first, then longer names first", () => {
+    const listed = (marked: string) => at(marked).completion?.matches.map((item) => item.name);
+    // SUM is the function workbooks call most; SUMIF, LET and LAMBDA have no count.
+    expect(listed("=su|")).toEqual(["SUM", "SUMIF"]);
+    expect(listed("=l|")).toEqual(["LAMBDA", "LET"]);
+  });
+
   it("lists defined names and tables, table columns after [ and argument values", () => {
     const vlookup: FormulaFunctionMetadata = {
       name: "VLOOKUP",
@@ -106,7 +113,8 @@ describe("analyzeFormula: completion", () => {
         names,
       ).completion?.matches.map((item) => `${item.kind} ${item.insert}`) ?? null;
 
-    expect(list("=sal|")).toEqual(["table Sales", "name SalesUnits"]);
+    expect(list("=sal|")).toEqual(["name SalesUnits", "table Sales"]);
+    expect(list("=sales|")).toEqual(["table Sales", "name SalesUnits"]);
     expect(list("=Sales[|")).toEqual(["column Region", "column Amount"]);
     expect(list("=Sales[a|")).toEqual(["column Amount"]);
     expect(list("=Sales[[|")).toEqual(["column #Headers", "column #Totals"]);
@@ -130,9 +138,10 @@ describe("analyzeFormula: references", () => {
 });
 
 describe("analyzeFormula: diagnostics", () => {
-  it("reports what the active engine's parser rejects", () => {
-    // Only the full engine calls a LAMBDA result at once; the default engine is active here.
-    expect(messages("=LAMBDA(x, x + 1)(2)")).toEqual(["This is not expected here."]);
+  it("reports what the engine's parser rejects", () => {
+    // The parser calls a LAMBDA result at once.
+    expect(messages("=LAMBDA(x, x + 1)(2)")).toEqual([]);
+    expect(messages("=1 2")).toEqual(["This is not expected here."]);
   });
 
   it("reports unknown functions, wrong argument counts and values where a reference must be", () => {

@@ -1,0 +1,21 @@
+{
+  "engine": {
+    "firstLoadBrotliBytes": 415807,
+    "modules": {
+      "primary": 403979,
+      "stats": 28057,
+      "finance": 18484,
+      "engineering": 17287,
+      "math": 17670,
+      "array": 24440,
+      "lambda": 12105,
+      "text": 36493,
+      "dates": 6961,
+      "database": 6867,
+      "pivot": 107908,
+      "xlsx": 14342,
+      "memory": 28056,
+      "functions": 6274
+    }
+  }
+}

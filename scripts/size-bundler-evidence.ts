@@ -28,9 +28,10 @@ const required_bundler_roles: Record<BundlerEvidence["bundler"], readonly string
     "charts-async",
     "queries-async",
     "chrome-async",
+    "engine-families-async",
   ],
-  webpack: ["core-initial", "worker-async", "chrome-async"],
-  next: ["core-initial"],
+  webpack: ["core-initial", "worker-async", "chrome-async", "engine-families-async"],
+  next: ["core-initial", "engine-families-async"],
 };
 /** Lazily loaded roles; an asset that also belongs to an initial entry defeats the split. */
 const ASYNC_ROLES: Readonly<Record<string, true>> = {
@@ -39,6 +40,7 @@ const ASYNC_ROLES: Readonly<Record<string, true>> = {
   "charts-async": true,
   "queries-async": true,
   "chrome-async": true,
+  "engine-families-async": true,
 };
 const ATTRIBUTION_METHOD = "source-map-generated-spans-with-explicit-opaque-assets-v2";
 const COMPARABLE_ENTRY = "core-first-paint";

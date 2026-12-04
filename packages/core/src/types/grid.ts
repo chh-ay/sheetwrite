@@ -1356,12 +1356,16 @@ export interface Grid {
   readonly store: Store;
   /** Imperative action surface for binding custom toolbars/menus. */
   readonly actions: GridActions;
-  /** Versioned coarse runtime ownership snapshot, including datasource state. */
+  /**
+   * Versioned coarse runtime ownership snapshot, including datasource state.
+   * It waits for the engine's memory family on the first call; never await
+   * it on an input or render path.
+   */
   getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot;
+  ): Promise<RuntimeResourceSnapshot>;
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**
@@ -1846,12 +1850,11 @@ export interface Grid {
   setPivot(pivot: PivotDefinition, sheet?: SheetId): ApplyTransactionResult;
   /** Remove a pivot from `sheet` (default: the sheet that holds it) as one undo entry. */
   removePivot(id: string, sheet?: SheetId): ApplyTransactionResult;
-  /** Source fields for the field list; empty on the default engine. */
+  /** Source fields for the field list; empty until the engine's pivot family loads. */
   getPivotFields(sheet: SheetId, id: string): PivotSourceField[];
   /**
-   * Plain-JSON output of one pivot. The default engine reports the saved
-   * output (`saved`), or `unavailable` without one. Null when `sheet` holds
-   * no pivot with `id`.
+   * Plain-JSON output of one pivot: `unavailable` until the engine's pivot
+   * family loads. Null when `sheet` holds no pivot with `id`.
    */
   getPivotResult(sheet: SheetId, id: string): PivotResultView | null;
   /** Clones of the chart definitions on `sheet` (default: the active sheet). */
