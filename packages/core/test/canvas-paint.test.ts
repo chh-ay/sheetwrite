@@ -151,6 +151,39 @@ it("paints virtual columns without borrowing the first real cell's fill or borde
   );
 });
 
+// Excel draws a border without a colour in its automatic colour: black on a light
+// sheet, light on a dark one. An explicit colour stays as set.
+it("strokes a border without a colour in the theme's automatic border colour", () => {
+  const columns = text_columns([100, 100]);
+  const store = new SheetwriteStore({
+    activeSheet: "s1",
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 2, columns: [...columns] }],
+  });
+  const cell = (col: number) => ({ start: { row: 0, col }, end: { row: 0, col } });
+  store.applyTransaction({
+    patches: [
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", ...cell(0) },
+        style: { border: { bottom: {} } },
+      },
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", ...cell(1) },
+        style: { border: { bottom: { color: "#ff0000" } } },
+      },
+    ],
+  });
+  const view = store.getVisibleWindow("s1", { start: 0, end: 2 }, [0, 1]);
+  const dark = make_theme({ bg: "#0b0b0c", fg: "#e7e7e7", automaticBorder: "#e7e7e7" });
+  const styles = render(view, make_layout(columns), UNIFORM_VIEWPORT, dark).strokes.map(
+    (stroke) => stroke.style,
+  );
+  expect(styles).toContain("#e7e7e7");
+  expect(styles).toContain("#ff0000");
+  expect(styles).not.toContain("#000000");
+});
+
 const ROW_HEIGHT = 24;
 const HEADER_HEIGHT = 20;
 

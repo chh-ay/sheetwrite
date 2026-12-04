@@ -4252,6 +4252,7 @@ interface Theme
     bg: string;
     fg: string;
     gridLine: string;
+    automaticBorder: string;
     headerBg: string;
     headerFg: string;
     accent: string;
