@@ -1749,7 +1749,7 @@ impl CellStore {
             // Value filters and automatic grouping bounds depend on the whole
             // source, and a calculated field resolves its names against the
             // headers, so those caches are rebuilt; so is a cache whose new
-            // filters move most of its rows.
+            // filters it could not take.
             Some(cache)
                 if !pending.rebuild
                     && pivot.source == Some(rect)

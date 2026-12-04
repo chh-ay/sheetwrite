@@ -271,7 +271,7 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
     // Each case moves rows 1 to 10 out; the date range also leaves out the
     // day after its last, so its total lacks 60 too.
     type Filters<'a> = (&'a [(usize, &'a [f64])], &'a [(usize, f64, f64)]);
-    let cases: [(&str, Filters, Filters, &str); 2] = [
+    let cases: [(&str, Filters<'_>, Filters<'_>, &str); 2] = [
         (
             "keep-list",
             (&[(SALES, &every_sale)], &[]),
