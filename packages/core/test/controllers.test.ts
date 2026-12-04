@@ -108,6 +108,32 @@ describe("DocumentController", () => {
     },
   );
 
+  it("keeps a cell's style when a write gives none, and undo restores each cell's own", () => {
+    const store = new SheetwriteStore(makeWorkbook(2));
+    const dated = { sheet: "s1", row: 0, col: 0 };
+    const plain = { ...dated, col: 1 };
+    const month = { numberFormat: "mmm yyyy" };
+    store.applyTransaction({
+      patches: [{ op: "set", addr: dated, value: { kind: "literal", value: 1 }, style: month }],
+    });
+    const controller = controller_for(store);
+
+    controller.commit(
+      [
+        { op: "set", addr: dated, value: { kind: "formula", src: "=DATE(2026,1,1)" } },
+        { op: "set", addr: plain, value: { kind: "literal", value: 2 }, style: { bold: true } },
+      ],
+      "api",
+    );
+    expect(store.getCell(dated)).toEqual({ resolved: 46023, style: month });
+
+    controller.undo();
+    expect(store.getCell(dated)).toEqual({ resolved: 1, style: month });
+    expect(store.getCell(plain).style).toEqual({});
+    controller.destroy();
+    store.dispose();
+  });
+
   it.each([8 * 1024 * 1024, 1200])(
     "replays range undo identically on another peer under a %i-byte ceiling",
     (max_encoded_bytes) => {

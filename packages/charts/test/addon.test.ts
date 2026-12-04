@@ -43,7 +43,7 @@ it("reports drawing code that fails to load, and loads it again for the next cha
     Bun.plugin({
       name: "flaky-chart-renderer",
       setup(build) {
-        build.onLoad({ filter: /\\/charts\\/src\\/chart-renderer\\.ts$/ }, async ({ path }) => {
+        build.onLoad({ filter: /\\/charts\\/src\\/svg-renderer\\.ts$/ }, async ({ path }) => {
           loads += 1;
           if (loads === 1) throw new TypeError("chart chunk unavailable");
           return { contents: await Bun.file(path).text(), loader: "ts" };

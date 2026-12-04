@@ -103,6 +103,14 @@ export interface Sheet {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body (0/undefined = none). */
   frozenCols?: number;
+  /**
+   * The cell that was active when the workbook was saved (Excel's
+   * `<selection activeCell>`), as a sheet row and column. The grid opens the
+   * sheet on it; without it, on the top-left cell. It is view state: moving
+   * the selection never changes it through an operation, and a grid writes
+   * its own active cell only when it saves (`exportSnapshot`, XLSX export).
+   */
+  activeCell?: { row: number; col: number };
   /** Native workbook tables anchored to this stable worksheet identity. */
   tables?: WorkbookTable[];
   /** Charts anchored to this sheet; series sources use stable sheet IDs. */
@@ -239,6 +247,19 @@ export interface CalculationSettings {
   maxChange: number;
 }
 
+/**
+ * The workbook's default font: the font of Excel's Normal cell style. Cells
+ * without their own font family or size use it, on screen and in XLSX files.
+ * A workbook without one paints those cells in `Theme.font` and saves them
+ * as Calibri 11.
+ */
+export interface WorkbookFont {
+  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  fontFamily: string;
+  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  fontSize: number;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -251,6 +272,8 @@ export interface Workbook {
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
+  /** Font of cells without their own family or size; absent means `Theme.font`. */
+  defaultFont?: WorkbookFont;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -663,6 +686,8 @@ export interface SheetSnapshot {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body; absent or 0 means none. */
   frozenCols?: number;
+  /** See `Sheet.activeCell`. */
+  activeCell?: { row: number; col: number };
   /** Height and hidden state of rows that differ from the default, as `[row, metadata]` pairs. */
   rowMeta?: Array<[row: number, meta: RowMetadata]>;
   /** Merged-cell regions; covered cells render and export from the top-left cell. */
@@ -820,6 +845,8 @@ export interface WorkbookSnapshot {
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;
+    /** Font of cells without their own family or size; omitted when the workbook has none. */
+    defaultFont?: WorkbookFont;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */
@@ -833,6 +860,11 @@ export interface WorkbookSnapshot {
 
 /** Exhaustive serializable operation union for workbook mutations. */
 export type DocumentOp =
+  /**
+   * Write a cell's value, reference or formula. `style` replaces the cell's
+   * style; left out, the cell keeps its style, as entering a value or formula
+   * does in Excel, and `{}` removes it.
+   */
   | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
   | { op: "setBlock"; range: Range; block: PackedCellBlock }

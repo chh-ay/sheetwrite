@@ -253,6 +253,10 @@
       "column": 13,
       "row": 4
     },
+    "openHyperlink": {
+      "column": 14,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
@@ -401,16 +405,24 @@
       "column": 10,
       "row": 7
     },
-    "pivotShowDetails": {
+    "formatAsTable": {
       "column": 11,
       "row": 7
     },
-    "pivotFieldSettings": {
+    "resizeTable": {
       "column": 12,
       "row": 7
     },
-    "pivotRemoveField": {
+    "pivotShowDetails": {
       "column": 13,
+      "row": 7
+    },
+    "pivotFieldSettings": {
+      "column": 14,
+      "row": 7
+    },
+    "pivotRemoveField": {
+      "column": 15,
       "row": 7
     },
     "insertFunction": {
@@ -567,6 +579,14 @@
     },
     "clearContents": {
       "column": 5,
+      "row": 15
+    },
+    "fillDown": {
+      "column": 6,
+      "row": 15
+    },
+    "fillRight": {
+      "column": 7,
       "row": 15
     }
   }

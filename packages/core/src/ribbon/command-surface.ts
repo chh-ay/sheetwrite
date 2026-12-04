@@ -9,13 +9,14 @@ import type { RibbonFocus } from "./command-spec.js";
 import type { RibbonCommandStates, RibbonContext, RibbonControlView } from "./ribbon-controls.js";
 import type { RibbonPopup } from "./ribbon-popup.js";
 
-/** One style read and one theme-font parse, shared by every value box. */
+/** One style read and one default-font read, shared by every value box. */
 function read_focus(grid: Grid): RibbonFocus {
-  const theme_font = fontShorthandParts(grid.getTheme().font);
+  const workbook_font = grid.store.getWorkbook().defaultFont;
+  const theme_font = workbook_font ? undefined : fontShorthandParts(grid.getTheme().font);
   return {
     style: grid.getFocusCellStyle(),
-    themeFontFamily: theme_font.family,
-    themeFontPx: theme_font.px,
+    defaultFontFamily: workbook_font?.fontFamily ?? theme_font?.family,
+    defaultFontPx: workbook_font?.fontSize ?? theme_font?.px,
   };
 }
 

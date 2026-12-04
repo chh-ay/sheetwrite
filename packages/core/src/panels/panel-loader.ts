@@ -128,11 +128,6 @@ export function showDefineName(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid, true));
 }
 
-/** Data › Custom Sort. */
-export function showSortPanel(grid: Grid): void {
-  requestPanel(grid, (controller) => controller.openSortPanel(grid));
-}
-
 /** Output cells of one pivot; an empty or failed pivot covers its anchor. */
 interface OutputRect {
   readonly id: string;
@@ -185,6 +180,14 @@ export function showPivotFields(grid: Grid): void {
   if (hit === null) return;
 
   requestPanel(grid, (controller) => controller.openPivotPanel(grid, hit.sheet, hit.id));
+}
+
+/**
+ * Whether a pivot holds `cell`, so its cell menu is the PivotTable menu,
+ * also on a touch screen, where the cell menu is otherwise an action bar.
+ */
+export function pivotHoldsCell(grid: Grid, cell: CellAddress): boolean {
+  return pivot_at(grid, cell) !== null;
 }
 
 /**

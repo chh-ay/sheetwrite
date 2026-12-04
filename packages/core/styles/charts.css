@@ -105,6 +105,24 @@
   cursor: nesw-resize;
 }
 
+/* Edit chart on a selected chart's frame (src/object-layer.ts), for touch
+   screens only: iOS opens no menu on a long press, and a mouse or keyboard
+   has the menu and Enter. It sits inside the top-right corner, clear of the
+   corner handle, so the pane that clips the chart never cuts it. */
+.sheetwrite-object .sheetwrite-object-edit {
+  position: absolute;
+  top: var(--sheetwrite-space-3);
+  right: var(--sheetwrite-space-3);
+  display: none;
+  box-shadow: var(--sheetwrite-shadow-sm);
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-object[data-selected] .sheetwrite-object-edit {
+    display: inline-flex;
+  }
+}
+
 /* Bars on a baseline until the charts chunk draws (@sheetwrite/charts). */
 .sheetwrite-chart-skeleton {
   position: absolute;

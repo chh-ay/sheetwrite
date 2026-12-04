@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("a slicer filters the dashboard and each change is one undo step", async ({ page }) => {
   await page.goto("/showcases/dashboards/");
@@ -30,6 +31,20 @@ test("a slicer filters the dashboard and each change is one undo step", async ({
   await expect(item("product-pivot")).toBeVisible();
   await controls.getByRole("button", { name: "Undo" }).click();
   await expect(item("product-pivot")).toHaveCount(0);
+});
+
+test("Insert › PivotTable adds a pivot beside the dashboard's pivots", async ({ page }) => {
+  await page.goto("/showcases/dashboards/");
+  await expect(page.getByTestId("dashboard-item-channel-pivot")).toBeVisible({ timeout: 30_000 });
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert" }).click();
+  await ribbon.getByRole("button", { name: "PivotTable", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "PivotTable" });
+  await expect(dialog.getByRole("combobox", { name: "Choose the table to analyze" })).toBeVisible();
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(page.locator(".sheetwrite-panel-title")).toHaveText("PivotTable Fields");
+  await expect(dialog).toBeHidden();
 });
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } as const;
@@ -102,6 +117,19 @@ test.describe("on a phone", () => {
     await page.goto("/showcases/dashboards/");
     await expect_every_chip_visible(page);
   });
+});
+
+test("Download .xlsx writes the dashboard as static values and a chart", async ({ page }) => {
+  await page.goto("/showcases/dashboards/");
+  await expect(page.getByTestId("dashboard-grid")).toBeVisible({ timeout: 30_000 });
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-dashboard.xlsx");
+  const names = [...parts.keys()];
+  expect(names.some((name) => name.startsWith("xl/charts/"))).toBe(true);
+  expect(names.some((name) => /slicer|pivot/i.test(name))).toBe(false);
+  await expect(page.getByTestId("excel-download-warnings")).toContainText(
+    "they are interactive only in Sheetwrite",
+  );
 });
 
 test("the Items fact waits for the dashboard instead of showing 0", async ({ page, request }) => {

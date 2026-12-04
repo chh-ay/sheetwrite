@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { CellScalar, Grid } from "../../packages/core/src/types.js";
-import { expect, test } from "./fixtures.js";
+import { expect, nextFrames, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -187,6 +187,54 @@ test("the Chart menu inserts the picked kind", async ({ page }) => {
   await expect(chart_objects(page)).toHaveCount(2);
 });
 
+test("Insert › PivotTable reads the current region of one cell, as Excel's dialog shows it", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("tab", { name: /^Orders/ }).click();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("D5");
+  await name_box.press("Enter");
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert" }).click();
+  await ribbon.getByRole("button", { name: "PivotTable", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "PivotTable" });
+  await expect(dialog.getByRole("textbox", { name: "Table/Range" })).toHaveValue(
+    /^Orders!\$A\$1:\$J\$\d{3,}$/,
+  );
+  await expect(
+    dialog.getByRole("checkbox", { name: "Add this data to the Data Model" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "OK" }).click();
+
+  await expect(page.locator(".sheetwrite-panel-title")).toHaveText("PivotTable Fields");
+  // The new sheet sits to the left of Orders, the sheet that was active.
+  const names = await page.evaluate(() =>
+    window.__sheetwriteAnalysisGrid?.store.getWorkbook().sheets.map((sheet) => sheet.name),
+  );
+  expect(names?.slice(0, 2)).toEqual(["Sheet3", "Orders"]);
+});
+
+test("a pivot by day grows the Summary sheet instead of showing #SPILL!", async ({ page }) => {
+  await open(page);
+  const outcome = await page.evaluate(
+    ([sheet, id]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const pivot = grid?.getPivots(sheet).find((candidate) => candidate.id === id);
+      if (!grid || !pivot) return null;
+      // Field 1 is the order date: one row per day, more than Summary's rows.
+      grid.setPivot({ ...pivot, rows: [1] }, sheet);
+      const result = grid.getPivotResult(sheet, id);
+      const rows = grid.store.getWorkbook().sheets.find((entry) => entry.id === sheet)?.rowCount;
+      return { status: result?.status, needed: result?.rows ?? 0, rows: rows ?? 0 };
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+  expect(outcome?.status).toBe("ok");
+  expect(outcome?.rows).toBeGreaterThanOrEqual(outcome?.needed ?? Number.POSITIVE_INFINITY);
+});
+
 test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page }) => {
   await page.setViewportSize(WIDE_VIEWPORT);
   await open(page);
@@ -282,4 +330,42 @@ test("a chart and a PivotChart sit on the grid's themed background", async ({ pa
     expect(themed.grid).toEqual(computed);
     expect(themed.charts).toEqual([themed.grid, themed.grid]);
   }
+});
+
+test("the note card and context menu that load after a theme switch keep the grid's theme", async ({
+  page,
+}) => {
+  // Both load on first use and seed the grid's widget theme, which the charts
+  // paint with: hold their code until the theme has changed.
+  const release = Promise.withResolvers<void>();
+  const lazy_ui = /\/(?:note-popover|context-menu)[.-][^/]*\.js$/;
+  await page.route(lazy_ui, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await open(page);
+  await expect(chart_objects(page).first()).toBeVisible();
+  await page.evaluate((palette) => window.__sheetwriteAnalysisGrid?.setTheme(palette), {
+    bg: "#101828",
+    fg: "#e5e7eb",
+  });
+
+  const arrived = Promise.all([
+    page.waitForResponse(/\/note-popover[.-][^/]*\.js$/),
+    page.waitForResponse(/\/context-menu[.-][^/]*\.js$/),
+  ]);
+  release.resolve();
+  await arrived;
+  await page.locator(".sheetwrite-scroller").first().click({ button: "right" });
+  await expect(page.locator(".sheetwrite-context-menu").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await nextFrames(page);
+
+  const frame = await chart_objects(page)
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { bg: style.backgroundColor, fg: style.color };
+    });
+  expect(frame).toEqual({ bg: "rgb(16, 24, 40)", fg: "rgb(229, 231, 235)" });
 });

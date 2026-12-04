@@ -83,6 +83,12 @@ import {
 } from "./docs-shared.js";
 import { siteDataFiles } from "./docs-site-data.js";
 import {
+  EXCEL_CHECKS_DIRECTORY,
+  EXCEL_CHECKS_INDEX,
+  readExcelChecks,
+  renderExcelChecksIndex,
+} from "./excel-checks/catalog.js";
+import {
   loadFormulaContractInventory,
   loadFormulaReferenceEntries,
   renderExcelCoveragePage,
@@ -275,6 +281,8 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ...(await collectCompatibilityDigestIssues()),
   ];
   if (compatibility_issues.length > 0) throw new Error(compatibility_issues.join("\n"));
+  const excel_checks = await readExcelChecks(repositoryRoot);
+  if (excel_checks.issues.length > 0) throw new Error(excel_checks.issues.join("\n"));
   const compatibility_fixtures = await publishedCompatibilityFixtures();
   const [formula_inventory, formula_reference_entries, published_compatibility_results] =
     await Promise.all([
@@ -360,7 +368,6 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
       .update(JSON.stringify(formula_inventory))
       .digest("hex"),
   };
-  const formula_names = new Set<string>();
   if (
     !formula_inventory ||
     typeof formula_inventory !== "object" ||
@@ -381,12 +388,9 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ) {
       throw new Error("Formula inventory must contain canonical names and aliases");
     }
-    formula_names.add(formula.canonical);
-    for (const alias of formula.aliases) {
-      if (typeof alias !== "string") throw new Error("Formula aliases must be strings");
-      formula_names.add(alias);
-    }
   }
+  // One count everywhere: the reference page counts functions, not their aliases.
+  const function_count = formulas.length;
 
   const formula_pages = renderFormulaFunctionPages(formula_inventory, formula_reference_entries);
   const excel_catalog: unknown = JSON.parse(
@@ -428,7 +432,7 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ...siteDataFiles(manifest, formula_pages),
     {
       path: join(generatedDataRoot, "formula-summary.json"),
-      content: stableJson({ functionCount: formula_names.size }),
+      content: stableJson({ functionCount: function_count }),
     },
     {
       path: join(generatedDataRoot, "compatibility.json"),
@@ -449,6 +453,11 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     {
       path: join(generatedDataRoot, "compatibility-summary.json"),
       content: stableJson(published_compatibility_results.testSet),
+    },
+    // One file per Excel check, so parallel pull requests never edit one list; the index is built.
+    {
+      path: join(repositoryRoot, EXCEL_CHECKS_DIRECTORY, EXCEL_CHECKS_INDEX),
+      content: renderExcelChecksIndex(excel_checks.checks),
     },
     // Each figure leaves its page for a static HTML asset, so the page's script carries a placeholder.
     ...splitPerformancePages(await renderEvidenceText(), await performanceReleases()).flatMap(

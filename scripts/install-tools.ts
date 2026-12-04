@@ -1,11 +1,11 @@
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
-
-import { chromium } from "@playwright/test";
+import { basename, dirname, join } from "node:path";
 
 import { runInherited } from "./script-io.js";
-import { WASM_PACK_VERSION } from "./workspace-tooling.js";
+import { pinnedBinaryenDirectory } from "./wasm-opt-cache.js";
+import { BINARYEN_VERSION, MBX_VERSION, WASM_PACK_VERSION } from "./workspace-tooling.js";
 
 /**
  * Installs the reviewed tools that builds and checks run:
@@ -13,20 +13,27 @@ import { WASM_PACK_VERSION } from "./workspace-tooling.js";
  *   bun scripts/install-tools.ts wasm-pack     checksum-pinned wasm-pack, into Cargo's bin directory
  *   bun scripts/install-tools.ts rust-checks   checksum-pinned `typos` and `cargo-deny`, which
  *                                              `bun scripts/rust-lint.ts` runs, into the same place
+ *   bun scripts/install-tools.ts mbx           checksum-pinned mbx (mr boxington), the Cargo
+ *                                              compiler cache CI runs, into the same place
  *   bun scripts/install-tools.ts chromium      the locked Playwright Chromium
+ *   bun scripts/install-tools.ts wasm-opt      checksum-pinned binaryen, where the wasm-opt cache
+ *                                              runs it (it also installs it on first use)
  */
 interface ToolRelease {
   readonly url: string;
   readonly sha256: string;
-  /** The executable's path inside the archive; the installed file takes its name. */
+  /**
+   * The executable's path inside the archive; the installed file takes its name.
+   * For binaryen, the release's top directory, which is unpacked whole.
+   */
   readonly member: string;
 }
 
 /** Releases by `${process.platform}-${process.arch}`. */
 type ToolReleases = Readonly<Record<string, ToolRelease>>;
 
-const TYPOS_VERSION = "1.52.1";
-const CARGO_DENY_VERSION = "0.20.2";
+const TYPOS_VERSION = "1.53.0";
+const CARGO_DENY_VERSION = "0.22.3";
 
 const wasm_pack_release = (target: string, sha256: string): ToolRelease => {
   const name = `wasm-pack-v${WASM_PACK_VERSION}-${target}`;
@@ -49,53 +56,109 @@ const cargo_deny_release = (target: string, sha256: string): ToolRelease => ({
   member: `cargo-deny-${CARGO_DENY_VERSION}-${target}/cargo-deny`,
 });
 
+const binaryen_release = (target: string, sha256: string): ToolRelease => {
+  const name = `binaryen-${BINARYEN_VERSION}`;
+  return {
+    url: `https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/${name}-${target}.tar.gz`,
+    sha256,
+    member: name,
+  };
+};
+
 const WASM_PACK: ToolReleases = {
   "darwin-arm64": wasm_pack_release(
     "aarch64-apple-darwin",
-    "0abff4a03d670b6c00ea31d0e1608a72407e355f3d3765e9c30eb45cd5b7e318",
+    "bcaf2a418ae39c874b072ea122fec58e11970862cbd8fd4eca2f00a17f76c536",
   ),
   "darwin-x64": wasm_pack_release(
     "x86_64-apple-darwin",
-    "d3f1a4a33e95f8f0d7801b024e08624c479999ac96aa150908b2394015cd0363",
+    "9387715ad345a1fe58751d60c80f49d9139957540728bafd0668d005a37cef62",
   ),
   "linux-arm64": wasm_pack_release(
     "aarch64-unknown-linux-musl",
-    "e17ef0806381c3a0acb9c9ddad643a49facaa5a2ecf657a421d4d8f3357a24b7",
+    "7004853c7925ae1984033b5f25866ec604bbc921ef956d5e6c5595bc5af6d30c",
   ),
   "linux-x64": wasm_pack_release(
     "x86_64-unknown-linux-musl",
-    "c09f971ecaed9a2efc80fdcea7a00ef6b53c7fadc8c57d1f61b53a6aa66b668a",
+    "410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2",
   ),
   "win32-x64": wasm_pack_release(
     "x86_64-pc-windows-msvc",
-    "518dc51180c7bc864699c9279b3bc99025bc109123e0249a34ba34d130a509bf",
+    "80afe1f95aaa3f7442917c4457c8316bd1a383c1f27eb0e40601ff3ee3217583",
   ),
 };
 
 const TYPOS: ToolReleases = {
   "darwin-arm64": typos_release(
     "aarch64-apple-darwin",
-    "e342c1ec32ea6f60a8b557cd75f30e7c604745131754acff295402a0a3d43263",
+    "a4877e9ec7062dcd4115a65184c31452dbdc59f06e42c81e13a2230710d92717",
   ),
   "linux-x64": typos_release(
     "x86_64-unknown-linux-musl",
-    "c034dbec8797cfa0c4548b3726c1eebbafcf703b8a17f15a961b037788eebcdd",
+    "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681",
   ),
 };
 
 const CARGO_DENY: ToolReleases = {
   "darwin-arm64": cargo_deny_release(
     "aarch64-apple-darwin",
-    "fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3",
+    "be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9",
   ),
   "linux-x64": cargo_deny_release(
     "x86_64-unknown-linux-musl",
-    "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f",
+    "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c",
   ),
 };
 
-/** Downloads a reviewed release, checks its digest and copies its executable into Cargo's bin. */
-async function install_binary(name: string, releases: ToolReleases): Promise<void> {
+const mbx_release = (target: string, sha256: string): ToolRelease => ({
+  url: `https://github.com/jdx/mr-boxington/releases/download/v${MBX_VERSION}/mbx-${target}.tar.gz`,
+  sha256,
+  member: "mbx",
+});
+
+const MBX: ToolReleases = {
+  "darwin-arm64": mbx_release(
+    "aarch64-apple-darwin",
+    "6bde64094dc8555e4ff4ce62176fba290ce8d1c95f2d97897ae1216dfc9cefa6",
+  ),
+  "linux-arm64": mbx_release(
+    "aarch64-unknown-linux-musl",
+    "e2cb5d95ecb2cf84dc6ae2de0d65b24e1078f21e5ca87dd3ad86627d09befdaf",
+  ),
+  "linux-x64": mbx_release(
+    "x86_64-unknown-linux-musl",
+    "2059df53825af2235946bb838b927b775e81a1268541e45edccce038020adfbc",
+  ),
+};
+
+/**
+ * The binaryen release the wasm-opt cache runs; wasm-pack's own download (binaryen 130
+ * for wasm-pack 0.15.1) is never used. No Windows entry: the wasm-opt cache does not run there.
+ */
+const BINARYEN: ToolReleases = {
+  "darwin-arm64": binaryen_release(
+    "arm64-macos",
+    "59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c",
+  ),
+  "darwin-x64": binaryen_release(
+    "x86_64-macos",
+    "d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac",
+  ),
+  "linux-arm64": binaryen_release(
+    "aarch64-linux",
+    "9dee1c7735f4aaff2a18bd62b6087147f49dff66e709de436ffa7560a208c4df",
+  ),
+  "linux-x64": binaryen_release(
+    "x86_64-linux",
+    "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd",
+  ),
+};
+
+/** Downloads this platform's reviewed release of `name` and checks its digest. */
+async function download_release(
+  name: string,
+  releases: ToolReleases,
+): Promise<{ readonly release: ToolRelease; readonly archive: Uint8Array }> {
   const platform = `${process.platform}-${process.arch}`;
   const release = releases[platform];
   if (release === undefined) throw new Error(`No reviewed ${name} binary for ${platform}`);
@@ -109,6 +172,12 @@ async function install_binary(name: string, releases: ToolReleases): Promise<voi
       `Checksum mismatch for ${release.url}: expected ${release.sha256}, received ${digest}`,
     );
   }
+  return { release, archive };
+}
+
+/** Downloads a reviewed release, checks its digest and copies its executable into Cargo's bin. */
+async function install_binary(name: string, releases: ToolReleases): Promise<void> {
+  const { release, archive } = await download_release(name, releases);
 
   const cargo_bin = join(process.env.CARGO_HOME ?? join(homedir(), ".cargo"), "bin");
   await mkdir(cargo_bin, { recursive: true });
@@ -126,8 +195,46 @@ async function install_binary(name: string, releases: ToolReleases): Promise<voi
   }
 }
 
+/**
+ * Unpacks the reviewed binaryen release, every tool and library, into
+ * `pinnedBinaryenDirectory()`. It unpacks beside that directory and renames
+ * into place, so a concurrent build sees the whole release or none of it.
+ */
+export async function installBinaryen(): Promise<void> {
+  const { release, archive } = await download_release("binaryen", BINARYEN);
+  const destination = pinnedBinaryenDirectory();
+  const wasm_opt = join(destination, "bin", "wasm-opt");
+  await mkdir(dirname(destination), { recursive: true });
+  const temporary_root = await mkdtemp(`${destination}.partial-`);
+  try {
+    const archive_path = join(temporary_root, "release.tar.gz");
+    const unpacked = join(temporary_root, "release");
+    await writeFile(archive_path, archive);
+    await mkdir(unpacked);
+    await runInherited([
+      "tar",
+      "-xzf",
+      archive_path,
+      "-C",
+      unpacked,
+      "--strip-components=1",
+      release.member,
+    ]);
+    await rename(unpacked, destination).catch((error: unknown) => {
+      // A concurrent build installed the same release first.
+      if (!existsSync(wasm_opt)) throw error;
+    });
+  } finally {
+    await rm(temporary_root, { recursive: true, force: true });
+  }
+  await runInherited([wasm_opt, "--version"]);
+}
+
 /** Why Chromium cannot start, or undefined when it starts. */
 async function chromium_start_failure(): Promise<string | undefined> {
+  // Not a static import: Rust jobs install mbx and wasm-pack before, or
+  // without, `bun install`, so @playwright/test may not be installed yet.
+  const { chromium } = await import("@playwright/test");
   try {
     const browser = await chromium.launch({ headless: true });
     await browser.close();
@@ -166,7 +273,9 @@ const INSTALLERS: Readonly<Record<string, () => Promise<void>>> = {
     await install_binary("typos", TYPOS);
     await install_binary("cargo-deny", CARGO_DENY);
   },
+  mbx: () => install_binary("mbx", MBX),
   chromium: install_chromium,
+  "wasm-opt": installBinaryen,
 };
 
 async function main(tools: readonly string[]): Promise<void> {
