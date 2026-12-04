@@ -12,6 +12,7 @@ import type {
   ChartDefinition,
   ChartKind,
   ChartRange,
+  ChartColors,
   ChartSeries,
 } from "./types/chart.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -43,6 +44,152 @@ export const CHART_KIND_LABELS: Readonly<Record<ChartKind, string>> = {
   scatter: "Scatter",
 };
 
+/** Copies a valid field value, or returns null when it is invalid. */
+type FieldCheck = (value: unknown) => unknown;
+type FieldChecks = Readonly<Record<string, FieldCheck>>;
+
+/** Excel's widest line, in points. */
+const MAX_LINE_POINTS = 1584;
+/** Excel's smallest and largest marker sizes, in points. */
+const MIN_MARKER_POINTS = 2;
+const MAX_MARKER_POINTS = 72;
+/** The largest `xsd:unsignedInt`. */
+const MAX_STYLE_ID = 0xffff_ffff;
+/** ECMA-376's `c:style` runs from 1 to 48. */
+const MAX_LEGACY_STYLE = 48;
+const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/i;
+/** Every `ChartColors` palette, in the order of Chart Design › Change Colors. */
+export const CHART_PALETTES: readonly ChartColors[] = [
+  "colorful2",
+  "colorful3",
+  "colorful4",
+  ...Array.from({ length: 13 }, (_, index) => `monochromatic${index + 1}` as ChartColors),
+];
+
+const one_of =
+  (values: readonly unknown[]): FieldCheck =>
+  (value) =>
+    values.includes(value) ? value : null;
+const flag: FieldCheck = (value) => (typeof value === "boolean" ? value : null);
+const color: FieldCheck = (value) =>
+  value === "none" || (typeof value === "string" && CHART_COLOR.test(value)) ? value : null;
+const format_code: FieldCheck = (value) => (valid_chart_text(value) && value !== "" ? value : null);
+
+/** Copy the fields of `source` that `checks` names; false when one is invalid. */
+function copy_fields(
+  source: Record<string, unknown>,
+  checks: FieldChecks,
+  target: object,
+): boolean {
+  for (const key in checks) {
+    if (source[key] === undefined) continue;
+    const value = checks[key]?.(source[key]);
+    if (value === null) return false;
+    (target as Record<string, unknown>)[key] = value;
+  }
+  return true;
+}
+
+/** A check that copies an object holding only the fields of `checks`. */
+function record(checks: FieldChecks, valid = (_copy: Record<string, number>) => true): FieldCheck {
+  const keys = new Set(Object.keys(checks));
+  return (value) => {
+    const source = dataProperties(value, keys);
+    const copy = {};
+    return source && copy_fields(source, checks, copy) && valid(copy) ? copy : null;
+  };
+}
+
+const SHAPE_CHECKS: FieldChecks = {
+  fill: color,
+  line: record({
+    color,
+    width: (value) =>
+      typeof value === "number" && value >= 0 && value <= MAX_LINE_POINTS ? value : null,
+    dash: one_of([
+      "solid",
+      "roundDot",
+      "squareDot",
+      "dash",
+      "dashDot",
+      "longDash",
+      "longDashDot",
+      "longDashDotDot",
+    ]),
+  }),
+};
+const shape = record(SHAPE_CHECKS);
+const data_labels = record({
+  value: flag,
+  category: flag,
+  seriesName: flag,
+  percent: flag,
+  position: one_of([
+    "center",
+    "insideEnd",
+    "insideBase",
+    "outsideEnd",
+    "left",
+    "right",
+    "above",
+    "below",
+    "bestFit",
+  ]),
+  numberFormat: format_code,
+});
+const axis = record(
+  {
+    min: (value) => (Number.isFinite(value) ? value : null),
+    max: (value) => (Number.isFinite(value) ? value : null),
+    majorUnit: (value) =>
+      typeof value === "number" && value > 0 && value < Infinity ? value : null,
+    numberFormat: format_code,
+    majorGridlines: flag,
+    minorGridlines: flag,
+  },
+  ({ min, max }) => min === undefined || max === undefined || min < max,
+);
+const SERIES_FORMAT_CHECKS: FieldChecks = {
+  ...SHAPE_CHECKS,
+  marker: record({
+    symbol: one_of([
+      "none",
+      "circle",
+      "square",
+      "diamond",
+      "triangle",
+      "x",
+      "star",
+      "dash",
+      "dot",
+      "plus",
+    ]),
+    size: (value) =>
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= MIN_MARKER_POINTS &&
+      value <= MAX_MARKER_POINTS
+        ? value
+        : null,
+  }),
+  dataLabels: data_labels,
+};
+const CHART_FORMAT_CHECKS: FieldChecks = {
+  dataLabels: data_labels,
+  colors: one_of(CHART_PALETTES),
+  // An `xsd:unsignedInt`, as the Chart Style part's `id`.
+  style: (value) =>
+    Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_STYLE_ID
+      ? value
+      : null,
+  legacyStyle: (value) =>
+    Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_LEGACY_STYLE
+      ? value
+      : null,
+  chartArea: shape,
+  plotArea: shape,
+};
+
 const LEGEND_POSITIONS: ReadonlySet<unknown> = new Set(["none", "top", "right", "bottom", "left"]);
 const CHART_KEYS = new Set([
   "id",
@@ -54,10 +201,17 @@ const CHART_KEYS = new Set([
   "series",
   "pivot",
   "pivotValues",
+  ...Object.keys(CHART_FORMAT_CHECKS),
 ]);
-const AXES_KEYS = new Set(["xTitle", "yTitle", "multiLevelLabels"]);
+const AXES_KEYS = new Set(["xTitle", "yTitle", "multiLevelLabels", "x", "y"]);
 const ANCHOR_KEYS = new Set(["row", "col", "offsetX", "offsetY", "width", "height"]);
-const SERIES_KEYS = new Set(["name", "nameRange", "values", "categories"]);
+const SERIES_KEYS = new Set([
+  "name",
+  "nameRange",
+  "values",
+  "categories",
+  ...Object.keys(SERIES_FORMAT_CHECKS),
+]);
 
 /** The worksheet dimensions a chart is checked against. */
 export interface ChartSheetBounds {
@@ -151,12 +305,13 @@ function sanitize_series(value: unknown): ChartSeries | null {
     return null;
   }
 
-  return {
+  const copy: ChartSeries = {
     ...(series.name !== undefined ? { name: series.name } : {}),
     ...(name_range !== undefined ? { nameRange: name_range } : {}),
     values,
     ...(categories !== undefined ? { categories } : {}),
   };
+  return copy_fields(series, SERIES_FORMAT_CHECKS, copy) ? copy : null;
 }
 
 function sanitize_axes(value: unknown): ChartDefinition["axes"] | null {
@@ -170,11 +325,12 @@ function sanitize_axes(value: unknown): ChartDefinition["axes"] | null {
     return null;
   }
 
-  return {
+  const copy = {
     ...(axes.xTitle !== undefined ? { xTitle: axes.xTitle } : {}),
     ...(axes.yTitle !== undefined ? { yTitle: axes.yTitle } : {}),
     ...(axes.multiLevelLabels !== undefined ? { multiLevelLabels: axes.multiLevelLabels } : {}),
   };
+  return copy_fields(axes, { x: axis, y: axis }, copy) ? copy : null;
 }
 
 /**
@@ -237,7 +393,7 @@ export function sanitizeChartDefinition(value: unknown): ChartDefinition | null 
       series.push(sanitized);
     }
 
-    return {
+    const copy: ChartDefinition = {
       id: chart.id,
       kind: chart.kind,
       ...(chart.title !== undefined ? { title: chart.title } : {}),
@@ -248,6 +404,7 @@ export function sanitizeChartDefinition(value: unknown): ChartDefinition | null 
       anchor,
       series,
     };
+    return copy_fields(chart, CHART_FORMAT_CHECKS, copy) ? copy : null;
   } catch {
     // Hostile series arrays, including proxies and custom iterators, can throw during iteration.
     return null;

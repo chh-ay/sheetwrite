@@ -1,0 +1,4903 @@
+interface AddSheetInput
+  export interface AddSheetInput {
+    id?: SheetId;
+    name: string;
+    kind?: SheetKind;
+    rowCount?: number;
+    columns?: Column[];
+    index?: number;
+  }
+
+type AggregateOp
+  export type AggregateOp = "sum"
+    | "avg"
+    | "min"
+    | "max"
+    | "count";
+
+type ApplyTransactionResult
+  export type ApplyTransactionResult =
+    | {
+    status: "applied";
+    epoch: number;
+    transaction: Transaction;
+    warnings?: MutationIssue[];
+    rejections?: MutationIssue[];
+  }
+    | {
+    status: "conflict";
+    expectedEpoch: number;
+    actualEpoch: number
+  }
+    | {
+    status: "rejected";
+    epoch: number;
+    issues: MutationIssue[];
+  }
+    | {
+    status: "noop";
+    epoch: number;
+    reason: "empty"
+      | "out-of-bounds"
+      | "incomplete-data"
+      | "read-only";
+  };
+
+interface AutoFilter
+  export interface AutoFilter {
+    range: Range;
+  }
+
+type BorderPreset
+  export type BorderPreset =
+    | "all"
+    | "outside"
+    | "thickOutside"
+    | "top"
+    | "bottom"
+    | "left"
+    | "right"
+    | "none";
+
+type BoundaryDirection
+  export type BoundaryDirection = "js-to-wasm"
+    | "wasm-to-js";
+
+interface BoundaryOperationStats
+  export interface BoundaryOperationStats {
+    readonly operation: RuntimeResourceOperation;
+    readonly ffiCalls: number;
+    readonly jsToWasmBytes: number;
+    readonly wasmToJsBytes: number;
+    readonly largestTransferBytes: number;
+    readonly bulkCalls: number;
+    readonly scalarCalls: number;
+  }
+
+type BoundaryTransferKind
+  export type BoundaryTransferKind = "bulk"
+    | "scalar";
+
+variable CELL_ERROR_CODES
+  readonly CellErrorCode[]
+
+interface CalculationSettings
+  export interface CalculationSettings {
+    iterate: boolean;
+    maxIterations: number;
+    maxChange: number;
+  }
+
+interface CellAddress
+  export interface CellAddress {
+    sheet: SheetId;
+    row: number;
+    col: number;
+  }
+
+type CellAlign
+  export type CellAlign =
+    | "left"
+    | "center"
+    | "right"
+    | "fill"
+    | "justify"
+    | "centerAcrossSelection"
+    | "distributed";
+
+interface CellBlock
+  export interface CellBlock {
+    startRow: number;
+    startCol: number;
+    rowCount: number;
+    colCount: number;
+    cells: SnapshotCell[];
+  }
+
+interface CellBorder
+  export interface CellBorder {
+    color?: string;
+    width?: number;
+    style?: "solid"
+      | "dashed"
+      | "dotted";
+  }
+
+interface CellBorders
+  export interface CellBorders {
+    all?: CellBorder;
+    top?: CellBorder;
+    right?: CellBorder;
+    bottom?: CellBorder;
+    left?: CellBorder;
+  }
+
+interface CellChange
+  export interface CellChange {
+    addr: CellAddress;
+    oldValue: CellValue;
+    newValue: CellValue;
+    oldStyle?: CellStyle;
+    newStyle?: CellStyle;
+  }
+
+interface CellEditor
+  export interface CellEditor {
+    mount(host: HTMLElement, context: CellEditorContext): CellEditorInstance;
+  }
+
+interface CellEditorContext
+  export interface CellEditorContext {
+    readonly grid: Grid;
+    readonly address: Readonly<CellAddress>;
+    readonly viewAddress: Readonly<CellAddress>;
+    readonly column: Readonly<Column>;
+    readonly value: CellScalar;
+    readonly text: string;
+    readonly initialInput: string | undefined;
+    readonly selectAll: boolean;
+    readonly label: string;
+    readonly signal: AbortSignal;
+    commit(value: string, navigation?: CellEditorNavigation): void;
+    cancel(): void;
+  }
+
+interface CellEditorInstance
+  export interface CellEditorInstance {
+    update(context: CellEditorContext): void;
+    reposition(rect: CellEditorRect): void;
+    commit(navigation: CellEditorNavigation): string | undefined | Promise<string | undefined>;
+    cancel(): void;
+    destroy(): void;
+  }
+
+type CellEditorNavigation
+  export type CellEditorNavigation = "down"
+    | "right"
+    | "left"
+    | "none";
+
+interface CellEditorRect
+  export interface CellEditorRect {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }
+
+type CellErrorCode
+  export type CellErrorCode =
+    | "#NULL!"
+    | "#DIV/0!"
+    | "#VALUE!"
+    | "#REF!"
+    | "#NAME?"
+    | "#NUM!"
+    | "#N/A";
+
+type CellFormat
+  export type CellFormat = "general"
+    | "text"
+    | "number"
+    | "date"
+    | "currency";
+
+interface CellHyperlink
+  export interface CellHyperlink {
+    id: string;
+    range: Range;
+    target: HyperlinkTarget;
+    display?: string;
+    style?: CellStyle;
+  }
+
+interface CellInputSnapshot
+  export interface CellInputSnapshot {
+    readonly address: CellAddress;
+    readonly text: string;
+    readonly format: CellFormat;
+  }
+
+type CellLoadState
+  export type CellLoadState = "unloaded"
+    | "loaded-empty"
+    | "loaded-value"
+    | "local-edit";
+
+type CellMode
+  export type CellMode = "ready"
+    | "enter"
+    | "edit"
+    | "point";
+
+interface CellNote
+  export interface CellNote {
+    addr: CellAddress;
+    text: string;
+    visible?: boolean;
+  }
+
+interface CellPaintContext
+  export interface CellPaintContext {
+    value: CellScalar;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    theme: Theme;
+    style: CellStyle;
+  }
+
+interface CellRef
+  export interface CellRef {
+    row: number;
+    col: number;
+  }
+
+interface CellRenderer
+  export interface CellRenderer {
+    canvas?(ctx: CanvasRenderingContext2D, c: CellPaintContext): void;
+    dom?(c: CellPaintContext): HTMLElement;
+    update?(element: HTMLElement, c: CellPaintContext): void;
+    destroy?(element: HTMLElement): void;
+  }
+
+type CellScalar
+  export type CellScalar = string
+    | number
+    | boolean
+    | null;
+
+interface CellStyle
+  export interface CellStyle {
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strikethrough?: boolean;
+    fontSize?: number;
+    fontFamily?: string;
+    color?: string;
+    backgroundColor?: string;
+    align?: CellAlign;
+    verticalAlign?: CellVerticalAlign;
+    indent?: number;
+    shrinkToFit?: boolean;
+    textRotation?: CellTextRotation;
+    numberFormat?: string;
+    wrap?: boolean;
+    border?: CellBorders;
+  }
+
+type CellTextRotation
+  export type CellTextRotation = number
+    | "vertical";
+
+type CellValue
+  export type CellValue =
+    | {
+    kind: "literal";
+    value: CellScalar
+  }
+    | {
+    kind: "error";
+    error: CellErrorCode
+  }
+    | {
+    kind: "ref";
+    target: CellAddress
+  }
+    | {
+    kind: "formula";
+    src: string
+  };
+
+type CellVerticalAlign
+  export type CellVerticalAlign = "top"
+    | "middle"
+    | "bottom"
+    | "justify"
+    | "distributed";
+
+interface ChangeEvent
+  export interface ChangeEvent {
+    transaction: Transaction;
+    changes: CellChange[];
+    commitReason: CommitReason;
+    source: OperationSource;
+    epoch?: number;
+  }
+
+interface ChartAnchor
+  export interface ChartAnchor {
+    row: number;
+    col: number;
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    height: number;
+  }
+
+interface ChartAxis
+  export interface ChartAxis {
+    min?: number;
+    max?: number;
+    majorUnit?: number;
+    numberFormat?: string;
+    majorGridlines?: boolean;
+    minorGridlines?: boolean;
+  }
+
+interface ChartCategoryLevel
+  export interface ChartCategoryLevel {
+    labels: Array<string | number | boolean | null>;
+    formats: Array<string | null>;
+  }
+
+interface ChartChangeEvent
+  export interface ChartChangeEvent {
+    readonly epoch: number | undefined;
+    readonly charts: readonly ChartRef[];
+  }
+
+type ChartChangeListener
+  export type ChartChangeListener = (event: ChartChangeEvent) => void;
+
+type ChartColor
+  export type ChartColor = string;
+
+type ChartColors
+  export type ChartColors =
+    | "colorful2"
+    | "colorful3"
+    | "colorful4"
+    | "monochromatic1"
+    | "monochromatic2"
+    | "monochromatic3"
+    | "monochromatic4"
+    | "monochromatic5"
+    | "monochromatic6"
+    | "monochromatic7"
+    | "monochromatic8"
+    | "monochromatic9"
+    | "monochromatic10"
+    | "monochromatic11"
+    | "monochromatic12"
+    | "monochromatic13";
+
+type ChartDash
+  export type ChartDash =
+    | "solid"
+    | "roundDot"
+    | "squareDot"
+    | "dash"
+    | "dashDot"
+    | "longDash"
+    | "longDashDot"
+    | "longDashDotDot";
+
+interface ChartDataLabels
+  export interface ChartDataLabels {
+    value?: boolean;
+    category?: boolean;
+    seriesName?: boolean;
+    percent?: boolean;
+    position?: ChartLabelPosition;
+    numberFormat?: string;
+  }
+
+interface ChartDefinition
+  export interface ChartDefinition {
+    id: string;
+    kind: ChartKind;
+    title?: string;
+    axes?: {
+      xTitle?: string;
+      yTitle?: string;
+      multiLevelLabels?: boolean;
+      x?: ChartAxis;
+      y?: ChartAxis;
+    };
+    dataLabels?: ChartDataLabels;
+    colors?: ChartColors;
+    style?: number;
+    legacyStyle?: number;
+    chartArea?: ChartShape;
+    plotArea?: ChartShape;
+    legend?: "none"
+      | "top"
+      | "right"
+      | "bottom"
+      | "left";
+    anchor: ChartAnchor;
+    series: ChartSeries[];
+    pivot?: string;
+    pivotValues?: number[];
+  }
+
+type ChartKind
+  export type ChartKind = "column"
+    | "bar"
+    | "line"
+    | "area"
+    | "pie"
+    | "doughnut"
+    | "scatter";
+
+type ChartLabelPosition
+  export type ChartLabelPosition =
+    | "center"
+    | "insideEnd"
+    | "insideBase"
+    | "outsideEnd"
+    | "left"
+    | "right"
+    | "above"
+    | "below"
+    | "bestFit";
+
+interface ChartLine
+  export interface ChartLine {
+    color?: ChartColor
+      | "none";
+    width?: number;
+    dash?: ChartDash;
+  }
+
+interface ChartMarker
+  export interface ChartMarker {
+    symbol?: ChartMarkerSymbol;
+    size?: number;
+  }
+
+type ChartMarkerSymbol
+  export type ChartMarkerSymbol =
+    | "none"
+    | "circle"
+    | "square"
+    | "diamond"
+    | "triangle"
+    | "x"
+    | "star"
+    | "dash"
+    | "dot"
+    | "plus";
+
+type ChartRange
+  export type ChartRange = Range
+    | "#REF!";
+
+interface ChartRef
+  export interface ChartRef {
+    readonly sheet: SheetId;
+    readonly id: string;
+  }
+
+interface ChartRenderer
+  export interface ChartRenderer {
+    mount(host: HTMLElement, chart: ChartRef, size: {
+      width: number;
+      height: number
+    }): MountedChart;
+    dispose(): void;
+  }
+
+type ChartRendererFactory
+  export type ChartRendererFactory = (store: Store) => ChartRenderer;
+
+interface ChartSeries
+  export interface ChartSeries {
+    name?: string;
+    nameRange?: ChartRange;
+    values: ChartRange;
+    categories?: ChartRange;
+    marker?: ChartMarker;
+    dataLabels?: ChartDataLabels;
+    fill?: ChartColor
+      | "none";
+    line?: ChartLine;
+  }
+
+interface ChartSeriesView
+  export interface ChartSeriesView {
+    name: string;
+    values: Array<number | null>;
+    categories: Array<string | number | boolean | null>;
+    categoryLevels: ChartCategoryLevel[];
+    numberFormats: Array<string | null>;
+    categoryFormats: Array<string | null>;
+    numberLocale: string | null;
+    truncated: boolean;
+    referenceError: boolean;
+  }
+
+interface ChartShape
+  export interface ChartShape {
+    fill?: ChartColor
+      | "none";
+    line?: ChartLine;
+  }
+
+interface ChartView
+  export interface ChartView {
+    chart: ReadonlyChartDefinition;
+    series: ChartSeriesView[];
+  }
+
+interface ChartViewProvider
+  export interface ChartViewProvider {
+    get(chart: ChartRef): ChartView | null;
+    subscribe(listener: ChartChangeListener): () => void;
+    dispose(): void;
+  }
+
+type ChartViewProviderFactory
+  export type ChartViewProviderFactory = (store: Store) => ChartViewProvider;
+
+type ClipboardOutcome
+  export type ClipboardOutcome = "done"
+    | "unsupported"
+    | "blocked"
+    | "empty"
+    | "rejected";
+
+interface ClipboardWindowView
+  export interface ClipboardWindowView {
+    readonly sheet: SheetId;
+    readonly viewRows: {
+      start: number;
+      end: number
+    };
+    readonly dataRows: Uint32Array;
+    readonly cols: readonly number[];
+    readonly values: ArrayLike<CellScalar>;
+    readonly styleIds: Uint32Array;
+    readonly styles: readonly CellStyle[];
+    readonly spillDerived: Uint8Array;
+    readonly formulas: readonly ClipboardFormulaEntry[];
+    readonly refs: readonly ClipboardRefEntry[];
+    readonly errors?: readonly {
+      readonly offset: number;
+      readonly error: CellErrorCode
+    }[];
+    readonly ffiCalls: number;
+    readonly transferredElements: number;
+  }
+
+interface Column
+  export interface Column {
+    key: string;
+    header: string;
+    width: number;
+    type: CellFormat;
+    numberFormat?: string;
+    numberLocale?: string;
+    headerStyle?: CellStyle;
+    cellStyle?: CellStyle;
+    visible?: boolean;
+    renderer?: string;
+    editor?: string;
+  }
+
+type ColumnFilter
+  export type ColumnFilter =
+    | {
+    kind: "values";
+    values: readonly CellScalar[]
+  }
+    | {
+    kind: "contains";
+    text: string;
+    matchCase?: boolean
+  }
+    | {
+    kind: "compare";
+    op: "gt"
+      | "gte"
+      | "lt"
+      | "lte"
+      | "eq"
+      | "neq";
+    value: number
+  }
+    | {
+    kind: "empty"
+  }
+    | {
+    kind: "nonEmpty"
+  }
+    | CustomColumnFilter
+    | {
+    kind: "dynamic";
+    type: DynamicDateFilter
+  };
+
+interface ColumnarData
+  export interface ColumnarData {
+    rowCount: number;
+    columns: Record<string, ArrayLike<CellScalar | CellValue>>;
+  }
+
+type CommandFlags
+  export type CommandFlags = Pick< GridConfig, | "undo" | "bold" | "italic" | "align" | "textColor" | "fillColor" | "border" | "clearFormat" | "merge" | "sort" | "export" | "keyboardSettings" >;
+
+interface CommitJournal
+  export interface CommitJournal {
+    record(commit: CommittedTransaction, capture: () => WorkbookSnapshot): Promise<void>;
+  }
+
+type CommitReason
+  export type CommitReason =
+    | "edit-blur"
+    | "edit-enter"
+    | "edit-tab"
+    | "edit-programmatic"
+    | "paste"
+    | "cut"
+    | "clear"
+    | "fill"
+    | "structure"
+    | "style"
+    | "replace"
+    | "sort"
+    | "undo"
+    | "redo"
+    | "restore"
+    | "api";
+
+interface CommittedTransaction
+  export interface CommittedTransaction {
+    baseRevision: number;
+    revision: number;
+    mutationId: string;
+    authorId: string;
+    time: number;
+    operations: readonly DocumentOp[];
+    restore?: RestoreProvenance;
+  }
+
+interface CompactRangeHistory
+  export interface CompactRangeHistory {
+    readonly range: Range;
+    readonly resource: RangeSnapshot;
+    readonly byteLength: number;
+    readonly refs: ReadonlyArray<[offset: number,
+      target: CellAddress]>;
+    toDocumentOp( range: Range, preparation?: TransactionPreparation, ): Extract<DocumentOp, {
+      op: "setBlock"
+    }>;
+    dispose(): void;
+  }
+
+type ConditionalFormatPredicate
+  export type ConditionalFormatPredicate =
+    | {
+    kind: "greaterThan";
+    value: number
+  }
+    | {
+    kind: "lessThan";
+    value: number
+  }
+    | {
+    kind: "equal";
+    value: CellScalar
+  }
+    | {
+    kind: "contains";
+    text: string;
+    matchCase?: boolean
+  }
+    | {
+    kind: "formula";
+    source: string
+  };
+
+interface ConditionalFormatRule
+  export interface ConditionalFormatRule {
+    range: Range;
+    when: ConditionalFormatPredicate;
+    style: CellStyle;
+    stopIfTrue?: boolean;
+  }
+
+type ContextMenuActionName
+  export type ContextMenuActionName =
+    | "cut"
+    | "copy"
+    | "paste"
+    | "pasteValues"
+    | "pasteFormulas"
+    | "pasteFormatting"
+    | "pasteTranspose"
+    | "pasteLink"
+    | "pasteVisibleRows"
+    | "pasteSpecial"
+    | "clearContents"
+    | "merge"
+    | "unmerge"
+    | "insertRowAbove"
+    | "insertRowBelow"
+    | "deleteRow"
+    | "insertColumnLeft"
+    | "insertColumnRight"
+    | "deleteColumn"
+    | "hideRow"
+    | "showAllRows"
+    | "autoFitRow"
+    | "hideColumn"
+    | "showAllColumns"
+    | "autoFitColumn"
+    | "clearFilter"
+    | "filterBySelection"
+    | "reapplyFilter"
+    | "sortAscending"
+    | "sortDescending"
+    | "sortViewAscending"
+    | "sortViewDescending"
+    | "exportCsv"
+    | "exportXlsx"
+    | "editNote"
+    | "deleteNote"
+    | "showHideNote"
+    | "pivotFields"
+    | "insertCells"
+    | "deleteCells"
+    | "formatCells"
+    | "pickFromList"
+    | "separator";
+
+interface ContextMenuContext
+  export interface ContextMenuContext {
+    readonly cell: CellAddress | null;
+    readonly clientX: number;
+    readonly clientY: number;
+  }
+
+interface ContextMenuItem
+  export interface ContextMenuItem {
+    id?: string;
+    action?: ContextMenuActionName;
+    onClick?: (grid: Grid, cell: CellAddress | null) => void;
+    label?: string;
+    shortcut?: KeyboardAction | KeyShortcut;
+    visible?: boolean | ((context: ContextMenuContext) => boolean);
+    disabled?: boolean | ((context: ContextMenuContext) => boolean);
+    checked?: boolean | ((context: ContextMenuContext) => boolean);
+    icon?: IconName;
+    items?: readonly ContextMenuItem[];
+    inline?: boolean;
+  }
+
+type ContextMenuItems
+  export type ContextMenuItems =
+    | readonly ContextMenuItem[]
+    | ((context: ContextMenuContext) => readonly ContextMenuItem[]);
+
+interface CustomColumnFilter
+  export interface CustomColumnFilter {
+    kind: "custom";
+    join: "and"
+      | "or";
+    conditions: readonly [FilterCondition] | readonly [FilterCondition,
+      FilterCondition];
+  }
+
+variable DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS
+  Readonly<DelimitedTextResourceLimits>
+
+variable DEFAULT_MAX_CHANGE
+  0.001
+
+variable DEFAULT_MAX_ITERATIONS
+  100
+
+variable DEFAULT_SNAPSHOT_RESOURCE_LIMITS
+  Readonly<SnapshotResourceLimits>
+
+variable DEFAULT_THEME
+  Theme
+
+variable DEFAULT_TRANSACTION_RESOURCE_LIMITS
+  Readonly<TransactionResourceLimits>
+
+variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
+  Readonly<WorkbookTableResourceLimits>
+
+variable DEFAULT_XLSX_RESOURCE_LIMITS
+  Readonly<XlsxResourceLimits>
+
+interface Dashboard
+  export interface Dashboard {
+    items: DashboardItem[];
+  }
+
+interface DashboardBox
+  export interface DashboardBox {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }
+
+interface DashboardChartItem
+  export interface DashboardChartItem {
+    id: string;
+    box: DashboardBox;
+    kind: "chart";
+    chart: string;
+  }
+
+interface DashboardExport
+  export interface DashboardExport {
+    readonly sheet: SheetId;
+    readonly items: readonly DashboardItemExport[];
+  }
+
+type DashboardItem
+  export type DashboardItem =
+    | DashboardPivotItem
+    | DashboardSlicerItem
+    | DashboardChartItem
+    | DashboardKpiItem;
+
+interface DashboardItemExport
+  export interface DashboardItemExport {
+    readonly id: string;
+    readonly cells: readonly (readonly CellScalar[])[];
+    readonly numberFormats: readonly (readonly (string | null)[])[];
+    readonly chart?: ChartView;
+  }
+
+interface DashboardKpiItem
+  export interface DashboardKpiItem {
+    id: string;
+    box: DashboardBox;
+    kind: "kpi";
+    measure: string;
+    title?: string;
+    numberFormat?: string;
+  }
+
+interface DashboardPivotItem
+  export interface DashboardPivotItem {
+    id: string;
+    box: DashboardBox;
+    kind: "pivot";
+    pivot: string;
+  }
+
+interface DashboardSlicerItem
+  export interface DashboardSlicerItem {
+    id: string;
+    box: DashboardBox;
+    kind: "slicer";
+    field: TableColumnRef;
+    selected?: CellScalar[];
+    title?: string;
+    itemsWithNoData?: "dim"
+      | "hide"
+      | "show";
+  }
+
+type DataCell
+  export type DataCell = CellScalar
+    | CellValue
+    | {
+    value: CellValue;
+    style?: CellStyle
+  };
+
+interface DataModel
+  export interface DataModel {
+    relationships: TableRelationship[];
+    measures?: Measure[];
+  }
+
+interface DataSource
+  export interface DataSource {
+    readonly capabilities: DataSourceCapabilities;
+    getRows(request: DataSourceRequest): Promise<DataSourcePage>;
+  }
+
+interface DataSourceCapabilities
+  export interface DataSourceCapabilities {
+    protocol: 2;
+    columns: "windowed"
+      | "full-width";
+  }
+
+interface DataSourceColumnBand
+  export interface DataSourceColumnBand {
+    start: number;
+    end: number;
+    keys: readonly string[];
+  }
+
+interface DataSourcePage
+  export interface DataSourcePage {
+    protocol: 2;
+    start: number;
+    columns: readonly DataSourceColumnBand[];
+    rows: RowData[];
+    revision?: string | number;
+  }
+
+interface DataSourceRequest
+  export interface DataSourceRequest {
+    protocol: 2;
+    sheet: SheetId;
+    start: number;
+    end: number;
+    columns: readonly DataSourceColumnBand[];
+    signal: AbortSignal;
+    revision: number;
+  }
+
+interface DataSourceStorageOptions
+  export interface DataSourceStorageOptions {
+    mode?: "dense"
+      | "paged";
+    chunkRows?: number;
+    cacheBytes?: number;
+    dirtyCellLimit?: number;
+  }
+
+type DataValidationComparison
+  export type DataValidationComparison =
+    | {
+    operator: "between"
+      | "notBetween";
+    min: DataValidationOperand;
+    max: DataValidationOperand;
+  }
+    | {
+    operator:
+      | "equal"
+      | "notEqual"
+      | "greaterThan"
+      | "lessThan"
+      | "greaterThanOrEqual"
+      | "lessThanOrEqual";
+    value: DataValidationOperand;
+  };
+
+type DataValidationCondition
+  export type DataValidationCondition =
+    | {
+    kind: "any"
+  }
+    | {
+    kind: "list";
+    values: readonly CellScalar[];
+    allowCustom?: boolean
+  }
+    | {
+    kind: "list";
+    source: string;
+    allowCustom?: boolean
+  }
+    | {
+    kind: "number";
+    min?: number;
+    max?: number;
+    integer?: boolean;
+    comparison?: DataValidationComparison;
+  }
+    | {
+    kind: "date";
+    min?: number;
+    max?: number;
+    comparison?: DataValidationComparison
+  }
+    | {
+    kind: "time";
+    min?: number;
+    max?: number;
+    comparison?: DataValidationComparison
+  }
+    | {
+    kind: "textLength";
+    min?: number;
+    max?: number;
+    comparison?: DataValidationComparison
+  }
+    | {
+    kind: "custom";
+    formula: string
+  }
+    | {
+    kind: "checkbox";
+    checkedValue?: CellScalar;
+    uncheckedValue?: CellScalar;
+  };
+
+type DataValidationOperand
+  export type DataValidationOperand = number
+    | string;
+
+interface DataValidationRule
+  export interface DataValidationRule {
+    id: string;
+    range: Range;
+    condition: DataValidationCondition;
+    policy: ValidationPolicy;
+    allowBlank?: boolean;
+    inCellDropdown?: boolean;
+    helpText?: string;
+    errorTitle?: string;
+    errorStyle?: ValidationErrorStyle;
+    showInputMessage?: boolean;
+    inputTitle?: string;
+    inputMessage?: string;
+  }
+
+type DelimitedTextOperation
+  export type DelimitedTextOperation = "parse"
+    | "import"
+    | "encode"
+    | "export";
+
+interface DelimitedTextOptions
+  export interface DelimitedTextOptions {
+    resourceLimits?: Partial<DelimitedTextResourceLimits>;
+    signal?: AbortSignal;
+  }
+
+class DelimitedTextOptionsError
+  class DelimitedTextOptionsError extends SheetwriteError {
+    constructor(resource: keyof DelimitedTextResourceLimits, value: unknown);
+    code: "delimited-text-invalid-limit";
+    name: "DelimitedTextOptionsError";
+    resource: keyof DelimitedTextResourceLimits;
+    value: unknown
+  }
+
+class DelimitedTextResourceError
+  class DelimitedTextResourceError extends SheetwriteError {
+    constructor(resource: keyof DelimitedTextResourceLimits, limit: number, actual: number, operation: DelimitedTextOperation);
+    actual: number;
+    code: "delimited-text-resource-limit";
+    limit: number;
+    name: "DelimitedTextResourceError";
+    resource: keyof DelimitedTextResourceLimits
+  }
+
+interface DelimitedTextResourceLimits
+  export interface DelimitedTextResourceLimits {
+    maxInputBytes: number;
+    maxOutputBytes: number;
+    maxRows: number;
+    maxColumns: number;
+    maxCells: number;
+    maxFieldBytes: number;
+    maxWriterWindowRows: number;
+  }
+
+type DocumentOp
+  export type DocumentOp =
+    | {
+    op: "set";
+    addr: CellAddress;
+    value: CellValue;
+    style?: CellStyle
+  }
+    | {
+    op: "setRange";
+    range: Range;
+    cells: SnapshotCell[]
+  }
+    | {
+    op: "setBlock";
+    range: Range;
+    block: PackedCellBlock
+  }
+    | {
+    op: "restoreBlock";
+    range: Range;
+    encoding: "deflate-json-v1";
+    decodedBytes: number;
+    data: string;
+  }
+    | {
+    op: "setRangeStyle";
+    range: Range;
+    style: Partial<CellStyle> | null
+  }
+    | {
+    op: "clearRange";
+    range: Range;
+    contents?: boolean;
+    style?: boolean
+  }
+    | {
+    op: "permuteRows";
+    range: Range;
+    encoding: "u32le-base64-v1";
+    order: string
+  }
+    | {
+    op: "addRows";
+    sheet: SheetId;
+    at: number;
+    count: number
+  }
+    | {
+    op: "removeRows";
+    sheet: SheetId;
+    at: number;
+    count: number
+  }
+    | {
+    op: "moveRows";
+    sheet: SheetId;
+    from: number;
+    count: number;
+    to: number
+  }
+    | {
+    op: "addColumns";
+    sheet: SheetId;
+    at: number;
+    columns: Column[]
+  }
+    | {
+    op: "removeColumns";
+    sheet: SheetId;
+    at: number;
+    count: number
+  }
+    | {
+    op: "moveColumns";
+    sheet: SheetId;
+    from: number;
+    count: number;
+    to: number
+  }
+    | {
+    op: "moveCells";
+    range: Range;
+    to: CellAddress;
+    shift?: true
+  }
+    | {
+    op: "setColumn";
+    sheet: SheetId;
+    col: number;
+    patch: Partial<Column>
+  }
+    | {
+    op: "setRowMeta";
+    sheet: SheetId;
+    row: number;
+    meta: RowMetadata | null
+  }
+    | {
+    op: "addMerge";
+    sheet: SheetId;
+    merge: MergeRange
+  }
+    | {
+    op: "removeMerge";
+    sheet: SheetId;
+    merge: MergeRange
+  }
+    | {
+    op: "addSheet";
+    sheet: SheetSnapshot
+  }
+    | {
+    op: "removeSheet";
+    sheet: SheetId
+  }
+    | {
+    op: "renameSheet";
+    sheet: SheetId;
+    name: string
+  }
+    | {
+    op: "moveSheet";
+    sheet: SheetId;
+    to: number
+  }
+    | {
+    op: "setSheetVisibility";
+    sheet: SheetId;
+    visibility: SheetVisibility
+  }
+    | {
+    op: "addTable";
+    table: WorkbookTable
+  }
+    | {
+    op: "updateTable";
+    sheet: SheetId;
+    tableId: string;
+    patch: WorkbookTablePatch
+  }
+    | {
+    op: "removeTable";
+    sheet: SheetId;
+    tableId: string
+  }
+    | {
+    op: "setSheetMeta";
+    sheet: SheetId;
+    patch: {
+      frozenRows?: number;
+      frozenCols?: number;
+      conditionalFormats?: ConditionalFormatRule[];
+      rowGroups?: RowGroup[];
+      sortKeys?: SortKey[];
+      filters?: Array<[col: number,
+        filter: ColumnFilter]>;
+      autoFilter?: AutoFilter | null;
+      tabColor?: string | null;
+    };
+  }
+    | {
+    op: "setValidationRule";
+    sheet: SheetId;
+    rule: DataValidationRule
+  }
+    | {
+    op: "removeValidationRule";
+    sheet: SheetId;
+    id: string
+  }
+    | {
+    op: "setHyperlink";
+    sheet: SheetId;
+    hyperlink: CellHyperlink
+  }
+    | {
+    op: "removeHyperlink";
+    sheet: SheetId;
+    id: string
+  }
+    | {
+    op: "setProtectedRange";
+    sheet: SheetId;
+    protectedRange: ProtectedRange
+  }
+    | {
+    op: "removeProtectedRange";
+    sheet: SheetId;
+    id: string
+  }
+    | {
+    op: "setNote";
+    addr: CellAddress;
+    text: string | null;
+    visible?: boolean
+  }
+    | {
+    op: "setNamedRange";
+    namedRange: NamedRangeSnapshot
+  }
+    | {
+    op: "removeNamedRange";
+    name: string;
+    scope?: SheetId
+  }
+    | {
+    op: "setCalculation";
+    calculation: CalculationSettings
+  }
+    | {
+    op: "setExternalLinks";
+    links: ExternalLink[]
+  }
+    | {
+    op: "setRelationship";
+    relationship: TableRelationship
+  }
+    | {
+    op: "removeRelationship";
+    id: string
+  }
+    | {
+    op: "setMeasure";
+    measure: Measure
+  }
+    | {
+    op: "removeMeasure";
+    id: string
+  }
+    | {
+    op: "setQuery";
+    query: SavedQuery
+  }
+    | {
+    op: "removeQuery";
+    id: string
+  }
+    | {
+    op: "setChart";
+    sheet: SheetId;
+    chart: ChartDefinition
+  }
+    | {
+    op: "removeChart";
+    sheet: SheetId;
+    id: string
+  }
+    | {
+    op: "setPivot";
+    sheet: SheetId;
+    pivot: PivotDefinition
+  }
+    | {
+    op: "removePivot";
+    sheet: SheetId;
+    id: string
+  }
+    | {
+    op: "setDashboardItem";
+    sheet: SheetId;
+    item: DashboardItem
+  }
+    | {
+    op: "removeDashboardItem";
+    sheet: SheetId;
+    id: string
+  };
+
+interface DocumentValidationError
+  export interface DocumentValidationError {
+    path: string;
+    code:
+      | "unsupported-schema"
+      | "invalid-value"
+      | "duplicate-id"
+      | "missing-reference"
+      | "out-of-bounds"
+      | "overlapping-merge"
+      | "non-serializable"
+      | "resource-limit";
+    message: string;
+  }
+
+type DocumentValidationResult
+  export type DocumentValidationResult =
+    | {
+    ok: true;
+    value: WorkbookSnapshot
+  }
+    | {
+    ok: false;
+    errors: DocumentValidationError[]
+  };
+
+type DynamicDateFilter
+  export type DynamicDateFilter =
+    | "tomorrow"
+    | "today"
+    | "yesterday"
+    | "nextWeek"
+    | "thisWeek"
+    | "lastWeek"
+    | "nextMonth"
+    | "thisMonth"
+    | "lastMonth"
+    | "nextQuarter"
+    | "thisQuarter"
+    | "lastQuarter"
+    | "nextYear"
+    | "thisYear"
+    | "lastYear"
+    | "yearToDate"
+    | "Q1"
+    | "Q2"
+    | "Q3"
+    | "Q4"
+    | "M1"
+    | "M2"
+    | "M3"
+    | "M4"
+    | "M5"
+    | "M6"
+    | "M7"
+    | "M8"
+    | "M9"
+    | "M10"
+    | "M11"
+    | "M12";
+
+interface EngineMemoryReleaseReport
+  export interface EngineMemoryReleaseReport {
+    readonly stores: number;
+    readonly wasmBytesBefore: number;
+    readonly wasmBytesAfter: number;
+    readonly pauseMs: number;
+  }
+
+interface ExternalLink
+  export interface ExternalLink {
+    book: string;
+    target: string;
+    sheets: ExternalLinkSheet[];
+    names?: ExternalLinkName[];
+  }
+
+interface ExternalLinkCell
+  export interface ExternalLinkCell {
+    row: number;
+    col: number;
+    value: ExternalLinkValue;
+  }
+
+interface ExternalLinkName
+  export interface ExternalLinkName {
+    name: string;
+    refersTo: string;
+    sheet?: string;
+  }
+
+interface ExternalLinkSheet
+  export interface ExternalLinkSheet {
+    name: string;
+    cells: ExternalLinkCell[];
+  }
+
+type ExternalLinkValue
+  export type ExternalLinkValue = number
+    | string
+    | boolean
+    | {
+    error: string
+  };
+
+interface FilterCondition
+  export interface FilterCondition {
+    op:
+      | "eq"
+      | "neq"
+      | "gt"
+      | "gte"
+      | "lt"
+      | "lte"
+      | "beginsWith"
+      | "endsWith"
+      | "contains"
+      | "notContains";
+    value: number | string;
+  }
+
+type FormatCellsTab
+  export type FormatCellsTab = "number"
+    | "alignment"
+    | "font"
+    | "border"
+    | "fill";
+
+interface FormulaEdit
+  export interface FormulaEdit {
+    readonly cell: Readonly<CellAddress>;
+    readonly reads: FormulaSheetReads;
+    functions(): readonly FormulaFunctionMetadata[];
+    refresh(): void;
+  }
+
+interface FormulaSheetReads
+  export interface FormulaSheetReads {
+    workbook(): Workbook;
+    formula(sheet: SheetId, row: number, col: number): string | null;
+    value(sheet: SheetId, row: number, col: number): CellScalar;
+    edge(sheet: SheetId, row: number, col: number, dRow: number, dCol: number): number;
+    translate(source: string, dRow: number, dCol: number): string;
+  }
+
+interface FormulaSuggester
+  export interface FormulaSuggester {
+    open(edit: FormulaEdit): FormulaSuggestionSession;
+  }
+
+interface FormulaSuggestion
+  export interface FormulaSuggestion {
+    readonly text: string;
+  }
+
+interface FormulaSuggestionSession
+  export interface FormulaSuggestionSession {
+    suggest(text: string, analysis: FormulaAnalysis): FormulaSuggestion | null;
+    feedback?(event: "accept" | "accept-word" | "dismiss"): void;
+    close(): void;
+  }
+
+interface Grid
+  export interface Grid {
+    readonly store: Store;
+    readonly actions: GridActions;
+    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): RuntimeResourceSnapshot;
+    getCommandState(command: GridCommandName): GridCommandState;
+    getFocusCellStyle(): CellStyle;
+    summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
+    setActiveSheet(id: SheetId): void;
+    scrollToCell(addr: CellAddress): void;
+    getCellAtPoint(clientX: number, clientY: number): CellAddress | null;
+    getActiveSheet(): SheetId;
+    getCellInput(row: number, col: number): CellInputSnapshot | null;
+    getActiveCellInput(): CellInputSnapshot | null;
+    goToCell(addr: CellAddress): boolean;
+    getActiveSheetCell(): CellAddress | null;
+    getCellText(addr: CellAddress): string;
+    getSelection(): Selection | null;
+    getCellMode(): CellMode;
+    setSelection(sel: Selection | null): void;
+    getTheme(): Theme;
+    getShortcutLabel(action: KeyboardAction): string;
+    openKeyboardSettings(): void;
+    setTheme(theme: Partial<Theme>): void;
+    replaceTheme(theme: Partial<Theme> | undefined): void;
+    getEffectiveTheme(): Theme;
+    setReadOnly(readOnly: boolean): void;
+    setConfig(config: GridConfig | undefined): void;
+    applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
+    exportSnapshot(): WorkbookSnapshot;
+    applyRemoteOperations( operations: readonly DocumentOp[], options?: RemoteOperationOptions, ): ApplyTransactionResult;
+    defineCellRenderer(name: string, renderer: CellRenderer): void;
+    aggregate(col: number, op: AggregateOp): number;
+    sortBy(col: number, ascending?: boolean): ApplyTransactionResult;
+    filterBy(col: number, needle: string): void;
+    setColumnFilter(col: number, filter: ColumnFilter | null): void;
+    setViewSort(keys: readonly SortKey[]): ApplyTransactionResult;
+    sortRange( range: Range, keys: readonly SortKey[], options?: {
+      hasHeader?: boolean
+    }, ): ApplyTransactionResult;
+    getColumnFilters(): ReadonlyMap<number, ColumnFilter>;
+    setAutoFilter(range: Range | null): ApplyTransactionResult;
+    getAutoFilter(): AutoFilter | null;
+    reapplyFilter(): ApplyTransactionResult;
+    distinctValues(col: number, limit?: number): CellScalar[];
+    hideRows(rows: readonly number[]): void;
+    showRows(rows?: readonly number[]): void;
+    hiddenRows(): readonly number[];
+    canPasteVisibleRows(): boolean;
+    sheetRowOf(viewRow: number): number | null;
+    viewRowOf(sheetRow: number): number | null;
+    hideColumns(cols?: readonly number[]): void;
+    showColumns(cols?: readonly number[]): void;
+    hiddenColumns(): readonly number[];
+    groupRows(start: number, end: number): void;
+    ungroupRows(start: number, end: number): void;
+    setGroupCollapsed(start: number, collapsed: boolean): void;
+    rowGroups(): readonly RowGroup[];
+    clearView(): void;
+    undo(): void;
+    redo(): void;
+    exportCsv(filename: string): void;
+    exportXlsx(filename: string): Promise<void>;
+    importWorkbook( source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>), options?: {
+      signal?: AbortSignal
+    }, ): Promise<void>;
+    search(query: string, opts?: SearchOptions): SearchResult;
+    findNext(): SearchResult;
+    findPrev(): SearchResult;
+    selectMatch(index: number): SearchResult;
+    clearSearch(): void;
+    replaceCurrent(replacement: string): SearchResult;
+    replaceAll(replacement: string): ReplaceResult;
+    previewReplaceAll(replacement: string, limit?: number): ReplacePreview;
+    insertRows(at: number, count?: number): void;
+    removeRows(at: number, count?: number): void;
+    insertColumns(at: number, count?: number): void;
+    removeColumns(at: number, count?: number): void;
+    addSheet(input: AddSheetInput): SheetLifecycleResult;
+    removeSheet(id: SheetId): SheetLifecycleResult;
+    renameSheet(id: SheetId, name: string): SheetLifecycleResult;
+    moveSheet(id: SheetId, toIndex: number): SheetLifecycleResult;
+    copySheet(id: SheetId, options?: {
+      index?: number;
+      name?: string
+    }): SheetLifecycleResult;
+    setSheetTabColor(id: SheetId, color: string | null): SheetLifecycleResult;
+    setSheetVisibility(id: SheetId, visibility: SheetVisibility): SheetLifecycleResult;
+    setConditionalFormats(rules: readonly ConditionalFormatRule[]): void;
+    setHyperlink(hyperlink: CellHyperlink): ApplyTransactionResult;
+    removeHyperlink(id: string): ApplyTransactionResult;
+    getHyperlink(addr: CellAddress): CellHyperlink | null;
+    activateHyperlink(addr: CellAddress): boolean;
+    setValidationRule(rule: DataValidationRule): ApplyTransactionResult;
+    removeValidationRule(id: string): ApplyTransactionResult;
+    setProtectedRange(protectedRange: ProtectedRange): ApplyTransactionResult;
+    removeProtectedRange(id: string): ApplyTransactionResult;
+    getPivots(sheet?: SheetId): PivotDefinition[];
+    setPivot(pivot: PivotDefinition, sheet?: SheetId): ApplyTransactionResult;
+    removePivot(id: string, sheet?: SheetId): ApplyTransactionResult;
+    getPivotFields(sheet: SheetId, id: string): PivotSourceField[];
+    getPivotResult(sheet: SheetId, id: string): PivotResultView | null;
+    getCharts(sheet?: SheetId): readonly ChartDefinition[];
+    setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
+    removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
+    selectChart(id: string | null, sheet?: SheetId): void;
+    openPanel(panel: GridPanel | null): void;
+    setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
+    setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
+    getNote(addr: CellAddress): string | null;
+    setOverscan(overscan?: number): void;
+    setMinColumns(minColumns?: number): void;
+    highlightCells(ranges: readonly HighlightRange[] | null, color?: string): void;
+    setPresenceOverlays(overlays: readonly PresenceOverlay[] | null): void;
+    styleRange(range: Range, style: Partial<CellStyle> | null): void;
+    beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
+    dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
+    setRowHeight(row: number, height: number): void;
+    setColumnWidth(col: number, width: number): void;
+    autoFitRows(range?: Range): void;
+    autoFitColumns(cols?: readonly number[]): void;
+    setFrozen(rows: number, cols?: number): void;
+    setZoom(zoom: number): void;
+    getZoom(): number;
+    rendererKind(): "canvas"
+      | "worker";
+    on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
+    refresh(): void;
+    trimMemory(): void;
+    destroy(): void;
+  }
+
+interface GridActions
+  export interface GridActions {
+    versionHistory(): void;
+    saveVersion(): void;
+    newDashboard(): void;
+    toggleBold(): void;
+    toggleItalic(): void;
+    toggleUnderline(): void;
+    toggleStrikethrough(): void;
+    setAlign(align: CellAlign): void;
+    setTextColor(color: string | null): void;
+    setFillColor(color: string | null): void;
+    toggleBorder(): void;
+    setBorders(preset: BorderPreset): void;
+    setFontFamily(family: string | null): void;
+    setFontSize(size: number | null): void;
+    stepFontSize(direction: 1 | -1): void;
+    setVerticalAlign(align: CellVerticalAlign): void;
+    stepIndent(direction: 1 | -1): void;
+    setTextRotation(rotation: CellTextRotation | null): void;
+    toggleWrap(): void;
+    setNumberFormat(code: string | null): void;
+    stepDecimals(direction: 1 | -1): void;
+    mergeAndCenter(options?: {
+      ask?: boolean
+    }): void;
+    clearAll(): void;
+    autoSum(): void;
+    find(): void;
+    freezePanes(): void;
+    clearFormat(): void;
+    merge(options?: {
+      ask?: boolean
+    }): void;
+    unmerge(): void;
+    sort(ascending: boolean): void;
+    sortView(ascending: boolean): void;
+    customSort(): void;
+    insertRowAbove(): void;
+    insertRowBelow(): void;
+    deleteRow(): void;
+    insertColumnLeft(): void;
+    insertColumnRight(): void;
+    deleteColumn(): void;
+    insertCells(options?: {
+      entire?: "row"
+        | "column";
+      shift?: "right"
+        | "down";
+      ask?: boolean;
+    }): void;
+    deleteCells(options?: {
+      entire?: "row"
+        | "column";
+      shift?: "right"
+        | "down";
+      ask?: boolean;
+    }): void;
+    formatCells(format?: {
+      style?: Partial<CellStyle>;
+      border?: BorderPreset;
+      tab?: FormatCellsTab;
+    }): void;
+    dataValidation(): void;
+    createTable(options?: {
+      style?: string
+    }): void;
+    hideRows(rows?: readonly number[]): void;
+    showRows(rows?: readonly number[]): void;
+    autoFitRows(): void;
+    hideColumns(cols?: readonly number[]): void;
+    showColumns(cols?: readonly number[]): void;
+    autoFitColumns(cols?: readonly number[]): void;
+    clearFilter(col?: number): void;
+    toggleAutoFilter(): void;
+    clearFilters(): void;
+    reapplyFilter(): void;
+    filterBySelection(): void;
+    copy(): Promise<ClipboardOutcome>;
+    cut(): Promise<ClipboardOutcome>;
+    paste(): Promise<ClipboardOutcome>;
+    pasteValues(): Promise<ClipboardOutcome>;
+    pasteSpecial(options?: PasteSpecialOptions): Promise<ClipboardOutcome>;
+    pasteVisibleRows(): void;
+    clearContents(): void;
+    exportCsv(filename?: string): void;
+    exportXlsx(filename?: string): Promise<void>;
+    importXlsx(): Promise<void>;
+    editNote(): void;
+    deleteNote(): void;
+    previousNote(): void;
+    nextNote(): void;
+    showHideNote(): void;
+    showAllNotes(): void;
+    pickFromList(): void;
+    showPivotFields(): void;
+    undo(): void;
+    redo(): void;
+  }
+
+type GridCommandName
+  export type GridCommandName = Exclude<ToolbarActionName, "separator">;
+
+interface GridCommandState
+  export interface GridCommandState {
+    readonly disabled: boolean;
+    readonly activity: "inactive"
+      | "active"
+      | "mixed";
+  }
+
+interface GridCommandStateChangeEvent
+  export interface GridCommandStateChangeEvent {
+    readonly states: Readonly<Record<GridCommandName, GridCommandState>>;
+  }
+
+interface GridConfig
+  export interface GridConfig {
+    toolbar?: boolean | ToolbarItem[];
+    bold?: boolean;
+    italic?: boolean;
+    align?: boolean;
+    textColor?: boolean;
+    fillColor?: boolean;
+    border?: boolean;
+    clearFormat?: boolean;
+    merge?: boolean;
+    sort?: boolean;
+    export?: boolean;
+    ribbon?: boolean | RibbonConfig;
+    icons?: IconOverrides;
+    contextMenu?: boolean | ContextMenuItems;
+    undo?: boolean;
+    find?: boolean;
+    autoComplete?: boolean;
+    generateGetPivotData?: boolean;
+    paste?: {
+      keepValidation?: boolean;
+    };
+    tabs?: boolean;
+    keyboard?: boolean | KeyboardOptions | ((e: KeyboardEvent, grid: Grid) => boolean);
+    keyboardSettings?: boolean | KeyboardSettingsOptions;
+  }
+
+interface GridEvents
+  export interface GridEvents {
+    change: ChangeEvent;
+    selection: {
+      selection: Selection | null;
+      sheetFocus: CellAddress | null
+    };
+    scroll: {
+      scrollTop: number;
+      firstRow: number;
+      lastRow: number;
+      scrollLeft: number;
+      firstVisibleColumn: number | null;
+      lastVisibleColumn: number | null;
+    };
+    "edit-begin": {
+      addr: CellAddress;
+      sheetAddress: CellAddress
+    };
+    "edit-commit": {
+      addr: CellAddress;
+      sheetAddress: CellAddress;
+      value: CellValue
+    };
+    "cell-mode": {
+      mode: CellMode
+    };
+    search: SearchResult;
+    "command-state-change": GridCommandStateChangeEvent;
+    "mutation-rejected": {
+      issues: MutationIssue[]
+    };
+    "active-sheet": {
+      sheet: SheetId
+    };
+    "history-step": {
+      direction: "undo"
+        | "redo";
+      step: string;
+      range: Range | null
+    };
+    "hyperlink-activate": HyperlinkActivationEvent;
+    "theme-change": {
+      theme: Theme
+    };
+    "renderer-fallback": {
+      requested: "worker";
+      error: SheetwriteError
+    };
+    "datasource-error": {
+      request: Omit<DataSourceRequest, "signal">;
+      error: SheetwriteError;
+    };
+    "loading-change": {
+      sheet: SheetId;
+      waiting: boolean
+    };
+    "export-error": {
+      format: "csv"
+        | "xlsx";
+      error: SheetwriteError
+    };
+    "chart-select": ChartRef | null;
+    "chart-activate": ChartRef;
+    "engine-failed": {
+      error: SheetwriteError
+    };
+    "key-bindings-change": {
+      bindings: KeyBindings
+    };
+  }
+
+interface GridOptions
+  export interface GridOptions {
+    workbook: Workbook;
+    data?: ColumnarData;
+    datasource?: DataSource;
+    datasourceStorage?: DataSourceStorageOptions;
+    renderer?: "canvas"
+      | "worker";
+    workerUrl?: string | URL;
+    presentation?: GridPresentation;
+    theme?: Partial<Theme>;
+    readOnly?: boolean;
+    hyperlinkActivation?: "event-only"
+      | "internal-navigation"
+      | "disabled";
+    protectionResolver?: ProtectionResolver;
+    mutationPolicy?: MutationPolicyMode;
+    transactionResourceLimits?: Partial<TransactionResourceLimits>;
+    renderers?: Record<string, CellRenderer>;
+    editors?: Record<string, CellEditor>;
+    overscan?: number;
+    minColumns?: number;
+    config?: GridConfig;
+    addons?: SheetwriteAddonSettings;
+  }
+
+interface GridPanel
+  export interface GridPanel {
+    title: string;
+    render(body: HTMLElement): () => void;
+    focus?: boolean;
+    trimMemory?(): void;
+  }
+
+type GridPresentation
+  export type GridPresentation = "spreadsheet"
+    | "data-grid";
+
+type GridSkeletonOptions
+  export type GridSkeletonOptions = Partial< Pick<GridOptions, "workbook" | "theme" | "config" | "presentation"> >;
+
+interface GridTransaction
+  export interface GridTransaction {
+    patches: DocumentOp[];
+  }
+
+interface HighlightRange
+  export interface HighlightRange {
+    color?: string;
+    end: {
+      row: number;
+      col: number
+    };
+    sheet: SheetId;
+    start: {
+      row: number;
+      col: number
+    };
+  }
+
+type HyperlinkTarget
+  export type HyperlinkTarget =
+    | {
+    kind: "external";
+    url: string
+  }
+    | {
+    kind: "internal";
+    range: Range
+  };
+
+variable ICON_NAMES
+  readonly ["undo",
+    "redo",
+    "paste",
+    "cut",
+    "copy",
+    "find",
+    "zoomIn",
+    "zoomOut",
+    "autoSum",
+    "clear",
+    "pasteValues",
+    "pasteFormulas",
+    "pasteFormatting",
+    "pasteTranspose",
+    "pasteLink",
+    "pasteSpecial",
+    "bold",
+    "italic",
+    "underline",
+    "strikethrough",
+    "textColor",
+    "fillColor",
+    "fontGrow",
+    "fontShrink",
+    "clearFormat",
+    "separator",
+    "angleCounterclockwise",
+    "angleClockwise",
+    "verticalText",
+    "rotateTextUp",
+    "rotateTextDown",
+    "alignLeft",
+    "alignCenter",
+    "alignRight",
+    "alignTop",
+    "alignMiddle",
+    "alignBottom",
+    "wrap",
+    "merge",
+    "unmerge",
+    "mergeAndCenter",
+    "decreaseIndent",
+    "increaseIndent",
+    "border",
+    "borderAll",
+    "borderOutside",
+    "borderThickOutside",
+    "borderTop",
+    "borderBottom",
+    "borderLeft",
+    "borderRight",
+    "borderNone",
+    "borderInside",
+    "borderInsideHorizontal",
+    "borderInsideVertical",
+    "currency",
+    "percent",
+    "comma",
+    "decimalIncrease",
+    "decimalDecrease",
+    "hyperlink",
+    "note",
+    "exportCsv",
+    "exportXlsx",
+    "deleteNote",
+    "previousNote",
+    "nextNote",
+    "showHideNote",
+    "showAllNotes",
+    "openHyperlink",
+    "pivotNumberFormat",
+    "insert",
+    "delete",
+    "format",
+    "hideRows",
+    "unhideRows",
+    "hideColumns",
+    "unhideColumns",
+    "freeze",
+    "groupRows",
+    "ungroupRows",
+    "insertCells",
+    "deleteCells",
+    "formatCells",
+    "autoFillOptions",
+    "insertColumns",
+    "deleteColumns",
+    "sortAsc",
+    "sortDesc",
+    "sortFilter",
+    "clearFilter",
+    "sortCustom",
+    "sortView",
+    "filter",
+    "reapplyFilter",
+    "filterArrow",
+    "filterActive",
+    "pivotHideItems",
+    "chart",
+    "chartColumn",
+    "chartBar",
+    "chartLine",
+    "chartArea",
+    "chartPie",
+    "chartDoughnut",
+    "chartScatter",
+    "pivotTable",
+    "pivotChart",
+    "table",
+    "formatAsTable",
+    "resizeTable",
+    "pivotShowDetails",
+    "pivotFieldSettings",
+    "pivotRemoveField",
+    "insertFunction",
+    "defineName",
+    "nameManager",
+    "explainFormula",
+    "getData",
+    "refreshAll",
+    "queries",
+    "editLinks",
+    "relationships",
+    "dataModel",
+    "measure",
+    "dataValidation",
+    "refreshPivot",
+    "changeDataSource",
+    "dashboard",
+    "slicer",
+    "kpiCard",
+    "versionHistory",
+    "saveVersion",
+    "importXlsx",
+    "settings",
+    "keyboardShortcuts",
+    "insertSheet",
+    "moveCopySheet",
+    "tabColor",
+    "renameSheet",
+    "hideSheet",
+    "unhideSheet",
+    "deleteSheet",
+    "pasteVisibleRows",
+    "pivotTableOptions",
+    "clearPivot",
+    "movePivot",
+    "pivotFieldList",
+    "pivotSubtotalsOff",
+    "pivotSubtotalsTop",
+    "pivotSubtotalsBottom",
+    "pivotGrandTotalsOff",
+    "pivotGrandTotalsOn",
+    "pivotGrandTotalsRows",
+    "pivotGrandTotalsColumns",
+    "pivotCompactForm",
+    "pivotTabularForm",
+    "pivotStyles",
+    "recommendedPivots",
+    "findPrevious",
+    "findNext",
+    "findAll",
+    "replace",
+    "close",
+    "autoFitRowHeight",
+    "autoFitColumnWidth",
+    "freezeTopRow",
+    "freezeFirstColumn",
+    "unfreezePanes",
+    "clearContents",
+    "fillDown",
+    "fillRight",
+    "pivotMoveField",
+    "selectPivotLabelsValues",
+    "selectPivotValues",
+    "selectPivotLabels",
+    "selectPivotEntire"]
+
+type IconName
+  export type IconName = (typeof ICON_NAMES)[number];
+
+type IconOverrides
+  export type IconOverrides = Partial<Record<IconName, ToolbarIcon>>;
+
+class IncompleteDataError
+  class IncompleteDataError extends SheetwriteError {
+    constructor(sheet: SheetId, capability: Extract<QueryCapability, {
+      status: "incomplete";
+    }>);
+    capability: {
+      status: "incomplete";
+      loadedCells: number;
+      totalCells: number;
+    };
+    code: "incomplete-data";
+    name: "IncompleteDataError"
+  }
+
+interface InitSheetwriteOptions
+  export interface InitSheetwriteOptions {
+    engine?: SheetwriteEngine;
+    source?: BufferSource | URL | string | Request | WebAssembly.Module;
+    addons?: readonly SheetwriteAddon[];
+  }
+
+type KeyBindings
+  export type KeyBindings = NonNullable<KeyboardOptions["bindings"]>;
+
+type KeyShortcut
+  export type KeyShortcut =
+    | `${"Mod" | "Ctrl" | "Meta" | "Alt" | "Shift"}+${string}`
+    | {
+    key: string;
+    mod?: boolean;
+    ctrl?: boolean;
+    meta?: boolean;
+    shift?: boolean;
+    alt?: boolean;
+  };
+
+type KeyboardAction
+  export type KeyboardAction =
+    | "copy"
+    | "cut"
+    | "paste"
+    | "pasteValues"
+    | "pasteSpecial"
+    | "undo"
+    | "redo"
+    | "find"
+    | "replace"
+    | "clearContents"
+    | "editNote"
+    | "bold"
+    | "italic"
+    | "underline"
+    | "strikethrough"
+    | "insertDate"
+    | "insertTime"
+    | "selectAll"
+    | "fillDown"
+    | "fillRight"
+    | "nextSheet"
+    | "previousSheet"
+    | "insertSheet"
+    | "toggleFilter"
+    | "formatGeneral"
+    | "formatNumber"
+    | "formatTime"
+    | "formatDate"
+    | "formatCurrency"
+    | "formatPercent"
+    | "formatScientific"
+    | "hideRows"
+    | "unhideRows"
+    | "hideColumns"
+    | "unhideColumns"
+    | "insertCells"
+    | "deleteCells"
+    | "formatCells"
+    | "createTable";
+
+interface KeyboardOptions
+  export interface KeyboardOptions {
+    bindings?: Partial<Record<KeyboardAction, KeyShortcut | readonly KeyShortcut[] | null>>;
+  }
+
+interface KeyboardSettingsOptions
+  export interface KeyboardSettingsOptions {
+    locked?: readonly KeyboardAction[];
+  }
+
+type LegacyRowLoader
+  export type LegacyRowLoader = ( request: DataSourceRequest, ) => Promise<LegacyRowPage>
+    | LegacyRowPage;
+
+interface LegacyRowPage
+  export interface LegacyRowPage {
+    readonly start: number;
+    readonly rows: readonly RowData[];
+  }
+
+variable MAX_CHART_POINTS
+  10000
+
+variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
+  8192
+
+variable MAX_CONDITIONAL_FORMAT_RULES
+  32
+
+variable MAX_EXTERNAL_SHEET_AREA
+  5000000
+
+variable MAX_HYPERLINKS_PER_SHEET
+  4096
+
+variable MAX_HYPERLINK_DISPLAY_LENGTH
+  32767
+
+variable MAX_HYPERLINK_ID_LENGTH
+  128
+
+variable MAX_HYPERLINK_TARGET_LENGTH
+  2048
+
+variable MAX_ITERATIONS
+  32767
+
+variable MAX_VALIDATION_FORMULA_LENGTH
+  255
+
+variable MAX_VALIDATION_RULES
+  1000
+
+interface Measure
+  export interface Measure {
+    id: string;
+    name: string;
+    table: WorkbookTableId;
+    formula: string;
+  }
+
+interface MeasureStatus
+  export interface MeasureStatus {
+    status: "ok"
+      | "syntax"
+      | "missingTable"
+      | "unavailable";
+  }
+
+class MemoryPersistenceAdapter
+  class MemoryPersistenceAdapter implements PersistenceAdapter {
+    constructor(...snapshots: readonly WorkbookSnapshot[]);
+    commit: (request: PersistenceCommitRequest) => Promise<PersistenceCommitResponse>;
+    commitBatch: (request: PersistenceBatchCommitRequest) => Promise<PersistenceCommitResponse>;
+    load: (documentId: string, signal?: AbortSignal) => Promise<WorkbookSnapshot>;
+    recordHistory: (documentId: string, journal: CommitJournal) => void
+  }
+
+interface MergeRange
+  export interface MergeRange {
+    r0: number;
+    c0: number;
+    r1: number;
+    c1: number;
+  }
+
+interface MountedChart
+  export interface MountedChart {
+    resize(width: number, height: number): void;
+    dispose(): void;
+  }
+
+type MutationIssue
+  export type MutationIssue =
+    | {
+    kind: "validation";
+    severity: "error"
+      | "warning";
+    ruleId: string;
+    addr: CellAddress;
+    value: CellValue;
+    message: string;
+    operationIndex: number;
+  }
+    | {
+    kind: "protection";
+    severity: "error";
+    protectedRangeId: string;
+    range: Range;
+    operationIndex: number;
+    message: string;
+  }
+    | {
+    kind: "invalid-operation";
+    severity: "error";
+    operationIndex: number;
+    message: string;
+  }
+    | {
+    kind: "resource-limit";
+    severity: "error";
+    resource:
+      | "operations"
+      | "encoded-bytes"
+      | "batch-versions"
+      | "pending-commits"
+      | "pending-operations"
+      | "pending-encoded-bytes"
+      | "paged-dirty-cells"
+      | "paged-reference-simulation"
+      | "sheet-rows"
+      | "sheet-columns"
+      | "sheet-cells"
+      | "local-paged-cells"
+      | "validation-checks";
+    actual: number;
+    max: number;
+    message: string;
+  }
+    | {
+    kind: "sheet-lifecycle";
+    severity: "error";
+    code: SheetLifecycleIssueCode;
+    sheet?: SheetId;
+    operationIndex: number;
+    message: string;
+  }
+    | {
+    kind: "pivot-output";
+    severity: "error";
+    pivotId: string;
+    range: Range;
+    operationIndex: number;
+    message: string;
+  };
+
+type MutationPolicyMode
+  export type MutationPolicyMode = "atomic"
+    | "partial";
+
+type NamedRangeSnapshot
+  export type NamedRangeSnapshot = NamedReferenceSnapshot
+    | NamedFormulaSnapshot;
+
+type OperationSource
+  export type OperationSource = "local"
+    | "remote";
+
+variable PIVOT_CALCULATED_FIELD_BASE
+  32768
+
+variable PIVOT_GROUP_FIELD_BASE
+  16384
+
+interface PackedCellBlock
+  export interface PackedCellBlock {
+    rowCount: number;
+    colCount: number;
+    values: CellScalar[];
+    formulas?: Array<[offset: number,
+      source: string]>;
+    refs?: Array<[offset: number,
+      target: CellAddress]>;
+    errors?: Array<[offset: number,
+      error: CellErrorCode]>;
+    styleTable?: CellStyle[];
+    styleIds?: number[];
+  }
+
+interface PagedStoreStats
+  export interface PagedStoreStats {
+    chunks: number;
+    loadedCells: number;
+    dirtyCells: number;
+    allocatedBytes: number;
+    dirtyAllocatedBytes: number;
+    fullyLoaded: boolean;
+  }
+
+interface PasteSpecialOptions
+  export interface PasteSpecialOptions {
+    paste?: PasteSpecialKind;
+    operation?: PasteSpecialOperation;
+    skipBlanks?: boolean;
+    transpose?: boolean;
+    link?: boolean;
+    ask?: boolean;
+  }
+
+interface PendingCommit
+  export interface PendingCommit {
+    documentId: string;
+    baseVersion: number;
+    clientMutationId: string;
+    readonly operations: readonly DocumentOp[];
+    readonly versionOperationCounts?: readonly number[];
+    readonly authorId?: string;
+    readonly restore?: RestoreProvenance;
+  }
+
+interface PersistenceAdapter
+  export interface PersistenceAdapter {
+    load(documentId: string, signal?: AbortSignal): Promise<WorkbookSnapshot>;
+    commit(request: PersistenceCommitRequest): Promise<PersistenceCommitResponse>;
+    commitBatch?(request: PersistenceBatchCommitRequest): Promise<PersistenceCommitResponse>;
+  }
+
+interface PersistenceBatchCommitRequest
+  export interface PersistenceBatchCommitRequest {
+    readonly versionOperationCounts: readonly number[];
+    readonly authorId?: string;
+    baseVersion: number;
+    clientMutationId: string;
+    documentId: string;
+    readonly operations: readonly DocumentOp[];
+    readonly restore?: RestoreProvenance;
+    signal?: AbortSignal;
+  }
+
+interface PersistenceCommitRequest
+  export interface PersistenceCommitRequest {
+    signal?: AbortSignal;
+    readonly authorId?: string;
+    baseVersion: number;
+    clientMutationId: string;
+    documentId: string;
+    readonly operations: readonly DocumentOp[];
+    readonly restore?: RestoreProvenance;
+    readonly versionOperationCounts?: readonly number[];
+  }
+
+type PersistenceCommitResponse
+  export type PersistenceCommitResponse =
+    | {
+    status: "applied";
+    version: number;
+    clientMutationId: string
+  }
+    | {
+    status: "duplicate";
+    version: number;
+    clientMutationId: string
+  }
+    | {
+    status: "conflict";
+    currentVersion: number;
+    operationsSinceBase?: readonly VersionedOperation[];
+    snapshot?: WorkbookSnapshot;
+  };
+
+class PersistenceError
+  class PersistenceError extends SheetwriteError {
+    constructor(code: PersistenceErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
+    code: PersistenceErrorCode;
+    name: "PersistenceError"
+  }
+
+type PersistenceErrorCode
+  export type PersistenceErrorCode =
+    | "aborted"
+    | "invalid-snapshot"
+    | "resource-limit"
+    | "not-found"
+    | "commit-rejected";
+
+type PivotAggregation
+  export type PivotAggregation =
+    | "SUM"
+    | "COUNT"
+    | "AVERAGE"
+    | "MIN"
+    | "MAX"
+    | "COUNTA"
+    | "DISTINCTCOUNT";
+
+interface PivotCalculatedField
+  export interface PivotCalculatedField {
+    name: string;
+    formula: string;
+  }
+
+type PivotDateGroupBy
+  export type PivotDateGroupBy =
+    | "years"
+    | "quarters"
+    | "months"
+    | "days"
+    | "hours"
+    | "minutes"
+    | "seconds";
+
+interface PivotDefinition
+  export interface PivotDefinition {
+    id: string;
+    name: string;
+    source: PivotSource;
+    anchor: {
+      row: number;
+      col: number
+    };
+    rows: number[];
+    columns: number[];
+    values: PivotValueField[];
+    filters?: PivotFilter[];
+    labelFilters?: PivotLabelFilter[];
+    valueFilters?: PivotValueFilter[];
+    sort?: PivotSort[];
+    groups?: PivotFieldGroup[];
+    calculatedFields?: PivotCalculatedField[];
+    style?: PivotStyle;
+    rowTotals?: boolean;
+    columnTotals?: boolean;
+    subtotals?: boolean;
+    layout?: PivotLayout;
+    autofitColumns?: boolean;
+    preserveFormatting?: boolean;
+    enableShowDetails?: boolean;
+    savedOutput?: {
+      rows: number;
+      cols: number;
+      cells: CellScalar[]
+    };
+  }
+
+type PivotFieldGroup
+  export type PivotFieldGroup = {
+    field: number;
+    name?: string
+  } & ( | {
+    dates: {
+      by: PivotDateGroupBy;
+      days?: number;
+      start?: number;
+      end?: number
+    }
+  } | {
+    numbers: {
+      by: number;
+      start?: number;
+      end?: number
+    }
+  } | {
+    items: {
+      name: string;
+      items: CellScalar[]
+    }[]
+  } );
+
+type PivotFieldType
+  export type PivotFieldType = "number"
+    | "text"
+    | "boolean"
+    | "mixed"
+    | "blank";
+
+interface PivotFilter
+  export interface PivotFilter {
+    field: number;
+    values: CellScalar[];
+  }
+
+interface PivotLabelFilter
+  export interface PivotLabelFilter {
+    field: number;
+    op: PivotLabelOp;
+    value: string | number;
+    to?: string | number;
+  }
+
+type PivotLabelOp
+  export type PivotLabelOp =
+    | "eq"
+    | "neq"
+    | "beginsWith"
+    | "notBeginsWith"
+    | "endsWith"
+    | "notEndsWith"
+    | "contains"
+    | "notContains"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "between"
+    | "notBetween";
+
+type PivotLayout
+  export type PivotLayout = "compact"
+    | "tabular";
+
+interface PivotResultView
+  export interface PivotResultView {
+    status: "ok"
+      | "error"
+      | "unavailable"
+      | "saved";
+    error?: string;
+    anchor: CellAddress;
+    rows: number;
+    cols: number;
+    headerRows: number;
+    labelCols: number;
+    cells: CellScalar[];
+  }
+
+interface PivotShowValues
+  export interface PivotShowValues {
+    calculation: PivotShowValuesAs;
+    baseField?: number;
+    baseItem?: {
+      item: CellScalar
+    }
+      | "previous"
+      | "next";
+  }
+
+type PivotShowValuesAs
+  export type PivotShowValuesAs =
+    | "percentOfGrandTotal"
+    | "percentOfColumnTotal"
+    | "percentOfRowTotal"
+    | "percentOf"
+    | "percentOfParentRowTotal"
+    | "percentOfParentColumnTotal"
+    | "percentOfParentTotal"
+    | "differenceFrom"
+    | "percentDifferenceFrom"
+    | "runningTotalIn"
+    | "percentRunningTotalIn"
+    | "rankSmallestToLargest"
+    | "rankLargestToSmallest"
+    | "index";
+
+interface PivotSort
+  export interface PivotSort {
+    axis: "rows"
+      | "columns";
+    field: number;
+    descending: boolean;
+    byValue?: {
+      value: number;
+      column?: CellScalar[]
+    };
+  }
+
+type PivotSource
+  export type PivotSource =
+    | {
+    range: Range;
+    invalid?: true
+  }
+    | {
+    table: WorkbookTableId;
+    invalid?: true
+  }
+    | {
+    model: {
+      table: WorkbookTableId;
+      fields: TableColumnRef[]
+    };
+    invalid?: true
+  };
+
+interface PivotSourceField
+  export interface PivotSourceField {
+    index: number;
+    header: string;
+    type: PivotFieldType;
+    automaticDateGroups: PivotDateGroupBy[];
+  }
+
+interface PivotStyle
+  export interface PivotStyle {
+    name?: string;
+    rowHeaders?: boolean;
+    columnHeaders?: boolean;
+    bandedRows?: boolean;
+    bandedColumns?: boolean;
+  }
+
+type PivotValueField
+  export type PivotValueField =
+    | {
+    field: number;
+    aggregation: PivotAggregation;
+    name?: string;
+    numberFormat?: string;
+    showValuesAs?: PivotShowValues;
+  }
+    | {
+    measure: string;
+    name?: string;
+    numberFormat?: string
+  };
+
+type PivotValueFilter
+  export type PivotValueFilter =
+    | {
+    field: number;
+    valueField: number;
+    op: PivotValueOp;
+    value: number;
+    to?: number;
+  }
+    | {
+    field: number;
+    valueField: number;
+    top: "top"
+      | "bottom";
+    count: number;
+    by: "items"
+      | "percent"
+      | "sum";
+  };
+
+type PivotValueOp
+  export type PivotValueOp = "eq"
+    | "neq"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "between"
+    | "notBetween";
+
+interface PowerQueryCodec
+  export interface PowerQueryCodec {
+    encode(queries: readonly SavedQuery[]): PowerQueryExport;
+    decode(section: string): PowerQueryImport;
+  }
+
+interface PowerQueryExport
+  export interface PowerQueryExport {
+    readonly section: string;
+    readonly members: readonly string[];
+    readonly losses: readonly PowerQueryLoss[];
+  }
+
+interface PowerQueryImport
+  export interface PowerQueryImport {
+    readonly queries: readonly SavedQuery[];
+    readonly unsupported: readonly PowerQueryUnsupported[];
+  }
+
+interface PowerQueryLoss
+  export interface PowerQueryLoss {
+    readonly query: string;
+    readonly step: number | null;
+    readonly code: string;
+  }
+
+interface PowerQueryUnsupported
+  export interface PowerQueryUnsupported {
+    readonly member: string;
+    readonly reason: string;
+    readonly detail: string;
+    readonly text: string;
+  }
+
+interface PresenceOverlay
+  export interface PresenceOverlay {
+    actorId: string;
+    displayName?: string;
+    color: string;
+    activeSheet: SheetId;
+    ranges: readonly Range[];
+  }
+
+interface ProtectedRange
+  export interface ProtectedRange {
+    id: string;
+    range: Range;
+    label?: string;
+    permissionKey?: string;
+  }
+
+interface ProtectionRequest
+  export interface ProtectionRequest {
+    protectedRange: Readonly<ProtectedRange>;
+    operation: Readonly<DocumentOp>;
+    commitReason: CommitReason;
+  }
+
+type ProtectionResolver
+  export type ProtectionResolver = (request: ProtectionRequest) => "allow"
+    | "deny";
+
+interface QueryAggregate
+  export interface QueryAggregate {
+    readonly id: string;
+    readonly name: string;
+    readonly op: "countRows"
+      | "count"
+      | "sum"
+      | "average"
+      | "min"
+      | "max";
+    readonly column?: string;
+  }
+
+type QueryCapability
+  export type QueryCapability =
+    | {
+    status: "complete"
+  }
+    | {
+    status: "incomplete";
+    loadedCells: number;
+    totalCells: number
+  };
+
+interface QueryColumnSpec
+  export interface QueryColumnSpec {
+    readonly id: string;
+    readonly name: string;
+    readonly type: QueryColumnType;
+  }
+
+type QueryColumnType
+  export type QueryColumnType = "number"
+    | "logical"
+    | "text"
+    | "date"
+    | "dateTime"
+    | "mixed";
+
+interface QueryCommands
+  export interface QueryCommands {
+    define(query: SavedQuery): string | null;
+    refresh(ids: readonly string[] | null, signal: AbortSignal): Promise<string | null>;
+  }
+
+type QueryJoinKind
+  export type QueryJoinKind =
+    | "inner"
+    | "left"
+    | "right"
+    | "full"
+    | "leftSemi"
+    | "rightSemi"
+    | "leftAnti"
+    | "rightAnti";
+
+type QueryPredicate
+  export type QueryPredicate =
+    | {
+    readonly kind: "compare";
+    readonly column: string;
+    readonly op: "eq"
+      | "neq"
+      | "lt"
+      | "lte"
+      | "gt"
+      | "gte";
+    readonly value: string | number | boolean | null;
+  }
+    | {
+    readonly kind: "isNull";
+    readonly column: string
+  }
+    | {
+    readonly kind: "contains";
+    readonly column: string;
+    readonly text: string
+  }
+    | {
+    readonly kind: "and"
+      | "or";
+    readonly predicates: readonly QueryPredicate[]
+  }
+    | {
+    readonly kind: "not";
+    readonly predicate: QueryPredicate
+  };
+
+type QueryStep
+  export type QueryStep =
+    | {
+    readonly kind: "filter";
+    readonly predicate: QueryPredicate
+  }
+    | {
+    readonly kind: "select";
+    readonly columns: readonly string[]
+  }
+    | {
+    readonly kind: "rename";
+    readonly columns: readonly (readonly [id: string,
+      name: string])[]
+  }
+    | {
+    readonly kind: "changeType";
+    readonly column: string;
+    readonly type: QueryColumnType;
+    readonly onError: "error"
+      | "null";
+  }
+    | {
+    readonly kind: "join";
+    readonly input: string;
+    readonly keys: readonly (readonly [left: string,
+      right: string])[];
+    readonly join: QueryJoinKind;
+  }
+    | {
+    readonly kind: "group";
+    readonly keys: readonly string[];
+    readonly aggregates: readonly QueryAggregate[];
+  }
+    | {
+    readonly kind: "unpivot";
+    readonly columns: readonly string[];
+    readonly attribute: {
+      readonly id: string;
+      readonly name: string
+    };
+    readonly value: {
+      readonly id: string;
+      readonly name: string
+    };
+  };
+
+variable REF_CYCLE
+  "#CYCLE!"
+
+variable RUNTIME_RESOURCE_SCHEMA_VERSION
+  2
+
+interface Range
+  export interface Range {
+    sheet: SheetId;
+    start: {
+      row: number;
+      col: number
+    };
+    end: {
+      row: number;
+      col: number
+    };
+  }
+
+interface RangeMutationAllocationStats
+  export interface RangeMutationAllocationStats {
+    readonly documentOperations: number;
+    readonly jsPatchObjects: number;
+    readonly ffiCalls: number;
+    readonly maxTransferredArrayLength: number;
+    readonly distinctStyleIds: number;
+    readonly historySnapshots: number;
+    readonly historySnapshotBytes: number;
+    readonly historyMaterializations: number;
+    readonly historyDisposals: number;
+    readonly styleDictionaryEntries: number;
+    readonly admissionReferenceEntriesScanned: number;
+    readonly admissionReferenceMapsMaterialized: number;
+  }
+
+type ReadonlyChartDefinition
+  export type ReadonlyChartDefinition = DeepReadonly<ChartDefinition>;
+
+type RelationshipStatus
+  export type RelationshipStatus =
+    | {
+    status: "ok";
+    unmatched: number
+  }
+    | {
+    status: "missingTable"
+  }
+    | {
+    status: "missingColumn"
+  }
+    | {
+    status: "typeMismatch";
+    side: "from"
+      | "to";
+    row: number
+  }
+    | {
+    status: "duplicateKey";
+    rows: [number,
+      number]
+  }
+    | {
+    status: "unavailable"
+  };
+
+interface RemoteOperationOptions
+  export interface RemoteOperationOptions {
+    commitReason?: CommitReason;
+    localReplay?: boolean;
+  }
+
+interface RemoteOperationSource
+  export interface RemoteOperationSource {
+    subscribe( listener: (operation: VersionedOperation) => void | Promise<void>, signal?: AbortSignal, ): undefined | (() => void);
+  }
+
+interface ReplaceChange
+  export interface ReplaceChange {
+    addr: CellAddress;
+    kind: "formula"
+      | "value"
+      | "note";
+    before: string;
+    after: string;
+  }
+
+interface ReplacePreview
+  export interface ReplacePreview {
+    changes: ReplaceChange[];
+    total: number;
+    formulas: number;
+  }
+
+interface ReplaceResult
+  export interface ReplaceResult {
+    replaced: number;
+    result: SearchResult;
+  }
+
+interface ResolvedCell
+  export interface ResolvedCell {
+    resolved: CellScalar;
+    style: CellStyle;
+    error?: CellErrorCode;
+  }
+
+type ResolvedHyperlinkTarget
+  export type ResolvedHyperlinkTarget =
+    | {
+    readonly kind: "external";
+    readonly href: string
+  }
+    | {
+    readonly kind: "internal";
+    readonly address: CellAddress
+  };
+
+interface ResourceOwnerBytes
+  export interface ResourceOwnerBytes {
+    readonly owner: string;
+    readonly logicalBytes: number;
+    readonly allocatedBytes: number;
+    readonly entries: number;
+    readonly measurement:
+      | "exact-capacity"
+      | "hash-capacity-v1"
+      | "typed-array-byte-length"
+      | "utf16-upper-bound"
+      | "entry-count-only";
+  }
+
+interface RestoreProvenance
+  export interface RestoreProvenance {
+    versionId: string;
+    scope: "workbook"
+      | "sheet"
+      | "range";
+  }
+
+interface RibbonConfig
+  export interface RibbonConfig {
+    mode?: RibbonMode;
+    compactWidth?: number;
+  }
+
+type RibbonMode
+  export type RibbonMode = "full"
+    | "compact"
+    | "auto";
+
+class RowBridge
+  class RowBridge {
+    constructor<Id extends RowBridgeId = RowBridgeId, Row extends Record<string, CellScalar> = Record<string, CellScalar>>(options: RowBridgeOptions<Row, Id>);
+    columnKeys: (sheet?: SheetId) => readonly string[];
+    project: (event: ChangeEvent, requestedOperations?: readonly DocumentOp[], transactionId?: string) => RowBridgeProjection<Id>;
+    reconcile: (input: RowBridgeReconciliationInput<Id>) => RowBridgeProjection<Id>;
+    rowIds: (sheet?: SheetId) => readonly (Id | null)[]
+  }
+
+interface RowBridgeCell
+  export interface RowBridgeCell<Id extends RowBridgeId = RowBridgeId> {
+    readonly sheet: SheetId;
+    readonly row: number;
+    readonly rowId: Id | null;
+    readonly col: number;
+    readonly columnKey: string | null;
+    readonly previous: CellValue | undefined;
+    readonly next: CellValue | undefined;
+  }
+
+interface RowBridgeClearDelta
+  export interface RowBridgeClearDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "clear";
+    readonly range: Range;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeColumn
+  export interface RowBridgeColumn<Row extends Record<string, CellScalar>> {
+    readonly key: keyof Row & string;
+  }
+
+type RowBridgeDelta
+  export type RowBridgeDelta<Id extends RowBridgeId = RowBridgeId> =
+    | RowBridgeCellDelta<Id>
+    | RowBridgeRangeDelta<Id>
+    | RowBridgeClearDelta<Id>
+    | RowBridgePasteDelta<Id>
+    | RowBridgeFillDelta<Id>
+    | RowBridgeRowStructureDelta<Id>
+    | RowBridgeMetadataDelta<Id>
+    | RowBridgeHostActionDelta<Id>
+    | RowBridgeUnprojectableDelta<Id>;
+
+interface RowBridgeFillDelta
+  export interface RowBridgeFillDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "fill";
+    readonly range: Range | null;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+type RowBridgeHandler
+  export type RowBridgeHandler<Id extends RowBridgeId = RowBridgeId> = ( projection: RowBridgeProjection<Id>, ) => void;
+
+interface RowBridgeHostActionDelta
+  export interface RowBridgeHostActionDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "host-action";
+    readonly action:
+      | "add-sheet"
+      | "remove-sheet"
+      | "rename-sheet"
+      | "move-sheet"
+      | "set-sheet-visibility";
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+type RowBridgeId
+  export type RowBridgeId = string
+    | number;
+
+interface RowBridgeInsertContext
+  export interface RowBridgeInsertContext {
+    readonly sheet: SheetId;
+    readonly at: number;
+    readonly offset: number;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeMetadataDelta
+  export interface RowBridgeMetadataDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "metadata";
+    readonly metadata:
+      | "column"
+      | "row"
+      | "sheet"
+      | "merge"
+      | "table"
+      | "validation"
+      | "hyperlink"
+      | "protected-range"
+      | "note"
+      | "named-range"
+      | "calculation"
+      | "relationship"
+      | "measure"
+      | "query"
+      | "chart"
+      | "pivot"
+      | "dashboard";
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeOptions
+  export interface RowBridgeOptions< Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId, > {
+    readonly columns: readonly RowBridgeColumn<Row>[];
+    readonly defaultRows: readonly Row[];
+    readonly getRowId: (row: Row, index: number) => Id;
+    readonly sheet?: SheetId;
+    readonly createRowId?: (context: RowBridgeInsertContext) => Id;
+    readonly maxRecentTransactions?: number;
+  }
+
+interface RowBridgePasteDelta
+  export interface RowBridgePasteDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "paste";
+    readonly range: Range | null;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeProjection
+  export interface RowBridgeProjection<Id extends RowBridgeId = RowBridgeId> {
+    readonly status: RowBridgeReconciliationStatus;
+    readonly transaction: RowBridgeTransaction;
+    readonly deltas: readonly RowBridgeDelta<Id>[];
+  }
+
+interface RowBridgeRangeDelta
+  export interface RowBridgeRangeDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "range";
+    readonly range: Range;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeReconciliationInput
+  export interface RowBridgeReconciliationInput<Id extends RowBridgeId = RowBridgeId> {
+    readonly status: RowBridgeReconciliationStatus;
+    readonly transactionId?: string;
+    readonly source?: OperationSource;
+    readonly version?: number;
+    readonly operations?: readonly DocumentOp[];
+    readonly requestedOperations?: readonly DocumentOp[];
+    readonly event?: ChangeEvent;
+    readonly commitReason?: CommitReason;
+    readonly _type?: Id;
+  }
+
+type RowBridgeReconciliationStatus
+  export type RowBridgeReconciliationStatus =
+    | "accepted"
+    | "transformed"
+    | "rejected"
+    | "out-of-order"
+    | "duplicate"
+    | "remote";
+
+interface RowBridgeRowStructureDelta
+  export interface RowBridgeRowStructureDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "row-structure";
+    readonly action: "insert"
+      | "delete"
+      | "move";
+    readonly sheet: SheetId;
+    readonly at: number;
+    readonly count: number;
+    readonly from?: number;
+    readonly to?: number;
+    readonly inserted: readonly (Id | null)[];
+    readonly removed: readonly (Id | null)[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeTransaction
+  export interface RowBridgeTransaction {
+    readonly id: string;
+    readonly source: OperationSource;
+    readonly commitReason: CommitReason;
+    readonly epoch: number | undefined;
+    readonly patches: readonly DocumentOp[];
+  }
+
+interface RowBridgeUnprojectableDelta
+  export interface RowBridgeUnprojectableDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "unprojectable";
+    readonly reason: string;
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+type RowData
+  export type RowData = Record<string, DataCell>;
+
+interface RowGroup
+  export interface RowGroup {
+    start: number;
+    end: number;
+    collapsed: boolean;
+  }
+
+interface RowMetadata
+  export interface RowMetadata {
+    height?: number;
+    hidden?: boolean;
+  }
+
+interface RuntimeMemoryObservation
+  export interface RuntimeMemoryObservation {
+    readonly usedJSHeapSize: number | null;
+    readonly arrayBufferBytes: number | null;
+    readonly externalBytes: number | null;
+    readonly browserBackingStoreBytes: number | null;
+  }
+
+type RuntimeResourceOperation
+  export type RuntimeResourceOperation =
+    | "startup"
+    | "scroll"
+    | "ingest"
+    | "edit"
+    | "dirty-clear"
+    | "formula-recompute"
+    | "auto-fit"
+    | "export"
+    | "snapshot"
+    | "persistence"
+    | "teardown";
+
+type RuntimeResourcePhase
+  export type RuntimeResourcePhase = "before"
+    | "peak"
+    | "settled"
+    | "after-destroy";
+
+interface RuntimeResourcePhaseDelta
+  export interface RuntimeResourcePhaseDelta {
+    readonly schemaVersion: typeof RUNTIME_RESOURCE_SCHEMA_VERSION;
+    readonly operation: RuntimeResourceOperation;
+    readonly from: RuntimeResourcePhase;
+    readonly to: RuntimeResourcePhase;
+    readonly owners: readonly ResourceOwnerDelta[];
+    readonly runtime: {
+      readonly usedJSHeapSize: number | null;
+      readonly arrayBufferBytes: number | null;
+      readonly externalBytes: number | null;
+      readonly browserBackingStoreBytes: number | null;
+    };
+  }
+
+interface RuntimeResourceSnapshot
+  export interface RuntimeResourceSnapshot {
+    readonly schemaVersion: typeof RUNTIME_RESOURCE_SCHEMA_VERSION;
+    readonly operation: RuntimeResourceOperation;
+    readonly phase: RuntimeResourcePhase;
+    readonly wasm: StoreMemoryBreakdown;
+    readonly jsOwners: readonly ResourceOwnerBytes[];
+    readonly boundary: readonly BoundaryOperationStats[];
+    readonly runtime: RuntimeMemoryObservation;
+    readonly totals: {
+      readonly logicalLiveBytes: number;
+      readonly allocatedCapacityBytes: number;
+    };
+  }
+
+variable SHEETWRITE_CLIPBOARD_MIME
+  "application/x-sheetwrite+json"
+
+variable SHEETWRITE_ERROR_CODES
+  readonly ["initialization-failed",
+    "initialization-required",
+    "engine-failed",
+    "datasource-request-failed",
+    "renderer-fallback",
+    "export-failed",
+    "xlsx-import-failed",
+    "optional-backend-unavailable",
+    "delimited-text-resource-limit",
+    "delimited-text-invalid-limit",
+    "xlsx-resource-limit",
+    "resource-limit",
+    "invalid-snapshot",
+    "invalid-history",
+    "invalid-scope",
+    "capacity",
+    "integrity",
+    "invalid-argument",
+    "aborted",
+    "not-found",
+    "commit-rejected",
+    "unavailable",
+    "blocked",
+    "quota",
+    "unsupported-schema",
+    "transaction",
+    "conflict",
+    "limit",
+    "invalid-limits",
+    "invalid-version",
+    "invalid-id",
+    "invalid-operations",
+    "operation-limit",
+    "payload-limit",
+    "response-id-mismatch",
+    "future-distance-limit",
+    "buffer-count-limit",
+    "buffer-operation-limit",
+    "buffer-byte-limit",
+    "pending-count-limit",
+    "pending-operation-limit",
+    "pending-byte-limit",
+    "late-echo",
+    "remote-operations-rejected",
+    "invalid-batch",
+    "batch-limit",
+    "pending-capacity",
+    "presence-failed",
+    "comment-failed",
+    "sync-failed",
+    "sync-storage-failed",
+    "incomplete-data",
+    "xlsx-invalid-options",
+    "unsafe-hyperlink",
+    "invalid-shortcut",
+    "shortcut-conflict",
+    "invalid-function"]
+
+variable SHEETWRITE_ERROR_OPERATIONS
+  readonly ["initialize",
+    "create-grid",
+    "engine",
+    "store",
+    "transaction",
+    "render",
+    "datasource-request",
+    "renderer-worker",
+    "xlsx-import",
+    "xlsx-export",
+    "delimited-parse",
+    "delimited-import",
+    "delimited-encode",
+    "delimited-export",
+    "delimited-options",
+    "snapshot-validate",
+    "snapshot-allocate",
+    "persistence",
+    "pending-storage",
+    "history",
+    "synchronize",
+    "presence",
+    "comment",
+    "query",
+    "row-bridge",
+    "resource-diagnostics",
+    "hyperlink-activate",
+    "keyboard-configure",
+    "chart-view",
+    "host-function",
+    "external-link"]
+
+variable STORE_MEMORY_HASH_ESTIMATE_VERSION
+  1
+
+variable STORE_MEMORY_PROTOCOL_VERSION
+  3
+
+interface SavedQuery
+  export interface SavedQuery {
+    readonly id: string;
+    readonly name: string;
+    readonly source: SavedQuerySource;
+    readonly steps: readonly QueryStep[];
+    readonly output?: SavedQueryOutput;
+  }
+
+interface SavedQueryOutput
+  export interface SavedQueryOutput {
+    readonly table: WorkbookTableId;
+    readonly tableName: string;
+    readonly anchor: CellAddress;
+  }
+
+type SavedQuerySource
+  export type SavedQuerySource =
+    | {
+    readonly kind: "csv";
+    readonly sourceId: string;
+    readonly locator?: string;
+    readonly columns: readonly QueryColumnSpec[];
+    readonly delimiter?: number;
+    readonly headers?: boolean;
+    readonly emptyIsNull?: boolean;
+  }
+    | {
+    readonly kind: "json";
+    readonly sourceId: string;
+    readonly locator?: string;
+    readonly columns: readonly QueryColumnSpec[];
+    readonly path?: readonly string[];
+  }
+    | {
+    readonly kind: "host";
+    readonly sourceId: string;
+    readonly columns: readonly QueryColumnSpec[];
+  };
+
+interface SearchOptions
+  export interface SearchOptions {
+    matchCase?: boolean;
+    wholeCell?: boolean;
+    lookIn?: "formulas"
+      | "values"
+      | "notes";
+    within?: "sheet"
+      | "workbook";
+    searchBy?: "rows"
+      | "columns";
+    sheet?: SheetId;
+    columns?: number[];
+  }
+
+interface SearchResult
+  export interface SearchResult {
+    query: string;
+    matches: CellAddress[];
+    active: number;
+  }
+
+type Selection
+  export type Selection =
+    | {
+    kind: "cell";
+    addr: CellAddress;
+  }
+    | {
+    kind: "range";
+    range: Range;
+    active?: CellAddress;
+  }
+    | {
+    kind: "row";
+    sheet: SheetId;
+    row: number;
+    active?: CellAddress;
+  }
+    | {
+    kind: "column";
+    sheet: SheetId;
+    col: number;
+    active?: CellAddress;
+  }
+    | {
+    kind: "multi";
+    ranges: Range[];
+    active?: CellAddress;
+  };
+
+interface SelectionSummary
+  export interface SelectionSummary {
+    readonly count: number;
+    readonly numericCount: number;
+    readonly errorCount: number;
+    readonly sum: number;
+    readonly average: number | null;
+    readonly min: number | null;
+    readonly max: number | null;
+  }
+
+interface Sheet
+  export interface Sheet {
+    id: SheetId;
+    name: string;
+    kind?: SheetKind;
+    dashboard?: Dashboard;
+    visibility?: SheetVisibility;
+    tabColor?: string;
+    columns: Column[];
+    rowCount: number;
+    rowHeights?: Map<number, number>;
+    hiddenRows?: Set<number>;
+    rowGroups?: RowGroup[];
+    conditionalFormats?: ConditionalFormatRule[];
+    hyperlinks?: CellHyperlink[];
+    validationRules?: DataValidationRule[];
+    protectedRanges?: ProtectedRange[];
+    notes?: CellNote[];
+    sortKeys?: SortKey[];
+    sortState?: WorkbookTableXmlElement;
+    filters?: Array<[col: number,
+      filter: ColumnFilter]>;
+    autoFilter?: AutoFilter;
+    merges?: MergeRange[];
+    frozenRows?: number;
+    frozenCols?: number;
+    activeCell?: {
+      row: number;
+      col: number
+    };
+    tables?: WorkbookTable[];
+    charts?: ChartDefinition[];
+    pivots?: PivotDefinition[];
+  }
+
+type SheetId
+  export type SheetId = string;
+
+type SheetKind
+  export type SheetKind = "worksheet"
+    | "dashboard";
+
+type SheetLifecycleIssueCode
+  export type SheetLifecycleIssueCode =
+    | SheetNameIssueCode
+    | "duplicate-sheet-id"
+    | "sheet-not-found"
+    | "invalid-sheet"
+    | "invalid-position"
+    | "last-visible-sheet";
+
+type SheetLifecycleResult
+  export type SheetLifecycleResult = ApplyTransactionResult & {
+    readonly sheet: SheetId
+  };
+
+type SheetNameIssueCode
+  export type SheetNameIssueCode =
+    | "blank"
+    | "too-long"
+    | "forbidden-character"
+    | "edge-apostrophe"
+    | "reserved"
+    | "duplicate";
+
+type SheetNameValidationResult
+  export type SheetNameValidationResult =
+    | {
+    readonly ok: true;
+    readonly name: string;
+    readonly key: string;
+  }
+    | {
+    readonly ok: false;
+    readonly code: SheetNameIssueCode;
+    readonly name: string;
+    readonly key: string;
+  };
+
+interface SheetSnapshot
+  export interface SheetSnapshot {
+    id: SheetId;
+    name: string;
+    order: number;
+    kind?: SheetKind;
+    dashboard?: Dashboard;
+    visibility?: SheetVisibility;
+    tabColor?: string;
+    rowCount: number;
+    columns: Column[];
+    frozenRows?: number;
+    frozenCols?: number;
+    activeCell?: {
+      row: number;
+      col: number
+    };
+    rowMeta?: Array<[row: number,
+      meta: RowMetadata]>;
+    merges?: MergeRange[];
+    conditionalFormats?: ConditionalFormatRule[];
+    hyperlinks?: CellHyperlink[];
+    validationRules?: DataValidationRule[];
+    protectedRanges?: ProtectedRange[];
+    notes?: CellNote[];
+    sortKeys?: SortKey[];
+    sortState?: WorkbookTableXmlElement;
+    filters?: Array<[col: number,
+      filter: ColumnFilter]>;
+    autoFilter?: AutoFilter;
+    rowGroups?: RowGroup[];
+    tables?: WorkbookTable[];
+    charts?: ChartDefinition[];
+    pivots?: PivotDefinition[];
+    cells: CellBlock[];
+  }
+
+type SheetVisibility
+  export type SheetVisibility = "visible"
+    | "hidden"
+    | "veryHidden";
+
+interface SheetwriteAddon
+  export interface SheetwriteAddon<Settings = unknown> {
+    readonly name: string;
+    setup?(context: SheetwriteAddonContext): void;
+    grid?(context: SheetwriteAddonGridContext<Settings>): (() => void) | void;
+  }
+
+interface SheetwriteAddonContext
+  export interface SheetwriteAddonContext {
+    charts(parts: SheetwriteChartParts): void;
+    xlsx(parts: SheetwriteXlsxParts): void;
+  }
+
+interface SheetwriteAddonGridContext
+  export interface SheetwriteAddonGridContext<Settings> {
+    readonly grid: Grid;
+    readonly settings: Settings | undefined;
+    queryCommands(commands: QueryCommands): () => void;
+    historyCommand(command: (action: "open" | "save") => void): void;
+    formulaSuggestions(suggester: FormulaSuggester): () => void;
+  }
+
+type SheetwriteAddonSettings
+  export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
+
+interface SheetwriteChartParts
+  export interface SheetwriteChartParts {
+    readonly views: ChartViewProviderFactory;
+    readonly renderer: ChartRendererFactory;
+  }
+
+interface SheetwriteEngine
+  export interface SheetwriteEngine {
+    CellStore: defaultEngine.EngineInstance["CellStore"];
+    load: typeof defaultEngine.load;
+    isLoaded: typeof defaultEngine.isLoaded;
+    createEngine: typeof defaultEngine.createEngine;
+    functionNames?: () => string[];
+  }
+
+class SheetwriteError
+  class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
+    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string | SheetwriteErrorMessage, options?: SheetwriteErrorOptions);
+    code: "aborted"
+      | "batch-limit"
+      | "blocked"
+      | "buffer-byte-limit"
+      | "buffer-count-limit"
+      | "buffer-operation-limit"
+      | "capacity"
+      | "comment-failed"
+      | "commit-rejected"
+      | "conflict"
+      | "datasource-request-failed"
+      | "delimited-text-invalid-limit"
+      | "delimited-text-resource-limit"
+      | "engine-failed"
+      | "export-failed"
+      | "future-distance-limit"
+      | "incomplete-data"
+      | "initialization-failed"
+      | "initialization-required"
+      | "integrity"
+      | "invalid-argument"
+      | "invalid-batch"
+      | "invalid-function"
+      | "invalid-history"
+      | "invalid-id"
+      | "invalid-limits"
+      | "invalid-operations"
+      | "invalid-scope"
+      | "invalid-shortcut"
+      | "invalid-snapshot"
+      | "invalid-version"
+      | "late-echo"
+      | "limit"
+      | "not-found"
+      | "operation-limit"
+      | "optional-backend-unavailable"
+      | "payload-limit"
+      | "pending-byte-limit"
+      | "pending-capacity"
+      | "pending-count-limit"
+      | "pending-operation-limit"
+      | "presence-failed"
+      | "quota"
+      | "remote-operations-rejected"
+      | "renderer-fallback"
+      | "resource-limit"
+      | "response-id-mismatch"
+      | "shortcut-conflict"
+      | "sync-failed"
+      | "sync-storage-failed"
+      | "transaction"
+      | "unavailable"
+      | "unsafe-hyperlink"
+      | "unsupported-schema"
+      | "xlsx-import-failed"
+      | "xlsx-invalid-options"
+      | "xlsx-resource-limit";
+    context?: Readonly<Record<string, SheetwriteErrorContextValue>> | undefined;
+    messageId?: string | undefined;
+    name: string;
+    operation: "chart-view"
+      | "comment"
+      | "create-grid"
+      | "datasource-request"
+      | "delimited-encode"
+      | "delimited-export"
+      | "delimited-import"
+      | "delimited-options"
+      | "delimited-parse"
+      | "engine"
+      | "external-link"
+      | "history"
+      | "host-function"
+      | "hyperlink-activate"
+      | "initialize"
+      | "keyboard-configure"
+      | "pending-storage"
+      | "persistence"
+      | "presence"
+      | "query"
+      | "render"
+      | "renderer-worker"
+      | "resource-diagnostics"
+      | "row-bridge"
+      | "snapshot-allocate"
+      | "snapshot-validate"
+      | "store"
+      | "synchronize"
+      | "transaction"
+      | "xlsx-export"
+      | "xlsx-import";
+    retryable?: boolean | undefined;
+    toJSON: () => SheetwriteErrorEnvelope
+  }
+
+type SheetwriteErrorCode
+  export type SheetwriteErrorCode = (typeof SHEETWRITE_ERROR_CODES)[number];
+
+type SheetwriteErrorContext
+  export type SheetwriteErrorContext = Readonly<Record<string, SheetwriteErrorContextValue>>;
+
+type SheetwriteErrorContextValue
+  export type SheetwriteErrorContextValue =
+    | null
+    | string
+    | number
+    | boolean
+    | readonly SheetwriteErrorContextValue[]
+    | {
+    readonly [key: string]: SheetwriteErrorContextValue
+  };
+
+interface SheetwriteErrorEnvelope
+  export interface SheetwriteErrorEnvelope {
+    readonly name: string;
+    readonly message: string;
+    readonly messageId?: string;
+    readonly code: SheetwriteErrorCode;
+    readonly operation: SheetwriteErrorOperation;
+    readonly context?: SheetwriteErrorContext;
+    readonly retryable?: boolean;
+  }
+
+interface SheetwriteErrorMessage
+  export interface SheetwriteErrorMessage {
+    readonly id: string;
+    readonly text: string;
+  }
+
+type SheetwriteErrorOperation
+  export type SheetwriteErrorOperation = (typeof SHEETWRITE_ERROR_OPERATIONS)[number];
+
+interface SheetwriteErrorOptions
+  export interface SheetwriteErrorOptions extends ErrorOptions {
+    context?: SheetwriteErrorContext;
+    retryable?: boolean;
+  }
+
+class SheetwriteStore
+  class SheetwriteStore implements Store {
+    constructor(workbook: Workbook, data?: ColumnarData, options?: SheetwriteStoreOptions);
+    acknowledgeOperations: (operations: readonly DocumentOp[], storageRevision?: bigint) => void;
+    aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
+    applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
+    areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
+    canApplyLocally: (patch: DocumentOp) => boolean;
+    captureRangeHistory: (input: Range) => CompactRangeHistory | null;
+    clearView: (sheet: SheetId) => ApplyTransactionResult;
+    columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
+    dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
+    dataRowAt: (sheet: SheetId, viewRow: number) => number;
+    dispose: () => void;
+    distinctValues: (sheet: SheetId, col: number, limit?: number) => CellScalar[];
+    ensureColumns: (sheet: SheetId, columns: readonly Column[]) => void;
+    exportSnapshot: () => WorkbookSnapshot;
+    filterBy: (sheet: SheetId, col: number, needle: string) => ApplyTransactionResult;
+    getCell: (addr: CellAddress) => ResolvedCell;
+    getCellLoadState: (addr: CellAddress) => CellLoadState;
+    getClipboardWindow: (sheet: SheetId, viewRows: {
+      start: number;
+      end: number;
+    }, cols: readonly number[], options?: {
+      readonly dataRows?: boolean;
+    }) => ClipboardWindowView;
+    getDashboard: (sheet: SheetId) => Dashboard | null;
+    getDataWindow: (sheet: SheetId, rows: {
+      start: number;
+      end: number;
+    }, cols: readonly number[]) => VisibleWindowView;
+    getFormula: (addr: CellAddress) => string | null;
+    getFormulaMatrixResourcePeak: () => TransientResourcePeak;
+    getMeasureStatus: (id: string) => MeasureStatus;
+    getMeasures: () => Measure[];
+    getPagedStats: (sheet: SheetId) => PagedStoreStats;
+    getPivotFields: (sheet: SheetId, id: string) => PivotSourceField[];
+    getPivotResult: (sheet: SheetId, id: string) => PivotResultView | null;
+    getPivots: (sheet?: SheetId) => PivotDefinition[];
+    getRangeMutationAllocationStats: () => RangeMutationAllocationStats;
+    getRefTarget: (addr: CellAddress) => CellAddress | null;
+    getRelationshipStatus: (id: string) => RelationshipStatus;
+    getRelationships: () => TableRelationship[];
+    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => RuntimeResourceSnapshot;
+    getSpillAnchor: (addr: CellAddress) => CellAddress | null;
+    getVisibleWindow: (sheet: SheetId, rows: {
+      start: number;
+      end: number;
+    }, cols: readonly number[]) => VisibleWindowView;
+    getWorkbook: () => Workbook;
+    groupRows: (sheet: SheetId, start: number, end: number) => ApplyTransactionResult;
+    hasView: (sheet: SheetId) => boolean;
+    hiddenRows: (sheet: SheetId) => number[];
+    hideRows: (sheet: SheetId, rows: readonly number[]) => ApplyTransactionResult;
+    isPaged: (sheet: SheetId) => boolean;
+    isRangeFullyLoaded: (input: Range) => boolean;
+    loadPage: (sheet: SheetId, start: number, columns: readonly DataSourceColumnBand[], rows: readonly RowData[], protect?: (addr: CellAddress) => boolean) => void;
+    on: (_evt: "change", fn: ChangeListener) => () => void;
+    queryCapability: (sheet: SheetId) => QueryCapability;
+    recalculateVolatile: (now?: Date) => void;
+    removeDashboardItem: (sheet: SheetId, id: string) => ApplyTransactionResult;
+    removeMeasure: (id: string) => ApplyTransactionResult;
+    removePivot: (id: string, sheet?: SheetId) => ApplyTransactionResult;
+    removeRelationship: (id: string) => ApplyTransactionResult;
+    removeSheetFormulaIdentity: (sheet: SheetId) => boolean;
+    renameSheetFormulaIdentity: (sheet: SheetId, name: string) => boolean;
+    replaceSnapshot: (snapshot: WorkbookSnapshot) => void;
+    resetFormulaMatrixResourcePeak: () => void;
+    resetRangeMutationAllocationStats: () => void;
+    resetRuntimeResourceAccounting: () => void;
+    rowGroups: (sheet: SheetId) => readonly RowGroup[];
+    searchCells: (sheet: SheetId, query: string, opts?: {
+      matchCase?: boolean;
+      wholeCell?: boolean;
+      columns?: number[];
+      lookIn?: "formulas"
+        | "values";
+    }) => CellAddress[];
+    searchCellsFlat: (sheet: SheetId, query: string, opts?: {
+      matchCase?: boolean;
+      wholeCell?: boolean;
+      columns?: number[];
+      lookIn?: "formulas"
+        | "values";
+    }) => Uint32Array;
+    setColumnFilter: (sheet: SheetId, col: number, filter: ColumnFilter | null) => ApplyTransactionResult;
+    setDashboardItem: (sheet: SheetId, item: DashboardItem) => ApplyTransactionResult;
+    setDetailedChangeCapture: (enabled: boolean) => void;
+    setGroupCollapsed: (sheet: SheetId, start: number, collapsed: boolean) => ApplyTransactionResult;
+    setMeasure: (measure: Measure) => ApplyTransactionResult;
+    setPivot: (pivot: PivotDefinition, sheet?: SheetId) => ApplyTransactionResult;
+    setProtectionResolver: (resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode) => void;
+    setRelationship: (relationship: TableRelationship) => ApplyTransactionResult;
+    setViewSort: (sheet: SheetId, keys: readonly SortKey[]) => ApplyTransactionResult;
+    showRows: (sheet: SheetId, rows?: readonly number[]) => ApplyTransactionResult;
+    sortRange: (range: Range, keys: readonly SortKey[], options?: {
+      hasHeader?: boolean;
+    }) => ApplyTransactionResult;
+    ungroupRows: (sheet: SheetId, start: number, end: number) => ApplyTransactionResult;
+    viewRowCount: (sheet: SheetId) => number;
+    viewRowOf: (sheet: SheetId, dataRow: number) => number | null;
+    withResourceOperation: <T>(operation: RuntimeResourceOperation, run: () => T) => T;
+    static fromSnapshot: (input: unknown, options?: SheetwriteStoreOptions) => SheetwriteStore
+  }
+
+interface SheetwriteStoreOptions
+  export interface SheetwriteStoreOptions {
+    snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
+    transactionResourceLimits?: Partial<TransactionResourceLimits>;
+    cacheBytes?: number;
+    chunkRows?: number;
+    dirtyCellLimit?: number;
+    mutationPolicy?: MutationPolicyMode;
+    protectionResolver?: ProtectionResolver;
+    referenceSimulationLimit?: number;
+    storage?: "dense"
+      | "paged";
+  }
+
+interface SheetwriteXlsxParts
+  export interface SheetwriteXlsxParts {
+    readonly workbook?: XlsxWorkbookBackend;
+    readonly tableImport?: XlsxTableImportBackend;
+    readonly tableExport?: XlsxTableExportBackend;
+  }
+
+interface SnapshotCell
+  export interface SnapshotCell {
+    rowOffset: number;
+    colOffset: number;
+    value: CellValue;
+    style?: CellStyle;
+  }
+
+type SnapshotGridOptions
+  export type SnapshotGridOptions = Omit<GridOptions, "workbook" | "data"> & {
+    snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
+  };
+
+class SnapshotResourceError
+  class SnapshotResourceError extends SheetwriteError {
+    constructor(resource: keyof SnapshotResourceLimits, limit: number, actual: number, options?: ErrorOptions);
+    actual: number;
+    code: "resource-limit";
+    limit: number;
+    name: "SnapshotResourceError";
+    resource: keyof SnapshotResourceLimits
+  }
+
+interface SnapshotResourceLimits
+  export interface SnapshotResourceLimits {
+    maxSheets: number;
+    maxRowsPerSheet: number;
+    maxColumnsPerSheet: number;
+    maxMetadataEntries: number;
+    maxSerializedBytes: number;
+    maxLogicalCellsPerSheet: number;
+    maxDenseCells: number;
+    maxLocalPagedCells: number;
+  }
+
+type SnapshotStorageMode
+  export type SnapshotStorageMode = "dense"
+    | "paged";
+
+class SnapshotValidationError
+  class SnapshotValidationError extends SheetwriteError {
+    constructor(errors: readonly DocumentValidationError[], options?: ErrorOptions);
+    code: "invalid-snapshot";
+    errors: readonly DocumentValidationError[];
+    name: "SnapshotValidationError"
+  }
+
+interface SnapshotValidationOptions
+  export interface SnapshotValidationOptions {
+    storage?: SnapshotStorageMode;
+    resourceLimits?: Partial<SnapshotResourceLimits>;
+  }
+
+interface SortKey
+  export interface SortKey {
+    col: number;
+    ascending: boolean;
+  }
+
+interface Store
+  export interface Store {
+    getWorkbook(): Workbook;
+    getCell(addr: CellAddress): ResolvedCell;
+    getFormula(addr: CellAddress): string | null;
+    getSpillAnchor(addr: CellAddress): CellAddress | null;
+    getRefTarget(addr: CellAddress): CellAddress | null;
+    recalculateVolatile(now?: Date): void;
+    getVisibleWindow( sheet: SheetId, rows: {
+      start: number;
+      end: number
+    }, cols: readonly number[], ): VisibleWindowView;
+    getDataWindow?( sheet: SheetId, rows: {
+      start: number;
+      end: number
+    }, cols: readonly number[], ): VisibleWindowView;
+    getClipboardWindow?( sheet: SheetId, viewRows: {
+      start: number;
+      end: number
+    }, cols: readonly number[], options?: {
+      readonly dataRows?: boolean
+    }, ): ClipboardWindowView;
+    ensureColumns(sheet: SheetId, columns: readonly Column[]): void;
+    applyTransaction( tx: Transaction, options?: TransactionApplicationOptions, ): ApplyTransactionResult;
+    setProtectionResolver?(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
+    on(evt: "change", fn: (event: ChangeEvent) => void): () => void;
+    setDetailedChangeCapture?(enabled: boolean): void;
+    queryCapability?(sheet: SheetId): QueryCapability;
+    getCellLoadState?(addr: CellAddress): CellLoadState;
+    acknowledgeOperations?(operations: readonly DocumentOp[], storageRevision?: bigint): void;
+    exportSnapshot?(): WorkbookSnapshot;
+    viewRowCount(sheet: SheetId): number;
+  }
+
+interface StoreMemoryBreakdown
+  export interface StoreMemoryBreakdown {
+    readonly protocolVersion: typeof STORE_MEMORY_PROTOCOL_VERSION;
+    readonly hashTableEstimateVersion: typeof STORE_MEMORY_HASH_ESTIMATE_VERSION;
+    readonly owners: readonly ResourceOwnerBytes[];
+    readonly logicalLiveBytes: number;
+    readonly allocatedCapacityBytes: number;
+    readonly wasmCommittedBytes: number | null;
+    readonly allocatorMarginBytes: number | null;
+    readonly unaccountedBytes: number;
+  }
+
+interface SyncMutationRecord
+  export interface SyncMutationRecord {
+    status: SyncMutationStatus;
+    readonly authorId?: string;
+    baseVersion: number;
+    clientMutationId: string;
+    documentId: string;
+    readonly operations: readonly DocumentOp[];
+    readonly restore?: RestoreProvenance;
+    readonly versionOperationCounts?: readonly number[];
+  }
+
+type SyncMutationStatus
+  export type SyncMutationStatus =
+    | "persisting"
+    | "pending"
+    | "sending"
+    | "conflicted"
+    | "storage-error";
+
+interface TableColumnRef
+  export interface TableColumnRef {
+    table: WorkbookTableId;
+    column: string;
+  }
+
+interface TableRelationship
+  export interface TableRelationship {
+    id: string;
+    from: TableColumnRef;
+    to: TableColumnRef;
+  }
+
+interface Theme
+  export interface Theme {
+    font: string;
+    bg: string;
+    fg: string;
+    gridLine: string;
+    headerBg: string;
+    headerFg: string;
+    accent: string;
+    selection: string;
+    selectionBorder: string;
+    rowHeight: number;
+    headerHeight: number;
+    rowHeaderWidth: number;
+    searchMatch: string;
+    searchActiveMatch: string;
+    highlight: string;
+  }
+
+type ToolbarActionName
+  export type ToolbarActionName =
+    | "bold"
+    | "italic"
+    | "underline"
+    | "strikethrough"
+    | "alignLeft"
+    | "alignCenter"
+    | "alignRight"
+    | "alignTop"
+    | "alignMiddle"
+    | "alignBottom"
+    | "wrap"
+    | "textColor"
+    | "fillColor"
+    | "border"
+    | "clearFormat"
+    | "merge"
+    | "unmerge"
+    | "sortAsc"
+    | "sortDesc"
+    | "filter"
+    | "exportCsv"
+    | "exportXlsx"
+    | "importXlsx"
+    | "versionHistory"
+    | "saveVersion"
+    | "newDashboard"
+    | "showHideNote"
+    | "showAllNotes"
+    | "undo"
+    | "redo"
+    | "separator";
+
+type ToolbarIcon
+  export type ToolbarIcon = string
+    | Node
+    | (() => Node);
+
+interface ToolbarItem
+  export interface ToolbarItem {
+    action?: ToolbarActionName;
+    onClick?: (grid: Grid) => void;
+    icon?: ToolbarIcon;
+    title?: string;
+  }
+
+interface Transaction
+  export interface Transaction {
+    patches: DocumentOp[];
+    epoch?: number;
+  }
+
+interface TransactionApplicationOptions
+  export interface TransactionApplicationOptions {
+    source?: OperationSource;
+    commitReason?: CommitReason;
+    localReplay?: boolean;
+  }
+
+interface TransactionResourceLimits
+  export interface TransactionResourceLimits {
+    maxOperations: number;
+    maxEncodedBytes: number;
+  }
+
+type TransactionResourceValidationResult
+  export type TransactionResourceValidationResult =
+    | {
+    ok: true;
+    operationCount: number;
+    encodedBytes: number;
+  }
+    | {
+    ok: false;
+    issue: Extract<MutationIssue, {
+      kind: "resource-limit"
+    } | {
+      kind: "invalid-operation"
+    }>;
+  };
+
+interface TransientResourcePeak
+  export interface TransientResourcePeak {
+    readonly owner: string;
+    readonly peakBytes: number;
+    readonly allocations: number;
+    readonly measurement: "instrumented-operation-peak";
+  }
+
+type ValidationErrorStyle
+  export type ValidationErrorStyle = "stop"
+    | "warning"
+    | "information";
+
+type ValidationPolicy
+  export type ValidationPolicy = "reject"
+    | "warn"
+    | "allow";
+
+interface VersionBatchMember
+  export interface VersionBatchMember {
+    index: number;
+    count: number;
+  }
+
+interface VersionedOperation
+  export interface VersionedOperation {
+    version: number;
+    readonly operations: readonly DocumentOp[];
+    clientMutationId?: string;
+    batch?: VersionBatchMember;
+    authorId?: string;
+    committedAt?: number;
+  }
+
+interface VisibleWindowView
+  export interface VisibleWindowView {
+    sheet: SheetId;
+    rows: {
+      start: number;
+      end: number
+    };
+    cols: readonly number[];
+    values: ArrayLike<CellScalar>;
+    styleIds: Uint32Array;
+    styles: readonly CellStyle[];
+    valueKinds?: Uint8Array;
+    numberValues?: Float64Array;
+    stringPoolEpoch: number;
+    stringPoolIds?: Uint32Array;
+    stringLocalIds?: Int32Array;
+    stringPoolUpdateIds?: Uint32Array;
+    stringPoolUpdateValues?: readonly string[];
+    localStrings?: readonly string[];
+    ffiCalls?: number;
+    ffiBoundaryCalls?: number;
+    ffiInputBytes?: number;
+    ffiOutputBytes?: number;
+    ffiLargestTransferBytes?: number;
+  }
+
+variable WASM_MEMORY_OWNERS
+  readonly ["wasm.dense.kinds",
+    "wasm.dense.payloads",
+    "wasm.dense.styles",
+    "wasm.paged.kinds",
+    "wasm.paged.payloads",
+    "wasm.paged.styles",
+    "wasm.paged.loaded-bitmaps",
+    "wasm.paged.dirty-bitmaps",
+    "wasm.paged.indexes",
+    "wasm.string-pool.utf8",
+    "wasm.string-pool.spans",
+    "wasm.string-index",
+    "wasm.formulas",
+    "wasm.dependency-nodes",
+    "wasm.dependency-edges",
+    "wasm.sheet-indexes-metadata",
+    "wasm.spill-ranges",
+    "wasm.spill-owners",
+    "wasm.spill-blockers"]
+
+variable WORKBOOK_SCHEMA_VERSION
+  1
+
+type WasmMemoryOwner
+  export type WasmMemoryOwner = (typeof WASM_MEMORY_OWNERS)[number];
+
+interface Workbook
+  export interface Workbook {
+    sheets: Sheet[];
+    activeSheet: SheetId;
+    namedRanges?: NamedRangeSnapshot[];
+    xlsxSource?: XlsxSourceSnapshot;
+    calculation?: CalculationSettings;
+    defaultFont?: WorkbookFont;
+    dataModel?: DataModel;
+    queries?: SavedQuery[];
+    externalLinks?: ExternalLink[];
+  }
+
+interface WorkbookFont
+  export interface WorkbookFont {
+    fontFamily: string;
+    fontSize: number;
+  }
+
+interface WorkbookSnapshot
+  export interface WorkbookSnapshot {
+    schemaVersion: 1;
+    documentId?: string;
+    version?: number;
+    workbook: {
+      activeSheet: SheetId;
+      namedRanges?: NamedRangeSnapshot[];
+      xlsxSource?: XlsxSourceSnapshot;
+      calculation?: CalculationSettings;
+      defaultFont?: WorkbookFont;
+      dataModel?: DataModel;
+      queries?: SavedQuery[];
+      externalLinks?: ExternalLink[];
+    };
+    sheets: SheetSnapshot[];
+  }
+
+interface WorkbookTable
+  export interface WorkbookTable {
+    id: WorkbookTableId;
+    name: string;
+    range: Range;
+    columns: WorkbookTableColumn[];
+    headerRow: boolean;
+    totalsRow: boolean;
+    style?: WorkbookTableStyle;
+    autoFilter?: WorkbookTableXmlElement;
+    sortState?: WorkbookTableXmlElement;
+    unsupportedFeatures?: WorkbookTableUnsupportedFeature[];
+  }
+
+interface WorkbookTableColumn
+  export interface WorkbookTableColumn {
+    id: string;
+    name: string;
+    totalsRowLabel?: string;
+    totalsRowFunction?: WorkbookTableTotalsFunction;
+    totalsRowFormula?: WorkbookTableXmlElement;
+    calculatedColumnFormula?: WorkbookTableXmlElement;
+    filter?: ColumnFilter;
+  }
+
+type WorkbookTableId
+  export type WorkbookTableId = string;
+
+type WorkbookTableNameIssueCode
+  export type WorkbookTableNameIssueCode =
+    | "empty"
+    | "too-long"
+    | "invalid-characters"
+    | "cell-reference"
+    | "duplicate";
+
+type WorkbookTableNameValidationResult
+  export type WorkbookTableNameValidationResult =
+    | {
+    ok: true;
+    name: string
+  }
+    | {
+    ok: false;
+    code: WorkbookTableNameIssueCode
+  };
+
+interface WorkbookTablePatch
+  export interface WorkbookTablePatch {
+    name?: string;
+    range?: Range;
+    columns?: WorkbookTableColumn[];
+    headerRow?: boolean;
+    totalsRow?: boolean;
+    style?: WorkbookTableStyle | null;
+    autoFilter?: WorkbookTableXmlElement | null;
+    sortState?: WorkbookTableXmlElement | null;
+    unsupportedFeatures?: WorkbookTableUnsupportedFeature[];
+  }
+
+interface WorkbookTableResourceLimits
+  export interface WorkbookTableResourceLimits {
+    maxTables: number;
+    maxColumnsPerTable: number;
+    maxNameLength: number;
+    maxIdLength: number;
+    maxStyleNameLength: number;
+    maxUnsupportedFeaturesPerTable: number;
+  }
+
+interface WorkbookTableStyle
+  export interface WorkbookTableStyle {
+    name?: string;
+    showFirstColumn?: boolean;
+    showLastColumn?: boolean;
+    showRowStripes?: boolean;
+    showColumnStripes?: boolean;
+  }
+
+type WorkbookTableTotalsFunction
+  export type WorkbookTableTotalsFunction =
+    | "none"
+    | "sum"
+    | "min"
+    | "max"
+    | "average"
+    | "count"
+    | "countNums"
+    | "stdDev"
+    | "var"
+    | "custom";
+
+type WorkbookTableUnsupportedFeature
+  export type WorkbookTableUnsupportedFeature =
+    | "auto-filter"
+    | "sort-state"
+    | "calculated-columns"
+    | "totals-functions"
+    | "query-table"
+    | "external-data"
+    | "extensions";
+
+interface WorkbookTableXmlElement
+  export interface WorkbookTableXmlElement {
+    name: string;
+    attributes: Record<string, string>;
+    text: string;
+    children: WorkbookTableXmlElement[];
+    differentialStyle?: CellStyle;
+  }
+
+interface XlsxFormulaEngine
+  export interface XlsxFormulaEngine {
+    convert(formulas: string[], direction: "import" | "import-legacy" | "export"): string[];
+    arrayFormulas(formulas: string[]): Uint32Array;
+    lexes(formula: string): boolean;
+    copy(formula: string, rowDelta: number, colDelta: number): string;
+    refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
+  }
+
+class XlsxResourceError
+  class XlsxResourceError extends SheetwriteError {
+    constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
+    actual: number;
+    code: "xlsx-resource-limit";
+    limit: number;
+    name: "XlsxResourceError";
+    resource: keyof XlsxResourceLimits
+  }
+
+interface XlsxResourceLimits
+  export interface XlsxResourceLimits {
+    maxInputBytes: number;
+    maxOutputBytes: number;
+    maxArchiveEntries: number;
+    maxEntryUncompressedBytes: number;
+    maxTotalUncompressedBytes: number;
+    maxPreservedBytes: number;
+    maxCompressionRatio: number;
+    maxSheets: number;
+    maxRowsPerSheet: number;
+    maxColumnsPerSheet: number;
+    maxCells: number;
+    maxMerges: number;
+    maxSharedStrings: number;
+    maxStyles: number;
+    maxXmlElements: number;
+    maxXmlDepth: number;
+    maxXmlAttributesPerElement: number;
+    maxXmlTextBytes: number;
+  }
+
+interface XlsxSourceDependency
+  export interface XlsxSourceDependency {
+    readonly sheetId: SheetId;
+    readonly name: string;
+    readonly scope: "layout"
+      | "values";
+    readonly digest: string;
+  }
+
+interface XlsxSourceGraph
+  export interface XlsxSourceGraph {
+    readonly owner: "root"
+      | "workbook"
+      | "sheet";
+    readonly sheetId?: SheetId;
+    readonly type: string;
+    readonly target: string;
+    readonly cacheId?: string;
+    readonly queries?: string;
+    readonly externalLink?: string;
+    readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
+    readonly links?: XlsxSourceLinks;
+    readonly parts: readonly string[];
+    readonly dependencies: readonly XlsxSourceDependency[];
+  }
+
+interface XlsxSourceLinks
+  export interface XlsxSourceLinks {
+    readonly table?: string;
+    readonly columns?: readonly string[];
+    readonly sheets?: readonly SheetId[];
+  }
+
+interface XlsxSourcePart
+  export interface XlsxSourcePart {
+    readonly name: string;
+    readonly contentType: string;
+    readonly method: 0 | 8;
+    readonly crc32: number;
+    readonly uncompressedSize: number;
+    readonly data: string;
+  }
+
+interface XlsxSourceSnapshot
+  export interface XlsxSourceSnapshot {
+    readonly parts: readonly XlsxSourcePart[];
+    readonly graphs: readonly XlsxSourceGraph[];
+    readonly dropped?: readonly string[];
+  }
+
+interface XlsxTableExportBackend
+  export interface XlsxTableExportBackend {
+    name: string;
+    toXlsxTable(workbook: Workbook, store: Store, options?: XlsxWorkbookOptions): Promise<Uint8Array>;
+    toXlsxTableStream?( workbook: Workbook, store: Store, options?: XlsxWorkbookOptions, ): AsyncIterable<Uint8Array>;
+  }
+
+interface XlsxTableImportBackend
+  export interface XlsxTableImportBackend {
+    name: string;
+    fromXlsxTable( data: ArrayBuffer | Uint8Array, options?: XlsxWorkbookOptions, ): Promise<ColumnarData>;
+  }
+
+interface XlsxUnsupportedQuery
+  export interface XlsxUnsupportedQuery {
+    readonly member: string;
+    readonly reason: string;
+  }
+
+interface XlsxWorkbookBackend
+  export interface XlsxWorkbookBackend {
+    name: string;
+    toXlsxWorkbook( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): Promise<Uint8Array>;
+    fromXlsxWorkbook( data: ArrayBuffer | Uint8Array, options?: XlsxWorkbookOptions, ): Promise<WorkbookSnapshot>;
+    toXlsxWorkbookStream?( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): AsyncIterable<Uint8Array>;
+    fromXlsxWorkbookFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<WorkbookSnapshot>;
+    verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
+  }
+
+interface XlsxWorkbookExportContext
+  export interface XlsxWorkbookExportContext {
+    readonly sourceTracked?: boolean;
+    readonly dashboards?: readonly DashboardExport[];
+    readonly pivotOutputs?: readonly DashboardExport[];
+    readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
+    readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
+    readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
+    readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
+  }
+
+interface XlsxWorkbookOptions
+  export interface XlsxWorkbookOptions {
+    signal?: AbortSignal;
+    maxCells?: number;
+    resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;
+    onWarning?: (warning: XlsxWorkbookWarning) => void;
+    powerQuery?: PowerQueryCodec;
+    compression?: "deterministic"
+      | "native";
+  }
+
+interface XlsxWorkbookWarning
+  export interface XlsxWorkbookWarning {
+    code:
+      | "boolean-literal"
+      | "rich-text"
+      | "hyperlink"
+      | "unsupported-cell-value"
+      | "unsupported-feature"
+      | "external-relationship"
+      | "external-formula"
+      | "format-loss"
+      | "validation-loss"
+      | "invalid-metadata"
+      | "query-loss";
+    message: string;
+    sheet?: string;
+    cell?: string;
+    name?: string;
+    part?: string;
+  }
+
+function assertRuntimeResourceSnapshot
+  (snapshot: RuntimeResourceSnapshot): void
+
+function assertWorkbookTables
+  (sheets: readonly Sheet[], limits?: Readonly<WorkbookTableResourceLimits>, reservedNames?: readonly string[]): void
+
+function cellA1
+  (row: number, col: number): string
+
+function cellScalarToText
+  (value: CellScalar): string
+
+function colToA1
+  (col: number): string
+
+function createGrid
+  (host: HTMLElement, opts: GridOptions): Grid
+
+function createGridFromSnapshot
+  (host: HTMLElement, snapshot: unknown, options?: SnapshotGridOptions): Grid
+
+function createRowBridge
+  <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: RowBridgeOptions<Row, Id>): RowBridge<Id>
+
+function createRuntimeResourceSnapshot
+  (input: {
+    operation: RuntimeResourceOperation;
+    phase: RuntimeResourcePhase;
+    wasm: StoreMemoryBreakdown;
+    jsOwners?: readonly ResourceOwnerBytes[];
+    boundary?: readonly BoundaryOperationStats[];
+    runtime?: RuntimeMemoryObservation;
+  }): RuntimeResourceSnapshot
+
+function dateToSerial
+  (date: Date): number
+
+function decodeStoreMemoryStats
+  (encoded: ArrayLike<number>, wasmCommittedBytes: number | null): StoreMemoryBreakdown
+
+function diffRuntimeResourcePhases
+  (before: RuntimeResourceSnapshot, after: RuntimeResourceSnapshot): RuntimeResourcePhaseDelta
+
+function documentOpTarget
+  (operation: DocumentOp): string
+
+function downloadBytes
+  (bytes: Uint8Array | string, filename: string, mime: string): void
+
+function emptyStoreMemoryStats
+  (wasmCommittedBytes: number | null): StoreMemoryBreakdown
+
+function formatNumber
+  (value: number | string, format?: string, locale?: string): string
+
+function fromCsv
+  (text: string, columns: readonly Column[], options?: DelimitedTextOptions): ColumnarData
+
+function fromXlsxTable
+  (data: ArrayBuffer | Uint8Array, options?: XlsxWorkbookOptions): Promise<ColumnarData>
+
+function fromXlsxWorkbook
+  (data: ArrayBuffer | Uint8Array, options?: XlsxWorkbookOptions): Promise<WorkbookSnapshot>
+
+function fromXlsxWorkbookFile
+  (file: Blob, options?: XlsxWorkbookOptions): Promise<WorkbookSnapshot>
+
+function hyperlinkAt
+  (workbook: Workbook, address: CellAddress): CellHyperlink
+    | null
+
+function initSheetwrite
+  (options?: InitSheetwriteOptions): Promise<void>
+
+function isCellFontFamily
+  (value: string): boolean
+
+function isDynamicDateFilter
+  (name: string): name is DynamicDateFilter
+
+function isSafeExternalHyperlink
+  (url: string): boolean
+
+function isSheetwriteError
+  (value: unknown): value is SheetwriteErrorEnvelope
+
+function isSheetwriteReady
+  (): boolean
+
+function isValidCellHyperlink
+  (value: unknown): value is CellHyperlink
+
+function isValidHyperlinkId
+  (id: string): boolean
+
+function labelToCol
+  (label: string): number
+
+function legacyFullWidthDataSource
+  (loadRows: LegacyRowLoader): DataSource
+
+function observeRuntimeMemory
+  (): RuntimeMemoryObservation
+
+function openChartViews
+  (store: Store): ChartViewProvider
+
+function parseCellInput
+  (raw: string, type: CellFormat, numberFormat?: string, locale?: string): CellValue
+
+function parseCellLiteralInput
+  (raw: string, type: CellFormat): CellScalar
+
+function parseCsv
+  (text: string, options?: DelimitedTextOptions): string[][]
+
+function parseCurrencyInput
+  (raw: string): number
+    | null
+
+function parseDateInput
+  (raw: string): number
+    | null
+
+function rangeA1
+  (a: CellRef, b: CellRef): string
+
+function releaseEngineMemory
+  (): Promise<EngineMemoryReleaseReport>
+
+function renderGridSkeleton
+  (host: HTMLElement, options?: GridSkeletonOptions): () => void
+
+function resolveChartView
+  (store: Store, sheet: SheetId, id: string): ChartView
+    | null
+
+function resolveHyperlinkTarget
+  (workbook: Workbook, target: HyperlinkTarget): ResolvedHyperlinkTarget
+
+function resolveThemeFromCss
+  (el: HTMLElement): Partial<Theme>
+
+function resolveTransactionResourceLimits
+  (overrides?: Partial<TransactionResourceLimits>): Readonly<TransactionResourceLimits>
+
+function rowBridgeTransactionId
+  (transaction: Pick<Transaction, "patches" | "epoch">): string
+
+function sanitizeCellHyperlink
+  (value: unknown): CellHyperlink
+    | null
+
+function sanitizeCellStyle
+  (value: unknown): CellStyle
+    | null
+
+function serialToDate
+  (serial: number): Date
+
+function sheetNameKey
+  (name: string): string
+
+function shiftA1Refs
+  (src: string, dRow: number, dCol: number): string
+
+function shortDateFormat
+  (locale?: string): string
+
+function subscribeChartChanges
+  (store: Store, listener: ChartChangeListener): () => void
+
+function toCsv
+  (sheet: Sheet, store: Store, options?: DelimitedTextOptions): string
+
+function toCsvStream
+  (sheet: Sheet, store: Store, options?: DelimitedTextOptions): ReadableStream<Uint8Array>
+
+function toTsv
+  (range: Range, store: Store, options?: DelimitedTextOptions): string
+
+function toTsvStream
+  (range: Range, store: Store, options?: DelimitedTextOptions): ReadableStream<Uint8Array>
+
+function toXlsxTable
+  (workbook: Workbook, store: Store, options?: XlsxWorkbookOptions): Promise<Uint8Array>
+
+function toXlsxTableStream
+  (workbook: Workbook, store: Store, options?: XlsxWorkbookOptions): ReadableStream<Uint8Array>
+
+function toXlsxWorkbook
+  (input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">, options?: XlsxWorkbookOptions): Promise<Uint8Array>
+
+function toXlsxWorkbookStream
+  (input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">, options?: XlsxWorkbookOptions): ReadableStream<Uint8Array>
+
+function validWorkbookTable
+  (table: WorkbookTable, sheet: Sheet, existing: readonly WorkbookTable[], limits?: Readonly<WorkbookTableResourceLimits>): boolean
+
+function validWorkbookTableXmlElement
+  (value: unknown, expectedName: string, budget?: {
+    nodes: number;
+    characters: number;
+  }): boolean
+
+function validateSheetName
+  (name: string, existingNames?: readonly string[]): SheetNameValidationResult
+
+function validateTransactionResources
+  (operations: readonly DocumentOp[], limits?: Readonly<TransactionResourceLimits>): TransactionResourceValidationResult
+
+function validateWorkbookSnapshot
+  (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
+
+function validateWorkbookTableName
+  (input: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
+
+function withXlsxFormulaEngine
+  <T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T>
+
+function workbookTableNameKey
+  (name: string): string

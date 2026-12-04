@@ -1,0 +1,528 @@
+interface CommentAdapter
+  export interface CommentAdapter {
+    listComments(documentId: string, signal?: AbortSignal): Promise<CommentListResult>;
+    mutateComment(request: CommentMutationRequest): Promise<CommentMutationResponse>;
+    subscribeComments?( documentId: string, listener: (event: VersionedCommentEvent) => void, signal?: AbortSignal, ): undefined | (() => void);
+  }
+
+type CommentAnchor
+  export type CommentAnchor =
+    | {
+    kind: "cell";
+    address: {
+      sheet: string;
+      row: number;
+      col: number
+    }
+  }
+    | {
+    kind: "range";
+    range: Range
+  };
+
+interface CommentAuthorRef
+  export interface CommentAuthorRef {
+    id: string;
+    displayName?: string;
+    avatarUrl?: string;
+  }
+
+class CommentCoordinator
+  class CommentCoordinator {
+    constructor(adapter: CommentAdapter, options: CommentCoordinatorOptions);
+    commentThreads: () => readonly CommentThread[];
+    create: (threadId: string, messageId: string, anchor: CommentAnchor, body: string, clientMutationId: string, signal?: AbortSignal) => Promise<CommentMutationResponse>;
+    destroy: () => void;
+    load: (signal?: AbortSignal) => Promise<readonly CommentThread[]>;
+    mutate: (mutation: CommentMutation, clientMutationId: string, signal?: AbortSignal) => Promise<CommentMutationResponse>;
+    on: (listener: CommentListener) => () => void;
+    reply: (threadId: string, messageId: string, body: string, clientMutationId: string, signal?: AbortSignal) => Promise<CommentMutationResponse>;
+    resolve: (threadId: string, resolved: boolean, clientMutationId: string, signal?: AbortSignal) => Promise<CommentMutationResponse>;
+    serverVersion: number
+  }
+
+type CommentCoordinatorEvent
+  export type CommentCoordinatorEvent =
+    | {
+    type: "loaded";
+    version: number;
+    threads: readonly CommentThread[]
+  }
+    | {
+    type: "changed";
+    version: number;
+    thread: CommentThread
+  }
+    | {
+    type: "conflict";
+    currentVersion: number
+  }
+    | {
+    type: "gap";
+    expectedVersion: number;
+    receivedVersion: number
+  }
+    | {
+    type: "error";
+    error: SheetwriteError
+  };
+
+interface CommentCoordinatorOptions
+  export interface CommentCoordinatorOptions {
+    documentId: string;
+    serverVersion?: number;
+  }
+
+interface CommentListResult
+  export interface CommentListResult {
+    version: number;
+    threads: readonly CommentThread[];
+  }
+
+interface CommentMessage
+  export interface CommentMessage {
+    id: string;
+    author: CommentAuthorRef;
+    body: string;
+    createdAt: string;
+    editedAt?: string;
+  }
+
+type CommentMutation
+  export type CommentMutation =
+    | {
+    kind: "create";
+    threadId: string;
+    messageId: string;
+    anchor: CommentAnchor;
+    body: string;
+  }
+    | {
+    kind: "reply";
+    threadId: string;
+    messageId: string;
+    body: string
+  }
+    | {
+    kind: "resolve";
+    threadId: string;
+    resolved: boolean
+  };
+
+interface CommentMutationRequest
+  export interface CommentMutationRequest {
+    documentId: string;
+    baseVersion: number;
+    clientMutationId: string;
+    mutation: CommentMutation;
+    signal?: AbortSignal;
+  }
+
+type CommentMutationResponse
+  export type CommentMutationResponse =
+    | {
+    status: "applied";
+    version: number;
+    clientMutationId: string;
+    thread: CommentThread;
+  }
+    | {
+    status: "duplicate";
+    version: number;
+    clientMutationId: string
+  }
+    | {
+    status: "conflict";
+    currentVersion: number
+  };
+
+interface CommentThread
+  export interface CommentThread {
+    id: string;
+    documentId: string;
+    anchor: CommentAnchor;
+    version: number;
+    messages: readonly CommentMessage[];
+    resolved: boolean;
+    resolvedBy?: CommentAuthorRef;
+    resolvedAt?: string;
+  }
+
+variable DEFAULT_SYNC_COORDINATOR_LIMITS
+  Readonly<SyncCoordinatorLimits>
+
+type DocumentRebaseResult
+  export type DocumentRebaseResult =
+    | {
+    status: "rebased";
+    operations: readonly DocumentOp[]
+  }
+    | {
+    status: "conflict";
+    conflict: RebaseConflict
+  };
+
+interface PendingCommitLoadOptions
+  export interface PendingCommitLoadOptions {
+    signal?: AbortSignal;
+    maxRecords: number;
+    maxOperations: number;
+    maxBytes: number;
+  }
+
+interface PendingCommitStorage
+  export interface PendingCommitStorage {
+    load(documentId: string, options: PendingCommitLoadOptions): Promise<readonly PendingCommit[]>;
+    put(commit: PendingCommit, signal?: AbortSignal): Promise<void>;
+    remove(documentId: string, clientMutationId: string, signal?: AbortSignal): Promise<void>;
+    replace( documentId: string, expectedClientMutationIds: readonly string[], commits: readonly PendingCommit[], signal?: AbortSignal, ): Promise<void>;
+  }
+
+interface PresenceActor
+  export interface PresenceActor {
+    id: string;
+    displayName?: string;
+    color?: string;
+  }
+
+class PresenceCoordinator
+  class PresenceCoordinator {
+    constructor(grid: Grid, transport: PresenceTransport, options: PresenceCoordinatorOptions);
+    destroy: () => void;
+    on: (listener: PresenceListener) => () => void;
+    pruneStale: () => void;
+    publishNow: () => Promise<void>;
+    remotePresence: () => readonly PresenceMessage[]
+  }
+
+type PresenceCoordinatorEvent
+  export type PresenceCoordinatorEvent =
+    | {
+    type: "published";
+    message: PresenceMessage
+  }
+    | {
+    type: "updated";
+    actorId: string
+  }
+    | {
+    type: "expired";
+    actorId: string
+  }
+    | {
+    type: "error";
+    error: SheetwriteError
+  };
+
+interface PresenceCoordinatorOptions
+  export interface PresenceCoordinatorOptions {
+    actor: PresenceActor;
+    privacy?: PresencePrivacyOptions;
+    heartbeatMs?: number;
+    timeoutMs?: number;
+    maxActors?: number;
+    maxRangesPerActor?: number;
+    now?: () => number;
+  }
+
+interface PresenceMessage
+  export interface PresenceMessage {
+    actor: PresenceActor;
+    activeSheet: string;
+    selections: readonly Range[];
+    sentAt: number;
+  }
+
+interface PresencePrivacyOptions
+  export interface PresencePrivacyOptions {
+    shareDisplayName?: boolean;
+    shareSelection?: boolean;
+    receivePresence?: boolean;
+    allowActor?: (actor: Readonly<PresenceActor>) => boolean;
+  }
+
+interface PresenceTransport
+  export interface PresenceTransport {
+    publish(message: PresenceMessage, signal?: AbortSignal): void | Promise<void>;
+    subscribe( listener: (message: PresenceMessage) => void, signal?: AbortSignal, ): undefined | (() => void);
+  }
+
+interface RebaseConflict
+  export interface RebaseConflict {
+    code: RebaseConflictCode;
+    localOperationIndex: number;
+    remoteOperationIndex: number;
+    message: string;
+  }
+
+type RebaseConflictCode
+  export type RebaseConflictCode =
+    | "overlapping-edit"
+    | "sheet-removed"
+    | "sheet-lifecycle"
+    | "formula-structural"
+    | "structural-overlap"
+    | "unsupported-structural";
+
+type SyncActivityState
+  export type SyncActivityState =
+    | "hydrating"
+    | "idle"
+    | "persisting"
+    | "pending"
+    | "sending"
+    | "conflict"
+    | "error"
+    | "destroyed";
+
+type SyncConflictRecovery
+  export type SyncConflictRecovery =
+    | {
+    status: "recovered";
+    serverVersion: number
+  }
+    | {
+    status: "reload-required";
+    reason: SyncConflictReloadReason;
+    conflict?: RebaseConflict
+  }
+    | {
+    status: "no-conflict"
+  };
+
+type SyncConflictReloadReason
+  export type SyncConflictReloadReason =
+    | "missing-operations"
+    | "structural-change"
+    | "overlapping-work"
+    | "version-advanced"
+    | "own-mutation"
+    | "rejected"
+    | "restore";
+
+type SyncConnectionState
+  export type SyncConnectionState = "offline"
+    | "connecting"
+    | "online"
+    | "error"
+    | "destroyed";
+
+class SyncCoordinator
+  class SyncCoordinator {
+    constructor(grid: Grid, adapter: PersistenceAdapter, options: SyncCoordinatorOptions);
+    applyVersionedOperation: (operation: VersionedOperation) => Promise<void>;
+    destroy: () => void;
+    flush: () => Promise<readonly PersistenceCommitResponse[]>;
+    handleResponse: (response: PersistenceCommitResponse, requestedMutationId?: string) => Promise<void>;
+    on: (listener: SyncListener) => () => void;
+    pendingCommits: () => readonly SyncMutationRecord[];
+    pendingCount: number;
+    ready: () => Promise<void>;
+    recoverConflict: () => Promise<SyncConflictRecovery>;
+    resumeAfterReload: (snapshot: WorkbookSnapshot) => Promise<void>;
+    retry: (clientMutationId: string) => Promise<PersistenceCommitResponse | null>;
+    retryPersistence: (clientMutationId: string) => Promise<boolean>;
+    send: (clientMutationId: string) => Promise<PersistenceCommitResponse | null>;
+    sendNext: () => Promise<PersistenceCommitResponse | null>;
+    serverVersion: number;
+    setOnline: (online: boolean) => void;
+    state: SyncStateSnapshot;
+    subscribe: (source: RemoteOperationSource | AsyncIterable<VersionedOperation>) => () => void
+  }
+
+type SyncCoordinatorEvent
+  export type SyncCoordinatorEvent =
+    | {
+    type: "state";
+    state: SyncStateSnapshot
+  }
+    | {
+    type: "restored";
+    pending: readonly SyncMutationRecord[]
+  }
+    | {
+    type: "persisting";
+    mutation: SyncMutationRecord
+  }
+    | {
+    type: "pending";
+    mutation: SyncMutationRecord
+  }
+    | {
+    type: "sending";
+    mutation: SyncMutationRecord
+  }
+    | {
+    type: "acknowledged";
+    clientMutationId: string;
+    version: number;
+    duplicate: boolean;
+  }
+    | {
+    type: "conflict";
+    mutation: SyncMutationRecord;
+    response: Extract<PersistenceCommitResponse, {
+      status: "conflict"
+    }>;
+  }
+    | {
+    type: "remote-applied";
+    operation: VersionedOperation
+  }
+    | {
+    type: "reload-required";
+    expectedVersion: number;
+    receivedVersion: number;
+    snapshot?: WorkbookSnapshot;
+  }
+    | {
+    type: "reloaded";
+    serverVersion: number;
+    pending: readonly SyncMutationRecord[]
+  }
+    | {
+    type: "recovered";
+    serverVersion: number;
+    pending: readonly SyncMutationRecord[]
+  }
+    | {
+    type: "storage-error";
+    error: SheetwriteError;
+    clientMutationId?: string
+  }
+    | {
+    type: "error";
+    error: SheetwriteError;
+    clientMutationId?: string
+  };
+
+interface SyncCoordinatorLimits
+  export interface SyncCoordinatorLimits {
+    maxMutationIdBytes: number;
+    maxOperationsPerVersion: number;
+    maxVersionPayloadBytes: number;
+    maxFutureVersionDistance: number;
+    maxBufferedVersions: number;
+    maxBufferedOperations: number;
+    maxBufferedBytes: number;
+    maxRecentAcknowledgements: number;
+    maxBatchVersions: number;
+    maxBatchBytes: number;
+    maxPendingCommits: number;
+    maxPendingEncodedBytes: number;
+    maxPendingOperations: number;
+  }
+
+interface SyncCoordinatorOptions
+  export interface SyncCoordinatorOptions {
+    documentId: string;
+    serverVersion: number;
+    createMutationId?: () => string;
+    pendingStorage?: PendingCommitStorage;
+    initialConnection?: "offline"
+      | "online";
+    authorId?: string;
+    recoverVersionGap?: ( request: SyncVersionGapRequest, ) => Promise<readonly VersionedOperation[] | WorkbookSnapshot>;
+    limits?: Partial<SyncCoordinatorLimits>;
+  }
+
+class SyncPendingCapacityError
+  class SyncPendingCapacityError extends SheetwriteError {
+    constructor(issue: Extract<MutationIssue, {
+      kind: "resource-limit";
+    }>);
+    code: "pending-capacity";
+    issue: {
+      kind: "resource-limit";
+      severity: "error";
+      resource: "operations"
+        | "encoded-bytes"
+        | "batch-versions"
+        | "pending-commits"
+        | "pending-operations"
+        | "pending-encoded-bytes"
+        | "paged-dirty-cells"
+        | "paged-reference-simulation"
+        | "sheet-rows"
+        | "sheet-columns"
+        | "sheet-cells"
+        | "local-paged-cells"
+        | "validation-checks";
+      actual: number;
+      max: number;
+      message: string;
+    };
+    name: "SyncPendingCapacityError"
+  }
+
+type SyncPendingCapacityState
+  export type SyncPendingCapacityState =
+    | "hydrating"
+    | "available"
+    | "full"
+    | "restore-error"
+    | "destroyed";
+
+interface SyncPendingQueueLimits
+  export interface SyncPendingQueueLimits {
+    maxPendingCommits: number;
+    maxPendingOperations: number;
+    maxPendingEncodedBytes: number;
+  }
+
+class SyncProtocolError
+  class SyncProtocolError extends SheetwriteError {
+    constructor(code: SyncProtocolErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
+    code: SyncProtocolErrorCode;
+    name: "SyncProtocolError"
+  }
+
+type SyncProtocolErrorCode
+  export type SyncProtocolErrorCode =
+    | "invalid-limits"
+    | "invalid-version"
+    | "invalid-id"
+    | "invalid-operations"
+    | "operation-limit"
+    | "payload-limit"
+    | "response-id-mismatch"
+    | "future-distance-limit"
+    | "buffer-count-limit"
+    | "buffer-operation-limit"
+    | "buffer-byte-limit"
+    | "pending-count-limit"
+    | "pending-operation-limit"
+    | "pending-byte-limit"
+    | "late-echo"
+    | "remote-operations-rejected"
+    | "invalid-batch"
+    | "batch-limit";
+
+interface SyncStateSnapshot
+  export interface SyncStateSnapshot {
+    connection: SyncConnectionState;
+    activity: SyncActivityState;
+    pendingCount: number;
+    pendingOperations: number;
+    pendingEncodedBytes: number;
+    pendingCapacity: SyncPendingCapacityState;
+    serverVersion: number;
+  }
+
+interface SyncVersionGapRequest
+  export interface SyncVersionGapRequest {
+    documentId: string;
+    expectedVersion: number;
+    receivedVersion: number;
+    signal: AbortSignal;
+  }
+
+interface VersionedCommentEvent
+  export interface VersionedCommentEvent {
+    version: number;
+    thread: CommentThread;
+    clientMutationId?: string;
+  }
+
+function rebaseDocumentOperations
+  (localOperations: readonly DocumentOp[], remoteOperations: readonly DocumentOp[]): DocumentRebaseResult

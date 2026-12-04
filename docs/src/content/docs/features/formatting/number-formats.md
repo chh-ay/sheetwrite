@@ -212,13 +212,13 @@ The Text format `@` shows a number as General would. What you type into a cell f
 
 ### Date and time codes
 
-Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds, and AM/PM. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`.
+Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds, and AM/PM. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`. `TEXT()` in formulas reads the same codes: `=TEXT(40944,"d mmm yyyy")` is `5 Feb 2012`.
 
 UTC fields make date rendering the same in every host timezone. Locale-specific separators come from `numberLocale`, not from the browser's locale.
 
 ## Edge cases and limits
 
-- Fractional seconds, such as `ss.00`, are not supported.
+- Fractional seconds, such as `ss.00`, are not supported in cell formats; `TEXT()` shows up to three digits of them.
 - A color in the text section, such as `[Red]@`, does not color text.
 - Formula errors are explicit values such as `#DIV/0!` and `#CYCLE!`. They are not non-finite numbers that the formatter hides. See [Formulas](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
 - Native boolean values use the normal cell style model and render as uppercase `TRUE` or `FALSE`. They are centered unless `CellStyle.align` overrides it.

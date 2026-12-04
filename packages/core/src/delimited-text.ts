@@ -7,11 +7,11 @@ export interface DelimitedTextResourceLimits {
   maxInputBytes: number;
   /** Output string size in UTF-8 bytes, including a BOM; defaults to 64 MiB. */
   maxOutputBytes: number;
-  /** Syntactically present records; defaults to 1,000,000. */
+  /** Syntactically present records; defaults to 1,048,576, Excel's worksheet height. */
   maxRows: number;
   /** Fields in any one record; defaults to 16,384. */
   maxColumns: number;
-  /** Aggregate fields across all records; defaults to 1,000,000. */
+  /** Aggregate fields across all records; defaults to 4,194,304, as XLSX's `maxCells`. */
   maxCells: number;
   /** Decoded UTF-8 bytes in one field; defaults to 1 MiB. */
   maxFieldBytes: number;
@@ -41,12 +41,13 @@ export const DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS: Readonly<DelimitedTextResou
     maxInputBytes: 32 * 1024 * 1024,
     // Bound the single returned string; exports cannot stream partial output.
     maxOutputBytes: 64 * 1024 * 1024,
-    // Sheetwrite's million-row data limit.
-    maxRows: 1_000_000,
+    // Excel's worksheet height, which a snapshot allows too.
+    maxRows: 1_048_576,
     // The XLSX worksheet width.
     maxColumns: 16_384,
-    // Bound aggregate parser arrays and encoder field work.
-    maxCells: 1_000_000,
+    // Bound aggregate parser arrays and encoder field work: four whole columns
+    // at Excel's height, as XLSX's `maxCells`.
+    maxCells: 4_194_304,
     // Prevent one quoted field from dominating synchronous memory.
     maxFieldBytes: 1 * 1024 * 1024,
     // Bound each store read even though the final export remains in memory.
