@@ -78,6 +78,8 @@ type Selection =
   | { kind: "multi"; ranges: Range[]; active?: CellAddress };
 ```
 
+As in Excel, a grid always has an active cell. Each sheet opens on the one it was saved with (`Sheet.activeCell`, read from a snapshot or from an XLSX file's `<selection activeCell>`), else on its top-left cell, so commands that need a selection work at once. Opening the grid does not take the page's focus, and a host's `setSelection` replaces this start. The active cell is view state, as Excel's per-window sheet view is: moving it is no document change, so it makes no undo step and no collaborator sees it. A save writes each sheet's current active cell: `grid.exportSnapshot()` and an XLSX export of the grid.
+
 How the primary mouse button makes a selection:
 
 | Gesture | Result |

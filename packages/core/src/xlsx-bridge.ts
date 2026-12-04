@@ -1,3 +1,4 @@
+import { withActiveCells } from "./active-cells.js";
 import { isDashboard } from "./dashboard.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
@@ -201,9 +202,12 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
   return {
-    snapshot: switched
-      ? { ...snapshot, workbook: { ...snapshot.workbook, activeSheet: active_sheet } }
-      : snapshot,
+    // And each sheet's active cell, which a grid keeps as view state.
+    snapshot: {
+      ...snapshot,
+      workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
+      sheets: withActiveCells(input, snapshot.sheets),
+    },
     context: { sourceTracked: hasAdmittedXlsxSource(store) },
     store,
   };

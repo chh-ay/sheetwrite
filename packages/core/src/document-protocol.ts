@@ -1876,6 +1876,15 @@ function validate_sheet_shape(
     }
   }
 
+  const active_cell = ownValue(sheet, "activeCell");
+  if (active_cell !== undefined) {
+    const cell = record_at(active_cell, `${path}.activeCell`, errors);
+    if (cell) {
+      require_non_negative_integer(cell, "row", `${path}.activeCell`, errors);
+      require_non_negative_integer(cell, "col", `${path}.activeCell`, errors);
+    }
+  }
+
   const row_meta = optional_array(sheet, "rowMeta", path, errors);
   row_meta?.forEach((entry, index) => {
     const entry_path = `${path}.rowMeta[${index}]`;
@@ -3859,6 +3868,7 @@ function validate_json_safe_snapshot(
     const normalized_sheet: SheetSnapshot = {
       ...sheet,
       merges: merges.length > 0 ? merges : undefined,
+      activeCell: sheet.activeCell && { ...sheet.activeCell },
       conditionalFormats: sheet.conditionalFormats
         ? sheet.conditionalFormats.map((rule) => structuredClone(rule))
         : undefined,
@@ -3898,6 +3908,7 @@ function validate_json_safe_snapshot(
     };
 
     if (normalized_sheet.merges === undefined) delete normalized_sheet.merges;
+    if (normalized_sheet.activeCell === undefined) delete normalized_sheet.activeCell;
     if (normalized_sheet.conditionalFormats === undefined)
       delete normalized_sheet.conditionalFormats;
     if (normalized_sheet.hyperlinks === undefined) delete normalized_sheet.hyperlinks;

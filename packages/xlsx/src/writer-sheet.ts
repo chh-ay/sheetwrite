@@ -320,16 +320,24 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
   const max_col = Math.max(0, sheet.columns.length - 1);
   xml.append(`<dimension ref="A1:${cellA1(max_row - 1, max_col)}"/>`);
   xml.append('<sheetViews><sheetView workbookViewId="0">');
-  if ((sheet.frozenRows ?? 0) > 0 || (sheet.frozenCols ?? 0) > 0) {
+  const frozen = (sheet.frozenRows ?? 0) > 0 || (sheet.frozenCols ?? 0) > 0;
+  const active_pane =
+    sheet.frozenRows && sheet.frozenCols
+      ? "bottomRight"
+      : sheet.frozenRows
+        ? "bottomLeft"
+        : "topRight";
+  if (frozen) {
     const top_left = cellA1(sheet.frozenRows ?? 0, sheet.frozenCols ?? 0);
-    const active_pane =
-      sheet.frozenRows && sheet.frozenCols
-        ? "bottomRight"
-        : sheet.frozenRows
-          ? "bottomLeft"
-          : "topRight";
     xml.append(
       `<pane${sheet.frozenCols ? ` xSplit="${sheet.frozenCols}"` : ""}${sheet.frozenRows ? ` ySplit="${sheet.frozenRows}"` : ""} topLeftCell="${top_left}" activePane="${active_pane}" state="frozen"/>`,
+    );
+  }
+  // The saved active cell, as Excel writes it: in the active pane when panes are frozen.
+  if (sheet.activeCell) {
+    const active = cellA1(sheet.activeCell.row, sheet.activeCell.col);
+    xml.append(
+      `<selection${frozen ? ` pane="${active_pane}"` : ""} activeCell="${active}" sqref="${active}"/>`,
     );
   }
   xml.append(

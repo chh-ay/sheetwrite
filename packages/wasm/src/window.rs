@@ -967,7 +967,11 @@ impl<'a> WindowRules<'a> {
                 }
                 CondPred::Duplicate { unique } => {
                     let count = stats.count_at(cells, dst, &store.strings);
-                    if *unique { count == 1 } else { count > 1 }
+                    if *unique {
+                        count == 1
+                    } else {
+                        count > 1
+                    }
                 }
                 CondPred::Scale(_) => kind == KIND_NUMBER,
                 predicate => cond_pred_matches(
