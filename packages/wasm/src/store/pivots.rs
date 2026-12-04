@@ -337,13 +337,20 @@ impl Payload<'_> {
         let mut filters = Vec::with_capacity(count);
         for _ in 0..count {
             let field = self.index()? as usize;
-            let keep_count = self.count(FILTER_VALUE_NUMBERS)?;
-            let keep = (0..keep_count)
-                .map(|_| self.filter_value())
-                .collect::<Option<Vec<Value>>>()?;
+            let keep = self.filter_values()?;
             filters.push(PivotFilter::new(field, keep));
         }
         Some(filters)
+    }
+
+    /// A count, then that many kept values (see [`Self::filter_value`]).
+    fn filter_values(&mut self) -> Option<Vec<Value>> {
+        let count = self.count(FILTER_VALUE_NUMBERS)?;
+        let mut values = Vec::with_capacity(count);
+        for _ in 0..count {
+            values.push(self.filter_value()?);
+        }
+        Some(values)
     }
 
     /// One kept value: a kind, then its payload (unused for a blank).
@@ -393,20 +400,20 @@ impl Payload<'_> {
     /// rule (see [`Self::group_rule`]).
     fn groups(&mut self) -> Option<Vec<FieldGroup>> {
         let count = self.trailing_count(GROUP_NUMBERS)?;
-        (0..count)
-            .map(|_| {
-                let base = self.index()? as usize;
-                let kind = self.index()?;
-                let name_slot = self.number()?;
-                let name = if name_slot == NO_NAME {
-                    None
-                } else {
-                    Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
-                };
-                let rule = self.group_rule(kind)?;
-                Some(FieldGroup::new(base, name, rule))
-            })
-            .collect()
+        let mut groups = Vec::with_capacity(count);
+        for _ in 0..count {
+            let base = self.index()? as usize;
+            let kind = self.index()?;
+            let name_slot = self.number()?;
+            let name = if name_slot == NO_NAME {
+                None
+            } else {
+                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
+            };
+            let rule = self.group_rule(kind)?;
+            groups.push(FieldGroup::new(base, name, rule));
+        }
+        Some(groups)
     }
 
     /// A grouping rule. Dates: a part, a number of days and the bounds;
@@ -435,19 +442,15 @@ impl Payload<'_> {
             }
             GROUP_ITEMS => {
                 let count = self.count(2)?;
-                let groups = (0..count)
-                    .map(|_| {
-                        let name = self.text()?;
-                        let item_count = self.count(FILTER_VALUE_NUMBERS)?;
-                        let items = (0..item_count)
-                            .map(|_| self.filter_value())
-                            .collect::<Option<Vec<Value>>>()?;
-                        Some(ItemGroup {
-                            name: name.into(),
-                            items,
-                        })
-                    })
-                    .collect::<Option<Vec<ItemGroup>>>()?;
+                let mut groups = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let name = self.text()?;
+                    let items = self.filter_values()?;
+                    groups.push(ItemGroup {
+                        name: name.into(),
+                        items,
+                    });
+                }
                 GroupRule::Items(groups)
             }
             _ => return None,
@@ -470,14 +473,14 @@ impl Payload<'_> {
     /// Calculated fields: a name and a formula, both strings.
     fn calculated_fields(&mut self) -> Option<Vec<CalculatedField>> {
         let count = self.trailing_count(CALCULATED_NUMBERS)?;
-        (0..count)
-            .map(|_| {
-                Some(CalculatedField {
-                    name: self.text()?,
-                    formula: self.text()?,
-                })
-            })
-            .collect()
+        let mut fields = Vec::with_capacity(count);
+        for _ in 0..count {
+            fields.push(CalculatedField {
+                name: self.text()?,
+                formula: self.text()?,
+            });
+        }
+        Some(fields)
     }
 
     /// Show Values As of each value field, in output order: a calculation
@@ -533,10 +536,7 @@ impl Payload<'_> {
         for _ in 0..count {
             let (axis, field, slot) = (self.index()?, self.index()? as usize, self.index()?);
             let descending = self.index()? != 0;
-            let path_count = self.count(FILTER_VALUE_NUMBERS)?;
-            let path = (0..path_count)
-                .map(|_| self.filter_value())
-                .collect::<Option<Vec<Value>>>()?;
+            let path = self.filter_values()?;
             let (on_rows, fields) = match axis {
                 SORT_ROWS => (true, rows),
                 SORT_COLUMNS => (false, columns),

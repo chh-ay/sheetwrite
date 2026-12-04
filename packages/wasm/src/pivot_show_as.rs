@@ -552,7 +552,8 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
             };
             running.push(total.clone());
         }
-        ranked.sort_by(f64::total_cmp);
+        // The ranked numbers are deduplicated, so their tie order never shows.
+        ranked.sort_unstable_by(f64::total_cmp);
         ranked.dedup();
         Run { running, ranked }
     }

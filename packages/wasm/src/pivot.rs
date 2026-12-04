@@ -3198,10 +3198,13 @@ impl PivotCache {
                 let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, col| {
                     self.slot_value(slot, (row, col))
                 });
-                rows.iter()
-                    .flat_map(|&row| cols.iter().map(move |&col| (row, col)))
-                    .map(|(row, col)| grid.cell(show, row, col))
-                    .collect()
+                let mut cells = Vec::with_capacity(rows.len() * cols.len());
+                for &row in rows {
+                    for &col in cols {
+                        cells.push(grid.cell(show, row, col));
+                    }
+                }
+                cells
             })
             .collect()
     }
