@@ -2,14 +2,14 @@ import { writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { parseArgs } from "node:util";
 
-import { CellStore, load } from "@sheetwrite/formulas";
+import { CellStore, load } from "@sheetwrite/wasm";
 
 import { machineLabel } from "./machine-label.js";
 import { writeNumberColumn } from "./packed-fixture.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { now, summarize } from "./stats.js";
 
-// Run through bench-run --slot 4. Only the full-engine artifacts are needed.
+// Run through bench-run --slot 4. Node's engine loads every family, pivots included.
 const SOURCE_ROWS = 100_000;
 const SOURCE_FIELDS = 6;
 const AXIS_CARDINALITY = 10;

@@ -1,15 +1,14 @@
 // Puts the docs art into compiled pages: each section card's illustration,
-// the art that draws a page's `<Diagram name>` figures, and a diagram after
-// each heading the placement table names (art/docs-pictures.ts). Runs after
-// rehype-slug, so headings have their ids. A placement whose heading is
-// missing fails the build, so the table can't drift from the pages.
+// and a diagram after each heading the placement table names
+// (art/docs-pictures.ts). Runs after rehype-slug, so headings have their ids.
+// A placement whose heading is missing fails the build, so the table can't
+// drift from the pages.
 import {
   AFTER_LEAD,
   AT_START,
   CARD_ART_NAMES,
   DOCS_PICTURE_PLACEMENTS,
   type PicturePlacement,
-  REPLACED_DIAGRAMS,
 } from "../art/docs-pictures.js";
 import { FIGURES_STYLESHEET, framedShot } from "./content-components.js";
 import { RELEASES, releaseHref } from "./releases.js";
@@ -66,7 +65,7 @@ function has_class(node: HastNode, name: string): boolean {
   return Array.isArray(class_name) && class_name.includes(name);
 }
 
-/** Swaps card illustrations and replaced figure images; returns whether any changed. */
+/** Swaps card illustrations for their art; returns whether any changed. */
 function replace_images(node: HastNode): boolean {
   let changed = false;
   node.children = node.children?.map((child) => {
@@ -75,14 +74,6 @@ function replace_images(node: HastNode): boolean {
       if (name !== undefined && CARD_ART_NAMES.has(name)) {
         changed = true;
         return picture({ card: name }, false);
-      }
-    }
-    if (child.tagName === "svg" && has_class(child, "sw-diagram")) {
-      const name = /\/figures\/diagrams\/([\w-]+)\.svg#fig$/.exec(use_href(child) ?? "")?.[1];
-      const replacement = name === undefined ? undefined : REPLACED_DIAGRAMS[name];
-      if (replacement !== undefined) {
-        changed = true;
-        return picture({ name: replacement, bare: "true" }, true);
       }
     }
     if (replace_images(child)) changed = true;

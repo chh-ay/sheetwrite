@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { parseArgs } from "node:util";
 
-import { CellStore, load } from "@sheetwrite/formulas";
+import { CellStore, load } from "@sheetwrite/wasm";
 
 import { machineLabel } from "./machine-label.js";
 import { writeNumberColumn } from "./packed-fixture.js";
@@ -11,7 +11,7 @@ import { now, summarize } from "./stats.js";
 
 // Build and edit cost of each Excel report layout feature against the plain
 // compact layout, over the 100k-row source of `pivot-bench.ts`. Run through
-// bench-run --slot 4. Only the full-engine artifacts are needed.
+// bench-run --slot 4. Node loads every engine family, the pivot family included.
 const SOURCE_ROWS = 100_000;
 /** Fields 0-3 and 6 are keys of ten items; 4 and 5 are numbers. */
 const SOURCE_FIELDS = 7;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { SheetRegistry } from "../src/store/sheet-registry.js";
-import type { RecomputingCellStore } from "../src/store/wasm-contract.js";
 import { decodePackedWindow, StoreWindowReader } from "../src/store/window-reader.js";
 import { KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING } from "../src/store/wire-tags.js";
 import { StyleDictionary } from "../src/style-dictionary.js";
@@ -118,7 +119,7 @@ function make_epoch_reader() {
     persistedCellData: () => new Float64Array([1, 0, KIND_STRING, 0, 0, 0, 0, 0]),
   };
   const reader = new StoreWindowReader(
-    wasm as unknown as RecomputingCellStore,
+    wasm as unknown as CellStore,
     sheet_registry(makeWorkbook(2), [["s1", 0]]),
     new StyleDictionary(),
   );

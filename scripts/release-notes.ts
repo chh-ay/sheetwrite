@@ -16,7 +16,6 @@ const SHORT_COMMIT_LENGTH = 7;
 const RELEASE_NOTES_PACKAGE_ORDER: readonly string[] = [
   "@sheetwrite/core",
   "@sheetwrite/wasm",
-  "@sheetwrite/formulas",
   "@sheetwrite/xlsx",
   "@sheetwrite/queries",
   "@sheetwrite/charts",

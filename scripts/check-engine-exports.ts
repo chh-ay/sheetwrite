@@ -23,7 +23,6 @@ import { API, SymbolFlags, type Project } from "typescript/unstable/async";
 
 const BINDINGS = [
   "packages/wasm/pkg/sheetwrite_wasm.d.ts",
-  "packages/formulas/pkg/sheetwrite_wasm.d.ts",
   "packages/wasm/pkg-history/sheetwrite_history.d.ts",
   "packages/queries/pkg/sheetwrite_queries.d.ts",
 ] as const;
@@ -32,9 +31,6 @@ const BINDINGS = [
 const GLUE_FUNCTIONS = new Set(["__wbg_init", "initSync"]);
 // A declaration alone never counts: a caller must use the structural contract.
 const ENGINE_CONTRACTS: Readonly<Record<string, string>> = {
-  "packages/core/src/store/wasm-contract.ts:RecomputingCellStore": "CellStore",
-  "packages/core/src/store/wasm-contract.ts:PivotOutputCells": "PivotOutput",
-  "packages/core/src/store/wasm-contract.ts:PivotFieldList": "PivotFields",
   "packages/core/src/external-link.ts:ExternalLinkEngine": "CellStore",
 };
 
@@ -128,7 +124,8 @@ function source_files(directory: string): string[] {
         "pkg",
         "pkg-history",
         "target",
-        "target-analysis",
+        "pkg-full",
+        "pkg-split",
         "out",
         "build",
         "coverage",

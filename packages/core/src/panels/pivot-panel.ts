@@ -8,6 +8,7 @@
 // the changes until Update.
 
 import { dropdown } from "../dropdown.js";
+import { isEngineFamilyLoaded } from "../engine.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
@@ -74,7 +75,9 @@ const SORT_OPTIONS: readonly (readonly [string, string])[] = [
   ["descending", "Descending"],
 ];
 
-const NEEDS_FULL_ENGINE = "PivotTable fields can't be edited in this app.";
+const FIELDS_UNAVAILABLE = "PivotTable fields can't be edited in this app.";
+/** Shown until the engine's pivot family loads; its arrival refreshes the panel. */
+const FIELDS_LOADING = "Loading the PivotTable fields…";
 const MISSING_PIVOT = "This PivotTable no longer exists.";
 const TOO_MANY_VALUES = `This field has more than ${MAX_FILTER_VALUES.toLocaleString("en-US")} values, so it cannot be a filter.`;
 const EMPTY_AREA = "Drag fields here";
@@ -386,7 +389,8 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     const fields = grid.getPivotFields(sheet, id);
     if (message !== null) target.appendChild(note(message, true));
     if (fields.length === 0) {
-      target.appendChild(note(NEEDS_FULL_ENGINE));
+      const loading = storeEngine(grid.store) !== null && !isEngineFamilyLoaded("pivot");
+      target.appendChild(note(loading ? FIELDS_LOADING : FIELDS_UNAVAILABLE));
       return;
     }
     const tables = workbook_tables();
@@ -598,7 +602,9 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   lifetime.add(
     grid.on("change", (event) => {
       const { patches } = event.transaction;
-      if (patches.every(writes_cells_only)) refresh_fields(patches);
+      // A commit without patches is a recalculation, such as the arrival of
+      // the engine's pivot family, which computes pivots and their fields.
+      if (patches.length > 0 && patches.every(writes_cells_only)) refresh_fields(patches);
       else refresh();
     }),
   );

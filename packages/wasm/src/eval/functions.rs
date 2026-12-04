@@ -198,7 +198,19 @@ struct NumericAggregate {
     max: f64,
 }
 
+/// The analysis families' call of [`apply_func_inline`]. Out of line, so the evaluator's call,
+/// the only one in the default engine, stays inlined in the full engine too: a second caller
+/// stops the compiler from inlining 24 KB, and every built-in call of every formula then paid
+/// for the call.
+#[cfg(feature = "analysis")]
+#[inline(never)]
 pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
+    apply_func_inline(func, values)
+}
+
+/// Every built-in on its argument values.
+#[inline(always)]
+pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalResult {
     match func {
         #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::evaluate_scalar(id, values),
@@ -287,8 +299,18 @@ pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
         | Func::Atanh
         | Func::Acoth
         | Func::Degrees
-        | Func::Radians => trigonometry_family(func, values),
-        Func::Roman | Func::Arabic | Func::Base | Func::Decimal => numeral_family(func, values),
+        | Func::Radians => {
+            if !math_family_resident() {
+                return Value::Error(FormulaError::Loading);
+            }
+            trigonometry_family(func, values)
+        }
+        Func::Roman | Func::Arabic | Func::Base | Func::Decimal => {
+            if !math_family_resident() {
+                return Value::Error(FormulaError::Loading);
+            }
+            numeral_family(func, values)
+        }
         Func::Len
         | Func::Left
         | Func::Right
@@ -378,6 +400,23 @@ pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
 #[inline(never)]
 fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     math::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
+}
+
+/// Whether the math family is resident. Trigonometry and numeral conversion
+/// run there: no measured workload or first-load profile calls them, so
+/// `wasm-split` moves them out of the primary module. An engine built
+/// without families has them in place.
+#[cfg(feature = "analysis")]
+#[inline]
+fn math_family_resident() -> bool {
+    crate::families::is_resident(crate::families::Module::Math)
+}
+
+/// An engine built without families has every built-in in place.
+#[cfg(not(feature = "analysis"))]
+#[inline]
+const fn math_family_resident() -> bool {
+    true
 }
 
 #[inline(never)]
@@ -679,6 +718,21 @@ pub(super) fn number_arg(
     index: usize,
     default: Option<f64>,
 ) -> Result<f64, FormulaError> {
+    number_arg_inline(values, index, default)
+}
+
+// The `_inline` forms are for the function families: `wasm-split` places a
+// family in its own module, where a call into the primary module is a
+// cross-module call that the browser cannot inline. Families coerce every
+// argument through these, so each family gets its own copy.
+
+/// [`number_arg`], inlined into its caller.
+#[inline(always)]
+pub(super) fn number_arg_inline(
+    values: &FuncAccumulator,
+    index: usize,
+    default: Option<f64>,
+) -> Result<f64, FormulaError> {
     if values.arg_missing(index) {
         return default.ok_or(FormulaError::Value);
     }
@@ -689,6 +743,16 @@ pub(super) fn number_arg(
 }
 
 pub(super) fn integer_arg(
+    values: &FuncAccumulator,
+    index: usize,
+    default: Option<i64>,
+) -> Result<i64, FormulaError> {
+    integer_arg_inline(values, index, default)
+}
+
+/// [`integer_arg`], inlined into its caller.
+#[inline(always)]
+pub(super) fn integer_arg_inline(
     values: &FuncAccumulator,
     index: usize,
     default: Option<i64>,
@@ -707,6 +771,16 @@ pub(super) fn integer_arg(
 }
 
 pub(super) fn bool_arg(
+    values: &FuncAccumulator,
+    index: usize,
+    default: Option<bool>,
+) -> Result<bool, FormulaError> {
+    bool_arg_inline(values, index, default)
+}
+
+/// [`bool_arg`], inlined into its caller.
+#[inline(always)]
+pub(super) fn bool_arg_inline(
     values: &FuncAccumulator,
     index: usize,
     default: Option<bool>,

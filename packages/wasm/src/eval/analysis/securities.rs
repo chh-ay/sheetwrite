@@ -10,7 +10,8 @@ mod odd;
 
 pub(super) use day_count::{Basis, Date};
 
-use super::super::functions::{bool_arg, number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator};
+use super::args::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, Value};
 use day_count::{period_months, Coupons};
 

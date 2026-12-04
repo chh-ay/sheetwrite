@@ -1,0 +1,205 @@
+---
+title: Engine families
+description: One formula engine computes every function, pivot table and data model; its function families load on demand.
+added: "0.8.0"
+---
+
+Sheetwrite has one formula engine, `@sheetwrite/wasm`, and `@sheetwrite/core` installs it. Every
+function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table, data model and custom function computes
+with it. The engine ships as a primary module and thirteen families. The first load holds only
+the primary module; each family loads the first time a formula needs it.
+
+## The families
+
+The primary module holds the cell store, recalculation, spills, and the standard math, lookup,
+text, logic, date and dynamic array functions. Each family holds the rest of one area:
+
+| Family | What it holds |
+| --- | --- |
+| `stats` | Descriptive statistics and ranking, distributions, hypothesis tests, regression, and the Excel 2007 statistics names such as `STDEV` and `NORMDIST` |
+| `finance` | Cash flow, loan, depreciation and securities functions such as `XIRR`, `CUMIPMT`, `DDB` and `PRICE` |
+| `engineering` | Base conversion and bit functions, complex numbers, Bessel functions and `CONVERT` |
+| `math` | Rounding and combinatorics, matrices, `AGGREGATE`, trigonometry, and Roman and base numerals |
+| `array` | Reshaping and grouping (`SORTBY`, `VSTACK`, `TOCOL`, `GROUPBY`, `PIVOTBY`), and the array results of `IF`, `IFS`, `SWITCH`, `CHOOSE`, `TRANSPOSE`, `CHOOSECOLS`, `CHOOSEROWS` and `TRIMRANGE` |
+| `lambda` | `LAMBDA`, named and `LET`-bound functions, `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL`, `MAKEARRAY` and `ISOMITTED` |
+| `text` | `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, the regex functions and the byte text functions |
+| `dates` | Working-day and calendar functions such as `NETWORKDAYS.INTL`, `WORKDAY.INTL` and `DATEDIF` |
+| `database` | `DSUM`, `DAVERAGE`, `DCOUNT`, `DGET` and the other database functions |
+| `pivot` | Pivot tables, `GETPIVOTDATA`, and the data model: relationships and measures |
+| `xlsx` | Formula conversion for XLSX import and export |
+| `memory` | Engine memory-state export and import, and memory statistics |
+| `functions` | Host functions that [`functionsAddon`](/docs/features/formulas/custom-functions/) installs |
+
+`array` and `pivot` need `lambda`, which loads with them. Each family is 2 to 70 KB with
+Brotli. The [function catalog](/docs/reference/formula-functions/) lists every function.
+
+## While a family loads
+
+A formula that calls a function of a family that has not loaded shows `#LOADING!`, with the faint
+loading bar that a cell of [paged data](/docs/concepts/calculation-engine/#paged-data-and-loading)
+shows. `getCell` returns the `#LOADING!` error value. The family starts loading at once:
+Sheetwrite asks for the families that new formulas need after each commit, and for the families
+of a workbook's formulas when the workbook loads. Families load in parallel. When a family
+arrives, the formulas that wait for it calculate again.
+
+- A family loads once per page, and every grid and store shares it.
+- A family that fails to load is requested again by the next edit.
+- Pivot tables and the data model wait in the workbook until `pivot` arrives. It starts loading
+  as soon as a workbook has a pivot or a data model; then the pivots compute.
+- XLSX import and export load `xlsx` themselves, and `releaseEngineMemory()` loads `memory`.
+
+In Node, for tests, headless scripts and server rendering, the engine loads every family with
+itself, synchronously when the package is imported. No formula shows `#LOADING!` there.
+
+## Preload families
+
+Pass `engine: { preload }` to `initSheetwrite` to load families with the engine. It resolves
+when the engine and those families are ready, so the first paint of a grid created after it
+shows no `#LOADING!` for them.
+
+```ts compile title="Load every family with the engine"
+import { initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite({ engine: { preload: "all" } });
+```
+
+```ts compile title="Load the families the first sheet needs"
+import { initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite({ engine: { preload: ["finance", "dates"] } });
+```
+
+A later call with `preload` loads the families that are not loaded yet. Framework adapters call
+`initSheetwrite()` on mount without changing what loaded.
+
+## Load families later
+
+`loadEngineFamilies(names)` loads families when the page decides, for example before an export
+that reads every formula's value. Families that are loaded already are skipped, and the formulas
+that wait for the others calculate again when they arrive.
+
+```ts compile title="Load families before an export"
+import { type EngineFamily, initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";
+
+const REPORT_FAMILIES: readonly EngineFamily[] = ["stats", "finance"];
+
+await initSheetwrite();
+await loadEngineFamilies(REPORT_FAMILIES);
+```
+
+`EngineFamily` is the union of the thirteen names, and `EngineOptions` is the type of the
+`engine` option.
+
+## Add-ons that need a family
+
+An add-on whose hooks call into a family names it in `engineFamilies`. `initSheetwrite` loads
+those families before the add-on's `setup` runs. `functionsAddon` declares `["functions"]`.
+
+```ts compile title="An add-on that reads pivot fields for each grid"
+import { type Grid, initSheetwrite, type PivotSourceField, type SheetwriteAddon } from "@sheetwrite/core";
+
+const REPORT_SHEET = "report";
+const REVENUE_PIVOT = "revenue";
+
+/** The source fields of each grid's revenue pivot, for the host's own field list. */
+export const revenueFields = new Map<Grid, PivotSourceField[]>();
+
+const fieldListAddon: SheetwriteAddon = {
+  name: "fieldList",
+  engineFamilies: ["pivot"],
+  grid({ grid }) {
+    const readFields = () => {
+      revenueFields.set(grid, grid.getPivotFields(REPORT_SHEET, REVENUE_PIVOT));
+    };
+    readFields();
+    const stopReading = grid.on("change", readFields);
+    return () => {
+      stopReading();
+      revenueFields.delete(grid);
+    };
+  },
+};
+
+await initSheetwrite({ addons: [fieldListAddon] });
+```
+
+## Call the engine directly
+
+Most apps use the engine through core. A tool without a grid can call `@sheetwrite/wasm` itself.
+Its `CellStore` methods and formula functions move one buffer across the WASM boundary instead of
+one string per cell or formula, so they take packed text and offsets. From 0.7.2, the package
+exports functions that take plain values and build those buffers for you:
+
+| Function | Calls | Takes and returns |
+| --- | --- | --- |
+| `setSparseCells(store, sheet, cells)` | `CellStore.setSparseBlock` | Some cells of a rectangle, with one string per cell |
+| `setBlockCells(store, sheet, cells)` | `CellStore.setBlockPacked` | Every cell of a rectangle, row by row |
+| `setColumnBlockCells(store, sheet, cells)` | `CellStore.setColumnBlockPacked` | Every cell of a rectangle, column by column |
+| `formulasToXlsx(engine, formulas)` | `convertXlsxFormulas` | Formulas in editor spelling; returns them in XLSX spelling |
+| `formulasFromXlsx(engine, formulas)` | `convertXlsxFormulas` | Formulas in XLSX spelling; returns them in editor spelling |
+| `arrayFormulaIndices(engine, formulas)` | `xlsxArrayFormulas` | Formulas; returns the indices of those whose result is an array |
+| `packTexts(texts)` | None | Strings; returns the UTF-8 buffer and byte offsets the block methods take |
+
+```ts compile title="Write cells and spell their formulas for XLSX, without a grid"
+import { createEngine, families, formulasToXlsx, setSparseCells } from "@sheetwrite/wasm";
+
+const KIND_NUMBER = 1;
+const KIND_TEXT = 2;
+
+const engine = await createEngine();
+// The XLSX conversion is in the xlsx family; Node has every family already.
+await families.load(["xlsx"]);
+const store = new engine.CellStore();
+const sheet = store.addSheet(2, 10);
+
+// A1 is "東京", B1 is 42 and A2 is =B1+1.
+setSparseCells(store, sheet, {
+  row: 0,
+  col: 0,
+  rows: 2,
+  cols: 2,
+  offsets: Uint32Array.of(0, 1, 2),
+  kinds: Uint8Array.of(KIND_TEXT, KIND_NUMBER, 0),
+  numbers: Float64Array.of(0, 42, 0),
+  texts: ["東京", undefined, undefined],
+  formulaOffsets: Uint32Array.of(2),
+  formulaSources: ["=B1+1"],
+});
+store.recompute(sheet);
+
+// ["=B1+1", "=_xlfn.CONCAT(A1, B1)"]: the unchanged formula is the string passed in.
+export const saved = formulasToXlsx(engine, ["=B1+1", "=CONCAT(A1, B1)"]);
+store.free();
+engine.retire();
+```
+
+Each function takes the store or engine it calls: an engine from `createEngine`, as here, or the
+package itself after `load()`. With named imports, a bundle keeps only the functions it uses. A
+block function returns the status of its method: 0 when it wrote the cells; otherwise nothing
+changed.
+
+The engine's families are shared by every engine instance of the page. `families.load(names)`
+fetches and installs them, `families.isResident(name)` tells whether one is installed, and
+`families.onResident(listener)` reports the bits of those that arrive. `FAMILY_NAMES` lists the
+families and `FAMILY_BITS` gives each one's bit. The package names each family file with
+`new URL("./families/<name>.wasm", import.meta.url)`, so a bundler emits it as its own asset;
+`source` sets only the primary module.
+
+The raw methods stay as the low-level transport, for code that already holds text in their form.
+The block methods take the text cells as one UTF-8 buffer and the byte offset of each, and
+`convertXlsxFormulas` takes the formulas joined, their cumulative UTF-16 ends and a buffer that
+receives the index of each changed formula. 0.7.0 and 0.7.1 have only the raw methods.
+
+## See also
+
+<CardGroup cols={3}>
+  <Card title="Installation" icon="download" href="/docs/start/installation/">
+    WASM sources and framework setup.
+  </Card>
+  <Card title="Calculation engine" icon="memory" href="/docs/concepts/calculation-engine/">
+    Recalculation, spills and limits.
+  </Card>
+  <Card title="Analysis formulas" icon="chart" href="/docs/features/formulas/analysis-formulas/">
+    Examples for each function family.
+  </Card>
+</CardGroup>
