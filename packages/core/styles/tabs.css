@@ -59,7 +59,10 @@
   padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  /* The scroll arrows (sheet-tabs.ts) replace a scrollbar, as in Excel. A
+     macOS overlay scrollbar would also show over the arrows after each
+     scroll and take the next press on their lower half. */
+  scrollbar-width: none;
 }
 
 .sheetwrite-tabstrip {
