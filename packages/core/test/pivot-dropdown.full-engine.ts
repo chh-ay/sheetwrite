@@ -250,4 +250,65 @@ describe("PivotTable field buttons in the header", () => {
     ]);
     expect(row_labels(grid)).toEqual(["East", "Grand Total"]);
   });
+
+  // Excel: https://support.microsoft.com/en-us/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ddfafe79fa8f
+  it("shows a report filter above the pivot, whose dropdown keeps its field in the Filters area", async () => {
+    const { grid, host } = mount(
+      sales_pivot({ filters: [{ field: SEGMENT, values: ["Retail", "Online"] }] }),
+    );
+    grid.setSelection({ kind: "cell", addr: { sheet: "report", row: 8, col: 6 } });
+    expect([output(grid, 0, 0), output(grid, 0, 1), output(grid, 1, 0)]).toEqual([
+      "Segment",
+      "(All)",
+      null,
+    ]);
+    expect(buttons(host)).toHaveLength(3);
+
+    const dialog = await open(grid, host, 0, 1);
+    expect(dialog.getAttribute("aria-label")).toBe("Filter Segment");
+    [...dialog.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent?.includes("Online"))
+      ?.click();
+    dialog.querySelector<HTMLElement>(".sheetwrite-autofilter-ok")?.click();
+    expect(grid.getPivots("report")[0]?.filters).toEqual([{ field: SEGMENT, values: ["Retail"] }]);
+    expect(output(grid, 0, 1)).toBe("Retail");
+
+    // Checking every item again keeps the field in the Filters area.
+    const again = await open(grid, host, 0, 1);
+    [...again.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent?.includes("Online"))
+      ?.click();
+    again.querySelector<HTMLElement>(".sheetwrite-autofilter-ok")?.click();
+    expect(grid.getPivots("report")[0]?.filters?.[0]?.field).toBe(SEGMENT);
+    expect(output(grid, 0, 1)).toBe("(All)");
+  });
+
+  // Excel: https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80
+  it("lays out outline form with one button per field, and a field's Subtotals › None", () => {
+    const { grid, host } = mount(
+      sales_pivot({
+        rows: [REGION, SEGMENT],
+        layout: "outline",
+        fields: [{ field: REGION, subtotals: "none" }],
+      }),
+    );
+    grid.setSelection({ kind: "cell", addr: { sheet: "report", row: 9, col: 6 } });
+    expect([output(grid, 1, 0), output(grid, 1, 1), output(grid, 0, 2)]).toEqual([
+      "Region",
+      "Segment",
+      "Quarter",
+    ]);
+    expect(buttons(host)).toHaveLength(3);
+    // East's own row holds no subtotal; its segments follow in the next column.
+    expect([output(grid, 2, 0), output(grid, 2, 1), output(grid, 2, 2)]).toEqual([
+      "East",
+      null,
+      null,
+    ]);
+    expect([output(grid, 3, 0), output(grid, 3, 1), output(grid, 3, 3)]).toEqual([
+      null,
+      "Online",
+      5,
+    ]);
+  });
 });

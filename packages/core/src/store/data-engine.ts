@@ -1160,8 +1160,12 @@ export class StoreDataEngine {
       return;
     }
 
-    const payload = encodePivotPayload(this.pivot_view?.(sheet) ?? pivots, (id) =>
-      this.sheets.handles.get(id),
+    // A dashboard's slicers filter its pivots without Excel's report
+    // filter rows, which only worksheet pivots show.
+    const payload = encodePivotPayload(
+      this.pivot_view?.(sheet) ?? pivots,
+      (id) => this.sheets.handles.get(id),
+      !isDashboard(sheet),
     );
     this.boundary_accounting.record(
       this.resource_operation ?? "edit",
@@ -2018,6 +2022,7 @@ export class StoreDataEngine {
         rows: 0,
         cols: 0,
         headerRows: 0,
+        pageRows: 0,
         labelCols: 0,
         cells: [],
       };
@@ -2032,6 +2037,7 @@ export class StoreDataEngine {
       rows: record.rows,
       cols: record.cols,
       headerRows: record.headerRows,
+      pageRows: record.pageRows,
       labelCols: record.labelCols,
       cells,
     };
