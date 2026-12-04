@@ -3,7 +3,14 @@
 // thread cannot stall scrolling. Custom (function) cell renderers do not cross
 // the worker boundary, so the renderer registry here (`NO_RENDERERS`) is
 // always empty.
-import { blitScroll, paintFrame, paintFreezeDivider, sidewaysBlitSafe } from "./canvas-paint.js";
+import {
+  blitScroll,
+  installExcelTextLayout,
+  paintFrame,
+  paintFreezeDivider,
+  sidewaysBlitSafe,
+} from "./canvas-paint.js";
+import { EXCEL_TEXT_LAYOUT } from "./excel-text-layout.js";
 import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
@@ -205,7 +212,7 @@ function paint_view(state: WorkerRuntimeState, view: VisibleWindowView): boolean
   const round = Math.round;
   state.viewport.scrollTop = round(state.viewport.scrollTop * state.dpr) / state.dpr;
   state.viewport.scrollLeft = round(state.viewport.scrollLeft * state.dpr) / state.dpr;
-  const sideways_safe = sidewaysBlitSafe(view);
+  const sideways_safe = sidewaysBlitSafe(view, state.layout);
   const damage = blitScroll(
     state.ctx,
     state.canvas,
@@ -285,6 +292,9 @@ export type WorkerAcknowledgement =
 export function createWorkerMessageHandler(
   postAcknowledgement: (message: WorkerAcknowledgement) => void,
 ): (message: unknown) => void {
+  // The worker chunk loads once per grid, so it carries the text layout
+  // painter instead of loading it later and repainting.
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
   const state: WorkerRuntimeState = {
     stringCache: new Map(),
     stringPoolEpoch: undefined,
