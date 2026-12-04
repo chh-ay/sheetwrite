@@ -2813,21 +2813,27 @@ impl PivotCache {
         source: &impl PivotSource,
         groups: Rc<[FieldGroup]>,
     ) -> bool {
+        // A row passed the old filters when it entered its groups or holds
+        // a key error.
+        let has_key_errors = !self.key_errors.is_empty();
+        let passed = |cache: &Self, row: usize| {
+            cache.row_leaf[row] != NO_GROUP
+                || (has_key_errors && cache.key_errors.contains_key(&(row as u32)))
+        };
         let mut left_out = vec![false; self.row_leaf.len()];
-        let mut moved_rows = Vec::new();
+        let (mut kept, mut moved) = (0, 0);
         for (row, is_left_out) in left_out.iter_mut().enumerate() {
-            // A row passed the old filters when it entered its groups or
-            // holds a key error.
-            let passed =
-                self.row_leaf[row] != NO_GROUP || self.key_errors.contains_key(&(row as u32));
             let passes = self.passes_filters(row, source);
             *is_left_out = !passes;
-            if passed != passes {
-                moved_rows.push(row as u32);
-            }
+            kept += usize::from(passes);
+            moved += usize::from(passed(self, row) != passes);
         }
-        let kept = left_out.iter().filter(|&&is_left_out| !is_left_out).count();
-        if moved_rows.len() * MOVE_COST <= kept {
+        if moved * MOVE_COST <= kept {
+            // Listed only now: a rebuild needs no list of the moved rows.
+            let moved_rows: Vec<u32> = (0..left_out.len())
+                .filter(|&row| passed(self, row) == left_out[row])
+                .map(|row| row as u32)
+                .collect();
             self.update_grouped_rows(&moved_rows, source);
             return true;
         }
