@@ -7,11 +7,13 @@
 // read `current`, drawing without it while it is undefined. When any lazy
 // paint module arrives, every `onPaintModuleLoaded` listener runs: a grid
 // reads its windows again and repaints, so the cells it painted without the
-// module get it. The render worker loads its own copy when a frame needs it
-// and reports the arrival to the grid that owns it, which repaints the same
-// way. Conditional formats' colour scales, data bars, icon sets and rule
-// formulas use it (conditional-paint-loader.ts). Validation never goes
-// lazy: a document that validates is valid without these modules.
+// module get it. Windows feed both renderers, so the render worker repaints
+// through the same hook; a worker is built as one file and cannot load a
+// chunk, so drawing code it needs is bundled into it and handed to the
+// shared painter through a slot (conditional-draw-slot.ts). Conditional
+// formats' colour scales, data bars, icon sets and rule formulas use it
+// (conditional-paint-loader.ts). Validation never goes lazy: a document
+// that validates is valid without these modules.
 
 type PaintModuleListener = () => void;
 
@@ -41,7 +43,7 @@ export function lazyPaintModule<T>(importer: () => Promise<T>): LazyPaintModule<
       pending ??= importer().then(
         (module) => {
           current = module;
-          announcePaintModuleLoaded();
+          announce_paint_module_loaded();
           return module;
         },
         (error: unknown) => {
@@ -64,8 +66,8 @@ export function requestPaintModule(module: LazyPaintModule<unknown>): void {
 }
 
 /**
- * Calls `listener` each time a lazily loaded paint module arrives, here or in
- * a render worker this thread owns. Returns the function that removes it.
+ * Calls `listener` each time a lazily loaded paint module arrives. Returns
+ * the function that removes it.
  */
 export function onPaintModuleLoaded(listener: PaintModuleListener): () => void {
   listeners.add(listener);
@@ -74,7 +76,7 @@ export function onPaintModuleLoaded(listener: PaintModuleListener): () => void {
   };
 }
 
-/** Runs the `onPaintModuleLoaded` listeners: a module arrived here, or a render worker reported one. */
-export function announcePaintModuleLoaded(): void {
+/** Runs the `onPaintModuleLoaded` listeners. */
+function announce_paint_module_loaded(): void {
   for (const listener of listeners) listener();
 }

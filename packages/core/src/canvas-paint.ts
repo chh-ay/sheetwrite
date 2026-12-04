@@ -1,9 +1,8 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
-import { conditionalPaint } from "./conditional-paint-loader.js";
+import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-paint.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
-import { requestPaintModule } from "./lazy-paint.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
 import type {
   CellAlign,
@@ -1280,13 +1279,10 @@ function paint_cell(
   }
 
   const zoom = layout.zoom ?? 1;
-  // Data bars and icons come from a lazily loaded painter: a worker that has
-  // not loaded it yet starts it and repaints once it arrives (`lazy-paint.ts`).
+  // Data bars and icons: a window style carries them only once this thread
+  // has their drawing (`conditional-draw-slot.ts`).
   const painter =
-    effective.conditionalBar || effective.conditionalIcon ? conditionalPaint.current : undefined;
-  if ((effective.conditionalBar || effective.conditionalIcon) && !painter) {
-    requestPaintModule(conditionalPaint);
-  }
+    effective.conditionalBar || effective.conditionalIcon ? conditionalDraw.current : undefined;
   if (effective.conditionalBar && painter) {
     painter.paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
   }

@@ -4,7 +4,8 @@
 // the worker boundary, so the renderer registry here (`NO_RENDERERS`) is
 // always empty.
 import { blitScroll, paintFrame, paintFreezeDivider, sidewaysBlitSafe } from "./canvas-paint.js";
-import { onPaintModuleLoaded } from "./lazy-paint.js";
+import { conditionalDraw } from "./conditional-draw-slot.js";
+import * as conditional_draw from "./conditional-draw.js";
 import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
@@ -15,6 +16,10 @@ import type {
   Viewport,
 } from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
+
+// The worker draws data bars and icons with its own copy: a worker built as
+// one file cannot load a chunk.
+conditionalDraw.current = conditional_draw;
 
 /** Packed window payload (data fields shared by single-frame and pane paints). */
 interface PackedPaintData {
@@ -269,16 +274,11 @@ function paint_panes_frame(state: WorkerRuntimeState, msg: PanesMessage): boolea
   return true;
 }
 
-/**
- * Lifecycle and frame acknowledgements posted back to the sender. `repaint`
- * says a lazily loaded paint module arrived in the worker after it painted
- * frames without it (see `lazy-paint.ts`).
- */
+/** Lifecycle and frame acknowledgements posted back to the sender. */
 export type WorkerAcknowledgement =
   | { type: "ready" }
   | { type: "fatal"; reason: string }
-  | { type: "painted" }
-  | { type: "repaint" };
+  | { type: "painted" };
 
 /**
  * Build the worker-side protocol handler. Keeping the mutable render state
@@ -306,7 +306,6 @@ export function createWorkerMessageHandler(
     lastSidewaysSafe: false,
   };
 
-  const stop_repaints = onPaintModuleLoaded(() => postAcknowledgement({ type: "repaint" }));
   const acknowledge_frame = (painted: boolean): void => {
     if (painted) postAcknowledgement({ type: "painted" });
   };
@@ -407,7 +406,6 @@ export function createWorkerMessageHandler(
         state.ctx = null;
         state.canvas = null;
         state.lastViewport = null;
-        stop_repaints();
         break;
 
       default:
