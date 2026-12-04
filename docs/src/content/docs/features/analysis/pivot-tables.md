@@ -418,6 +418,12 @@ fields are cache fields with their `formula`, and a sort by value is the
 field's `autoSortScope`. Each cache carries the x14 `pivotCacheId` that slicer
 caches name.
 
+The report layout is each pivot field's `compact`, `outline`, `subtotalTop`,
+`insertBlankRow` and `insertPageBreak`. Blank Rows sets `insertBlankRow` on
+every row field. Repeat All Item Labels is Excel 2010's
+`fillDownLabelsDefault`, and a field's own Repeat item labels its
+`fillDownLabels`.
+
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
 removes them from ordinary source cells. The default engine installs those
 values as read-only calculated output, so cell reads and formulas can use
