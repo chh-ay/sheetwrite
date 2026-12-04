@@ -33,7 +33,7 @@ export const RESOURCE_SMOKE_SCENARIOS = [
 ] as const satisfies readonly ResourceScenarioId[];
 
 export type ResourceScenarioId = (typeof RESOURCE_FULL_SCENARIOS)[number];
-export type ResourceAdmissionRule =
+type ResourceAdmissionRule =
   | "settled-owner-share"
   | "capacity-slack"
   | "transient-peak"

@@ -148,7 +148,7 @@ it("paints a value field's number format on its value cells only, as Excel does,
   open_settings();
   const category = [...(panel()?.querySelectorAll("label") ?? [])]
     .find((label) => label.textContent?.startsWith("Number Format"))
-    ?.querySelector("select");
+    ?.querySelector<HTMLButtonElement>("[role=combobox]");
   if (category == null) throw new Error("no Number Format control");
   category.value = "0.00%";
   category.dispatchEvent(new Event("change", { bubbles: true }));

@@ -289,16 +289,21 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * API pages of exports that 0.7.0 removed. The server answers each old URL
- * with a permanent redirect to the page of what replaces the export; the 0.7.0
- * upgrade guide maps old calls to new ones. The map stays apart from
- * `MOVED_PAGES` so the page script, which forwards old headings, does not
- * carry it; `docs:check` proves each target page exists.
+ * API pages of exports that 0.7.0 removed, and of the exports that 0.8.0 moved
+ * to `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`. The server answers each old URL with a
+ * permanent redirect to the page of what replaces the export; the upgrade
+ * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
+ * the page script, which forwards old headings, does not carry it; `docs:check`
+ * proves each target page exists.
  */
 export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts-register/": "/docs/api/charts/charts-addon/",
   "/docs/api/charts-register/register-charts-backend/": "/docs/api/charts/charts-addon/",
   "/docs/api/charts/register-charts-backend/": "/docs/api/charts/charts-addon/",
+  "/docs/api/charts/chart-size/": "/docs/api/charts-svg/chart-size/",
+  "/docs/api/charts/chart-svg-options/": "/docs/api/charts-svg/chart-svg-options/",
+  "/docs/api/charts/create-chart-renderer/": "/docs/api/charts-svg/create-chart-renderer/",
+  "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
@@ -317,6 +322,50 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/xlsx-register/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx-register/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",
+  "/docs/api/core/comment-adapter/": "/docs/api/core-sync/comment-adapter/",
+  "/docs/api/core/comment-anchor/": "/docs/api/core-sync/comment-anchor/",
+  "/docs/api/core/comment-author-ref/": "/docs/api/core-sync/comment-author-ref/",
+  "/docs/api/core/comment-coordinator-event/": "/docs/api/core-sync/comment-coordinator-event/",
+  "/docs/api/core/comment-coordinator/": "/docs/api/core-sync/comment-coordinator/",
+  "/docs/api/core/comment-coordinator-options/": "/docs/api/core-sync/comment-coordinator-options/",
+  "/docs/api/core/comment-list-result/": "/docs/api/core-sync/comment-list-result/",
+  "/docs/api/core/comment-message/": "/docs/api/core-sync/comment-message/",
+  "/docs/api/core/comment-mutation/": "/docs/api/core-sync/comment-mutation/",
+  "/docs/api/core/comment-mutation-request/": "/docs/api/core-sync/comment-mutation-request/",
+  "/docs/api/core/comment-mutation-response/": "/docs/api/core-sync/comment-mutation-response/",
+  "/docs/api/core/comment-thread/": "/docs/api/core-sync/comment-thread/",
+  "/docs/api/core/default-sync-coordinator-limits/":
+    "/docs/api/core-sync/default-sync-coordinator-limits/",
+  "/docs/api/core/document-rebase-result/": "/docs/api/core-sync/document-rebase-result/",
+  "/docs/api/core/pending-commit-load-options/": "/docs/api/core-sync/pending-commit-load-options/",
+  "/docs/api/core/pending-commit-storage/": "/docs/api/core-sync/pending-commit-storage/",
+  "/docs/api/core/presence-actor/": "/docs/api/core-sync/presence-actor/",
+  "/docs/api/core/presence-coordinator-event/": "/docs/api/core-sync/presence-coordinator-event/",
+  "/docs/api/core/presence-coordinator/": "/docs/api/core-sync/presence-coordinator/",
+  "/docs/api/core/presence-coordinator-options/":
+    "/docs/api/core-sync/presence-coordinator-options/",
+  "/docs/api/core/presence-message/": "/docs/api/core-sync/presence-message/",
+  "/docs/api/core/presence-privacy-options/": "/docs/api/core-sync/presence-privacy-options/",
+  "/docs/api/core/presence-transport/": "/docs/api/core-sync/presence-transport/",
+  "/docs/api/core/rebase-conflict-code/": "/docs/api/core-sync/rebase-conflict-code/",
+  "/docs/api/core/rebase-conflict/": "/docs/api/core-sync/rebase-conflict/",
+  "/docs/api/core/rebase-document-operations/": "/docs/api/core-sync/rebase-document-operations/",
+  "/docs/api/core/sync-activity-state/": "/docs/api/core-sync/sync-activity-state/",
+  "/docs/api/core/sync-conflict-recovery/": "/docs/api/core-sync/sync-conflict-recovery/",
+  "/docs/api/core/sync-conflict-reload-reason/": "/docs/api/core-sync/sync-conflict-reload-reason/",
+  "/docs/api/core/sync-connection-state/": "/docs/api/core-sync/sync-connection-state/",
+  "/docs/api/core/sync-coordinator-event/": "/docs/api/core-sync/sync-coordinator-event/",
+  "/docs/api/core/sync-coordinator-limits/": "/docs/api/core-sync/sync-coordinator-limits/",
+  "/docs/api/core/sync-coordinator/": "/docs/api/core-sync/sync-coordinator/",
+  "/docs/api/core/sync-coordinator-options/": "/docs/api/core-sync/sync-coordinator-options/",
+  "/docs/api/core/sync-pending-capacity-error/": "/docs/api/core-sync/sync-pending-capacity-error/",
+  "/docs/api/core/sync-pending-capacity-state/": "/docs/api/core-sync/sync-pending-capacity-state/",
+  "/docs/api/core/sync-pending-queue-limits/": "/docs/api/core-sync/sync-pending-queue-limits/",
+  "/docs/api/core/sync-protocol-error-code/": "/docs/api/core-sync/sync-protocol-error-code/",
+  "/docs/api/core/sync-protocol-error/": "/docs/api/core-sync/sync-protocol-error/",
+  "/docs/api/core/sync-state-snapshot/": "/docs/api/core-sync/sync-state-snapshot/",
+  "/docs/api/core/sync-version-gap-request/": "/docs/api/core-sync/sync-version-gap-request/",
+  "/docs/api/core/versioned-comment-event/": "/docs/api/core-sync/versioned-comment-event/",
 };
 
 /** The URL that replaces an old page and fragment, or undefined for a page that did not move. */

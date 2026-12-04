@@ -129,7 +129,7 @@ The override object accepts positive safe integers. CSV and TSV still return com
 
 ## Synchronization and presence
 
-[`DEFAULT_SYNC_COORDINATOR_LIMITS`](/docs/api/core/default-sync-coordinator-limits/) owns remote-input and durable-queue defaults. All fields accept positive safe-integer overrides through `SyncCoordinatorOptions.limits`.
+[`DEFAULT_SYNC_COORDINATOR_LIMITS`](/docs/api/core-sync/default-sync-coordinator-limits/) owns remote-input and durable-queue defaults. All fields accept positive safe-integer overrides through `SyncCoordinatorOptions.limits`.
 
 | Resource | Default and unit | Why / evidence class | Behavior at or above the boundary | Supported override |
 | --- | --- | --- | --- | --- |

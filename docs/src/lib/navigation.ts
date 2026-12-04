@@ -163,6 +163,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         href: "/docs/start/upgrade-to-0-7-0/",
         icon: "arrow-up",
       },
+      {
+        label: "Upgrade to 0.8.0",
+        href: "/docs/start/upgrade-to-0-8-0/",
+        icon: "arrow-up",
+        added: RELEASE,
+      },
     ],
   },
   {
@@ -285,6 +291,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Conditional formats",
             href: "/docs/features/formatting/conditional-formats/",
             icon: "conditional",
+          },
+          {
+            label: "Tables and table styles",
+            href: "/docs/features/formatting/table-styles/",
+            icon: "table",
+            added: RELEASE,
           },
         ],
       },

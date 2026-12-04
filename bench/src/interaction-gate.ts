@@ -1,6 +1,7 @@
 import { validateEngineVersions } from "./engine-versions.js";
 import type { BenchmarkMode } from "./gate-protocol.js";
 import { validateRawStat, validateStat } from "./gate-protocol.js";
+import { finite, record, text } from "./harness.js";
 import type { ProtocolCaptureMeta } from "./protocol-meta.js";
 import type { Stat } from "./stats.js";
 
@@ -78,7 +79,7 @@ export const INTERACTION_SAMPLE_CEILING_KEYS = [
 ] as const satisfies readonly InteractionCeilingMetric[];
 
 /** Runner identity of a capture: enough to judge whether a number is comparable. */
-export interface InteractionRunner {
+interface InteractionRunner {
   readonly runtime: string;
   readonly browser: string;
   readonly cpu: string;
@@ -89,7 +90,7 @@ export interface InteractionRunner {
  * than inherited: the version 1 capture shipped its numbers without a producer,
  * so this record states exactly what the current numbers mean.
  */
-export interface InteractionMethod {
+interface InteractionMethod {
   readonly lookup: string;
   readonly dirty: string;
   readonly coldRoute: string;
@@ -132,27 +133,6 @@ export const INTERACTION_METRIC_LABELS: Readonly<Record<InteractionMetric, strin
   unattributedColdLongTaskMs: "reported unattributed cold-route long task (ms)",
   usableMs: "cold route to first resolved feed cell (ms)",
 };
-
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, path: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new TypeError(`${path} must be a non-empty string`);
-  }
-  return value;
-}
-
-function finite(value: unknown, path: string, minimum = Number.NEGATIVE_INFINITY): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
-    throw new TypeError(`${path} must be a finite number >= ${minimum}`);
-  }
-  return value;
-}
 
 function bool(value: unknown, path: string): boolean {
   if (typeof value !== "boolean") throw new TypeError(`${path} must be a boolean`);

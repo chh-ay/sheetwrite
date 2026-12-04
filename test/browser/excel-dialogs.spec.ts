@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test";
 
 import { expect, nextFrames, test } from "./fixtures.js";
 
-// The layout of Excel's Move or Copy dialog, the Keyboard shortcuts panel with
-// no command to show, and the AutoFilter value list, on the Vue workbench's
-// grid.
+// The layout of Excel's Move or Copy dialog, the Sort dialog, the Keyboard
+// shortcuts panel with no command to show, and the AutoFilter value list, on
+// the Vue workbench's grid.
 
 const SHEET = "dialogs";
 
@@ -60,6 +60,133 @@ test("Move or Copy is a modal dialog whose Before sheet list uses the widget fon
 
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("Data › Custom Sort is Excel's modal Sort dialog, and OK sorts as one undo step", async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteVueWorkbench?.grid;
+    if (!grid) throw new Error("Vue grid is unavailable");
+    grid.addSheet({
+      id: "sort",
+      name: "Sort",
+      rowCount: 20,
+      columns: [
+        { key: "item", header: "Item", width: 120, type: "text" },
+        { key: "qty", header: "Qty", width: 80, type: "number" },
+      ],
+    });
+    grid.setActiveSheet("sort");
+    const rows = [
+      ["Item", "Qty"],
+      ["fig", 2],
+      ["apple", 3],
+      ["fig", 1],
+    ];
+    grid.applyTransaction({
+      patches: rows.flatMap((cells, row) =>
+        cells.map((value, col) => ({
+          op: "set" as const,
+          addr: { sheet: "sort", row, col },
+          value: { kind: "literal" as const, value },
+        })),
+      ),
+    });
+    grid.setSelection({ kind: "cell", addr: { sheet: "sort", row: 1, col: 0 } });
+  });
+  const grid = page.locator(".sw-demo-grid .sheetwrite");
+  await grid.focus();
+  const values = () =>
+    page.evaluate(() => {
+      const store = window.__sheetwriteVueWorkbench?.grid.store;
+      return [0, 1, 2, 3].map((row) =>
+        [0, 1].map((col) => store?.getCell({ sheet: "sort", row, col }).resolved),
+      );
+    });
+  const custom_sort = () =>
+    page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+
+  await custom_sort();
+  const dialog = page.getByRole("dialog", { name: "Sort" });
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  const headers = dialog.getByRole("checkbox", { name: "My data has headers" });
+  await expect(headers).toBeChecked();
+  const levels = dialog.getByRole("row").filter({ has: page.getByRole("combobox") });
+  await expect(levels).toHaveCount(1);
+  await expect(dialog.getByRole("combobox", { name: "Sort by Order" })).toHaveText("A to Z");
+
+  // A level starts with no column, as in Excel; a number column sorts Smallest to Largest.
+  const sort_by = dialog.getByRole("combobox", { name: "Sort by Column" });
+  await expect(sort_by).toHaveText("");
+  await sort_by.click();
+  await page.getByRole("option", { name: "Item", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add Level" }).click();
+  await expect(levels).toHaveCount(2);
+  await dialog.getByRole("combobox", { name: "Then by Column" }).click();
+  await page.getByRole("option", { name: "Qty", exact: true }).click();
+  await expect(dialog.getByRole("combobox", { name: "Then by Order" })).toHaveText(
+    "Smallest to Largest",
+  );
+  await dialog.getByRole("button", { name: "Copy Level" }).click();
+  await expect(levels).toHaveCount(3);
+  await dialog.getByRole("button", { name: "Delete Level" }).click();
+  await expect(levels).toHaveCount(2);
+
+  // Without headers the columns are named by their letters.
+  await headers.uncheck();
+  await expect(sort_by).toHaveText("Column A");
+  await headers.check();
+
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(grid).toBeFocused();
+  expect(await values()).toEqual([
+    ["Item", "Qty"],
+    ["apple", 3],
+    ["fig", 1],
+    ["fig", 2],
+  ]);
+  await grid.press("ControlOrMeta+z");
+  expect(await values()).toEqual([
+    ["Item", "Qty"],
+    ["fig", 2],
+    ["apple", 3],
+    ["fig", 1],
+  ]);
+
+  // Escape cancels and gives the grid its focus back.
+  await custom_sort();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(grid).toBeFocused();
+});
+
+// A drop-down list opens over the dialog rather than inside its scrolling
+// body, and closes when the body scrolls its field away, as Windows'
+// drop-down lists do: https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-drop
+test("a dropdown lists over its scroll box and closes when the box scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1_000, height: 420 });
+  await open(page);
+  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+  const body = page.getByRole("dialog", { name: "Sort" }).locator(".sheetwrite-dialog-body");
+  for (let level = 0; level < 4; level += 1) {
+    await body.getByRole("button", { name: "Add Level" }).click();
+  }
+  const field = body.getByRole("combobox", { name: "Sort by Column" });
+  await field.click();
+  await expect(field).toHaveAttribute("aria-expanded", "true");
+  const list = page.getByRole("listbox");
+  await expect(list.getByRole("option").first()).toBeVisible();
+  expect(await list.evaluate((element) => element.closest(".sheetwrite-dialog-body"))).toBeNull();
+  const [field_box, list_box] = await Promise.all([field.boundingBox(), list.boundingBox()]);
+  expect(list_box?.y).toBeGreaterThanOrEqual((field_box?.y ?? 0) + (field_box?.height ?? 0));
+
+  await body.evaluate((element) => element.scrollBy(0, 40));
+  await expect(list).toHaveCount(0);
+  await expect(field).toHaveAttribute("aria-expanded", "false");
 });
 
 test("a dialog is centred in the window, whatever the page's scroll bar", async ({ page }) => {

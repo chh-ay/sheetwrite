@@ -50,6 +50,8 @@ import type {
   RibbonPlacementSpec,
   RibbonTabSpec,
 } from "./command-spec.js";
+import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
+import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
 const ZOOM_STEP = 0.1;
@@ -212,8 +214,8 @@ const font_family: RibbonComboSpec = {
   availability: "edit",
   options: FONT_FAMILIES,
   previewFont: true,
-  // Unstyled cells show the theme font they paint with, as Excel shows Calibri.
-  read: (focus) => focus.style.fontFamily ?? focus.themeFontFamily ?? "",
+  // Unstyled cells show the font they paint with, as Excel shows the Normal style's.
+  read: (focus) => focus.style.fontFamily ?? focus.defaultFontFamily ?? "",
   apply: (grid, value) => {
     const family = value.trim();
     grid.actions.setFontFamily(family === "" ? null : family);
@@ -229,7 +231,7 @@ const font_size: RibbonComboSpec = {
   availability: "edit",
   options: FONT_SIZES_PT.map(String),
   read: (focus) => {
-    const size = focus.style.fontSize ?? focus.themeFontPx;
+    const size = focus.style.fontSize ?? focus.defaultFontPx;
     return size === undefined ? "" : String(pixelsToPoints(size));
   },
   apply: (grid, value) => {
@@ -331,7 +333,8 @@ const pivot_table: RibbonPlacementSpec = {
   label: "PivotTable",
   icon: "pivotTable",
   unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_FULL_ENGINE),
-  submit: async (grid, destination) => (await loadPanels(grid)).insertPivot(grid, destination),
+  submit: async (grid, destination, source) =>
+    (await loadPanels(grid)).insertPivot(grid, destination, source),
 };
 
 /** Insert › Tables › Table: Excel's Create Table dialog over the data around the selection. */
@@ -509,7 +512,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "Home",
     opensFirst: true,
-    reduceOrder: ["editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
+    reduceOrder: ["styles", "editing", "cells", "number", "alignment", "clipboard", "font", "undo"],
     groups: [
       {
         id: "undo",
@@ -671,6 +674,15 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             button("Decrease Decimal", "decimalDecrease", (grid) => grid.actions.stepDecimals(-1)),
           ],
         ],
+      },
+      // Excel's Styles group. Sheetwrite has no Conditional Formatting command
+      // or cell styles yet, so it holds Format as Table.
+      {
+        id: "styles",
+        label: "Styles",
+        icon: "formatAsTable",
+        layout: "flow",
+        controls: [tableStyleGallery("formatAsTable", "Format as Table")],
       },
       {
         id: "cells",
@@ -1120,4 +1132,5 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
       },
     ],
   },
+  ...CONTEXTUAL_TABS,
 ];

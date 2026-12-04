@@ -196,7 +196,7 @@ reshaped, or when more than a quarter of the version's pages differ.
 
 | Scope | Restores | Keeps current |
 | --- | --- | --- |
-| `{ kind: "workbook" }` | Every sheet (re-creating removed sheets with their IDs and removing later ones), sheet order, names, table relationships, calculation options | Retained OOXML parts (`xlsxSource`), as undo does |
+| `{ kind: "workbook" }` | Every sheet (re-creating removed sheets with their IDs and removing later ones), sheet order, names, the data model (table relationships and measures), saved queries, the saved values of linked workbooks, calculation options | Retained OOXML parts (`xlsxSource`), as undo does |
 | `{ kind: "sheet", sheet }` | That sheet's name, size, columns, cells, styles, notes, merges, rules, hyperlinks, protected ranges, row metadata, frozen panes, tables, charts and pivots; a removed sheet comes back with its ID | Other sheets, workbook names |
 | `{ kind: "range", range }` | Values, formulas, styles, notes, and merged cells and hyperlinks inside the range | Sheet size, rules, tables, charts, pivots, everything outside the range |
 

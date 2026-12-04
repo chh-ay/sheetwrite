@@ -8,9 +8,9 @@ import {
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
-  SyncCoordinator,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 const DOCUMENT = "book";

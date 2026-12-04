@@ -83,6 +83,12 @@ import {
 } from "./docs-shared.js";
 import { siteDataFiles } from "./docs-site-data.js";
 import {
+  EXCEL_CHECKS_DIRECTORY,
+  EXCEL_CHECKS_INDEX,
+  readExcelChecks,
+  renderExcelChecksIndex,
+} from "./excel-checks/catalog.js";
+import {
   loadFormulaContractInventory,
   loadFormulaReferenceEntries,
   renderExcelCoveragePage,
@@ -275,6 +281,8 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ...(await collectCompatibilityDigestIssues()),
   ];
   if (compatibility_issues.length > 0) throw new Error(compatibility_issues.join("\n"));
+  const excel_checks = await readExcelChecks(repositoryRoot);
+  if (excel_checks.issues.length > 0) throw new Error(excel_checks.issues.join("\n"));
   const compatibility_fixtures = await publishedCompatibilityFixtures();
   const [formula_inventory, formula_reference_entries, published_compatibility_results] =
     await Promise.all([
@@ -360,7 +368,6 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
       .update(JSON.stringify(formula_inventory))
       .digest("hex"),
   };
-  const formula_names = new Set<string>();
   if (
     !formula_inventory ||
     typeof formula_inventory !== "object" ||
@@ -381,12 +388,9 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ) {
       throw new Error("Formula inventory must contain canonical names and aliases");
     }
-    formula_names.add(formula.canonical);
-    for (const alias of formula.aliases) {
-      if (typeof alias !== "string") throw new Error("Formula aliases must be strings");
-      formula_names.add(alias);
-    }
   }
+  // One count everywhere: the reference page counts functions, not their aliases.
+  const function_count = formulas.length;
 
   const formula_pages = renderFormulaFunctionPages(formula_inventory, formula_reference_entries);
   const excel_catalog: unknown = JSON.parse(
@@ -428,7 +432,7 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ...siteDataFiles(manifest, formula_pages),
     {
       path: join(generatedDataRoot, "formula-summary.json"),
-      content: stableJson({ functionCount: formula_names.size }),
+      content: stableJson({ functionCount: function_count }),
     },
     {
       path: join(generatedDataRoot, "compatibility.json"),
@@ -449,6 +453,11 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     {
       path: join(generatedDataRoot, "compatibility-summary.json"),
       content: stableJson(published_compatibility_results.testSet),
+    },
+    // One file per Excel check, so parallel pull requests never edit one list; the index is built.
+    {
+      path: join(repositoryRoot, EXCEL_CHECKS_DIRECTORY, EXCEL_CHECKS_INDEX),
+      content: renderExcelChecksIndex(excel_checks.checks),
     },
     // Each figure leaves its page for a static HTML asset, so the page's script carries a placeholder.
     ...splitPerformancePages(await renderEvidenceText(), await performanceReleases()).flatMap(
@@ -744,6 +753,7 @@ export async function generateDocs(analysis: PublicApiAnalysis): Promise<string>
 }
 
 // Keep this starter surface explicit: removing a symbol must not silently remove its docs gate.
+// Keyed by import specifier: a package name, or a package name and its subpath.
 const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
   "@sheetwrite/core": [
     "initSheetwrite",
@@ -764,8 +774,6 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
     "Transaction",
     "DataSource",
     "createRowBridge",
-    "SyncCoordinator",
-    "SyncCoordinator.recoverConflict",
     "PersistenceAdapter",
     "releaseEngineMemory",
     "fromXlsxTable",
@@ -773,6 +781,7 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
     "fromXlsxWorkbook",
     "toXlsxWorkbook",
   ],
+  "@sheetwrite/core/sync": ["SyncCoordinator", "SyncCoordinator.recoverConflict"],
   "@sheetwrite/react": ["Sheetwrite", "SheetwriteGrid"],
   "@sheetwrite/vue": ["Sheetwrite", "SheetwriteGrid"],
   "@sheetwrite/svelte": ["Sheetwrite", "SheetwriteGrid"],
@@ -786,10 +795,13 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
 
 function require_api_examples(manifest: PublicApiManifest): void {
   const failures: string[] = [];
-  for (const [package_name, names] of Object.entries(REQUIRED_API_EXAMPLES)) {
+  for (const [specifier, names] of Object.entries(REQUIRED_API_EXAMPLES)) {
+    const [scope, package_base, ...subpath] = specifier.split("/");
+    const package_name = `${scope}/${package_base}`;
+    const entry_subpath = subpath.length === 0 ? "." : `./${subpath.join("/")}`;
     const entry = manifest.packages
       .find((pkg) => pkg.name === package_name)
-      ?.entryPoints.find((candidate) => candidate.subpath === ".");
+      ?.entryPoints.find((candidate) => candidate.subpath === entry_subpath);
     for (const name of names) {
       const [symbol_name, member_name] = name.split(".");
       const api_export = entry?.exports.find((candidate) => candidate.name === symbol_name);
@@ -798,7 +810,7 @@ function require_api_examples(manifest: PublicApiManifest): void {
           ? api_export?.documentation
           : api_export?.memberDocs.find((member) => member.name === member_name)?.documentation;
       if (!/(?:^|\n)@example\s*\n[\s\S]*?```(?:ts|tsx)\s*\n[\s\S]+?```/.test(documentation ?? "")) {
-        failures.push(`${package_name} ${name} requires an @example with a TypeScript code block`);
+        failures.push(`${specifier} ${name} requires an @example with a TypeScript code block`);
       }
     }
   }

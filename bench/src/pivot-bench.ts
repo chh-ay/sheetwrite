@@ -71,14 +71,17 @@ try {
     0,
     0,
     7,
+    // No label filters, no value filters.
+    0,
+    0,
   ]);
   // The same axes with one MAX of field 5, which no other case edits.
   const MAX_FIELD = 5;
   const MAX_AGGREGATION = 4;
-  // Source, anchor and axes end at index 15; filters, sort and flags are
-  // the last three numbers.
+  // Source, anchor and axes end at index 15; filters, sort, flags, label
+  // filters and value filters are the last five numbers.
   const AXES_END = 15;
-  const TAIL = 3;
+  const TAIL = 5;
   const max_definition = new Float64Array([
     ...definition.slice(0, AXES_END),
     1,
@@ -101,7 +104,11 @@ try {
   const extreme_row = SOURCE_ROWS - group_stride + 1;
   const extreme = extreme_row - 1 + MAX_FIELD;
   const next_extreme = extreme - group_stride;
-  const leaf_cell = ROW_FIELDS + COLUMN_FIELDS;
+  // Excel's compact header: "Column Labels" and the column field's items,
+  // then, with two values, a row of value captions; "Row Labels" sits in the
+  // last. Each row field below nests one row deeper.
+  const leaf_row = (header_rows: number) => header_rows + ROW_FIELDS - 1;
+  const leaf_cell = leaf_row(2);
   const expect_max = (expected: number, when: string): void => {
     const cell = store.getCell(max_output, leaf_cell, 1);
     try {
@@ -133,7 +140,7 @@ try {
       (group_stride * group_rows * (group_rows - 1)) / 2 +
       (group_rows - 1) * SUM_FIELD +
       edit_value;
-    const actual_sum = store.getCell(output, ROW_FIELDS + COLUMN_FIELDS, 1);
+    const actual_sum = store.getCell(output, leaf_row(3), 1);
     try {
       if (actual_sum.num !== expected_sum) {
         throw new Error(`Edited pivot SUM: expected ${expected_sum}, got ${actual_sum.num}`);

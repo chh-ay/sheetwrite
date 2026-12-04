@@ -103,7 +103,8 @@ export const OUTCOME_LABELS: Readonly<Record<CaseOutcome, string>> = {
   pass: "Pass",
   warning: "Pass, with warning",
   difference: "Known difference",
-  regression: "Regression",
+  // A recorded app's result differs from the expected value, which Sheetwrite matches.
+  regression: "Differs from a recorded app",
   "not-applicable": "Not applicable",
 };
 

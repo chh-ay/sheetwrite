@@ -3,7 +3,13 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
-import { fitPopup, type PopupPlacement, popupPosition } from "../menu-surface.js";
+import {
+  drillsDown,
+  fitPopup,
+  type PopupPlacement,
+  popupPosition,
+  showInSurface,
+} from "../menu-surface.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
@@ -14,7 +20,7 @@ const NAVIGABLE =
 
 /** Tab stops inside a dialog surface; of a radio group only the checked radio is one. */
 const DIALOG_TAB_STOPS =
-  'input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled)';
+  'input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
 
 export interface PopupOptions {
   /** ARIA role of the surface: "menu", "listbox", "dialog" or "group". */
@@ -24,6 +30,12 @@ export interface PopupOptions {
   readonly focus: boolean;
   /** Runs after the popup closes, e.g. to move a borrowed group body back. */
   readonly onClose?: () => void;
+  /**
+   * On a phone or touch screen (`drillsDown`), a popup opened from inside
+   * another takes its place, with Back first, as the context menu's submenus
+   * do, instead of stacking over it.
+   */
+  readonly drillIn?: boolean;
 }
 
 interface OpenPopup {
@@ -35,6 +47,8 @@ interface OpenPopup {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
   readonly onClose: (() => void) | undefined;
+  /** The parent a drill-in popup covers; it shows again when this one closes. */
+  readonly covers: HTMLElement | undefined;
 }
 
 /** Whether the trigger left the position its popup was placed against. */
@@ -43,19 +57,6 @@ function trigger_moved(popup: OpenPopup): boolean {
   return (
     Math.abs(rect.left - popup.anchor.left) >= 0.5 || Math.abs(rect.top - popup.anchor.top) >= 0.5
   );
-}
-
-/**
- * Scroll only the surface to show an element of a popup, when the surface is
- * taller than its maximum height. `scrollIntoView` and a focus scroll can also
- * scroll the document (WebKit does, even for a fixed surface); that moves the
- * trigger, which closes the popup.
- */
-export function showInSurface(surface: HTMLElement, element: HTMLElement): void {
-  const shown = surface.getBoundingClientRect();
-  const box = element.getBoundingClientRect();
-  if (box.top < shown.top) surface.scrollTop -= shown.top - box.top;
-  else if (box.bottom > shown.bottom) surface.scrollTop += box.bottom - shown.bottom;
 }
 
 /** Focus an element of a popup without a document scroll; see `showInSurface`. */
@@ -97,6 +98,8 @@ export class RibbonPopup {
     let parents = this.stack.length;
     while (parents > 0 && !this.stack[parents - 1]?.surface.contains(trigger)) parents -= 1;
     this.close_above(parents, false);
+    const parent = parents > 0 ? this.stack[parents - 1]?.surface : undefined;
+    const covers = options.drillIn === true && drillsDown() ? parent : undefined;
 
     popup_serial += 1;
     surface.id = `sheetwrite-ribbon-popup-${popup_serial}`;
@@ -108,6 +111,7 @@ export class RibbonPopup {
     surface.addEventListener("keydown", this.on_keydown);
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", surface.id);
+    if (covers !== undefined) surface.prepend(this.back_row(trigger, covers));
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
@@ -125,11 +129,40 @@ export class RibbonPopup {
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       onClose: options.onClose,
+      covers,
     });
-    this.place(anchor, surface);
+    if (covers === undefined) this.place(anchor, surface);
+    else this.place_over(covers, surface);
 
     const first = options.focus ? surface.querySelector<HTMLElement>(NAVIGABLE) : null;
     if (first !== null) focusInSurface(surface, first);
+  }
+
+  /** A drill-in popup's first row: Back, which shows the popup it covers again. */
+  private back_row(trigger: HTMLElement, covers: HTMLElement): HTMLButtonElement {
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "sheetwrite-row sheetwrite-ribbon-back";
+    back.setAttribute("aria-label", `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`);
+    const label = document.createElement("span");
+    label.className = "sheetwrite-label";
+    label.textContent = "‹ Back";
+    back.append(label);
+    back.addEventListener("click", () => this.closeFrom(trigger, true));
+    return back;
+  }
+
+  /**
+   * In the place of the popup it covers, at least as wide, which hides until
+   * Back. It keeps its box, so the trigger inside it keeps its place too.
+   */
+  private place_over(covers: HTMLElement, surface: HTMLElement): void {
+    const box = covers.getBoundingClientRect();
+    surface.style.position = "fixed";
+    surface.style.left = covers.style.left;
+    surface.style.top = covers.style.top;
+    surface.style.minWidth = `${box.width}px`;
+    covers.style.visibility = "hidden";
   }
 
   /** Close the popup `trigger` opened, and any popups opened from inside it. */
@@ -163,6 +196,7 @@ export class RibbonPopup {
       popup.surface.remove();
       popup.trigger.setAttribute("aria-expanded", "false");
       popup.trigger.removeAttribute("aria-controls");
+      popup.covers?.style.removeProperty("visibility");
       popup.onClose?.();
       focus_target = popup.trigger;
     }

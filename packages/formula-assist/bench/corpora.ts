@@ -18,6 +18,7 @@ import {
   withXlsxFormulaEngine,
 } from "@sheetwrite/core";
 
+import { DOCUMENTED_EXAMPLES } from "../../../scripts/conformance/formula-evidence.js";
 import {
   generateConformanceEvidence,
   readFormulaInventory,
@@ -96,11 +97,17 @@ function a1_cell(text: string): { row: number; col: number } {
 /** The conformance workbook's size, as its adapter builds it (scripts/conformance/adapters/sheetwrite.ts). */
 const ORACLE_SIZE = { rows: 256, cols: 32 };
 
-/** Every formula case of the conformance corpus, each in a workbook of its inputs. */
+/**
+ * Every formula case of the conformance corpus, each in a workbook of its
+ * inputs, without the functions probed with Microsoft's documented examples:
+ * those probes compare long example results (`ABS(ACCRINT(…)-16.666667)<5E-7`)
+ * that no one types, and the bar was set on the cases without them.
+ */
 async function* conformance_workbooks(): AsyncGenerator<ReplayWorkbook> {
   const { corpus } = generateConformanceEvidence(await readFormulaInventory());
   for (const entry of corpus.cases) {
     if (entry.formula === undefined || entry.target === undefined) continue;
+    if (entry.subject?.kind === "function" && entry.subject.name in DOCUMENTED_EXAMPLES) continue;
 
     const cells = (entry.inputs ?? []).map(({ cell, value }) => {
       const { row, col } = a1_cell(cell);

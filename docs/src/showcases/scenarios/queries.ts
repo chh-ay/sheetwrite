@@ -70,7 +70,7 @@ const ORDER_FEED: SavedQuery["source"] = {
   sourceId: ORDERS_SOURCE,
   columns: [
     { id: "order", name: "Order", type: "text" },
-    { id: "date", name: "Date", type: "text" },
+    { id: "date", name: "Date", type: "date" },
     { id: "region", name: "Region", type: "text" },
     { id: "status", name: "Status", type: "text" },
     { id: "amount", name: "Amount", type: "number" },
@@ -516,8 +516,7 @@ export function createQueriesScenario(host: HTMLElement): QueriesScenario {
       // Remove the status filter in the editor and save, as a reader would.
       const filter = Array.from(steps.children).find(
         (step) =>
-          step.querySelector<HTMLSelectElement>('select[aria-label="Step kind"]')?.value ===
-            "filter" &&
+          step.querySelector<HTMLButtonElement>('[aria-label="Step kind"]')?.value === "filter" &&
           /status/i.test(
             step.querySelector<HTMLInputElement>('input[aria-label="Step"]')?.value ?? "",
           ),

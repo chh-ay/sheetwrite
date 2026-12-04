@@ -46,6 +46,7 @@ export function decodeWorkbookSnapshot(
     xlsxSource: snapshot.workbook.xlsxSource,
     // The engine copies non-default settings and drops defaults, so re-encoding never grows the snapshot.
     calculation: snapshot.workbook.calculation,
+    defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
     // An empty model and no model are the same document, so only a non-empty one is kept.
     dataModel:
       snapshot.workbook.dataModel?.relationships.length ||
@@ -78,6 +79,7 @@ export function decodeWorkbookSnapshot(
         columns: cloneJsonValue(source.columns) ?? [],
         frozenRows: source.frozenRows,
         frozenCols: source.frozenCols,
+        activeCell: source.activeCell && { ...source.activeCell },
         rowHeights: row_heights.size > 0 ? row_heights : undefined,
         hiddenRows: hidden_rows.size > 0 ? hidden_rows : undefined,
         merges: cloneJsonValue(source.merges),
@@ -172,6 +174,7 @@ export class StoreSnapshotCodec {
         columns: cloneJsonValue(sheet.columns) ?? [],
         ...(sheet.frozenRows !== undefined ? { frozenRows: sheet.frozenRows } : {}),
         ...(sheet.frozenCols !== undefined ? { frozenCols: sheet.frozenCols } : {}),
+        ...(sheet.activeCell !== undefined ? { activeCell: { ...sheet.activeCell } } : {}),
         ...(row_meta.length > 0 ? { rowMeta: row_meta.map(([row, meta]) => [row, meta]) } : {}),
         ...(sheet.merges?.length ? { merges: cloneJsonValue(sheet.merges) } : {}),
         ...(sheet.conditionalFormats?.length
@@ -220,6 +223,7 @@ export class StoreSnapshotCodec {
         // Frozen by the store, so every snapshot shares it instead of copying the payloads.
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
+        ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),
         ...(this.workbook.queries ? { queries: cloneJsonValue(this.workbook.queries) } : {}),
         ...(this.workbook.externalLinks?.length

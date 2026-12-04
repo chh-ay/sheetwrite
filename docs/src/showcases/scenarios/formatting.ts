@@ -9,13 +9,14 @@ import { fromXlsxWorkbook, initSheetwrite, toXlsxWorkbook } from "@sheetwrite/co
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
 export const FORMATTING_SHEET = "budget";
+/** Excel's default code for each Format Cells category (en-US). */
 export const FORMAT_OPTIONS = [
   { label: "General", code: "General" },
-  { label: "Number", code: "#,##0.00" },
+  { label: "Number", code: "0.00" },
   { label: "Currency", code: "$#,##0.00" },
   { label: "Accounting", code: '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)' },
   { label: "Percentage", code: "0.00%" },
-  { label: "Date", code: "yyyy-mm-dd" },
+  { label: "Date", code: "m/d/yyyy" },
   { label: "Scientific", code: "0.00E+00" },
 ] as const;
 

@@ -109,6 +109,16 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         if (arrow != null && arrow !== button && has_text(arrow)) continue;
         found.push(`${where} shows an icon without its label`);
       }
+      // A group's caption and a checkbox's label are cut the same way.
+      for (const label of ribbon.querySelectorAll(
+        ".sheetwrite-ribbon-group-label, .sheetwrite-ribbon-check",
+      )) {
+        if (!shown(label) || hidden(label, label)) continue;
+        const clipped = cut(label);
+        if (clipped !== undefined) {
+          found.push(`${tab.textContent ?? ""}: label "${clipped.trim()}" is cut`);
+        }
+      }
       // Every shown line of text and every chevron, with the button, caption
       // or tab it belongs to.
       const lines: { owner: Element; text: string; box: DOMRect }[] = [];
@@ -161,16 +171,48 @@ test("every ribbon button shows its whole label, on any tab, 1440 px to 320 px",
   for (const side_panel of [false, true]) {
     if (side_panel) {
       await page.setViewportSize({ width: 1_440, height: 900 });
-      await page.getByRole("tab", { name: "Data" }).click();
-      await page.getByRole("button", { name: "Custom Sort" }).first().click();
+      await page.getByRole("tab", { name: "Formulas" }).click();
+      await page.getByRole("button", { name: "Name Manager" }).first().click();
       await expect(page.locator(".sheetwrite-panel-host:not([hidden])")).toBeVisible();
     }
     for (let width = 1_440; width >= 320; width -= 20) {
       await page.setViewportSize({ width, height: 900 });
       await nextFrames(page);
+      // The page's try steps above the ribbon wrap as it narrows; measure the
+      // ribbon where a visitor sees it, not below the window's foot.
+      await page.locator(".sheetwrite-ribbon").scrollIntoViewIfNeeded();
       for (const problem of await label_problems_on_every_tab(page)) {
         problems.add(`${side_panel ? "with" : "without"} panel at ${width} px, ${problem}`);
       }
+    }
+  }
+  expect([...problems]).toEqual([]);
+});
+
+test("in a table, the contextual Table Design tab and its commands show whole labels, 1440 px to 320 px", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("B2");
+  await name_box.press("Enter");
+  await page.getByRole("tab", { name: "Insert" }).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Create Table" })
+    .getByRole("button", { name: "OK" })
+    .click();
+  await expect(page.getByRole("tab", { name: "Table Design" })).toBeVisible();
+
+  const problems = new Set<string>();
+  for (let width = 1_440; width >= 320; width -= 20) {
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrames(page);
+    for (const problem of await label_problems_on_every_tab(page)) {
+      problems.add(`at ${width} px, ${problem}`);
     }
   }
   expect([...problems]).toEqual([]);
@@ -234,8 +276,9 @@ test("a collapsed group is one labelled button that opens its labelled commands"
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await page.getByRole("tab", { name: "Formulas" }).click();
+  await page.getByRole("button", { name: "Name Manager" }).first().click();
   await page.getByRole("tab", { name: "Data" }).click();
-  await page.getByRole("button", { name: "Custom Sort" }).first().click();
   await page.setViewportSize({ width: 1_000, height: 900 });
   const group = page.locator('.sheetwrite-ribbon-group[aria-label="Show/Hide"]');
   await expect(group).toHaveAttribute("data-size", "collapsed");
@@ -281,13 +324,15 @@ test("running a command from a collapsed group's dropdown closes it", async ({ p
     '.sheetwrite-ribbon-group[aria-label="Sort & Filter"] .sheetwrite-ribbon-group-button',
   );
 
-  // Pointer: Custom Sort opens the Sort panel, and the dropdown is gone.
+  // Pointer: Custom Sort opens the Sort dialog, and the dropdown is gone.
   await sort_group.click();
   await expect(sort_group).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "Custom Sort" }).first().click();
-  await expect(page.locator(".sheetwrite-panel-host:not([hidden])")).toBeVisible();
+  const sort_dialog = page.getByRole("dialog", { name: "Sort" });
+  await expect(sort_dialog).toBeVisible();
   await expect(popups).toHaveCount(0);
   await expect(sort_group).toHaveAttribute("aria-expanded", "false");
+  await sort_dialog.getByRole("button", { name: "Cancel" }).click();
 
   // Keyboard: the dropdown closes, and focus goes where the command leaves it,
   // here the grid, not into the ribbon or nowhere.

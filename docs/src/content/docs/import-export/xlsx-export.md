@@ -79,6 +79,7 @@ dynamic arrays back as formulas that spill.
 | Worksheets, order and active sheet | Preserved. |
 | Formula source, including cross-sheet formulas | Preserved; requests full recalculation on open. Exported from a grid or store, each formula also carries its current value, as Excel writes it, so previews, Protected View and readers that don't calculate show it. A circular reference is written as 0, as Excel shows it; a value still loading is left for Excel to calculate. |
 | Styles, borders, number/date formats, merges, dimensions and frozen panes | Preserved. |
+| Workbook default font (`workbook.defaultFont`) | Written as the Normal style's font (font 0), and as the family and size of every cell font that sets none. A workbook without one is written in Calibri 11. Column widths are written in characters of the default font's widest digit, and the default row height is its row height, as Excel computes them. |
 | Named ranges and native booleans | Preserved. |
 | HTTPS/mailto and internal range hyperlinks | Preserved, with stable IDs in Sheetwrite metadata. |
 | Supported ordered conditional formats | Native rules preserve priority and stop behavior. |
@@ -93,6 +94,8 @@ dynamic arrays back as formulas that spill.
 | Unmodelled package parts | [Kept under explicit edit rules](/docs/import-export/kept-parts-and-round-trips/), not automatically discarded. |
 
 Every dropped native feature is reported through `onWarning` (`XlsxWorkbookWarning`). Surface these warnings when fidelity matters. [Import limits and conditional-rule support](/docs/import-export/xlsx-import/#conditional-formats) describe the supported subset.
+
+A workbook without a default font is written in Calibri 11, not in Aptos Narrow 11, Excel 365's default for new workbooks. Aptos Narrow is a cloud font that Excel 2007 to 2021, LibreOffice and Google Sheets don't have, while Calibri comes with every Office and has a metric-compatible substitute (Carlito) elsewhere. Both draw digits 7 px wide at 11pt, so column widths are the same either way, and such a workbook exports the same bytes as in 0.7.
 
 ## Errors and built-in actions
 

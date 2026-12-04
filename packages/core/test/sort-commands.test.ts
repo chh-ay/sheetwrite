@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { GridImpl, initSheetwrite } from "../src/grid.js";
-import { sortPanel } from "../src/panels/sort-panel.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, Workbook } from "../src/types.js";
@@ -124,28 +123,59 @@ it("quick sort in a table sorts the table body", () => {
   expect(column(1)).toEqual(["Qty", 1, 2, 3]);
 });
 
-it("the Sort panel sorts the cells, or only the view", () => {
-  const { grid, column, focus } = setup();
+it("the Sort dialog sorts the cells, or only the view", async () => {
+  const { grid, host, column, focus } = setup();
   focus(1, 0);
-  const body = document.createElement("div");
-  document.body.append(body);
-  const cleanup = sortPanel(grid).render(body);
-  const form = body.querySelector("form");
-  const order = body.querySelector<HTMLSelectElement>('[data-focus-key="sort-order-0"]');
-  const view_only = body.querySelector<HTMLInputElement>('[data-focus-key="sort-view-only"]');
-  if (!form || !order || !view_only) throw new Error("The Sort panel did not render its form");
+  // Data › Custom Sort with one level: column A in `order`.
+  const sort = async (order: string, view_only: boolean): Promise<void> => {
+    grid.actions.customSort();
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    const [column_box, , order_box] = dialog.querySelectorAll<HTMLButtonElement>("[role=combobox]");
+    const view = [...dialog.querySelectorAll("label")]
+      .find((label) => label.textContent?.startsWith("Sort view only"))
+      ?.querySelector("input");
+    if (!column_box || !order_box || !view) throw new Error("The Sort dialog has no level");
+    for (const [control, value] of [
+      [column_box, "0"],
+      [order_box, order],
+    ] as const) {
+      control.value = value;
+      control.dispatchEvent(new Event("change"));
+    }
+    view.checked = view_only;
+    view.dispatchEvent(new Event("change"));
+    await answerDialog(host, "OK");
+  };
 
-  order.value = "descending";
-  order.dispatchEvent(new Event("change"));
-  form.requestSubmit();
+  await sort("descending", false);
   expect(column(0)).toEqual(["Name", "pear", "fig", "apple"]);
 
-  view_only.checked = true;
-  view_only.dispatchEvent(new Event("change"));
-  order.value = "ascending";
-  order.dispatchEvent(new Event("change"));
-  form.requestSubmit();
+  await sort("ascending", true);
   expect(column(0)).toEqual(["Name", "pear", "fig", "apple"]);
   expect(grid.store.getWorkbook().sheets[0]?.sortKeys).toEqual([{ col: 0, ascending: true }]);
-  cleanup();
+});
+
+/** Excel names a date column's orders Oldest to Newest and Newest to Oldest. */
+it("the Sort dialog orders a date column Oldest to Newest", async () => {
+  const { grid, store, host, focus } = setup();
+  store.applyTransaction({
+    patches: [
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 3, col: 1 } },
+        style: { numberFormat: "m/d/yyyy" },
+      },
+    ],
+  });
+  focus(1, 0);
+
+  grid.actions.customSort();
+  const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+  const [column_box, , order_box] = dialog.querySelectorAll<HTMLButtonElement>("[role=combobox]");
+  if (!column_box || !order_box) throw new Error("The Sort dialog has no level");
+  column_box.value = "1";
+  column_box.dispatchEvent(new Event("change"));
+
+  expect(order_box.textContent).toBe("Oldest to Newest");
+  await answerDialog(host, "Cancel");
 });

@@ -153,7 +153,10 @@ for (const key of default_initial_chunks) {
 }
 
 // A page that installs every add-on with static imports keeps each add-on's
-// heavy code out of its initial graph. Minifiers keep these strings.
+// heavy code out of its initial graph. Minifiers keep these strings. The same
+// build imports the whole `@sheetwrite/charts` root on demand (charts.html), so
+// a bundler that shares the root's chunk between the two pages must still keep
+// the chart drawing code out of this one.
 const LAZY_ADDON_MARKERS = {
   "chart drawing": "sheetwrite-chart-legend",
   "XLSX codec": "xl/workbook.xml",
@@ -165,6 +168,24 @@ for (const key of static_graphs_by_html.get("addons.html") ?? []) {
   for (const [name, marker] of Object.entries(LAZY_ADDON_MARKERS)) {
     if (code.includes(marker)) {
       throw new Error(`The ${name} is in the add-on page's initial chunk ${manifest[key].file}`);
+    }
+  }
+}
+
+// Sync, collaboration and rebase live behind `@sheetwrite/core/sync`. A page
+// that imports only the root must not carry them. No page here imports the
+// sync entry: a second entry would share chunks with the core page and change
+// the first-paint bytes this fixture measures.
+const SYNC_ENTRY_MARKERS = {
+  "sync coordinator": "Sheetwrite sync conflict did not identify a pending mutation",
+  "comment coordinator": "Comment adapter returned an invalid thread",
+  rebase: "Concurrent operations mutate overlapping cells or range metadata",
+};
+for (const key of static_graphs_by_html.get("index.html") ?? []) {
+  const code = await chunk_source(key);
+  for (const [name, marker] of Object.entries(SYNC_ENTRY_MARKERS)) {
+    if (code.includes(marker)) {
+      throw new Error(`The ${name} is in the root-only core chunk ${manifest[key].file}`);
     }
   }
 }
@@ -205,21 +226,21 @@ for (const marker of CHROME_MARKERS) {
   }
 }
 
-// The Sort panel is a dynamic entry of its own, apart from the other side
-// panels, so it loads only when it opens. Minifiers keep this panel text.
-const SORT_PANEL_MARKER = "My data has headers";
-const sort_panel_keys = Object.keys(manifest).filter(
-  (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith("panels/sort-panel.js"),
+// The Sort dialog is a dynamic entry of its own, apart from the side panels,
+// so it loads only when it opens. Minifiers keep this dialog text.
+const SORT_DIALOG_MARKER = "My data has headers";
+const sort_dialog_keys = Object.keys(manifest).filter(
+  (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith("/sort-dialog.js"),
 );
-if (sort_panel_keys.length !== 1) {
-  throw new Error(`Expected one lazy Vite Sort panel chunk, got ${sort_panel_keys.length}`);
+if (sort_dialog_keys.length !== 1) {
+  throw new Error(`Expected one lazy Vite Sort dialog chunk, got ${sort_dialog_keys.length}`);
 }
-if (!(await chunk_source(sort_panel_keys[0])).includes(SORT_PANEL_MARKER)) {
-  throw new Error("The lazy Vite Sort panel chunk does not contain the Sort panel");
+if (!(await chunk_source(sort_dialog_keys[0])).includes(SORT_DIALOG_MARKER)) {
+  throw new Error("The lazy Vite Sort dialog chunk does not contain the Sort dialog");
 }
 for (const key of [...default_initial_chunks, ...chrome_visited]) {
-  if (key !== sort_panel_keys[0] && (await chunk_source(key)).includes(SORT_PANEL_MARKER)) {
-    throw new Error(`The Sort panel is also in ${manifest[key].file}`);
+  if (key !== sort_dialog_keys[0] && (await chunk_source(key)).includes(SORT_DIALOG_MARKER)) {
+    throw new Error(`The Sort dialog is also in ${manifest[key].file}`);
   }
 }
 
@@ -238,6 +259,39 @@ if (!(await chunk_source(query_panel_keys[0])).includes(QUERY_PANEL_MARKER)) {
 for (const key of [...default_initial_chunks, ...chrome_visited]) {
   if (key !== query_panel_keys[0] && (await chunk_source(key)).includes(QUERY_PANEL_MARKER)) {
     throw new Error(`The query panel is also in ${manifest[key].file}`);
+  }
+}
+
+// The grid UI that loads on first use (packages/core/src/lazy-ui.ts): each
+// module is a dynamic entry of its own and in no framework's first load. The
+// shell imports the sheet tabs itself, so its first load is not checked.
+const LAZY_GRID_UI_MARKERS = {
+  "context-menu.js": "sheetwrite-context-menu-item-disabled",
+  "sheet-tabs.js": "data-tabs-cut-start",
+  "note-popover.js": "sheetwrite-notes-shown",
+  "validation-editor.js": "sheetwrite-validation-combo",
+  "custom-editor.js": "sheetwrite-custom-editor",
+  "object-layer.js": "sheetwrite-object-fallback",
+};
+const grid_initial_chunks = new Set(
+  ["index.html", "react.html", "svelte.html", "vue.html"].flatMap((html) => [
+    ...static_graphs_by_html.get(html),
+  ]),
+);
+for (const [module, marker] of Object.entries(LAZY_GRID_UI_MARKERS)) {
+  const keys = Object.keys(manifest).filter(
+    (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith(`/${module}`),
+  );
+  if (keys.length !== 1) {
+    throw new Error(`Expected one lazy Vite chunk for ${module}, got ${keys.length}`);
+  }
+  if (!(await chunk_source(keys[0])).includes(marker)) {
+    throw new Error(`The lazy Vite chunk for ${module} does not contain "${marker}"`);
+  }
+  for (const key of grid_initial_chunks) {
+    if ((await chunk_source(key)).includes(marker)) {
+      throw new Error(`${module} is in the initial chunk ${manifest[key].file}`);
+    }
   }
 }
 

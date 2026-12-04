@@ -81,7 +81,11 @@ function snapshot_columns(
         // still represents the metadata width; native edits remain authoritative.
         if (
           property === "width" &&
-          value === columnWidthPixels(columnWidthCharacters(meta_column.width))
+          value ===
+            columnWidthPixels(
+              columnWidthCharacters(meta_column.width, styles.digitWidth),
+              styles.digitWidth,
+            )
         )
           continue;
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });
@@ -331,6 +335,7 @@ export function buildWorkbookSheets(
       columns,
       ...(source.frozenRows ? { frozenRows: source.frozenRows } : {}),
       ...(source.frozenCols ? { frozenCols: source.frozenCols } : {}),
+      ...(source.activeCell ? { activeCell: source.activeCell } : {}),
       ...(source.rowMeta.length > 0 ? { rowMeta: source.rowMeta } : {}),
       ...(source.merges.length > 0 ? { merges: source.merges } : {}),
       ...(conditional_formats.length > 0 ? { conditionalFormats: conditional_formats } : {}),

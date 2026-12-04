@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { act } from "react";
 
 import type { GridReadyEvent } from "../packages/core/dist/adapter.js";
-import { type Grid, SheetwriteError } from "../packages/core/dist/index.js";
+import type { Grid } from "../packages/core/dist/index.js";
+import type * as Core from "../packages/core/src/index.js";
 import { installCanvasTestStubs } from "../packages/core/src/testing.js";
 import { mountReact } from "../packages/react/test/mount.js";
 import { mountSvelte } from "../packages/svelte/test/mount.js";
@@ -12,6 +13,10 @@ import {
   type AdapterConformanceProps,
   makeConformanceWorkbook,
 } from "./adapter-lifecycle-contract.js";
+
+// Under Bun the adapters load core's bundled build, so the error class comes from there too.
+const BUILT_CORE: string = "../packages/core/dist/bundled/index.js";
+const { SheetwriteError } = (await import(BUILT_CORE)) as typeof Core;
 
 // Runs in its own process: WASM initialization is process-wide, and this probe
 // observes an adapter mounting before, during and after it.

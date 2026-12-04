@@ -1,0 +1,8 @@
+# Cargo settings for the three crates (packages/wasm, packages/wasm/history,
+# packages/queries/engine); Cargo reads this file from any directory below it.
+
+# `cargo update` and new dependencies resolve only to releases at least a week
+# old, so a compromised or broken release has time to be yanked before it can
+# reach a lockfile. Versions already in a Cargo.lock stay.
+[registry]
+global-min-publish-age = "7 days"
