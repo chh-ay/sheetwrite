@@ -516,6 +516,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     "subtotals",
     "autofitColumns",
     "preserveFormatting",
+    "enableShowDetails",
   ]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
@@ -788,6 +789,7 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
   if (pivot.layout !== undefined) clone.layout = pivot.layout;
   if (pivot.autofitColumns !== undefined) clone.autofitColumns = pivot.autofitColumns;
   if (pivot.preserveFormatting !== undefined) clone.preserveFormatting = pivot.preserveFormatting;
+  if (pivot.enableShowDetails !== undefined) clone.enableShowDetails = pivot.enableShowDetails;
   if (pivot.savedOutput) {
     const { rows, cols, cells } = pivot.savedOutput;
     clone.savedOutput = { rows, cols, cells: cells.slice() };

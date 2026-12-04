@@ -9,8 +9,8 @@ import { Scope } from "../scope.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { ChartRef } from "../types/chart.js";
-import type { SheetId } from "../types/coordinates.js";
-import type { Grid, IconOverrides } from "../types/grid.js";
+import type { CellAddress, SheetId } from "../types/coordinates.js";
+import type { ContextMenuItem, Grid, IconOverrides } from "../types/grid.js";
 
 // An inline type import: knip reads a namespace type import as unused members.
 type PanelController = typeof import("./panel-controller.js");
@@ -160,11 +160,8 @@ function hit_in(rects: readonly OutputRect[], row: number, col: number): OutputR
   );
 }
 
-/** The pivot whose output holds `cell`, or null. The context menu asks once per opening. */
-export function pivotAt(
-  grid: Grid,
-  cell: { sheet: SheetId; row: number; col: number },
-): PivotHit | null {
+/** The pivot whose output holds `cell`, or null. */
+function pivot_at(grid: Grid, cell: { sheet: SheetId; row: number; col: number }): PivotHit | null {
   const hit = hit_in(pivot_outputs(grid, cell.sheet), cell.row, cell.col);
   return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
 }
@@ -175,10 +172,84 @@ export function pivotAt(
  */
 export function showPivotFields(grid: Grid): void {
   const cell = selectionCell(grid.getSelection());
-  const hit = cell === null ? null : pivotAt(grid, cell);
+  const hit = cell === null ? null : pivot_at(grid, cell);
   if (hit === null) return;
 
   requestPanel(grid, (controller) => controller.openPivotPanel(grid, hit.sheet, hit.id));
+}
+
+/**
+ * The load of the panel chunk the PivotTable menu of `cell` waits for, or
+ * null when the menu can be built now: the chunk has loaded, or no pivot's
+ * output holds `cell`.
+ */
+export function pivotMenuLoad(grid: Grid, cell: CellAddress): Promise<unknown> | null {
+  if (state_of(grid).controller !== null || !in_pivot_output(grid, cell)) return null;
+  return loadPanels(grid);
+}
+
+/**
+ * The PivotTable menu for `cell`, or null outside every pivot. A pivot the
+ * engine does not compute (the default engine, or an error at its anchor),
+ * and any pivot before the panel chunk has loaded (see `pivotMenuLoad`) or
+ * when its load failed, gets Copy, Format Cells and Show Field List, never
+ * the cell commands the output refuses.
+ */
+export function pivotMenuAt(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
+  const menu = state_of(grid).controller?.pivotMenu(grid, cell) ?? null;
+  if (menu !== null) return menu;
+  if (pivot_at(grid, cell) === null) return null;
+  // `clearFormat` is the ribbon's stand-in for every edit command: a
+  // read-only grid edits no pivot, so it offers Copy only.
+  return grid.getCommandState("clearFormat").disabled
+    ? [{ action: "copy" }]
+    : [{ action: "copy" }, { action: "formatCells" }, { action: "pivotFields" }];
+}
+
+/**
+ * Whether a pivot's placed output holds `cell`, from the engine's output
+ * rectangles alone: a double-click, an entry and a pointed formula reference
+ * ask, so it reads no cells.
+ */
+function in_pivot_output(grid: Grid, cell: CellAddress): boolean {
+  return (
+    storeEngine(grid.store)
+      ?.pivotOutputs(cell.sheet)
+      .some(
+        ({ range }) =>
+          cell.row >= range.start.row &&
+          cell.row <= range.end.row &&
+          cell.col >= range.start.col &&
+          cell.col <= range.end.col,
+      ) ?? false
+  );
+}
+
+/** A double-click on `cell`: true when a pivot's output holds it, which never opens the cell editor. */
+export function pivotDoubleClickAt(grid: Grid, cell: CellAddress): boolean {
+  if (!in_pivot_output(grid, cell)) return false;
+  requestPanel(grid, (controller) => controller.pivotCellDoubleClick(grid, cell));
+  return true;
+}
+
+/** An entry typed over `cell`: true when a pivot's output holds it, which takes the entry. */
+export function pivotEntryAt(grid: Grid, cell: CellAddress, text: string): boolean {
+  if (!in_pivot_output(grid, cell)) return false;
+  requestPanel(grid, (controller) => controller.editPivotCell(grid, cell, text));
+  return true;
+}
+
+/**
+ * Generate GetPivotData: the `GETPIVOTDATA(...)` a formula on sheet `from`
+ * gets for pointing at `cell`, or null for a plain reference. A pointed
+ * pivot cell loads the panel chunk, if it has not loaded, for the next point.
+ */
+export function pivotReferenceAt(grid: Grid, cell: CellAddress, from: SheetId): string | null {
+  if (!in_pivot_output(grid, cell)) return null;
+  const controller = state_of(grid).controller;
+  if (controller !== null) return controller.pivotDataFormula(grid, cell, from);
+  void loadPanels(grid);
+  return null;
 }
 
 /**
