@@ -851,6 +851,103 @@
   grid-auto-rows: calc(0.3 * 1lh);
 }
 
+/* Chart Design's thumbnails (src/ribbon/chart-ribbon.ts): a chart drawn as
+   three columns, with a title bar, a legend block where the layout puts it,
+   a dot over each column for data labels, and a dark area for dark styles. */
+.sheetwrite-chart-thumbnail {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: calc(0.15 * 1lh);
+  box-sizing: border-box;
+  width: calc(2.4 * 1lh);
+  height: calc(1.8 * 1lh);
+  padding: calc(0.45 * 1lh) calc(0.3 * 1lh) calc(0.15 * 1lh);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+.sheetwrite-chart-thumbnail[data-dark] {
+  background-color: var(--sheetwrite-color-ink);
+}
+
+.sheetwrite-chart-thumbnail > span {
+  position: relative;
+  width: calc(0.3 * 1lh);
+  height: 40%;
+}
+
+.sheetwrite-chart-thumbnail > span:nth-child(2) {
+  height: 80%;
+}
+
+.sheetwrite-chart-thumbnail > span:nth-child(3) {
+  height: 60%;
+}
+
+.sheetwrite-chart-thumbnail[data-labels] > span::before {
+  position: absolute;
+  bottom: calc(100% + 2 * var(--sheetwrite-hairline));
+  left: 50%;
+  width: calc(3 * var(--sheetwrite-hairline));
+  height: calc(3 * var(--sheetwrite-hairline));
+  transform: translateX(-50%);
+  background-color: currentcolor;
+  content: "";
+}
+
+.sheetwrite-chart-thumbnail[data-title]::before,
+.sheetwrite-chart-thumbnail:not([data-legend="none"])::after {
+  position: absolute;
+  background-color: currentcolor;
+  content: "";
+  opacity: 0.6;
+}
+
+.sheetwrite-chart-thumbnail[data-title]::before {
+  top: calc(0.12 * 1lh);
+  left: 30%;
+  width: 40%;
+  height: calc(2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="bottom"]::after,
+.sheetwrite-chart-thumbnail[data-legend="top"]::after {
+  left: 35%;
+  width: 30%;
+  height: calc(2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="bottom"]::after {
+  bottom: calc(2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="top"]::after {
+  top: calc(0.28 * 1lh);
+}
+
+.sheetwrite-chart-thumbnail[data-legend="right"]::after,
+.sheetwrite-chart-thumbnail[data-legend="left"]::after {
+  top: 40%;
+  width: calc(2 * var(--sheetwrite-hairline));
+  height: 30%;
+}
+
+.sheetwrite-chart-thumbnail[data-legend="right"]::after {
+  right: calc(3 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="left"]::after {
+  left: calc(3 * var(--sheetwrite-hairline));
+}
+
+/* Change Colors: the palette's first six series colors in a row. */
+.sheetwrite-chart-palette {
+  display: grid;
+  grid-template-columns: repeat(6, calc(0.35 * 1lh));
+  height: calc(0.7 * 1lh);
+}
+
 /* Table Style Options' checkboxes and Table Name's box sit in rows; each
    checkbox keeps a gap to the next, as Excel's columns of options do. */
 .sheetwrite-ribbon-check,
