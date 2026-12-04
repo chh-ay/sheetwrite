@@ -114,6 +114,10 @@
   align-items: stretch;
   height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-space-1));
   overflow-x: auto;
+  /* The strip's scroll arrows (sheet-tabs.ts) replace a scrollbar, as in
+     Excel. A macOS overlay scrollbar would also show over the arrows after
+     each scroll and take the next press on their lower half. */
+  scrollbar-width: none;
   min-width: min(50%, var(--sheetwrite-shell-tabs-width, 0px));
 }
 
