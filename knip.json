@@ -16,6 +16,7 @@
         "scripts/*.test.ts",
         "scripts/excel-check-fixtures.ts",
         "scripts/excel-checks-read.ts",
+        "scripts/engine-families.ts",
         "scripts/excel-checks-workbook.ts",
         "scripts/formula-contract-probe.ts",
         "scripts/release-notes-preview.ts",
@@ -42,7 +43,7 @@
         "src/worker.ts",
         "test/**/*.test.ts",
         "test/*-probe.ts",
-        "test/*.full-engine.ts"
+        "test/*.own-process.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },

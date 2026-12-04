@@ -192,7 +192,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
   "/docs/guides/performance-resources/": {
     to: "/docs/performance/",
     anchors: {
-      "analysis-workloads": "/docs/performance/formula-engine/#analysis-workloads",
+      "analysis-workloads": "/docs/performance/formula-engine/#engine-download",
       "bench-data-1000": "/docs/performance/data-engine/#bench-data-1000",
       "bench-data-10000": "/docs/performance/data-engine/#bench-data-10000",
       "bench-metric-memory": "/docs/performance/render/#bench-metric-memory",

@@ -8,10 +8,10 @@ export const SECTION_EXPORT = 7;
 export const SECTION_CODE = 10;
 export const SECTION_DATA = 11;
 export const KIND_FUNCTION = 0;
-export const KIND_TABLE = 1;
-export const KIND_MEMORY = 2;
+const KIND_TABLE = 1;
+const KIND_MEMORY = 2;
 export const KIND_GLOBAL = 3;
-export const KIND_TAG = 4;
+const KIND_TAG = 4;
 
 const LEB_PAYLOAD_BITS = 7;
 const LEB_PAYLOAD_MASK = 0x7f;

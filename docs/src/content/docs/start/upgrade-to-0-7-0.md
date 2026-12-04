@@ -238,7 +238,7 @@ await initSheetwrite(undefined, formulas);
 
 After:
 
-```ts compile title="Install the engine and add-ons"
+```js partial="0.7 code; @sheetwrite/formulas no longer exists" title="Install the engine and add-ons"
 import { chartsAddon } from "@sheetwrite/charts";
 import { initSheetwrite } from "@sheetwrite/core";
 import * as formulas from "@sheetwrite/formulas";

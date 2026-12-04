@@ -38,8 +38,6 @@ let stopped_module: WebAssembly.Module | undefined;
 
 const failure_listeners = new Set<(failure: SheetwriteError) => void>();
 
-export let engineFunctionNames: readonly string[] | undefined;
-
 export const ENGINE_LOAD_HINT = "Calling load() from @sheetwrite/wasm does not initialize core.";
 
 /** The one `engine-failed` shape: the first trap is its `cause`; later refusals have none. */
@@ -182,7 +180,6 @@ export async function loadEngine(
       const instance = await createEngine(restart ?? source);
       engine_instance = instance;
       stopped_module = undefined;
-      engineFunctionNames = instance.functionNames();
     } finally {
       initialization = undefined;
     }

@@ -74,8 +74,8 @@ export function binaryenTool(tool: string): string {
 export async function ensureBinaryen(): Promise<void> {
   if (Bun.which("wasm-split") !== null) return;
   if (existsSync(join(pinnedBinaryenDirectory(), "bin", "wasm-split"))) return;
-  const { installBinaryen } = await import("./install-tools.js");
-  await installBinaryen();
+  const tools = await import("./install-tools.js");
+  await tools.installBinaryen();
 }
 
 /** Runs a binaryen tool with the features every step of the split uses. */
@@ -97,7 +97,7 @@ function in_temporary<T>(work: (directory: string) => T): T {
 }
 
 /** A module's text form. */
-export function moduleText(module: Uint8Array): string {
+function module_text(module: Uint8Array): string {
   return in_temporary((directory) => {
     writeFileSync(join(directory, "in.wasm"), module);
     binaryen("wasm-dis", [join(directory, "in.wasm"), "-o", join(directory, "in.wat")]);
@@ -192,9 +192,9 @@ export function familyData(
     users.set(object, (users.get(object) ?? new Set()).add(user));
   };
 
-  for (const address of code_constants(moduleText(primary))) use(address, "");
+  for (const address of code_constants(module_text(primary))) use(address, "");
   for (const [family, module] of families) {
-    for (const address of code_constants(moduleText(module))) use(address, family);
+    for (const address of code_constants(module_text(module))) use(address, family);
   }
   const { start, memory } = data_image(primary);
   const words = new DataView(memory.buffer, memory.byteOffset, memory.byteLength);
