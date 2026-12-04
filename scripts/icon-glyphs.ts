@@ -836,5 +836,23 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m12.25 15.75 3.5 3.5",
       ],
     ],
+    // Fill Down and Fill Right: the first cell, tinted, copied along its
+    // column or row, as Auto Fill Options draws the source cell.
+    [
+      "fillDown",
+      [
+        tint("M4 3.5h8V9H4Z"),
+        "M4 3.5h8V20H4ZM4 9h8M4 14.5h8",
+        "M17.5 4.5V19m-2.5-2.5 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    [
+      "fillRight",
+      [
+        tint("M3.5 4H9v8H3.5Z"),
+        "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
+        "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
+      ],
+    ],
   ],
 ];
