@@ -80,9 +80,13 @@ pub(super) struct PivotPayload<'a> {
     /// wire numbers.
     pub(super) calculations: &'a [f64],
     /// Date filters: `(field, first day, last day)`.
-    pub(super) date_filters: &'a [(usize, f64, f64)],
+    pub(super) date_filters: &'a [DateRange],
 }
 
+/// A date filter on the wire: `(field, first day, last day)`.
+pub(super) type DateRange = (usize, f64, f64);
+/// A keep-list of numbers on one field.
+pub(super) type KeepList<'a> = (usize, &'a [f64]);
 /// No groups, calculated fields, Show Values As or value sorts.
 const NO_CALCULATIONS: [f64; 4] = [0.0; 4];
 
@@ -270,8 +274,9 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
     let every_day = [(SALES, 1.0, ROWS as f64)];
     // Each case moves rows 1 to 10 out; the date range also leaves out the
     // day after its last, so its total lacks 60 too.
-    type Filters<'a> = (&'a [(usize, &'a [f64])], &'a [(usize, f64, f64)]);
-    let cases: [(&str, Filters, Filters, &str); 2] = [
+    type Filters<'a> = (&'a [KeepList<'a>], &'a [DateRange]);
+    type Case<'a> = (&'a str, Filters<'a>, Filters<'a>, &'a str);
+    let cases: [Case<'_>; 2] = [
         (
             "keep-list",
             (&[(SALES, &every_sale)], &[]),

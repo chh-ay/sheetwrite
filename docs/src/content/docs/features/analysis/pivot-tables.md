@@ -184,9 +184,9 @@ A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
 shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
-A change to the filters alone updates the pivot in place: only the source
-rows the new filters add or drop move, unless they are more than a quarter of
-the rows, when building the pivot again costs less.
+A change to the filters alone tests them once per source row. When few rows
+change, only those rows move; when moving them would cost more than grouping
+the rows left, the pivot is grouped again from that pass.
 
 ## Styles
 

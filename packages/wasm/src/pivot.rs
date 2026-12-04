@@ -55,11 +55,11 @@ const NO_GROUP: u32 = u32::MAX;
 /// stack. A pivot with more updates its rows by leaving and entering their
 /// groups.
 const IN_PLACE_VALUES: usize = 8;
-/// A filter change that moves more than one row in this many rebuilds the
-/// cache: a moved row updates its pair at every level, a build only its
-/// leaf pair. On 100,000 rows with three row fields, moving 90 % of them
-/// cost 33 ms where a rebuild cost 25 ms, and moving 20 % cost 8 ms.
-const REFILTER_SHARE: usize = 4;
+/// What moving one row in or out of its groups costs, in rows a build
+/// groups: a move updates its pair at every level, a build its leaf pair
+/// and rolls the levels up once. On 100,000 rows with three row fields and
+/// one column field, a move cost about 1.5 times a build's row.
+const MOVE_COST: usize = 2;
 /// Between the aggregation and the field in a value field's caption.
 const CAPTION_JOIN: &str = " of ";
 /// Group 0 of each axis is the grand total.
@@ -2768,34 +2768,59 @@ impl PivotCache {
     }
 
     /// Takes the row filters of `next` (keep-lists, date ranges and label
-    /// filters, grouped fields numbered as saved) and updates only the
-    /// source rows whose filter result changes, instead of grouping every
-    /// row again: a slicer click moves the rows of the items it selects or
-    /// clears. The rest of `next` must equal the cache's definition, and
-    /// neither has value filters. Returns `false`, with the cache left for
-    /// a rebuild, when so many rows change that a rebuild costs less.
+    /// filters, grouped fields numbered as saved) in one pass over the
+    /// source rows. When few rows change, only they leave or enter their
+    /// groups: ticking one more item of a multi-select slicer moves that
+    /// item's rows. When a move would cost more than grouping the rows left,
+    /// as when a click keeps one item instead of another, the cache is built
+    /// again from that pass without testing the filters a second time. The
+    /// rest of `next` must equal the cache's definition, and neither has
+    /// value filters. Returns `false` when that build fails; the caller then
+    /// builds the cache from scratch, which reports the error.
     pub(crate) fn refilter(&mut self, next: &PivotDefinition, source: &impl PivotSource) -> bool {
+        if next
+            .max_field()
+            .is_some_and(|field| field >= source.width())
+        {
+            return false;
+        }
         let resolved = next.with_grouped_fields(self.source_width);
-        self.definition.filters = resolved.filters;
-        self.definition.date_filters = resolved.date_filters;
-        self.definition.label_filters = resolved.label_filters;
+        self.definition.filters.clone_from(&resolved.filters);
+        self.definition
+            .date_filters
+            .clone_from(&resolved.date_filters);
+        self.definition
+            .label_filters
+            .clone_from(&resolved.label_filters);
         let groups = Rc::clone(&self.groups);
         let grouped = GroupedSource::new(source, &groups);
-        let rows = self.row_leaf.len();
+        let mut left_out = vec![false; self.row_leaf.len()];
         let mut changed = Vec::new();
-        for row in 0..rows {
+        for (row, out) in left_out.iter_mut().enumerate() {
             // A row passed the old filters when it entered its groups or
             // holds a key error.
             let passed =
                 self.row_leaf[row] != NO_GROUP || self.key_errors.contains_key(&(row as u32));
-            if passed != self.passes_filters(row, &grouped) {
+            let passes = self.passes_filters(row, &grouped);
+            *out = !passes;
+            if passed != passes {
                 changed.push(row as u32);
             }
         }
-        if changed.len() > rows / REFILTER_SHARE {
-            return false;
+        let kept = left_out.iter().filter(|&&out| !out).count();
+        if changed.len() * MOVE_COST <= kept {
+            self.update_grouped_rows(&changed, &grouped);
+            return true;
         }
-        self.update_grouped_rows(&changed, &grouped);
+        let built = Self::build_leaving_out(&resolved, &grouped, Rc::clone(&groups), left_out);
+        let Ok(mut rebuilt) = built else {
+            return false;
+        };
+        // The pass decided the rows; later edits test the filters again.
+        rebuilt.value_filtered = Vec::new();
+        // Same value fields, so the measure names the store gave them stay.
+        rebuilt.outputs = std::mem::take(&mut self.outputs);
+        *self = rebuilt;
         true
     }
 
