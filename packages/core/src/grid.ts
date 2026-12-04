@@ -96,6 +96,7 @@ import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-re
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
+import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -151,7 +152,6 @@ import { storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
-  movedBlock,
   rangeContains,
   removeRowGroup,
   resolveActiveSheet,
@@ -1941,7 +1941,7 @@ export class GridImpl implements Grid {
         else this.displayed_hidden_rows.delete(patch.row);
       }
 
-      if (changes_sheet_structure(patch)) {
+      if (isAxisEdit(patch)) {
         effects |= RESET_DATASOURCE;
         // Structure edits can clear query state as well as shift columns/rows.
         // Keep the previous view state: the store has already removed that query.
@@ -6372,25 +6372,7 @@ export class GridImpl implements Grid {
 
 /** The cells whose contents or style `patch` writes; null for row, column, sheet and object edits. */
 function changed_cells(patch: DocumentOp): Range | null {
-  switch (patch.op) {
-    case "set":
-    case "setNote":
-      return { sheet: patch.addr.sheet, start: patch.addr, end: patch.addr };
-
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows":
-      return patch.range;
-
-    case "moveCells":
-      return movedBlock(patch);
-
-    default:
-      return null;
-  }
+  return patch.op === "moveCells" ? movedBlock(patch) : editedCells(patch);
 }
 
 function append_pad_columns(columns: Column[], target: number): void {
@@ -6480,21 +6462,6 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeProtectedRange":
     case "setChart":
     case "removeChart":
-      return true;
-    default:
-      return false;
-  }
-}
-
-/** Row and column inserts, removals and moves shift every cell after them. */
-function changes_sheet_structure(patch: DocumentOp): boolean {
-  switch (patch.op) {
-    case "addRows":
-    case "removeRows":
-    case "moveRows":
-    case "addColumns":
-    case "removeColumns":
-    case "moveColumns":
       return true;
     default:
       return false;

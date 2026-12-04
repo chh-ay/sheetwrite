@@ -5,6 +5,14 @@
 
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { SavedQuery, SavedQuerySource } from "./types/query.js";
+import {
+  boundedText,
+  checkFields,
+  type DocumentValidationError,
+  invalid,
+  nonNegativeInteger,
+  type ValidationIssueSink,
+} from "./validation-schema.js";
 
 /** Most saved queries one workbook may hold. */
 const MAX_QUERIES = 1_024;
@@ -40,37 +48,13 @@ const STEP_KINDS: Readonly<Record<string, true>> = {
   unpivot: true,
 };
 
-/** Path-qualified saved-query problem; structurally a `DocumentValidationError`. */
-export interface SavedQueryIssue {
-  path: string;
-  code: "invalid-value" | "duplicate-id" | "missing-reference" | "resource-limit";
-  message: string;
-}
-
-/** Where checks append issues; a `DocumentValidationError[]` qualifies. */
-export interface SavedQueryIssueSink {
-  push(...issues: SavedQueryIssue[]): number;
-}
-
-function is_bounded_string(value: unknown, max: number): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= max;
-}
-
-function is_index(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function invalid(issues: SavedQueryIssueSink, path: string, message: string): void {
-  issues.push({ path, code: "invalid-value", message });
-}
-
 function require_id(
   record: PlainRecord,
   key: string,
   path: string,
-  issues: SavedQueryIssueSink,
+  issues: ValidationIssueSink,
 ): void {
-  if (!is_bounded_string(ownValue(record, key), MAX_ID_LENGTH)) {
+  if (!boundedText(ownValue(record, key), MAX_ID_LENGTH)) {
     invalid(
       issues,
       `${path}.${key}`,
@@ -79,26 +63,14 @@ function require_id(
   }
 }
 
-function optional_boolean(
-  record: PlainRecord,
-  key: string,
-  path: string,
-  issues: SavedQueryIssueSink,
-): void {
-  const value = ownValue(record, key);
-  if (value !== undefined && typeof value !== "boolean") {
-    invalid(issues, `${path}.${key}`, `${key} must be a boolean`);
-  }
-}
-
 /**
  * A locator is public: a URL with a user name or password is rejected, so a
  * credential cannot be saved by mistake in the workbook.
  */
-function validate_locator(value: unknown, path: string, issues: SavedQueryIssueSink): void {
+function validate_locator(value: unknown, path: string, issues: ValidationIssueSink): void {
   if (value === undefined) return;
 
-  if (!is_bounded_string(value, MAX_LOCATOR_LENGTH)) {
+  if (!boundedText(value, MAX_LOCATOR_LENGTH)) {
     invalid(issues, path, `locator must be a non-empty string of at most ${MAX_LOCATOR_LENGTH}`);
     return;
   }
@@ -111,18 +83,14 @@ function validate_locator(value: unknown, path: string, issues: SavedQueryIssueS
   }
 }
 
-function validate_columns(value: unknown, path: string, issues: SavedQueryIssueSink): void {
+function validate_columns(value: unknown, path: string, issues: ValidationIssueSink): void {
   if (!Array.isArray(value) || value.length === 0) {
     invalid(issues, path, "columns must be a non-empty array");
     return;
   }
 
   if (value.length > MAX_SOURCE_COLUMNS) {
-    issues.push({
-      path,
-      code: "resource-limit",
-      message: `Source column limit ${MAX_SOURCE_COLUMNS} exceeded`,
-    });
+    invalid(issues, path, `Source column limit ${MAX_SOURCE_COLUMNS} exceeded`, "resource-limit");
     return;
   }
 
@@ -143,7 +111,7 @@ function validate_columns(value: unknown, path: string, issues: SavedQueryIssueS
   });
 }
 
-function validate_source_shape(value: unknown, path: string, issues: SavedQueryIssueSink): void {
+function validate_source_shape(value: unknown, path: string, issues: ValidationIssueSink): void {
   if (!isPlainRecord(value)) {
     invalid(issues, path, "source must be an object");
     return;
@@ -166,13 +134,12 @@ function validate_source_shape(value: unknown, path: string, issues: SavedQueryI
     const delimiter = ownValue(value, "delimiter");
     if (
       delimiter !== undefined &&
-      (!is_index(delimiter) || delimiter === 0 || delimiter > MAX_ASCII)
+      (!nonNegativeInteger(delimiter) || delimiter === 0 || delimiter > MAX_ASCII)
     ) {
       invalid(issues, `${path}.delimiter`, "delimiter must be an ASCII byte other than NUL");
     }
 
-    optional_boolean(value, "headers", path, issues);
-    optional_boolean(value, "emptyIsNull", path, issues);
+    checkFields(value, path, issues, { headers: "boolean?", emptyIsNull: "boolean?" });
     return;
   }
 
@@ -187,18 +154,14 @@ function validate_source_shape(value: unknown, path: string, issues: SavedQueryI
   }
 }
 
-function validate_steps_shape(value: unknown, path: string, issues: SavedQueryIssueSink): void {
+function validate_steps_shape(value: unknown, path: string, issues: ValidationIssueSink): void {
   if (!Array.isArray(value)) {
     invalid(issues, path, "steps must be an array");
     return;
   }
 
   if (value.length > MAX_STEPS) {
-    issues.push({
-      path,
-      code: "resource-limit",
-      message: `Query step limit ${MAX_STEPS} exceeded`,
-    });
+    invalid(issues, path, `Query step limit ${MAX_STEPS} exceeded`, "resource-limit");
     return;
   }
 
@@ -220,7 +183,7 @@ function validate_steps_shape(value: unknown, path: string, issues: SavedQueryIs
   });
 }
 
-function validate_output_shape(value: unknown, path: string, issues: SavedQueryIssueSink): void {
+function validate_output_shape(value: unknown, path: string, issues: ValidationIssueSink): void {
   if (value === undefined) return;
 
   if (!isPlainRecord(value)) {
@@ -234,9 +197,9 @@ function validate_output_shape(value: unknown, path: string, issues: SavedQueryI
   const anchor = ownValue(value, "anchor");
   if (
     !isPlainRecord(anchor) ||
-    !is_bounded_string(ownValue(anchor, "sheet"), MAX_ID_LENGTH) ||
-    !is_index(ownValue(anchor, "row")) ||
-    !is_index(ownValue(anchor, "col"))
+    !boundedText(ownValue(anchor, "sheet"), MAX_ID_LENGTH) ||
+    !nonNegativeInteger(ownValue(anchor, "row")) ||
+    !nonNegativeInteger(ownValue(anchor, "col"))
   ) {
     invalid(issues, `${path}.anchor`, "anchor must be a cell address");
   }
@@ -246,7 +209,7 @@ function validate_output_shape(value: unknown, path: string, issues: SavedQueryI
 export function validateSavedQueryShape(
   value: unknown,
   path: string,
-  issues: SavedQueryIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
     invalid(issues, path, "Query must be an object");
@@ -278,14 +241,10 @@ function query_dependencies(query: SavedQuery): string[] {
 function validate_query_structure(
   queries: readonly SavedQuery[],
   path: string,
-  issues: SavedQueryIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (queries.length > MAX_QUERIES) {
-    issues.push({
-      path,
-      code: "resource-limit",
-      message: `Workbook query limit ${MAX_QUERIES} exceeded`,
-    });
+    invalid(issues, path, `Workbook query limit ${MAX_QUERIES} exceeded`, "resource-limit");
     return;
   }
 
@@ -296,31 +255,34 @@ function validate_query_structure(
   queries.forEach((query, index) => {
     const item_path = `${path}[${index}]`;
     if (indexes.has(query.id)) {
-      issues.push({
-        path: `${item_path}.id`,
-        code: "duplicate-id",
-        message: "Query IDs must be unique in the workbook",
-      });
+      invalid(
+        issues,
+        `${item_path}.id`,
+        "Query IDs must be unique in the workbook",
+        "duplicate-id",
+      );
     }
     indexes.set(query.id, index);
 
     const name = query.name.normalize("NFC").toLowerCase();
     if (names.has(name)) {
-      issues.push({
-        path: `${item_path}.name`,
-        code: "duplicate-id",
-        message: "Query names must be unique when letter case and Unicode form are ignored",
-      });
+      invalid(
+        issues,
+        `${item_path}.name`,
+        "Query names must be unique when letter case and Unicode form are ignored",
+        "duplicate-id",
+      );
     }
     names.add(name);
 
     if (query.output) {
       if (tables.has(query.output.table)) {
-        issues.push({
-          path: `${item_path}.output.table`,
-          code: "duplicate-id",
-          message: "At most one query may own an output table",
-        });
+        invalid(
+          issues,
+          `${item_path}.output.table`,
+          "At most one query may own an output table",
+          "duplicate-id",
+        );
       }
       tables.add(query.output.table);
     }
@@ -329,17 +291,18 @@ function validate_query_structure(
   queries.forEach((query, index) => {
     for (const input of query_dependencies(query)) {
       if (!indexes.has(input)) {
-        issues.push({
-          path: `${path}[${index}].steps`,
-          code: "missing-reference",
-          message: "A join must name another saved query",
-        });
+        invalid(
+          issues,
+          `${path}[${index}].steps`,
+          "A join must name another saved query",
+          "missing-reference",
+        );
       }
     }
   });
 
   if (has_dependency_cycle(queries, indexes)) {
-    issues.push({ path, code: "invalid-value", message: "Query joins must not form a cycle" });
+    invalid(issues, path, "Query joins must not form a cycle");
   }
 }
 
@@ -392,7 +355,7 @@ function has_dependency_cycle(
 export function validateSavedQueriesShape(
   value: unknown,
   path: string,
-  issues: SavedQueryIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (!Array.isArray(value)) {
     invalid(issues, path, "queries must be an array");
@@ -400,15 +363,11 @@ export function validateSavedQueriesShape(
   }
 
   if (value.length > MAX_QUERIES) {
-    issues.push({
-      path,
-      code: "resource-limit",
-      message: `Workbook query limit ${MAX_QUERIES} exceeded`,
-    });
+    invalid(issues, path, `Workbook query limit ${MAX_QUERIES} exceeded`, "resource-limit");
     return;
   }
 
-  const shape_issues: SavedQueryIssue[] = [];
+  const shape_issues: DocumentValidationError[] = [];
   value.forEach((entry, index) => {
     validateSavedQueryShape(entry, `${path}[${index}]`, shape_issues);
   });
@@ -425,7 +384,7 @@ export function validateSavedQueriesShape(
 export function validateQueryAdmission(
   query: SavedQuery,
   queries: readonly SavedQuery[] | undefined,
-  issues: SavedQueryIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   validate_query_structure(withQuery(queries, query) ?? [], "queries", issues);
 }
@@ -437,10 +396,10 @@ export function validateQueryAdmission(
 export function validateQueryRemoval(
   id: string,
   queries: readonly SavedQuery[] | undefined,
-  issues: SavedQueryIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (!findQuery(queries, id)) {
-    issues.push({ path: "id", code: "missing-reference", message: "No saved query has this ID" });
+    invalid(issues, "id", "No saved query has this ID", "missing-reference");
     return;
   }
 

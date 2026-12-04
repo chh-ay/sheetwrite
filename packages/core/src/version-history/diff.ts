@@ -1,10 +1,10 @@
 import type { DiffKernel } from "@sheetwrite/wasm/history";
 
 import { errorMessage } from "../error-text.js";
+import { editedCells, movedCellBounds } from "../operation-facts.js";
 import type { SheetwriteStore } from "../store.js";
 import type { StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import { movedCellBounds } from "../store/ranges.js";
 import { styleKey } from "../style-dictionary.js";
 import type { CellScalar, CellStyle } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -236,34 +236,16 @@ function sheet_of(operation: DocumentOp): SheetId | undefined {
 export function writtenCells(
   operation: DocumentOp,
 ): { sheet: SheetId; r0: number; c0: number; r1: number; c1: number } | null {
-  switch (operation.op) {
-    case "set":
-      return {
-        sheet: operation.addr.sheet,
-        r0: operation.addr.row,
-        c0: operation.addr.col,
-        r1: operation.addr.row,
-        c1: operation.addr.col,
-      };
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows": {
-      const { start, end } = operation.range;
-
-      return {
-        sheet: operation.range.sheet,
-        r0: Math.min(start.row, end.row),
-        c0: Math.min(start.col, end.col),
-        r1: Math.max(start.row, end.row),
-        c1: Math.max(start.col, end.col),
-      };
-    }
-    default:
-      return null;
-  }
+  const range = operation.op === "setNote" ? null : editedCells(operation);
+  if (!range) return null;
+  const { start, end } = range;
+  return {
+    sheet: range.sheet,
+    r0: Math.min(start.row, end.row),
+    c0: Math.min(start.col, end.col),
+    r1: Math.max(start.row, end.row),
+    c1: Math.max(start.col, end.col),
+  };
 }
 
 /** Feed one logged operation to the kernel: writes, structure and sheet lifecycle. */

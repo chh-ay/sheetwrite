@@ -11,10 +11,11 @@
  */
 import { moveFormulaCellRefs } from "../a1.js";
 import { mapPredicateFormulas } from "../conditional-format.js";
+import { movedBlock } from "../operation-facts.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type { CellNote, DataValidationRule, DocumentOp, Sheet } from "../types/document.js";
-import { cellRange, movedBlock, normalizedRange } from "./ranges.js";
+import { cellRange, normalizedRange } from "./ranges.js";
 
 export type MoveCellsOperation = Extract<DocumentOp, { op: "moveCells" }>;
 

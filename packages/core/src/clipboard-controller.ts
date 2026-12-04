@@ -20,6 +20,7 @@ import {
   sanitizeCellHyperlink,
 } from "./hyperlink.js";
 import { markOwnedArray } from "./json-bytes.js";
+import { editedCells, isAxisEdit } from "./operation-facts.js";
 import {
   conditionalFormatPastePatches,
   copyConditionalFormats,
@@ -31,7 +32,7 @@ import type { PasteSourceCells, TargetCell } from "./paste-special.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-copy.js";
-import { rangeContains, rangesIntersect } from "./store/ranges.js";
+import { rangesIntersect } from "./store/ranges.js";
 import type {
   CellAlign,
   CellErrorCode,
@@ -813,20 +814,8 @@ function shift_value(value: CellValue, d_row: number, d_col: number): CellValue 
 
 /** Whether `patch` moves or removes cells of `sheet`, so a cut there no longer names its cells. */
 function moves_cells_of(patch: DocumentOp, sheet: SheetId): boolean {
-  switch (patch.op) {
-    case "addRows":
-    case "removeRows":
-    case "moveRows":
-    case "addColumns":
-    case "removeColumns":
-    case "moveColumns":
-    case "removeSheet":
-      return patch.sheet === sheet;
-    case "moveCells":
-      return patch.range.sheet === sheet || patch.to.sheet === sheet;
-    default:
-      return false;
-  }
+  if (isAxisEdit(patch) || patch.op === "removeSheet") return patch.sheet === sheet;
+  return patch.op === "moveCells" && (patch.range.sheet === sheet || patch.to.sheet === sheet);
 }
 
 /**
@@ -834,17 +823,9 @@ function moves_cells_of(patch: DocumentOp, sheet: SheetId): boolean {
  * links or merges, or their order, as a sort does.
  */
 function changes_cells_in(patch: DocumentOp, range: Range): boolean {
+  const cells = editedCells(patch);
+  if (cells) return rangesIntersect(range, cells);
   switch (patch.op) {
-    case "set":
-    case "setNote":
-      return rangeContains(range, patch.addr);
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "clearRange":
-    case "setRangeStyle":
-    case "permuteRows":
-      return rangesIntersect(range, patch.range);
     case "setHyperlink":
       return rangesIntersect(range, patch.hyperlink.range);
     case "addMerge":

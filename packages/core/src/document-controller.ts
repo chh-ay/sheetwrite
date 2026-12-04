@@ -30,6 +30,7 @@ import {
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { movedCellBounds } from "./operation-facts.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
@@ -43,7 +44,7 @@ import { cloneQuery, findQuery } from "./saved-query.js";
 import type { CompactRangeHistory } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
-import { movedCellBounds, rangesIntersect } from "./store/ranges.js";
+import { rangesIntersect } from "./store/ranges.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
