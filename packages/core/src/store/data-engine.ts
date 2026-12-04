@@ -1924,6 +1924,24 @@ export class StoreDataEngine {
     return outputs;
   }
 
+  /**
+   * The rows and columns `sheet` needs for the output each of its pivots
+   * last tried to place, installed or blocked; zero without pivots or on an
+   * engine without `pivotExtents`.
+   */
+  pivotExtent(sheet: SheetId): { rows: number; cols: number } {
+    const extent = { rows: 0, cols: 0 };
+    if (!this.wasm.pivotExtents) return extent;
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    if (!pivots?.length) return extent;
+    const ends = this.wasm.pivotExtents(this.sheets.handleOf(sheet));
+    for (let offset = 0; offset + 1 < ends.length; offset += 2) {
+      extent.rows = Math.max(extent.rows, ends[offset] ?? 0);
+      extent.cols = Math.max(extent.cols, ends[offset + 1] ?? 0);
+    }
+    return extent;
+  }
+
   private saved_pivot_outputs(
     sheet: SheetId,
     pivots: readonly PivotDefinition[],
@@ -4869,6 +4887,7 @@ export class StoreDataEngine {
       columns: snapshot.columns.map((column) => ({ ...column })),
       frozenRows: snapshot.frozenRows,
       frozenCols: snapshot.frozenCols,
+      activeCell: snapshot.activeCell && { ...snapshot.activeCell },
       merges,
       conditionalFormats: snapshot.conditionalFormats?.map((rule) => ({ ...rule })),
       hyperlinks: snapshot.hyperlinks?.map(cloneCellHyperlink),

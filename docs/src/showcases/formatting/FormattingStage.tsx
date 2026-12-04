@@ -103,6 +103,14 @@ export function FormattingStage(props: FormattingStageProps) {
             />
           </ShowcaseAction>
           <ShowcaseAction
+            disabled={disabled()}
+            icon="table"
+            label="Format Cells (Ctrl+1)"
+            onClick={() => run((current) => current.formatTarget())}
+            result="Number, Alignment, Font, Border and Fill, as in Excel; ⌘1 on a Mac"
+            testId="formatting-format-cells"
+          />
+          <ShowcaseAction
             label="Pick a font"
             result={
               font() === UNAVAILABLE_FONT
