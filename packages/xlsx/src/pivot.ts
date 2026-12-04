@@ -6,9 +6,11 @@ import type {
   DashboardItemExport,
   PivotAggregation,
   PivotDefinition,
+  PivotFieldSettings,
   PivotFilter,
   PivotLabelFilter,
   PivotLabelOp,
+  PivotLayout,
   PivotSort,
   PivotStyle,
   PivotValueField,
@@ -87,6 +89,11 @@ const AGGREGATION_BY_SUBTOTAL: ReadonlyMap<string, PivotAggregation> = new Map([
   ["average", "AVERAGE"],
   ["min", "MIN"],
   ["max", "MAX"],
+  ["product", "PRODUCT"],
+  ["stdDev", "STDEV"],
+  ["stdDevp", "STDEVP"],
+  ["var", "VAR"],
+  ["varp", "VARP"],
 ]);
 const SUBTOTAL_BY_AGGREGATION: ReadonlyMap<PivotAggregation, string> = new Map(
   [...AGGREGATION_BY_SUBTOTAL].map(([subtotal, aggregation]) => [aggregation, subtotal]),
@@ -406,6 +413,69 @@ interface ReadPivot {
   readonly output: readonly CellRect[];
 }
 
+/** PivotTable Options' captions and the field headers switch of a pivot table. */
+function table_captions(
+  table: XmlElement,
+): Pick<
+  PivotDefinition,
+  "emptyCellText" | "errorText" | "showFieldHeaders" | "rowHeaderCaption" | "columnHeaderCaption"
+> {
+  const text = (name: string): string | undefined => {
+    const value = xmlAttribute(table, name);
+    return value === undefined ? undefined : decodeXstring(value);
+  };
+  const missing = text("missingCaption");
+  const error = text("errorCaption");
+  const row_caption = text("rowHeaderCaption");
+  const column_caption = text("colHeaderCaption");
+  return {
+    ...(missing !== undefined && field_flag(table, "showMissing")
+      ? { emptyCellText: missing }
+      : {}),
+    ...(error !== undefined && xmlBoolean(xmlAttribute(table, "showError"))
+      ? { errorText: error }
+      : {}),
+    ...(field_flag(table, "showHeaders") ? {} : { showFieldHeaders: false }),
+    ...(row_caption !== undefined ? { rowHeaderCaption: row_caption } : {}),
+    ...(column_caption !== undefined ? { columnHeaderCaption: column_caption } : {}),
+  };
+}
+
+/**
+ * The renamed items (`<item n>`) and collapsed items (`<item sd="0">`) of
+ * axis fields, or why an item cannot be read.
+ */
+function item_settings(
+  axis_fields: readonly number[],
+  field_at: (field: number) => XmlElement | undefined,
+  cache_fields: readonly XmlElement[],
+): Pick<PivotDefinition, "itemNames" | "collapsed"> | string {
+  const item_names: NonNullable<PivotDefinition["itemNames"]> = [];
+  const collapsed: NonNullable<PivotDefinition["collapsed"]> = [];
+  for (const field of axis_fields) {
+    const pivot_field = field_at(field);
+    const cache_field = cache_fields[field];
+    if (!pivot_field || !cache_field) continue;
+    const shared = xmlChild(cache_field, "sharedItems")?.children ?? [];
+    const folded: CellScalar[] = [];
+    for (const item of xmlChildren(xmlChild(pivot_field, "items") ?? pivot_field, "item")) {
+      const name = xmlAttribute(item, "n");
+      const is_folded = xmlAttribute(item, "sd") === "0";
+      if (name === undefined && !is_folded) continue;
+      const cached = shared[Number(xmlAttribute(item, "x"))];
+      const value = cached ? shared_item_value(cached) : undefined;
+      if (value === undefined) return "it names an item Sheetwrite cannot represent";
+      if (name !== undefined) item_names.push({ field, item: value, name: decodeXstring(name) });
+      if (is_folded) folded.push(value);
+    }
+    if (folded.length > 0) collapsed.push({ field, items: folded });
+  }
+  return {
+    ...(item_names.length > 0 ? { itemNames: item_names } : {}),
+    ...(collapsed.length > 0 ? { collapsed } : {}),
+  };
+}
+
 /**
  * Map one pivot table and its cache to a definition, or return why it cannot
  * be mapped exactly. The caller assigns the id.
@@ -437,19 +507,19 @@ function pivot_from_xml(
   if (cache_fields.length !== width || pivot_fields.length !== width) {
     return "its fields do not match its source";
   }
-  if (xmlBoolean(xmlAttribute(table, "dataOnRows"))) return "it shows values on rows";
   const condition_filters = read_condition_filters(table);
   if (typeof condition_filters === "string") return condition_filters;
 
-  const rows = field_list(table, "rowFields", "field", "x");
-  if (rows.includes(VALUES_FIELD)) return "it shows values on rows";
+  // Σ Values is the field -2 of the rows (`dataOnRows`) or the columns, at
+  // its position among them.
+  const row_fields = field_list(table, "rowFields", "field", "x");
   const column_fields = field_list(table, "colFields", "field", "x");
-  // Sheetwrite places several values innermost on the columns, as Excel does by default.
-  const values_at = column_fields.indexOf(VALUES_FIELD);
-  if (values_at >= 0 && values_at !== column_fields.length - 1) {
-    return "it places values outside the innermost column field";
-  }
+  const values_on_rows = row_fields.includes(VALUES_FIELD);
+  const values_at = (values_on_rows ? row_fields : column_fields).indexOf(VALUES_FIELD);
+  const rows = row_fields.filter((field) => field !== VALUES_FIELD);
   const columns = column_fields.filter((field) => field !== VALUES_FIELD);
+  const values_axis = values_on_rows ? rows : columns;
+  const values_position = values_at >= 0 && values_at < values_axis.length ? values_at : undefined;
   const page_elements = xmlChildren(xmlChild(table, "pageFields") ?? table, "pageField");
   const pages = page_elements.map((page) => Number(xmlAttribute(page, "fld")));
   const data_elements = xmlChildren(xmlChild(table, "dataFields") ?? table, "dataField");
@@ -512,7 +582,9 @@ function pivot_from_xml(
       return "it uses custom subtotals";
     }
     const selected = selected_page_items.get(field);
-    let kept: XmlElement[];
+    // A report filter at "(All)" stays in the Filters area: it keeps every
+    // cached item. `kept` is null then.
+    let kept: XmlElement[] | null;
     if (selected !== undefined) {
       const item = items[Number(selected)];
       if (!item || xmlAttribute(item, "t") !== undefined)
@@ -520,13 +592,15 @@ function pivot_from_xml(
       kept = [item];
     } else {
       const data_items = items.filter((item) => xmlAttribute(item, "t") === undefined);
-      if (!data_items.some((item) => xmlBoolean(xmlAttribute(item, "h")))) continue;
-      kept = data_items.filter((item) => !xmlBoolean(xmlAttribute(item, "h")));
+      const hides = data_items.some((item) => xmlBoolean(xmlAttribute(item, "h")));
+      if (!hides && !pages.includes(field)) continue;
+      kept = hides ? data_items.filter((item) => !xmlBoolean(xmlAttribute(item, "h"))) : null;
     }
     const shared = xmlChild(cache_field, "sharedItems")?.children ?? [];
+    const shared_kept =
+      kept === null ? shared : kept.map((item) => shared[Number(xmlAttribute(item, "x"))]);
     const keep: CellScalar[] = [];
-    for (const item of kept) {
-      const shared_item = shared[Number(xmlAttribute(item, "x"))];
+    for (const shared_item of shared_kept) {
       const value = shared_item ? shared_item_value(shared_item) : undefined;
       if (value === undefined) return "its filter keeps an item Sheetwrite cannot represent";
       keep.push(value);
@@ -571,27 +645,53 @@ function pivot_from_xml(
     }
   }
 
-  // Subtotals of an axis's innermost field never show, so only outer fields decide.
+  // Subtotals of an axis's innermost field never show, so only outer fields
+  // decide; settings shared by all of them become the pivot's own.
   const outer_fields = [...rows.slice(0, -1), ...columns.slice(0, -1)];
   const subtotal_fields = outer_fields.length > 0 ? outer_fields : axis_fields;
-  const hidden_subtotals = subtotal_fields.filter((field) => {
+  const flag_of = (field: number, flag: string): boolean => {
     const pivot_field = field_at(field);
-    return pivot_field !== undefined && !field_flag(pivot_field, "defaultSubtotal");
-  }).length;
-  if (hidden_subtotals > 0 && hidden_subtotals < subtotal_fields.length) {
-    return "it shows subtotals for only some fields";
-  }
+    return pivot_field === undefined || field_flag(pivot_field, flag);
+  };
+  const hidden_subtotals = subtotal_fields.filter((field) => !flag_of(field, "defaultSubtotal"));
+  const bottom_subtotals = outer_fields.filter((field) => !flag_of(field, "subtotalTop"));
+  const all_hidden =
+    hidden_subtotals.length > 0 && hidden_subtotals.length === subtotal_fields.length;
+  const all_bottom = bottom_subtotals.length > 0 && bottom_subtotals.length === outer_fields.length;
+  // A row field's form: compact (with outline), outline alone, or tabular.
+  const forms = rows.map((field): PivotLayout => {
+    if (!flag_of(field, "outline")) return "tabular";
+    return flag_of(field, "compact") ? "compact" : "outline";
+  });
+  const layout = forms[0] ?? "compact";
 
-  let tabular_rows = 0;
-  for (const field of rows) {
-    const pivot_field = field_at(field);
-    if (!pivot_field) continue;
-    const compact = field_flag(pivot_field, "compact");
-    const outline = field_flag(pivot_field, "outline");
-    if (compact !== outline) return "it uses the outline layout";
-    if (!compact) tabular_rows += 1;
+  const settings = new Map<number, PivotFieldSettings>();
+  const setting = (field: number): PivotFieldSettings => {
+    let entry = settings.get(field);
+    if (!entry) {
+      entry = { field };
+      settings.set(field, entry);
+    }
+    return entry;
+  };
+  if (!all_hidden) for (const field of hidden_subtotals) setting(field).subtotals = "none";
+  if (!all_bottom) for (const field of bottom_subtotals) setting(field).subtotalsAtTop = false;
+  for (const [index, field] of rows.entries()) {
+    if (forms[index] !== layout) setting(field).layout = forms[index];
   }
-  if (tabular_rows > 0 && tabular_rows < rows.length) return "it mixes row layouts";
+  for (const field of [...axis_fields, ...pages]) {
+    const pivot_field = field_at(field);
+    const caption = pivot_field ? xmlAttribute(pivot_field, "name") : undefined;
+    if (caption !== undefined) setting(field).name = decodeXstring(caption);
+    if (pivot_field && xmlBoolean(xmlAttribute(pivot_field, "insertBlankRow"))) {
+      setting(field).blankRowAfter = true;
+    }
+    if (pivot_field && xmlBoolean(xmlAttribute(pivot_field, "insertPageBreak"))) {
+      setting(field).pageBreakAfter = true;
+    }
+  }
+  const items = item_settings(axis_fields, field_at, cache_fields);
+  if (typeof items === "string") return items;
 
   const location = xmlChild(table, "location");
   const body = location ? parseCellRect(xmlAttribute(location, "ref") ?? "") : undefined;
@@ -613,6 +713,10 @@ function pivot_from_xml(
       });
     }
   }
+  // Sheetwrite's anchor is the top of its output: the report filter rows
+  // and the blank row below them come first.
+  const above = pages.length > 0 ? pages.length + PAGE_FILTER_GAP_ROWS : 0;
+  const anchor_row = body.r0 >= above ? body.r0 - above : body.r0;
 
   const row_grand_totals = xmlAttribute(table, "rowGrandTotals");
   const col_grand_totals = xmlAttribute(table, "colGrandTotals");
@@ -625,7 +729,7 @@ function pivot_from_xml(
       id: "",
       name,
       source,
-      anchor: { row: body.r0, col: body.c0 },
+      anchor: { row: anchor_row, col: body.c0 },
       rows,
       columns,
       values,
@@ -644,8 +748,15 @@ function pivot_from_xml(
       ...(row_grand_totals !== undefined && !xmlBoolean(row_grand_totals)
         ? { columnTotals: false }
         : {}),
-      ...(hidden_subtotals > 0 ? { subtotals: false } : {}),
-      ...(tabular_rows > 0 ? { layout: "tabular" as const } : {}),
+      ...(all_hidden ? { subtotals: false } : all_bottom ? { subtotals: "bottom" as const } : {}),
+      ...(layout !== "compact" ? { layout } : {}),
+      ...(settings.size > 0 ? { fields: [...settings.values()] } : {}),
+      ...(values_on_rows ? { valuesOnRows: true } : {}),
+      ...(values_position !== undefined && values_position < values_axis.length
+        ? { valuesPosition: values_position }
+        : {}),
+      ...table_captions(table),
+      ...items,
       ...(enable_drill !== undefined && !xmlBoolean(enable_drill)
         ? { enableShowDetails: false }
         : {}),
@@ -845,7 +956,10 @@ export async function readPivots(
       // means another application rendered fresh output, which wins.
       const is_anchor_only = read.body.r0 === read.body.r1 && read.body.c0 === read.body.c1;
       const kept_output = is_anchor_only ? meta?.savedOutput : undefined;
-      const saved_output = kept_output ?? rendered_output(sheet, read.body);
+      // Saved output runs from the anchor, so it holds the report filter
+      // rows Excel rendered above the body.
+      const from_anchor = { ...read.body, r0: read.pivot.anchor.row };
+      const saved_output = kept_output ?? rendered_output(sheet, from_anchor);
       if (saved_output) {
         extendSheet(
           sheet,
@@ -1344,8 +1458,17 @@ function pivot_table_xml(
   context: XlsxCodecContext,
 ): Uint8Array {
   const { pivot } = plan;
-  const tabular = pivot.layout === "tabular";
-  const subtotals = pivot.subtotals !== false;
+  // Each field's Field Settings over the pivot-wide Design settings.
+  const settings_of = new Map((pivot.fields ?? []).map((settings) => [settings.field, settings]));
+  const compact = (pivot.layout ?? "compact") === "compact";
+  const form_of = (field: number): PivotLayout =>
+    settings_of.get(field)?.layout ?? pivot.layout ?? "compact";
+  const subtotal_of = (field: number): boolean => {
+    const setting = settings_of.get(field)?.subtotals;
+    return setting !== undefined ? setting === "automatic" : pivot.subtotals !== false;
+  };
+  const top_of = (field: number): boolean =>
+    settings_of.get(field)?.subtotalsAtTop ?? pivot.subtotals !== "bottom";
   const rows = new Set(pivot.rows);
   const columns = new Set(pivot.columns);
   const data_fields = implicit_values(pivot);
@@ -1361,13 +1484,44 @@ function pivot_table_xml(
 
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+  const options = [
+    pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"',
+    pivot.preserveFormatting === false ? ' preserveFormatting="0"' : "",
+    pivot.enableShowDetails === false ? ' enableDrill="0"' : "",
+    compact ? "" : ' compact="0" compactData="0"',
+    pivot.columnTotals === false ? ' rowGrandTotals="0"' : "",
+    pivot.rowTotals === false ? ' colGrandTotals="0"' : "",
+    pivot.valuesOnRows === true && pivot.values.length > 1 ? ' dataOnRows="1"' : "",
+    pivot.showFieldHeaders === false ? ' showHeaders="0"' : "",
+    pivot.compactIndent !== undefined && pivot.compactIndent !== 1
+      ? ` indent="${pivot.compactIndent}"`
+      : "",
+    pivot.emptyCellText !== undefined
+      ? ` showMissing="1" missingCaption="${escapeXml(encodeXstring(pivot.emptyCellText))}"`
+      : "",
+    pivot.errorText !== undefined
+      ? ` showError="1" errorCaption="${escapeXml(encodeXstring(pivot.errorText))}"`
+      : "",
+    pivot.rowHeaderCaption !== undefined
+      ? ` rowHeaderCaption="${escapeXml(encodeXstring(pivot.rowHeaderCaption))}"`
+      : "",
+    pivot.columnHeaderCaption !== undefined
+      ? ` colHeaderCaption="${escapeXml(encodeXstring(pivot.columnHeaderCaption))}"`
+      : "",
+  ].join("");
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" itemPrintTitles="1" outline="1" outlineData="1"${options}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the
-  // output out on refresh.
-  const anchor = saved_rect ? rectA1(saved_rect) : cellA1(pivot.anchor.row, pivot.anchor.col);
+  // output out on refresh. That location is Excel's report body: the report
+  // filter rows and the blank row below them sit above it, where
+  // Sheetwrite's anchor starts.
+  const above = pages.length > 0 ? pages.length + PAGE_FILTER_GAP_ROWS : 0;
+  const anchor =
+    saved_rect && saved_rect.r1 >= saved_rect.r0 + above
+      ? rectA1({ ...saved_rect, r0: saved_rect.r0 + above })
+      : cellA1(pivot.anchor.row + above, pivot.anchor.col);
   xml.append(
     `<location ref="${anchor}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"${pages.length > 0 ? ` rowPageCount="${pages.length}" colPageCount="1"` : ""}/>`,
   );
@@ -1383,14 +1537,20 @@ function pivot_table_xml(
           ? ' axis="axisPage"'
           : "";
     const filter = filters.get(field);
+    const form = form_of(field);
+    const settings = settings_of.get(field);
     const attributes = [
+      settings?.name !== undefined ? ` name="${escapeXml(encodeXstring(settings.name))}"` : "",
       axis,
       values.has(field) ? ' dataField="1"' : "",
-      tabular ? ' compact="0" outline="0"' : "",
+      form === "tabular" ? ' compact="0" outline="0"' : form === "outline" ? ' compact="0"' : "",
       page_set.has(field) && filter ? ' multipleItemSelectionAllowed="1"' : "",
       ' showAll="0"',
       on_axis ? ` sortType="${descending.has(field) ? "descending" : "ascending"}"` : "",
-      on_axis && !subtotals ? ' defaultSubtotal="0"' : "",
+      on_axis && !subtotal_of(field) ? ' defaultSubtotal="0"' : "",
+      on_axis && !top_of(field) ? ' subtotalTop="0"' : "",
+      (settings?.blankRowAfter ?? pivot.blankRows) ? ' insertBlankRow="1"' : "",
+      settings?.pageBreakAfter ? ' insertPageBreak="1"' : "",
     ].join("");
     const items = axis ? plan.fields[field]?.items : undefined;
     if (!items) {
@@ -1400,24 +1560,41 @@ function pivot_table_xml(
     const keep = filter ? new Set(filter.values) : undefined;
     const order = items.map((_, index) => index);
     order.sort((left, right) => compare_scalars(items[left] ?? null, items[right] ?? null));
-    const with_default = subtotals || page_set.has(field);
+    const with_default = subtotal_of(field) || page_set.has(field);
+    const collapsed = pivot.collapsed?.find((entry) => entry.field === field);
     xml.append(`<pivotField${attributes}><items count="${items.length + Number(with_default)}">`);
     for (const index of order) {
-      const hidden = keep !== undefined && !keep.has(items[index] ?? null);
-      xml.append(`<item x="${index}"${hidden ? ' h="1"' : ""}/>`);
+      const item = items[index] ?? null;
+      const hidden = keep !== undefined && !keep.has(item);
+      const name = pivot.itemNames?.find(
+        (entry) => entry.field === field && compare_scalars(entry.item, item) === 0,
+      )?.name;
+      const folded =
+        collapsed !== undefined &&
+        collapsed.all !==
+          (collapsed.items ?? []).some((entry) => compare_scalars(entry, item) === 0);
+      xml.append(
+        `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
+      );
     }
     if (with_default) xml.append('<item t="default"/>');
     xml.append("</items></pivotField>");
   }
   xml.append("</pivotFields>");
 
-  if (pivot.rows.length > 0) {
-    xml.append(`<rowFields count="${pivot.rows.length}">`);
-    for (const field of pivot.rows) xml.append(`<field x="${field}"/>`);
+  // Σ Values is a row or column field with two or more values, at its position.
+  const with_values = (fields: readonly number[], on_axis: boolean): number[] => {
+    if (!on_axis || pivot.values.length < 2) return [...fields];
+    const at = Math.min(pivot.valuesPosition ?? fields.length, fields.length);
+    return [...fields.slice(0, at), VALUES_FIELD, ...fields.slice(at)];
+  };
+  const row_fields = with_values(pivot.rows, pivot.valuesOnRows === true);
+  if (row_fields.length > 0) {
+    xml.append(`<rowFields count="${row_fields.length}">`);
+    for (const field of row_fields) xml.append(`<field x="${field}"/>`);
     xml.append("</rowFields>");
   }
-  // Several values become one more column field, as Excel's default places them.
-  const column_fields = [...pivot.columns, ...(pivot.values.length > 1 ? [VALUES_FIELD] : [])];
+  const column_fields = with_values(pivot.columns, pivot.valuesOnRows !== true);
   if (column_fields.length > 0) {
     xml.append(`<colFields count="${column_fields.length}">`);
     for (const field of column_fields) xml.append(`<field x="${field}"/>`);

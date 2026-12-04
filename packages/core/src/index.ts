@@ -140,6 +140,8 @@ export {
   type SnapshotGridOptions,
 } from "./persistence.js";
 
+export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
+
 export { REF_CYCLE } from "./reference.js";
 
 export {
@@ -334,13 +336,21 @@ export type {
   PersistenceCommitRequest,
   PersistenceCommitResponse,
   PivotAggregation,
+  PivotCalculatedField,
+  PivotCollapsed,
+  PivotDateGroupBy,
   PivotDefinition,
+  PivotFieldGroup,
+  PivotFieldSettings,
   PivotFieldType,
   PivotFilter,
+  PivotItemName,
   PivotLabelFilter,
   PivotLabelOp,
   PivotLayout,
   PivotResultView,
+  PivotShowValues,
+  PivotShowValuesAs,
   PivotSort,
   PivotSource,
   PivotSourceField,

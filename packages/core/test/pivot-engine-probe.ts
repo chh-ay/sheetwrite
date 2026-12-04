@@ -71,8 +71,8 @@ try {
     "bulk result includes group sums and bottom total",
   );
   assert.deepEqual(grid.getPivotFields("report", "sales"), [
-    { index: 0, header: "Region", type: "text" },
-    { index: 1, header: "Amount", type: "number" },
+    { index: 0, header: "Region", type: "text", automaticDateGroups: [] },
+    { index: 1, header: "Amount", type: "number", automaticDateGroups: [] },
   ]);
   const saved_pivot = { ...pivot, savedOutput: { rows: 1, cols: 1, cells: [999] } };
   const saved_store = new SheetwriteStore({
@@ -124,8 +124,8 @@ try {
   );
   assert.deepEqual(
     grid.getPivotResult("report", "sales")?.cells,
-    ["Row Labels", "Sum of Amount", null, 0, "East", 15, "West", 20, "Grand Total", 35],
-    "inserted blank rows form a blank group without changing existing aggregates",
+    ["Row Labels", "Sum of Amount", "East", 15, "West", 20, "(blank)", 0, "Grand Total", 35],
+    "inserted blank rows form Excel's (blank) item, listed last, without changing existing aggregates",
   );
   grid.undo();
   assert.deepEqual(grid.getPivots(), [pivot]);

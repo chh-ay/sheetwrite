@@ -31,6 +31,7 @@
     "bench:billion-cell": "bun run src/billion-cell-bench.ts",
     "bench:formula": "bun run src/formula-bench.ts",
     "bench:pivot": "bun run src/pivot-bench.ts --output results/pivot-results.json",
+    "bench:pivot-layout": "bun run src/pivot-layout-bench.ts --output results/pivot-layout-results.json",
     "bench:charts": "bun run src/chart-tracking-bench.ts --output results/chart-tracking-results.json",
     "bench:analytics": "bun run src/analytics-bench.ts --output results/analytics-results.json",
     "bench:panel-read": "bun run src/panel-read-bench.ts --output results/panel-read-results.json",

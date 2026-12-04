@@ -75,6 +75,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
+import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -1153,8 +1154,12 @@ export class StoreDataEngine {
       return;
     }
 
-    const payload = encodePivotPayload(this.pivot_view?.(sheet) ?? pivots, (id) =>
-      this.sheets.handles.get(id),
+    // A dashboard's slicers filter its pivots without Excel's report
+    // filter rows, which only worksheet pivots show.
+    const payload = encodePivotPayload(
+      this.pivot_view?.(sheet) ?? pivots,
+      (id) => this.sheets.handles.get(id),
+      !isDashboard(sheet),
     );
     this.boundary_accounting.record(
       this.resource_operation ?? "edit",
@@ -2005,6 +2010,7 @@ export class StoreDataEngine {
         rows: 0,
         cols: 0,
         headerRows: 0,
+        pageRows: 0,
         labelCols: 0,
         cells: [],
       };
@@ -2019,6 +2025,7 @@ export class StoreDataEngine {
       rows: record.rows,
       cols: record.cols,
       headerRows: record.headerRows,
+      pageRows: record.pageRows,
       labelCols: record.labelCols,
       cells,
     };
@@ -2178,10 +2185,12 @@ export class StoreDataEngine {
     try {
       const names = list.takeNames();
       const types = list.takeTypes();
+      const date_groups = list.takeDateGroups();
       return names.map((header, field) => ({
         index: field,
         header,
         type: PIVOT_FIELD_TYPES[types[field] ?? 0] ?? "mixed",
+        automaticDateGroups: automaticDateGroups(date_groups[field] ?? 0),
       }));
     } finally {
       list.free();
