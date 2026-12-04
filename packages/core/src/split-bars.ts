@@ -1,69 +1,48 @@
-// Excel's split bars (View › Split), in their own chunk: the grid loads it
-// the first time a sheet shows a split. The panes themselves are the grid's
-// frozen-pane machinery; this chunk draws the bars between them, moves and
-// removes them, and scrolls a split's top and left panes with the wheel.
+// Excel's View › Split, in its own chunk: the grid loads it the first time a
+// sheet shows a split or the command runs. The panes themselves are the
+// grid's frozen-pane machinery (`PaneAxis`); this chunk splits and unsplits
+// the window, draws the bars between the panes, moves and removes them,
+// makes the pane a press lands in the active one, and scrolls a split's top
+// and left panes with the wheel.
 
 import {
   type GeometryLayoutController,
   type PaneAxis,
   SPLIT_BAR_SIZE,
+  trailingScroll,
 } from "./geometry-layout-controller.js";
 import type { SheetSplit } from "./types/document.js";
 import type { Theme } from "./types/render.js";
 
-/** What the bars need from the grid. */
+/**
+ * The scroller's content offsets for a split's new panes, given its axes
+ * once the split shows; it can set the leading panes' scrolls too.
+ */
+export type SplitPlacement = (
+  rows: PaneAxis,
+  columns: PaneAxis,
+) => { readonly top: number; readonly left: number };
+
+/** What the split needs from the grid. */
 export interface SplitBarsHost {
   readonly viewport: HTMLElement;
   readonly scroller: HTMLElement;
   readonly geometry: GeometryLayoutController;
   theme(): Theme;
-  /** Show a split on the active sheet, or remove it with null; see `GridImpl.set_split`. */
-  setSplit(split: SheetSplit | null): void;
+  /** Show a split on the active sheet, or remove it with null, placed by `place`. */
+  setSplit(split: SheetSplit | null, place: SplitPlacement): void;
   scheduleRender(): void;
-}
-
-/** Where a split shows on the screen: the window's size and the scroller's offsets. */
-export interface SplitWindow {
-  readonly contentTop: number;
-  readonly scrollLeft: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/**
- * Excel's View › Split at the active cell `cell`: the bars go above and left
- * of it, where the window shows it. A cell in the window's first row or
- * column, or past its last, splits only the other axis; the window's
- * top-left cell, or one outside the window both ways, splits it into four
- * equal panes.
- */
-export function splitAtCell(
-  geometry: GeometryLayoutController,
-  theme: Theme,
-  cell: { readonly row: number; readonly col: number },
-  window: SplitWindow,
-): SheetSplit {
-  const y = geometry.screenRowTop(cell.row, window.contentTop);
-  const x = geometry.screenColumnLeft(cell.col, window.scrollLeft);
-  const splits_rows = y > theme.headerHeight && y < window.height - SPLIT_BAR_SIZE;
-  const splits_columns = x > theme.rowHeaderWidth && x < window.width - SPLIT_BAR_SIZE;
-  if (!splits_rows && !splits_columns) {
-    return {
-      x: Math.round((theme.rowHeaderWidth + window.width - SPLIT_BAR_SIZE) / 2),
-      y: Math.round((theme.headerHeight + window.height - SPLIT_BAR_SIZE) / 2),
-    };
-  }
-  return { x: splits_columns ? x : 0, y: splits_rows ? y : 0 };
 }
 
 /** A wheel's line, as browsers count `DOM_DELTA_LINE`, in CSS pixels. */
 const WHEEL_LINE_PX = 16;
 
 /**
- * The split bars over the active sheet's panes. A drag moves a bar, or both
- * where they cross; a drag to the window's edge or a double-click removes it,
- * as in Excel. Touch leaves the bars where they are: Excel's phone and
- * tablet apps have no Split command, so a split there only shows.
+ * The split's commands and bars over the active sheet's panes. A drag moves
+ * a bar, or both where they cross; a drag to the window's edge or a
+ * double-click removes it, as in Excel. Touch leaves the bars where they
+ * are: Excel's phone and tablet apps have no Split command, so a split there
+ * only shows.
  */
 export class SplitBars {
   private readonly row_bar: HTMLDivElement;
@@ -73,27 +52,105 @@ export class SplitBars {
   constructor(private readonly host: SplitBarsHost) {
     this.row_bar = this.create_bar("rows");
     this.column_bar = this.create_bar("columns");
+    const signal = this.abort.signal;
     // Not passive: a wheel over a split's top or left pane scrolls that pane, not the scroller.
-    host.scroller.addEventListener("wheel", this.on_wheel, {
-      passive: false,
-      signal: this.abort.signal,
-    });
+    host.scroller.addEventListener("wheel", this.on_wheel, { passive: false, signal });
+    // Before the press selects: the pane it lands in becomes the active one, as in Excel.
+    host.scroller.addEventListener("pointerdown", this.activate_pane, { capture: true, signal });
+  }
+
+  /**
+   * Excel's View › Split: remove the split, or split the window above and
+   * left of the active cell `cell`, where the window shows it. A cell in the
+   * window's first row or column, or past its last, splits only the other
+   * axis; the window's top-left cell, or one outside the window both ways,
+   * splits it into four equal panes.
+   */
+  toggle(cell: { readonly row: number; readonly col: number } | null): void {
+    const { geometry, scroller } = this.host;
+    if (geometry.split()) {
+      this.set(null);
+      return;
+    }
+    // A freeze that stayed, as in a read-only grid, keeps the window whole.
+    if (!cell || geometry.frozenRowCount() > 0 || geometry.frozenColumnCount() > 0) return;
+
+    const theme = this.host.theme();
+    const width = scroller.clientWidth;
+    const height = scroller.clientHeight;
+    const y = geometry.screenRowTop(cell.row, geometry.toContent(scroller.scrollTop));
+    const x = geometry.screenColumnLeft(cell.col, scroller.scrollLeft);
+    const splits_rows = y > theme.headerHeight && y < height - SPLIT_BAR_SIZE;
+    const splits_columns = x > theme.rowHeaderWidth && x < width - SPLIT_BAR_SIZE;
+    this.set(
+      splits_rows || splits_columns
+        ? { x: splits_columns ? x : 0, y: splits_rows ? y : 0 }
+        : {
+            x: Math.round((theme.rowHeaderWidth + width - SPLIT_BAR_SIZE) / 2),
+            y: Math.round((theme.headerHeight + height - SPLIT_BAR_SIZE) / 2),
+          },
+    );
+  }
+
+  /**
+   * Where Freeze Panes freezes over a split: at the split, as Excel freezes
+   * split panes, on the rows and columns that fit above and left of its bars
+   * from the sheet's start.
+   */
+  freezeCell(): { row: number; col: number } {
+    const { geometry } = this.host;
+    const rows = geometry.rowPanes();
+    const columns = geometry.columnPanes();
+    return {
+      row: rows.lead > 0 ? geometry.rowAtOffset(geometry.rowStartFrom(rows.lead)) : 0,
+      col:
+        columns.lead > 0
+          ? geometry.columnAtX(geometry.columnStartFrom(columns.lead))
+          : geometry.firstColumn(),
+    };
   }
 
   /** Place the bars where the active sheet's split is, or hide them without one. */
   sync(): void {
     const { geometry, scroller } = this.host;
     const theme = this.host.theme();
-    const rows = geometry.rowPanes();
-    const columns = geometry.columnPanes();
-    place_bar(this.row_bar, rows, theme.headerHeight, scroller.clientWidth, true);
-    place_bar(this.column_bar, columns, theme.rowHeaderWidth, scroller.clientHeight, false);
+    place_bar(this.row_bar, geometry.rowPanes(), theme.headerHeight, scroller.clientWidth, true);
+    place_bar(
+      this.column_bar,
+      geometry.columnPanes(),
+      theme.rowHeaderWidth,
+      scroller.clientHeight,
+      false,
+    );
   }
 
   destroy(): void {
     this.abort.abort();
     this.row_bar.remove();
     this.column_bar.remove();
+  }
+
+  /**
+   * Show `split`, or none. A bar that moves leaves the cells after it where
+   * they are on screen. A new bar opens over the cells it divides, so they
+   * continue past it, and its top or left pane starts at what the window
+   * showed; a bar that goes gives its cells back the same way.
+   */
+  private set(split: SheetSplit | null): void {
+    const { geometry, scroller } = this.host;
+    const before_rows = { ...geometry.rowPanes() };
+    const before_columns = { ...geometry.columnPanes() };
+    const row_scroll = trailingScroll(before_rows, geometry.toContent(scroller.scrollTop));
+    const column_scroll = trailingScroll(before_columns, scroller.scrollLeft);
+    this.host.setSplit(split, (rows, columns) => {
+      const view = geometry.splitView;
+      if (rows.split && before_rows.lead === 0) view.top = row_scroll;
+      if (columns.split && before_columns.lead === 0) view.left = column_scroll;
+      return {
+        top: kept_scroll(before_rows, rows, row_scroll),
+        left: kept_scroll(before_columns, columns, column_scroll),
+      };
+    });
   }
 
   private create_bar(axis: "rows" | "columns"): HTMLDivElement {
@@ -137,7 +194,7 @@ export class SplitBars {
       // The pointer holds the bar by its middle.
       if (axis === "rows" || both) next.y = moved.clientY - box.top - SPLIT_BAR_SIZE / 2;
       if (axis === "columns" || both) next.x = moved.clientX - box.left - SPLIT_BAR_SIZE / 2;
-      this.host.setSplit(this.kept(next));
+      this.set(this.kept(next));
     };
     const end = (): void => {
       bar.removeEventListener("pointermove", move);
@@ -168,12 +225,27 @@ export class SplitBars {
     if (!split) return;
     event.preventDefault();
     const both = this.on_both(event, axis);
-    const next = {
-      x: axis === "columns" || both ? 0 : split.x,
-      y: axis === "rows" || both ? 0 : split.y,
-    };
-    this.host.setSplit(next.x === 0 && next.y === 0 ? null : next);
+    const x = axis === "columns" || both ? 0 : split.x;
+    const y = axis === "rows" || both ? 0 : split.y;
+    this.set(x === 0 && y === 0 ? null : { x, y });
   }
+
+  private readonly activate_pane = (event: PointerEvent): void => {
+    const { geometry, viewport } = this.host;
+    const rows = geometry.rowPanes();
+    const columns = geometry.columnPanes();
+    if (!rows.split && !columns.split) return;
+
+    const theme = this.host.theme();
+    const box = viewport.getBoundingClientRect();
+    const y = event.clientY - box.top - theme.headerHeight;
+    const x = event.clientX - box.left - theme.rowHeaderWidth;
+    const view = geometry.splitView;
+    // A press on the headers keeps that axis's active pane.
+    if (rows.split && y >= 0) view.leadRowActive = y < rows.lead;
+    if (columns.split && x >= 0) view.leadColumnActive = x < columns.lead;
+    geometry.paneVersion += 1;
+  };
 
   private readonly on_wheel = (event: WheelEvent): void => {
     const { geometry, scroller, viewport } = this.host;
@@ -202,13 +274,30 @@ export class SplitBars {
     const sideways = event.shiftKey && event.deltaX === 0;
     const dy = (sideways ? 0 : event.deltaY) * scale;
     const dx = (sideways ? event.deltaY : event.deltaX) * scale;
-    let moved = false;
-    if (over_top) moved = geometry.scrollLeadRows(rows.leadScroll + dy) || moved;
-    else if (dy !== 0) scroller.scrollTop += dy;
-    if (over_left) moved = geometry.scrollLeadColumns(columns.leadScroll + dx) || moved;
-    else if (dx !== 0) scroller.scrollLeft += dx;
-    if (moved) this.host.scheduleRender();
+    const view = geometry.splitView;
+    if (over_top) {
+      const bottom = geometry.rowOffset(geometry.rowCount) - rows.lead;
+      view.top = Math.max(0, Math.min(bottom, view.top + dy));
+    } else if (dy !== 0) scroller.scrollTop += dy;
+    if (over_left) {
+      const right = geometry.columnLeft(geometry.lastColumn() + 1) - columns.lead;
+      view.left = Math.max(0, Math.min(right, view.left + dx));
+    } else if (dx !== 0) scroller.scrollLeft += dx;
+    geometry.paneVersion += 1;
+    this.host.scheduleRender();
   };
+}
+
+/**
+ * The scroller's content offset that keeps an axis's trailing cells in view
+ * when its split goes from `before` to `after` (see `SplitBars.set`), from
+ * the trailing pane's paint scroll before.
+ */
+function kept_scroll(before: PaneAxis, after: PaneAxis, paint_scroll: number): number {
+  const opened = before.lead === 0 && after.split;
+  const closed = before.split && after.lead === 0;
+  const bar_shift = opened ? -SPLIT_BAR_SIZE : closed ? SPLIT_BAR_SIZE : 0;
+  return Math.max(0, paint_scroll + bar_shift + after.start - after.shift);
 }
 
 /** Show `bar` across the window at the boundary of `axis` when it is a split, else hide it. */

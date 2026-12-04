@@ -52,7 +52,11 @@ export function trailingScroll(axis: PaneAxis, scroll: number): number {
   return scroll + axis.shift - axis.start;
 }
 
-/** A split's leading-pane scrolls and its active pane, which a sheet keeps while another shows. */
+/**
+ * A split's own view: its top and left panes' scrolls, as content offsets,
+ * and whether its active pane is the top one and the left one. A sheet keeps
+ * it while another shows.
+ */
 export interface SplitView {
   top: number;
   left: number;
@@ -106,13 +110,12 @@ export class GeometryLayoutController {
   private preview_width = 0;
   /** View row whose height a resize drag previews, or -1. */
   private preview_row = -1;
-  /** A split's top and left panes scroll on their own: their content offsets. */
-  private split_top = 0;
-  private split_left = 0;
-  /** Whether a split's active pane is the top one, and the left one. */
-  private lead_row_active = false;
-  private lead_column_active = false;
-  private pane_version = 0;
+  /**
+   * The active sheet's split view. The split bars' chunk scrolls its panes
+   * and activates them, and bumps `paneVersion`, so overlays repaint.
+   */
+  splitView: SplitView = { top: 0, left: 0, leadRowActive: false, leadColumnActive: false };
+  paneVersion = 0;
   /** Reused by `rowPanes` and `columnPanes`, which run on every paint and pointer move. */
   private readonly row_axis: PaneAxis = {
     lead: 0,
@@ -290,7 +293,7 @@ export class GeometryLayoutController {
     const header = this.options.theme().headerHeight;
     const y = this.split()?.y ?? 0;
     return y > header
-      ? split_axis(this.row_axis, y - header, this.split_top)
+      ? split_axis(this.row_axis, y - header, this.splitView.top)
       : frozen_axis(this.row_axis, this.frozenHeight());
   }
 
@@ -299,7 +302,7 @@ export class GeometryLayoutController {
     const gutter = this.options.theme().rowHeaderWidth;
     const x = this.split()?.x ?? 0;
     return x > gutter
-      ? split_axis(this.column_axis, x - gutter, this.split_left)
+      ? split_axis(this.column_axis, x - gutter, this.splitView.left)
       : frozen_axis(this.column_axis, this.frozenWidth());
   }
 
@@ -316,7 +319,7 @@ export class GeometryLayoutController {
     if (!axis.split) return row < this.frozenRowCount();
     const top = this.row_index.offsetOf(row);
     return places_in_lead(
-      this.lead_row_active,
+      this.splitView.leadRowActive,
       axis,
       top,
       top + this.row_index.heightOf(row),
@@ -330,7 +333,7 @@ export class GeometryLayoutController {
     if (axis.lead <= 0) return false;
     if (!axis.split) return column < this.firstBodyColumn();
     return places_in_lead(
-      this.lead_column_active,
+      this.splitView.leadColumnActive,
       axis,
       this.column_index.leftOf(column),
       this.column_index.leftOf(column + 1),
@@ -338,115 +341,21 @@ export class GeometryLayoutController {
     );
   }
 
-  /** Make the split pane at viewport point `x`, `y` the active one, as a click in it does in Excel. */
-  activatePaneAt(x: number, y: number): void {
-    const theme = this.options.theme();
-    const rows = this.rowPanes();
-    const columns = this.columnPanes();
-    const lead_row_active =
-      rows.split && y >= theme.headerHeight
-        ? y - theme.headerHeight < rows.lead
-        : this.lead_row_active;
-    const lead_column_active =
-      columns.split && x >= theme.rowHeaderWidth
-        ? x - theme.rowHeaderWidth < columns.lead
-        : this.lead_column_active;
-    if (
-      lead_row_active === this.lead_row_active &&
-      lead_column_active === this.lead_column_active
-    ) {
-      return;
-    }
-    this.lead_row_active = lead_row_active;
-    this.lead_column_active = lead_column_active;
-    this.pane_version += 1;
-  }
-
-  /** Whether a split's top pane, not its bottom one, is the active pane. */
-  isLeadRowActive(): boolean {
-    return this.lead_row_active;
-  }
-
-  /** Whether a split's left pane, not its right one, is the active pane. */
-  isLeadColumnActive(): boolean {
-    return this.lead_column_active;
-  }
-
-  /** Bumped whenever a split's pane scrolls or its active pane changes, so overlays repaint. */
-  paneVersion(): number {
-    return this.pane_version;
-  }
-
-  /** The split's pane scrolls and active pane, to keep while another sheet shows. */
-  splitView(): SplitView {
-    return {
-      top: this.split_top,
-      left: this.split_left,
-      leadRowActive: this.lead_row_active,
-      leadColumnActive: this.lead_column_active,
-    };
-  }
-
-  /** Restore a kept {@link splitView}; null starts a split's panes at the top and left, the trailing one active. */
-  restoreSplitView(view: SplitView | null): void {
-    this.split_top = view?.top ?? 0;
-    this.split_left = view?.left ?? 0;
-    this.lead_row_active = view?.leadRowActive ?? false;
-    this.lead_column_active = view?.leadColumnActive ?? false;
-    this.pane_version += 1;
-  }
-
-  /** Scroll a split's top pane to content offset `top`, kept inside the sheet; whether it moved. */
-  scrollLeadRows(top: number): boolean {
-    const limit = Math.max(0, this.row_index.totalHeight - this.rowPanes().lead);
-    const next = Math.max(0, Math.min(limit, top));
-    if (next === this.split_top) return false;
-    this.split_top = next;
-    this.pane_version += 1;
-    return true;
-  }
-
-  /** Scroll a split's left pane to content offset `left`; see {@link scrollLeadRows}. */
-  scrollLeadColumns(left: number): boolean {
-    const limit = Math.max(0, this.column_index.totalWidth - this.columnPanes().lead);
-    const next = Math.max(0, Math.min(limit, left));
-    if (next === this.split_left) return false;
-    this.split_left = next;
-    this.pane_version += 1;
-    return true;
-  }
-
-  /** The paint scroll of the pane view row `row` places in (see {@link rowInLead}). */
-  rowPaneScroll(row: number, contentTop: number): number {
-    const axis = this.rowPanes();
-    return this.rowInLead(row, contentTop) ? axis.leadScroll : trailingScroll(axis, contentTop);
-  }
-
-  /** The paint scroll of the pane `column` places in. */
-  columnPaneScroll(column: number, scrollLeft: number): number {
-    const axis = this.columnPanes();
-    return this.columnInLead(column, scrollLeft)
-      ? axis.leadScroll
-      : trailingScroll(axis, scrollLeft);
-  }
-
-  /** The screen top of view row `row`, in the pane it places in. */
+  /** The screen top of view row `row`, in the pane it places in (see {@link rowInLead}). */
   screenRowTop(row: number, contentTop: number): number {
-    return this.paneRowTop(row, this.rowPaneScroll(row, contentTop));
+    const axis = this.rowPanes();
+    const scroll = this.rowInLead(row, contentTop)
+      ? axis.leadScroll
+      : trailingScroll(axis, contentTop);
+    return this.options.theme().headerHeight + this.row_index.offsetOf(row) - scroll;
   }
 
   /** The screen left of `column`, in the pane it places in. */
   screenColumnLeft(column: number, scrollLeft: number): number {
-    return this.paneColumnLeft(column, this.columnPaneScroll(column, scrollLeft));
-  }
-
-  /** The screen top of view row `row` in a pane that paints with `scroll` (see {@link PaneAxis}). */
-  paneRowTop(row: number, scroll: number): number {
-    return this.options.theme().headerHeight + this.row_index.offsetOf(row) - scroll;
-  }
-
-  /** The screen left of `column` in a pane that paints with `scroll`. */
-  paneColumnLeft(column: number, scroll: number): number {
+    const axis = this.columnPanes();
+    const scroll = this.columnInLead(column, scrollLeft)
+      ? axis.leadScroll
+      : trailingScroll(axis, scrollLeft);
     return this.options.theme().rowHeaderWidth + this.column_index.leftOf(column) - scroll;
   }
 
