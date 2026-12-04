@@ -102,6 +102,8 @@ pub(super) struct PivotPayload<'a> {
     pub(super) values_on_rows: Option<usize>,
     /// String slots of the empty-cell and error captions, or `NO_NAME`.
     pub(super) captions: [f64; 2],
+    /// The collapsed items in the wire layout, their count first; empty for none.
+    pub(super) collapsed: &'a [f64],
 }
 
 /// No groups, calculated fields, Show Values As or value sorts.
@@ -128,6 +130,7 @@ impl Default for PivotPayload<'_> {
             row_levels: &[],
             values_on_rows: None,
             captions: [NO_NAME; 2],
+            collapsed: &[],
         }
     }
 }
@@ -187,7 +190,7 @@ impl PivotPayload<'_> {
     }
 
     /// The output options: the levels `flags` or `row_levels` name, the
-    /// captions, and no custom names or collapsed items.
+    /// captions, no custom names, and the collapsed items.
     fn push_output_options(&self, numbers: &mut Vec<f64>) {
         let level = level_bits(self.flags);
         let output_flags = OUTPUT_FIELD_HEADERS
@@ -211,7 +214,12 @@ impl PivotPayload<'_> {
             numbers.extend(self.row_levels.iter().map(|&bits| f64::from(bits)));
         }
         numbers.extend(self.columns.iter().map(|_| f64::from(level)));
-        numbers.extend([0.0, 0.0, 0.0]);
+        numbers.extend([0.0, 0.0]);
+        if self.collapsed.is_empty() {
+            numbers.push(0.0);
+        } else {
+            numbers.extend(self.collapsed);
+        }
     }
 }
 
@@ -2357,4 +2365,86 @@ fn empty_pivot_reserves_the_placeholder_box() {
     };
     let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
     assert_eq!((shown.len(), shown[0].len()), (18, 3));
+}
+
+/// Wire kind of a text item, whose value is a string slot.
+const ITEM_TEXT: f64 = 2.0;
+/// Area codes of `PivotCellPath` info (see `CellArea`).
+const AREA_ROW_LABEL: u32 = 5;
+const AREA_VALUE: u32 = 7;
+const AREA_BLANK: u32 = 8;
+
+/// What a pivot cell is and the source rows behind a value follow the
+/// report layout: a compact label names its own item, a tabular one its
+/// field's, a bottom subtotal its outer item, and Show Details lists the
+/// rows a collapsed item's total counts
+/// (<https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart>).
+#[test]
+fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
+    let (mut store, source, output) = layout_store();
+    let compact = [COMPACT_TOP; 2];
+    let payload = PivotPayload {
+        row_levels: &compact,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    let mut path = store.pivot_cell_path(output, 0, 3, 0);
+    // NYC: a row label of the City field, depth 2, with its two row items.
+    assert_eq!(path.take_info()[..7], [AREA_ROW_LABEL, 0, 1, 2, 0, 2, 0]);
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 1, 1).take_info()[0],
+        AREA_VALUE
+    );
+    assert_eq!(store.pivot_detail_rows(output, 0, 1, 1), [0, 1], "East");
+    assert_eq!(store.pivot_detail_rows(output, 0, 3, 1), [1], "NYC");
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 8, 1),
+        [0, 1, 2, 3],
+        "Grand Total"
+    );
+    assert!(
+        store.pivot_detail_rows(output, 0, 2, 0).is_empty(),
+        "a label lists none"
+    );
+    // Region items have buttons; City is innermost.
+    assert_eq!(
+        store.pivot_expand_buttons(output, 0, 0, 9),
+        [1, 0, 0, 1, 4, 0, 0, 1, 6, 0, 0, 1]
+    );
+    assert_eq!(store.pivot_expand_buttons(output, 0, 5, 9), [6, 0, 0, 1]);
+
+    let tabular = [LEVEL_TABULAR | LEVEL_SUBTOTAL; 2];
+    let payload = PivotPayload {
+        row_levels: &tabular,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    // Row 3 is "East Total": its value lists East's rows; its blank City cell is blank.
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 3, 2),
+        [0, 1],
+        "East Total"
+    );
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 3, 1).take_info()[0],
+        AREA_BLANK
+    );
+    // East's label starts on Boston's row, in the Region column.
+    assert_eq!(store.pivot_expand_buttons(output, 0, 0, 3), [1, 0, 0, 1]);
+
+    // A collapsed East shows one row with its total and keeps its rows.
+    let collapsed = [1.0, LAYOUT_REGION as f64, 0.0, 1.0, ITEM_TEXT, 1.0];
+    let payload = PivotPayload {
+        row_levels: &compact,
+        collapsed: &collapsed,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "East"]);
+    assert_eq!(shown[2], ["North", "5"]);
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 1, 1),
+        [0, 1],
+        "collapsed East"
+    );
+    assert_eq!(&store.pivot_expand_buttons(output, 0, 1, 2), &[1, 0, 1, 1]);
 }
