@@ -93,12 +93,10 @@ class CellStore
     persistedCellData: (sheet: number) => Float64Array;
     pinReadWindow: (sheet: number, start_row: number, end_row: number, rows: Uint32Array | number[], cols: Uint32Array | number[]) => void;
     pinViewportBands: (sheet: number, bands: Uint32Array | number[]) => void;
-    pivotCellPath: (sheet: number, index: number, row: number, col: number) => PivotOutput;
-    pivotDetailRows: (sheet: number, index: number, row: number, col: number) => Uint32Array;
-    pivotExpandButtons: (sheet: number, index: number, start: number, end: number) => Uint32Array;
     pivotExtents: (sheet: number) => Uint32Array;
     pivotFields: (sheet: number, index: number) => PivotFields;
     pivotOutput: (sheet: number, index: number) => PivotOutput;
+    pivotQuery: (sheet: number, index: number, query: number, first: number, second: number) => PivotOutput;
     pivotRowDepths: (sheet: number, index: number, start: number, end: number) => Uint32Array;
     pivotStatus: (sheet: number) => Uint32Array;
     poolStrings: (ids: Uint32Array | number[]) => string[];
@@ -326,15 +324,11 @@ interface InitOutput
       number];
     readonly cellstore_pinReadWindow: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly cellstore_pinViewportBands: (a: number, b: number, c: number, d: number) => void;
-    readonly cellstore_pivotCellPath: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly cellstore_pivotDetailRows: (a: number, b: number, c: number, d: number, e: number) => [number,
-      number];
-    readonly cellstore_pivotExpandButtons: (a: number, b: number, c: number, d: number, e: number) => [number,
-      number];
     readonly cellstore_pivotExtents: (a: number, b: number) => [number,
       number];
     readonly cellstore_pivotFields: (a: number, b: number, c: number) => number;
     readonly cellstore_pivotOutput: (a: number, b: number, c: number) => number;
+    readonly cellstore_pivotQuery: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_pivotRowDepths: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_pivotStatus: (a: number, b: number) => [number,
