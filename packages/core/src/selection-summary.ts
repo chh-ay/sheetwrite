@@ -53,8 +53,8 @@ export async function summarizeRects(
         const value = values[index];
         if (value === null || value === undefined || value === "") continue;
         count += 1;
-        // A window's local strings are formula errors; a cell still loading
-        // shows one too, but holds no error.
+        // A window's local strings are error values, a formula's or a typed
+        // one; a cell still loading shows one too, but holds no error.
         if ((error_ids?.[index] ?? -1) >= 0 && value !== LOADING_VALUE) error_count += 1;
         if (typeof value !== "number") continue;
         numeric_count += 1;

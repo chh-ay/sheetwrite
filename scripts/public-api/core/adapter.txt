@@ -1,0 +1,655 @@
+interface AdapterGridController
+  export interface AdapterGridController<Id extends RowBridgeId = RowBridgeId> {
+    mount(host: HTMLElement, input: AdapterGridInput<Id>): void;
+    update(input: AdapterGridInput<Id>): void;
+    unmount(): void;
+  }
+
+interface AdapterGridInput
+  export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
+    options: GridOptions;
+    rowBridge?: RowBridgeInstance<Id>;
+    wasmSource?: SheetwriteInitializationProps["wasmSource"];
+  }
+
+variable DEFAULT_SIMPLE_COLUMN_WIDTH
+  120
+
+variable GRID_OPTION_POLICY
+  {
+    readonly workbook: "reset";
+    readonly data: "reset";
+    readonly datasource: "reset";
+    readonly datasourceStorage: "reset";
+    readonly renderer: "reset";
+    readonly workerUrl: "reset";
+    readonly presentation: "reset";
+    readonly renderers: "reset";
+    readonly editors: "reset";
+    readonly protectionResolver: "reset";
+    readonly mutationPolicy: "reset";
+    readonly transactionResourceLimits: "reset";
+    readonly hyperlinkActivation: "reset";
+    readonly addons: "reset";
+    readonly theme: "live";
+    readonly readOnly: "live";
+    readonly config: "live";
+    readonly overscan: "live";
+    readonly minColumns: "live";
+  }
+
+interface GridAdapterEventHandlers
+  export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> {
+    onGridChange?: (event: ChangeEvent) => void;
+    onRowDelta?: RowBridgeHandler<Id>;
+    onSelectionChange?: (selection: Selection | null) => void;
+    onViewportChange?: (event: GridEvents["scroll"]) => void;
+    onEditBegin?: (event: GridEvents["edit-begin"]) => void;
+    onEditCommit?: (event: GridEvents["edit-commit"]) => void;
+    onSearch?: (result: GridEvents["search"]) => void;
+    onActiveSheetChange?: (event: GridEvents["active-sheet"]) => void;
+    onCommandStateChange?: (event: GridEvents["command-state-change"]) => void;
+    onMutationRejected?: (event: GridEvents["mutation-rejected"]) => void;
+    onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
+    onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+    onLoadingChange?: (event: GridEvents["loading-change"]) => void;
+    onExportError?: (event: GridEvents["export-error"]) => void;
+    onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
+    onReady?: (event: GridReadyEvent) => void;
+    onInitializationError?: (error: SheetwriteError) => void;
+  }
+
+interface GridController
+  export interface GridController {
+    readonly grid: Grid;
+    setTheme(theme: Partial<Theme> | undefined): void;
+    setReadOnly(readOnly: boolean): void;
+    setConfig(config: GridConfig | undefined): void;
+    setOverscan(overscan: number | undefined): void;
+    setMinColumns(minColumns: number | undefined): void;
+    destroy(): void;
+  }
+
+interface GridControllerHandlers
+  export interface GridControllerHandlers<Id extends RowBridgeId = RowBridgeId> {
+    onGridChange?(event: ChangeEvent): void;
+    onRowDelta?(projection: Parameters<RowBridgeHandler<Id>>[0]): void;
+    onSelectionChange?(selection: Selection | null): void;
+    onViewportChange?(event: GridEvents["scroll"]): void;
+    onEditBegin?(event: GridEvents["edit-begin"]): void;
+    onEditCommit?(event: GridEvents["edit-commit"]): void;
+    onSearch?(result: GridEvents["search"]): void;
+    onCommandStateChange?(event: GridEvents["command-state-change"]): void;
+    onActiveSheetChange?(event: GridEvents["active-sheet"]): void;
+    onMutationRejected?(event: GridEvents["mutation-rejected"]): void;
+    onRendererFallback?(event: GridEvents["renderer-fallback"]): void;
+    onDatasourceError?(event: GridEvents["datasource-error"]): void;
+    onLoadingChange?(event: GridEvents["loading-change"]): void;
+    onExportError?(event: GridEvents["export-error"]): void;
+    onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
+  }
+
+interface GridPublicationAdapter
+  export interface GridPublicationAdapter {
+    publish(grid: Grid | null): void | Promise<void>;
+    setInitializationState(state: "loading" | "ready" | "error"): void;
+    reportConsumerFailure(thrown: unknown): void;
+  }
+
+interface GridReadyEvent
+  export interface GridReadyEvent {
+    grid: Grid;
+    generation: number;
+    reason: GridReadyReason;
+  }
+
+type GridReadyReason
+  export type GridReadyReason = "initial"
+    | GridResetReason;
+
+type GridResetReason
+  export type GridResetReason = "input-reset"
+    | "renderer-reset";
+
+type GridSizeProps
+  export type GridSizeProps =
+    | {
+    height: number | string;
+    fill?: never;
+  }
+    | {
+    fill: true;
+    height?: never;
+  };
+
+type GridSkeletonOptions
+  export type GridSkeletonOptions = Partial< Pick<GridOptions, "workbook" | "theme" | "config" | "presentation"> >;
+
+interface OptionalGridSizeProps
+  export interface OptionalGridSizeProps {
+    height?: number | string;
+    fill?: true;
+  }
+
+class RowBridge
+  class RowBridge {
+    constructor<Id extends RowBridgeId = RowBridgeId, Row extends Record<string, CellScalar> = Record<string, CellScalar>>(options: RowBridgeOptions<Row, Id>);
+    columnKeys: (sheet?: SheetId) => readonly string[];
+    project: (event: ChangeEvent, requestedOperations?: readonly DocumentOp[], transactionId?: string) => RowBridgeProjection<Id>;
+    reconcile: (input: RowBridgeReconciliationInput<Id>) => RowBridgeProjection<Id>;
+    rowIds: (sheet?: SheetId) => readonly (Id | null)[]
+  }
+
+interface RowBridgeCell
+  export interface RowBridgeCell<Id extends RowBridgeId = RowBridgeId> {
+    readonly sheet: SheetId;
+    readonly row: number;
+    readonly rowId: Id | null;
+    readonly col: number;
+    readonly columnKey: string | null;
+    readonly previous: CellValue | undefined;
+    readonly next: CellValue | undefined;
+  }
+
+interface RowBridgeClearDelta
+  export interface RowBridgeClearDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "clear";
+    readonly range: Range;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeColumn
+  export interface RowBridgeColumn<Row extends Record<string, CellScalar>> {
+    readonly key: keyof Row & string;
+  }
+
+type RowBridgeDelta
+  export type RowBridgeDelta<Id extends RowBridgeId = RowBridgeId> =
+    | RowBridgeCellDelta<Id>
+    | RowBridgeRangeDelta<Id>
+    | RowBridgeClearDelta<Id>
+    | RowBridgePasteDelta<Id>
+    | RowBridgeFillDelta<Id>
+    | RowBridgeRowStructureDelta<Id>
+    | RowBridgeMetadataDelta<Id>
+    | RowBridgeHostActionDelta<Id>
+    | RowBridgeUnprojectableDelta<Id>;
+
+interface RowBridgeFillDelta
+  export interface RowBridgeFillDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "fill";
+    readonly range: Range | null;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+type RowBridgeHandler
+  export type RowBridgeHandler<Id extends RowBridgeId = RowBridgeId> = ( projection: RowBridgeProjection<Id>, ) => void;
+
+interface RowBridgeHostActionDelta
+  export interface RowBridgeHostActionDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "host-action";
+    readonly action:
+      | "add-sheet"
+      | "remove-sheet"
+      | "rename-sheet"
+      | "move-sheet"
+      | "set-sheet-visibility";
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+type RowBridgeId
+  export type RowBridgeId = string
+    | number;
+
+interface RowBridgeInsertContext
+  export interface RowBridgeInsertContext {
+    readonly sheet: SheetId;
+    readonly at: number;
+    readonly offset: number;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeMetadataDelta
+  export interface RowBridgeMetadataDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "metadata";
+    readonly metadata:
+      | "column"
+      | "row"
+      | "sheet"
+      | "merge"
+      | "table"
+      | "validation"
+      | "hyperlink"
+      | "protected-range"
+      | "note"
+      | "named-range"
+      | "calculation"
+      | "relationship"
+      | "measure"
+      | "query"
+      | "chart"
+      | "pivot"
+      | "dashboard";
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeOptions
+  export interface RowBridgeOptions< Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId, > {
+    readonly columns: readonly RowBridgeColumn<Row>[];
+    readonly defaultRows: readonly Row[];
+    readonly getRowId: (row: Row, index: number) => Id;
+    readonly sheet?: SheetId;
+    readonly createRowId?: (context: RowBridgeInsertContext) => Id;
+    readonly maxRecentTransactions?: number;
+  }
+
+interface RowBridgePasteDelta
+  export interface RowBridgePasteDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "paste";
+    readonly range: Range | null;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeProjection
+  export interface RowBridgeProjection<Id extends RowBridgeId = RowBridgeId> {
+    readonly status: RowBridgeReconciliationStatus;
+    readonly transaction: RowBridgeTransaction;
+    readonly deltas: readonly RowBridgeDelta<Id>[];
+  }
+
+interface RowBridgeRangeDelta
+  export interface RowBridgeRangeDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "range";
+    readonly range: Range;
+    readonly cells: readonly RowBridgeCell<Id>[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeReconciliationInput
+  export interface RowBridgeReconciliationInput<Id extends RowBridgeId = RowBridgeId> {
+    readonly status: RowBridgeReconciliationStatus;
+    readonly transactionId?: string;
+    readonly source?: OperationSource;
+    readonly version?: number;
+    readonly operations?: readonly DocumentOp[];
+    readonly requestedOperations?: readonly DocumentOp[];
+    readonly event?: ChangeEvent;
+    readonly commitReason?: CommitReason;
+    readonly _type?: Id;
+  }
+
+type RowBridgeReconciliationStatus
+  export type RowBridgeReconciliationStatus =
+    | "accepted"
+    | "transformed"
+    | "rejected"
+    | "out-of-order"
+    | "duplicate"
+    | "remote";
+
+interface RowBridgeRowStructureDelta
+  export interface RowBridgeRowStructureDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "row-structure";
+    readonly action: "insert"
+      | "delete"
+      | "move";
+    readonly sheet: SheetId;
+    readonly at: number;
+    readonly count: number;
+    readonly from?: number;
+    readonly to?: number;
+    readonly inserted: readonly (Id | null)[];
+    readonly removed: readonly (Id | null)[];
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+interface RowBridgeTransaction
+  export interface RowBridgeTransaction {
+    readonly id: string;
+    readonly source: OperationSource;
+    readonly commitReason: CommitReason;
+    readonly epoch: number | undefined;
+    readonly patches: readonly DocumentOp[];
+  }
+
+interface RowBridgeUnprojectableDelta
+  export interface RowBridgeUnprojectableDelta<Id extends RowBridgeId = RowBridgeId> {
+    readonly kind: "unprojectable";
+    readonly reason: string;
+    readonly next: unknown;
+    readonly operation: DocumentOp;
+    readonly previous: unknown;
+    readonly rowIds: readonly (Id | null)[];
+    readonly source: OperationSource;
+    readonly transaction: RowBridgeTransaction;
+    readonly transactionId: string;
+  }
+
+variable SHEETWRITE_ERROR_CODES
+  readonly ["initialization-failed",
+    "initialization-required",
+    "engine-failed",
+    "datasource-request-failed",
+    "renderer-fallback",
+    "export-failed",
+    "xlsx-import-failed",
+    "optional-backend-unavailable",
+    "delimited-text-resource-limit",
+    "delimited-text-invalid-limit",
+    "xlsx-resource-limit",
+    "resource-limit",
+    "invalid-snapshot",
+    "invalid-history",
+    "invalid-scope",
+    "capacity",
+    "integrity",
+    "invalid-argument",
+    "aborted",
+    "not-found",
+    "commit-rejected",
+    "unavailable",
+    "blocked",
+    "quota",
+    "unsupported-schema",
+    "transaction",
+    "conflict",
+    "limit",
+    "invalid-limits",
+    "invalid-version",
+    "invalid-id",
+    "invalid-operations",
+    "operation-limit",
+    "payload-limit",
+    "response-id-mismatch",
+    "future-distance-limit",
+    "buffer-count-limit",
+    "buffer-operation-limit",
+    "buffer-byte-limit",
+    "pending-count-limit",
+    "pending-operation-limit",
+    "pending-byte-limit",
+    "late-echo",
+    "remote-operations-rejected",
+    "invalid-batch",
+    "batch-limit",
+    "pending-capacity",
+    "presence-failed",
+    "comment-failed",
+    "sync-failed",
+    "sync-storage-failed",
+    "incomplete-data",
+    "xlsx-invalid-options",
+    "unsafe-hyperlink",
+    "invalid-shortcut",
+    "shortcut-conflict",
+    "invalid-function"]
+
+variable SHEETWRITE_ERROR_OPERATIONS
+  readonly ["initialize",
+    "create-grid",
+    "engine",
+    "store",
+    "transaction",
+    "render",
+    "datasource-request",
+    "renderer-worker",
+    "xlsx-import",
+    "xlsx-export",
+    "delimited-parse",
+    "delimited-import",
+    "delimited-encode",
+    "delimited-export",
+    "delimited-options",
+    "snapshot-validate",
+    "snapshot-allocate",
+    "persistence",
+    "pending-storage",
+    "history",
+    "synchronize",
+    "presence",
+    "comment",
+    "query",
+    "row-bridge",
+    "resource-diagnostics",
+    "hyperlink-activate",
+    "keyboard-configure",
+    "chart-view",
+    "host-function",
+    "external-link"]
+
+class SheetwriteError
+  class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
+    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string, options?: SheetwriteErrorOptions);
+    code: "aborted"
+      | "batch-limit"
+      | "blocked"
+      | "buffer-byte-limit"
+      | "buffer-count-limit"
+      | "buffer-operation-limit"
+      | "capacity"
+      | "comment-failed"
+      | "commit-rejected"
+      | "conflict"
+      | "datasource-request-failed"
+      | "delimited-text-invalid-limit"
+      | "delimited-text-resource-limit"
+      | "engine-failed"
+      | "export-failed"
+      | "future-distance-limit"
+      | "incomplete-data"
+      | "initialization-failed"
+      | "initialization-required"
+      | "integrity"
+      | "invalid-argument"
+      | "invalid-batch"
+      | "invalid-function"
+      | "invalid-history"
+      | "invalid-id"
+      | "invalid-limits"
+      | "invalid-operations"
+      | "invalid-scope"
+      | "invalid-shortcut"
+      | "invalid-snapshot"
+      | "invalid-version"
+      | "late-echo"
+      | "limit"
+      | "not-found"
+      | "operation-limit"
+      | "optional-backend-unavailable"
+      | "payload-limit"
+      | "pending-byte-limit"
+      | "pending-capacity"
+      | "pending-count-limit"
+      | "pending-operation-limit"
+      | "presence-failed"
+      | "quota"
+      | "remote-operations-rejected"
+      | "renderer-fallback"
+      | "resource-limit"
+      | "response-id-mismatch"
+      | "shortcut-conflict"
+      | "sync-failed"
+      | "sync-storage-failed"
+      | "transaction"
+      | "unavailable"
+      | "unsafe-hyperlink"
+      | "unsupported-schema"
+      | "xlsx-import-failed"
+      | "xlsx-invalid-options"
+      | "xlsx-resource-limit";
+    context?: Readonly<Record<string, SheetwriteErrorContextValue>> | undefined;
+    name: string;
+    operation: "chart-view"
+      | "comment"
+      | "create-grid"
+      | "datasource-request"
+      | "delimited-encode"
+      | "delimited-export"
+      | "delimited-import"
+      | "delimited-options"
+      | "delimited-parse"
+      | "engine"
+      | "external-link"
+      | "history"
+      | "host-function"
+      | "hyperlink-activate"
+      | "initialize"
+      | "keyboard-configure"
+      | "pending-storage"
+      | "persistence"
+      | "presence"
+      | "query"
+      | "render"
+      | "renderer-worker"
+      | "resource-diagnostics"
+      | "row-bridge"
+      | "snapshot-allocate"
+      | "snapshot-validate"
+      | "store"
+      | "synchronize"
+      | "transaction"
+      | "xlsx-export"
+      | "xlsx-import";
+    retryable?: boolean | undefined;
+    toJSON: () => SheetwriteErrorEnvelope
+  }
+
+type SheetwriteErrorCode
+  export type SheetwriteErrorCode = (typeof SHEETWRITE_ERROR_CODES)[number];
+
+type SheetwriteErrorContext
+  export type SheetwriteErrorContext = Readonly<Record<string, SheetwriteErrorContextValue>>;
+
+interface SheetwriteErrorEnvelope
+  export interface SheetwriteErrorEnvelope {
+    readonly name: string;
+    readonly message: string;
+    readonly code: SheetwriteErrorCode;
+    readonly operation: SheetwriteErrorOperation;
+    readonly context?: SheetwriteErrorContext;
+    readonly retryable?: boolean;
+  }
+
+type SheetwriteErrorOperation
+  export type SheetwriteErrorOperation = (typeof SHEETWRITE_ERROR_OPERATIONS)[number];
+
+interface SheetwriteInitializationProps
+  export interface SheetwriteInitializationProps {
+    wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+    onInitializationError?: (error: SheetwriteError) => void;
+  }
+
+interface SimpleColumn
+  export interface SimpleColumn<Row extends Record<string, CellScalar>> {
+    key: keyof Row & string;
+    title: string;
+    width?: number;
+    type?: CellFormat;
+    numberFormat?: string;
+    headerStyle?: CellStyle;
+    editor?: string;
+    cellStyle?: CellStyle;
+    visible?: boolean;
+  }
+
+interface SimpleGridInput
+  export interface SimpleGridInput {
+    workbook: Workbook;
+    data: ColumnarData;
+    presentation: "data-grid";
+  }
+
+interface SimpleSheetwriteOptions
+  export interface SimpleSheetwriteOptions< Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId, > {
+    columns: readonly SimpleColumn<Row>[];
+    defaultRows: readonly Row[];
+    sheetName?: string;
+    getRowId?: (row: Row, index: number) => Id;
+    createRowId?: RowBridgeOptions<Row, Id>["createRowId"];
+  }
+
+function applyChangedLiveGridOptions
+  (controller: GridController, previous: GridOptions, next: GridOptions): void
+
+function assertGridSize
+  (size: OptionalGridSizeProps): void
+
+function createAdapterGridController
+  <Id extends RowBridgeId = RowBridgeId>(handlers: GridAdapterEventHandlers<Id>, publication: GridPublicationAdapter): AdapterGridController<Id>
+
+function createGridController
+  <Id extends RowBridgeId = RowBridgeId>(host: HTMLElement, options: GridOptions, handlers: GridControllerHandlers<Id>, rowBridge?: RowBridge<Id>): GridController
+
+function createRowBridge
+  <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: RowBridgeOptions<Row, Id>): RowBridge<Id>
+
+function createSimpleGridInput
+  <Row extends Record<string, CellScalar>>(options: SimpleSheetwriteOptions<Row>): SimpleGridInput
+
+function createSimpleRowBridge
+  <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: SimpleSheetwriteOptions<Row, Id>): RowBridgeInstance<Id>
+    | undefined
+
+function extractGridOptions
+  (source: Record<string, unknown>): GridOptions
+
+function getGridResetReason
+  (previous: GridOptions, next: GridOptions): GridResetReason
+    | null
+
+function gridSizeStyle
+  (size: OptionalGridSizeProps): Record<string, string>
+
+function gridSkeletonStyle
+  (options?: GridSkeletonOptions, width?: number): Record<string, string>
+
+function isSheetwriteError
+  (value: unknown): value is SheetwriteErrorEnvelope
+
+function rowBridgeTransactionId
+  (transaction: Pick<Transaction, "patches" | "epoch">): string

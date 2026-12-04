@@ -6,6 +6,7 @@ import {
 } from "@sheetwrite/wasm";
 
 import { type FormulaAxisEdit, remapFormulaA1Refs } from "../a1.js";
+import { cellErrorCode } from "../cell-error.js";
 import { parseCellLiteralInput } from "../cell-input.js";
 import {
   assertWorkbookCharts,
@@ -74,6 +75,7 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
+import { packedCellValue, packedSources } from "../packed-cell.js";
 import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
@@ -130,12 +132,14 @@ import { operationAcceptsSheetName, validateSheetName } from "../sheet-name.js";
 import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
+  CellErrorCode,
   CellFormat,
   CellHyperlink,
   CellScalar,
   CellStyle,
   CellValue,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "../types/cell.js";
 import type { ChartDefinition } from "../types/chart.js";
@@ -150,7 +154,6 @@ import type {
 } from "../types/data.js";
 import type {
   CalculationSettings,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -192,6 +195,7 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
+import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   cellBlockMove,
@@ -257,6 +261,7 @@ import { StoreViewState } from "./view-state.js";
 import type { PivotOutputCells, RecomputingCellStore } from "./wasm-contract.js";
 import { StoreWindowReader } from "./window-reader.js";
 import {
+  ERROR_SENTINELS,
   KIND_BOOL,
   KIND_ERROR,
   KIND_FORMULA,
@@ -285,20 +290,16 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "mixed",
 ];
 
-/** Error sentinels by engine `FormulaError` slot; `pivotStatus` sends slot + 1. */
-export const PIVOT_ERRORS: readonly string[] = [
-  "#CYCLE!",
-  "#DIV/0!",
-  "#REF!",
-  "#NUM!",
-  "#VALUE!",
-  "#NAME?",
-  "#N/A",
-  "#SPILL!",
-  "#CALC!",
-  "#LOADING!",
-  "#NULL!",
-];
+/** Write a typed error constant's wire kind and its engine slot as the number. */
+function write_error_wire(
+  kinds: Uint8Array,
+  numbers: Float64Array,
+  offset: number,
+  error: CellErrorCode,
+): void {
+  kinds[offset] = KIND_ERROR;
+  numbers[offset] = ERROR_SENTINELS.indexOf(error);
+}
 
 /** Values in a `relationshipStatus` record: code, firstRow, secondRow, unmatched. */
 const RELATIONSHIP_STATUS_STRIDE = 4;
@@ -675,6 +676,7 @@ export interface StoreDataEngineEffects {
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
+const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
 
 function literal_of(value: CellScalar): CellValue {
   return { kind: "literal", value };
@@ -1617,10 +1619,12 @@ export class StoreDataEngine {
     const sheet = patchSheetId(patch);
     if (sheet === null || !this.sheets.handles.has(sheet) || !this.isPaged(sheet)) return true;
     if (
-      patch.op === "setSheetMeta" &&
-      ((patch.patch.sortKeys?.length ?? 0) > 0 ||
-        (patch.patch.filters?.length ?? 0) > 0 ||
-        patch.patch.autoFilter != null)
+      (patch.op === "setSheetMeta" &&
+        ((patch.patch.sortKeys?.length ?? 0) > 0 ||
+          (patch.patch.filters?.length ?? 0) > 0 ||
+          patch.patch.autoFilter != null)) ||
+      (patch.op === "updateTable" &&
+        patch.patch.columns?.some((column) => column.filter !== undefined) === true)
     ) {
       return this.queryCapability(sheet).status === "complete";
     }
@@ -1747,6 +1751,7 @@ export class StoreDataEngine {
         const style_ids: number[] = new Array(rows * cols);
         const style_table: CellStyle[] = [];
         const style_lookup = new Map<number, number>();
+        const errors: Array<[offset: number, error: CellErrorCode]> = [];
 
         for (let col = 0; col < cols; col++) {
           for (let row = 0; row < rows; row++) {
@@ -1755,6 +1760,8 @@ export class StoreDataEngine {
             const kind = kinds_column_major[source]!;
             const number = numbers_column_major[source]!;
             const text = texts_column_major?.[source] ?? "";
+            const error = kind === KIND_ERROR ? cellErrorCode(ERROR_SENTINELS[number] ?? "") : null;
+            if (error !== null) errors.push([offset, error]);
             values[offset] =
               kind === KIND_NUMBER
                 ? number
@@ -1762,7 +1769,7 @@ export class StoreDataEngine {
                   ? number !== 0
                   : kind === KIND_STRING
                     ? text
-                    : null;
+                    : error;
             const store_style_id = styles_column_major[source]!;
             let table_id = style_lookup.get(store_style_id);
             if (table_id === undefined) {
@@ -1781,6 +1788,7 @@ export class StoreDataEngine {
           values,
           formulas: formulas.length > 0 ? formulas : undefined,
           refs: refs.length > 0 ? refs.map(([offset, ref]) => [offset, { ...ref }]) : undefined,
+          errors: errors.length > 0 ? errors.sort(([left], [right]) => left - right) : undefined,
           styleTable: style_table,
           styleIds: style_ids,
         };
@@ -2002,7 +2010,7 @@ export class StoreDataEngine {
       // An anchor that holds a source keeps it, so the code names the error, not the cell.
       return {
         status: "error",
-        error: PIVOT_ERRORS[record.error - 1] ?? "#VALUE!",
+        error: ERROR_SENTINELS[record.error - 1] ?? "#VALUE!",
         anchor: { sheet, row: record.row, col: record.col },
         rows: 0,
         cols: 0,
@@ -2046,6 +2054,28 @@ export class StoreDataEngine {
   pivotOutputCells(sheet: SheetId, index: number): PivotOutputCells | null {
     if (index < 0 || !this.wasm.pivotOutput) return null;
     return this.wasm.pivotOutput(this.sheets.handleOf(sheet), index);
+  }
+
+  /**
+   * Where the computed output of the pivot with `id` on `sheet` sits (its
+   * status record), and the axis depth of each of its data rows, top to
+   * bottom below the header: 0 for the grand total, `n` for an item of its
+   * `n`th row field. Reads no output cells. Null on the default engine and
+   * for a pivot that shows an error.
+   */
+  pivotRowLayout(
+    sheet: SheetId,
+    id: string,
+  ): { record: PivotStatusRecord; depths: Uint32Array } | null {
+    const index =
+      this.workbook.sheets
+        .find((candidate) => candidate.id === sheet)
+        ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    const record = index < 0 ? null : this.pivot_status_record(sheet, index);
+    if (!record || record.error !== 0 || !this.wasm.pivotRowDepths) return null;
+    const rows = Math.max(0, record.rows - record.headerRows);
+    const depths = this.wasm.pivotRowDepths(this.sheets.handleOf(sheet), index, 0, rows);
+    return { record, depths };
   }
 
   /**
@@ -2172,10 +2202,14 @@ export class StoreDataEngine {
 
   getCell(addr: CellAddress): ResolvedCell {
     const cell = this.wasm.getCell(this.sheets.handleOf(addr.sheet), addr.row, addr.col);
-    const resolved = resolved_scalar(cell.kind, cell.num, cell.string ?? null);
-    const style = this.styles.get(cell.style);
+    const resolved = resolved_cell(
+      cell.kind,
+      cell.num,
+      cell.string ?? null,
+      this.styles.get(cell.style),
+    );
     cell.free();
-    return { resolved, style };
+    return resolved;
   }
 
   /** The formula source at `addr`, or null if the cell isn't a formula. */
@@ -2303,6 +2337,19 @@ export class StoreDataEngine {
       }
     }
 
+    // A window shows every error as a local string. Those of cells with no
+    // formula and no spill over them are typed error constants.
+    const errors: Array<{ offset: number; error: CellErrorCode }> = [];
+    const formula_offsets = new Set(formulas.map((entry) => entry.offset));
+    const local_ids = window.stringLocalIds;
+    for (let offset = 0; local_ids && offset < local_ids.length; offset++) {
+      if (local_ids[offset]! < 0 || formula_offsets.has(offset) || spill_derived[offset] === 1) {
+        continue;
+      }
+      const error = cellErrorCode(String(window.values[offset]));
+      if (error !== null) errors.push({ offset, error });
+    }
+
     return {
       sheet,
       viewRows: { start: viewRows.start, end: clipped_end },
@@ -2314,6 +2361,7 @@ export class StoreDataEngine {
       spillDerived: spill_derived,
       formulas,
       refs,
+      errors,
       ffiCalls: (window.ffiCalls ?? 0) + (source_snapshot ? 2 : 1),
       transferredElements:
         window.values.length +
@@ -2552,6 +2600,7 @@ export class StoreDataEngine {
         throw new Error("Missing persisted cell coordinate");
       const formula = formulas.get(index);
       const reference = references.get(index);
+      const error = captured.errors.get(index);
 
       return {
         rowOffset: row,
@@ -2560,7 +2609,9 @@ export class StoreDataEngine {
           ? { kind: "formula", src: formula }
           : reference
             ? { kind: "ref", target: reference }
-            : { kind: "literal", value },
+            : error !== undefined
+              ? { kind: "error", error }
+              : { kind: "literal", value },
         style: captured.styles[index],
       };
     });
@@ -2866,7 +2917,7 @@ export class StoreDataEngine {
     );
     const captured = resolved.map((cell) => ({
       ...cell,
-      value: { kind: "literal", value: cell.resolved } as CellValue,
+      value: literal_value(cell),
       isSpillChild: false,
     }));
 
@@ -2919,7 +2970,9 @@ export class StoreDataEngine {
               ? { kind: "formula", src: formula }
               : reference
                 ? { kind: "ref", target: reference }
-                : { kind: "literal", value: spill_derived[offset] ? null : cell.resolved };
+                : spill_derived[offset]
+                  ? { kind: "literal", value: null }
+                  : literal_value(cell);
           }
         }
       }
@@ -3056,11 +3109,18 @@ export class StoreDataEngine {
     // the order in which the dictionary assigns ids.
     const table_ids: Array<number | undefined> = new Array(style_table.length);
 
+    // A typed error's entry in `values` is its text; the engine takes its
+    // kind. Marking them first keeps the per-cell loop as it is without errors.
+    for (const [offset, error] of block.errors ?? []) {
+      write_error_wire(kinds, numbers, offset, error);
+    }
     const texts: string[] = [];
     for (let offset = 0; offset < cell_count; offset++) {
-      const value = values[offset];
-      write_scalar_wire(kinds, numbers, offset, value);
-      if (typeof value === "string") texts.push(value);
+      if (kinds[offset] !== KIND_ERROR) {
+        const value = values[offset];
+        write_scalar_wire(kinds, numbers, offset, value);
+        if (typeof value === "string") texts.push(value);
+      }
 
       const style_id = style_ids?.[offset];
       if (style_id === undefined) continue;
@@ -3138,6 +3198,8 @@ export class StoreDataEngine {
 
         reference_offsets.push(cell.offset);
         reference_targets.push(target_handle, cell.value.target.row, cell.value.target.col);
+      } else if (cell.value.kind === "error") {
+        write_error_wire(kinds, numbers, index, cell.value.error);
       } else {
         const value = cell.value.value;
         write_scalar_wire(kinds, numbers, index, value);
@@ -3423,7 +3485,11 @@ export class StoreDataEngine {
         const cell_count = rows * cols;
         const style_table = block.styleTable ?? [];
         const style_ids = block.styleIds;
-        const exceptions = [...(block.formulas ?? []), ...(block.refs ?? [])];
+        const exceptions = [
+          ...(block.formulas ?? []),
+          ...(block.refs ?? []),
+          ...(block.errors ?? []),
+        ];
 
         if (
           bounds.start.row < 0 ||
@@ -3453,18 +3519,10 @@ export class StoreDataEngine {
         const history = trusted_history ? preparedHistoryBlock(block) : undefined;
         const applied = history ? history.restore(bounds) : this.write_packed_block(bounds, block);
         if (!applied || !changes || !before_cells) return applied;
-        const formulas = new Map(block.formulas ?? []);
-        const refs = new Map(block.refs ?? []);
+        const sources = packedSources(block);
         for (let offset = 0; offset < before_cells.length; offset += 1) {
           const entry = before_cells[offset]!;
-          const formula = formulas.get(offset);
-          const target = refs.get(offset);
-          const next: CellValue =
-            formula !== undefined
-              ? { kind: "formula", src: formula }
-              : target !== undefined
-                ? { kind: "ref", target }
-                : { kind: "literal", value: block.values[offset]! };
+          const next = packedCellValue(block, sources, offset);
           changes.push({
             addr: entry.addr,
             oldValue: literal_of(entry.before.resolved),
@@ -4015,8 +4073,10 @@ export class StoreDataEngine {
         const existing = this.workbook.sheets.flatMap((candidate) => candidate.tables ?? []);
         if (!validWorkbookTable(patch.table, sheet, existing)) return false;
         const table = structuredClone(patch.table);
+        dropInactiveTableFilters(table);
         if (!this.sync_table(table)) return false;
         sheet.tables = [...(sheet.tables ?? []), table];
+        if (tableHidesRows(table)) this.view.metadataChanged(sheet.id);
         return true;
       }
 
@@ -4062,10 +4122,12 @@ export class StoreDataEngine {
         if (next.style === undefined) delete next.style;
         if (next.autoFilter === undefined) delete next.autoFilter;
         if (next.sortState === undefined) delete next.sortState;
+        dropInactiveTableFilters(next);
         if (!this.sync_table(next)) return false;
         const next_tables = [...tables];
         next_tables[index] = next;
         sheet.tables = next_tables;
+        if (tableHidesRows(current) || tableHidesRows(next)) this.view.metadataChanged(sheet.id);
 
         const renames: [string, string, string][] = [[current.name, "", next.name]];
         for (const column of next.columns) {
@@ -4084,7 +4146,9 @@ export class StoreDataEngine {
         const tables = sheet?.tables;
         const index = tables?.findIndex((table) => table.id === patch.tableId) ?? -1;
         if (!sheet || !tables || index < 0 || !this.wasm.removeTable(patch.tableId)) return false;
+        const removed = tables[index];
         sheet.tables = [...tables.slice(0, index), ...tables.slice(index + 1)];
+        if (removed && tableHidesRows(removed)) this.view.metadataChanged(sheet.id);
         return true;
       }
 
@@ -4151,6 +4215,16 @@ export class StoreDataEngine {
           (patch.patch.autoFilter != null && !validAutoFilter(sheet, patch.patch.autoFilter))
         ) {
           return false;
+        }
+
+        // A worksheet AutoFilter over a table makes a file Excel repairs; the
+        // table has an AutoFilter of its own.
+        const requested = patch.patch.autoFilter?.range;
+        if (
+          requested &&
+          (sheet.tables ?? []).some(({ range }) => rangesIntersect(range, requested))
+        ) {
+          return this.refuse(REFUSED_TABLE_FILTER);
         }
 
         // The protocol checked the color's format before the operation got here.
@@ -5180,7 +5254,8 @@ export class StoreDataEngine {
       );
     }
 
-    return formula == null && target == null && Object.is(current.resolved, value.value);
+    const literal = value.kind === "error" ? value.error : value.value;
+    return formula == null && target == null && Object.is(current.resolved, literal);
   }
 
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
@@ -5649,6 +5724,7 @@ export class StoreDataEngine {
         if (parsed && typeof parsed === "object") {
           if (parsed.kind === "formula") formulas.push([offset, parsed.src]);
           else if (parsed.kind === "ref") refs.push([offset, parsed.target]);
+          else if (parsed.kind === "error") write_error_wire(kinds, numbers, offset, parsed.error);
           else write_columnar_value(kinds, numbers, texts, offset, parsed.value);
         } else {
           write_columnar_value(kinds, numbers, texts, offset, parsed);
@@ -5759,6 +5835,25 @@ function resolved_scalar(kind: number, num: number, text: string | null): CellSc
   return null;
 }
 
+/** A resolved cell, with the typed error constant it holds, if any. */
+function resolved_cell(
+  kind: number,
+  num: number,
+  text: string | null,
+  style: CellStyle,
+): ResolvedCell {
+  const resolved = resolved_scalar(kind, num, text);
+  const error = kind === KIND_ERROR && text !== null ? cellErrorCode(text) : null;
+  return error === null ? { resolved, style } : { resolved, style, error };
+}
+
+/** The literal source of a resolved cell: its typed error constant or its value. */
+function literal_value(cell: ResolvedCell): CellValue {
+  return cell.error === undefined
+    ? { kind: "literal", value: cell.resolved }
+    : { kind: "error", error: cell.error };
+}
+
 /** Read one batched cell snapshot into resolved cells, then release WASM memory. */
 function consume_cell_snapshots(
   snapshot: CellSnapshot | undefined,
@@ -5770,14 +5865,8 @@ function consume_cell_snapshots(
     const cells = new Array<ResolvedCell>(kinds.length);
     for (const [index, kind] of kinds.entries()) {
       const slot = text_index[index] ?? -1;
-      cells[index] = {
-        resolved: resolved_scalar(
-          kind,
-          numbers[index] ?? 0,
-          slot < 0 ? null : (strings[slot] ?? null),
-        ),
-        style: style_of(styles[index] ?? 0),
-      };
+      const text = slot < 0 ? null : (strings[slot] ?? null);
+      cells[index] = resolved_cell(kind, numbers[index] ?? 0, text, style_of(styles[index] ?? 0));
     }
     return cells;
   } finally {
