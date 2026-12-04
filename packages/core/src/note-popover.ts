@@ -39,7 +39,7 @@ interface ClientBox {
   readonly bottom: number;
 }
 
-interface NotePopoverDependencies {
+export interface NotePopoverDependencies {
   /** Grid root; the card mounts here so the widget theme variables reach it. */
   readonly host: HTMLElement;
   /** Element that receives pointer movement over the cells. */
