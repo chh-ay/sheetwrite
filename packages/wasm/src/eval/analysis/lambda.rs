@@ -727,7 +727,7 @@ fn fold_rows(store: &CellStore, slot: &Slot, fold: &mut ReductionFold) -> Result
         if let Some((KIND_NUMBER, payload)) = source {
             let number = payload_num(payload);
             if number.is_finite() {
-                fold.push_number(number)?;
+                fold.push_number(number);
                 continue;
             }
         }
@@ -1060,6 +1060,15 @@ impl<'a, 'p> Context<'a, 'p> {
             .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
     }
 
+    /// The array a helper walks: a single value is a 1×1 array, as Excel
+    /// reads `MAP(3,LAMBDA(a,a+1))`. [`source_shape`] sizes it the same way.
+    fn source(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
+        if ast_produces_array(expression, self.shapes()) {
+            return self.matrix(expression);
+        }
+        Ok(EvalMatrix::new(1, 1, vec![self.scalar(expression)]))
+    }
+
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
         let number = number_from_value(&self.scalar(expression))?;
         if !number.is_finite() || number < 1.0 || number.fract() != 0.0 {
@@ -1287,7 +1296,7 @@ fn reduce(
     if arguments.len() != 3 {
         return Err(FormulaError::Value);
     }
-    let array = context.matrix(&arguments[1])?;
+    let array = context.source(&arguments[1])?;
     let mut accumulator = context.scalar(&arguments[0]);
     let callee = context.callee(&arguments[2])?;
     let mut results = Vec::with_capacity(if scan { array.values.len() } else { 0 });
@@ -1341,7 +1350,7 @@ fn evaluate_with_context(
             let function = arguments.last().ok_or(FormulaError::Value)?;
             let arrays = arguments[..arguments.len() - 1]
                 .iter()
-                .map(|argument| context.matrix(argument))
+                .map(|argument| context.source(argument))
                 .collect::<Result<Vec<_>, _>>()?;
             let first = arrays.first().ok_or(FormulaError::Value)?;
             if arrays.iter().any(|array| !first.same_shape(array)) {
@@ -1373,7 +1382,7 @@ fn evaluate_with_context(
             if arguments.len() != 2 {
                 return Err(FormulaError::Value);
             }
-            let array = context.matrix(&arguments[0])?;
+            let array = context.source(&arguments[0])?;
             let by_row = helper == Function::BYROW;
             let count = if by_row { array.rows } else { array.cols };
             let callee = context.callee(&arguments[1])?;

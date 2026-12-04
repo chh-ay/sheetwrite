@@ -28,8 +28,12 @@ function siteGridTheme(parent: HTMLElement = document.body): Partial<Theme> {
     bg: token("--sw-surface-1"),
     fg: token("--sw-fg"),
     gridLine: token("--sw-border"),
+    // Excel's Automatic border: black on light, as the core default, and the
+    // text color on dark, where black would vanish.
+    automaticBorder: siteColorScheme() === "light" ? "#000000" : token("--sw-fg"),
     headerBg: token("--sw-surface-2"),
-    headerFg: token("--sw-accent-strong"),
+    // Excel's column letters and row numbers are neutral grey, not the accent.
+    headerFg: token("--sw-fg-muted"),
     accent: token("--sw-accent-strong"),
     selection: mix("--sw-accent", 14),
     selectionBorder: token("--sw-accent"),

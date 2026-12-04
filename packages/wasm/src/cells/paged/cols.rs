@@ -1,6 +1,6 @@
 //! Structural column edits renumber records and blocks; no cell is copied.
 
-use super::{Directory, PageState, PagedStorage, FREE_ENTRY, FREE_SLOT, NONE};
+use super::{Directory, PageState, PagedStorage, FREE_ENTRY, FREE_SLOT, NONE, SINGLE};
 
 impl Directory {
     fn insert_columns(&mut self, at: usize, count: usize) {
@@ -92,7 +92,7 @@ impl PagedStorage {
             if slot.revision == FREE_SLOT {
                 continue;
             }
-            if deleted.contains(&(self.dirty_blocks[slot.block as usize].col as usize)) {
+            if deleted.contains(&self.slot_cell(&slot).1) {
                 self.remove_revision_slot(slot.revision, slot.revision_index);
                 self.free_slot(id);
             }
@@ -103,6 +103,12 @@ impl PagedStorage {
                 block.offsets.clear();
                 block.slots.clear();
                 self.release_dirty_block(id);
+            }
+        }
+        for id in 0..self.single_blocks.len() as u32 {
+            let col = self.single_blocks[id as usize].col;
+            if col != FREE_ENTRY && deleted.contains(&(col as usize)) {
+                self.release_dirty_block(SINGLE | id);
             }
         }
     }
@@ -117,6 +123,11 @@ impl PagedStorage {
         for block in &mut self.dirty_blocks {
             if block.col != FREE_ENTRY {
                 block.col = renumber(block.col as usize) as u32;
+            }
+        }
+        for single in &mut self.single_blocks {
+            if single.col != FREE_ENTRY {
+                single.col = renumber(single.col as usize) as u32;
             }
         }
     }

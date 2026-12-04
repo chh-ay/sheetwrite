@@ -3,14 +3,16 @@ import type {
   CellHyperlink,
   CellStyle,
   Column,
+  ColumnFilter,
   SheetSnapshot,
+  SnapshotCell,
   WorkbookSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
 import { sheetNameKey, workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import { columnWidthCharacters, columnWidthPixels } from "./format.js";
-import { snapshotAutoFilter } from "./reader-autofilter.js";
+import { columnFilters, snapshotAutoFilter } from "./reader-autofilter.js";
 import { columnFromParsed, cellNumberFormatOverride } from "./reader-columns.js";
 import {
   claimSidecarSheets,
@@ -211,12 +213,60 @@ function snapshot_hyperlinks(
   return hyperlinks;
 }
 
+/**
+ * The filter of each column of a table's AutoFilter, by its index in the
+ * table. Sheetwrite's own metadata wins while the file's table keeps its range
+ * and filtered columns, as it holds the exact conditions; otherwise the
+ * file's are read, value lists against the table's data rows.
+ */
+function table_column_filters(
+  native_table: ParsedSheet["tables"][number],
+  meta_table: WorkbookTable | undefined,
+  cells: readonly SnapshotCell[],
+  columns: readonly Column[],
+  context: XlsxCodecContext,
+): (ColumnFilter | undefined)[] {
+  const { start, end } = native_table.range;
+  const saved = meta_table?.columns.map((column) => column.filter);
+  if (
+    meta_table &&
+    saved &&
+    meta_table.range.start.row === start.row &&
+    meta_table.range.start.col === start.col &&
+    meta_table.range.end.row === end.row &&
+    meta_table.range.end.col === end.col &&
+    saved.filter((filter) => filter !== undefined).length === native_table.filterColumns.length &&
+    native_table.filterColumns.every((column) => saved[column.col - start.col] !== undefined)
+  ) {
+    return structuredClone(saved);
+  }
+
+  const body = {
+    start: start.row + (native_table.headerRow ? 1 : 0),
+    end: end.row - (native_table.totalsRow ? 1 : 0),
+  };
+  const filters: (ColumnFilter | undefined)[] = [];
+  for (const [col, filter] of columnFilters(
+    native_table.filterColumns,
+    body,
+    cells,
+    columns,
+    context,
+  )) {
+    filters[col - start.col] = filter;
+  }
+  return filters;
+}
+
 function snapshot_tables(
   source: ParsedSheet,
   meta: SheetSnapshot | undefined,
   id: string,
   used_table_ids: Set<string>,
   used_table_names: Set<string>,
+  cells: readonly SnapshotCell[],
+  columns: readonly Column[],
+  context: XlsxCodecContext,
 ) {
   const tables: WorkbookTable[] = source.tables.map((native_table, table_index) => {
     const meta_table =
@@ -231,14 +281,20 @@ function snapshot_tables(
     }
     used_table_ids.add(table_id);
     used_table_names.add(table_name_key);
+    const filters = table_column_filters(native_table, meta_table, cells, columns, context);
+    const { filterColumns: _parsed_filters, ...table } = native_table;
     return {
-      ...structuredClone(native_table),
+      ...structuredClone(table),
       id: table_id,
       range: { sheet: id, ...structuredClone(native_table.range) },
-      columns: native_table.columns.map((column, column_index) => ({
-        ...structuredClone(column),
-        id: meta_table?.columns[column_index]?.id ?? column.id,
-      })),
+      columns: native_table.columns.map((column, column_index) => {
+        const filter = filters[column_index];
+        return {
+          ...structuredClone(column),
+          id: meta_table?.columns[column_index]?.id ?? column.id,
+          ...(filter ? { filter } : {}),
+        };
+      }),
       ...(meta_table?.style !== undefined ? { style: structuredClone(meta_table.style) } : {}),
       ...(meta_table?.unsupportedFeatures !== undefined
         ? { unsupportedFeatures: structuredClone(meta_table.unsupportedFeatures) }
@@ -307,7 +363,16 @@ export function buildWorkbookSheets(
     // view sort.
     const sort_keys = structuredClone(meta?.sortKeys) ?? [];
     const sort_state = sort_keys.length === 0 ? source.sortState : undefined;
-    const tables = snapshot_tables(source, meta, id, used_table_ids, used_table_names);
+    const tables = snapshot_tables(
+      source,
+      meta,
+      id,
+      used_table_ids,
+      used_table_names,
+      snapshot_cells,
+      columns,
+      context,
+    );
     if (source.hasUnsupportedValidation && validations.length === 0) {
       emitWarning(context, {
         code: "validation-loss",
@@ -335,6 +400,10 @@ export function buildWorkbookSheets(
       columns,
       ...(source.frozenRows ? { frozenRows: source.frozenRows } : {}),
       ...(source.frozenCols ? { frozenCols: source.frozenCols } : {}),
+      ...(source.activeCell ? { activeCell: source.activeCell } : {}),
+      ...(source.zoom !== undefined ? { zoom: source.zoom } : {}),
+      ...(source.rightToLeft ? { rightToLeft: true } : {}),
+      ...(source.split ? { split: source.split } : {}),
       ...(source.rowMeta.length > 0 ? { rowMeta: source.rowMeta } : {}),
       ...(source.merges.length > 0 ? { merges: source.merges } : {}),
       ...(conditional_formats.length > 0 ? { conditionalFormats: conditional_formats } : {}),

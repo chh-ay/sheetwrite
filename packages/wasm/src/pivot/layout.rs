@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 
 use super::{
     caption_text, compare_group_values, field_name, key_part, sort_indices_by, Axis, AxisOrder,
-    PivotCache, PivotDefinition, PivotSource, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
+    PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
     GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT, ROW_LABELS_CAPTION,
 };
 use crate::eval::analysis::grouping::TOTAL_LABEL;
@@ -163,7 +163,7 @@ pub(crate) struct OutputOptions {
 impl OutputOptions {
     /// Excel's compact form (`tabular` false) or tabular form for `rows` and
     /// `columns` fields, with or without subtotals at the top: the defaults
-    /// of a new PivotTable with `false` and `true`.
+    /// of a new `PivotTable` with `false` and `true`.
     pub(crate) fn uniform(rows: usize, columns: usize, tabular: bool, subtotals: bool) -> Self {
         let level = LevelOptions {
             form: if tabular {
@@ -632,7 +632,11 @@ fn shown(positions: &[u32], group: u32, slots: usize, slot: usize) -> Option<usi
 
 /// The groups of `lines` that show values, once each in line order, and
 /// each group's index among them (`NO_GROUP` for others), by group id.
-fn shown_groups(lines: &[Line], groups: usize) -> (Vec<u32>, Vec<u32>) {
+/// Each shown group's index among them by group id, and the shown groups
+/// in line order.
+type ShownGroups = (Vec<u32>, Vec<u32>);
+
+fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
     let mut index = vec![NO_GROUP; groups];
     let mut shown = Vec::new();
     for line in lines.iter().filter(|line| line.shows_values()) {
@@ -733,6 +737,51 @@ fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
     (columns, deepest)
 }
 
+/// Where the parts of a pivot's output go: its size, the rows above the
+/// body, the report filter rows among them, and whether it is Excel's empty
+/// report box.
+struct OutputShape {
+    rows: usize,
+    cols: usize,
+    header_rows: usize,
+    page_rows: usize,
+    placeholder: bool,
+}
+
+/// The shape of an output with `pages` report filters (one row each and a
+/// blank row), `label_cols` and `value_cols` columns, `column_headers`
+/// column label rows (`None` without column fields) and `body_lines` data
+/// rows. With no column at all, the output is Excel's empty-report box.
+/// Fails with `#NUM!` past [`MAX_PIVOT_OUTPUT_CELLS`].
+fn output_shape(
+    pages: usize,
+    label_cols: usize,
+    value_cols: usize,
+    column_headers: Option<usize>,
+    body_lines: usize,
+) -> Result<OutputShape, FormulaError> {
+    let page_rows = if pages == 0 { 0 } else { pages + 1 };
+    let placeholder = label_cols + value_cols == 0;
+    let body_header_rows = 1 + column_headers.unwrap_or(0);
+    let (body_rows, body_cols, header_rows) = if placeholder {
+        (PLACEHOLDER_ROWS, PLACEHOLDER_COLS, page_rows)
+    } else {
+        (
+            body_header_rows + body_lines,
+            label_cols + value_cols,
+            page_rows + body_header_rows,
+        )
+    };
+    let (rows, cols) = output_size(page_rows, body_rows, body_cols)?;
+    Ok(OutputShape {
+        rows,
+        cols,
+        header_rows,
+        page_rows,
+        placeholder,
+    })
+}
+
 impl PivotCache {
     /// The output shape and order. Fails with `#NUM!` past
     /// [`MAX_PIVOT_OUTPUT_CELLS`].
@@ -750,14 +799,8 @@ impl PivotCache {
         let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
         let orders = [
-            AxisOrder {
-                descending: &definition.row_descending,
-                sort: &row_sort,
-            },
-            AxisOrder {
-                descending: &definition.column_descending,
-                sort: &col_sort,
-            },
+            self.axis_order(true, &row_sort),
+            self.axis_order(false, &col_sort),
         ];
         let row_lines = self.walk_axis(true, &row_levels, row_values, &orders[0]);
 
@@ -784,24 +827,13 @@ impl PivotCache {
             0
         };
         let pages = self.pages.clone();
-        let page_rows = if pages.is_empty() { 0 } else { pages.len() + 1 };
-
-        let placeholder = label_cols + value_cols == 0;
-        let body_header_rows = if definition.columns.is_empty() {
-            1
-        } else {
-            1 + col_header_levels.len()
-        };
-        let (body_rows, body_cols, header_rows) = if placeholder {
-            (PLACEHOLDER_ROWS, PLACEHOLDER_COLS, page_rows)
-        } else {
-            (
-                body_header_rows + row_lines.len(),
-                label_cols + value_cols,
-                page_rows + body_header_rows,
-            )
-        };
-        let (rows, cols) = output_size(page_rows, body_rows, body_cols)?;
+        let shape = output_shape(
+            pages.len(),
+            label_cols,
+            value_cols,
+            (!definition.columns.is_empty()).then_some(col_header_levels.len()),
+            row_lines.len(),
+        )?;
 
         let row_slots = usize::from(row_values.max(1));
         let col_slots = usize::from(col_values.max(1));
@@ -813,12 +845,12 @@ impl PivotCache {
             shown_rows,
             shown_width: col_groups.len(),
             shown_cols,
-            rows,
-            cols,
-            header_rows,
-            page_rows,
+            rows: shape.rows,
+            cols: shape.cols,
+            header_rows: shape.header_rows,
+            page_rows: shape.page_rows,
             label_cols,
-            placeholder,
+            placeholder: shape.placeholder,
             row_positions: line_positions(&row_lines, self.row_axis.groups.len(), row_slots),
             col_positions: line_positions(&col_lines, self.col_axis.groups.len(), col_slots),
             row_lines,
@@ -834,6 +866,20 @@ impl PivotCache {
             col_slots,
             pages,
         })
+    }
+
+    /// The item order of the row axis (`on_rows`) or the column axis, with
+    /// `sort`, its levels sorted by value.
+    fn axis_order<'a>(&'a self, on_rows: bool, sort: &'a ValueOrder) -> AxisOrder<'a> {
+        let definition = &self.definition;
+        AxisOrder {
+            descending: if on_rows {
+                &definition.row_descending
+            } else {
+                &definition.column_descending
+            },
+            sort,
+        }
     }
 
     /// The lines of the row axis (`on_rows`) or the column axis.

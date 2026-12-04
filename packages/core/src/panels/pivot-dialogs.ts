@@ -18,8 +18,8 @@ import {
 import { alertDialog, type DialogHost, openDialog } from "../dialog.js";
 import { dropdown } from "../dropdown.js";
 import { formatCellsDialog } from "../format-cells.js";
-import { numberFormatDateKind } from "../general-entry.js";
 import { dialogHostOf } from "../grid-dialogs.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
 import { PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { checkStylePart } from "../style-parts.js";
@@ -299,31 +299,36 @@ function show_values_tab(
     axis_fields.map((field) => [String(field), pivotFieldName(pivot, headers, field)] as const),
     String(shown?.baseField ?? axis_fields[0] ?? ""),
   );
-  const items_of = (field: number): (readonly [string, string])[] => [
-    ...RELATIVE_ITEMS,
-    ...(field < PIVOT_GROUP_FIELD_BASE ? pivotFieldItems(grid, pivot, field) : []).map(
-      (item, at) => [`item-${at}`, scalarLabel(item)] as const,
-    ),
-  ];
-  const item_values = (field: number): CellScalar[] =>
-    field < PIVOT_GROUP_FIELD_BASE ? pivotFieldItems(grid, pivot, field) : [];
-  let items = item_values(Number(base_field.value));
-  const base_item_value = (): string => {
-    const base = shown?.baseItem;
-    if (base === undefined || base === "previous" || base === "next") return base ?? "previous";
-    const at = items.findIndex((item) => item === base.item);
-    return at < 0 ? "previous" : `item-${at}`;
-  };
-  const base_item = dropdown(items_of(Number(base_field.value)), base_item_value());
-  base_field.addEventListener("change", () => {
-    items = item_values(Number(base_field.value));
-    base_item.setOptions(items_of(Number(base_field.value)), "previous");
-  });
   const needs = () => SHOW_VALUES_AS.find(([key]) => key === calculation.value)?.[2] ?? "none";
+  // The base items are read from the source only when a calculation needs one.
+  let items: CellScalar[] = [];
+  let items_field: number | null = null;
+  const base_item = dropdown(RELATIVE_ITEMS, "previous");
+  const load_items = (): void => {
+    const field = Number(base_field.value);
+    if (needs() !== "fieldAndItem" || axis_fields.length === 0 || items_field === field) return;
+    const chosen = items_field === null ? shown?.baseItem : undefined;
+    items_field = field;
+    items = field < PIVOT_GROUP_FIELD_BASE ? pivotFieldItems(grid, pivot, field) : [];
+    const at =
+      chosen !== undefined && typeof chosen === "object"
+        ? items.findIndex((item) => item === chosen.item)
+        : -1;
+    base_item.setOptions(
+      [
+        ...RELATIVE_ITEMS,
+        ...items.map((item, index) => [`item-${index}`, scalarLabel(item)] as const),
+      ],
+      at >= 0 ? `item-${at}` : typeof chosen === "string" ? chosen : "previous",
+    );
+  };
+  if (shown?.baseItem === "next") base_item.value = "next";
   const enable = (): void => {
     base_field.disabled = needs() === "none" || axis_fields.length === 0;
     base_item.disabled = needs() !== "fieldAndItem" || axis_fields.length === 0;
+    load_items();
   };
+  base_field.addEventListener("change", enable);
   calculation.addEventListener("change", enable);
   enable();
   panel.append(

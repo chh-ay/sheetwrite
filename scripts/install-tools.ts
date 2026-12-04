@@ -32,8 +32,8 @@ interface ToolRelease {
 /** Releases by `${process.platform}-${process.arch}`. */
 type ToolReleases = Readonly<Record<string, ToolRelease>>;
 
-const TYPOS_VERSION = "1.52.1";
-const CARGO_DENY_VERSION = "0.20.2";
+const TYPOS_VERSION = "1.53.0";
+const CARGO_DENY_VERSION = "0.22.3";
 
 const wasm_pack_release = (target: string, sha256: string): ToolRelease => {
   const name = `wasm-pack-v${WASM_PACK_VERSION}-${target}`;
@@ -68,45 +68,45 @@ const binaryen_release = (target: string, sha256: string): ToolRelease => {
 const WASM_PACK: ToolReleases = {
   "darwin-arm64": wasm_pack_release(
     "aarch64-apple-darwin",
-    "0abff4a03d670b6c00ea31d0e1608a72407e355f3d3765e9c30eb45cd5b7e318",
+    "bcaf2a418ae39c874b072ea122fec58e11970862cbd8fd4eca2f00a17f76c536",
   ),
   "darwin-x64": wasm_pack_release(
     "x86_64-apple-darwin",
-    "d3f1a4a33e95f8f0d7801b024e08624c479999ac96aa150908b2394015cd0363",
+    "9387715ad345a1fe58751d60c80f49d9139957540728bafd0668d005a37cef62",
   ),
   "linux-arm64": wasm_pack_release(
     "aarch64-unknown-linux-musl",
-    "e17ef0806381c3a0acb9c9ddad643a49facaa5a2ecf657a421d4d8f3357a24b7",
+    "7004853c7925ae1984033b5f25866ec604bbc921ef956d5e6c5595bc5af6d30c",
   ),
   "linux-x64": wasm_pack_release(
     "x86_64-unknown-linux-musl",
-    "c09f971ecaed9a2efc80fdcea7a00ef6b53c7fadc8c57d1f61b53a6aa66b668a",
+    "410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2",
   ),
   "win32-x64": wasm_pack_release(
     "x86_64-pc-windows-msvc",
-    "518dc51180c7bc864699c9279b3bc99025bc109123e0249a34ba34d130a509bf",
+    "80afe1f95aaa3f7442917c4457c8316bd1a383c1f27eb0e40601ff3ee3217583",
   ),
 };
 
 const TYPOS: ToolReleases = {
   "darwin-arm64": typos_release(
     "aarch64-apple-darwin",
-    "e342c1ec32ea6f60a8b557cd75f30e7c604745131754acff295402a0a3d43263",
+    "a4877e9ec7062dcd4115a65184c31452dbdc59f06e42c81e13a2230710d92717",
   ),
   "linux-x64": typos_release(
     "x86_64-unknown-linux-musl",
-    "c034dbec8797cfa0c4548b3726c1eebbafcf703b8a17f15a961b037788eebcdd",
+    "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681",
   ),
 };
 
 const CARGO_DENY: ToolReleases = {
   "darwin-arm64": cargo_deny_release(
     "aarch64-apple-darwin",
-    "fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3",
+    "be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9",
   ),
   "linux-x64": cargo_deny_release(
     "x86_64-unknown-linux-musl",
-    "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f",
+    "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c",
   ),
 };
 
@@ -132,25 +132,25 @@ const MBX: ToolReleases = {
 };
 
 /**
- * The binaryen release wasm-pack 0.15.0 downloads for wasm-opt (it does not
- * check a digest). No Windows entry: the wasm-opt cache does not run there.
+ * The binaryen release the wasm-opt cache runs; wasm-pack's own download (binaryen 130
+ * for wasm-pack 0.15.1) is never used. No Windows entry: the wasm-opt cache does not run there.
  */
 const BINARYEN: ToolReleases = {
   "darwin-arm64": binaryen_release(
     "arm64-macos",
-    "f2d962ff294b38ea3cfbbae8f6c728089d9375a57bac9a1880eb86779d6d3a84",
+    "59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c",
   ),
   "darwin-x64": binaryen_release(
     "x86_64-macos",
-    "c0be7b448888f2c851a853ca19299b09d42cac8c3090c716d14cc8ec3c0ac849",
+    "d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac",
   ),
   "linux-arm64": binaryen_release(
     "aarch64-linux",
-    "ad560204426015a815faa45693c83bef7d58677d38a39422c272a30ba4b6da2a",
+    "9dee1c7735f4aaff2a18bd62b6087147f49dff66e709de436ffa7560a208c4df",
   ),
   "linux-x64": binaryen_release(
     "x86_64-linux",
-    "3dc677006555b355ea2da5e82602065a161d5e83eaefd3f759afa00b96e83212",
+    "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd",
   ),
 };
 

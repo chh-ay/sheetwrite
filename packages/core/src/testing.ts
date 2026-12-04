@@ -2,6 +2,7 @@ export { installDatasourceClockForTest } from "./datasource-controller.js";
 export { type GhostOnScreen, type ShownSuggestion, shownSuggestion } from "./formula-ghost.js";
 export { openFormulaEdit } from "./formula-suggestions.js";
 export { suggestionWordEnds } from "./formula-words.js";
+export { installXlsxTableExportForTest } from "./xlsx-slots.js";
 
 /**
  * The stub 2D context the canvas test stubs install: every method is a no-op
@@ -59,6 +60,8 @@ function make_recording_context(canvas: HTMLCanvasElement): RecordingContext2D {
         if (property === "measureText") {
           return { width: String(args[0] ?? "").length * 7 };
         }
+        // A cell's gradient fill adds its colors to the gradient it creates.
+        if (property === "createLinearGradient") return { addColorStop: () => {} };
       };
     },
     set(object, property, value) {

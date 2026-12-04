@@ -11,6 +11,7 @@ import { DashboardsStage } from "../showcases/dashboards/DashboardsStage.js";
 import { ItemCountFact } from "../showcases/dashboards/ItemCountFact.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
+import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
 import artStylesheet from "../art/art.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
@@ -78,13 +79,26 @@ function DashboardsShowcase() {
         guide={{ href: "/docs/features/analysis/dashboards/", label: "Read the dashboards guide" }}
         id="dashboards"
         stage={
-          <Island
-            component={DashboardsStage}
-            name="showcase-dashboards"
-            props={{
-              firstRegion: REGIONS[0],
-            }}
-          />
+          <>
+            <Island
+              component={DashboardsStage}
+              name="showcase-dashboards"
+              props={{
+                firstRegion: REGIONS[0],
+              }}
+            />
+            <Island
+              component={ExcelDownload}
+              hydrate="visible"
+              name="showcase-excel-download"
+              props={{
+                filename: "sheetwrite-dashboard.xlsx",
+                opens:
+                  "Excel shows the dashboard as static values: the pivot, the slicer selections and the KPI values as cells and the PivotChart as a chart, with no slicers.",
+                check: "showcase-download-dashboards",
+              }}
+            />
+          </>
         }
         task={
           <>

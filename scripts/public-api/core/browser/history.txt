@@ -1,0 +1,11 @@
+class IndexedDbHistoryStorage
+  class IndexedDbHistoryStorage extends AtomicHistoryStorage {
+    constructor(options?: IndexedDbHistoryStorageOptions);
+    transact: <T>(request: HistoryStorageRequest, action: (transaction: HistoryStorageTransaction) => Promise<T>) => Promise<T>
+  }
+
+interface IndexedDbHistoryStorageOptions
+  export interface IndexedDbHistoryStorageOptions {
+    databaseName?: string;
+    indexedDB?: IDBFactory;
+  }

@@ -16,6 +16,18 @@ export function drillsDown(): boolean {
   return typeof matchMedia === "function" && matchMedia(DRILL_DOWN_QUERY).matches;
 }
 
+/** A phone: a window under 600 CSS px, grid.css's phone breakpoint. */
+const PHONE_QUERY = "(max-width: 37.5em)";
+
+/**
+ * Whether a tall popup fills the screen instead of sitting beside its
+ * anchor: on a phone, as a large dialog does there (grid.css). Beside its
+ * anchor it would get only the room above or below a header row.
+ */
+export function fillsScreen(): boolean {
+  return typeof matchMedia === "function" && matchMedia(PHONE_QUERY).matches;
+}
+
 /** Where an anchored popup goes: on which side of its anchor, and how far from it. */
 export interface PopupPlacement {
   /** Side tried first; the popup flips to the other side when it does not fit. */

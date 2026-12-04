@@ -1,13 +1,31 @@
 import {
+  type ChartAxis,
   type ChartKind,
+  type ChartMarkerSymbol,
   type ChartSeriesView,
   type ChartView,
   formatNumber,
+  type ReadonlyChartDefinition,
 } from "@sheetwrite/core";
 
-import { SvgBuilder } from "./svg-dom.js";
+import {
+  areaAttributes,
+  categoryAxisFormat,
+  cssColor,
+  isStrokedSymbol,
+  labelText,
+  markerPath,
+  MINOR_STEPS,
+  POINTS_TO_PIXELS,
+  seriesColor,
+  seriesLabels,
+  showsLabels,
+  strokeAttributes,
+  valueAxisFormat,
+} from "./chart-format.js";
+import { type SvgAttributes, SvgBuilder } from "./svg-dom.js";
 import { thinToPixels } from "./thin.js";
-import { type TickScale, tickScale } from "./ticks.js";
+import { boundedTickScale, type TickScale, tickScale } from "./ticks.js";
 
 /** Box size in CSS pixels. */
 export interface ChartSize {
@@ -22,9 +40,6 @@ export interface ChartSvgOptions {
   /** Document that owns the new elements; the global `document` by default. */
   document?: Document;
 }
-
-/** Number of `--sheetwrite-chart-N` color variables; series colors repeat after the last one. */
-const CHART_COLOR_COUNT = 8;
 
 const TEXT_COLOR = "var(--sheetwrite-fg)";
 const BACKGROUND_COLOR = "var(--sheetwrite-bg)";
@@ -60,6 +75,8 @@ const POINT_RADIUS = 3;
 const DOUGHNUT_HOLE_SHARE = 0.5;
 /** Pie labels sit at this share of the radius. */
 const PIE_LABEL_RADIUS_SHARE = 0.65;
+/** Inside End pie labels sit at this share of the radius, near the rim. */
+const INSIDE_END_SHARE = 0.8;
 /** A slice narrower than this angle in radians gets no label, because the label would not fit. */
 const MIN_LABELED_SLICE_ANGLE = 0.3;
 const LABEL_HALO_WIDTH = 3;
@@ -110,9 +127,21 @@ interface Axis {
   end: number;
 }
 
-/** CSS color of series (or pie slice) `index`. */
-function series_color(index: number): string {
-  return `var(--sheetwrite-chart-${(index % CHART_COLOR_COUNT) + 1})`;
+/** Data labels sit this many pixels from their point or bar end. */
+const LABEL_OFFSET = 4;
+/** Excel's automatic marker size, in points. */
+const DEFAULT_MARKER_POINTS = 5;
+
+/** Lines and scatter series draw a line, so their color is the line's. */
+function draws_line(kind: ChartKind): boolean {
+  return kind === "line" || kind === "scatter";
+}
+
+/** The color a series shows in the legend: its fill, or its line's color for a line. */
+function swatch_color(chart: ReadonlyChartDefinition, index: number): string {
+  const format = chart.series[index];
+  const own = draws_line(chart.kind) ? format?.line?.color : format?.fill;
+  return own === undefined || own === "none" ? seriesColor(chart, index) : cssColor(own);
 }
 
 function text_width(text: string, font_size = FONT_SIZE): number {
@@ -237,17 +266,20 @@ function value_ticks(scale: TickScale, label: (tick: number) => string): ValueTi
  * fixed spacing: the tick count starts at one per `HORIZONTAL_TICK_SPACING`
  * and drops until the widest label fits between neighbouring ticks.
  * `axis_length` is the length of the axis once the widest label is known,
- * because an end label can need room past the plot.
+ * because an end label can need room past the plot. `bounds` are Format
+ * Axis's Bounds and Major unit, which win over the rounded ticks.
  */
 function horizontal_value_ticks(
   min: number,
   max: number,
   label: (tick: number) => string,
   axis_length: (widest: number) => number,
+  bounds: Parameters<typeof boundedTickScale>[1],
 ): ValueTicks {
   let max_ticks = max_tick_count(axis_length(0), HORIZONTAL_TICK_SPACING);
   for (;;) {
-    const ticks = value_ticks(tickScale(min, max, max_ticks, true), label);
+    const scale = boundedTickScale(tickScale(min, max, max_ticks, true), bounds, max_ticks);
+    const ticks = value_ticks(scale, label);
     const steps = ticks.scale.ticks.length - 1;
     const pitch = axis_length(ticks.widest) / Math.max(1, steps);
     if (max_ticks <= 1 || steps <= 1 || pitch >= ticks.widest + AXIS_LABEL_GAP) return ticks;
@@ -294,15 +326,19 @@ function is_round(kind: ChartKind): boolean {
 }
 
 function legend_entries(view: ChartView): LegendEntry[] {
-  if (!is_round(view.chart.kind)) {
-    return view.series.map((entry, index) => ({ label: entry.name, color: series_color(index) }));
+  const { chart } = view;
+  if (!is_round(chart.kind)) {
+    return view.series.map((entry, index) => ({
+      label: entry.name,
+      color: swatch_color(chart, index),
+    }));
   }
 
   // A pie shows one series, so its legend names the slices.
   const first = view.series[0];
   if (!first) return [];
   const labels = category_labels([first], first.values.length);
-  return labels.map((label, index) => ({ label, color: series_color(index) }));
+  return labels.map((label, index) => ({ label, color: seriesColor(chart, index) }));
 }
 
 function draw_title(context: DrawContext, box: Box): Box {
@@ -511,10 +547,39 @@ function draw_axis_titles(context: DrawContext, box: Box): Box {
   return region;
 }
 
+/** A grid line across `plot` at `pixel`; a `vertical` axis has horizontal grid lines. */
+function grid_line(plot: Box, pixel: number, vertical: boolean): SvgAttributes {
+  return vertical
+    ? { x1: plot.left, x2: plot.right, y1: pixel, y2: pixel }
+    : { x1: pixel, x2: pixel, y1: plot.top, y2: plot.bottom };
+}
+
+/** Minor gridlines: `MINOR_STEPS` steps between neighbouring ticks of `axis`. */
+function draw_minor_gridlines(
+  context: DrawContext,
+  axis: Axis,
+  plot: Box,
+  vertical: boolean,
+): void {
+  const group = context.svg.element(
+    "g",
+    { class: "sheetwrite-chart-minor-gridlines", stroke: GRID_LINE_COLOR, "stroke-opacity": 0.5 },
+    context.root,
+  );
+  const { ticks, step } = axis.scale;
+  for (const tick of ticks.slice(0, -1)) {
+    for (let minor = 1; minor < MINOR_STEPS; minor += 1) {
+      const pixel = axis_pixel(axis, tick + (step * minor) / MINOR_STEPS);
+      context.svg.element("line", grid_line(plot, pixel, vertical), group);
+    }
+  }
+}
+
 /**
  * Value labels plus a grid line at each tick; `vertical` axes run from bottom
  * to top. Each label takes `label_extent` pixels along the axis; on an axis
  * too short for all of them, every n-th label is drawn, as on category axes.
+ * `format` can leave out the major gridlines and add minor ones.
  */
 function draw_value_axis(
   context: DrawContext,
@@ -523,23 +588,26 @@ function draw_value_axis(
   vertical: boolean,
   labels: readonly string[],
   label_extent: number,
+  format?: { readonly majorGridlines?: boolean; readonly minorGridlines?: boolean },
 ): void {
+  if (format?.minorGridlines) draw_minor_gridlines(context, axis, plot, vertical);
   const group = context.svg.element(
     "g",
     { class: "sheetwrite-chart-value-axis", "font-size": FONT_SIZE },
     context.root,
   );
   const stride = label_stride(axis, label_extent);
+  const gridlines = format?.majorGridlines !== false;
 
   axis.scale.ticks.forEach((tick, index) => {
     const pixel = axis_pixel(axis, tick);
-    context.svg.element(
-      "line",
-      vertical
-        ? { x1: plot.left, x2: plot.right, y1: pixel, y2: pixel, stroke: GRID_LINE_COLOR }
-        : { x1: pixel, x2: pixel, y1: plot.top, y2: plot.bottom, stroke: GRID_LINE_COLOR },
-      group,
-    );
+    if (gridlines) {
+      context.svg.element(
+        "line",
+        { ...grid_line(plot, pixel, vertical), stroke: GRID_LINE_COLOR },
+        group,
+      );
+    }
     if (index % stride !== 0) return;
 
     const label = labels[index] ?? "";
@@ -866,13 +934,107 @@ function baseline_pixel(axis: Axis): number {
   return axis_pixel(axis, zero);
 }
 
+/** Where one data label goes: its point, the text, and how the text sits on the point. */
+interface LabelPlacement {
+  index: number;
+  x: number;
+  y: number;
+  anchor: "start" | "middle" | "end";
+}
+
+/** The data labels of series `series_index`, one text per placement. */
+function draw_data_labels(
+  context: DrawContext,
+  series_index: number,
+  placements: readonly LabelPlacement[],
+  categories: readonly string[],
+): void {
+  const labels = seriesLabels(context.view.chart, series_index);
+  const series = context.view.series[series_index];
+  if (!labels || !series || placements.length === 0) return;
+  const group = context.svg.element(
+    "g",
+    {
+      class: "sheetwrite-chart-data-labels",
+      "font-size": FONT_SIZE,
+      "dominant-baseline": "central",
+      stroke: BACKGROUND_COLOR,
+      "stroke-width": LABEL_HALO_WIDTH,
+      "paint-order": "stroke",
+    },
+    context.root,
+  );
+  for (const { index, x, y, anchor } of placements) {
+    const text = labelText(labels, series, index, categories[index] ?? "", null);
+    if (text !== "") context.svg.text(text, { x, y, "text-anchor": anchor }, group);
+  }
+}
+
+/**
+ * Where a bar's label goes at its Label Position: `end` and `base` are the
+ * pixels of the bar's value and of its baseline along the value axis, and
+ * `across` the pixel of its middle across it. Outside End is the default.
+ */
+function bar_label(
+  index: number,
+  end: number,
+  base: number,
+  across: number,
+  horizontal: boolean,
+  position: string | undefined,
+): LabelPlacement {
+  // The direction the bar grows in, in pixels.
+  const grows = end >= base ? 1 : -1;
+  const offset = horizontal ? LABEL_OFFSET : LABEL_OFFSET + FONT_SIZE / 2;
+  const along =
+    position === "center"
+      ? (end + base) / 2
+      : position === "insideEnd"
+        ? end - grows * offset
+        : position === "insideBase"
+          ? base + grows * offset
+          : end + grows * offset;
+  if (!horizontal) return { index, x: across, y: along, anchor: "middle" };
+  const toward_end = position === "insideEnd" ? -grows : grows;
+  const anchor = position === "center" ? "middle" : toward_end > 0 ? "start" : "end";
+  return { index, x: along, y: across, anchor };
+}
+
+/** Where the label of a line, area or scatter point goes; Right is the default of lines. */
+function point_label(
+  index: number,
+  x: number,
+  y: number,
+  position: string | undefined,
+  automatic: string,
+): LabelPlacement {
+  switch (position ?? automatic) {
+    case "left":
+      return { index, x: x - LABEL_OFFSET, y, anchor: "end" };
+    case "right":
+      return { index, x: x + LABEL_OFFSET, y, anchor: "start" };
+    case "above":
+      return { index, x, y: y - LABEL_OFFSET - FONT_SIZE / 2, anchor: "middle" };
+    case "below":
+      return { index, x, y: y + LABEL_OFFSET + FONT_SIZE / 2, anchor: "middle" };
+    default:
+      return { index, x, y, anchor: "middle" };
+  }
+}
+
 /**
  * One rect per bar; with more categories than pixels along the category
  * axis, each series draws its bars as the subpaths of one path instead, with
  * the same geometry. A 10,000-point series then adds one element, not 10,000.
  */
-function draw_bars(context: DrawContext, axis: Axis, plot: Box, horizontal: boolean): void {
-  const series = context.view.series;
+function draw_bars(
+  context: DrawContext,
+  axis: Axis,
+  plot: Box,
+  horizontal: boolean,
+  categories: readonly string[],
+): void {
+  const { series, chart } = context.view;
   const count = point_count(series);
   if (count === 0 || series.length === 0) return;
 
@@ -884,11 +1046,18 @@ function draw_bars(context: DrawContext, axis: Axis, plot: Box, horizontal: bool
   const baseline = baseline_pixel(axis);
 
   series.forEach((entry, series_index) => {
+    const format = chart.series[series_index];
     const group = context.svg.element(
       "g",
-      { class: "sheetwrite-chart-series", fill: series_color(series_index) },
+      {
+        class: "sheetwrite-chart-series",
+        fill: format?.fill === undefined ? seriesColor(chart, series_index) : cssColor(format.fill),
+        ...strokeAttributes(format?.line, null),
+      },
       context.root,
     );
+    const labels = seriesLabels(chart, series_index);
+    const placements: LabelPlacement[] = [];
     let path = "";
 
     entry.values.forEach((value, index) => {
@@ -903,13 +1072,20 @@ function draw_bars(context: DrawContext, axis: Axis, plot: Box, horizontal: bool
         : { x: plot.left + along, y: low, width: bar_size, height: extent };
       if (is_dense) {
         path += `M${rect.x} ${rect.y}h${rect.width}v${rect.height}h${-rect.width}Z`;
-      } else {
-        context.svg.element("rect", { class: "sheetwrite-chart-bar", ...rect }, group);
+        return;
+      }
+      context.svg.element("rect", { class: "sheetwrite-chart-bar", ...rect }, group);
+      if (showsLabels(labels)) {
+        const across = (horizontal ? plot.top : plot.left) + along + bar_size / 2;
+        placements.push(
+          bar_label(index, value_pixel, baseline, across, horizontal, labels?.position),
+        );
       }
     });
     if (path !== "") {
       context.svg.element("path", { class: "sheetwrite-chart-bars", d: path }, group);
     }
+    draw_data_labels(context, series_index, placements, categories);
   });
 }
 
@@ -953,19 +1129,76 @@ function path_data(run: ReadonlyArray<readonly [number, number]>): string {
   return run.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x} ${y}`).join("");
 }
 
+/** The markers of one series at `points`, as one path. */
+function draw_markers(
+  context: DrawContext,
+  group: Element,
+  marker: { readonly symbol?: ChartMarkerSymbol; readonly size?: number },
+  color: string,
+  points: ReadonlyArray<readonly [number, number]>,
+): void {
+  const symbol = marker.symbol ?? "circle";
+  if (symbol === "none" || points.length === 0) return;
+  const size = (marker.size ?? DEFAULT_MARKER_POINTS) * POINTS_TO_PIXELS;
+  let d = "";
+  for (const [x, y] of points) d += markerPath(symbol, x, y, size);
+  context.svg.element(
+    "path",
+    {
+      class: "sheetwrite-chart-markers",
+      d,
+      ...(isStrokedSymbol(symbol)
+        ? { fill: "none", stroke: color, "stroke-width": LINE_WIDTH }
+        : { fill: color }),
+    },
+    group,
+  );
+}
+
+/**
+ * The label placements of the drawn points of one series. A series with more
+ * points than pixels across the plot has no labels: they could not be read.
+ */
+function point_labels(
+  context: DrawContext,
+  series_index: number,
+  points: PlottedSeries,
+  indices: readonly number[],
+  axis: Axis,
+  plot_width: number,
+): LabelPlacement[] {
+  const labels = seriesLabels(context.view.chart, series_index);
+  if (!showsLabels(labels) || points.values.length > plot_width) return [];
+  const automatic = context.view.chart.kind === "area" ? "center" : "right";
+  const placements: LabelPlacement[] = [];
+  for (const index of indices) {
+    const value = points.values[index] ?? null;
+    const x = points.xs[index] ?? Number.NaN;
+    if (value === null || !Number.isFinite(x)) continue;
+    placements.push(point_label(index, x, axis_pixel(axis, value), labels?.position, automatic));
+  }
+  return placements;
+}
+
 function draw_lines(
   context: DrawContext,
   axis: Axis,
   plot: Box,
   plotted: readonly PlottedSeries[],
   filled: boolean,
+  categories: readonly string[],
 ): void {
+  const { chart } = context.view;
   const baseline = baseline_pixel(axis);
+  const width = plot.right - plot.left;
 
   plotted.forEach((points, series_index) => {
-    const color = series_color(series_index);
+    const format = chart.series[series_index];
+    const color = seriesColor(chart, series_index);
     const group = context.svg.element("g", { class: "sheetwrite-chart-series" }, context.root);
-    const runs = point_runs(points, drawn_indices(points, plot.right - plot.left), axis);
+    const indices = drawn_indices(points, width);
+    const runs = point_runs(points, indices, axis);
+    const stroke = strokeAttributes(format?.line, color, filled ? undefined : LINE_WIDTH);
 
     for (const run of runs) {
       const first = run[0];
@@ -973,31 +1206,33 @@ function draw_lines(
       if (!first || !last) continue;
 
       if (filled) {
+        // The automatic fill is translucent so gridlines show through; a chosen fill is opaque.
         context.svg.element(
           "path",
           {
             class: "sheetwrite-chart-area",
             d: `${path_data(run)}L${last[0]} ${baseline}L${first[0]} ${baseline}Z`,
-            fill: color,
-            "fill-opacity": AREA_FILL_OPACITY,
-            stroke: color,
+            ...(format?.fill === undefined
+              ? { fill: color, "fill-opacity": AREA_FILL_OPACITY }
+              : { fill: cssColor(format.fill) }),
+            ...stroke,
           },
           group,
         );
       } else if (run.length > 1) {
+        if (stroke.stroke === "none") continue;
         context.svg.element(
           "path",
           {
             class: "sheetwrite-chart-line",
             d: path_data(run),
             fill: "none",
-            stroke: color,
-            "stroke-width": LINE_WIDTH,
+            ...stroke,
             "stroke-linejoin": "round",
           },
           group,
         );
-      } else {
+      } else if (format?.marker === undefined) {
         // A point between two gaps has no segment, so it gets a marker to stay visible.
         context.svg.element(
           "circle",
@@ -1012,33 +1247,60 @@ function draw_lines(
         );
       }
     }
+    if (!filled && format?.marker !== undefined) {
+      draw_markers(context, group, format.marker, swatch_color(chart, series_index), runs.flat());
+    }
+    const placements = point_labels(context, series_index, points, indices, axis, width);
+    draw_data_labels(context, series_index, placements, categories);
   });
 }
 
+/** Scatter series: their markers, and a line through them when the series has one. */
 function draw_points(
   context: DrawContext,
   axis: Axis,
   plot: Box,
   plotted: readonly PlottedSeries[],
+  categories: readonly string[],
 ): void {
+  const { chart } = context.view;
+  const width = plot.right - plot.left;
   plotted.forEach((points, series_index) => {
+    const format = chart.series[series_index];
+    const color = swatch_color(chart, series_index);
     const group = context.svg.element(
       "g",
-      { class: "sheetwrite-chart-series", fill: series_color(series_index) },
+      { class: "sheetwrite-chart-series", fill: color },
       context.root,
     );
+    const indices = drawn_indices(points, width);
+    const runs = point_runs(points, indices, axis);
 
-    for (const index of drawn_indices(points, plot.right - plot.left)) {
-      const value = points.values[index] ?? null;
-      const x = points.xs[index] ?? Number.NaN;
-      if (value === null || !Number.isFinite(x)) continue;
-
-      context.svg.element(
-        "circle",
-        { class: "sheetwrite-chart-point", cx: x, cy: axis_pixel(axis, value), r: POINT_RADIUS },
-        group,
-      );
+    // A scatter series draws no line unless it has one.
+    const stroke = format?.line && strokeAttributes(format.line, color, LINE_WIDTH);
+    if (stroke && stroke.stroke !== "none") {
+      for (const run of runs) {
+        if (run.length < 2) continue;
+        context.svg.element(
+          "path",
+          { class: "sheetwrite-chart-line", d: path_data(run), fill: "none", ...stroke },
+          group,
+        );
+      }
     }
+    if (format?.marker !== undefined) {
+      draw_markers(context, group, format.marker, color, runs.flat());
+    } else {
+      for (const [x, y] of runs.flat()) {
+        context.svg.element(
+          "circle",
+          { class: "sheetwrite-chart-point", cx: x, cy: y, r: POINT_RADIUS },
+          group,
+        );
+      }
+    }
+    const placements = point_labels(context, series_index, points, indices, axis, width);
+    draw_data_labels(context, series_index, placements, categories);
   });
 }
 
@@ -1063,19 +1325,59 @@ function scatter_x_format(series: readonly ChartSeriesView[]): string | null {
   return null;
 }
 
+/** The plot area's fill and border, under the gridlines and marks. */
+function draw_plot_area(context: DrawContext, plot: Box): void {
+  const attributes = areaAttributes(context.view.chart.plotArea);
+  if (!attributes) return;
+  context.svg.element(
+    "rect",
+    {
+      class: "sheetwrite-chart-plot-area",
+      x: plot.left,
+      y: plot.top,
+      width: plot.right - plot.left,
+      height: plot.bottom - plot.top,
+      ...attributes,
+    },
+    context.root,
+  );
+}
+
+/** Major gridlines of a category axis: at every tick mark between and around the categories. */
+function draw_category_gridlines(
+  context: DrawContext,
+  plot: Box,
+  count: number,
+  vertical: boolean,
+): void {
+  const group = context.svg.element(
+    "g",
+    { class: "sheetwrite-chart-category-gridlines", stroke: GRID_LINE_COLOR },
+    context.root,
+  );
+  const length = vertical ? plot.bottom - plot.top : plot.right - plot.left;
+  for (let index = 0; index <= count; index += 1) {
+    const pixel = (vertical ? plot.top : plot.left) + (index * length) / count;
+    context.svg.element("line", grid_line(plot, pixel, vertical), group);
+  }
+}
+
 function draw_cartesian(context: DrawContext, box: Box): void {
   const { series, chart } = context.view;
   const kind = chart.kind;
   const horizontal = kind === "bar";
   const region = draw_axis_titles(context, box);
+  const value_format = valueAxisFormat(chart) ?? {};
+  const category_format = categoryAxisFormat(chart);
 
   // Bars and areas grow from zero, so their axis always contains it.
   const range = value_range(series);
   const from_zero = kind === "column" || kind === "bar" || kind === "area";
   const value_min = from_zero ? Math.min(0, range.min) : range.min;
   const value_max = from_zero ? Math.max(0, range.max) : range.max;
-  const { format, locale } = value_axis_format(series);
-  const value_label = (tick: number) => format_value(tick, format, locale);
+  const source_format = value_axis_format(series);
+  const format = value_format.numberFormat ?? source_format.format;
+  const value_label = (tick: number) => format_value(tick, format, source_format.locale);
 
   const count = point_count(series);
   const labels = kind === "scatter" ? [] : category_labels(series, count);
@@ -1101,6 +1403,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       value_max,
       value_label,
       (widest) => region.right - widest / 2 - left,
+      value_format,
     );
     const plot = {
       left,
@@ -1111,8 +1414,18 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
     const axis = { scale: value.scale, start: plot.left, end: plot.right };
-    draw_value_axis(context, axis, plot, false, value.labels, value.widest + AXIS_LABEL_GAP);
-    draw_bars(context, axis, plot, true);
+    draw_plot_area(context, plot);
+    if (category_format?.majorGridlines) draw_category_gridlines(context, plot, count, true);
+    draw_value_axis(
+      context,
+      axis,
+      plot,
+      false,
+      value.labels,
+      value.widest + AXIS_LABEL_GAP,
+      value_format,
+    );
+    draw_bars(context, axis, plot, true, labels);
     draw_baseline(context, plot, baseline_pixel(axis), true);
     if (tiers) {
       const layout = tier_layout(tiers, (plot.bottom - plot.top) / count, true, category_width);
@@ -1124,10 +1437,14 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   }
 
   const value_count = max_tick_count(region.bottom - region.top, VERTICAL_TICK_SPACING);
-  const value = value_ticks(tickScale(value_min, value_max, value_count, true), value_label);
+  const value = value_ticks(
+    boundedTickScale(tickScale(value_min, value_max, value_count, true), value_format, value_count),
+    value_label,
+  );
   const left = region.left + value.widest + AXIS_LABEL_GAP;
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
-  const scatter = kind === "scatter" ? scatter_x_ticks(series, region.right, left) : null;
+  const scatter =
+    kind === "scatter" ? scatter_x_ticks(series, region.right, left, category_format ?? {}) : null;
   const right = region.right - (scatter ? scatter.ticks.widest / 2 : 0);
   const max_rotated = (region.bottom - region.top) * CATEGORY_LABEL_MAX_SHARE;
   const layout = tiers ? tier_layout(tiers, (right - left) / count, false, max_rotated) : null;
@@ -1140,19 +1457,23 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
   const axis = { scale: value.scale, start: plot.bottom, end: plot.top };
-  draw_value_axis(context, axis, plot, true, value.labels, LINE_HEIGHT);
+  draw_plot_area(context, plot);
+  if (!scatter && category_format?.majorGridlines) {
+    draw_category_gridlines(context, plot, count, false);
+  }
+  draw_value_axis(context, axis, plot, true, value.labels, LINE_HEIGHT, value_format);
 
   if (kind === "column") {
-    draw_bars(context, axis, plot, false);
+    draw_bars(context, axis, plot, false, labels);
   } else if (scatter) {
-    draw_scatter(context, axis, plot, scatter);
+    draw_scatter(context, axis, plot, scatter, category_format);
   } else {
     const band = (plot.right - plot.left) / Math.max(1, count);
     const plotted = series.map((entry) => ({
       xs: entry.values.map((_, index) => plot.left + (index + 0.5) * band),
       values: entry.values,
     }));
-    draw_lines(context, axis, plot, plotted, kind === "area");
+    draw_lines(context, axis, plot, plotted, kind === "area", labels);
   }
 
   draw_baseline(context, plot, baseline_pixel(axis), false);
@@ -1166,11 +1487,15 @@ interface ScatterX {
   ticks: ValueTicks;
 }
 
-/** Scatter x ticks for a plot that starts at `left` and leaves half the last label before `right`. */
+/**
+ * Scatter x ticks for a plot that starts at `left` and leaves half the last
+ * label before `right`; `format` holds the X axis's bounds, unit and number format.
+ */
 function scatter_x_ticks(
   series: readonly ChartSeriesView[],
   right: number,
   left: number,
+  format: Readonly<ChartAxis>,
 ): ScatterX {
   const values = series.map(scatter_xs);
   let min = Number.POSITIVE_INFINITY;
@@ -1181,20 +1506,38 @@ function scatter_x_ticks(
     max = Math.max(max, value);
   }
 
-  const format = scatter_x_format(series);
+  const code = format.numberFormat ?? scatter_x_format(series);
   const locale = series[0]?.numberLocale ?? null;
   const ticks = horizontal_value_ticks(
     min,
     max,
-    (tick) => format_value(tick, format, locale),
+    (tick) => format_value(tick, code, locale),
     (widest) => right - widest / 2 - left,
+    format,
   );
   return { values, ticks };
 }
 
-function draw_scatter(context: DrawContext, axis: Axis, plot: Box, x: ScatterX): void {
+function draw_scatter(
+  context: DrawContext,
+  axis: Axis,
+  plot: Box,
+  x: ScatterX,
+  format: Readonly<ChartAxis> | undefined,
+): void {
   const x_axis = { scale: x.ticks.scale, start: plot.left, end: plot.right };
   const stride = label_stride(x_axis, x.ticks.widest + AXIS_LABEL_GAP);
+  if (format?.minorGridlines) draw_minor_gridlines(context, x_axis, plot, false);
+  if (format?.majorGridlines) {
+    const gridlines = context.svg.element(
+      "g",
+      { class: "sheetwrite-chart-category-gridlines", stroke: GRID_LINE_COLOR },
+      context.root,
+    );
+    for (const tick of x_axis.scale.ticks) {
+      context.svg.element("line", grid_line(plot, axis_pixel(x_axis, tick), false), gridlines);
+    }
+  }
   const group = context.svg.element(
     "g",
     { class: "sheetwrite-chart-category-axis", "font-size": FONT_SIZE },
@@ -1230,7 +1573,11 @@ function draw_scatter(context: DrawContext, axis: Axis, plot: Box, x: ScatterX):
     ),
     values: entry.values,
   }));
-  draw_points(context, axis, plot, plotted);
+  // Category labels only feed data labels, so a chart without labels skips formatting them.
+  const { series, chart } = context.view;
+  const labelled = series.some((_, index) => showsLabels(seriesLabels(chart, index)));
+  const categories = labelled ? category_labels(series, point_count(series)) : [];
+  draw_points(context, axis, plot, plotted, categories);
 }
 
 /** The category axis line, drawn at value zero so negative values fall below it. */
@@ -1285,7 +1632,24 @@ function ring_path(center_x: number, center_y: number, outer: number, inner: num
   return inner > 0 ? `${circle(outer)}${circle(inner)}` : circle(outer);
 }
 
+/**
+ * The distance of a slice label from the center at its Label Position, and
+ * whether it sits outside the slice. Best Fit, the default, is inside.
+ */
+function slice_label_radius(
+  position: string | undefined,
+  radius: number,
+  inner: number,
+): { distance: number; outside: boolean } {
+  if (position === "outsideEnd") return { distance: radius + LABEL_OFFSET, outside: true };
+  if (inner > 0) return { distance: (radius + inner) / 2, outside: false };
+  if (position === "insideEnd") return { distance: radius * INSIDE_END_SHARE, outside: false };
+  if (position === "center") return { distance: radius / 2, outside: false };
+  return { distance: radius * PIE_LABEL_RADIUS_SHARE, outside: false };
+}
+
 function draw_pie(context: DrawContext, box: Box): void {
+  const { chart } = context.view;
   const first = context.view.series[0];
   if (!first) return;
 
@@ -1294,9 +1658,19 @@ function draw_pie(context: DrawContext, box: Box): void {
 
   const center_x = (box.left + box.right) / 2;
   const center_y = (box.top + box.bottom) / 2;
-  const inner = context.view.chart.kind === "doughnut" ? radius * DOUGHNUT_HOLE_SHARE : 0;
+  draw_plot_area(context, {
+    left: center_x - radius,
+    right: center_x + radius,
+    top: center_y - radius,
+    bottom: center_y + radius,
+  });
+  const inner = chart.kind === "doughnut" ? radius * DOUGHNUT_HOLE_SHARE : 0;
   const labels = category_labels([first], first.values.length);
-  const shows_names = context.view.chart.legend === "none";
+  const shows_names = chart.legend === "none";
+  // Data labels replace the automatic percentages; labels that show nothing hide them.
+  const data_labels = seriesLabels(chart, 0);
+  const shown = data_labels === undefined || showsLabels(data_labels);
+  const label_radius = slice_label_radius(data_labels?.position, radius, inner);
 
   // Excel draws a negative slice by its size, so the sign does not remove it.
   const magnitudes = first.values.map((value) => (value === null ? 0 : Math.abs(value)));
@@ -1307,7 +1681,7 @@ function draw_pie(context: DrawContext, box: Box): void {
   const label_group = context.svg.element(
     "g",
     {
-      class: "sheetwrite-chart-slice-labels",
+      class: data_labels ? "sheetwrite-chart-data-labels" : "sheetwrite-chart-slice-labels",
       "font-size": FONT_SIZE,
       "text-anchor": "middle",
       "dominant-baseline": "central",
@@ -1317,6 +1691,7 @@ function draw_pie(context: DrawContext, box: Box): void {
     },
     context.root,
   );
+  const border = strokeAttributes(chart.series[0]?.line, BACKGROUND_COLOR);
   let angle = -Math.PI / 2;
 
   magnitudes.forEach((magnitude, index) => {
@@ -1331,21 +1706,30 @@ function draw_pie(context: DrawContext, box: Box): void {
         d: is_whole
           ? ring_path(center_x, center_y, radius, inner)
           : slice_path(center_x, center_y, radius, inner, angle, angle + sweep),
-        fill: series_color(index),
+        fill: seriesColor(chart, index),
         "fill-rule": "evenodd",
-        stroke: BACKGROUND_COLOR,
+        ...border,
       },
       group,
     );
 
-    if (sweep >= MIN_LABELED_SLICE_ANGLE) {
-      const label_radius = inner > 0 ? (radius + inner) / 2 : radius * PIE_LABEL_RADIUS_SHARE;
-      const [x, y] = is_whole
-        ? [center_x, center_y - label_radius]
-        : polar(center_x, center_y, label_radius, angle + sweep / 2);
-      const percent = formatNumber(magnitude / total, PERCENT_FORMAT);
+    if (shown && sweep >= MIN_LABELED_SLICE_ANGLE) {
+      const middle = is_whole ? -Math.PI / 2 : angle + sweep / 2;
+      const [x, y] = polar(center_x, center_y, label_radius.distance, middle);
       const name = labels[index] ?? "";
-      context.svg.text(shows_names && name ? `${name} ${percent}` : percent, { x, y }, label_group);
+      const share = magnitude / total;
+      const percent = formatNumber(share, PERCENT_FORMAT);
+      const text = data_labels
+        ? labelText(data_labels, first, index, name, share)
+        : shows_names && name
+          ? `${name} ${percent}`
+          : percent;
+      const anchor = label_radius.outside ? (Math.cos(middle) < 0 ? "end" : "start") : "middle";
+      context.svg.text(
+        text,
+        { x, y, ...(anchor === "middle" ? {} : { "text-anchor": anchor }) },
+        label_group,
+      );
     }
 
     angle += sweep;
@@ -1355,13 +1739,15 @@ function draw_pie(context: DrawContext, box: Box): void {
 /**
  * Draws a chart view as a standalone SVG element of `size` CSS pixels.
  *
- * Series colors read `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, and text
- * reads the grid theme variables, so the chart follows the host theme. The
- * function reads no cells and keeps no state.
+ * Series colors read `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, or
+ * the chart's palette and format, where `accent1` to `accent6` read the first
+ * six. Text reads the grid theme variables, so the chart follows the host
+ * theme. The function reads no cells and keeps no state.
  *
  * @example
  * ```ts
- * import { renderChartSvg, type ChartView } from "@sheetwrite/charts";
+ * import type { ChartView } from "@sheetwrite/charts";
+ * import { renderChartSvg } from "@sheetwrite/charts/svg";
  *
  * function showChart(host: HTMLElement, view: ChartView) {
  *   host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
@@ -1394,6 +1780,14 @@ export function renderChartSvg(
   svg.element("desc", {}, root).textContent = chart_description(view);
 
   const context: DrawContext = { svg, root, view };
+  const chart_area = areaAttributes(view.chart.chartArea);
+  if (chart_area) {
+    svg.element(
+      "rect",
+      { class: "sheetwrite-chart-chart-area", width, height, ...chart_area },
+      root,
+    );
+  }
   let box: Box = {
     left: OUTER_PADDING,
     top: OUTER_PADDING,

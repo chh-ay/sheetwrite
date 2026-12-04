@@ -88,10 +88,10 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Tab | Groups and controls |
 | --- | --- |
 | File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
-| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, wrap, left, center, right, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
+| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart. **Dashboard**: New Dashboard, KPI Card. **Filters**: Slicer. **Links**: link form. **Notes**: note form. |
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/), which need the full engine. **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
-| Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (the Sort panel), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
+| Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (Excel's Sort dialog), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
 | Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
 | View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes. **Zoom**: zoom out, current percent, zoom in. |
 
@@ -209,6 +209,21 @@ const grid = createGrid(host, {
 | Escape | Returns focus to the grid. |
 | Ctrl/Cmd shortcuts | Still reach the grid, for example undo. Plain keys stay in the ribbon. |
 
+### KeyTips
+
+As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribbon tab ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). On a Mac, press and release **Option**, the activation key Excel for Mac offers for the same KeyTips ([Use the keyboard to work with the ribbon](https://support.microsoft.com/en-us/office/use-the-keyboard-to-work-with-the-ribbon-954cd3f7-2f77-4983-978d-c09b20e31f0e)). The ribbon loads them on the first press, so a page that never uses them downloads none of their code.
+
+| Tab | File | Home | Insert | Formulas | Data | Review | View |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| KeyTip | F | H | N | M | A | R | W |
+
+- A tab's letter selects the tab and shows its commands' letters, Excel's: **Alt, H, B** opens Borders, **Alt, H, O** opens Format and **Alt, H, A, C** centers the selection. A letter that starts longer KeyTips (A for AT, AM, AB, AL, AC, AR) keeps only those.
+- A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns.
+- Escape steps back one level: from a menu to the group or tab it opened from, from the commands to the tabs, then to the grid. A click anywhere, or pressing Alt again, hides them; arrow keys, Tab and Enter hide them and keep their meaning in the ribbon.
+- In a narrow window, a group that collapses into one button shows a KeyTip of its own, Z and a letter of its name (ZF for Font), and **More** shows one too. Typing it opens the group with its commands' letters, so **Alt, H, ZF, B** opens Borders. A command of a collapsed group also keeps its own letter: **Alt, H, B** opens the group and Borders at once.
+- The press counts only alone, so Alt shortcuts such as **Alt+Enter** and **Alt+Down** keep working. The cell editor and other text fields keep Alt, and a touch screen shows no KeyTips.
+- Commands that Excel's ribbon does not have, such as Strikethrough and Sort View, have no KeyTip. There are no Quick Access numbers: Excel hides its Quick Access Toolbar by default and keeps Undo and Redo on the Home tab ([Visual update in Office for Windows](https://techcommunity.microsoft.com/blog/microsoft_365blog/visual-update-in-office-for-windows-now-available/3016080)).
+
 ### Loading
 
 The ribbon and the toolbar load with `import()` as their own chunk, only when a grid asks for one. A grid without chrome does not download it.
@@ -278,7 +293,7 @@ These `GridConfig` fields ([`CommandFlags`](/docs/api/core/command-flags/)) choo
 | `undo` | `true` | Undo and Redo (also bound to Ctrl/Cmd+Z, and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y). |
 | `bold` | `true` | Bold. Underline and Strikethrough show while `bold` or `italic` is on. |
 | `italic` | `true` | Italic. |
-| `align` | `true` | Align Left, Center, Align Right, and Top, Middle and Bottom Align. |
+| `align` | `true` | Align Left, Center, Align Right, Top, Middle and Bottom Align, Decrease Indent, Increase Indent and Orientation. |
 | `textColor` | `true` | Font Color palette. |
 | `fillColor` | `true` | Fill Color palette. |
 | `border` | `true` | Borders. |

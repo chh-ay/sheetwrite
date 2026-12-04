@@ -299,10 +299,10 @@ describe("neutral conformance corpus", () => {
     );
 
     const denominator_drift = structuredClone(CHECKED_MANIFEST);
-    Object.assign(denominator_drift.minimums, { formula: 1999 });
+    Object.assign(denominator_drift.minimums, { formula: 4999 });
     Object.assign(denominator_drift.counts, { mutation: 249 });
     const denominator_issues = validate_corpus_checked(corpus, NO_ARTIFACTS, denominator_drift);
-    expect_issue(denominator_issues, "required denominator is 2000");
+    expect_issue(denominator_issues, "required denominator is 5000");
     expect_issue(denominator_issues, "counts.mutation: denominator drift");
   });
 });
@@ -536,6 +536,8 @@ describe("captures and the offline run", () => {
     expect(await run("=A1")).toMatchObject({ type: "error", error: "#CYCLE!" });
     expect(await run("=NOSUCHFUNCTION(1)")).toMatchObject({ type: "error", error: "#NAME?" });
     expect(await run('="#literal"')).toMatchObject({ type: "string", value: "#literal" });
+    // VALUETOTEXT(1/0) gives this text, which is not the error.
+    expect(await run('="#DIV/0!"')).toMatchObject({ type: "string", value: "#DIV/0!" });
   });
 
   it("runs every supported case and reports the release check as blocked", async () => {

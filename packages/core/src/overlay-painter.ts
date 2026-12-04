@@ -11,6 +11,7 @@ import { iconNode } from "./icons/resolve.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import type { SearchMatchSet } from "./search-controller.js";
 import type { SelectionModel, SelRect } from "./selection.js";
+import { filterScopes } from "./store/autofilter.js";
 import { checkStylePart } from "./style-parts.js";
 import type { HighlightRange, PresenceOverlay, Range, SheetId } from "./types/coordinates.js";
 import type { AutoFilter, CellNote, DataValidationRule, Sheet } from "./types/document.js";
@@ -453,6 +454,7 @@ export class OverlayPainter {
   private last_auto_filter: AutoFilter | undefined;
   private last_validation_rules: Sheet["validationRules"];
   private last_filters: Sheet["filters"];
+  private last_tables: Sheet["tables"];
   private last_pivots: Sheet["pivots"];
   private last_search_active = -1;
   private last_editing = false;
@@ -465,6 +467,16 @@ export class OverlayPainter {
   private last_auto_fill_target: SelRect | null = null;
   /** Excel's tip beside the dragged fill handle; made on the first drag. */
   private tip_element: HTMLDivElement | null = null;
+  /** The fill handle, outside the pool (see `paint_fill_handle`). */
+  private fill_handle_element: HTMLDivElement | null = null;
+  /** Whether this paint drew the fill handle. */
+  private fill_handle_painted = false;
+  /** Whether the handle's element shows, kept here so a paint reads no attribute. */
+  private fill_handle_shown = false;
+  /** What the handle's element was last given, so a paint writes only changes. */
+  private fill_handle_color = "";
+  private fill_handle_x = Number.NaN;
+  private fill_handle_y = Number.NaN;
   /** The Auto Fill Options button; made after the first fill. */
   private auto_fill_button: HTMLButtonElement | null = null;
 
@@ -592,6 +604,11 @@ export class OverlayPainter {
       this.paint_fill_preview(theme, sheet, contentTop, scrollLeft);
       this.paint_fill_handle(theme, contentTop, scrollLeft);
     }
+    if (!this.fill_handle_painted && this.fill_handle_shown && this.fill_handle_element) {
+      this.fill_handle_element.hidden = true;
+      this.fill_handle_shown = false;
+    }
+    this.fill_handle_painted = false;
 
     this.paint_fill_tip();
     this.paint_auto_fill_button(theme, contentTop, scrollLeft, clientW, clientH);
@@ -749,6 +766,7 @@ export class OverlayPainter {
       auto_filter === this.last_auto_filter &&
       validation_rules === this.last_validation_rules &&
       filters === this.last_filters &&
+      sheet.tables === this.last_tables &&
       sheet.pivots === this.last_pivots &&
       search_active === this.last_search_active &&
       editing === this.last_editing &&
@@ -780,6 +798,7 @@ export class OverlayPainter {
     this.last_auto_filter = auto_filter;
     this.last_validation_rules = validation_rules;
     this.last_filters = filters;
+    this.last_tables = sheet.tables;
     this.last_pivots = sheet.pivots;
     this.last_search_active = search_active;
     this.last_editing = editing;
@@ -1591,17 +1610,40 @@ export class OverlayPainter {
   private paint_fill_handle(theme: Theme, content_top: number, scroll_left: number): void {
     const fill_handle = this.deps.fillHandleScreen(content_top, scroll_left);
     if (!fill_handle || this.deps.isEditing()) return;
+    // Scrolled away from the selection, the handle is not drawn at all, so a
+    // scroll writes nothing to it.
+    const { x, y } = fill_handle;
+    if (x < -3 || y < -3 || x > this.paint_client_w + 3 || y > this.paint_client_h + 3) return;
 
-    const sq = this.acquire_rect(
-      fill_handle.x - 3,
-      fill_handle.y - 3,
-      6,
-      6,
-      theme.selectionBorder,
-      theme.selectionBorder,
-    );
-    sq.className = "sheetwrite-fill-handle";
-    sq.style.cursor = "crosshair";
+    // Its own element, moved only by `translate`: a pooled box changes its
+    // left and top as it is reused, and a handle that follows the selection
+    // must make no layout shift (and no layout). `translate` composes with
+    // the touch screen's `transform: scale(2)`.
+    let handle = this.fill_handle_element;
+    if (!handle) {
+      handle = document.createElement("div");
+      handle.className = "sheetwrite-fill-handle";
+      handle.style.cssText =
+        "position:absolute;left:0;top:0;width:6px;height:6px;box-sizing:border-box;pointer-events:none;cursor:crosshair;outline-offset:-1px;outline-width:1.5px;outline-style:solid";
+      this.overlay.appendChild(handle);
+      this.fill_handle_element = handle;
+    }
+    // Written only when they change: many paints (an edit, a value arriving) leave it in place.
+    if (!this.fill_handle_shown) {
+      handle.hidden = false;
+      this.fill_handle_shown = true;
+    }
+    if (this.fill_handle_color !== theme.selectionBorder) {
+      this.fill_handle_color = theme.selectionBorder;
+      handle.style.background = theme.selectionBorder;
+      handle.style.outlineColor = theme.selectionBorder;
+    }
+    if (this.fill_handle_x !== fill_handle.x || this.fill_handle_y !== fill_handle.y) {
+      this.fill_handle_x = fill_handle.x;
+      this.fill_handle_y = fill_handle.y;
+      handle.style.translate = `${fill_handle.x - 3}px ${fill_handle.y - 3}px`;
+    }
+    this.fill_handle_painted = true;
   }
 
   /** Excel's tip beside the dragged fill handle: the value the last cell will get. */
@@ -1773,16 +1815,18 @@ export class OverlayPainter {
     return this.deps.colLeftOf(col) + (sheet.columns[col]?.width ?? 0) * this.deps.zoom();
   }
 
-  /** The filter button of each AutoFilter header cell in view (see `paint_filter_button`). */
+  /**
+   * The filter button of each header cell in view of the worksheet's
+   * AutoFilter and of each table's (see `paint_filter_button`).
+   */
   private paint_filter_buttons(sheet: Sheet, frame: ButtonFrame): void {
-    const range = sheet.autoFilter?.range;
-    if (!range) return;
-    const row = this.deps.toViewRow(range.start.row);
-    if (row === null) return;
-
-    const filtered = new Set(sheet.filters?.map(([col]) => col));
-    for (let col = range.start.col; col <= range.end.col; col++) {
-      this.paint_filter_button(row, col, filtered.has(col), false, frame);
+    for (const { autoFilter: auto_filter, filters } of filterScopes(sheet)) {
+      const range = auto_filter?.range;
+      const row = range ? this.deps.toViewRow(range.start.row) : null;
+      if (!range || row === null) continue;
+      for (let col = range.start.col; col <= range.end.col; col++) {
+        this.paint_filter_button(row, col, filters.has(col), false, frame);
+      }
     }
   }
 
@@ -1840,8 +1884,12 @@ export class OverlayPainter {
     if (sheet.kind === "dashboard") return;
     for (const pivot of sheet.pivots ?? []) {
       if (pivot.rows.length > 0 || pivot.columns.length > 0 || pivot.values.length > 0) continue;
-      const first = this.deps.toViewRow(pivot.anchor.row);
-      const last_row = Math.min(pivot.anchor.row + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
+      // The report filter rows, one per Filters field and a blank row after
+      // them, stay above the box, as the engine lays them out.
+      const filters = pivot.filters?.length ?? 0;
+      const top = pivot.anchor.row + (filters === 0 ? 0 : filters + 1);
+      const first = this.deps.toViewRow(top);
+      const last_row = Math.min(top + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
       const last_col =
         Math.min(pivot.anchor.col + PIVOT_PLACEHOLDER_COLS, sheet.columns.length) - 1;
       const last = this.deps.toViewRow(last_row);

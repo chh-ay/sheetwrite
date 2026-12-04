@@ -128,11 +128,6 @@ export function showDefineName(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid, true));
 }
 
-/** Data › Custom Sort. */
-export function showSortPanel(grid: Grid): void {
-  requestPanel(grid, (controller) => controller.openSortPanel(grid));
-}
-
 /** Output cells of one pivot; an empty or failed pivot covers its anchor. */
 interface OutputRect {
   readonly id: string;
@@ -198,6 +193,14 @@ export function pivotFieldListShown(grid: Grid): boolean {
 /** Show or hide the field list beside a selected pivot, as Analyze › Field List does. */
 export function setPivotFieldListShown(grid: Grid, shown: boolean): void {
   requestPanel(grid, (controller) => controller.setPivotFieldListShown(grid, shown));
+}
+
+/**
+ * Whether a pivot holds `cell`, so its cell menu is the PivotTable menu,
+ * also on a touch screen, where the cell menu is otherwise an action bar.
+ */
+export function pivotHoldsCell(grid: Grid, cell: CellAddress): boolean {
+  return pivot_at(grid, cell) !== null;
 }
 
 /**

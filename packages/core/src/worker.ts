@@ -3,7 +3,16 @@
 // thread cannot stall scrolling. Custom (function) cell renderers do not cross
 // the worker boundary, so the renderer registry here (`NO_RENDERERS`) is
 // always empty.
-import { blitScroll, paintFrame, paintFreezeDivider, sidewaysBlitSafe } from "./canvas-paint.js";
+import {
+  blitScroll,
+  installExcelTextLayout,
+  paintFrame,
+  paintFreezeDivider,
+  sidewaysBlitSafe,
+} from "./canvas-paint.js";
+import { conditionalDraw } from "./conditional-draw-slot.js";
+import { conditionalDrawing } from "./conditional-draw.js";
+import { EXCEL_TEXT_LAYOUT } from "./excel-text-layout.js";
 import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
@@ -14,6 +23,10 @@ import type {
   Viewport,
 } from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
+
+// The worker draws data bars and icons with its own copy: a worker built as
+// one file cannot load a chunk.
+conditionalDraw.current = conditionalDrawing;
 
 /** Packed window payload (data fields shared by single-frame and pane paints). */
 interface PackedPaintData {
@@ -285,6 +298,9 @@ export type WorkerAcknowledgement =
 export function createWorkerMessageHandler(
   postAcknowledgement: (message: WorkerAcknowledgement) => void,
 ): (message: unknown) => void {
+  // The worker chunk loads once per grid, so it carries the text layout
+  // painter instead of loading it later and repainting.
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
   const state: WorkerRuntimeState = {
     stringCache: new Map(),
     stringPoolEpoch: undefined,

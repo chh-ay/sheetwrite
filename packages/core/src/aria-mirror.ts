@@ -148,8 +148,12 @@ export class AriaMirror {
   private content_pending = false;
   private row_count_value: string;
   private focus_id = "";
-  private row_start = 0;
-  private row_count = 0;
+  /** The captured view rows, ascending: frozen rows, then the scrolled ones. */
+  private readonly row_keys: number[] = [];
+  /** Scratch of `update`'s column merge: each view's next column. */
+  private readonly col_cursors: number[] = [];
+  /** Each captured column's index in each view (-1 where the view lacks it), column-major. */
+  private readonly view_cols: number[] = [];
   private focus_row = -1;
   private focus_col = -1;
   private selected_row: number | null = null;
@@ -233,65 +237,157 @@ export class AriaMirror {
     this.row_count_value = String(count + 1);
   }
 
-  /** Capture the painted window; `flush` writes it. */
-  update(view: VisibleWindowView): void {
+  /**
+   * Capture the painted window; `flush` writes it. With frozen panes the
+   * window is several reads (`views`): the frozen rows and columns and the
+   * scrolled cells. The mirror holds them all, as the screen shows them, so
+   * a frozen header row or column stays in the accessibility tree however
+   * far the cells scroll.
+   */
+  update(views: readonly VisibleWindowView[]): void {
     const focus = this.focus_cell();
     const focus_id = focus ? `${this.aria.id}-${focus.row}-${focus.col}` : "";
-    const key = `${view.rows.start}:${view.rows.end}:${view.cols.length}:${focus_id}:${this.version}`;
+    const only = views.length === 1 ? views[0] : undefined;
+    let key = `${focus_id}:${this.version}`;
+    for (const view of views) {
+      key += `|${view.rows.start}:${view.rows.end}:${view.cols.length}:${view.cols[0] ?? -1}`;
+    }
     if (key === this.key) return;
     this.key = key;
 
     const selection = this.selection();
-    const n_cols = view.cols.length;
-    const n_rows = view.rows.end - view.rows.start;
     this.focus_row = focus?.row ?? -1;
     this.focus_col = focus?.col ?? -1;
     this.selected_column = selection?.kind === "column" ? selection.col : null;
     this.selected_row = selection?.kind === "row" ? selection.row : null;
-    this.row_start = view.rows.start;
-    this.row_count = n_rows;
-    this.cols.length = n_cols;
-    this.header_texts.length = n_cols;
-    let focus_col_shown = false;
-    this.columns.length = n_cols;
-    for (let column_index = 0; column_index < n_cols; column_index++) {
-      const col = view.cols[column_index];
-      if (col === undefined) throw new Error("ARIA header has no visible column");
 
-      this.cols[column_index] = col;
+    // Without frozen panes there is one view: its rows and columns are the
+    // mirror's, so nothing is merged.
+    if (only) {
+      const n_view_rows = only.rows.end - only.rows.start;
+      this.row_keys.length = n_view_rows;
+      for (let index = 0; index < n_view_rows; index++)
+        this.row_keys[index] = only.rows.start + index;
+      this.cols.length = only.cols.length;
+      for (let index = 0; index < only.cols.length; index++)
+        this.cols[index] = only.cols[index] ?? -1;
+    } else {
+      this.merge_panes(views);
+    }
+
+    const n_views = views.length;
+    const n_cols = this.cols.length;
+    const n_rows = this.row_keys.length;
+    this.header_texts.length = n_cols;
+    this.columns.length = n_cols;
+    let focus_col_shown = false;
+    for (let column_index = 0; column_index < n_cols; column_index++) {
+      const col = this.cols[column_index] ?? -1;
       this.header_texts[column_index] = this.column_header(col);
-      if (col === this.focus_col) focus_col_shown = true;
       this.columns[column_index] = this.column(col);
+      if (col === this.focus_col) focus_col_shown = true;
     }
     // The active cell can lie outside the mirrored window (scrolled away, or
     // hidden); `aria-activedescendant` then names nothing rather than a
     // missing id.
-    const focus_row_shown = this.focus_row >= view.rows.start && this.focus_row < view.rows.end;
+    let focus_row_shown = false;
+    for (const view of views) {
+      if (this.focus_row >= view.rows.start && this.focus_row < view.rows.end)
+        focus_row_shown = true;
+    }
     this.focus_id = focus_row_shown && focus_col_shown ? focus_id : "";
+
     const cells = n_rows * n_cols;
     this.cell_texts.length = cells;
     this.cell_descriptions.length = cells;
     for (let row_index = 0; row_index < n_rows; row_index++) {
-      const row = view.rows.start + row_index;
+      const row = this.row_keys[row_index] ?? -1;
       for (let column_index = 0; column_index < n_cols; column_index++) {
         const index = row_index * n_cols + column_index;
-        const value = view.values[index] ?? null;
-        // The text the canvas paints, in the cell's number format: a date, not its serial.
-        const column = this.columns[column_index];
-        const format =
-          view.styles[view.styleIds[index] ?? 0]?.numberFormat ??
-          column?.cellStyle?.numberFormat ??
-          column?.numberFormat;
-        this.cell_texts[index] =
-          value === null
-            ? ""
-            : value === LOADING_VALUE
-              ? LOADING_TEXT
-              : cellDisplayText(value, format, column?.numberLocale);
+        let text = "";
+        if (only) {
+          text = this.cell_text(
+            only,
+            (row - only.rows.start) * n_cols + column_index,
+            column_index,
+          );
+        } else {
+          // The first view that read this cell; panes do not overlap.
+          for (let view_index = 0; view_index < n_views; view_index++) {
+            const view = views[view_index];
+            const view_col = this.view_cols[column_index * n_views + view_index] ?? -1;
+            if (!view || view_col < 0 || row < view.rows.start || row >= view.rows.end) continue;
+
+            const view_cell = (row - view.rows.start) * view.cols.length + view_col;
+            text = this.cell_text(view, view_cell, column_index);
+            break;
+          }
+        }
+        this.cell_texts[index] = text;
         this.cell_descriptions[index] = this.description_at(row, this.cols[column_index] ?? -1);
       }
     }
     this.content_pending = true;
+  }
+
+  /** The text the canvas paints for `view`'s cell, in its number format: a date, not its serial. */
+  private cell_text(view: VisibleWindowView, view_cell: number, column_index: number): string {
+    const value = view.values[view_cell] ?? null;
+    if (value === null) return "";
+    if (value === LOADING_VALUE) return LOADING_TEXT;
+
+    const column = this.columns[column_index];
+    const format =
+      view.styles[view.styleIds[view_cell] ?? 0]?.numberFormat ??
+      column?.cellStyle?.numberFormat ??
+      column?.numberFormat;
+    return cellDisplayText(value, format, column?.numberLocale);
+  }
+
+  /**
+   * The frozen panes' rows and columns with the scrolled ones, ascending: the
+   * union of the views' row ranges into `row_keys`, and of their sorted
+   * columns into `cols`, with `view_cols` holding each view's index of each
+   * column (-1: none), column-major. At most four views, so each step scans
+   * them all.
+   */
+  private merge_panes(views: readonly VisibleWindowView[]): void {
+    this.row_keys.length = 0;
+    for (let from = 0; ;) {
+      let start = Number.POSITIVE_INFINITY;
+      let end = from;
+      for (const view of views) {
+        const view_start = Math.max(view.rows.start, from);
+        if (view.rows.end > view_start && view_start < start) {
+          start = view_start;
+          end = view.rows.end;
+        }
+      }
+      if (start === Number.POSITIVE_INFINITY) break;
+      for (let row = start; row < end; row++) this.row_keys.push(row);
+      from = end;
+    }
+
+    const n_views = views.length;
+    this.col_cursors.length = n_views;
+    this.col_cursors.fill(0);
+    this.cols.length = 0;
+    this.view_cols.length = 0;
+    for (;;) {
+      let col = Number.POSITIVE_INFINITY;
+      for (let view_index = 0; view_index < n_views; view_index++) {
+        const next = views[view_index]?.cols[this.col_cursors[view_index] ?? 0];
+        if (next !== undefined && next < col) col = next;
+      }
+      if (col === Number.POSITIVE_INFINITY) break;
+      this.cols.push(col);
+      for (let view_index = 0; view_index < n_views; view_index++) {
+        const cursor = this.col_cursors[view_index] ?? 0;
+        const taken = views[view_index]?.cols[cursor] === col;
+        this.view_cols.push(taken ? cursor : -1);
+        if (taken) this.col_cursors[view_index] = cursor + 1;
+      }
+    }
   }
 
   /** Write the captured content to the mirror and the host. */
@@ -352,8 +448,8 @@ export class AriaMirror {
     this.rows = reconcile(
       this.aria,
       this.rows,
-      this.row_count,
-      (index) => this.row_start + index,
+      this.row_keys.length,
+      (index) => this.row_keys[index] ?? -1,
       (row) => {
         const el = node("row");
         el.setAttribute("aria-rowindex", String(row + 2));

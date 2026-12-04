@@ -14,6 +14,7 @@
     ".": {
       "entry": [
         "scripts/*.test.ts",
+        "scripts/bundle-dist.ts",
         "scripts/excel-check-fixtures.ts",
         "scripts/excel-checks-read.ts",
         "scripts/excel-checks-workbook.ts",
@@ -67,7 +68,7 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/charts": {
-      "entry": ["src/index.ts", "test/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/svg.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/formula-assist": {

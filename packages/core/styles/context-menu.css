@@ -56,6 +56,55 @@
   width: auto;
 }
 
+/* Excel mobile's action bar (src/context-menu.ts `openBar`): on a touch
+   screen the cell menu is one row of commands by the selection, each its
+   glyph over its short label. More's chevron stands in for a glyph. */
+.sheetwrite-context-menu.sheetwrite-context-menu-bar {
+  flex-direction: row;
+  min-width: 0;
+}
+
+.sheetwrite-context-menu-bar > .sheetwrite-row {
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  width: auto;
+  min-width: var(--sheetwrite-control-height);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+}
+
+.sheetwrite-context-menu.sheetwrite-context-menu-bar
+  > .sheetwrite-row
+  > :is(.sheetwrite-icon-slot, .sheetwrite-label, .sheetwrite-chevron) {
+  flex: none;
+  margin: 0;
+}
+
+.sheetwrite-context-menu-bar .sheetwrite-label {
+  font-size: var(--sheetwrite-text-sm);
+}
+
+/* The bar names its commands only; the lists they open show their arrows. */
+.sheetwrite-context-menu-bar .sheetwrite-row-hint,
+.sheetwrite-context-menu-bar
+  > .sheetwrite-row:not([data-context-menu-item="more"])
+  > .sheetwrite-chevron,
+.sheetwrite-context-menu-bar > [data-context-menu-item="more"] > .sheetwrite-icon-slot {
+  display: none;
+}
+
+.sheetwrite-context-menu-bar > [data-context-menu-item="more"] > .sheetwrite-chevron {
+  order: -1;
+}
+
+/* A touch screen has no keys to press, so its menus show no shortcuts. */
+@media (pointer: coarse) {
+  .sheetwrite-context-menu .sheetwrite-row-hint {
+    display: none;
+  }
+}
+
 /* AutoFilter dropdown: the menu of a header's filter button. */
 .sheetwrite-autofilter {
   --sheetwrite-context-menu-ready: 1;
@@ -80,6 +129,28 @@
    OK and Cancel stay in view. */
 .sheetwrite-autofilter-main {
   min-height: 0;
+}
+
+/* On a phone the dropdown fills the screen, as a large dialog does there
+   (grid.css; src/menu-surface.ts's fillsScreen). The value list takes the
+   height the commands, the search and the footer leave, so it shows every
+   value that fits, scrolls the rest, and OK and Cancel stay at the bottom. */
+.sheetwrite-autofilter[data-layout="screen"] {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+}
+
+.sheetwrite-autofilter[data-layout="screen"] > .sheetwrite-autofilter-main {
+  flex: 1 1 auto;
+}
+
+.sheetwrite-autofilter[data-layout="screen"] .sheetwrite-autofilter-list {
+  flex: 1 1 auto;
+  max-height: none;
 }
 
 /* A filter submenu opens in place, indented under its row by one px. */

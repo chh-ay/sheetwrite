@@ -438,6 +438,17 @@ caches. Definitions that cannot be written natively are preserved in Sheetwrite
 metadata, with a warning. Export also writes their current output as cells with
 its number formats, so Excel shows the values but does not recalculate them.
 
+Show Values As is written as Excel writes it: the data field's `showDataAs`
+with its base field and base item, Excel 2010's calculations (% of Parent Row,
+Column or Total, % Running Total In and the ranks) in an `x14:dataField`, and
+for a share without its own format the built-in `0.00%` format. Grouped fields
+are the cache's `fieldGroup`: a date or number grouping that keeps its source
+field's name is that field's own grouping, as Excel's Group Field makes it, and
+other groupings and Group Selections get cache fields of their own. Calculated
+fields are cache fields with their `formula`, and a sort by value is the
+field's `autoSortScope`. Each cache carries the x14 `pivotCacheId` that slicer
+caches name.
+
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
 removes them from ordinary source cells. The default engine installs those
 values as read-only calculated output, so cell reads and formulas can use

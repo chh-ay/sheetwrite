@@ -1,6 +1,7 @@
 import { errorText } from "@docs/lib/errors.js";
+import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import type { Grid } from "@sheetwrite/core";
-import { createSignal, For, onCleanup, onMount } from "solid-js";
+import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 
 import { ActionError } from "../../lib/use-action.js";
 import {
@@ -11,7 +12,11 @@ import {
   ShowcaseStage,
 } from "../layout/ShowcaseLayout.js";
 import { whenNearViewport } from "../lib/near-viewport.js";
-import type { SpreadsheetScenario, SpreadsheetTotals } from "../scenarios/spreadsheet.js";
+import type {
+  SchemeColor,
+  SpreadsheetScenario,
+  SpreadsheetTotals,
+} from "../scenarios/spreadsheet.js";
 import { Button } from "../ui/Button.js";
 
 declare global {
@@ -27,12 +32,74 @@ const WIDTHS = [
 ] as const;
 type WidthId = (typeof WIDTHS)[number]["id"];
 
-/** The ribbon's keyboard model, as the shell implements it. */
+/** The ribbon's keyboard model, as the shell implements it, and the grid's dialogs. */
 const KEYS = [
   { keys: ["Tab"], does: "Reach the ribbon tabs" },
   { keys: ["←", "→"], does: "Move between tabs" },
+  { keys: ["Alt"], does: "Show KeyTips (⌥ on a Mac)" },
   { keys: ["Esc"], does: "Return to the grid" },
+  { keys: ["Ctrl/⌘", "F"], does: "Find" },
+  { keys: ["Ctrl/⌘", "H"], does: "Replace" },
+  { keys: ["Ctrl/⌘", "1"], does: "Format Cells" },
 ] as const;
+
+/** `Theme.accent` choices: the site's own, then three with a color for each scheme. */
+const ACCENTS: readonly { id: string; label: string; color: SchemeColor | null }[] = [
+  { id: "site", label: "Site", color: null },
+  { id: "blue", label: "Blue", color: { light: "#0f6cbd", dark: "#62abf5" } },
+  { id: "purple", label: "Purple", color: { light: "#7a3fc2", dark: "#c3a3f7" } },
+  { id: "orange", label: "Orange", color: { light: "#b8470f", dark: "#f7a26b" } },
+];
+
+/** Density: `--sheetwrite-py` and `--sheetwrite-px`, the padding every control takes. */
+const DENSITIES = [
+  { id: "compact", label: "Compact", py: "0.3em", px: "0.5em" },
+  { id: "default", label: "Default", py: "0.5em", px: "0.75em" },
+  { id: "roomy", label: "Roomy", py: "0.7em", px: "1em" },
+] as const;
+
+/** `--sheetwrite-radius-policy`: a fraction of half a control's height, 0 square to 1 a pill. */
+const RADII = [
+  { id: "square", label: "Square", policy: "0" },
+  { id: "default", label: "Default", policy: "0.375" },
+  { id: "round", label: "Round", policy: "1" },
+] as const;
+
+/**
+ * A row of pressed-state buttons that picks one of `options`. `captioned`
+ * shows `label` before the buttons, for a row no step names.
+ */
+function Choices<Option extends { readonly id: string; readonly label: string }>(props: {
+  readonly label: string;
+  readonly captioned?: boolean;
+  readonly options: readonly Option[];
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onPick: (option: Option) => void;
+}): JSX.Element {
+  return (
+    <div aria-label={props.label} class="sw-spreadsheet-choices" role="group">
+      <Show when={props.captioned}>
+        <span aria-hidden="true" class="sw-spreadsheet-choices__caption">
+          {props.label}
+        </span>
+      </Show>
+      <For each={props.options}>
+        {(option) => (
+          <Button
+            aria-pressed={props.value === option.id}
+            data-size="sm"
+            disabled={props.disabled}
+            onClick={() => props.onPick(option)}
+            variant="quiet"
+          >
+            {option.label}
+          </Button>
+        )}
+      </For>
+    </div>
+  );
+}
 
 /** Props of {@link SpreadsheetStage}, from the page's checked data. */
 export interface SpreadsheetStageProps {
@@ -47,6 +114,10 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
   const [scenario, set_scenario] = createSignal<SpreadsheetScenario | null>(null);
   const [totals, set_totals] = createSignal<SpreadsheetTotals>({ autoSum: "", summary: "" });
   const [width, set_width] = createSignal<WidthId>("wide");
+  const [accent_id, set_accent_id] = createSignal("site");
+  const [accent, set_accent] = createSignal("");
+  const [density, set_density] = createSignal<(typeof DENSITIES)[number]>(DENSITIES[1]);
+  const [radius, set_radius] = createSignal<(typeof RADII)[number]>(RADII[1]);
 
   onMount(() => {
     let disposed = false;
@@ -70,6 +141,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
               stop_change = grid.on("change", () => set_totals(created.totals()));
             }
             set_totals(created.totals());
+            set_accent(created.accent());
             set_scenario(created);
           });
         })
@@ -77,19 +149,40 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
           if (!disposed) set_error(errorText(cause));
         });
     });
+    // The site's light and dark switch changes the accent the grid paints with.
+    const stop_theme = observeSiteTheme(() => {
+      const created = scenario();
+      if (created) set_accent(created.accent());
+    });
     onCleanup(() => {
       disposed = true;
       stop_waiting();
+      stop_theme();
       dispose?.();
     });
   });
 
   const ready = () => scenario() !== null;
+  const last = () => props.salesLastRow;
   const frame_width = () => WIDTHS.find((option) => option.id === width())?.width ?? null;
+  // Default sets no token, so each part keeps the inputs the stylesheets give it.
+  const frame_style = (): JSX.CSSProperties => ({
+    "max-width": frame_width() === null ? undefined : `${frame_width()}px`,
+    "--sheetwrite-py": density().id === "default" ? undefined : density().py,
+    "--sheetwrite-px": density().id === "default" ? undefined : density().px,
+    "--sheetwrite-radius-policy": radius().id === "default" ? undefined : radius().policy,
+  });
   const select_revenue = () => {
     scenario()?.selectRevenue();
     // AutoSum is the next click; the grid keeps focus for the keyboard too.
     host.querySelector<HTMLElement>(".sheetwrite")?.focus();
+  };
+  const pick_accent = (option: (typeof ACCENTS)[number]) => {
+    const created = scenario();
+    if (!created) return;
+    created.setAccent(option.color);
+    set_accent_id(option.id);
+    set_accent(created.accent());
   };
 
   return (
@@ -98,7 +191,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
         <ShowcaseActions>
           <ShowcaseAction
             disabled={!ready()}
-            hint={`then Home › AutoSum writes G${props.salesLastRow + 1}.`}
+            hint={`then Home › AutoSum writes G${last() + 1}.`}
             icon="sheet"
             label="Select the revenue column"
             onClick={select_revenue}
@@ -110,43 +203,99 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
             result={totals().summary === "" ? "" : `Summary total ${totals().summary}`}
           />
           <ShowcaseAction
-            hint="Right-click a cell, then Insert › Row above. Undo removes it."
+            hint={
+              <>
+                Select G2:G{last()}, type <code>Revenue</code> in the name box and press Enter. Then
+                type <code>=SUM(Revenue)</code> in G{last() + 1}.
+              </>
+            }
+            label="Name a range"
+          />
+          <ShowcaseAction
+            hint={
+              <>
+                Select A1:A{last()}, Ctrl-drag (⌘-drag) over G1:G{last()}, then Insert › Chart ›
+                Line. Date gives the categories and Revenue is one series. On a phone, type{" "}
+                <code>
+                  A1:A{last()},G1:G{last()}
+                </code>{" "}
+                in the name box.
+              </>
+            }
+            label="Chart two columns"
+          />
+          <ShowcaseAction
+            hint={`Select A2:A${last()}, press Ctrl+1 (⌘+1), then pick Number › Date and the type 2-Jan-26. Each date takes the d-mmm-yy format.`}
+            label="Format the dates"
+          />
+          <ShowcaseAction
+            hint="Right-click a cell, then Insert › Row Above. Undo removes it."
             label="Insert a row"
           />
+          <ShowcaseAction
+            hint={`Select A1:G${last()}, then Insert › Table (or Ctrl+L) and OK. Type Table1 in the name box to select its rows.`}
+            label="Create a table"
+          />
           <ShowcaseAction label="Narrow the window">
-            <div aria-label="Window width" class="sw-spreadsheet-widths" role="group">
-              <For each={WIDTHS}>
-                {(option) => (
-                  <Button
-                    aria-pressed={width() === option.id}
-                    data-size="sm"
-                    disabled={!ready()}
-                    onClick={() => set_width(option.id)}
-                    variant="quiet"
-                  >
-                    {option.label}
-                  </Button>
-                )}
-              </For>
-            </div>
+            <Choices
+              disabled={!ready()}
+              label="Window width"
+              onPick={(option) => set_width(option.id)}
+              options={WIDTHS}
+              value={width()}
+            />
           </ShowcaseAction>
         </ShowcaseActions>
       }
       controls={
-        <ShowcaseControlGroup
-          description="Double-click a tab to hide or show the panel."
-          title="Keyboard"
-        >
-          <ShowcaseKeys keys={KEYS} />
-        </ShowcaseControlGroup>
+        <>
+          <ShowcaseControlGroup
+            description="Double-click a tab to hide or show the panel."
+            title="Keyboard"
+          >
+            <ShowcaseKeys keys={KEYS} />
+          </ShowcaseControlGroup>
+          <ShowcaseControlGroup
+            description="The accent is the grid's Theme.accent; density and corners are CSS tokens on the host."
+            title="Theme"
+          >
+            <div class="sw-spreadsheet-theme">
+              <Choices
+                captioned
+                disabled={!ready()}
+                label="Accent"
+                onPick={pick_accent}
+                options={ACCENTS}
+                value={accent_id()}
+              />
+              <Choices
+                captioned
+                disabled={!ready()}
+                label="Density"
+                onPick={set_density}
+                options={DENSITIES}
+                value={density().id}
+              />
+              <Choices
+                captioned
+                disabled={!ready()}
+                label="Corners"
+                onPick={set_radius}
+                options={RADII}
+                value={radius().id}
+              />
+              <pre class="sw-spreadsheet-theme__code" data-testid="spreadsheet-theme-code">
+                <code>
+                  {`theme: { accent: "${accent()}" }\n--sheetwrite-py: ${density().py};\n--sheetwrite-px: ${density().px};\n--sheetwrite-radius-policy: ${radius().policy};`}
+                </code>
+              </pre>
+            </div>
+          </ShowcaseControlGroup>
+        </>
       }
       demo={
         <>
-          <div
-            class="sw-spreadsheet-window"
-            data-testid="spreadsheet-window"
-            style={frame_width() === null ? undefined : { "max-width": `${frame_width()}px` }}
-          >
+          <div class="sw-spreadsheet-window" data-testid="spreadsheet-window" style={frame_style()}>
             <div
               class="sw-showcase__grid"
               ref={(element) => {

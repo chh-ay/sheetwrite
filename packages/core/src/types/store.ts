@@ -1,7 +1,7 @@
 // Visible-window and storage contracts for @sheetwrite/core.
 // No runtime values live here.
 
-import type { CellScalar, CellStyle, Column } from "./cell.js";
+import type { CellErrorCode, CellScalar, CellStyle, Column } from "./cell.js";
 import type { ChartRenderer, ChartViewProvider } from "./chart.js";
 import type { CellAddress, SheetId } from "./coordinates.js";
 import type {
@@ -119,6 +119,11 @@ export interface ClipboardWindowView {
   readonly spillDerived: Uint8Array;
   readonly formulas: readonly ClipboardFormulaEntry[];
   readonly refs: readonly ClipboardRefEntry[];
+  /**
+   * The cells that hold a typed error constant, such as `#N/A`, by offset.
+   * Absent from a store that reads no typed errors.
+   */
+  readonly errors?: readonly { readonly offset: number; readonly error: CellErrorCode }[];
   readonly ffiCalls: number;
   readonly transferredElements: number;
 }
@@ -129,6 +134,11 @@ export interface ResolvedCell {
   resolved: CellScalar;
   /** The cell's own style, without its column's default; empty when it has none. */
   style: CellStyle;
+  /**
+   * The typed error constant the cell holds, such as `#N/A`; `resolved` is
+   * its text. Absent for any other cell, a formula's error result included.
+   */
+  error?: CellErrorCode;
 }
 
 /** Datasource loading state for a resolved cell. */

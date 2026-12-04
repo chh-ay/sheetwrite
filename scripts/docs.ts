@@ -368,7 +368,6 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
       .update(JSON.stringify(formula_inventory))
       .digest("hex"),
   };
-  const formula_names = new Set<string>();
   if (
     !formula_inventory ||
     typeof formula_inventory !== "object" ||
@@ -389,12 +388,9 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ) {
       throw new Error("Formula inventory must contain canonical names and aliases");
     }
-    formula_names.add(formula.canonical);
-    for (const alias of formula.aliases) {
-      if (typeof alias !== "string") throw new Error("Formula aliases must be strings");
-      formula_names.add(alias);
-    }
   }
+  // One count everywhere: the reference page counts functions, not their aliases.
+  const function_count = formulas.length;
 
   const formula_pages = renderFormulaFunctionPages(formula_inventory, formula_reference_entries);
   const excel_catalog: unknown = JSON.parse(
@@ -436,7 +432,7 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     ...siteDataFiles(manifest, formula_pages),
     {
       path: join(generatedDataRoot, "formula-summary.json"),
-      content: stableJson({ functionCount: formula_names.size }),
+      content: stableJson({ functionCount: function_count }),
     },
     {
       path: join(generatedDataRoot, "compatibility.json"),

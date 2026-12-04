@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Use Bun 1.4.4, Rust 1.99.0 with `wasm32-unknown-unknown`, Node 26.12.1, and npm 11.19.1. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.14.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
 
 ```sh
 rustup toolchain install
@@ -38,6 +38,8 @@ Every engine build, including CI's canonical artifacts, checks the optimized WAS
 
 Generated files are built, not committed, so pull requests that touch the same sources do not conflict over their output. `.gitignore` lists them. `bun run docs:generate` writes the API pages, the formula-function, Performance and generated reference pages, `docs/src/generated/*`, and `docs/public/llms*.txt`; the docs dev server, typecheck and site build run it first, after `bun run build`. The core build writes `packages/core/src/generated/function-metadata.ts` from the formula contract inventory. `bun run docs:check` renders the generated pages in memory and checks them with the authored pages, so a link to an API page or heading that no longer exists fails. The compatibility test set is generated in memory whenever it runs, from the formula contract inventory and the authored assertions in `scripts/conformance/formula-evidence.ts` (one line per default-engine function, in name order). Build output, benchmark evidence, and release artifacts remain uncommitted too.
 
+The public API is reviewed in `scripts/public-api/<package>/<entry>.txt`, one file per entry point (`index.txt` for the root entry). Each export is one block: its kind and name, then its declaration with each member, array element and union arm on its own line, so pull requests that change different exports or different members do not conflict. `bun run api:check` fails on any added, removed or changed export until `bun run api:baseline` rewrites the files; review their diff with the change. Resolve a conflict in them like any text, or by running `bun run api:baseline` after a clean build: the check fails unless they match the built exports exactly.
+
 The docs tree lives in `docs/src/lib/navigation.ts`. Add new pages there so the sidebar, reading order, overview cards, and AI-readable text use the same order. Formula-family reference pages and Performance pages are also generated; change their renderers in `scripts/formula-docs.ts` and `scripts/docs.ts`. When a page moves, add its old address and heading targets to `docs/src/lib/moved-pages.ts`. The deployment and local preview server keep old addresses working with permanent redirects.
 
 After the initial 0.1.0 release, user-visible package changes require a Changeset created with `bunx changeset`. Private workspaces are excluded. `bun run changeset:ci` asks for one only when a pull request changes a published package's shipped files under `packages/<name>/`; a change to tests, test fixtures, benchmarks, scripts, docs or CI needs none, so don't add an empty changeset. All publishable packages are in one changeset `fixed` group, so every release moves them to the same version, because packages from different versions are not supported together (see the 0.5.4 release notes). A changeset for one package therefore publishes all packages again. Add a new publishable package to that group.
@@ -65,6 +67,8 @@ Before a release, two local checks repeat the release path on your machine. `bun
 Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`; every runtime source file is scored unless it has a documented exclusion there.
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
+
+Drawing code that most sheets never need stays out of the first load. Wrap it with `lazyPaintModule` from `packages/core/src/lazy-paint.ts` (a `LazyModule` of `lazy-module.ts` that also repaints), start `load()` as soon as a document holds something that needs it, and have painters read `loaded`, drawing without it until it arrives. Its arrival makes both renderers (the main thread and the render worker) read their windows again and repaint through one hook, `onPaintModuleLoaded`. Conditional formats' colour scales, data bars, icon sets and rule formulas load this way (`conditional-paint-loader.ts`); the validation of a document never does, so a document that validates is valid without them.
 
 Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks/README.md), one file per check, with the input files, the steps and the expected results. A pull request that adds such a check adds a file there instead of claiming Excel verification.
 
@@ -151,7 +155,8 @@ to each other must not look the same.
 3. Show it with `icon: "<name>"` on the command (`ribbon-model.ts`,
    `context-menu.ts`) or with `iconNode(name, overrides)`, so a host's
    `config.icons` override applies. Then run `bun run api:baseline`, because
-   `ICON_NAMES` is public API.
+   `ICON_NAMES` is public API: it lists the new name in
+   `scripts/public-api/core/index.txt`.
 
 Draw in the sheet's style, so the set reads as one family:
 

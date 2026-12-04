@@ -2,17 +2,23 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   blitScroll,
+  cellAlign,
   filterButtonHitRect,
   filterButtonRect,
   filterTextRight,
   fontFor,
   getMergeIndexResourceStatsForTest,
+  installExcelTextLayout,
   layoutTextLines,
+  type PaintDamage,
   paintFrame,
+  resetExcelTextLayoutForTest,
   resetMergeIndexResourceStatsForTest,
+  onExcelTextLayoutInstalled,
   sidewaysBlitSafe,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
+import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -26,11 +32,21 @@ type LineSegment = { x0: number; y0: number; x1: number; y1: number };
 interface RecordingCtx {
   fillStyle: string;
   strokeStyle: string;
+  font: string;
   fillRects: (Rect & { fillStyle: string })[];
-  /** Each text with the clip rectangles in effect when it was drawn (all apply at once). */
-  fillTexts: { text: string; x: number; y: number; fillStyle: string; clips: Rect[] }[];
+  /** Each text with its font and the clip rectangles in effect when it was drawn (all apply at once). */
+  fillTexts: {
+    text: string;
+    x: number;
+    y: number;
+    fillStyle: string;
+    font: string;
+    clips: Rect[];
+  }[];
   clipRects: Rect[];
   strokes: { style: string; segments: LineSegment[] }[];
+  /** Each `rotate` angle, in radians. */
+  rotations: number[];
   [op: string]: unknown;
 }
 
@@ -38,19 +54,29 @@ function make_recording_ctx(): RecordingCtx {
   const ctx: RecordingCtx = {
     fillStyle: "",
     strokeStyle: "",
+    font: "",
     fillRects: [],
     fillTexts: [],
     clipRects: [],
     strokes: [],
+    rotations: [],
   };
   // Capture the live `fillStyle` at call time, since it mutates between draws.
   ctx.fillRect = (x: number, y: number, w: number, h: number) =>
     ctx.fillRects.push({ x, y, w, h, fillStyle: ctx.fillStyle });
-  // Track the clip stack across save/restore so each draw knows its clips.
+  // Track the clip stack and the font across save/restore so each draw knows its own.
   let active_clips: Rect[] = [];
-  const saved_clips: Rect[][] = [];
+  const saved: { clips: Rect[]; font: string }[] = [];
   ctx.fillText = (text: string, x: number, y: number) =>
-    ctx.fillTexts.push({ text, x, y, fillStyle: ctx.fillStyle, clips: [...active_clips] });
+    ctx.fillTexts.push({
+      text,
+      x,
+      y,
+      fillStyle: ctx.fillStyle,
+      font: ctx.font,
+      clips: [...active_clips],
+    });
+  ctx.rotate = (angle: number) => ctx.rotations.push(angle);
   let segments: LineSegment[] = [];
   let at: { x: number; y: number } | undefined;
   ctx.moveTo = (x: number, y: number) => (at = { x, y });
@@ -70,9 +96,13 @@ function make_recording_ctx(): RecordingCtx {
     ctx.clipRects.push(pending_rect);
     active_clips = [...active_clips, pending_rect];
   };
-  ctx.save = () => saved_clips.push(active_clips);
-  ctx.restore = () => (active_clips = saved_clips.pop() ?? []);
-  for (const op of ["setTransform", "setLineDash", "roundRect", "fill"]) {
+  ctx.save = () => saved.push({ clips: active_clips, font: ctx.font });
+  ctx.restore = () => {
+    const state = saved.pop();
+    active_clips = state?.clips ?? [];
+    if (state) ctx.font = state.font;
+  };
+  for (const op of ["setTransform", "setLineDash", "roundRect", "fill", "closePath", "translate"]) {
     ctx[op] = () => {};
   }
   return ctx;
@@ -121,6 +151,39 @@ it("paints virtual columns without borrowing the first real cell's fill or borde
   );
 });
 
+// Excel draws a border without a colour in its automatic colour: black on a light
+// sheet, light on a dark one. An explicit colour stays as set.
+it("strokes a border without a colour in the theme's automatic border colour", () => {
+  const columns = text_columns([100, 100]);
+  const store = new SheetwriteStore({
+    activeSheet: "s1",
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 2, columns: [...columns] }],
+  });
+  const cell = (col: number) => ({ start: { row: 0, col }, end: { row: 0, col } });
+  store.applyTransaction({
+    patches: [
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", ...cell(0) },
+        style: { border: { bottom: {} } },
+      },
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", ...cell(1) },
+        style: { border: { bottom: { color: "#ff0000" } } },
+      },
+    ],
+  });
+  const view = store.getVisibleWindow("s1", { start: 0, end: 2 }, [0, 1]);
+  const dark = make_theme({ bg: "#0b0b0c", fg: "#e7e7e7", automaticBorder: "#e7e7e7" });
+  const styles = render(view, make_layout(columns), UNIFORM_VIEWPORT, dark).strokes.map(
+    (stroke) => stroke.style,
+  );
+  expect(styles).toContain("#e7e7e7");
+  expect(styles).toContain("#ff0000");
+  expect(styles).not.toContain("#000000");
+});
+
 const ROW_HEIGHT = 24;
 const HEADER_HEIGHT = 20;
 
@@ -161,7 +224,7 @@ function render(
   layout: RenderLayout,
   viewport: Viewport,
   theme: Theme = make_theme(),
-  damage?: { x: number; y: number; w: number; h: number },
+  damage?: PaintDamage,
 ): RecordingCtx {
   const ctx = make_recording_ctx();
   const canvas = ctx as unknown as CanvasRenderingContext2D;
@@ -261,6 +324,10 @@ it("lets a per-cell style override the column cellStyle", () => {
   const ctx = render(view, layout, UNIFORM_VIEWPORT);
   expect(ctx.fillRects.find((r) => r.y === HEADER_HEIGHT)?.fillStyle).toBe("#0000ff");
   expect(ctx.fillRects.filter((r) => r.fillStyle === "#ff0000").length).toBe(2);
+});
+
+it("right-aligns a date under General alignment, as Excel does with every number", () => {
+  expect(cellAlign({}, 46023, "date")).toBe("right");
 });
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
@@ -434,29 +501,29 @@ it.each([
     "blits an exact device-pixel shift",
     { scrollTop: 100 },
     { scrollTop: 103 },
-    { x: 0, y: 297, w: 400, h: 3 },
+    { x: 0, y: 297, w: 400, h: 3, seam: "top" },
   ],
   [
     "blits a scroll right, leaving the exposed columns",
     { scrollLeft: 100 },
     { scrollLeft: 130 },
-    { x: 370, y: 0, w: 30, h: 300 },
+    { x: 370, y: 0, w: 30, h: 300, seam: "left" },
   ],
   [
     "blits a scroll left, leaving the exposed columns",
     { scrollLeft: 130 },
     { scrollLeft: 100 },
-    { x: 0, y: 0, w: 30, h: 300 },
+    { x: 0, y: 0, w: 30, h: 300, seam: "right" },
   ],
-])("%s", (_, prev, next, damage) => {
+] as const)("%s", (_, prev, next, damage) => {
   const blit = run_blit(prev, next);
   expect(blit.damage).toEqual(damage);
   expect(blit.draws).toHaveLength(damage ? 1 : 0);
 });
 
-it("repaints a sideways scroll in full when text can spill or a border shows", () => {
-  const layout = make_layout(text_columns([100, 100, 100]));
+it("repaints a sideways scroll in full when text can spill, and shifts borders", () => {
   const dense = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
+  const layout = make_layout(text_columns([20, 20, 20, 20, 20]));
   expect(sidewaysBlitSafe(dense, layout)).toBe(true);
   // Text beside an empty cell spills only as far as the painted window
   // reaches, so shifted pixels need not match the next full repaint.
@@ -465,18 +532,111 @@ it("repaints a sideways scroll in full when text can spill or a border shows", (
   expect(sidewaysBlitSafe({ ...dense, values }, layout)).toBe(false);
   // Not beside it when the empty cell's column is not the next one.
   expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values }, layout)).toBe(true);
+  // Text centered across a selection spans the cells beside it, as spilled text does.
+  const across = make_view(new Uint32Array(9), [{ align: "centerAcrossSelection" }], [0, 1, 2]);
+  expect(sidewaysBlitSafe(across, layout)).toBe(false);
+  // Borders shift with their cells; the strip grows past its seam instead.
   const bordered = make_view(
     new Uint32Array(9).fill(1),
     [{}, { border: { all: { color: "#000000" } } }],
     [0, 1, 2],
   );
-  expect(sidewaysBlitSafe(bordered, layout)).toBe(false);
+  expect(sidewaysBlitSafe(bordered, layout)).toBe(true);
 
   const sideways = run_blit({ scrollLeft: 100 }, { scrollLeft: 130 }, false);
   expect(sideways.damage).toBeUndefined();
   expect(sideways.draws).toHaveLength(0);
   const vertical = run_blit({ scrollTop: 100 }, { scrollTop: 103 }, false);
   expect(vertical.draws).toHaveLength(1);
+});
+
+// A border on the seam was half clipped at the canvas or gutter edge in the
+// frame the blit copied, so a bordered frame repaints the strip from the
+// nearest cell edge that no stroke on the seam reaches.
+it.each([
+  // Columns A to D span [0, 100), [100, 200), [200, 300) and [300, 400).
+  ["scroll right, seam on a column edge", { x: 300, w: 100, seam: "left" }, [202, 198]],
+  ["scroll right, seam inside a column", { x: 350, w: 50, seam: "left" }, [302, 98]],
+  ["scroll right, seam 1 px past an edge", { x: 301, w: 99, seam: "left" }, [202, 198]],
+  ["scroll left, seam on a column edge", { x: 0, w: 100, seam: "right" }, [0, 198]],
+  ["scroll left, no edge far enough", { x: 0, w: 399, seam: "right" }, [0, 400]],
+] as const)("grows a bordered sideways strip: %s", (_, at, [x, w]) => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const strip = { ...at, y: 0, h: 300 };
+  const bordered = make_view(
+    new Uint32Array(12).fill(1),
+    [{}, { border: { all: { color: "#000000" } } }],
+    [0, 1, 2, 3],
+  );
+  expect(render(bordered, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
+    x,
+    y: 0,
+    w,
+    h: 300,
+  });
+  // Without a border nothing straddles the seam, and the strip stays as it is.
+  const plain = make_view(new Uint32Array(12), [{}], [0, 1, 2, 3]);
+  expect(render(plain, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
+    x: at.x,
+    y: 0,
+    w: at.w,
+    h: 300,
+  });
+});
+
+it.each([
+  // Below the 20 px header, rows 1 to 3 span [20, 44), [44, 68) and [68, 92).
+  ["scroll down, seam on a row edge", { y: 68, h: 232, seam: "top" }, [46, 254]],
+  ["scroll up, seam on a row edge", { y: 20, h: 24, seam: "bottom" }, [20, 46]],
+] as const)("grows a bordered vertical strip: %s", (_, at, [y, h]) => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const strip = { ...at, x: 0, w: 400 };
+  const bordered = make_view(
+    new Uint32Array(12).fill(1),
+    [{}, { border: { all: { color: "#000000" } } }],
+    [0, 1, 2, 3],
+  );
+  expect(render(bordered, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
+    x: 0,
+    y,
+    w: 400,
+    h,
+  });
+});
+
+it("strokes each kind of border line once a frame, whatever the cell count", () => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const thin = { color: "#1f4e79", width: 1 };
+  const thick = { color: "#c00000", width: 3 };
+  // Style 3's border is another object of the same kind as style 1's.
+  const view = make_view(
+    Uint32Array.from([1, 3, 2, 1, 1, 3, 2, 1, 1, 3, 2, 1]),
+    [{}, { border: { all: thin } }, { border: { all: thick } }, { border: { all: { ...thin } } }],
+    [0, 1, 2, 3],
+  );
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  const strokes = ctx.strokes.filter((stroke) => [thin.color, thick.color].includes(stroke.style));
+  expect(strokes.map((stroke) => [stroke.style, stroke.segments.length])).toEqual([
+    [thin.color, 9 * 4],
+    [thick.color, 3 * 4],
+  ]);
+});
+
+it("fills a run of equal fills side by side as one rectangle, under the text of its cells", () => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const band = "#d9e1f2";
+  // Row 1 fills A:D, row 2 fills A:B and D, row 3 has no fill.
+  const view = make_view(
+    Uint32Array.from([1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0]),
+    [{}, { backgroundColor: band }],
+    [0, 1, 2, 3],
+  );
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  expect(ctx.fillRects.filter((rect) => rect.fillStyle === band)).toEqual([
+    { x: 0, y: HEADER_HEIGHT, w: 400, h: ROW_HEIGHT, fillStyle: band },
+    { x: 0, y: HEADER_HEIGHT + ROW_HEIGHT, w: 200, h: ROW_HEIGHT, fillStyle: band },
+    { x: 300, y: HEADER_HEIGHT + ROW_HEIGHT, w: 100, h: ROW_HEIGHT, fillStyle: band },
+  ]);
 });
 
 it("paints only the cells and header labels inside a sideways strip", () => {
@@ -622,6 +782,256 @@ it("paints a number in its section's color, over the font color", () => {
     "#123456",
   ]);
   expect(color_of("1,200")).not.toBe("#ff0000");
+});
+
+// https://support.microsoft.com/en-us/office/underline-cell-contents-entire-cells-or-rows-on-a-worksheet-417059bf-a786-4654-b7da-a9c7a337d5cb
+it("draws Excel's double underline and its accounting underlines across the cell", () => {
+  const ctx = paint_column(
+    [
+      { underline: true },
+      { underline: "double" },
+      { underline: "singleAccounting" },
+      { underline: "doubleAccounting" },
+    ],
+    ["ab", "ab", "ab", "ab"],
+  );
+  // Underlines are 1 px rects inside the 100 px cell; gridlines run the whole canvas.
+  const lines = (row: number) => {
+    const top = HEADER_HEIGHT + row * ROW_HEIGHT;
+    return ctx.fillRects
+      .filter(
+        (rect) =>
+          rect.h === 1 && rect.x + rect.w <= 100 && rect.y >= top && rect.y < top + ROW_HEIGHT,
+      )
+      .map((rect) => ({ x: rect.x, w: rect.w, dy: rect.y - top }));
+  };
+  // The stub measures "ab" as 14 px; the cell is 100 px wide with 6 px of padding.
+  const single = lines(0)[0];
+  const accounting = lines(2)[0];
+  if (!single || !accounting) throw new Error("a single underline was not drawn");
+  expect(single).toEqual({ x: 6, w: 14, dy: expect.any(Number) });
+  expect(lines(1)).toEqual([single, { ...single, dy: single.dy + 2 }]);
+  expect(accounting).toEqual({ x: 6, w: 88, dy: expect.any(Number) });
+  expect(accounting.dy).toBeGreaterThan(single.dy);
+  expect(lines(3)).toEqual([accounting, { ...accounting, dy: accounting.dy + 2 }]);
+});
+
+it("draws a cell's diagonal borders from corner to corner", () => {
+  const ctx = paint_column([
+    { border: { diagonal: { color: "#ff0000", up: true, down: true } } },
+    { border: { diagonal: { color: "#00ff00" } } },
+  ]);
+  const bottom = HEADER_HEIGHT + ROW_HEIGHT;
+  expect(ctx.strokes.filter((stroke) => stroke.style === "#ff0000")).toEqual([
+    {
+      style: "#ff0000",
+      segments: [
+        { x0: 0, y0: HEADER_HEIGHT, x1: 100, y1: bottom },
+        { x0: 0, y0: bottom, x1: 100, y1: HEADER_HEIGHT },
+      ],
+    },
+  ]);
+  // A diagonal line that names no corner draws nothing, as in Excel.
+  expect(ctx.strokes.some((stroke) => stroke.style === "#00ff00")).toBe(false);
+});
+
+it("fills a cell with Excel's 8-pixel pattern tile in its pattern color over its background", () => {
+  const tiles: RecordingCtx[] = [];
+  const offscreen = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+  Object.defineProperty(globalThis, "OffscreenCanvas", {
+    configurable: true,
+    value: class {
+      getContext() {
+        const tile = make_recording_ctx();
+        tiles.push(tile);
+        return tile;
+      }
+    },
+  });
+  try {
+    const ctx = make_recording_ctx();
+    ctx.createPattern = (tile: unknown) => ({ tile });
+    const view: VisibleWindowView = {
+      ...make_view(Uint32Array.from([1, 0, 0]), [
+        {},
+        { patternStyle: "darkVertical", patternColor: "#ff0000", backgroundColor: "#ffff00" },
+      ]),
+      cols: [0],
+    };
+    const canvas = ctx as unknown as CanvasRenderingContext2D;
+    paintFrame(
+      canvas,
+      view,
+      make_layout(text_columns([100])),
+      make_theme(),
+      UNIFORM_VIEWPORT,
+      1,
+      NO_RENDERERS,
+    );
+    const [tile] = tiles;
+    expect(ctx.fillRects).toContainEqual({
+      x: 0,
+      y: HEADER_HEIGHT,
+      w: 100,
+      h: ROW_HEIGHT,
+      fillStyle: expect.objectContaining({ tile: expect.anything() }),
+    });
+    // Vertical Stripe: two pattern-colored columns of every four, on a full yellow tile.
+    expect(tile?.fillRects[0]).toEqual({ x: 0, y: 0, w: 8, h: 8, fillStyle: "#ffff00" });
+    const stripes = tile?.fillRects.slice(1).filter((rect) => rect.fillStyle === "#ff0000") ?? [];
+    expect(stripes).toHaveLength(32);
+    expect(new Set(stripes.map((rect) => rect.x))).toEqual(new Set([0, 1, 4, 5]));
+  } finally {
+    if (offscreen) Object.defineProperty(globalThis, "OffscreenCanvas", offscreen);
+    else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+  }
+});
+
+it.each([
+  {
+    name: "runs a linear Fill Effects gradient at its angle across the cell",
+    gradient: { degree: 90 },
+    // 90° runs from the top edge to the bottom one.
+    lines: [[50, HEADER_HEIGHT, 50, HEADER_HEIGHT + ROW_HEIGHT]],
+  },
+  {
+    name: "shades a From center path gradient from the middle out to each edge",
+    gradient: { type: "path" as const, left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 },
+    lines: [
+      [0, HEADER_HEIGHT + 12, 0, HEADER_HEIGHT],
+      [0, HEADER_HEIGHT + 12, 0, HEADER_HEIGHT + ROW_HEIGHT],
+      [50, 0, 0, 0],
+      [50, 0, 100, 0],
+    ],
+  },
+])("$name", ({ gradient, lines }) => {
+  const stops = [
+    { position: 0, color: "#ffffff" },
+    { position: 1, color: "#4472c4" },
+  ];
+  const ctx = make_recording_ctx();
+  const gradients: { line: number[]; stops: [number, string][] }[] = [];
+  ctx.createLinearGradient = (...line: number[]) => {
+    const created = { line, stops: [] as [number, string][] };
+    gradients.push(created);
+    return { addColorStop: (offset: number, color: string) => created.stops.push([offset, color]) };
+  };
+  const view: VisibleWindowView = {
+    ...make_view(Uint32Array.from([1, 0, 0]), [{}, { gradientFill: { ...gradient, stops } }]),
+    cols: [0],
+  };
+  const canvas = ctx as unknown as CanvasRenderingContext2D;
+  paintFrame(
+    canvas,
+    view,
+    make_layout(text_columns([100])),
+    make_theme(),
+    UNIFORM_VIEWPORT,
+    1,
+    NO_RENDERERS,
+  );
+  expect(gradients.map((created) => created.line)).toEqual(lines.map((line) => [...line]));
+  for (const created of gradients) {
+    expect(created.stops).toEqual([
+      [0, "#ffffff"],
+      [1, "#4472c4"],
+    ]);
+  }
+});
+
+// Excel's Format Cells › Alignment options:
+// https://support.microsoft.com/en-us/office/align-or-rotate-text-in-a-cell-8b9d6b3a-1a2f-4ab5-9e61-81e3fd4bbe39
+// The painter of these options is excel-text-layout.ts, which a sheet
+// without them never loads.
+it("paints such text level until its painter loads, then tells the grid to repaint", async () => {
+  resetExcelTextLayoutForTest();
+  const installed = Promise.withResolvers<void>();
+  const stop = onExcelTextLayoutInstalled(installed.resolve);
+  const styles: CellStyle[] = [{ textRotation: 90 }, { align: "justify" }, { indent: 1 }];
+  const values = ["up", "aaaa bbbb cccc dddd", "plain"];
+  const level = paint_column(styles, values);
+  expect(level.rotations).toEqual([]);
+  expect(level.fillTexts.map((call) => call.text)).toContain("aaaa bbbb cccc dddd");
+
+  await installed.promise;
+  stop();
+  expect(paint_column(styles, values).rotations).toEqual([-Math.PI / 2]);
+});
+
+it("repeats Fill text and spreads Justify and Distributed lines to both edges, as Excel does", () => {
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
+  // A 100 px cell leaves 88 px for text: 12 characters at the stub's 7 px each.
+  const ctx = paint_column(
+    [{ align: "fill" }, { align: "justify" }, { align: "distributed" }],
+    ["ab", "aaaa bbbb cccc dddd", "aaaa bbbb cccc dddd"],
+  );
+  const row = (index: number) =>
+    ctx.fillTexts
+      .filter((call) => {
+        const top = HEADER_HEIGHT + index * ROW_HEIGHT;
+        return call.y > top && call.y < top + ROW_HEIGHT;
+      })
+      .map((call) => [call.text, call.x]);
+  expect(row(0)).toEqual([["abababababab", 6]]);
+  // The line that wraps spreads; Justify leaves a paragraph's last line as it is.
+  expect(row(1)).toEqual([
+    ["aaaa", 6],
+    ["bbbb", 66],
+    ["cccc dddd", 6],
+  ]);
+  expect(row(2)).toEqual([
+    ["aaaa", 6],
+    ["bbbb", 66],
+    ["cccc", 6],
+    ["dddd", 66],
+  ]);
+});
+
+it("centers text across the empty cells to its right that share Center Across Selection", () => {
+  // Row 1: the title in A, B empty with the same alignment, C empty without it.
+  const view = make_view(
+    Uint32Array.from([1, 1, 0, 0, 0, 0, 0, 0, 0]),
+    [{}, { align: "centerAcrossSelection" }],
+    [0, 1, 2],
+  );
+  (view.values as string[]).splice(0, 3, "Title", "", "");
+  const ctx = render(view, make_layout(text_columns([100, 100, 100])), UNIFORM_VIEWPORT);
+  const title = ctx.fillTexts.find((call) => call.text === "Title");
+  expect(title?.x).toBe(100);
+  expect(title?.clips).toContainEqual({ x: 0, y: HEADER_HEIGHT, w: 200, h: ROW_HEIGHT });
+  // No gridline crosses the centered title, as under spilled text.
+  const grid_line = make_theme().gridLine;
+  const crosses_title = ctx.fillRects.some(
+    (rect) =>
+      rect.fillStyle === grid_line &&
+      rect.w === 1 &&
+      rect.x === 99 &&
+      rect.y < HEADER_HEIGHT + ROW_HEIGHT &&
+      rect.y + rect.h > HEADER_HEIGHT,
+  );
+  expect(crosses_title).toBe(false);
+});
+
+it("turns text by its angle, stacks Vertical Text and shrinks text to fit, as Excel does", () => {
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
+  const ctx = paint_column(
+    [
+      { textRotation: 90 },
+      { textRotation: "vertical" },
+      { shrinkToFit: true },
+      { shrinkToFit: true },
+    ],
+    ["up", "ab", "abcdefghijklmnopqrstuvwxyz", "fits"],
+  );
+  expect(ctx.rotations).toEqual([-Math.PI / 2]);
+  // One letter under the other in a 7 px column at the cell's left padding.
+  const letters = ctx.fillTexts.filter((call) => call.text === "a" || call.text === "b");
+  expect(letters.map((call) => call.x)).toEqual([9.5, 9.5]);
+  expect((letters[1]?.y ?? 0) - (letters[0]?.y ?? 0)).toBeCloseTo(13 * 1.2);
+  // 26 letters are 182 px wide in 88 px of room, so 13 px text draws at 13 × 88 / 182 px.
+  const font_of = (text: string) => ctx.fillTexts.find((call) => call.text === text)?.font;
+  expect(font_of("abcdefghijklmnopqrstuvwxyz")).toStartWith(`${(13 * 88) / 182}px`);
+  expect(font_of("fits")).toBe(DEFAULT_THEME.font);
 });
 
 function invert(css: string): string {

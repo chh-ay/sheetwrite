@@ -74,6 +74,8 @@ describe("command glyphs", () => {
       getHyperlink: () => ({ id: "l1" }),
       getCommandState: () => ({ disabled: true }),
       canPasteVisibleRows: () => true,
+      // A cell outside every pivot, so the cell menu opens, not the PivotTable menu.
+      getPivots: () => [],
     } as unknown as Grid;
     const menu = new ContextMenu(host, {}, DEFAULT_THEME, {} as GridActions, grid);
     menu.open({ cell: { sheet: "s1", row: 0, col: 0 }, clientX: 10, clientY: 10 });

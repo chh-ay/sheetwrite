@@ -123,6 +123,24 @@ function gear(teeth: number, outer: number, root: number, cx = 12, cy = 12): str
   return `M${corners.join(" ")}Z`;
 }
 
+/**
+ * Orientation's letter A, its feet 7 units apart from (`x`, `y`) times
+ * `scale`, turned `degrees` counterclockwise about that foot, as the text it
+ * turns would be.
+ */
+function turned_letter_a(x: number, y: number, degrees: number, scale = 1): string[] {
+  const radians = (degrees * Math.PI) / 180;
+  const point = (across: number, up: number): string => {
+    const turned_across = scale * (across * Math.cos(radians) - up * Math.sin(radians));
+    const turned_up = scale * (across * Math.sin(radians) + up * Math.cos(radians));
+    return `${+(x + turned_across).toFixed(2)} ${+(y - turned_up).toFixed(2)}`;
+  };
+  return [
+    `M${point(0, 0)} ${point(3.5, 9.5)} ${point(7, 0)}`,
+    `M${point(1.4, 3.8)} ${point(5.6, 3.8)}`,
+  ];
+}
+
 export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   // History, clipboard and search.
   [
@@ -238,6 +256,21 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["fontShrink", [LETTER_A, LETTER_A_BAR, "m15.5 5 3 3 3-3"]],
     ["clearFormat", ["M5 5h10", "M10 5v14", "m14 14 6 6", "m20 14-6 6"]],
     ["separator", ["M12 4v16"]],
+    // Orientation (Home › Alignment, whose row has no room for all five):
+    // the letter turned as the text will be, and an arrow the way it reads.
+    ["angleCounterclockwise", [...turned_letter_a(7, 20, 45), "M12 12 20 4", "M17 4h3v3"]],
+    ["angleClockwise", [...turned_letter_a(3, 9, -45), "m12 12 8 8", "M20 17v3h-3"]],
+    [
+      "verticalText",
+      [
+        ...turned_letter_a(3, 11, 0, 0.85),
+        ...turned_letter_a(3, 20.5, 0, 0.85),
+        "M16.5 4v16",
+        "m13.5 17 3 3 3-3",
+      ],
+    ],
+    ["rotateTextUp", [...turned_letter_a(12, 20, 90), "M17 20V4", "m14 7 3-3 3 3"]],
+    ["rotateTextDown", [...turned_letter_a(2.5, 4, -90), "M17 4v16", "m14 17 3 3 3-3"]],
   ],
   // Alignment and merging.
   [
@@ -258,6 +291,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [CELL_EDGES, guide("M12 5v14"), "M10.5 12h-4m2-2-2 2 2 2", "M13.5 12h4m-2-2 2 2-2 2"],
     ],
     ["mergeAndCenter", [CELL_EDGES, "M8.5 9h7M7 12.5h10M9.5 16h5"]],
+    // Indent: the text lines step in from the left edge, and the arrow says
+    // which way the next step moves them.
+    ["decreaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M7.5 9.5 4.5 12l3 2.5"]],
+    ["increaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M4.5 9.5 7.5 12l-3 2.5"]],
   ],
   // Borders: dotted guides, solid applied edges.
   [
@@ -356,6 +393,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M7.9 16.1a2.8 2.8 0 0 0 3.96.24l2.1-2.1a2.8 2.8 0 0 0-3.96-3.96l-1.19 1.19",
         "M10.7 13.3a2.8 2.8 0 0 0-3.96-.24l-2.1 2.1a2.8 2.8 0 0 0 3.96 3.96l1.19-1.19",
         "M14.5 3.5h6v6M20.5 3.5l-5 5",
+      ],
+    ],
+    // Number Format…: a value cell holding ".00", the format it sets.
+    [
+      "pivotNumberFormat",
+      [
+        frame(3, 6, 18, 12),
+        bold("M8 15.5h.01"),
+        "M12.5 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5ZM17 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5Z",
       ],
     ],
   ],
@@ -521,6 +567,8 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // a chevron, and a funnel beside it once the column is filtered, as in Excel.
     ["filterArrow", ["m7.5 10 4.5 4.5 4.5-4.5"]],
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
+    // Hide Selected Items: the funnel with a minus, the items it takes out.
+    ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -757,6 +805,33 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M16 9h5.5m-2-2 2 2-2 2M21.5 16H16m2-2-2 2 2 2",
       ],
     ],
+    // Design › Report Layout, continued: outline form gives each field its
+    // own column and each item its own row; Repeat All Item Labels fills the
+    // outer column, Do Not Repeat leaves its repeats dotted.
+    ["pivotOutlineForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M15.5 14.5h3"]],
+    [
+      "pivotRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3M5.5 11h3M5.5 14.5h3",
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    [
+      "pivotNoRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3",
+        guide("M5.5 11h3M5.5 14.5h3"),
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    // Design › Blank Rows: Subtotals' two groups with a tinted blank line
+    // between them, or closed up with the removed line dotted below.
+    ["pivotBlankRows", [tint("M4 11h16v3H4Z"), "M4 4.5h16M8 8h12M4 17h16M8 20.5h12"]],
+    ["pivotNoBlankRows", ["M4 4.5h16M8 8h12M4 11.5h16M8 15h12", guide("M4 19h16")]],
+    // Analyze › Field Headers: the pivot with its header row tinted.
+    ["pivotFieldHeaders", [tint("M4 4h16v5H4Z"), PIVOT_GRID, "M6 6.5h6"]],
   ],
   // Dashboards and version history.
   [
@@ -949,37 +1024,38 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m12.25 15.75 3.5 3.5",
       ],
     ],
+    // Fill Down and Fill Right: the first cell, tinted, copied along its
+    // column or row, as Auto Fill Options draws the source cell.
+    [
+      "fillDown",
+      [
+        tint("M4 3.5h8V9H4Z"),
+        "M4 3.5h8V20H4ZM4 9h8M4 14.5h8",
+        "M17.5 4.5V19m-2.5-2.5 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    [
+      "fillRight",
+      [
+        tint("M3.5 4H9v8H3.5Z"),
+        "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
+        "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
+      ],
+    ],
+    // Move "Field": the field's chip, as Remove draws it, with an arrow up and down.
+    [
+      "pivotMoveField",
+      [
+        tint(frame(3, 9, 11, 6)),
+        frame(3, 9, 11, 6),
+        "M6 12h5",
+        "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
+      ],
+    ],
     // PivotTable Analyze › Select: the pivot with the part each option selects tinted.
     ["selectPivotLabelsValues", [tint("M4 9h16v11H4Z"), PIVOT_GRID]],
     ["selectPivotValues", [tint("M9 9h11v11H9Z"), PIVOT_GRID]],
     ["selectPivotLabels", [tint("M9 4h11v5H9ZM4 9h5v11H4Z"), PIVOT_GRID]],
     ["selectPivotEntire", [tint("M4 4h16v16H4Z"), PIVOT_GRID]],
-    // Design › Report Layout, continued: outline form gives each field its
-    // own column and each item its own row; Repeat All Item Labels fills the
-    // outer column, Do Not Repeat leaves its repeats dotted.
-    ["pivotOutlineForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M15.5 14.5h3"]],
-    [
-      "pivotRepeatLabels",
-      [
-        "M4 4h16v16H4ZM10 4v16",
-        "M5.5 7.5h3M5.5 11h3M5.5 14.5h3",
-        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
-      ],
-    ],
-    [
-      "pivotNoRepeatLabels",
-      [
-        "M4 4h16v16H4ZM10 4v16",
-        "M5.5 7.5h3",
-        guide("M5.5 11h3M5.5 14.5h3"),
-        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
-      ],
-    ],
-    // Design › Blank Rows: Subtotals' two groups with a tinted blank line
-    // between them, or closed up with the removed line dotted below.
-    ["pivotBlankRows", [tint("M4 11h16v3H4Z"), "M4 4.5h16M8 8h12M4 17h16M8 20.5h12"]],
-    ["pivotNoBlankRows", ["M4 4.5h16M8 8h12M4 11.5h16M8 15h12", guide("M4 19h16")]],
-    // Analyze › Field Headers: the pivot with its header row tinted.
-    ["pivotFieldHeaders", [tint("M4 4h16v5H4Z"), PIVOT_GRID, "M6 6.5h6"]],
   ],
 ];
