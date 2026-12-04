@@ -1,4 +1,9 @@
-import type { CellScalar, CellStyle, PackedCellBlock } from "@sheetwrite/core";
+import {
+  type CellScalar,
+  type CellStyle,
+  type PackedCellBlock,
+  shortDateFormat,
+} from "@sheetwrite/core";
 
 import type { QueryBatch, QueryColumn } from "./types.js";
 
@@ -21,15 +26,10 @@ const TAG_DATE = 4;
 const TAG_DATE_TIME = 5;
 const TAG_ERROR = 6;
 
-// Style table entries for each output cell kind.
+// Style table entries every output has; the short date of each locale in use follows them.
 const STYLE_PLAIN = 0;
-const STYLE_DATE = 1;
-const STYLE_DATE_TIME = 2;
-const STYLE_TABLE: CellStyle[] = [
-  {},
-  { numberFormat: "yyyy-mm-dd" },
-  { numberFormat: "yyyy-mm-dd hh:mm:ss" },
-];
+const STYLE_DATE_TIME = 1;
+const DATE_TIME_FORMAT = "yyyy-mm-dd hh:mm:ss";
 
 /** Query cell error codes become the worksheet error that Excel shows for the same failure. */
 const WORKSHEET_ERRORS: Readonly<Record<string, string>> = {
@@ -60,36 +60,39 @@ function date_time_serial(micros: bigint): number {
   return date_serial(days) + (value - days * MICROS_PER_DAY) / MICROS_PER_DAY;
 }
 
-/**
- * Writes the cell at `row` of a mixed column into `values` and `style_ids` at
- * `offset`, and returns the error code of an error cell.
- */
+/** The packed block's cells, and the style a date of the column being written gets. */
+interface OutputCells {
+  readonly values: CellScalar[];
+  readonly style_ids: number[];
+  date_style: number;
+}
+
+/** Writes the cell at `row` of a mixed column into `cells` at `offset`, and returns the error code of an error cell. */
 function write_mixed_cell(
   column: Extract<QueryColumn, { type: "mixed" }>,
   row: number,
-  values: CellScalar[],
-  style_ids: number[],
+  cells: OutputCells,
   offset: number,
 ): string | undefined {
   const index = column.indexes[row] ?? 0;
 
   switch (column.tags[row]) {
     case TAG_NUMBER:
-      values[offset] = column.numbers[index] ?? null;
+      cells.values[offset] = column.numbers[index] ?? null;
       return undefined;
     case TAG_LOGICAL:
-      values[offset] = bit(column.logical, index);
+      cells.values[offset] = bit(column.logical, index);
       return undefined;
     case TAG_TEXT:
-      values[offset] = text(column.text, column.offsets, index);
+      cells.values[offset] = text(column.text, column.offsets, index);
       return undefined;
     case TAG_DATE:
-      values[offset] = date_serial(column.dates[index] ?? 0);
-      style_ids[offset] = STYLE_DATE;
+      cells.values[offset] = date_serial(column.dates[index] ?? 0);
+      cells.style_ids[offset] = cells.date_style;
       return undefined;
     case TAG_DATE_TIME:
-      values[offset] = date_time_serial(column.dateTimes[index] ?? 0n);
-      style_ids[offset] = STYLE_DATE_TIME;
+      cells.values[offset] = date_time_serial(column.dateTimes[index] ?? 0n);
+      cells.style_ids[offset] = STYLE_DATE_TIME;
       return undefined;
     case TAG_ERROR:
       return column.errorPool[index] ?? "";
@@ -98,50 +101,65 @@ function write_mixed_cell(
   }
 }
 
-/** Writes the valid cell at `row` of a typed column into `values` and `style_ids` at `offset`. */
+/** Writes the valid cell at `row` of a typed column into `cells` at `offset`. */
 function write_typed_cell(
   column: Exclude<QueryColumn, { type: "mixed" }>,
   row: number,
-  values: CellScalar[],
-  style_ids: number[],
+  cells: OutputCells,
   offset: number,
 ): void {
   switch (column.type) {
     case "number":
-      values[offset] = column.values[row] ?? null;
+      cells.values[offset] = column.values[row] ?? null;
       return;
     case "logical":
-      values[offset] = bit(column.values, row);
+      cells.values[offset] = bit(column.values, row);
       return;
     case "text":
-      values[offset] = text(column.bytes, column.offsets, row);
+      cells.values[offset] = text(column.bytes, column.offsets, row);
       return;
     case "date":
-      values[offset] = date_serial(column.values[row] ?? 0);
-      style_ids[offset] = STYLE_DATE;
+      cells.values[offset] = date_serial(column.values[row] ?? 0);
+      cells.style_ids[offset] = cells.date_style;
       return;
     case "dateTime":
-      values[offset] = date_time_serial(column.values[row] ?? 0n);
-      style_ids[offset] = STYLE_DATE_TIME;
+      cells.values[offset] = date_time_serial(column.values[row] ?? 0n);
+      cells.style_ids[offset] = STYLE_DATE_TIME;
   }
 }
 
 /**
  * Lays out a header row and the data rows of `batch` as one packed block. Cell
- * errors become worksheet error formulas; dates use worksheet serials with a
- * date format. A result with no rows keeps one empty data row, so the output
+ * errors become worksheet error formulas; dates use worksheet serials in the
+ * short date of their column's locale, as Excel loads a date in the system's
+ * short date. A result with no rows keeps one empty data row, so the output
  * table keeps its identity.
+ *
+ * @param locales - The `numberLocale` of the sheet column each output column lands in.
  */
-export function packOutput(batch: QueryBatch): PackedCellBlock {
+export function packOutput(
+  batch: QueryBatch,
+  locales: readonly (string | undefined)[],
+): PackedCellBlock {
   const col_count = batch.columns.length;
   const data_rows = Math.max(batch.rowCount, 1);
   const row_count = data_rows + 1;
-  const values: CellScalar[] = new Array(row_count * col_count).fill(null);
-  const style_ids: number[] = new Array(row_count * col_count).fill(STYLE_PLAIN);
+  const style_table: CellStyle[] = [{}, { numberFormat: DATE_TIME_FORMAT }];
+  const cells: OutputCells = {
+    values: new Array(row_count * col_count).fill(null),
+    style_ids: new Array(row_count * col_count).fill(STYLE_PLAIN),
+    date_style: STYLE_PLAIN,
+  };
   const formulas: Array<[number, string]> = [];
 
   batch.columns.forEach((column, col) => {
-    values[col] = column.name;
+    cells.values[col] = column.name;
+    const date_format = shortDateFormat(locales[col]);
+    cells.date_style = style_table.findIndex((style) => style.numberFormat === date_format);
+    if (cells.date_style < 0) {
+      cells.date_style = style_table.length;
+      style_table.push({ numberFormat: date_format });
+    }
 
     // Error rows are sorted, so one cursor walks them beside the row loop.
     let next_error = 0;
@@ -151,12 +169,12 @@ export function packOutput(batch: QueryBatch): PackedCellBlock {
       let error: string | undefined;
 
       if (column.type === "mixed") {
-        error = write_mixed_cell(column, row, values, style_ids, offset);
+        error = write_mixed_cell(column, row, cells, offset);
       } else if (column.errorRows[next_error] === row) {
         error = column.errorPool[column.errorCodes[next_error] ?? 0] ?? "";
         next_error += 1;
       } else if (bit(column.validity, row)) {
-        write_typed_cell(column, row, values, style_ids, offset);
+        write_typed_cell(column, row, cells, offset);
       }
 
       if (error !== undefined) {
@@ -168,9 +186,9 @@ export function packOutput(batch: QueryBatch): PackedCellBlock {
   return {
     rowCount: row_count,
     colCount: col_count,
-    values,
+    values: cells.values,
     ...(formulas.length > 0 ? { formulas } : {}),
-    styleTable: STYLE_TABLE,
-    styleIds: style_ids,
+    styleTable: style_table,
+    styleIds: cells.style_ids,
   };
 }

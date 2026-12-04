@@ -840,6 +840,28 @@ fn pivot_status_reports_no_output_when_a_source_cell_blocks_the_anchor() {
 }
 
 #[test]
+fn pivot_extents_report_the_blocked_output_past_the_last_row() {
+    const SOURCE_ROWS: usize = 12;
+    const OUTPUT_COLS: usize = 32;
+    let (mut store, source, _) = fixture(SOURCE_ROWS);
+    let short = store.add_sheet(OUTPUT_COLS, 1);
+    let payload = fixture_pivot(source, SOURCE_ROWS, &[SUM]).numbers();
+
+    assert!(store.set_pivots(short, &payload, vec!["pivot".into()]));
+    store.recompute(short);
+    assert_eq!(store.pivot_status(short)[STATUS_ERROR], spill_status());
+
+    // The same pivot on a tall enough sheet installs exactly that range.
+    let (mut tall_store, tall_source, tall) = fixture(SOURCE_ROWS);
+    install(&mut tall_store, tall_source, tall, SOURCE_ROWS, &[SUM]);
+    let status = tall_store.pivot_status(tall);
+    assert_eq!(
+        store.pivot_extents(short),
+        [status[STATUS_ROWS], status[STATUS_ROWS + 1]]
+    );
+}
+
+#[test]
 fn pivot_memory_stats_release_cache_when_definition_is_removed() {
     const ROWS: usize = 600;
     // Each source row keeps two group ids and one value contribution.

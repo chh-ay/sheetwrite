@@ -20,6 +20,7 @@ import {
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
 
 import { fitColumnsToHost, flashCells } from "../lib/grid-view.js";
+import { shareLiveWorkbook } from "../lib/live-workbook.js";
 
 declare global {
   interface Window {
@@ -35,6 +36,8 @@ export type RoundTrip = Awaited<ReturnType<typeof roundTripFormatting>>;
 export interface FormattingBudget {
   /** Styles the revenue pair, B3:C3, and flashes it. */
   styleTarget(style: Partial<CellStyle>): void;
+  /** Selects B3:C3 and opens Format Cells, as Ctrl+1 does. */
+  formatTarget(): void;
   /** Exports the current edits to XLSX, decodes them and compares. */
   roundTrip(): Promise<RoundTrip>;
   dispose(): void;
@@ -58,13 +61,19 @@ export async function startFormattingBudget(
   const pieces = [createNameBox(formulaHost, grid), createFormulaBar(formulaHost, grid)];
   window.__sheetwriteFormattingGrid = grid;
   const stop_theme = observeSiteTheme(() => grid.replaceTheme(theme()));
+  const withdraw_workbook = shareLiveWorkbook(grid);
   return {
     styleTarget(style) {
       grid.styleRange(FORMATTING_TARGET, style);
       flashCells(grid, [FORMATTING_TARGET]);
     },
+    formatTarget() {
+      grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
+      grid.actions.formatCells();
+    },
     roundTrip: () => roundTripFormatting(grid),
     dispose() {
+      withdraw_workbook();
       stop_theme();
       for (const piece of pieces) piece.destroy();
       grid.destroy();

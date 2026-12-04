@@ -31,6 +31,7 @@ export const SHEET_FIELD_WORDS: Readonly<Record<Exclude<keyof Sheet, "id"> | "or
   merges: "merged cells",
   frozenRows: "frozen rows",
   frozenCols: "frozen columns",
+  activeCell: "active cell",
   tables: "tables",
   charts: "charts",
   pivots: "PivotTables",
@@ -43,6 +44,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
 > = {
   namedRanges: "defined names",
   calculation: "calculation options",
+  defaultFont: "default font",
   dataModel: "data model",
   queries: "queries",
   externalLinks: "links to other workbooks",

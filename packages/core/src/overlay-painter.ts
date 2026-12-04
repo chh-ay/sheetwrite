@@ -18,6 +18,13 @@ import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import { hasInputMessage, hasListDropdown } from "./validation-rule.js";
 
+/** Excel's empty PivotTable covers 3 columns and 18 rows from its anchor, A3:C20 on a new sheet. */
+const PIVOT_PLACEHOLDER_COLS = 3;
+const PIVOT_PLACEHOLDER_ROWS = 18;
+/** Inset of the empty PivotTable's text from its box, in CSS px. */
+const PIVOT_PLACEHOLDER_PADDING = 8;
+/** Excel's instruction in an empty PivotTable. */
+const PIVOT_PLACEHOLDER_HINT = "To build a report, choose fields from the PivotTable Field List";
 const PRESENCE_LABEL_HEIGHT = 18;
 const PRESENCE_LABEL_MIN_WIDTH = 28;
 const PRESENCE_LABEL_MAX_WIDTH = 160;
@@ -446,6 +453,7 @@ export class OverlayPainter {
   private last_auto_filter: AutoFilter | undefined;
   private last_validation_rules: Sheet["validationRules"];
   private last_filters: Sheet["filters"];
+  private last_pivots: Sheet["pivots"];
   private last_search_active = -1;
   private last_editing = false;
   private last_fill_present = false;
@@ -457,6 +465,16 @@ export class OverlayPainter {
   private last_auto_fill_target: SelRect | null = null;
   /** Excel's tip beside the dragged fill handle; made on the first drag. */
   private tip_element: HTMLDivElement | null = null;
+  /** The fill handle, outside the pool (see `paint_fill_handle`). */
+  private fill_handle_element: HTMLDivElement | null = null;
+  /** Whether this paint drew the fill handle. */
+  private fill_handle_painted = false;
+  /** Whether the handle's element shows, kept here so a paint reads no attribute. */
+  private fill_handle_shown = false;
+  /** What the handle's element was last given, so a paint writes only changes. */
+  private fill_handle_color = "";
+  private fill_handle_x = Number.NaN;
+  private fill_handle_y = Number.NaN;
   /** The Auto Fill Options button; made after the first fill. */
   private auto_fill_button: HTMLButtonElement | null = null;
 
@@ -584,6 +602,11 @@ export class OverlayPainter {
       this.paint_fill_preview(theme, sheet, contentTop, scrollLeft);
       this.paint_fill_handle(theme, contentTop, scrollLeft);
     }
+    if (!this.fill_handle_painted && this.fill_handle_shown && this.fill_handle_element) {
+      this.fill_handle_element.hidden = true;
+      this.fill_handle_shown = false;
+    }
+    this.fill_handle_painted = false;
 
     this.paint_fill_tip();
     this.paint_auto_fill_button(theme, contentTop, scrollLeft, clientW, clientH);
@@ -592,6 +615,7 @@ export class OverlayPainter {
     const frame = { contentTop, scrollLeft, clientW, clientH };
     this.paint_filter_buttons(sheet, frame);
     this.paint_pivot_buttons(frame);
+    this.paint_pivot_placeholders(theme, sheet, contentTop, scrollLeft, clientW, clientH);
     this.paint_validation(theme, contentTop, scrollLeft, clientW, clientH);
     this.hide_surplus();
     this.hide_surplus_presence_labels();
@@ -740,6 +764,7 @@ export class OverlayPainter {
       auto_filter === this.last_auto_filter &&
       validation_rules === this.last_validation_rules &&
       filters === this.last_filters &&
+      sheet.pivots === this.last_pivots &&
       search_active === this.last_search_active &&
       editing === this.last_editing &&
       fill_present === this.last_fill_present &&
@@ -770,6 +795,7 @@ export class OverlayPainter {
     this.last_auto_filter = auto_filter;
     this.last_validation_rules = validation_rules;
     this.last_filters = filters;
+    this.last_pivots = sheet.pivots;
     this.last_search_active = search_active;
     this.last_editing = editing;
     this.last_fill_present = fill_present;
@@ -1580,17 +1606,40 @@ export class OverlayPainter {
   private paint_fill_handle(theme: Theme, content_top: number, scroll_left: number): void {
     const fill_handle = this.deps.fillHandleScreen(content_top, scroll_left);
     if (!fill_handle || this.deps.isEditing()) return;
+    // Scrolled away from the selection, the handle is not drawn at all, so a
+    // scroll writes nothing to it.
+    const { x, y } = fill_handle;
+    if (x < -3 || y < -3 || x > this.paint_client_w + 3 || y > this.paint_client_h + 3) return;
 
-    const sq = this.acquire_rect(
-      fill_handle.x - 3,
-      fill_handle.y - 3,
-      6,
-      6,
-      theme.selectionBorder,
-      theme.selectionBorder,
-    );
-    sq.className = "sheetwrite-fill-handle";
-    sq.style.cursor = "crosshair";
+    // Its own element, moved only by `translate`: a pooled box changes its
+    // left and top as it is reused, and a handle that follows the selection
+    // must make no layout shift (and no layout). `translate` composes with
+    // the touch screen's `transform: scale(2)`.
+    let handle = this.fill_handle_element;
+    if (!handle) {
+      handle = document.createElement("div");
+      handle.className = "sheetwrite-fill-handle";
+      handle.style.cssText =
+        "position:absolute;left:0;top:0;width:6px;height:6px;box-sizing:border-box;pointer-events:none;cursor:crosshair;outline-offset:-1px;outline-width:1.5px;outline-style:solid";
+      this.overlay.appendChild(handle);
+      this.fill_handle_element = handle;
+    }
+    // Written only when they change: many paints (an edit, a value arriving) leave it in place.
+    if (!this.fill_handle_shown) {
+      handle.hidden = false;
+      this.fill_handle_shown = true;
+    }
+    if (this.fill_handle_color !== theme.selectionBorder) {
+      this.fill_handle_color = theme.selectionBorder;
+      handle.style.background = theme.selectionBorder;
+      handle.style.outlineColor = theme.selectionBorder;
+    }
+    if (this.fill_handle_x !== fill_handle.x || this.fill_handle_y !== fill_handle.y) {
+      this.fill_handle_x = fill_handle.x;
+      this.fill_handle_y = fill_handle.y;
+      handle.style.translate = `${fill_handle.x - 3}px ${fill_handle.y - 3}px`;
+    }
+    this.fill_handle_painted = true;
   }
 
   /** Excel's tip beside the dragged fill handle: the value the last cell will get. */
@@ -1811,6 +1860,59 @@ export class OverlayPainter {
     for (const button of this.deps.pivotButtons()) {
       const row = this.deps.toViewRow(button.row);
       if (row !== null) this.paint_filter_button(row, button.col, button.filtered, true, frame);
+    }
+  }
+
+  /**
+   * Excel's empty PivotTable: until a field is added, a box over the cells
+   * the report will take, with its name and how to start it.
+   */
+  private paint_pivot_placeholders(
+    theme: Theme,
+    sheet: Sheet,
+    content_top: number,
+    scroll_left: number,
+    client_w: number,
+    client_h: number,
+  ): void {
+    if (sheet.kind === "dashboard") return;
+    for (const pivot of sheet.pivots ?? []) {
+      if (pivot.rows.length > 0 || pivot.columns.length > 0 || pivot.values.length > 0) continue;
+      // The report filter rows, one per Filters field and a blank row after
+      // them, stay above the box, as the engine lays them out.
+      const filters = pivot.filters?.length ?? 0;
+      const top = pivot.anchor.row + (filters === 0 ? 0 : filters + 1);
+      const first = this.deps.toViewRow(top);
+      const last_row = Math.min(top + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
+      const last_col =
+        Math.min(pivot.anchor.col + PIVOT_PLACEHOLDER_COLS, sheet.columns.length) - 1;
+      const last = this.deps.toViewRow(last_row);
+      if (first === null || last === null || last_col < pivot.anchor.col) continue;
+      const start = this.deps.screenRect(first, pivot.anchor.col, content_top, scroll_left);
+      const end = this.deps.screenRect(last, last_col, content_top, scroll_left);
+      const width = end.x + end.w - start.x;
+      const height = end.y + end.h - start.y;
+      if (start.x >= client_w || start.y >= client_h || start.x + width <= 0) continue;
+      if (start.y + height <= theme.headerHeight) continue;
+
+      const box = this.acquire_rect(start.x, start.y, width, height, theme.bg, theme.gridLine);
+      box.className = "sheetwrite-pivot-placeholder";
+      box.style.outlineWidth = "1px";
+      box.setAttribute("aria-hidden", "true");
+      // The name on the second row, the hint below it, as in Excel's empty report.
+      const lines: ReadonlyArray<readonly [number, number, string]> = [
+        [start.y + start.h, start.h, pivot.name],
+        [start.y + start.h * 2, height - start.h * 2, PIVOT_PLACEHOLDER_HINT],
+      ];
+      for (const [top, line_height, text] of lines) {
+        const line = this.acquire_rect(start.x, top, width, line_height, "", "transparent");
+        line.style.outlineStyle = "none";
+        line.style.font = theme.font;
+        line.style.color = theme.fg;
+        line.style.paddingLeft = `${PIVOT_PLACEHOLDER_PADDING}px`;
+        line.setAttribute("aria-hidden", "true");
+        line.textContent = text;
+      }
     }
   }
 

@@ -15,6 +15,7 @@ import {
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
+  type SavedQuery,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { SyncCoordinator } from "../src/sync-entry.js";
@@ -495,6 +496,34 @@ describe("restore external links", () => {
     alice.grid.undo();
     expect(alice.grid.store.getWorkbook().externalLinks).toEqual([link(9)]);
     expect(value(alice.grid, "data", 2, 0)).toBe(9);
+  });
+});
+
+describe("restore saved queries", () => {
+  it("brings back the earlier queries, and undo puts back the current ones", async () => {
+    const query = (id: string, name: string): SavedQuery => ({
+      id,
+      name,
+      source: { kind: "host", sourceId: id, columns: [{ id: "code", name: "Code", type: "text" }] },
+      steps: [],
+    });
+    const { archive, alice } = await session();
+    await edit(alice, [{ op: "setQuery", query: query("regions", "Regions") }]);
+    const version = await archive.saveVersion("Queried", "alice", 0);
+    await edit(alice, [
+      { op: "setQuery", query: query("regions", "Areas") },
+      { op: "setQuery", query: query("sales", "Sales") },
+    ]);
+
+    const outcome = await restore(archive, alice, version.id, { kind: "workbook" });
+    expect(outcome.status).toBe("applied");
+    expect(alice.grid.store.getWorkbook().queries).toEqual([query("regions", "Regions")]);
+
+    alice.grid.undo();
+    expect(alice.grid.store.getWorkbook().queries).toEqual([
+      query("regions", "Areas"),
+      query("sales", "Sales"),
+    ]);
   });
 });
 

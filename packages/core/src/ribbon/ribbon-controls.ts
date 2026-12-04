@@ -25,6 +25,7 @@ import {
   type RibbonMenuSpec,
   type RibbonPlacementSpec,
 } from "./command-spec.js";
+import { pivotInsertForm } from "./pivot-insert-form.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon-colors.js";
 import { steppedZoom, ZOOM_RESET, zoomLabel } from "./ribbon-model.js";
 import { focusInSurface, type RibbonPopup } from "./ribbon-popup.js";
@@ -750,7 +751,8 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     save.className = "sheetwrite-button";
     save.dataset.variant = "primary";
     save.textContent = "OK";
-    form.append(choices, location, error, save);
+    const source = pivotInsertForm(context.grid, `${group}-data`);
+    form.append(source.data, choices, location, source.model, error, save);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -762,6 +764,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
         message = await spec.submit(
           context.grid,
           existing.checked ? { kind: "cell", text: field.value } : { kind: "new-sheet" },
+          source.choice(),
         );
       } catch (cause) {
         // A failed panel-chunk load must reach the user, not become an unhandled rejection.
