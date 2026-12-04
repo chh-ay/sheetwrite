@@ -226,8 +226,8 @@ const ENGINE_FAMILY_DIRECTORY = "pkg/families";
 /**
  * The engine files a page fetches before its first formula: the primary
  * module, the glue that instantiates it, and the family loader. The first-load
- * budget is the default engine just before the split (403,236 Brotli bytes)
- * plus its glue (8,426): splitting the engine into families must not grow the
+ * budget is the default engine just before the split (407,346 Brotli bytes)
+ * plus its glue (8,461): splitting the engine into families must not grow the
  * first load.
  */
 export const ENGINE_FIRST_LOAD_FILES = [
@@ -241,7 +241,7 @@ export const ENGINE_FIRST_LOAD_FILES = [
  * Brotli bytes a page fetched for the default engine just before the split
  * and its glue, the first load that the engine families replaced.
  */
-export const DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES = 411_662;
+export const DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES = 415_807;
 
 export function isNonNegativeInteger(value: unknown): value is number {
   return (

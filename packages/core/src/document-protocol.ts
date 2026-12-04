@@ -4,12 +4,16 @@ import {
   isCellFontFamily,
   isCellIndent,
   isCellNumberFormat,
+  isCellPatternStyle,
   isCellTextRotation,
+  isCellUnderline,
   isCellVerticalAlign,
   MAX_CELL_INDENT,
   MAX_FONT_FAMILY_LENGTH,
+  MAX_GRADIENT_STOPS,
   MAX_NUMBER_FORMAT_LENGTH,
   MAX_TEXT_ROTATION,
+  sanitizeGradientFill,
 } from "./cell-style-fields.js";
 import {
   MAX_CHART_SERIES,
@@ -18,6 +22,7 @@ import {
   validSheetCharts,
 } from "./chart-definition.js";
 import {
+  conditionalPredicateProblem,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
@@ -1120,6 +1125,7 @@ function validate_cell_border(
   path: string,
   errors: DocumentValidationError[],
   read: FieldReader,
+  diagonal = false,
 ): void {
   const border = record_at(value, path, errors);
   if (!border) return;
@@ -1132,6 +1138,9 @@ function validate_cell_border(
   if (style !== undefined && !["solid", "dashed", "dotted"].includes(String(style))) {
     invalid(errors, `${path}.style`, "Border style is invalid");
   }
+  if (diagonal) {
+    for (const key of ["up", "down"]) optional_boolean(border, key, path, errors, read);
+  }
 }
 
 function validate_cell_style(
@@ -1142,12 +1151,35 @@ function validate_cell_style(
 ): void {
   const style = record_at(value, path, errors);
   if (!style) return;
-  for (const key of ["bold", "italic", "underline", "strikethrough", "wrap", "shrinkToFit"]) {
+  for (const key of ["bold", "italic", "strikethrough", "wrap", "shrinkToFit"]) {
     optional_boolean(style, key, path, errors, read);
   }
 
-  for (const key of ["color", "backgroundColor"]) {
+  const underline = read(style, "underline");
+  if (underline !== undefined && !isCellUnderline(underline)) {
+    invalid(
+      errors,
+      `${path}.underline`,
+      "underline must be a boolean, double, singleAccounting, or doubleAccounting",
+    );
+  }
+
+  for (const key of ["color", "backgroundColor", "patternColor"]) {
     optional_string(style, key, path, errors, read);
+  }
+
+  const pattern_style = read(style, "patternStyle");
+  if (pattern_style !== undefined && !isCellPatternStyle(pattern_style)) {
+    invalid(errors, `${path}.patternStyle`, "patternStyle must be one of Excel's pattern styles");
+  }
+
+  const gradient_fill = read(style, "gradientFill");
+  if (gradient_fill !== undefined && !sanitizeGradientFill(gradient_fill)) {
+    invalid(
+      errors,
+      `${path}.gradientFill`,
+      `gradientFill must have 1-${MAX_GRADIENT_STOPS} #RRGGBB stops at positions from 0 to 1`,
+    );
   }
 
   const font_size = read(style, "fontSize");
@@ -1215,10 +1247,10 @@ function validate_cell_style(
   if (borders !== undefined) {
     const border_record = record_at(borders, `${path}.border`, errors);
     if (border_record) {
-      for (const side of ["all", "top", "right", "bottom", "left"]) {
+      for (const side of ["all", "top", "right", "bottom", "left", "diagonal"]) {
         const border = read(border_record, side);
         if (border !== undefined) {
-          validate_cell_border(border, `${path}.border.${side}`, errors, read);
+          validate_cell_border(border, `${path}.border.${side}`, errors, read, side === "diagonal");
         }
       }
     }
@@ -1389,7 +1421,8 @@ function validate_conditional_predicate(
       );
     }
   } else {
-    invalid(errors, `${path}.kind`, "Conditional format predicate kind is invalid");
+    const problem = conditionalPredicateProblem(predicate);
+    if (problem !== undefined) invalid(errors, path, problem);
   }
 }
 
@@ -1857,6 +1890,10 @@ function validate_workbook_table_shape(
   }
 }
 
+/** Excel's smallest and largest sheet zoom: 10 % and 400 %. */
+const MIN_SHEET_ZOOM = 0.1;
+const MAX_SHEET_ZOOM = 4;
+
 /**
  * `walked` is given when the JSON-safety walk accepted `value` in this
  * validation, with no code run since: its cells may then be accepted by
@@ -1908,6 +1945,37 @@ function validate_sheet_shape(
     if (cell) {
       require_non_negative_integer(cell, "row", `${path}.activeCell`, errors);
       require_non_negative_integer(cell, "col", `${path}.activeCell`, errors);
+    }
+  }
+
+  const zoom = ownValue(sheet, "zoom");
+  if (
+    zoom !== undefined &&
+    (!finite_number(zoom) || zoom < MIN_SHEET_ZOOM || zoom > MAX_SHEET_ZOOM)
+  ) {
+    invalid(errors, `${path}.zoom`, `zoom must be from ${MIN_SHEET_ZOOM} to ${MAX_SHEET_ZOOM}`);
+  }
+
+  optional_boolean(sheet, "rightToLeft", path, errors);
+  const split = ownValue(sheet, "split");
+  if (split !== undefined) {
+    const split_record = record_at(split, `${path}.split`, errors);
+    if (split_record) {
+      for (const key of ["x", "y"]) {
+        const offset = ownValue(split_record, key);
+        if (!finite_number(offset) || offset < 0) {
+          invalid(errors, `${path}.split.${key}`, `${key} must be finite and non-negative`);
+        }
+      }
+      const top_left = ownValue(split_record, "topLeftCell");
+      const top_left_record =
+        top_left === undefined
+          ? undefined
+          : record_at(top_left, `${path}.split.topLeftCell`, errors);
+      if (top_left_record) {
+        require_non_negative_integer(top_left_record, "row", `${path}.split.topLeftCell`, errors);
+        require_non_negative_integer(top_left_record, "col", `${path}.split.topLeftCell`, errors);
+      }
     }
   }
 
@@ -2078,7 +2146,7 @@ function validate_sheet_shape(
       // so a cell's three path strings are built only to report the errors a
       // path-free pass already found.
       const error_count = errors.length;
-      validate_cell_shape(cell_entry, "", errors);
+      validate_cell_shape(cell_entry, "", errors, valid_styles);
       if (errors.length === error_count) return;
       errors.length = error_count;
       validate_cell_shape(cell_entry, `${block_path}.cells[${cell_index}]`, errors);
@@ -2096,10 +2164,12 @@ function validate_operation_sheet_id(
   require_string(operation, "sheet", path, errors, true);
 }
 
+/** `valid_styles`, when given, holds style objects already accepted; each is checked once. */
 function validate_cell_shape(
   entry: unknown,
   path: string,
   errors: DocumentValidationError[],
+  valid_styles?: Set<unknown>,
 ): void {
   const cell = record_at(entry, path, errors);
   if (!cell) return;
@@ -2107,7 +2177,10 @@ function validate_cell_shape(
   require_non_negative_integer(cell, "colOffset", path, errors);
   validate_cell_value_shape(ownValue(cell, "value"), `${path}.value`, errors);
   const style = ownValue(cell, "style");
-  if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
+  if (style === undefined || valid_styles?.has(style)) return;
+  const error_count = errors.length;
+  validate_cell_style(style, `${path}.style`, errors);
+  if (errors.length === error_count) valid_styles?.add(style);
 }
 
 /**
@@ -3928,6 +4001,7 @@ function validate_json_safe_snapshot(
       ...sheet,
       merges: merges.length > 0 ? merges : undefined,
       activeCell: sheet.activeCell && { ...sheet.activeCell },
+      split: sheet.split && structuredClone(sheet.split),
       conditionalFormats: sheet.conditionalFormats
         ? sheet.conditionalFormats.map((rule) => structuredClone(rule))
         : undefined,
@@ -3968,6 +4042,7 @@ function validate_json_safe_snapshot(
 
     if (normalized_sheet.merges === undefined) delete normalized_sheet.merges;
     if (normalized_sheet.activeCell === undefined) delete normalized_sheet.activeCell;
+    if (normalized_sheet.split === undefined) delete normalized_sheet.split;
     if (normalized_sheet.conditionalFormats === undefined)
       delete normalized_sheet.conditionalFormats;
     if (normalized_sheet.hyperlinks === undefined) delete normalized_sheet.hyperlinks;

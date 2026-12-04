@@ -27,12 +27,8 @@ import { storeFunctions } from "./functions/registry.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
-import {
-  contextMenuModule,
-  customEditorModule,
-  type LazyModule,
-  validationEditorModule,
-} from "./lazy-ui.js";
+import type { LazyModule } from "./lazy-module.js";
+import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
