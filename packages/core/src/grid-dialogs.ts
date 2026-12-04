@@ -1,3 +1,4 @@
+import type * as DialogCode from "./dialog.js";
 import type { DialogHost } from "./dialog.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
@@ -49,6 +50,23 @@ export function dialogHostOf(grid: Grid): DialogHost | undefined {
  */
 export function gridAlert(grid: Grid, title: string, message: string): void {
   alerts.get(grid)?.(title, message);
+}
+
+/** Each grid's load of the dialog code; see {@link dialogCodeOf}. */
+const dialog_code = new WeakMap<Grid, () => Promise<typeof DialogCode>>();
+
+export function registerDialogCode(grid: Grid, load: () => Promise<typeof DialogCode>): void {
+  dialog_code.set(grid, load);
+}
+
+/**
+ * How `grid` loads the dialog code, for a lazy chunk that builds a dialog of
+ * its own (the conditional-format rule dialogs). The grid's load keeps the
+ * code in one chunk of its own in every bundler; a load from the lazy chunk
+ * would make bundlers copy it into every dialog's chunk.
+ */
+export function dialogCodeOf(grid: Grid): (() => Promise<typeof DialogCode>) | undefined {
+  return dialog_code.get(grid);
 }
 
 export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {

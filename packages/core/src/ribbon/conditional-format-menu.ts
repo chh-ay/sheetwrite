@@ -7,7 +7,7 @@
 import { shiftA1Refs } from "../a1.js";
 import type { RuleDialogSpec } from "../conditional-format-dialog.js";
 import { ruleOverAreas } from "../conditional-format.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
 import { selectionRanges } from "../panels/chart-model.js";
 import { selectionCell } from "../selection.js";
 import { rangesIntersect } from "../store/ranges.js";
@@ -102,10 +102,11 @@ function dialog_item(
     keyTip: key_tip,
     run: async (grid) => {
       const host = dialogHostOf(grid);
+      const load = dialogCodeOf(grid);
       const target = selection_target(grid);
-      if (host === undefined || target === null) return;
-      const dialogs = await import("../conditional-format-dialog.js");
-      const answer = await dialogs.ruleDialog(host, spec);
+      if (host === undefined || load === undefined || target === null) return;
+      const [code, rules] = await Promise.all([load(), import("../conditional-format-dialog.js")]);
+      const answer = await rules.ruleDialog(code, host, spec);
       if (answer === null) return;
       add_rule(grid, target, build(answer.values, answer.choice, target), answer.style);
     },

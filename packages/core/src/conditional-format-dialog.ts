@@ -2,11 +2,27 @@
 // Formatting › Highlight Cells Rules and Top/Bottom Rules open: a prompt, the
 // value boxes or a choice, and "with" one of Excel's preset formats. They load
 // with the first one opened.
+//
+// The dialog code is the grid's (`dialogCodeOf`, grid-dialogs.ts), never a
+// static import: that would put it, and the fields it shares a chunk with,
+// into this chunk too, and bundlers would then copy that shared chunk into
+// every dialog's own.
 
-import { dialogField, dialogTextBox } from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type * as DialogCode from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { CellStyle } from "./types/cell.js";
+
+/** A label over its control, as `dialogField` (dialog-fields.ts) draws it. */
+function labelled(label: string, control: HTMLElement): HTMLLabelElement {
+  const wrapper = document.createElement("label");
+  wrapper.className = "sheetwrite-dialog-field";
+  const text = document.createElement("span");
+  text.className = "sheetwrite-dialog-label";
+  text.textContent = label;
+  wrapper.append(text, control);
+  return wrapper;
+}
 
 /** One value box of a rule dialog. */
 export interface RuleDialogValue {
@@ -56,11 +72,13 @@ const PRESETS: readonly (readonly [string, CellStyle])[] = [
 const MAX_VALUE_LENGTH = 8_192;
 
 /**
- * Open the dialog `spec` describes. It resolves to the boxes' values, the
- * choice and the format, or to null on Cancel. OK keeps the dialog open
- * while a box is empty or a rank is out of range, with Excel's message.
+ * Open the dialog `spec` describes with the grid's dialog code `dialogs`. It
+ * resolves to the boxes' values, the choice and the format, or to null on
+ * Cancel. OK keeps the dialog open while a box is empty or a rank is out of
+ * range, with Excel's message.
  */
 export async function ruleDialog(
+  dialogs: typeof DialogCode,
   host: DialogHost,
   spec: RuleDialogSpec,
 ): Promise<RuleDialogResult | null> {
@@ -73,16 +91,19 @@ export async function ruleDialog(
   const row = document.createElement("div");
   row.className = "sheetwrite-dialog-row";
   const boxes = spec.values.map((field) => {
-    const box = dialogTextBox(field.value, MAX_VALUE_LENGTH) as HTMLInputElement;
+    const box = document.createElement("input");
+    box.className = "sheetwrite-dialog-control sheetwrite-input";
+    box.maxLength = MAX_VALUE_LENGTH;
+    box.value = field.value;
     if (field.max !== undefined) {
       box.inputMode = "numeric";
       box.setAttribute("aria-valuemin", "1");
       box.setAttribute("aria-valuemax", String(field.max));
     }
-    const labelled = dialogField(field.label, box);
+    const wrapper = labelled(field.label, box);
     if (field.label === "") box.setAttribute("aria-label", spec.prompt);
-    if (field.suffix !== undefined) labelled.append(field.suffix);
-    row.append(labelled);
+    if (field.suffix !== undefined) wrapper.append(field.suffix);
+    row.append(wrapper);
     return { field, box };
   });
   const choice =
@@ -95,7 +116,7 @@ export async function ruleDialog(
     PRESETS.map(([label], index) => [String(index), label] as const),
     "0",
   );
-  row.append(dialogField(spec.with ?? "with", preset));
+  row.append(labelled(spec.with ?? "with", preset));
   const error = document.createElement("p");
   error.className = "sheetwrite-dialog-error";
   error.setAttribute("role", "alert");
@@ -116,7 +137,7 @@ export async function ruleDialog(
     return null;
   };
 
-  const dialog = openDialog(host, {
+  const dialog = dialogs.openDialog(host, {
     title: spec.title,
     body,
     buttons: [
