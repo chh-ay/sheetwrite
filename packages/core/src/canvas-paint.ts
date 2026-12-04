@@ -1,5 +1,7 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
+import { conditionalDraw } from "./conditional-draw-slot.js";
+import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
@@ -1264,7 +1266,7 @@ export function paintFrame(
     }
   }
   // Over every cell's fill, as Excel draws borders.
-  stroke_borders(ctx, state);
+  stroke_borders(ctx, state, theme.automaticBorder);
 
   // Gridlines are filled one-pixel rectangles, not stroked lines: a long
   // stroked line is not rasterized the same at every offset, so a line copied
@@ -1542,7 +1544,7 @@ function paint_cell_content(
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  effective: CellStyle,
+  effective: CellStyle & ConditionalPaint,
   x: number,
   y: number,
   w: number,
@@ -1556,6 +1558,16 @@ function paint_cell_content(
 ): void {
   const column = layout.columns[col];
 
+  const zoom = layout.zoom ?? 1;
+  // Data bars and icons: a window style carries them only once this thread
+  // has their drawing (`conditional-draw-slot.ts`). A bar lies over the
+  // fills and under the borders, which are stroked last.
+  const painter =
+    effective.conditionalBar || effective.conditionalIcon ? conditionalDraw.current : undefined;
+  if (effective.conditionalBar && painter) {
+    painter.paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
+  }
+
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
   if (custom?.dom || layout.domRendererColumns?.[col] === 1) return;
   if (custom?.canvas) {
@@ -1567,6 +1579,15 @@ function paint_cell_content(
   }
 
   if (value === null || value === "") return;
+
+  // An icon set's icon sits at the cell's left; the text keeps the rest.
+  if (effective.conditionalIcon && painter) {
+    painter.paintConditionalIcon(ctx, effective.conditionalIcon, [x, y, h], zoom);
+    const icon_w = painter.iconWidth(h, zoom);
+    x += icon_w;
+    w -= icon_w;
+  }
+  if (effective.hideValue) return;
 
   const effective_font = fontFor(theme, effective, layout.zoom ?? 1, state.fontCache);
   apply_font(ctx, state, effective_font);
@@ -1599,7 +1620,6 @@ function paint_cell_content(
 
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
-  const zoom = layout.zoom ?? 1;
   const font_px =
     effective.fontSize === undefined
       ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
@@ -1915,17 +1935,17 @@ function queue_line(
  * Stroke the frame's queued border lines: one path per kind of line, by
  * colour, width and dash, however many style objects describe that kind.
  */
-function stroke_borders(ctx: Ctx, state: PaintState): void {
+function stroke_borders(ctx: Ctx, state: PaintState, automatic: string): void {
   if (state.borders.size === 0) return;
   const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
   for (const [side, lines] of state.borders) {
-    const key = `${side.color ?? "#000000"} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const key = `${side.color ?? automatic} ${side.width ?? 1} ${side.style ?? "solid"}`;
     const kind = kinds.get(key);
     if (kind === undefined) kinds.set(key, { side, runs: [lines] });
     else kind.runs.push(lines);
   }
   for (const { side, runs } of kinds.values()) {
-    ctx.strokeStyle = side.color ?? "#000000";
+    ctx.strokeStyle = side.color ?? automatic;
     ctx.lineWidth = side.width ?? 1;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);

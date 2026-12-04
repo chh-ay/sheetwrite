@@ -33,6 +33,26 @@ export const META_STEM = "__sheetwrite_meta__";
 /** First cell of that sheet, which marks it as Sheetwrite's metadata. */
 export const META_MARKER = "sheetwrite-workbook-metadata-v1";
 
+/**
+ * Excel's sheet print names: XLSX writes them with the `_xlnm.` prefix and a
+ * `localSheetId`, and Name Manager lists them without it, scoped to the sheet.
+ */
+const SHEET_PRINT_NAMES = ["Print_Area", "Print_Titles"] as const;
+
+/** Excel's spelling of `name` when it is a sheet print name, which Excel matches in any case. */
+export function sheetPrintName(name: string): string | undefined {
+  const key = name.toLowerCase();
+  return SHEET_PRINT_NAMES.find((candidate) => candidate.toLowerCase() === key);
+}
+
+/** A sheet view's zoom at 100 %, and Excel's smallest and largest zoom, in percent. */
+export const FULL_ZOOM_PERCENT = 100;
+export const MIN_ZOOM_PERCENT = 10;
+export const MAX_ZOOM_PERCENT = 400;
+
+/** A split's position is in twentieths of a point, 15 to a CSS pixel at 96 DPI. */
+export const TWIPS_PER_PIXEL = 15;
+
 const PX_PER_POINT = 96 / 72;
 
 /**

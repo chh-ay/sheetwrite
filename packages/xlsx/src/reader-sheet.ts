@@ -1,7 +1,13 @@
-import type { SheetSnapshot } from "@sheetwrite/core";
+import type { SheetSnapshot, SheetSplit } from "@sheetwrite/core";
 import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core/codec";
 
 import { type CellRect, parseCellReference } from "./cell-reference.js";
+import {
+  FULL_ZOOM_PERCENT,
+  MAX_ZOOM_PERCENT,
+  MIN_ZOOM_PERCENT,
+  TWIPS_PER_PIXEL,
+} from "./format.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
 import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
@@ -9,13 +15,13 @@ import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
 import { ingestWorksheetRows } from "./reader-rows.js";
-import { parseValidation, parseConditionalFormats, xmlHasDescendant } from "./reader-rules.js";
+import { hasConditionalFormats, parseConditionalFormats, parseValidation } from "./reader-rules.js";
 import { parseTables, parseSortState } from "./reader-tables.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { ParsedStyles } from "./styles.js";
-import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren, xmlLocalName } from "./xml.js";
+import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 type RowGroups = NonNullable<SheetSnapshot["rowGroups"]>;
 
@@ -169,32 +175,42 @@ export async function parseSheet(
     tab_color_argb && /^[\dA-Fa-f]{8}$/u.test(tab_color_argb)
       ? `#${tab_color_argb.slice(2).toUpperCase()}`
       : undefined;
-  if (view && xmlBoolean(xmlAttribute(view, "rightToLeft"))) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: "Right-to-left worksheet view presentation was dropped",
-      sheet: reference.name,
-    });
-  }
-  if (
-    view &&
-    [xmlAttribute(view, "zoomScale"), xmlAttribute(view, "zoomScaleNormal")].some(
-      (value) => value !== undefined && value !== "100",
-    )
-  ) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: "Worksheet zoom presentation was dropped",
-      sheet: reference.name,
-    });
-  }
-  if (pane && pane_state === "split") {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: "Split-pane worksheet view presentation was dropped",
-      sheet: reference.name,
-    });
-  }
+  const right_to_left = view !== undefined && xmlBoolean(xmlAttribute(view, "rightToLeft"));
+  // `zoomScale` is the zoom of the view the sheet shows; Sheetwrite shows the Normal view.
+  const view_kind = view ? xmlAttribute(view, "view") : undefined;
+  const zoom_percent = Number(
+    (view &&
+      xmlAttribute(
+        view,
+        view_kind === undefined || view_kind === "normal" ? "zoomScale" : "zoomScaleNormal",
+      )) ??
+      FULL_ZOOM_PERCENT,
+  );
+  const zoom =
+    Number.isInteger(zoom_percent) &&
+    zoom_percent >= MIN_ZOOM_PERCENT &&
+    zoom_percent <= MAX_ZOOM_PERCENT &&
+    zoom_percent !== FULL_ZOOM_PERCENT
+      ? zoom_percent / FULL_ZOOM_PERCENT
+      : undefined;
+  // A pane without a state is a split, as without frozen panes.
+  const split_x = pane && !frozen ? Number(xmlAttribute(pane, "xSplit") ?? 0) : 0;
+  const split_y = pane && !frozen ? Number(xmlAttribute(pane, "ySplit") ?? 0) : 0;
+  const split_top_left_reference = pane ? xmlAttribute(pane, "topLeftCell") : undefined;
+  const split_top_left = split_top_left_reference
+    ? parseCellReference(split_top_left_reference)
+    : undefined;
+  const split: SheetSplit | undefined =
+    (pane_state === undefined || pane_state === "split") &&
+    split_x >= 0 &&
+    split_y >= 0 &&
+    split_x + split_y > 0
+      ? {
+          x: split_x / TWIPS_PER_PIXEL,
+          y: split_y / TWIPS_PER_PIXEL,
+          ...(split_top_left ? { topLeftCell: split_top_left } : {}),
+        }
+      : undefined;
 
   const validation_collection = xmlChild(root, "dataValidations");
   const validations = validation_collection
@@ -210,7 +226,13 @@ export async function parseSheet(
     });
     validations.length = MAX_VALIDATION_RULES;
   }
-  const conditional_formats = parseConditionalFormats(root, styles, reference.name, context);
+  const conditional_formats = parseConditionalFormats(
+    root,
+    styles,
+    reference.name,
+    context,
+    reference.relationship.target,
+  );
   const sort_state = parseSortState(root, styles, context, reference.name);
 
   const relationships = packageFile.relationships(reference.relationship.target);
@@ -247,17 +269,6 @@ export async function parseSheet(
   }
   assertResource(context, "maxRowsPerSheet", max_row + 1);
   assertResource(context, "maxColumnsPerSheet", max_col + 1);
-
-  const extension_list = xmlChild(root, "extLst");
-  const has_conditional_format_extensions =
-    extension_list !== undefined && xmlHasDescendant(extension_list, "conditionalFormattings");
-  if (has_conditional_format_extensions) {
-    emitWarning(context, {
-      code: "format-loss",
-      message: "Extended conditional formatting is unsupported and was dropped",
-      sheet: reference.name,
-    });
-  }
 
   const comments = parseComments(
     packageFile,
@@ -331,6 +342,9 @@ export async function parseSheet(
     ...(frozen_rows > 0 ? { frozenRows: frozen_rows } : {}),
     ...(frozen_cols > 0 ? { frozenCols: frozen_cols } : {}),
     ...(active_cell ? { activeCell: active_cell } : {}),
+    ...(zoom !== undefined ? { zoom } : {}),
+    ...(right_to_left ? { rightToLeft: true } : {}),
+    ...(split ? { split } : {}),
     ...(tab_color ? { tabColor: tab_color } : {}),
     validations,
     conditionalFormats: conditional_formats,
@@ -340,14 +354,11 @@ export async function parseSheet(
     hyperlinks,
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
-    hasConditionalFormatting: root.children.some(
-      (child) => xmlLocalName(child.name) === "conditionalFormatting",
-    ),
+    hasConditionalFormatting: hasConditionalFormats(root),
     hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
     hasValidationCollection: Boolean(validation_collection),
     hasComments: comments.present,
     hasHyperlinks: hyperlink_collection !== undefined,
-    hasConditionalFormatExtensions: has_conditional_format_extensions,
   };
 }
