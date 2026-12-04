@@ -261,28 +261,35 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
 /// A slicer or timeline click changes only a pivot's row filters (#1068):
 /// the cache keeps its groups and moves the rows the new filters add or
 /// drop, and the output matches a pivot built with those filters. Row `r`
-/// of the fixture sells `r`, so a date filter on Sales keeps a run of rows.
+/// of the fixture sells `r`, so a filter on Sales picks rows by number.
 #[test]
 fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
     const ROWS: usize = 60;
-    let all_quarters: [f64; 3] = [0.0, 1.0, 2.0];
-    let two_quarters: [f64; 2] = [0.0, 1.0];
-    // Each case's filters and grand total: quarters 0 and 1 of rows 1 to 60
-    // (two quarter columns), or every quarter of rows 10 to 20.
-    let cases: [(&str, &[(usize, &[f64])], &[(usize, f64, f64)], &str, usize); 2] = [
-        ("keep-list", &[(QUARTER, &two_quarters)], &[], "1220", 3),
+    let sales = |from: usize| (from..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let (every_sale, from_11) = (sales(1), sales(11));
+    let every_day = [(SALES, 1.0, ROWS as f64)];
+    // Each case moves rows 1 to 10 out; the date range also leaves out the
+    // day after its last, so its total lacks 60 too.
+    type Filters<'a> = (&'a [(usize, &'a [f64])], &'a [(usize, f64, f64)]);
+    let cases: [(&str, Filters, Filters, &str); 2] = [
+        (
+            "keep-list",
+            (&[(SALES, &every_sale)], &[]),
+            (&[(SALES, &from_11)], &[]),
+            "1775",
+        ),
         (
             "date range",
-            &[(QUARTER, &all_quarters)],
-            &[(SALES, 10.0, 20.0)],
-            "165",
-            4,
+            (&[], &every_day),
+            (&[], &[(SALES, 11.0, 59.0)]),
+            "1715",
         ),
     ];
-    for (case, filters, date_filters, total, total_col) in cases {
+    for (case, (filters, date_filters), changed_filters, total) in cases {
         let (mut store, source, output) = fixture(ROWS);
         let first = PivotPayload {
-            filters: &[(QUARTER, &all_quarters)],
+            filters,
+            date_filters,
             ..fixture_pivot(source, ROWS, &[SUM])
         };
         assert!(store.set_pivots(output, &first.numbers(), vec!["pivot".into()]));
@@ -290,8 +297,8 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         let built = store.pivot_aggregate_updates(output, 0);
 
         let changed = PivotPayload {
-            filters,
-            date_filters,
+            filters: changed_filters.0,
+            date_filters: changed_filters.1,
             ..fixture_pivot(source, ROWS, &[SUM])
         };
         assert!(store.set_pivots(output, &changed.numbers(), vec!["pivot".into()]));
@@ -299,11 +306,7 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         // A rebuild would restart the count below the first build's.
         let updates = store.pivot_aggregate_updates(output, 0);
         assert!(updates > built, "{case}: no rebuild");
-        assert_eq!(
-            shown(&store, output, 4, total_col),
-            total,
-            "{case}: grand total"
-        );
+        assert_eq!(shown(&store, output, 4, 4), total, "{case}: grand total");
 
         let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
         let rebuilt = PivotPayload {

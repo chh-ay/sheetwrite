@@ -184,6 +184,9 @@ A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
 shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
+A change to the filters alone updates the pivot in place: only the source
+rows the new filters add or drop move, unless they are more than a quarter of
+the rows, when building the pivot again costs less.
 
 ## Styles
 
@@ -251,6 +254,7 @@ grid.removePivot("sales-by-region");
 | `values` | Aggregated fields: `SUM`, `COUNT`, `AVERAGE`, `MIN`, `MAX`, `COUNTA` or `DISTINCTCOUNT`. These use the `PIVOTBY` semantics. `SUM` and `AVERAGE` round the exact sum one time. `PIVOTBY` rounds after each value, so the results can be different. A pivot with a model source can also show a measure: `{ measure: id }`. A value's `name` replaces its "Sum of Field" caption; as in Excel, a name equal to a source field's name is refused with "PivotTable field name already exists." |
 | `filters` | Keep-lists: a source row contributes only if its value is in the list. |
 | `labelFilters` | Excel's Label Filters on row and column fields: `{ field, op, value, to? }`, where `op` is `eq`, `neq`, `beginsWith`, `notBeginsWith`, `endsWith`, `notEndsWith`, `contains`, `notContains`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`. |
+| `dateFilters` | Excel's Date Filters › Between, as a timeline sets it, on any source field: `{ field, start, end }`, where `start` and `end` are the date serials of the first and last day kept. A row's time of day does not matter; text and blanks never pass. |
 | `valueFilters` | Excel's Value Filters on row and column fields: `{ field, valueField, op, value, to? }` with `op` `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`, or Top 10: `{ field, valueField, top: "top" \| "bottom", count, by: "items" \| "percent" \| "sum" }`. `valueField` is an index into `values`. |
 | `sort` | The label order of axis fields. Fields without a key sort ascending. |
 | `rowTotals` | The grand-total row at the bottom. Default `true`. |

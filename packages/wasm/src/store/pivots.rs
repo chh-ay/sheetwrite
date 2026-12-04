@@ -1745,10 +1745,11 @@ impl CellStore {
         }
 
         let pending = &mut pivot.pending;
-        match pivot.cache.as_mut() {
+        let updated = match pivot.cache.as_mut() {
             // Value filters and automatic grouping bounds depend on the whole
             // source, and a calculated field resolves its names against the
-            // headers, so those caches are rebuilt.
+            // headers, so those caches are rebuilt; so is a cache whose new
+            // filters move most of its rows.
             Some(cache)
                 if !pending.rebuild
                     && pivot.source == Some(rect)
@@ -1757,26 +1758,28 @@ impl CellStore {
                 if pending.headers {
                     cache.update_headers(&source);
                 }
-                if pending.refilter {
-                    cache.refilter(&pivot.saved.definition, &source);
+                let refiltered =
+                    !pending.refilter || cache.refilter(&pivot.saved.definition, &source);
+                if refiltered {
+                    pending.rows.sort_unstable();
+                    pending.rows.dedup();
+                    cache.update_rows(&pending.rows, &source);
                 }
-
-                pending.rows.sort_unstable();
-                pending.rows.dedup();
-                cache.update_rows(&pending.rows, &source);
+                refiltered
             }
-            _ => {
-                // Free the old cache before building the new one, and leave
-                // `None` when the build fails.
-                pivot.cache = None;
-                pivot.source = Some(rect);
-                let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
-                cache.name_measures(|id| {
-                    self.measure_by_id(id)
-                        .map(|measure| measure.to.column.clone())
-                });
-                pivot.cache = Some(cache);
-            }
+            _ => false,
+        };
+        if !updated {
+            // Free the old cache before building the new one, and leave
+            // `None` when the build fails.
+            pivot.cache = None;
+            pivot.source = Some(rect);
+            let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
+            cache.name_measures(|id| {
+                self.measure_by_id(id)
+                    .map(|measure| measure.to.column.clone())
+            });
+            pivot.cache = Some(cache);
         }
         Ok(())
     }
