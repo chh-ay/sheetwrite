@@ -81,7 +81,11 @@ function snapshot_columns(
         // still represents the metadata width; native edits remain authoritative.
         if (
           property === "width" &&
-          value === columnWidthPixels(columnWidthCharacters(meta_column.width))
+          value ===
+            columnWidthPixels(
+              columnWidthCharacters(meta_column.width, styles.digitWidth),
+              styles.digitWidth,
+            )
         )
           continue;
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });
@@ -284,6 +288,7 @@ export function buildWorkbookSheets(
     const native_notes = source.notes.map((note) => ({
       addr: { sheet: id, row: note.row, col: note.col },
       text: note.text,
+      ...(note.visible ? { visible: true } : {}),
     }));
     const notes = source.hasComments ? native_notes : (structuredClone(meta?.notes) ?? []);
     const hyperlinks = snapshot_hyperlinks(source, meta, id, order, sheet_ids, context);

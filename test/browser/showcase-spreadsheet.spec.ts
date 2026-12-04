@@ -406,7 +406,10 @@ test("the Data tab creates a list rule from another sheet and runs the query com
   const dialog = page.getByRole("dialog", { name: "Data Validation" });
   const allow = dialog.getByLabel("Allow");
   await expect(allow).toBeFocused();
-  await allow.selectOption("list");
+  // Typeahead: "l" opens the list on List, and Enter chooses it.
+  await page.keyboard.press("l");
+  await page.keyboard.press("Enter");
+  await expect(allow).toHaveText("List");
   // The Summary sheet lists the four regions in A2:A5.
   await dialog.getByLabel("Source").fill("=Summary!$A$2:$A$5");
   await dialog.getByRole("tab", { name: "Settings" }).focus();
@@ -1162,9 +1165,12 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   await expect(count).toHaveText("1 of 1");
   // Alt+H shows the options and focuses Within, as in Excel's dialog.
   await page.keyboard.press("Alt+h");
-  const within = page.locator(".sheetwrite-find-options select").first();
+  const within = page.getByRole("combobox", { name: "Within" });
   await expect(within).toBeFocused();
-  await within.selectOption("workbook");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(within).toHaveText("Workbook");
   await expect(count).toHaveText(/ of 2$/);
   // Alt+C ticks Match case: only the lower-case marker is left.
   await page.keyboard.press("Alt+c");
@@ -1657,6 +1663,29 @@ test("the try steps: a named range, a Date and Revenue line chart, dates through
   expect((await cell(page, "sales", 4, 3)).resolved).toBe(null);
   expect((await cell(page, "sales", 5, 3)).resolved).toBe(before.resolved);
 
+  // Create a table: Insert › Table over the orders, then its name selects its rows.
+  await open(page, 1_440, 900);
+  await select(page, "A1:G49");
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert", exact: true }).click();
+  await ribbon.getByRole("button", { name: "Table", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Create Table", exact: true })
+    .getByRole("button", { name: "OK", exact: true })
+    .click();
+  const tables = await page.evaluate(() =>
+    window.__sheetwriteSpreadsheetGrid?.store
+      .getWorkbook()
+      .sheets.find((sheet) => sheet.id === "sales")
+      ?.tables?.map((table) => table.name),
+  );
+  expect(tables).toEqual(["Table1"]);
+  await select(page, "Table1");
+  const selected = await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getSelection());
+  expect(selected?.kind === "range" && [selected.range.start.row, selected.range.end.row]).toEqual([
+    1, 48,
+  ]);
+
   await walk_theme_control(page, false);
 });
 
@@ -1672,7 +1701,7 @@ test.describe("on a phone", () => {
     await walk_theme_control(page, true);
   });
 
-  test("Insert › Chart shows the new chart selected, in the cells on screen and under no panel", async ({
+  test("Insert › Chart shows the new chart selected, in the cells on screen and under no panel, and touch reaches its menu and panel without a long press", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
@@ -1700,6 +1729,32 @@ test.describe("on a phone", () => {
     );
     expect(hits, JSON.stringify({ chart, points })).toEqual(points.map(() => true));
     await expect_chart_over_selection(page, 0);
+
+    // iOS opens no menu on a long press. A tap on the selected chart opens
+    // its menu, and the Edit chart button on its frame opens its panel.
+    const frame = page.locator("[data-chart-id]").first();
+    await frame.tap();
+    const menu = page.locator(".sheetwrite-context-menu");
+    await expect(menu.getByText("Delete chart")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await frame.getByRole("button", { name: "Edit chart" }).tap();
+    await expect(page.locator(".sheetwrite-panel")).toBeVisible();
+  });
+
+  test("a tap on the active cell opens the cell menu, as a right-click does", async ({ page }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await select(page, "C5");
+    const scroller = page.locator(".sheetwrite-scroller").first();
+    await scroller.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const target = await cell_middle(page, 4, 2);
+    await page.touchscreen.tap(target.x, target.y);
+    const menu = page.locator(".sheetwrite-context-menu");
+    await expect(menu.getByText("New Note")).toBeVisible();
+    expect(
+      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getActiveSheetCell()),
+    ).toEqual({ sheet: "sales", row: 4, col: 2 });
   });
 
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {

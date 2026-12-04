@@ -14,6 +14,7 @@ import {
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import {
   BASE_STYLES_BODY,
+  packageProblems,
   PACKAGE_REL,
   rawXlsx,
   type RawXlsxOptions,
@@ -68,10 +69,17 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
   });
 
-  it("drops Excel slicers and timelines and loads the #N/A names Excel writes for them", async () => {
+  it("keeps an Excel table slicer, drops a timeline over a missing PivotTable, and loads their #N/A names", async () => {
     await initSheetwrite();
     const office_2007 = "http://schemas.microsoft.com/office/2007/relationships";
     const office_2011 = "http://schemas.microsoft.com/office/2011/relationships";
+    const x14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+    const x15 = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+    const drawing_ns =
+      'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    // One shape per view, as Excel draws it: the view inside a graphic frame, with a fallback box.
+    const shape = (requires: string, uri: string, element: string, id: number, row: number) =>
+      `<mc:AlternateContent><mc:Choice Requires="${requires}"><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row + 8}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="${id}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${uri}">${element}</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></mc:Choice><mc:Fallback><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row + 8}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></mc:Fallback></mc:AlternateContent>`;
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
@@ -79,24 +87,42 @@ describe("raw spec-authored OOXML fidelity", () => {
           {
             name: "Raw",
             xml: worksheet(
-              '<dimension ref="A1:B1"/><sheetData><row r="1"><c r="A1" t="b"><f>ISNA(Slicer_Region)</f><v>1</v></c><c r="B1" t="e"><f>NativeTimeline_Date</f><v>#N/A</v></c></row></sheetData>',
+              '<dimension ref="A1:B5"/><sheetData><row r="1"><c r="A1" t="b"><f>ISNA(Slicer_Region)</f><v>1</v></c><c r="B1" t="e"><f>NativeTimeline_Date</f><v>#N/A</v></c></row>' +
+                '<row r="3"><c r="A3" t="inlineStr"><is><t>Region</t></is></c><c r="B3" t="inlineStr"><is><t>Amount</t></is></c></row>' +
+                '<row r="4"><c r="A4" t="inlineStr"><is><t>North</t></is></c><c r="B4"><v>1</v></c></row>' +
+                '<row r="5"><c r="A5" t="inlineStr"><is><t>South</t></is></c><c r="B5"><v>2</v></c></row></sheetData>' +
+                '<drawing r:id="rId3"/><tableParts count="1"><tablePart r:id="rId4"/></tableParts>' +
+                `<extLst><ext uri="{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}" xmlns:x15="${x15}"><x14:slicerList xmlns:x14="${x14}"><x14:slicer r:id="rId1"/></x14:slicerList></ext><ext uri="{7E03D99C-DC04-49d9-9315-930204A7B6E9}" xmlns:x15="${x15}"><x15:timelineRefs><x15:timelineRef r:id="rId2"/></x15:timelineRefs></ext></extLst>`,
             ),
             relationships:
               `<Relationship Id="rId1" Type="${office_2007}/slicer" Target="../slicers/slicer1.xml"/>` +
-              `<Relationship Id="rId2" Type="${office_2011}/timeline" Target="../timelines/timeline1.xml"/>`,
+              `<Relationship Id="rId2" Type="${office_2011}/timeline" Target="../timelines/timeline1.xml"/>` +
+              `<Relationship Id="rId3" Type="${TRANSITIONAL_REL}/drawing" Target="../drawings/drawing1.xml"/>` +
+              `<Relationship Id="rId4" Type="${TRANSITIONAL_REL}/table" Target="../tables/table3.xml"/>`,
           },
         ],
         workbookExtra:
-          '<definedNames><definedName name="NativeTimeline_Date">#N/A</definedName><definedName name="Slicer_Region">#N/A</definedName></definedNames>',
+          '<definedNames><definedName name="NativeTimeline_Date">#N/A</definedName><definedName name="Slicer_Region">#N/A</definedName></definedNames>' +
+          `<extLst><ext uri="{46BE6895-7355-4a93-B00E-2C351335B9C9}" xmlns:x15="${x15}"><x15:slicerCaches xmlns:x14="${x14}"><x14:slicerCache r:id="rId8"/></x15:slicerCaches></ext><ext uri="{D0CA8CA8-9F24-4464-BF8E-62219DCF47F9}" xmlns:x15="${x15}"><x15:timelineCacheRefs><x15:timelineCacheRef r:id="rId9"/></x15:timelineCacheRefs></ext></extLst>`,
         workbookRelationships:
           `<Relationship Id="rId8" Type="${office_2007}/slicerCache" Target="slicerCaches/slicerCache1.xml"/>` +
           `<Relationship Id="rId9" Type="${office_2011}/timelineCache" Target="timelineCaches/timelineCache1.xml"/>`,
         extraFiles: {
-          "xl/slicerCaches/slicerCache1.xml": "<slicerCacheDefinition/>",
-          "xl/timelineCaches/timelineCache1.xml": "<timelineCacheDefinition/>",
-          "xl/slicers/slicer1.xml": "<slicers/>",
-          "xl/timelines/timeline1.xml": "<timelines/>",
+          "xl/tables/table3.xml": `<table xmlns="${TRANSITIONAL_MAIN}" id="3" name="Sales" displayName="Sales" ref="A3:B5" totalsRowShown="0"><autoFilter ref="A3:B5"/><tableColumns count="2"><tableColumn id="5" name="Region"/><tableColumn id="7" name="Amount"/></tableColumns><tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>`,
+          "xl/slicerCaches/slicerCache1.xml": `<slicerCacheDefinition xmlns="${x14}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x" xmlns:x="${TRANSITIONAL_MAIN}" name="Slicer_Region" sourceName="Region"><extLst><x:ext uri="{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}" xmlns:x15="${x15}"><x15:tableSlicerCache tableId="3" column="5"/></x:ext></extLst></slicerCacheDefinition>`,
+          "xl/slicers/slicer1.xml": `<slicers xmlns="${x14}"><slicer name="Region" cache="Slicer_Region" caption="Region" rowHeight="241300"/></slicers>`,
+          "xl/timelineCaches/timelineCache1.xml": `<timelineCacheDefinition xmlns="${x15}" name="NativeTimeline_Date" sourceName="Date"><pivotTables><pivotTable tabId="1" name="PivotTable1"/></pivotTables><state minimalRefreshVersion="6" lastRefreshVersion="6" pivotCacheId="1" filterType="unknown"/></timelineCacheDefinition>`,
+          "xl/timelines/timeline1.xml": `<timelines xmlns="${x15}"><timeline name="Date" cache="NativeTimeline_Date" caption="Date" level="2" selectionLevel="2"/></timelines>`,
+          "xl/drawings/drawing1.xml": `<xdr:wsDr ${drawing_ns}>${shape("sle15", "http://schemas.microsoft.com/office/drawing/2010/slicer", '<sle:slicer xmlns:sle="http://schemas.microsoft.com/office/drawing/2010/slicer" name="Region"/>', 2, 0)}${shape("tsle", "http://schemas.microsoft.com/office/drawing/2012/timeslicer", '<tsle:timeslicer xmlns:tsle="http://schemas.microsoft.com/office/drawing/2012/timeslicer" name="Date"/>', 3, 9)}</xdr:wsDr>`,
         },
+        extraOverrides: [
+          '<Override PartName="/xl/tables/table3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>',
+          '<Override PartName="/xl/slicerCaches/slicerCache1.xml" ContentType="application/vnd.ms-excel.slicerCache+xml"/>',
+          '<Override PartName="/xl/slicers/slicer1.xml" ContentType="application/vnd.ms-excel.slicer+xml"/>',
+          '<Override PartName="/xl/timelineCaches/timelineCache1.xml" ContentType="application/vnd.ms-excel.timelineCache+xml"/>',
+          '<Override PartName="/xl/timelines/timeline1.xml" ContentType="application/vnd.ms-excel.timeline+xml"/>',
+          '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>',
+        ],
       }),
       { onWarning: on_warning },
     );
@@ -109,12 +135,49 @@ describe("raw spec-authored OOXML fidelity", () => {
     ]);
     expect(store.getCell({ sheet: raw, row: 0, col: 0 }).resolved).toBe(true);
     expect(store.getCell({ sheet: raw, row: 0, col: 1 }).resolved).toBe("#N/A");
-    expect(warnings.map(({ code, part }) => ({ code, part }))).toEqual([
-      { code: "unsupported-feature", part: "xl/slicerCaches/slicerCache1.xml" },
-      { code: "unsupported-feature", part: "xl/timelineCaches/timelineCache1.xml" },
-      { code: "unsupported-feature", part: "xl/slicers/slicer1.xml" },
-      { code: "unsupported-feature", part: "xl/timelines/timeline1.xml" },
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        code: "unsupported-feature",
+        part: "xl/timelines/timeline1.xml",
+        message:
+          'Excel timeline "Date" was dropped: the PivotTable "PivotTable1" it filters is missing',
+      }),
     ]);
+
+    // Excel renumbers the table 1 and its column 1, and lists the slicer where Excel lists table slicers.
+    const saved = await backend.toXlsxWorkbook(store.exportSnapshot());
+    expect(packageProblems(saved)).toEqual([]);
+    expect(partText(saved, "xl/slicerCaches/slicerCache1.xml")).toContain(
+      '<x15:tableSlicerCache tableId="1" column="1"/>',
+    );
+    expect(partText(saved, "xl/tables/table1.xml")).toContain('name="Sales"');
+    expect(partText(saved, "xl/slicers/slicer1.xml")).toContain('name="Region"');
+    const drawing = partText(saved, "xl/drawings/drawing1.xml");
+    expect(drawing).toContain('name="Region"');
+    expect(drawing).not.toContain("timeslicer");
+    expect(partNames(saved).filter((part) => /timeline/i.test(part))).toEqual([]);
+    const related = (part: string, extension: string) => {
+      const id = new RegExp(`<ext uri="${extension}"[^]*?r:id="([^"]+)"`).exec(
+        partText(saved, part),
+      )?.[1];
+      const relationships = part.replace(/([^/]+)$/, "_rels/$1.rels");
+      return new RegExp(`Id="${id}"[^>]*Target="([^"]+)"`).exec(
+        partText(saved, relationships),
+      )?.[1];
+    };
+    expect(related("xl/workbook.xml", "\\{46BE6895-7355-4a93-B00E-2C351335B9C9\\}")).toBe(
+      "/xl/slicerCaches/slicerCache1.xml",
+    );
+    expect(related("xl/worksheets/sheet1.xml", "\\{3A4CF648-6AED-40f4-86FF-DC5316D8AED3\\}")).toBe(
+      "/xl/slicers/slicer1.xml",
+    );
+    expect(
+      (await backend.fromXlsxWorkbook(saved)).workbook.xlsxSource?.graphs.map(
+        ({ target }) => target,
+      ),
+    ).toEqual(
+      expect.arrayContaining(["xl/slicerCaches/slicerCache1.xml", "xl/slicers/slicer1.xml"]),
+    );
     store.dispose();
   });
 

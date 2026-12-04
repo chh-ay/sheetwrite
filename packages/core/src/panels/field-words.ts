@@ -43,6 +43,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
 > = {
   namedRanges: "defined names",
   calculation: "calculation options",
+  defaultFont: "default font",
   dataModel: "data model",
   queries: "queries",
   externalLinks: "links to other workbooks",
@@ -60,6 +61,7 @@ export const STYLE_FIELD_WORDS: Readonly<Record<keyof CellStyle, string>> = {
   backgroundColor: "fill color",
   align: "horizontal alignment",
   verticalAlign: "vertical alignment",
+  indent: "indent",
   numberFormat: "number format",
   wrap: "text wrapping",
   border: "borders",

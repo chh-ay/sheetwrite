@@ -4,6 +4,7 @@ import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
 import { pivotAt } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
+import type { CellAddress } from "./types/coordinates.js";
 import type {
   ContextMenuActionName,
   ContextMenuContext,
@@ -16,11 +17,11 @@ import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
 /**
- * The built-in menu: clipboard, structure, visibility, merging, then the note.
- * Row and column commands sit in short submenus, so the menu stays about ten
- * rows tall instead of listing every verb for both axes.
+ * The built-in menu: clipboard, structure, visibility, merging, then the link
+ * and the note. Row and column commands sit in short submenus, so the menu
+ * stays about ten rows tall instead of listing every verb for both axes.
  */
-function default_items(grid: Grid): ContextMenuItem[] {
+function default_items(grid: Grid, can_open_hyperlinks: boolean): ContextMenuItem[] {
   const has_note = (context: ContextMenuContext): boolean =>
     context.cell !== null && grid.getNote(context.cell) !== null;
 
@@ -30,6 +31,11 @@ function default_items(grid: Grid): ContextMenuItem[] {
     context.cell !== null &&
     !grid.getCommandState("clearFormat").disabled &&
     pivotAt(grid, context.cell) !== null;
+  // The active cell, in sheet rows, when it holds a link the grid may open.
+  const linked_cell = (): CellAddress | null => {
+    const cell = grid.getActiveSheetCell();
+    return can_open_hyperlinks && cell !== null && grid.getHyperlink(cell) !== null ? cell : null;
+  };
   return [
     { action: "cut" },
     { action: "copy" },
@@ -129,9 +135,23 @@ function default_items(grid: Grid): ContextMenuItem[] {
     { action: "separator" },
     { action: "pivotFields", visible: in_pivot },
     { action: "separator" },
+    // Excel's Open Hyperlink. A mouse also follows a link with Ctrl+click; on
+    // a touch screen this row is the way.
+    {
+      id: "openHyperlink",
+      label: "Open Hyperlink",
+      icon: "openHyperlink",
+      visible: () => linked_cell() !== null,
+      onClick: () => {
+        const cell = linked_cell();
+        if (cell !== null) grid.activateHyperlink(cell);
+      },
+    },
+    { action: "separator" },
     { action: "editNote", label: "New Note", visible: (context) => !has_note(context) },
     { action: "editNote", visible: has_note },
     { action: "deleteNote", visible: has_note },
+    { action: "showHideNote", visible: has_note },
   ];
 }
 
@@ -181,6 +201,7 @@ const ACTION_ICON: Record<
   exportXlsx: "exportXlsx",
   editNote: "note",
   deleteNote: "deleteNote",
+  showHideNote: "showHideNote",
   pivotFields: "pivotTable",
   formatCells: "formatCells",
 };
@@ -241,6 +262,7 @@ const DEFAULT_LABEL: Record<Exclude<ContextMenuActionName, "separator">, string>
   exportXlsx: "Export XLSX",
   editNote: "Edit Note",
   deleteNote: "Delete Note",
+  showHideNote: "Show/Hide Note",
   pivotFields: "Show Field List",
   insertCells: "Insert Cells…",
   deleteCells: "Delete Cells…",
@@ -367,6 +389,9 @@ function action_handler(
     case "deleteNote":
       return () => actions.deleteNote();
 
+    case "showHideNote":
+      return () => actions.showHideNote();
+
     case "pivotFields":
       return () => actions.showPivotFields();
 
@@ -426,12 +451,17 @@ export class ContextMenu {
   private return_focus: HTMLElement | null = null;
   private hover_timer: number | undefined;
 
+  /**
+   * `can_open_hyperlinks` is false when the grid's `hyperlinkActivation` is
+   * "disabled", so the built-in menu leaves out Open Hyperlink.
+   */
   constructor(
     host: HTMLElement,
     config: GridConfig,
     theme: Theme,
     actions: GridActions,
     grid: Grid,
+    private readonly can_open_hyperlinks = true,
   ) {
     this.host = host;
     this.config = config;
@@ -458,7 +488,7 @@ export class ContextMenu {
         ? configured(context)
         : Array.isArray(configured)
           ? configured
-          : default_items(this.grid));
+          : default_items(this.grid, this.can_open_hyperlinks));
     this.fill(this.el, rows, context);
 
     const menu = this.el;

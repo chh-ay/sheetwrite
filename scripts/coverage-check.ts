@@ -1,9 +1,9 @@
 import { relative, resolve, sep } from "node:path";
 
 export type CoverageLanguage = "typescript" | "rust";
-export type CoverageMetricName = "lines" | "functions" | "regions";
+type CoverageMetricName = "lines" | "functions" | "regions";
 
-export interface CoverageCounts {
+interface CoverageCounts {
   readonly covered: number;
   readonly total: number;
 }
@@ -17,13 +17,13 @@ export interface CoverageRecord {
   readonly lineCounts?: ReadonlyMap<number, number>;
 }
 
-export interface CoverageFloor {
+interface CoverageFloor {
   readonly lines: number;
   readonly functions: number;
   readonly regions?: number;
 }
 
-export interface CoverageExclusion {
+interface CoverageExclusion {
   readonly path: string;
   readonly reason: string;
 }
@@ -69,7 +69,7 @@ function lcov_integer(raw: string, label: string): number {
   return finite_non_negative_integer(value, label);
 }
 
-export function normalizeSourcePath(path: string, root: string): string {
+function normalize_source_path(path: string, root: string): string {
   if (typeof path !== "string" || path.trim() === "")
     throw new Error("Coverage source path is empty");
   const normalized_input = path.replaceAll("\\", "/");
@@ -96,7 +96,7 @@ function finalise_lcov_record(
   fields: Map<string, number>,
 ): LcovRecord {
   if (!raw_path) throw new Error("LCOV record is missing SF");
-  const path = normalizeSourcePath(raw_path, root);
+  const path = normalize_source_path(raw_path, root);
   const lines = {
     covered: [...line_counts.values()].filter((count) => count > 0).length,
     total: line_counts.size,
@@ -310,7 +310,7 @@ export function normalizeRustCoverage(
         }
         return reported_filenames.has(filename);
       })
-      .map((filename) => normalizeSourcePath(filename as string, root));
+      .map((filename) => normalize_source_path(filename as string, root));
     return {
       name: value.name,
       count,
@@ -327,7 +327,7 @@ export function normalizeRustCoverage(
     assert_record(value, `LLVM file ${file_index}`);
     if (typeof value.filename !== "string")
       throw new Error(`LLVM file ${file_index} filename is invalid`);
-    const path = normalizeSourcePath(value.filename, root);
+    const path = normalize_source_path(value.filename, root);
     if (seen.has(path)) throw new Error(`Duplicate LLVM source record: ${path}`);
     seen.add(path);
     const lcov = lcov_by_path.get(path);

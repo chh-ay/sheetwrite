@@ -231,6 +231,10 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
             hint="Right-click a cell, then Insert › Row Above. Undo removes it."
             label="Insert a row"
           />
+          <ShowcaseAction
+            hint={`Select A1:G${last()}, then Insert › Table (or Ctrl+L) and OK. Type Table1 in the name box to select its rows.`}
+            label="Create a table"
+          />
           <ShowcaseAction label="Narrow the window">
             <Choices
               disabled={!ready()}

@@ -175,8 +175,10 @@ through every row.
 ## Insert and edit in the grid
 
 Grids with the ribbon have **Insert › Charts › Chart**. Its face makes a column chart
-from the selection, and its menu makes any of the seven kinds. The selection is
-split as Excel splits it:
+from the selection, and its menu makes any of the seven kinds. With the active
+cell in a pivot, it makes a PivotChart of that pivot instead, as Excel does; see
+[Charts over pivots](#charts-over-pivots). Otherwise the selection is split as
+Excel splits it:
 
 - The leading columns and the first row are labels when they hold text or
   dates; several label columns are levels of the categories. Numbers under a
@@ -203,12 +205,13 @@ kind, the ranges and the titles. Each change is one undo step.
 
 On a grid too narrow to share its width with a panel, as on a phone, the panel
 would cover the new chart, so it does not open: the chart shows, selected. To
-edit it, open its menu and choose **Edit chart**: on a touch screen, press and
-hold the chart where the browser opens menus that way, such as Chrome on
-Android.
+edit it, tap **Edit chart** on its frame.
 
 Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
-and **Delete chart**.
+and **Delete chart**. On a touch screen, where iOS opens no menu on a long
+press, a selected chart shows an **Edit chart** button in its top-right corner,
+and a tap on the selected chart opens its menu, as a tap on the active cell
+opens the cell menu (see [Touch](/docs/features/grid/touch/#touch-gestures)).
 
 Charts sit above the cells, as in Excel: a selection or highlight under a chart
 is hidden by it, while the cell editor and its tips show above. Click a chart to
@@ -224,7 +227,8 @@ grid you can select a chart, but not change it.
 | Escape | Return to the grid |
 
 The grid emits `chart-select` with `{ sheet, id }`, or `null`, when the
-selection changes, and `chart-activate` when Enter is pressed on a chart.
+selection changes, and `chart-activate` when Enter, **Edit chart** in its menu
+or the **Edit chart** button opens a chart.
 
 ## Charts over pivots
 
@@ -235,7 +239,11 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   field, the outer row fields are the outer category levels, as in an Excel
   PivotChart: each outer item shows once, under its group. See
   [Multi-level category labels](#multi-level-category-labels).
-- Each value field, for each column item, is one series.
+- Each value field, for each column item, is one series. A series is named by
+  its column items, as Excel's legend lists the items of the legend fields
+  ([Pivot data in a PivotTable or PivotChart](https://support.microsoft.com/en-us/office/pivot-data-in-a-pivottable-or-pivotchart-b8592a65-87ee-44ec-a5c4-56c052206ab1)).
+  The value field's name joins them when the pivot has more than one value
+  field, and names the series alone when it has no column field.
 - Subtotals and grand totals are never points, whatever the pivot's layout
   and total settings. Excel PivotCharts do not plot them either
   ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/4838157/how-to-show-grand-totals-on-pivot-chart)).
@@ -250,7 +258,11 @@ such a chart is drawn. With the default engine, the chart has no series.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
 PivotChart**. It adds a chart of the chosen kind over that pivot, to the right
-of its output, and opens the chart panel. On a dashboard, see
+of its output, and opens the chart panel. **Insert › Charts › Chart** does the
+same with the active cell in a pivot: Excel makes a PivotChart, not a chart of
+the selected cells, when you insert a chart from a PivotTable. A chart of the
+pivot's cells would plot its grand total row and shift its points when a
+filter adds or removes rows. On a dashboard, see
 [PivotCharts](/docs/features/analysis/dashboards/#pivotcharts).
 
 ## Charts in XLSX files

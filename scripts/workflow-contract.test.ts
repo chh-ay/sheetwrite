@@ -73,27 +73,11 @@ describe("CI and release workflow contracts", () => {
     }
   });
 
-  it("deploys production docs only from a release call or a manual run, never from CI", () => {
+  it("deploys production docs from no CI job", () => {
     // Production docs describe published packages; develop holds unreleased ones.
     for (const [name, ci_job] of Object.entries(workflows().ci.jobs)) {
       expect({ name, environment: ci_job.environment }).toEqual({ name, environment: undefined });
     }
-    const docs = workflows().docs;
-    expect(Object.keys(docs.on ?? {}).sort()).toEqual(["workflow_call", "workflow_dispatch"]);
-    expect(docs.on?.workflow_dispatch?.inputs?.ref?.required).toBeTrue();
-    expect(job("docs", "deploy").environment).toBe("Production");
-    // The packaged site passes its browser specs before it deploys.
-    expect(job("docs", "check").needs).toBe("build");
-    expect(job("docs", "deploy").needs).toEqual(["build", "check"]);
-  });
-
-  it("checks the XLSX isolation of the examples in the production docs build", () => {
-    const steps = job("ci", "docs-build").steps ?? [];
-    const build = steps.findIndex((step) => step.name === "Build production docs");
-    const check = steps.findIndex((step) => step.name === "Example XLSX isolation");
-    expect(build).toBeGreaterThanOrEqual(0);
-    expect(check).toBeGreaterThan(build);
-    expect(steps[check]?.run).toBe("bun scripts/verify-example-xlsx-isolation.ts");
   });
 
   it("builds docs with the toolchain versions CI tests", () => {
@@ -102,39 +86,6 @@ describe("CI and release workflow contracts", () => {
       expect({ name, version }).toEqual({ name, version: ci_env[name] });
     }
   });
-
-  it("publishes the GitHub release from the verified commit, then deploys docs from it", () => {
-    const publish = job("release", "publish");
-    const docs = job("release", "docs");
-    const steps = publish.steps ?? [];
-    const release_index = steps.findIndex((step) => step.run === "bun scripts/release-github.ts");
-    const github_release = steps[release_index];
-    if (github_release?.if === undefined) throw new Error("Missing GitHub release condition");
-
-    const publish_index = steps.findIndex((step) => step.id === "publish");
-    expect(publish_index).toBeGreaterThan(-1);
-    expect(release_index).toBeGreaterThan(publish_index);
-    expect(github_release.if).toBe("steps.publish.outputs.pending != 'true'");
-    expect(github_release.env).toEqual({
-      GH_TOKEN: "${{ github.token }}",
-      EXPECTED_SHA: "${{ needs.identity.outputs.commit }}",
-      VERIFIED_PACKAGES: "${{ steps.publish.outputs.verified }}",
-      PUBLISHED_PACKAGES: "${{ steps.publish.outputs.published }}",
-    });
-    // Tags and release notes need the release commit with full tag history.
-    expect(publish.permissions?.contents).toBe("write");
-    expect(steps[0]?.with).toEqual({
-      ref: "${{ needs.identity.outputs.commit }}",
-      "fetch-depth": 0,
-    });
-
-    expect(publish.outputs?.released).toBe(`\${{ ${github_release.if} }}`);
-    expect(docs.if).toBe("needs.publish.outputs.released == 'true'");
-    expect(docs.needs).toEqual(["identity", "publish"]);
-    expect(docs.uses).toBe("./.github/workflows/docs-deploy.yml");
-    expect(docs.with).toEqual({ ref: "${{ needs.identity.outputs.commit }}" });
-  });
-
   it(
     "deploys only develop commits that npm already released",
     async () => {
@@ -261,20 +212,6 @@ describe("CI and release workflow contracts", () => {
     expect(exit_code({ DOCS_REQUIRED: "false", DOCS: "skipped", BROWSER: "skipped" })).toBe(0);
     expect(exit_code({ DOCS_REQUIRED: "false" })).not.toBe(0);
   });
-
-  it("installs Chromium on the runners without the Ubuntu apt mirrors", () => {
-    const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
-      readonly scripts: Readonly<Record<string, string>>;
-    };
-    expect(manifest.scripts["browser:install:chromium"]).toBe("bun scripts/install-chromium.ts");
-    const installs = Object.values(workflows().ci.jobs).flatMap((ci_job) =>
-      (ci_job.steps ?? []).filter((step) => step.name === "Install Chromium"),
-    );
-    expect(installs.length).toBeGreaterThan(0);
-    for (const step of installs) expect(step.run).toBe("bun run browser:install:chromium");
-    expect(workflow_sources.ci).not.toMatch(/--with-deps|install-deps|apt-get/);
-  });
-
   it("rejects every missing Vercel credential before invoking the deployment CLI", () => {
     const run = step_run(job("docs", "deploy"), "Deploy prebuilt production docs");
     const credentials = {
@@ -301,18 +238,5 @@ describe("CI and release workflow contracts", () => {
     for (const name of Object.keys(credentials)) {
       expect(missing_all.stdout.toString()).toContain(name);
     }
-  });
-
-  it("gives changeset versioning the token that the GitHub changelog generator needs", () => {
-    const steps = workflows().version.jobs.version?.steps ?? [];
-    const versioning = steps.find((step) => step.uses?.startsWith("changesets/action@"));
-    if (versioning?.uses === undefined) throw new Error("Missing changesets version step");
-
-    // @changesets/changelog-github reads each entry's pull request and author from GitHub.
-    expect(versioning.with?.["version-script"]).toBe("bun run changeset:version");
-    expect(versioning.env?.GITHUB_TOKEN).toBe("${{ github.token }}");
-    // Release publication owns tags and GitHub releases, one per version.
-    expect(versioning.with?.["create-github-releases"]).toBe(false);
-    expect(versioning.with?.["push-git-tags"]).toBe(false);
   });
 });

@@ -27,12 +27,14 @@ import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-con
 import type { Keymap } from "./keymap.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
+import type { PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
+import { TapMenu } from "./tap-menu.js";
 import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
@@ -64,6 +66,8 @@ const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 /** The formats Excel gives a date or time entered with Ctrl+; or Ctrl+Shift+; (en-US). */
 const SHORT_DATE_FORMAT = "m/d/yyyy";
 const SHORT_TIME_FORMAT = "h:mm AM/PM";
+/** Finger travel, in CSS pixels, that still makes a tap rather than a scroll. */
+const TAP_SLOP = 10;
 const MODIFIER_KEYS: Readonly<Record<string, true>> = {
   Shift: true,
   Control: true,
@@ -128,6 +132,10 @@ interface InteractionDependencies {
   openFind: (options?: { replace?: boolean }) => void;
   /** Open the AutoFilter dropdown of a header cell in `col`. */
   openAutoFilter: (col: number) => void;
+  /** The pivot field button of the cell at view `row`, `col`, or null. */
+  pivotButtonAt: (row: number, col: number) => PivotFieldButton | null;
+  /** Open a pivot field button's dropdown. */
+  openPivotDropdown: (button: PivotFieldButton) => void;
   /**
    * Run a key's command from `cell-commands.ts` or, for the keys that switch
    * sheets, `sheet-commands.ts`.
@@ -206,6 +214,8 @@ interface InteractionDependencies {
   scrollToCell: (addr: CellAddress) => void;
   /** Ctrl/Meta-click host-safe hyperlink activation. */
   activateHyperlink: (addr: CellAddress) => boolean;
+  /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
+  canActivateHyperlinks: boolean;
   scheduleRender: () => void;
   undo: () => void;
   redo: () => void;
@@ -276,6 +286,8 @@ export class InteractionSessions {
   private active_pointer_id: number | null = null;
   /** Whether the active drag is a finger's, which the scroller's native pan must not take. */
   private is_touch_drag = false;
+  /** On touch, a tap on the active cell opens the cell menu. */
+  private readonly tap_menu = new TapMenu();
 
   constructor(deps: InteractionDependencies) {
     this.deps = deps;
@@ -343,6 +355,7 @@ export class InteractionSessions {
             theme,
             this.deps.grid.actions,
             this.deps.grid,
+            this.deps.canActivateHyperlinks,
           );
   }
 
@@ -360,7 +373,12 @@ export class InteractionSessions {
   private readonly on_context_menu = (e: MouseEvent): void => {
     if (!this.context_menu) return;
     e.preventDefault();
-    const cell = this.cellAtPointer(e.clientX, e.clientY);
+    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY);
+  };
+
+  /** The cell menu at a point, over the selection when it holds `cell`, else over `cell` alone. */
+  private open_cell_menu(cell: CellRef | null, client_x: number, client_y: number): void {
+    if (!this.context_menu) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
     const selection = this.deps.selection();
     if (cell && !selection.contains(cell.row, cell.col)) {
@@ -368,8 +386,8 @@ export class InteractionSessions {
       this.deps.emitSelection();
       this.deps.scheduleRender();
     }
-    this.context_menu.open({ cell: address, clientX: e.clientX, clientY: e.clientY });
-  };
+    this.context_menu.open({ cell: address, clientX: client_x, clientY: client_y });
+  }
 
   reconcile(change: "view" | "sheet" | "structure" | "read-only" | "value"): void {
     if (change !== "value") this.cancel_pointer();
@@ -1228,6 +1246,7 @@ export class InteractionSessions {
 
   destroy(): void {
     this.cancel_pointer();
+    this.tap_menu.cancel();
     this.cancel_editor();
     this.editor.destroy();
     this.validation_editor.destroy();
@@ -1357,7 +1376,12 @@ export class InteractionSessions {
 
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
-    if (this.is_auto_filter_header(cell.row, cell.col)) {
+    // An AutoFilter header and a pivot's field caption open their dropdown
+    // from the button at the cell's right edge.
+    const pivot_button = this.is_auto_filter_header(cell.row, cell.col)
+      ? null
+      : this.deps.pivotButtonAt(cell.row, cell.col);
+    if (pivot_button || this.is_auto_filter_header(cell.row, cell.col)) {
       // The area is at least 24 px wide, for touch, and may cover the inset.
       const hit = filterButtonHitRect(
         this.deps.screenRect(
@@ -1375,7 +1399,8 @@ export class InteractionSessions {
         selection.selectCell(cell.row, cell.col);
         this.deps.emitSelection();
         this.deps.scheduleRender();
-        this.deps.openAutoFilter(cell.col);
+        if (pivot_button) this.deps.openPivotDropdown(pivot_button);
+        else this.deps.openAutoFilter(cell.col);
         return;
       }
     }
@@ -1412,6 +1437,7 @@ export class InteractionSessions {
     // listeners. Only a drag starting on the current multi-cell selection's
     // border extends the selection under touch.
     if (is_touch && !e.shiftKey && !this.touch_extend_hit(e)) {
+      if (this.press_for_tap_menu(e, cell, additive)) return;
       selection.selectCell(cell.row, cell.col, additive);
       this.deps.emitSelection();
       this.deps.scheduleRender();
@@ -1433,6 +1459,26 @@ export class InteractionSessions {
     };
     this.attach_drag(e, move, () => this.detach_drag());
   };
+
+  /**
+   * Note a finger's press on `cell` for the tap menu. True when it is a tap
+   * on the active cell, which keeps the selection, a range included, and
+   * opens the cell menu over it once the tap ends, as a right-click does.
+   */
+  private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
+    const focus = this.deps.selection().focusCell;
+    const is_tap_again =
+      !additive && this.context_menu !== null && focus?.row === cell.row && focus.col === cell.col;
+    if (!is_tap_again) {
+      this.tap_menu.press(e, TAP_SLOP, null);
+      return false;
+    }
+    const { clientX: x, clientY: y } = e;
+    this.tap_menu.press(e, TAP_SLOP, () => {
+      if (!this.isEditing) this.open_cell_menu(cell, x, y);
+    });
+    return true;
+  }
 
   /**
    * Touch extend-drag hit: the contact lands within a narrow band (±6px)
@@ -1852,6 +1898,10 @@ export class InteractionSessions {
           this.deps.grid.actions.toggleAutoFilter();
           break;
 
+        case "createTable":
+          this.deps.grid.actions.createTable();
+          break;
+
         default:
           // The format, hide, insert, Format Cells and sheet keys.
           this.deps.keyCommand(action);
@@ -1891,11 +1941,19 @@ export class InteractionSessions {
 
     switch (e.key) {
       case "ArrowDown":
-        // Alt+Down opens a header's AutoFilter dropdown, a list rule's list, or
-        // else Pick From Drop-down List, as in Excel and as on a combobox.
+        // Alt+Down opens a header's AutoFilter or pivot field dropdown, a list
+        // rule's list, or else Pick From Drop-down List, as in Excel and as on
+        // a combobox.
         if (e.altKey && !mod && focus && this.is_auto_filter_header(focus.row, focus.col)) {
           this.deps.openAutoFilter(focus.col);
           break;
+        }
+        if (e.altKey && !mod && focus) {
+          const pivot_button = this.deps.pivotButtonAt(focus.row, focus.col);
+          if (pivot_button) {
+            this.deps.openPivotDropdown(pivot_button);
+            break;
+          }
         }
         if (e.altKey && !mod && focus && this.has_list_rule(focus.row, focus.col)) {
           this.openList(focus.row, focus.col);

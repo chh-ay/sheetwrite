@@ -31,14 +31,15 @@ function joined_sources(formulas) {
  * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "convertXlsxFormulas">} engine
  * @param {readonly string[]} formulas
  * @param {boolean} exporting
+ * @param {boolean} legacy
  * @returns {string[]}
  */
-function convert_formulas(engine, formulas, exporting) {
+function convert_formulas(engine, formulas, exporting, legacy) {
   if (formulas.length === 0) return [];
 
   const { joined, ends } = joined_sources(formulas);
   const indices = new Uint32Array(formulas.length);
-  const converted = engine.convertXlsxFormulas(joined, ends, exporting, indices);
+  const converted = engine.convertXlsxFormulas(joined, ends, exporting, legacy, indices);
 
   const results = formulas.slice();
   let index_position = 0;
@@ -60,7 +61,7 @@ function convert_formulas(engine, formulas, exporting) {
  * @returns {string[]}
  */
 export function formulasToXlsx(engine, formulas) {
-  return convert_formulas(engine, formulas, true);
+  return convert_formulas(engine, formulas, true, false);
 }
 
 /**
@@ -68,14 +69,15 @@ export function formulasToXlsx(engine, formulas) {
  *
  * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "convertXlsxFormulas">} engine
  * @param {readonly string[]} formulas
+ * @param {boolean} [legacy] Cell formulas without dynamic-array metadata, read with implicit intersection.
  * @returns {string[]}
  */
-export function formulasFromXlsx(engine, formulas) {
-  return convert_formulas(engine, formulas, false);
+export function formulasFromXlsx(engine, formulas, legacy = false) {
+  return convert_formulas(engine, formulas, false, legacy);
 }
 
 /**
- * The indices of the formulas whose result is an array, with `xlsxArrayFormulas`.
+ * The indices of the formulas that Excel must read as dynamic arrays, with `xlsxArrayFormulas`.
  *
  * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "xlsxArrayFormulas">} engine
  * @param {readonly string[]} formulas

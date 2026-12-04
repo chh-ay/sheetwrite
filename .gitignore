@@ -1,5 +1,4 @@
-# Dependencies. No trailing slash, so the node_modules symlinks that
-# test/bundler-fixtures/first-paint/run.mjs creates are ignored too.
+# Dependencies. No trailing slash, so node_modules symlinks are ignored too.
 node_modules
 
 # Build outputs
@@ -33,6 +32,7 @@ docs/src/generated/
 docs/public/llms.txt
 docs/public/llms-full.txt
 docs/public/changelog/
+docs/contributing/excel-checks/INDEX.md
 docs/src/content/docs/api/
 docs/src/content/docs/performance/
 docs/src/content/docs/reference/formula-functions/

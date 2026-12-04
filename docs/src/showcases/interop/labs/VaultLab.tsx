@@ -61,15 +61,19 @@ export function OutcomeBadge(props: Readonly<{ outcome: CaseOutcome }>) {
   );
 }
 
-/** The vault's headline: the pass figure beside the answer. */
+/** The vault's headline: the pass figure beside the answer, and how many checks Excel recorded. */
 function VaultAnswer() {
   const not_applicable = TEST_SET.unsupported;
+  const excel_recorded = TEST_SET.excelRecordedChecks;
   return (
     <LabAnswer
       answer={
         <>
           Sheetwrite passes {TEST_SET.localPassed === APPLICABLE ? "all " : ""}
-          {nf(TEST_SET.localPassed)} checks that apply.
+          {nf(TEST_SET.localPassed)} generated checks that apply.{" "}
+          {excel_recorded === 0
+            ? "None has a result recorded from Excel yet."
+            : `${nf(excel_recorded)} of them have a result recorded from Excel.`}
           <Show when={not_applicable > 0}>
             {" "}
             The other {nf(not_applicable)} don't apply and aren't counted.
@@ -79,12 +83,15 @@ function VaultAnswer() {
       figure={
         <LabFigure
           fill={APPLICABLE === 0 ? 0 : TEST_SET.localPassed / APPLICABLE}
-          label="checks that apply pass"
+          label="generated checks that apply pass"
           of={`/ ${nf(APPLICABLE)}`}
           stats={
             <>
               <span>
-                <b>{nf(TEST_SET.regressions)}</b> regressions
+                <b>{nf(excel_recorded)}</b> recorded from Excel
+              </span>
+              <span>
+                <b>{nf(TEST_SET.excelDifferences)}</b> differ from Excel
               </span>
               <Show when={TEST_SET.knownDifferences > 0}>
                 <span>
@@ -108,7 +115,8 @@ function VaultAnswer() {
       term={
         <>
           <strong>A check</strong> runs a formula, edit sequence or workbook and compares the result
-          with an expected value from a cited source, not from another app.
+          with an expected value. Sheetwrite's check generator writes that value from a cited
+          source; it is not a result recorded from another app.
         </>
       }
     />
@@ -124,7 +132,19 @@ function VaultGaps() {
           <Icon name="info" />
           <span>
             No results from {spokenList(OTHER_APPS.map((app) => app.label))} are recorded yet. Every
-            pass compares Sheetwrite with the expected value, not with another app.
+            pass compares Sheetwrite with an expected value Sheetwrite generated, not with another
+            app.
+          </span>
+        </p>
+      </Show>
+      <Show when={TEST_SET.excelRecordedChecks > 0}>
+        <p class="sw-vault-gap" data-gap="excel">
+          <Icon name="info" />
+          <span>
+            <b>{nf(TEST_SET.excelRecordedChecks)} checks have a result recorded from Excel.</b>{" "}
+            {TEST_SET.excelDifferences === 0
+              ? "Every one matches the expected value."
+              : `${nf(TEST_SET.excelDifferences)} differ from the expected value; choose "${OUTCOME_LABELS.regression}" to list them.`}
           </span>
         </p>
       </Show>
@@ -197,10 +217,14 @@ function CheckDetail(props: Readonly<{ entry: CompatibilityResultCase; onClose?:
         <dd>
           <Show fallback="No recorded result yet" when={reviewed().length > 0}>
             {spokenList(
-              reviewed().map(
-                (observation) =>
-                  `${OTHER_APPS.find((app) => app.id === observation.testedApp)?.label ?? observation.testedApp} ${observation.differences.length === 0 ? "matches" : "differs"}`,
-              ),
+              reviewed().map((observation) => {
+                const app =
+                  OTHER_APPS.find((candidate) => candidate.id === observation.testedApp)?.label ??
+                  observation.testedApp;
+                return observation.differences.length === 0 || observation.result === undefined
+                  ? `${app} matches`
+                  : `${app} differs: ${expectedText(observation.result)}`;
+              }),
             )}
           </Show>
         </dd>
@@ -209,7 +233,7 @@ function CheckDetail(props: Readonly<{ entry: CompatibilityResultCase; onClose?:
       <Show when={source()}>
         {(cited) => (
           <p class="sw-vault-source">
-            Expected value from <a href={cited().url}>{cited().title}</a>, section "
+            Expected value generated from <a href={cited().url}>{cited().title}</a>, section "
             {cited().section}".
           </p>
         )}

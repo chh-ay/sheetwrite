@@ -131,6 +131,14 @@ Table import reads boolean literals. It is not a workbook round-trip API. See th
 
 Workbook formulas import as source. `SheetwriteStore.fromSnapshot` recompiles them into the selected formula engine; no raw handles enter the serialized snapshot. Import also keeps eligible [opaque parts](/docs/import-export/kept-parts-and-round-trips/).
 
+## Default font
+
+Import keeps the workbook's default font, the font of Excel's Normal cell style, as `workbook.defaultFont`: its family and its size in CSS pixels (11pt is `11 * 96 / 72`). It is Aptos Narrow 11 in files from Excel 365, Calibri 11 from Excel 2007 to 2021, Arial 10 from Excel 97 to 2003, and 等线 11 or 宋体 11 from Chinese-locale Excel and WPS. Cells whose font has the same family and size get no `fontFamily` or `fontSize` of their own, so they follow it. The grid draws them in it, as Excel does; see [the workbook default font](/docs/features/formatting/styles/#the-workbook-default-font).
+
+Excel counts column widths in characters of the default font's widest digit, so import converts them with that font: a column 9 characters wide is 63 px in a Calibri 11 workbook and 72 px in an 等线 11 one, as Excel shows them.
+
+A file Sheetwrite wrote for a workbook without a default font imports without one, as long as its Normal font is still the Calibri 11 that export wrote. A family that a cell style cannot name, such as one with a comma, leaves the workbook without a default font.
+
 ## Warnings
 
 `onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
@@ -139,7 +147,7 @@ Supported native hyperlinks, conditional formats, tables, validation and notes a
 
 ## Defined names
 
-Import reads each workbook and sheet-level defined name. A name that refers to one range becomes a range name. Any other definition, such as a constant, an error value or an expression, becomes a formula name that holds it. Excel writes a name that holds `#N/A` for each slicer and timeline, such as `Slicer_Region` or `NativeTimeline_OrderDate`, and `Sheet1!#REF!` for a name whose cells were deleted. These import as names, and a formula that uses one returns the error, as in Excel. The slicer and timeline parts themselves are dropped with warnings; see [Kept parts](/docs/import-export/kept-parts-and-round-trips/#drops-and-warnings).
+Import reads each workbook and sheet-level defined name. A name that refers to one range becomes a range name. Any other definition, such as a constant, an error value or an expression, becomes a formula name that holds it. Excel writes a name that holds `#N/A` for each slicer and timeline, such as `Slicer_Region` or `NativeTimeline_OrderDate`, and `Sheet1!#REF!` for a name whose cells were deleted. These import as names, and a formula that uses one returns the error, as in Excel. The slicer and timeline parts themselves are kept for Excel; see [Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines).
 
 Reserved `_xlnm.` names, names with external references and names with an invalid `localSheetId` are dropped with warnings. So is a name that a store would refuse: its formula does not parse (Sheetwrite does not read a name qualified with a sheet, such as `=Sheet1!Rate`), it refers to a sheet the workbook does not have, or Sheetwrite does not accept its spelling. That warning has the code `unsupported-feature`, the name in `name`, and the reason in `message`; the rest of the workbook imports.
 
@@ -151,7 +159,7 @@ Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable
 
 External mutation and activation allow only absolute `https://` and `mailto:` targets. `javascript:`, `data:`, `file:`, HTTP, credentials, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation.
 
-Sheetwrite never calls `window.open`. Ctrl/Meta-click and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
+Sheetwrite never calls `window.open`. Ctrl/Meta-click, the cell menu's **Open Hyperlink** and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
 
 ## Conditional formats
 

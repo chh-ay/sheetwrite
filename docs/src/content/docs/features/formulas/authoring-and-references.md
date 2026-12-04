@@ -106,8 +106,8 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#NUM!` | Non-finite numeric result, excessive recursion, or an oversized range. |
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
-| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. |
+| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
+| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
@@ -183,7 +183,9 @@ grid.applyTransaction({
 });
 ```
 
-A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive, must be formula-safe identifiers, and cannot look like A1 cells or boolean literals. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
+A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive and follow [Excel's rule](https://support.microsoft.com/office/4d0f13ac-53b7-422e-afd2-abd7ff379c64): a name starts with a letter, `_` or `\`, goes on with letters, digits, `_`, `.` and `\`, has at most 255 characters, and is not `TRUE`, `FALSE` or a cell reference. Only references within Excel's sheet count, so `Sales2026` and `XFE1` are names (columns end at `XFD`), while `XFD1`, `R1C1`, `R` and `C` are not. The name box and Name Manager define only such names; a document saved by an earlier version keeps the names it has, such as `R`, and they load, undo and sync as before. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
+
+A formula on any sheet reads another sheet's name through that sheet, as in Excel: `=summary!Revenue` (or `='5 Day Roll'!RollLiquids` for a name that needs quotes) reads the name scoped to that sheet, and the workbook definition when the sheet has none of its own. A name the sheet does not have reads `#NAME?`. The formula follows a rename of the sheet and reads `#REF!` once the sheet is deleted. The shell's name box takes the same form, such as `summary!Revenue`.
 
 ### Defined-name formulas and Name Manager
 
@@ -202,9 +204,14 @@ address. Type a new name to define it as a workbook name for the selection,
 as one undo step that Name Manager lists. Type a union of references, such as
 `A1:A12,E1:E12,G1:G12`, to select each range as one multi-range selection; the
 first range's top-left cell is the active cell, and a part can also be the name
-of a range on the active sheet. Text that is neither a reference nor
-a valid name, a reference past the sheet, or a name that holds no single range
-(such as `Rate` below) shows Excel's "Reference isn't valid." in an alert.
+of a range on the active sheet. R1C1 references work too, as in Excel: `R2C3`
+goes to C2, `R[1]C` to the cell below, and `R` or `C` alone selects the active
+cell's row or column. A reference past the sheet's last row adds the rows it
+needs, as one undo step, since Excel's sheet always has 1,048,576 rows; a data
+grid keeps its rows. Text that is neither a reference nor a valid name, or a
+name that holds no single range (such as `Rate` below), shows Excel's
+"Reference isn't valid." in an alert. After Enter the grid has the keys, also
+when you place the name box yourself without a `focusGrid` callback.
 
 A definition holds either `range` or `formula`, never both. Plain named formulas
 work in both engines: constants, calculated values, ranges, relative references,

@@ -77,7 +77,7 @@ fn tokens_carry_utf16_offsets_and_the_space_before_them() {
         ("  =1", &[(Number, 3, 4, false)]),
         ("= 1", &[(Number, 2, 3, true)]),
         (
-            "=1 @ 2",
+            "=1 ~ 2",
             &[
                 (Number, 1, 2, false),
                 (Bad, 3, 4, true),
@@ -141,7 +141,7 @@ fn tells_every_kind_apart() {
 fn reports_the_span_and_message_of_a_syntax_error() {
     let cases = [
         ("=\"😀\"&)", (6, 7, false, "Enter a value before this.")),
-        ("=1 @ 2", (3, 4, false, "@ is not allowed in a formula.")),
+        ("=1 ~ 2", (3, 4, false, "~ is not allowed in a formula.")),
         ("=1&\"ab", (3, 6, true, "Add \" to close the text.")),
         ("='Q1", (1, 4, true, "Add ' to close the sheet name.")),
         (
