@@ -67,6 +67,10 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   "wire-tags.ts": [],
   "window-reader.ts": [
     "../conditional-format.ts",
+    // Colour scales, data bars, icon sets and rule formulas, loaded on demand.
+    "../conditional-paint.ts",
+    "../conditional-paint-loader.ts",
+    "../lazy-paint.ts",
     "../errors.ts",
     "../style-dictionary.ts",
     "../utf8.ts",

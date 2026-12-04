@@ -1,13 +1,13 @@
 import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import {
-  type ConditionalPaint,
   isFormulaPredicate,
   isVisualPredicate,
   MAX_CONDITIONAL_FORMAT_RULES,
   preloadConditionalModules,
 } from "../conditional-format.js";
 import { conditionalFormulas, conditionalPaint } from "../conditional-paint-loader.js";
+import type { ConditionalPaint } from "../conditional-paint.js";
 import { requestPaintModule } from "../lazy-paint.js";
 import {
   type PivotAxisFormats,

@@ -5,7 +5,6 @@
 // for them. Loaded on demand through `conditionalPaint` in
 // conditional-paint-loader.ts.
 
-import type { ConditionalBarPaint, ConditionalPaint } from "./conditional-format.js";
 import { CONDITIONAL_THRESHOLD_KINDS } from "./store/wire-tags.js";
 import type {
   ConditionalFormatPredicate,
@@ -14,6 +13,31 @@ import type {
   ConditionalIconSetName,
   ConditionalThreshold,
 } from "./types/cell.js";
+
+/** A data bar as one cell draws it, in fractions of the cell's width from its left edge. */
+export interface ConditionalBarPaint {
+  readonly start: number;
+  readonly end: number;
+  readonly color: string;
+  readonly gradient: boolean;
+  /** The colour end of a gradient: the axis side, or the left edge without an axis. */
+  readonly solidAt: "start" | "end";
+  readonly border?: string;
+  readonly axis?: { readonly at: number; readonly color: string };
+}
+
+/**
+ * Fields a window merges into a cell's style for the colour scales, data
+ * bars and icon sets that hold there. They travel with the style to the
+ * painter, including the worker's.
+ */
+export interface ConditionalPaint {
+  conditionalBar?: ConditionalBarPaint;
+  /** The icon to draw; `null` keeps the cell's band without an icon. */
+  conditionalIcon?: ConditionalIcon | null;
+  /** The rule shows its bar or icon without the cell's value. */
+  hideValue?: boolean;
+}
 
 type VisualPredicate = Extract<
   ConditionalFormatPredicate,
@@ -77,19 +101,19 @@ export function visualPaint(
   value: number,
 ): ConditionalPaint & { backgroundColor?: string } {
   if (when.kind === "colorScale") {
-    const color = scaleColor(when.points, thresholds, value);
+    const color = scale_color(when.points, thresholds, value);
     return color === undefined ? {} : { backgroundColor: color };
   }
   const hide = when.showValue === false ? { hideValue: true } : {};
   if (when.kind === "dataBar") {
-    const bar = dataBarPaint(
+    const bar = data_bar_paint(
       when,
       [thresholds[0] ?? Number.NaN, thresholds[1] ?? Number.NaN],
       value,
     );
     return bar === undefined ? {} : { conditionalBar: bar, ...hide };
   }
-  const icon = iconFor(when, thresholds, value);
+  const icon = icon_for(when, thresholds, value);
   return icon === undefined ? {} : { conditionalIcon: icon, ...hide };
 }
 
@@ -114,7 +138,7 @@ function mixed_color(low: string, high: string, share: number): string {
  * as Excel blends them; the end colour past either end. Undefined when the
  * range has no numbers.
  */
-function scaleColor(
+function scale_color(
   points: readonly { readonly color: string }[],
   thresholds: ArrayLike<number>,
   value: number,
@@ -152,7 +176,7 @@ function clamped(value: number): number {
  * With one, the axis divides the cell in proportion to the negative and
  * positive spans (`automatic`) or at its middle, and each bar grows from it.
  */
-function dataBarPaint(
+function data_bar_paint(
   bar: Extract<ConditionalFormatPredicate, { kind: "dataBar" }>,
   [low, high]: readonly [number, number],
   value: number,
@@ -207,7 +231,7 @@ function dataBarPaint(
  * `thresholds`: the band of the highest threshold it reaches. `null` for a
  * custom band without an icon; undefined when the range has no numbers.
  */
-function iconFor(
+function icon_for(
   set: Extract<ConditionalFormatPredicate, { kind: "iconSet" }>,
   thresholds: ArrayLike<number>,
   value: number,

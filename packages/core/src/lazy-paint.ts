@@ -9,7 +9,9 @@
 // reads its windows again and repaints, so the cells it painted without the
 // module get it. The render worker loads its own copy when a frame needs it
 // and reports the arrival to the grid that owns it, which repaints the same
-// way. Conditional formats' colour scales, data bars and icon sets use it.
+// way. Conditional formats' colour scales, data bars, icon sets and rule
+// formulas use it (conditional-paint-loader.ts). Validation never goes
+// lazy: a document that validates is valid without these modules.
 
 type PaintModuleListener = () => void;
 

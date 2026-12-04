@@ -1,7 +1,7 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
-import type { ConditionalPaint } from "./conditional-format.js";
 import { conditionalPaint } from "./conditional-paint-loader.js";
+import type { ConditionalPaint } from "./conditional-paint.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { requestPaintModule } from "./lazy-paint.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";

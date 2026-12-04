@@ -2,7 +2,6 @@ import { conditionalFormulas, conditionalPaint } from "./conditional-paint-loade
 import type {
   ConditionalFormatPredicate,
   ConditionalFormatRule,
-  ConditionalIcon,
   ConditionalOperand,
   ConditionalThreshold,
 } from "./types/cell.js";
@@ -268,31 +267,6 @@ export function validConditionalRules(
       end_col < sheet.columns.length
     );
   });
-}
-
-/** A data bar as one cell draws it, in fractions of the cell's width from its left edge. */
-export interface ConditionalBarPaint {
-  readonly start: number;
-  readonly end: number;
-  readonly color: string;
-  readonly gradient: boolean;
-  /** The colour end of a gradient: the axis side, or the left edge without an axis. */
-  readonly solidAt: "start" | "end";
-  readonly border?: string;
-  readonly axis?: { readonly at: number; readonly color: string };
-}
-
-/**
- * Fields a window merges into a cell's style for the colour scales, data
- * bars and icon sets that hold there. They travel with the style to the
- * painter, including the worker's.
- */
-export interface ConditionalPaint {
-  conditionalBar?: ConditionalBarPaint;
-  /** The icon to draw; `null` keeps the cell's band without an icon. */
-  conditionalIcon?: ConditionalIcon | null;
-  /** The rule shows its bar or icon without the cell's value. */
-  hideValue?: boolean;
 }
 
 /**
