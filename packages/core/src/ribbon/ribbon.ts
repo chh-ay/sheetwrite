@@ -113,6 +113,8 @@ export class Ribbon {
   private key_tips: Promise<KeyTips> | null = null;
   /** Whether the keys down since the last keydown are the KeyTips chord alone. */
   private key_tip_chord = false;
+  /** Where the chord counts: the ribbon's host and the grid's root. */
+  private readonly chord_scopes: readonly HTMLElement[];
   /** Whether the KeyTips expanded a minimized ribbon, which collapses again after them. */
   private expanded_for_key_tips = false;
   /** Keys typed after the chord while key-tips.ts loads; null while none is loading. */
@@ -208,15 +210,18 @@ export class Ribbon {
     this.element.addEventListener("keydown", this.on_keydown);
     // The chord counts from the grid too; in the shell the grid is not in `host`.
     const grid_root = dialogHostOf(grid)?.host;
-    for (const scope of new Set(grid_root === undefined ? [host] : [host, grid_root])) {
-      const listen = { capture: true, signal: this.lifetime.signal };
-      scope.addEventListener("keydown", this.on_chord_key, listen);
-      scope.addEventListener("keyup", this.on_chord_key, listen);
+    this.chord_scopes = [...new Set(grid_root === undefined ? [host] : [host, grid_root])];
+    for (const scope of this.chord_scopes) {
+      scope.addEventListener("keydown", this.on_chord_down, {
+        capture: true,
+        signal: this.lifetime.signal,
+      });
     }
     host.appendChild(this.element);
     checkStylePart(this.element, "ribbon", "The ribbon");
     this.lifetime.add(() => this.element.remove());
     this.lifetime.add(() => this.popup.destroy());
+    this.lifetime.add(() => this.arm_chord(false));
     this.lifetime.add(() => void this.key_tips?.then((key_tips) => key_tips.end(false)));
 
     this.lifetime.add(
@@ -709,16 +714,8 @@ export class Ribbon {
    * release makes a shortcut (Alt+Enter, Alt+Down), which keeps its meaning.
    * Text fields, the cell editor among them, keep the chord.
    */
-  private readonly on_chord_key = (event: KeyboardEvent): void => {
+  private readonly on_chord_down = (event: KeyboardEvent): void => {
     const modifier = event.key === "Alt" || event.key === "Control";
-    if (event.type === "keyup") {
-      if (!this.key_tip_chord || !modifier) return;
-      this.key_tip_chord = false;
-      // Firefox shows its menu bar on Alt's release.
-      event.preventDefault();
-      this.toggle_key_tips();
-      return;
-    }
     if (event.repeat && modifier) return;
     const queue = this.key_tip_queue;
     if (queue !== null && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
@@ -729,9 +726,31 @@ export class Ribbon {
       return;
     }
     const alone = this.mac ? event.ctrlKey && event.altKey : event.altKey && !event.ctrlKey;
-    this.key_tip_chord =
-      modifier && alone && !event.shiftKey && !event.metaKey && !is_text_field(event.target);
+    this.arm_chord(
+      modifier && alone && !event.shiftKey && !event.metaKey && !is_text_field(event.target),
+    );
   };
+
+  private readonly on_chord_up = (event: KeyboardEvent): void => {
+    if (event.key !== "Alt" && event.key !== "Control") return;
+    this.arm_chord(false);
+    // Firefox shows its menu bar on Alt's release.
+    event.preventDefault();
+    this.toggle_key_tips();
+  };
+
+  /**
+   * The keyup listener is there only while the chord is down, so the grid's
+   * other keys pay for one listener, not two.
+   */
+  private arm_chord(armed: boolean): void {
+    if (armed === this.key_tip_chord) return;
+    this.key_tip_chord = armed;
+    for (const scope of this.chord_scopes) {
+      if (armed) scope.addEventListener("keyup", this.on_chord_up, true);
+      else scope.removeEventListener("keyup", this.on_chord_up, true);
+    }
+  }
 
   private toggle_key_tips(): void {
     // A touch screen has no keyboard to type KeyTips with.
