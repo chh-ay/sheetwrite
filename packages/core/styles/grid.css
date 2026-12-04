@@ -613,6 +613,70 @@
   box-shadow: none;
 }
 
+/* A conditional format's picture (conditional-format-pictures.ts): bars,
+   the bands of a scale, a set's icons, or sample text in the rule's style.
+   Their colours are the rule's own, so they are set inline. */
+.sheetwrite-rule-picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-hairline);
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
+}
+
+.sheetwrite-rule-picture > span {
+  flex: 1;
+  box-sizing: border-box;
+}
+
+.sheetwrite-rule-picture[data-kind="iconSet"] {
+  width: auto;
+}
+
+.sheetwrite-rule-picture[data-kind="style"] {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 0 var(--sheetwrite-space-1);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+/* Excel's colour boxes in the rule editor. */
+.sheetwrite-rule-color {
+  width: calc(2 * var(--sheetwrite-control-height));
+  padding: 0;
+}
+
+/* The rule editor's Edit the Rule Description: rows that wrap. */
+.sheetwrite-rule-editor .sheetwrite-dialog-row {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+/* The Rules Manager's list: one row per rule, Excel's four columns. */
+.sheetwrite-rules-table {
+  display: grid;
+  max-height: calc(8 * var(--sheetwrite-control-height));
+  overflow: auto;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+}
+
+.sheetwrite-rules-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 2fr auto;
+  gap: var(--sheetwrite-space-2);
+  align-items: center;
+  padding: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-rules-row[aria-selected="true"] {
+  background: var(--sheetwrite-color-selected);
+}
+
+.sheetwrite-rules-row [role="columnheader"] {
+  color: var(--sheetwrite-color-muted);
+}
+
 /* Two columns side by side, the first narrower; one column on a phone (a
    window under 600 CSS px). */
 .sheetwrite-dialog-columns {

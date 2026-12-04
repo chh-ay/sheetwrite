@@ -761,6 +761,25 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "clearRules",
       [tint(frame(3, 3, 13, 13)), frame(3, 3, 13, 13), "M3 9.5h13M9.5 3v13", "m15 15 6 6m0-6-6 6"],
     ],
+    // New Rule: the tinted table with a plus; Manage Rules: rules listed
+    // beside the formats they draw.
+    [
+      "newRule",
+      [
+        tint(frame(3, 3, 13, 13)),
+        frame(3, 3, 13, 13),
+        "M3 9.5h13M9.5 3v13",
+        "M18 14v7M14.5 17.5h7",
+      ],
+    ],
+    [
+      "manageRules",
+      [
+        tint("M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z"),
+        "M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z",
+        "M10 6h11M10 12h11M10 18h11",
+      ],
+    ],
   ],
   // Data sources, links and the data model.
   [

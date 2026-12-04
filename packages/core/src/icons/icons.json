@@ -505,6 +505,14 @@
       "column": 10,
       "row": 8
     },
+    "newRule": {
+      "column": 11,
+      "row": 8
+    },
+    "manageRules": {
+      "column": 12,
+      "row": 8
+    },
     "getData": {
       "column": 0,
       "row": 9
