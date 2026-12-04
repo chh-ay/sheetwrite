@@ -83,7 +83,7 @@ function shown_items(page: Page): Promise<unknown[]> {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the filter dropdown fills the screen, with every value and OK and Cancel in reach", async ({
+  test("the filter dropdown fills the screen under its column's name, with every value, OK, Cancel and Close in reach", async ({
     page,
   }) => {
     await open(page);
@@ -120,6 +120,16 @@ test.describe("on a phone", () => {
       const footer = await dialog.getByRole("button", { name }).boundingBox();
       expect(footer && footer.y + footer.height <= (screen?.height ?? 0), String(name)).toBe(true);
     }
+
+    // The column's name heads the screen, and Close, a finger's size, cancels.
+    await expect(dialog.getByRole("heading", { name: "Item" })).toBeVisible();
+    const close = dialog.getByRole("button", { name: "Close Item" });
+    const close_box = await close.boundingBox();
+    expect(close_box && Math.min(close_box.width, close_box.height)).toBeGreaterThanOrEqual(44);
+    await list.getByRole("option", { name: "fig" }).tap();
+    await close.tap();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => shown_items(page)).toHaveLength(ROWS.length);
   });
 });
 

@@ -7,6 +7,7 @@
 // module the first time a dropdown opens.
 
 import { serialToDate } from "./date-serial.js";
+import { dialogHeader } from "./dialog-header.js";
 import { dropdown, type Dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
 import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
@@ -579,9 +580,16 @@ export class AutoFilterMenu {
     checkStylePart(root, "context-menu", "The filter dropdown");
     checkIconStyles(root, "The filter dropdown");
     // On a phone the dropdown fills the screen (`fillsScreen`), so it lays
-    // out before its rows are drawn for the height the list gets.
+    // out before its rows are drawn for the height the list gets. Filling the
+    // screen hides the header cell, so a dialog's header names the column,
+    // and its close button cancels.
     const full_screen = fillsScreen();
-    if (full_screen) root.dataset.layout = "screen";
+    if (full_screen) {
+      root.dataset.layout = "screen";
+      const { header, close } = dialogHeader(request.header, `${id_prefix}-title`, icons);
+      close.addEventListener("click", () => this.close());
+      root.prepend(header);
+    }
     this.refilter();
     if (!full_screen) {
       const size = fitPopup(root, request.anchor, AUTOFILTER_PLACEMENT);
