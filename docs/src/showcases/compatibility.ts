@@ -837,7 +837,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "packages/wasm/src/tests/window.rs",
       "packages/xlsx/test/hyperlink-conditional.test.ts",
     ],
-    fixtureIds: ["hyperlink-conditional-vectors"],
+    fixtureIds: ["hyperlink-conditional-vectors", "excel-checks-pending"],
     importBehavior:
       "Supported rules import in priority order; unsupported and over-limit rules emit exact warnings.",
     exportBehavior:
