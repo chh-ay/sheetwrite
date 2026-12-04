@@ -1,7 +1,8 @@
 /**
  * Writes the input files of the Excel checks for a model pivot, external
- * links, measures, dashboards and multi-level category labels, and the
- * unconfirmed fraction and Text format cases, to test/fixtures/excel-checks/.
+ * links, measures, dashboards, multi-level category labels and pivot
+ * calculations, and the unconfirmed fraction and Text format cases, to
+ * test/fixtures/excel-checks/.
  * Sheetwrite writes each file, through the same export a user runs, with the
  * full engine, so model pivots, measures and dashboards hold their values.
  *
@@ -562,6 +563,133 @@ function chart_levels_workbook(): Snapshot {
 }
 
 /**
+ * Check pivot-xlsx-calculations: PivotTables with Excel's grouped fields,
+ * Show Values As, a calculated field and sorts by value, as Sheetwrite
+ * writes them natively.
+ */
+function pivot_calculations_workbook(): Snapshot {
+  const sales: Array<[number, string, number]> = [
+    [46027, "East", 3],
+    [46063, "West", 5],
+    [46101, "East", 2],
+    [46572, "North", 7],
+    [46721, "West", 4],
+  ];
+  const group = core.PIVOT_GROUP_FIELD_BASE;
+  const pivot = (id: string, name: string, row: number, col: number, rest: Partial<Pivot>): Pivot => ({
+    id,
+    name,
+    source: { range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: sales.length, col: 2 } } },
+    anchor: { row, col },
+    rows: [1],
+    columns: [],
+    values: [{ field: 2, aggregation: "SUM" }],
+    ...rest,
+  });
+  return {
+    schemaVersion: 1,
+    workbook: { activeSheet: "report" },
+    sheets: [
+      {
+        id: "sales",
+        name: "Sales",
+        order: 0,
+        rowCount: sales.length + 1,
+        columns: columns(3),
+        cells: [
+          {
+            startRow: 0,
+            startCol: 0,
+            rowCount: sales.length + 1,
+            colCount: 3,
+            cells: [
+              literal(0, 0, "Date"),
+              literal(0, 1, "Region"),
+              literal(0, 2, "Units"),
+              ...sales.flatMap(([date, region, units], index) => [
+                { ...literal(index + 1, 0, date), style: { numberFormat: "m/d/yyyy" } },
+                literal(index + 1, 1, region),
+                literal(index + 1, 2, units),
+              ]),
+            ],
+          },
+        ],
+      },
+      {
+        id: "report",
+        name: "Report",
+        order: 1,
+        rowCount: 70,
+        columns: columns(14),
+        cells: [],
+        pivots: [
+          pivot("months", "Months and years", 2, 0, {
+            rows: [group + 1, group],
+            groups: [
+              { field: 0, name: "Date", dates: { by: "months" } },
+              { field: 0, dates: { by: "years" } },
+            ],
+          }),
+          pivot("coasts", "Coasts and ranges", 2, 7, {
+            rows: [group],
+            columns: [group + 1],
+            groups: [
+              { field: 1, items: [{ name: "Coasts", items: ["East", "West"] }] },
+              { field: 2, name: "Units range", numbers: { by: 2, start: 0, end: 8 } },
+            ],
+          }),
+          pivot("shares", "Show Values As", 24, 0, {
+            values: [
+              { field: 2, aggregation: "SUM" },
+              {
+                field: 2,
+                aggregation: "SUM",
+                name: "Difference from West",
+                showValuesAs: { calculation: "differenceFrom", baseField: 1, baseItem: { item: "West" } },
+              },
+              {
+                field: 2,
+                aggregation: "SUM",
+                name: "% of previous",
+                showValuesAs: { calculation: "percentOf", baseField: 1, baseItem: "previous" },
+              },
+              {
+                field: 2,
+                aggregation: "SUM",
+                name: "Rank",
+                showValuesAs: { calculation: "rankLargestToSmallest", baseField: 1 },
+              },
+              {
+                field: 2,
+                aggregation: "SUM",
+                name: "% of parent row",
+                showValuesAs: { calculation: "percentOfParentRowTotal" },
+              },
+            ],
+          }),
+          pivot("calculated", "Calculated field", 24, 7, {
+            calculatedFields: [{ name: "Double units", formula: "=Units * 2" }],
+            values: [
+              { field: 2, aggregation: "SUM" },
+              { field: core.PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM", name: "Sum of Double units" },
+            ],
+          }),
+          pivot("sorted", "Sorted by value", 46, 0, {
+            columns: [group],
+            groups: [{ field: 0, dates: { by: "years" } }],
+            sort: [{ axis: "rows", field: 1, descending: true, byValue: { value: 0, column: [2027] } }],
+          }),
+          pivot("dates", "Dates and months", 46, 7, {
+            rows: [group, 0],
+            groups: [{ field: 0, dates: { by: "months" } }],
+          }),
+        ],
+      },
+    ],
+  };
+}
+
+/**
  * Check fraction-text-formats: the shared number format cases no Excel capture has confirmed.
  * Each row holds a value shown with its code, the code, Excel's
  * `TEXT(value, code)` in brackets, Sheetwrite's text in brackets, and whether
@@ -645,6 +773,10 @@ await export_through_grid("measures-model-pivot.xlsx", measures_workbook(true));
 await export_through_grid("measures-only-model.xlsx", measures_workbook(false));
 await export_through_grid("dashboard-sheetwrite-export.xlsx", dashboard_workbook());
 await export_through_grid("chart-levels-sheetwrite-export.xlsx", chart_levels_workbook());
+await export_through_grid(
+  "pivot-xlsx-calculations-sheetwrite-export.xlsx",
+  pivot_calculations_workbook(),
+);
 await export_through_grid("number-format-unsure.xlsx", number_format_workbook());
 
 restore_canvas();

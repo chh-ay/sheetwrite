@@ -14,7 +14,7 @@ export {
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
-export { dateToSerial } from "./date-serial.js";
+export { dateToSerial, serialToDate } from "./date-serial.js";
 export {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
@@ -32,6 +32,7 @@ export {
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
 export { formatNumber } from "./number-format.js";
+export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
 export { validateSheetName } from "./sheet-name.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
