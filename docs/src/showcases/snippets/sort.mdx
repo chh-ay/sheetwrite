@@ -2,7 +2,7 @@
 import "@sheetwrite/core/styles.css";
 import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 
-// An "orders" sheet: a header row and 39 orders in columns A to F
+// An "orders" sheet: a header row and 40 orders in columns A to F
 declare const workbook: Workbook;
 
 await initSheetwrite();
@@ -12,22 +12,27 @@ if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
 const grid = createGrid(host, { workbook });
 
-const orders = { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 39, col: 5 } };
+const orders = { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 40, col: 5 } };
 const REGION = 1;
 const REVENUE = 5;
 
 // Sort the cells in place: one undo step, one transaction for collaborators.
-grid.sortRange(orders, [
-  { col: REGION, ascending: true },
-  { col: REVENUE, ascending: false },
-]);
+// hasHeader keeps row 1 in place, as Excel's "My data has headers" does.
+grid.sortRange(
+  orders,
+  [
+    { col: REGION, ascending: true },
+    { col: REVENUE, ascending: false },
+  ],
+  { hasHeader: true },
+);
 
 // Sort the view only: the grid shows the new order, the cells keep their rows.
 grid.setViewSort([{ col: REVENUE, ascending: false }]);
 grid.setViewSort([]);
 
-// The Sort panel (Data › Custom Sort; Excel's Data › Sort): sort levels, a
-// header row and "Sort view only".
+// The Sort dialog (Data › Custom Sort): Add Level and Delete Level, "My data
+// has headers" and "Sort view only".
 grid.actions.customSort();
 
 // When the page removes the host: grid.destroy();

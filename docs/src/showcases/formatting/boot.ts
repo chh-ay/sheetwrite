@@ -36,6 +36,8 @@ export type RoundTrip = Awaited<ReturnType<typeof roundTripFormatting>>;
 export interface FormattingBudget {
   /** Styles the revenue pair, B3:C3, and flashes it. */
   styleTarget(style: Partial<CellStyle>): void;
+  /** Selects B3:C3 and opens Format Cells, as Ctrl+1 does. */
+  formatTarget(): void;
   /** Exports the current edits to XLSX, decodes them and compares. */
   roundTrip(): Promise<RoundTrip>;
   dispose(): void;
@@ -64,6 +66,10 @@ export async function startFormattingBudget(
     styleTarget(style) {
       grid.styleRange(FORMATTING_TARGET, style);
       flashCells(grid, [FORMATTING_TARGET]);
+    },
+    formatTarget() {
+      grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
+      grid.actions.formatCells();
     },
     roundTrip: () => roundTripFormatting(grid),
     dispose() {
