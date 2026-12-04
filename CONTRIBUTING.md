@@ -64,7 +64,7 @@ The landing page's first-load size comes from the committed `scripts/size-report
 
 Drawing code that most sheets never need stays out of the first load. Wrap it with `lazyPaintModule` from `packages/core/src/lazy-paint.ts`, start `load()` as soon as a document holds something that needs it, and have painters read `current`, drawing without it until it arrives. Its arrival makes both renderers (the main thread and the render worker) read their windows again and repaint through one hook, `onPaintModuleLoaded`. Conditional formats' colour scales, data bars, icon sets and rule formulas load this way (`conditional-paint-loader.ts`); the validation of a document never does, so a document that validates is valid without them.
 
-Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks.md), with the input files, the steps and the expected results. A pull request that adds such a check adds it there instead of claiming Excel verification.
+Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks/README.md), one file per check, with the input files, the steps and the expected results. A pull request that adds such a check adds a file there instead of claiming Excel verification.
 
 ## Code style
 

@@ -327,13 +327,13 @@ function pivot_parts(sheet: string): void {
 }
 
 const structure: Readonly<Record<string, (sheet: string) => void>> = {
-  "4 Table sorted": (sheet) =>
+  "sort-table": (sheet) =>
     compare(
       "table Fruit sort state",
       table_sort_state(ours, sheet, "Fruit"),
       table_sort_state(saved, sheet, "Fruit"),
     ),
-  "5 Sort range": (sheet) => {
+  "sort-range": (sheet) => {
     report("sort state Excel saved", sheet_sort_state(saved, sheet));
     const imported_sheet = imported.sheets.find((candidate) => candidate.name === sheet);
     const view_sort = imported_sheet?.sortKeys?.length
@@ -341,7 +341,7 @@ const structure: Readonly<Record<string, (sheet: string) => void>> = {
       : "none";
     compare("view sort after Sheetwrite's import", "none", view_sort);
   },
-  "6 Relationship": () => {
+  "model-relationships": () => {
     report("Excel's data model", model_relationships(saved));
     // Excel names columns, Sheetwrite's import may use column IDs: compare without case.
     compare(
@@ -350,8 +350,8 @@ const structure: Readonly<Record<string, (sheet: string) => void>> = {
       imported_relationships(imported).toLowerCase(),
     );
   },
-  "7 Model pivot": pivot_parts,
-  "8 Query refresh": () => {
+  "model-pivot": pivot_parts,
+  "query-refresh": () => {
     compare("Power Query parts", power_query(ours), power_query(saved));
     const query = imported.workbook.queries?.find((candidate) => candidate.name === "People");
     compare(
@@ -360,9 +360,9 @@ const structure: Readonly<Record<string, (sheet: string) => void>> = {
       query ? `${query.name} → table ${query.output?.tableName}` : "missing",
     );
   },
-  "10 Links": () => compare("external links", external_links(ours), external_links(saved)),
-  "12 Measures pivot": pivot_parts,
-  "13 Measures model": () => {
+  "external-links": () => compare("external links", external_links(ours), external_links(saved)),
+  "measures-pivot": pivot_parts,
+  "measures-model": () => {
     const measures = (snapshot: WorkbookSnapshot) =>
       (snapshot.workbook.dataModel?.measures ?? [])
         .map((measure) => `${measure.name} ${measure.formula}`)
@@ -377,12 +377,12 @@ const structure: Readonly<Record<string, (sheet: string) => void>> = {
     );
     compare("home table of the measures", "Orders", table_name(imported));
   },
-  "14 Dashboard": (sheet) => {
+  dashboard: (sheet) => {
     sheet_values(sheet);
     charts(sheet);
   },
-  "15 Chart levels": charts,
-  "20 Chart from range": charts,
+  "chart-levels": charts,
+  "chart-from-range": charts,
 };
 
 // ---------------------------------------------------------------- Report
@@ -403,8 +403,8 @@ for (const check of written.checks) {
   const block = written.results.get(check.sheet);
   if (block) results_block(check.sheet, block);
   structure[check.sheet]?.(check.sheet);
-  if (check.sheet === "15 Chart levels") {
-    print(`  Sheet "15 Board":`);
-    charts("15 Board");
+  if (check.sheet === "chart-levels") {
+    print(`  Sheet "chart-levels-board":`);
+    charts("chart-levels-board");
   }
 }
