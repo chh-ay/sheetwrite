@@ -291,3 +291,130 @@ test("a split sheet zooms: the bars stay where they are and each pane keeps its 
     expect(around.length, JSON.stringify({ point, rings: await rings(page) })).toBeGreaterThan(0);
   }
 });
+
+/** Whether the element at a page point belongs to the chart `id`, in whichever pane draws it. */
+function chart_at(page: Page, point: Point, id: string) {
+  return page.evaluate(
+    ({ x, y, id }) =>
+      document
+        .elementFromPoint(x, y)
+        ?.closest(".sheetwrite-object")
+        ?.getAttribute("data-chart-id") === id,
+    { ...point, id },
+  );
+}
+
+test("a chart shows in every pane that shows its cells, clipped by each, and a press on any copy selects it", async ({
+  page,
+}) => {
+  await open(page);
+  // From B3 across where the bars go, left of and above E12.
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteSpreadsheetGrid;
+    if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+    const sheet = grid.getActiveSheet();
+    grid.setChart({
+      id: "split-chart",
+      kind: "column",
+      title: "Across the split",
+      anchor: { row: 2, col: 1, offsetX: 0, offsetY: 0, width: 560, height: 420 },
+      series: [
+        {
+          name: "Values",
+          values: { sheet, start: { row: 1, col: 1 }, end: { row: 6, col: 1 } },
+        },
+      ],
+    });
+  });
+  await select(page, "E12");
+  await (await split_button(page)).click();
+  await expect(page.locator('.sheetwrite-split-bar[data-axis="rows"]')).toBeVisible();
+  const rows = await box_of(page.locator('.sheetwrite-split-bar[data-axis="rows"]'));
+  const columns = await box_of(page.locator('.sheetwrite-split-bar[data-axis="columns"]'));
+  const left = columns.x - 12;
+  const right = columns.x + columns.width + 12;
+  const top = rows.y - 8;
+  const bottom = rows.y + rows.height + 8;
+  const points = {
+    top_left: { x: left, y: top },
+    top_right: { x: right, y: top },
+    bottom_left: { x: left, y: bottom },
+    bottom_right: { x: right, y: bottom },
+  };
+  for (const point of Object.values(points)) {
+    await expect.poll(() => chart_at(page, point, "split-chart")).toBe(true);
+  }
+  // No pane draws the chart over a split bar.
+  expect(await chart_at(page, { x: columns.x + columns.width / 2, y: top }, "split-chart")).toBe(
+    false,
+  );
+
+  // Scrolled out of the bottom panes, it still shows in the top ones.
+  await page.mouse.move(points.bottom_right.x, points.bottom_right.y);
+  await page.mouse.wheel(0, 900);
+  await expect.poll(() => chart_at(page, points.bottom_right, "split-chart")).toBe(false);
+  expect(await chart_at(page, points.bottom_left, "split-chart")).toBe(false);
+  expect(await chart_at(page, points.top_left, "split-chart")).toBe(true);
+  expect(await chart_at(page, points.top_right, "split-chart")).toBe(true);
+
+  // A press on the copy in another pane selects the one chart.
+  await page.mouse.click(points.top_right.x, points.top_right.y);
+  expect(
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getSelectedChart()?.id),
+  ).toBe("split-chart");
+});
+
+test("a split on a right-to-left sheet mirrors its bars and panes", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.sheetRightToLeft());
+  await select(page, "E12");
+  const split = await split_button(page);
+  await split.click();
+  const row_bar = page.locator('.sheetwrite-split-bar[data-axis="rows"]');
+  const column_bar = page.locator('.sheetwrite-split-bar[data-axis="columns"]');
+  await expect(row_bar).toBeVisible();
+  await expect(column_bar).toBeVisible();
+  expect((await saved_split(page))?.topLeftCell).toEqual({ row: 11, col: 4 });
+
+  // Column A is at the right, so the leading panes are right of the vertical bar.
+  const rows = await box_of(row_bar);
+  const columns = await box_of(column_bar);
+  const lead = { x: columns.x + columns.width + 20, y: rows.y - 10 };
+  const trailing = { x: columns.x - 20, y: rows.y + rows.height + 10 };
+  const lead_cell = await cell_at(page, lead);
+  expect(lead_cell?.row).toBeLessThan(11);
+  expect(lead_cell?.col).toBeLessThan(4);
+  expect(await cell_at(page, trailing)).toMatchObject({ row: 11, col: 4 });
+  // The row bar spans the cells, which run from the right edge.
+  const viewport = await box_of(page.locator(".sheetwrite-viewport").first());
+  expect(rows.x + rows.width).toBeCloseTo(viewport.x + viewport.width, -1);
+
+  // The wheel scrolls the pane under the pointer; sideways, as the browser
+  // scrolls a right-to-left page, a wheel to the left shows later columns.
+  await page.mouse.move(lead.x, lead.y);
+  await page.mouse.wheel(0, 400);
+  await nextFrames(page);
+  expect((await cell_at(page, lead))?.row).toBeGreaterThan(lead_cell?.row ?? 0);
+  expect(await cell_at(page, trailing)).toMatchObject({ row: 11, col: 4 });
+  await page.mouse.move(trailing.x, trailing.y);
+  await page.mouse.wheel(-300, 0);
+  await expect.poll(async () => (await cell_at(page, trailing))?.col).toBeGreaterThan(4);
+
+  // A click selects the cell under the pointer in each pane.
+  for (const point of [lead, trailing]) {
+    await page.mouse.click(point.x, point.y);
+    const cell = await cell_at(page, point);
+    expect(await selected_cell(page)).toEqual({ row: cell?.row, col: cell?.col });
+  }
+
+  // Dragging the vertical bar left widens the leading panes, which start at the right.
+  const start = await saved_split(page);
+  const y = columns.y + 10;
+  await page.mouse.move(columns.x + columns.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(columns.x + columns.width / 2 - 60, y, { steps: 4 });
+  await page.mouse.up();
+  expect((await saved_split(page))?.x).toBeCloseTo((start?.x ?? 0) + 60, 0);
+  const moved = await box_of(column_bar);
+  expect(moved.x).toBeCloseTo(columns.x - 60, 0);
+});
