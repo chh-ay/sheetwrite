@@ -536,6 +536,8 @@ describe("captures and the offline run", () => {
     expect(await run("=A1")).toMatchObject({ type: "error", error: "#CYCLE!" });
     expect(await run("=NOSUCHFUNCTION(1)")).toMatchObject({ type: "error", error: "#NAME?" });
     expect(await run('="#literal"')).toMatchObject({ type: "string", value: "#literal" });
+    // VALUETOTEXT(1/0) gives this text, which is not the error.
+    expect(await run('="#DIV/0!"')).toMatchObject({ type: "string", value: "#DIV/0!" });
   });
 
   it("runs every supported case and reports the release check as blocked", async () => {

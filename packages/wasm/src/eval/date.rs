@@ -243,28 +243,273 @@ fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, Formul
     Ok(serial as i64)
 }
 
-pub(super) fn format_date_serial(serial: f64, format: &str) -> Option<String> {
-    let (year, month, day) = excel_date_parts(serial)?;
-    let total_seconds = ((serial.rem_euclid(1.0) * 86_400.0).round() as u32) % 86_400;
-    let hour = total_seconds / 3_600;
-    let minute = total_seconds % 3_600 / 60;
-    let second = total_seconds % 60;
-    match format.to_ascii_lowercase().as_str() {
-        "yyyy-mm-dd" => Some(format!("{year:04}-{month:02}-{day:02}")),
-        "yyyy/mm/dd" => Some(format!("{year:04}/{month:02}/{day:02}")),
-        "mm/dd/yyyy" => Some(format!("{month:02}/{day:02}/{year:04}")),
-        "dd/mm/yyyy" => Some(format!("{day:02}/{month:02}/{year:04}")),
-        "m/d/yyyy" => Some(format!("{month}/{day}/{year:04}")),
-        "yyyy-mm-dd hh:mm" => Some(format!(
-            "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}"
-        )),
-        "yyyy-mm-dd hh:mm:ss" => Some(format!(
-            "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}"
-        )),
-        "hh:mm" => Some(format!("{hour:02}:{minute:02}")),
-        "hh:mm:ss" => Some(format!("{hour:02}:{minute:02}:{second:02}")),
-        _ => None,
+/// The month names end to end, with where each ends: one byte string and a
+/// table of ends take less engine size than an array of string slices.
+const MONTH_NAMES: &[u8] =
+    b"JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptemberOctoberNovemberDecember";
+const MONTH_NAME_ENDS: [u8; 13] = [0, 7, 15, 20, 25, 28, 32, 36, 42, 51, 58, 66, 74];
+/// The weekday names from Sunday, stored as [`MONTH_NAMES`] is.
+const WEEKDAY_NAMES: &[u8] = b"SundayMondayTuesdayWednesdayThursdayFridaySaturday";
+const WEEKDAY_NAME_ENDS: [u8; 8] = [0, 6, 12, 19, 28, 36, 42, 50];
+
+/// Name `index` of `names`, whose ends `ends` lists.
+fn packed_name(names: &'static [u8], ends: &[u8], index: usize) -> &'static [u8] {
+    &names[usize::from(ends[index])..usize::from(ends[index + 1])]
+}
+
+/// Writes `number` in decimal with zeros in front up to `width` digits, at
+/// most [`MAX_PADDED_DIGITS`]. It writes the digits itself: the formatting
+/// machinery would add to the engine's size.
+fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
+    let mut digits = [b'0'; MAX_PADDED_DIGITS];
+    let mut start = MAX_PADDED_DIGITS;
+    let mut rest = number;
+    while rest > 0 || start == MAX_PADDED_DIGITS {
+        start -= 1;
+        digits[start] = b'0' + (rest % 10) as u8;
+        rest /= 10;
     }
+    let first = start.min(MAX_PADDED_DIGITS - width.min(MAX_PADDED_DIGITS));
+    shown.extend_from_slice(&digits[first..]);
+}
+
+/// Excel shows at most three digits of a second's fraction (`ss.000`).
+const MAX_SECOND_DIGITS: usize = 3;
+/// Room for the 20 digits of the largest `u64` and a few padding zeros.
+const MAX_PADDED_DIGITS: usize = 24;
+/// Date and time codes up to this length lowercase without an allocation.
+const SHORT_CODE_LEN: usize = 32;
+/// Room in the result beyond the code's length, for names longer than
+/// their codes (`mmmm` shows `September`), so the result rarely grows.
+const SHOWN_EXTRA_LEN: usize = 16;
+const SECONDS_PER_HOUR: u64 = 3_600;
+const SECONDS_PER_MINUTE: u64 = 60;
+
+/// Bytes that start a date or time code, quoted text, an escape or a
+/// bracket. A run of other bytes is literal text.
+const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*";
+
+/// Whether the next date or time code in `rest` is a second, which makes
+/// an `m` before it minutes.
+fn second_follows(rest: &[u8]) -> bool {
+    let mut quoted = false;
+    let mut escaped = false;
+    for &byte in rest {
+        match byte {
+            _ if escaped => escaped = false,
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b'\\' => escaped = true,
+            b's' => return true,
+            b'y' | b'm' | b'd' | b'h' => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The length of `am/pm` or `a/p` at the start of a lowercase code, or 0.
+fn meridiem_len(rest: &[u8]) -> usize {
+    if rest.starts_with(b"am/pm") {
+        5
+    } else if rest.starts_with(b"a/p") {
+        3
+    } else {
+        0
+    }
+}
+
+/// The seconds in one unit of an elapsed-time bracket such as `[h]`, `[mm]`
+/// or `[ss]`; 0 for any other bracket, such as a color or a condition.
+fn elapsed_unit(unit: &[u8]) -> u64 {
+    let seconds = match unit.first() {
+        Some(b'h') => SECONDS_PER_HOUR,
+        Some(b'm') => SECONDS_PER_MINUTE,
+        Some(b's') => 1,
+        _ => return 0,
+    };
+    if unit.iter().all(|&byte| byte == unit[0]) {
+        seconds
+    } else {
+        0
+    }
+}
+
+/// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
+/// `ddd` or `dddd`.
+fn date_name(
+    byte: u8,
+    run: usize,
+    month_name: &'static [u8],
+    weekday_name: &'static [u8],
+) -> &'static [u8] {
+    match (byte, run) {
+        (b'm', 3) => &month_name[..3],
+        (b'm', 5) => &month_name[..1],
+        (b'm', _) => month_name,
+        (_, 3) => &weekday_name[..3],
+        _ => weekday_name,
+    }
+}
+
+/// The text at `index` of a date or time section that shows no number, and
+/// how many bytes it takes: `AM/PM` or `A/P` as the code spells it, quoted
+/// text, an escaped character, padding, or a run of bytes that start no
+/// code. `code` is `section` in lowercase; both are UTF-8, and every cut
+/// falls between characters, so the text stays UTF-8.
+fn text_part<'s>(
+    section: &'s [u8],
+    code: &[u8],
+    index: usize,
+    is_before_noon: bool,
+) -> (&'s [u8], usize) {
+    // The end of the character after this byte: its continuation bytes
+    // start with the bits `10`.
+    let continuation = code.get(index + 2..).map_or(0, |rest| {
+        rest.iter()
+            .take_while(|&&byte| (byte & 0xC0) == 0x80)
+            .count()
+    });
+    let next_end = (index + 2 + continuation).min(code.len());
+    let meridiem = meridiem_len(&code[index..]);
+    let (shown, used) = match code[index] {
+        b'a' if meridiem > 0 => {
+            let split = index + meridiem / 2;
+            if is_before_noon {
+                (index..split, meridiem)
+            } else {
+                (split + 1..index + meridiem, meridiem)
+            }
+        }
+        b'"' => {
+            let end = code[index + 1..]
+                .iter()
+                .position(|&byte| byte == b'"')
+                .map_or(code.len(), |close| index + 1 + close);
+            (index + 1..end, (end + 1).min(code.len()) - index)
+        }
+        b'\\' => ((index + 1).min(next_end)..next_end, next_end - index),
+        b'_' => return (b" ", next_end - index),
+        b'*' => (index..index, next_end - index),
+        _ => {
+            let len = code[index + 1..]
+                .iter()
+                .position(|next| CODE_BYTES.contains(next))
+                .map_or(code.len() - index, |offset| offset + 1);
+            (index..index + len, len)
+        }
+    };
+    (&section[shown], used)
+}
+
+/// How many times the byte at `index` repeats from there.
+fn run_len(code: &[u8], index: usize) -> usize {
+    code[index..]
+        .iter()
+        .take_while(|&&next| next == code[index])
+        .count()
+}
+
+/// `section` in lowercase, in `short` when it fits so that the usual short
+/// code needs no allocation. Lowercase only changes ASCII letters, so its
+/// byte positions are the section's: codes match on the lowercase bytes,
+/// literal text copies from `section`.
+fn lowercase<'b>(
+    section: &str,
+    short: &'b mut [u8; SHORT_CODE_LEN],
+    long: &'b mut Vec<u8>,
+) -> &'b [u8] {
+    if let Some(stack) = short.get_mut(..section.len()) {
+        stack.copy_from_slice(section.as_bytes());
+        stack.make_ascii_lowercase();
+        return stack;
+    }
+    *long = section.as_bytes().to_ascii_lowercase();
+    long
+}
+
+/// `serial` shown with a date or time format section, as TEXT and the grid
+/// show it; `None` when the section has no date or time code or `serial` is
+/// not a date Excel shows. `m` and `mm` are minutes right after an hour or
+/// right before a second.
+pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
+    if serial.is_nan() || serial < 0.0 {
+        return None;
+    }
+    let mut short = [0u8; SHORT_CODE_LEN];
+    let mut long = Vec::new();
+    let code = lowercase(section, &mut short, &mut long);
+    // Comparing the first byte before the whole code keeps these scans cheap.
+    let is_twelve_hour =
+        (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0);
+    let fraction_digits = (0..code.len())
+        .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
+        .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
+    let fraction_scale = 10u64.pow(fraction_digits as u32);
+    let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
+    let seconds = units / fraction_scale;
+    let days = seconds / SECONDS_PER_DAY as u64;
+    let (year, month, day) = excel_date_parts(days as f64)?;
+    let day_seconds = seconds % SECONDS_PER_DAY as u64;
+    let hour = day_seconds / SECONDS_PER_HOUR;
+    let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
+    let weekday_name = packed_name(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, ((days + 6) % 7) as usize);
+
+    let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
+    let mut has_code = false;
+    let mut after_hour = false;
+    let mut index = 0;
+    while index < code.len() {
+        let byte = code[index];
+        let run = run_len(code, index);
+        let mut used = run;
+        let mut is_code = b"ymdhs".contains(&byte);
+        let mut is_hour = byte == b'h';
+        let mut text: &[u8] = b"";
+        let number = match byte {
+            b'y' if run <= 2 => Some((year as u64 % 100, 2)),
+            b'y' => Some((year as u64, 4)),
+            b'm' if run <= 2 && (after_hour || second_follows(&code[index + run..])) => {
+                Some((day_seconds / SECONDS_PER_MINUTE % 60, run))
+            }
+            b'm' if run <= 2 => Some((month as u64, run)),
+            b'd' if run <= 2 => Some((day as u64, run)),
+            b'm' | b'd' => {
+                text = date_name(byte, run, month_name, weekday_name);
+                None
+            }
+            b'h' if is_twelve_hour => Some(((hour + 11) % 12 + 1, run.min(2))),
+            b'h' => Some((hour, run.min(2))),
+            b's' => Some((day_seconds % SECONDS_PER_MINUTE, run.min(2))),
+            b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {
+                text = b".";
+                used = 1 + run_len(code, index + 1);
+                Some((units % fraction_scale, fraction_digits))
+            }
+            b'[' => {
+                let end = index + code[index..].iter().position(|&byte| byte == b']')?;
+                let unit = elapsed_unit(&code[index + 1..end]);
+                used = end + 1 - index;
+                is_code = unit != 0;
+                is_hour = unit == SECONDS_PER_HOUR;
+                is_code.then(|| (seconds / unit, end - index - 1))
+            }
+            _ => {
+                (text, used) = text_part(section.as_bytes(), code, index, hour < 12);
+                None
+            }
+        };
+        shown.extend_from_slice(text);
+        if let Some((value, width)) = number {
+            push_padded(&mut shown, value, width);
+        }
+        if is_code {
+            has_code = true;
+            after_hour = is_hour;
+        }
+        index += used;
+    }
+    has_code.then(|| String::from_utf8(shown).ok()).flatten()
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {

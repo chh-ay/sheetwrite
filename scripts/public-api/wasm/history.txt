@@ -1,0 +1,31 @@
+class DiffKernel
+  class DiffKernel {
+    constructor(limit: number);
+    addSheet: (rows: number, cols: number, earlier: boolean) => number;
+    cellAuthors: (slot: number, row: number, col: number) => Uint32Array;
+    colSegments: (slot: number) => Uint32Array;
+    compare: (slot: number, earlier: boolean, piece_row: number, piece_col: number, rows: number, cols: number, row0: number, col0: number, before_row0: number, before_col0: number, from: number) => number;
+    free: () => void;
+    insertCols: (slot: number, at: number, count: number) => void;
+    insertRows: (slot: number, at: number, count: number) => void;
+    loadAfter: (bytes: Uint8Array | number[]) => boolean;
+    loadBefore: (bytes: Uint8Array | number[]) => boolean;
+    moveCols: (slot: number, from: number, count: number, to: number) => void;
+    moveRows: (slot: number, from: number, count: number, to: number) => void;
+    pageAuthors: () => Uint32Array;
+    pageBeforeCols: () => Uint32Array;
+    pageBeforeRows: () => Uint32Array;
+    pageCols: () => Uint32Array;
+    pageFlags: () => Uint8Array;
+    pageRows: () => Uint32Array;
+    pageSheets: () => Uint32Array;
+    removeCols: (slot: number, at: number, count: number) => void;
+    removeRows: (slot: number, at: number, count: number) => void;
+    removeSheet: (slot: number) => void;
+    rowSegments: (slot: number) => Uint32Array;
+    setStyles: (before: Uint32Array | number[], after: Uint32Array | number[]) => void;
+    touch: (slot: number, r0: number, c0: number, r1: number, c1: number, author: number) => void
+  }
+
+function loadHistoryKernel
+  (source?: BufferSource | URL | string | Request | WebAssembly.Module): Promise<void>

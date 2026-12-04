@@ -175,6 +175,11 @@ grid.setChart({
 });
 ```
 
+The chart draws each format. Palettes and the theme colors `accent1` to
+`accent6` read `--sheetwrite-chart-1` to `--sheetwrite-chart-6`, so they follow
+the light and dark themes. Data labels join their parts with commas, as Excel
+does; a series with more points than the plot has pixels draws no labels.
+
 XLSX export writes these as Excel's own chart XML, with a Chart Colors part for
 the palette, and the import reads them back.
 
