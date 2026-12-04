@@ -21,10 +21,6 @@
       "reason": "Behavior is verified by stable-identity, projection-order, and reconciliation contracts"
     },
     {
-      "path": "packages/core/src/store/wasm-contract.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
       "path": "packages/core/src/functions/types.ts",
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
@@ -115,6 +111,10 @@
     {
       "path": "packages/core/src/worker.ts",
       "reason": "Bun unit coverage cannot execute the browser Worker entrypoint faithfully"
+    },
+    {
+      "path": "packages/core/src/ribbon/key-tips.ts",
+      "reason": "Real keyboard input over the laid-out ribbon is covered by test/browser/key-tips.spec.ts"
     },
     {
       "path": "packages/queries/engine/src/lib.rs",

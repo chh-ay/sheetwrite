@@ -79,6 +79,7 @@ impl CellStorage {
             }
         }
 
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,

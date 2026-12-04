@@ -68,21 +68,19 @@ describe("WASM loader lifecycle", () => {
     await failing.load("other");
   });
 
-  for (const name of ["wasm", "formulas"]) {
-    it(`keeps ${name} published exports on the first adopted module`, async () => {
-      const probe = Bun.spawn(
-        [process.execPath, new URL("./published-module-probe.mjs", import.meta.url).pathname, name],
-        { stdout: "pipe", stderr: "pipe" },
-      );
-      const [stdout, stderr, exit_code] = await Promise.all([
-        new Response(probe.stdout).text(),
-        new Response(probe.stderr).text(),
-        probe.exited,
-      ]);
-      expect(exit_code, `${stdout}\n${stderr}`).toBe(0);
-      expect(stdout).toContain(`${name}: published exports keep the first adopted module`);
-    });
-  }
+  it("keeps published exports on the first adopted module", async () => {
+    const probe = Bun.spawn(
+      [process.execPath, new URL("./published-module-probe.mjs", import.meta.url).pathname],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr, exit_code] = await Promise.all([
+      new Response(probe.stdout).text(),
+      new Response(probe.stderr).text(),
+      probe.exited,
+    ]);
+    expect(exit_code, `${stdout}\n${stderr}`).toBe(0);
+    expect(stdout).toContain("published exports keep the first adopted module");
+  });
 
   // The generated module initializes once per process, so in a full run only the first case
   // reaches init(): the explicit module, which nothing else loads. Coverage runs the packaged
@@ -240,101 +238,96 @@ const BLOCK_WRITES = [
   },
 ];
 
-for (const name of ["wasm", "formulas"]) {
-  describe(`${name} plain-value engine functions`, () => {
-    // Loaded by the first test, after the lifecycle tests above own the published module.
-    let loading;
-    const loaded = () =>
-      (loading ??= import(`../../${name}/loader-node.mjs`).then(async (loader) => ({
-        loader,
-        engine: await loader.createEngine(),
-      })));
-    afterAll(async () => {
-      if (loading !== undefined) (await loading).engine.retire();
-    });
+describe("plain-value engine functions", () => {
+  // Loaded by the first test, after the lifecycle tests above own the published module.
+  let loading;
+  const loaded = () =>
+    (loading ??= import("../../wasm/loader-node.mjs").then(async (loader) => ({
+      loader,
+      engine: await loader.createEngine(),
+    })));
+  afterAll(async () => {
+    if (loading !== undefined) (await loading).engine.retire();
+  });
 
-    it("packs texts as the raw block methods take them", async () => {
-      const { loader } = await loaded();
-      for (const texts of [TEXTS, ["only", "ascii"], []]) {
-        const { textBuf: text_buf, textOffsets: text_offsets } = loader.packTexts(texts);
-        const expected = packed_by_hand(texts);
-        expect([...text_buf]).toEqual([...expected.bytes]);
-        expect([...text_offsets]).toEqual([...expected.offsets]);
+  it("packs texts as the raw block methods take them", async () => {
+    const { loader } = await loaded();
+    for (const texts of [TEXTS, ["only", "ascii"], []]) {
+      const { textBuf: text_buf, textOffsets: text_offsets } = loader.packTexts(texts);
+      const expected = packed_by_hand(texts);
+      expect([...text_buf]).toEqual([...expected.bytes]);
+      expect([...text_offsets]).toEqual([...expected.offsets]);
+    }
+  });
+
+  for (const write of BLOCK_WRITES) {
+    it(`${write.helper} writes the cells its raw method writes`, async () => {
+      const { loader, engine } = await loaded();
+      const through_helper = new engine.CellStore();
+      const through_raw = new engine.CellStore();
+      try {
+        const helper_sheet = through_helper.addSheet(2, 2);
+        const raw_sheet = through_raw.addSheet(2, 2);
+        const block = { row: 0, col: 0, rows: 2, cols: 2, ...write.cells };
+        const strings = TEXTS.slice(0, 2);
+
+        expect(loader[write.helper](through_helper, helper_sheet, block)).toBe(0);
+        expect(write.raw(through_raw, raw_sheet, packed_by_hand(strings), write.cells)).toBe(0);
+        through_helper.recompute(helper_sheet);
+        through_raw.recompute(raw_sheet);
+
+        const cells = sheet_cells(through_helper, helper_sheet, 2, 2);
+        expect(cells).toEqual(sheet_cells(through_raw, raw_sheet, 2, 2));
+        expect(cells.map((cell) => cell.text ?? cell.num)).toEqual([
+          strings[0],
+          42,
+          84,
+          strings[1],
+        ]);
+      } finally {
+        through_helper.free();
+        through_raw.free();
       }
     });
+  }
 
-    for (const write of BLOCK_WRITES) {
-      it(`${write.helper} writes the cells its raw method writes`, async () => {
-        const { loader, engine } = await loaded();
-        const through_helper = new engine.CellStore();
-        const through_raw = new engine.CellStore();
-        try {
-          const helper_sheet = through_helper.addSheet(2, 2);
-          const raw_sheet = through_raw.addSheet(2, 2);
-          const block = { row: 0, col: 0, rows: 2, cols: 2, ...write.cells };
-          const strings = TEXTS.slice(0, 2);
+  it("converts formulas to and from XLSX as convertXlsxFormulas does, keeping unchanged ones", async () => {
+    const { loader, engine } = await loaded();
+    const formulas = ['=CONCAT("東京😀", A1)', "=SUM(A1:A3)", '=TEXTJOIN("😀", TRUE, A1:A3)'];
+    const raw = (sources, exporting, legacy = false) => {
+      const { joined, ends } = joined_by_hand(sources);
+      const indices = new Uint32Array(sources.length);
+      const converted = sources.slice();
+      engine
+        .convertXlsxFormulas(joined, ends, exporting, legacy, indices)
+        .forEach((formula, position) => (converted[indices[position]] = formula));
+      return converted;
+    };
 
-          expect(loader[write.helper](through_helper, helper_sheet, block)).toBe(0);
-          expect(write.raw(through_raw, raw_sheet, packed_by_hand(strings), write.cells)).toBe(0);
-          through_helper.recompute(helper_sheet);
-          through_raw.recompute(raw_sheet);
-
-          const cells = sheet_cells(through_helper, helper_sheet, 2, 2);
-          expect(cells).toEqual(sheet_cells(through_raw, raw_sheet, 2, 2));
-          expect(cells.map((cell) => cell.text ?? cell.num)).toEqual([
-            strings[0],
-            42,
-            84,
-            strings[1],
-          ]);
-        } finally {
-          through_helper.free();
-          through_raw.free();
-        }
-      });
-    }
-
-    it("converts formulas to and from XLSX as convertXlsxFormulas does, keeping unchanged ones", async () => {
-      const { loader, engine } = await loaded();
-      const formulas = ['=CONCAT("東京😀", A1)', "=SUM(A1:A3)", '=TEXTJOIN("😀", TRUE, A1:A3)'];
-      const raw = (sources, exporting, legacy = false) => {
-        const { joined, ends } = joined_by_hand(sources);
-        const indices = new Uint32Array(sources.length);
-        const converted = sources.slice();
-        engine
-          .convertXlsxFormulas(joined, ends, exporting, legacy, indices)
-          .forEach((formula, position) => (converted[indices[position]] = formula));
-        return converted;
-      };
-
-      const saved = loader.formulasToXlsx(engine, formulas);
-      expect(saved).toEqual(raw(formulas, true));
-      expect(saved).toEqual([
-        '=_xlfn.CONCAT("東京😀", A1)',
-        "=SUM(A1:A3)",
-        '=_xlfn.TEXTJOIN("😀", TRUE, A1:A3)',
-      ]);
-      expect(saved[1]).toBe(formulas[1]);
-      expect(loader.formulasFromXlsx(engine, saved)).toEqual(raw(saved, false));
-      expect(loader.formulasFromXlsx(engine, saved)).toEqual(formulas);
-      const legacy = ['=A1:A3&"😀"', "=SUM(A1:A3)"];
-      expect(loader.formulasFromXlsx(engine, legacy, true)).toEqual(raw(legacy, false, true));
-      expect(loader.formulasFromXlsx(engine, legacy, true)).toEqual([
-        '=@A1:A3&"😀"',
-        "=SUM(A1:A3)",
-      ]);
-      expect(loader.formulasToXlsx(engine, [])).toEqual([]);
-    });
-
-    it("finds array formulas as xlsxArrayFormulas does", async () => {
-      const { loader, engine } = await loaded();
-      const formulas = ['="😀東京"', "=SEQUENCE(3)", "=SUM(A1)", '=A1:A3&"😀"'];
-      const { joined, ends } = joined_by_hand(formulas);
-
-      const indices = loader.arrayFormulaIndices(engine, formulas);
-      expect([...indices]).toEqual([...engine.xlsxArrayFormulas(joined, ends)]);
-      expect([...indices]).toEqual([1, 3]);
-      expect([...loader.arrayFormulaIndices(engine, [])]).toEqual([]);
-    });
+    const saved = loader.formulasToXlsx(engine, formulas);
+    expect(saved).toEqual(raw(formulas, true));
+    expect(saved).toEqual([
+      '=_xlfn.CONCAT("東京😀", A1)',
+      "=SUM(A1:A3)",
+      '=_xlfn.TEXTJOIN("😀", TRUE, A1:A3)',
+    ]);
+    expect(saved[1]).toBe(formulas[1]);
+    expect(loader.formulasFromXlsx(engine, saved)).toEqual(raw(saved, false));
+    expect(loader.formulasFromXlsx(engine, saved)).toEqual(formulas);
+    const legacy = ['=A1:A3&"😀"', "=SUM(A1:A3)"];
+    expect(loader.formulasFromXlsx(engine, legacy, true)).toEqual(raw(legacy, false, true));
+    expect(loader.formulasFromXlsx(engine, legacy, true)).toEqual(['=@A1:A3&"😀"', "=SUM(A1:A3)"]);
+    expect(loader.formulasToXlsx(engine, [])).toEqual([]);
   });
-}
+
+  it("finds array formulas as xlsxArrayFormulas does", async () => {
+    const { loader, engine } = await loaded();
+    const formulas = ['="😀東京"', "=SEQUENCE(3)", "=SUM(A1)", '=A1:A3&"😀"'];
+    const { joined, ends } = joined_by_hand(formulas);
+
+    const indices = loader.arrayFormulaIndices(engine, formulas);
+    expect([...indices]).toEqual([...engine.xlsxArrayFormulas(joined, ends)]);
+    expect([...indices]).toEqual([1, 3]);
+    expect([...loader.arrayFormulaIndices(engine, [])]).toEqual([]);
+  });
+});

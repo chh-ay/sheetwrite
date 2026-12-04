@@ -146,6 +146,37 @@ impl CellStore {
     /// are checked now, from the settled cell values.
     #[wasm_bindgen(js_name = relationshipStatus)]
     pub fn relationship_status(&self, id: &str) -> Vec<u32> {
+        // Only the pivot family fills the relationships.
+        if self.relationships.is_none() {
+            return Vec::new();
+        }
+        self.relationship_status_family(id)
+    }
+
+    /// The `relationshipStatus` record of a relationship that is not saved:
+    /// the keys of `fromTable`'s `fromColumn` (the many side) checked against
+    /// those of `toTable`'s `toColumn` (the one side). A caller checks a
+    /// relationship with it before committing one. Empty while the pivot
+    /// family is not loaded; the call asks for it.
+    #[wasm_bindgen(js_name = relationshipKeyStatus)]
+    pub fn relationship_key_status(
+        &self,
+        from_table: String,
+        from_column: String,
+        to_table: String,
+        to_column: String,
+    ) -> Vec<u32> {
+        if !crate::families::is_resident(crate::families::Module::Pivot) {
+            return Vec::new();
+        }
+        self.relationship_key_status_family(from_table, from_column, to_table, to_column)
+    }
+}
+
+/// The pivot family's bodies of the queries above: entries of its module.
+impl CellStore {
+    #[inline(never)]
+    fn relationship_status_family(&self, id: &str) -> Vec<u32> {
         let Some(relationship) = self.relationships.as_deref().and_then(|relationships| {
             relationships
                 .iter()
@@ -156,12 +187,8 @@ impl CellStore {
         self.status_record(relationship).to_vec()
     }
 
-    /// The `relationshipStatus` record of a relationship that is not saved:
-    /// the keys of `fromTable`'s `fromColumn` (the many side) checked against
-    /// those of `toTable`'s `toColumn` (the one side). A caller checks a
-    /// relationship with it before committing one.
-    #[wasm_bindgen(js_name = relationshipKeyStatus)]
-    pub fn relationship_key_status(
+    #[inline(never)]
+    fn relationship_key_status_family(
         &self,
         from_table: String,
         from_column: String,

@@ -1,7 +1,15 @@
-import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
+import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import { cellErrorCode } from "../cell-error.js";
-import { MAX_CONDITIONAL_FORMAT_RULES } from "../conditional-format.js";
+import type { ConditionalPaint } from "../conditional-draw.js";
+import {
+  isFormulaPredicate,
+  isVisualPredicate,
+  MAX_CONDITIONAL_FORMAT_RULES,
+  preloadConditionalModules,
+} from "../conditional-format.js";
+import { conditionalFormulas, conditionalPaint } from "../conditional-paint-loader.js";
+import { requestPaintModule } from "../lazy-paint.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import {
   type PivotAxisFormats,
@@ -18,7 +26,6 @@ import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
 import { utf8ByteLength } from "../utf8.js";
 import { pivotStatusAt } from "./pivot-status.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import type { RecomputingCellStore } from "./wasm-contract.js";
 import {
   ERROR_SENTINELS,
   KIND_BOOL,
@@ -34,22 +41,34 @@ import {
   CONDITIONAL_EQUAL_EMPTY,
   CONDITIONAL_CONTAINS,
   CONDITIONAL_FORMULA,
+  CONDITIONAL_TOP,
+  CONDITIONAL_AVERAGE,
+  CONDITIONAL_DUPLICATES,
+  CONDITIONAL_SCALE,
   CONDITIONAL_MATCH_CASE,
   CONDITIONAL_STOP_IF_TRUE,
+  CONDITIONAL_PERCENT,
+  CONDITIONAL_LOW,
+  CONDITIONAL_OR_EQUAL,
+  CONDITIONAL_UNIQUE,
   CONDITIONAL_HAS_RULES,
   CONDITIONAL_RULES_UPDATED,
+  CONDITIONAL_HAS_SCALES,
 } from "./wire-tags.js";
 
-const EMPTY_COND_MATCHES = new Uint32Array(0);
+const EMPTY_CONDITIONAL_VALUES = new Float64Array(0);
 const EMPTY_PIN_COLUMNS = new Uint32Array(0);
 // Kept independent from the worker cache cap so each thread can be tuned separately.
 const STRING_CACHE_CAP = 65_536;
 const WINDOW_SCRATCH_MAX_REUSE = 65_536;
 const UTF8_DECODER = new TextDecoder();
 const DEFAULT_HYPERLINK_STYLE: CellStyle = { color: "#0563C1", underline: true };
+/** The formula a rule is sent as while the formulas of its kind load: it holds nowhere. */
+const NEVER_HOLDS = "=FALSE";
 
 const WINDOW_PACKED_MAGIC = 0x3157_4e53;
-const WINDOW_PACKED_VERSION = 1;
+/** Version 2 lists the rules that reach the window before the conditional masks. */
+const WINDOW_PACKED_VERSION = 2;
 const WINDOW_PACKED_HEADER_BYTES = 10 * Uint32Array.BYTES_PER_ELEMENT;
 
 export interface DecodedPackedWindow {
@@ -61,6 +80,13 @@ export interface DecodedPackedWindow {
   readonly stringIndex: Int32Array;
   readonly styleIds: Uint32Array;
   readonly styleDict: Uint32Array;
+  /** Indices of the conditional-format rules that reach the window, in rule order. */
+  readonly condActive: Uint32Array;
+  /**
+   * Each cell's conditional matches, `ceil(condActive.length / 32)` words per
+   * cell: bit `i` of word `w` means rule `condActive[w * 32 + i]` holds.
+   * Empty when no rule reaches the window.
+   */
   readonly condMatches: Uint32Array;
   readonly localStringCount: number;
 }
@@ -114,10 +140,6 @@ export function decodePackedWindow(packed: Uint8Array): DecodedPackedWindow {
     throw new Error("Sheetwrite: invalid packed window dimensions");
   }
 
-  if (cond_count !== 0 && cond_count !== cell_count) {
-    throw new Error("Sheetwrite: invalid packed conditional-match length");
-  }
-
   const kinds_start = WINDOW_PACKED_HEADER_BYTES;
   const numbers_start = align_to8(checked_packed_end(kinds_start, cell_count));
   const string_ids_start = checked_packed_end(
@@ -136,12 +158,12 @@ export function decodePackedWindow(packed: Uint8Array): DecodedPackedWindow {
     style_ids_start,
     cell_count * Uint32Array.BYTES_PER_ELEMENT,
   );
-  const cond_matches_start = checked_packed_end(
+  const cond_section_start = checked_packed_end(
     style_dict_start,
     style_count * Uint32Array.BYTES_PER_ELEMENT,
   );
   const expected_bytes = checked_packed_end(
-    cond_matches_start,
+    cond_section_start,
     cond_count * Uint32Array.BYTES_PER_ELEMENT,
   );
 
@@ -157,6 +179,16 @@ export function decodePackedWindow(packed: Uint8Array): DecodedPackedWindow {
     throw new Error("Sheetwrite: invalid packed window alignment");
   }
 
+  const cond_section = new Uint32Array(packed.buffer, base + cond_section_start, cond_count);
+  const active_count = cond_section[0] ?? 0;
+  const words = Math.ceil(active_count / 32);
+  if (
+    cond_count !== 0 &&
+    (active_count === 0 || cond_count !== 1 + active_count + cell_count * words)
+  ) {
+    throw new Error("Sheetwrite: invalid packed conditional-match length");
+  }
+
   return {
     nRows: n_rows,
     nCols: n_cols,
@@ -166,7 +198,8 @@ export function decodePackedWindow(packed: Uint8Array): DecodedPackedWindow {
     stringIndex: new Int32Array(packed.buffer, base + string_index_start, cell_count),
     styleIds: new Uint32Array(packed.buffer, base + style_ids_start, cell_count),
     styleDict: new Uint32Array(packed.buffer, base + style_dict_start, style_count),
-    condMatches: new Uint32Array(packed.buffer, base + cond_matches_start, cond_count),
+    condActive: cond_section.subarray(1, 1 + active_count),
+    condMatches: cond_section.subarray(1 + active_count),
     localStringCount: local_string_count,
   };
 }
@@ -220,12 +253,17 @@ export class StoreWindowReader {
   private conditional_rule_largest_input_bytes = 0;
 
   constructor(
-    private wasm: RecomputingCellStore,
+    private wasm: CellStore,
     private readonly sheets: SheetRegistry,
     private readonly styles: StyleDictionary,
-  ) {}
+  ) {
+    // Colour scales, data bars, icon sets and the formula rules' formulas
+    // start loading with the document, so they usually arrive before the
+    // first paint.
+    for (const sheet of sheets.workbook.sheets) preloadConditionalModules(sheet.conditionalFormats);
+  }
 
-  replaceEngine(wasm: RecomputingCellStore): void {
+  replaceEngine(wasm: CellStore): void {
     this.clear();
     this.wasm = wasm;
   }
@@ -444,6 +482,7 @@ export class StoreWindowReader {
       ? this.sync_conditional_rules(sheet, handle)
       : 0;
     const has_cond_rules = (conditional_sync & CONDITIONAL_HAS_RULES) !== 0;
+    const has_scales = (conditional_sync & CONDITIONAL_HAS_SCALES) !== 0;
 
     if ((conditional_sync & CONDITIONAL_RULES_UPDATED) !== 0) {
       ffi_calls += 1;
@@ -473,6 +512,7 @@ export class StoreWindowReader {
     let decoded: DecodedPackedWindow;
     let strings: string[];
     let string_pool_epoch: number;
+    let conditional_values: Float64Array = EMPTY_CONDITIONAL_VALUES;
 
     try {
       string_pool_epoch = view.stringPoolEpoch();
@@ -482,12 +522,14 @@ export class StoreWindowReader {
       if (
         decoded.nCols !== cols_u32.length ||
         decoded.nRows > expected_rows ||
-        (order !== undefined && decoded.nRows !== expected_rows) ||
-        (has_cond_rules &&
-          decoded.kinds.length > 0 &&
-          decoded.condMatches.length !== decoded.kinds.length)
+        (order !== undefined && decoded.nRows !== expected_rows)
       ) {
         throw new Error("Sheetwrite: invalid packed window shape");
+      }
+
+      if (has_scales && decoded.condActive.length > 0) {
+        conditional_values = view.takeConditionalValues();
+        ffi_calls += 1;
       }
 
       strings = decoded.localStringCount === 0 ? [] : view.takeStrings();
@@ -535,13 +577,12 @@ export class StoreWindowReader {
       this.visible_string_pool_epoch = string_pool_epoch;
     }
 
-    const cond_matches = has_cond_rules ? decoded.condMatches : EMPTY_COND_MATCHES;
     const string_output_allocation_events = decoded.localStringCount === 0 ? 0 : 1;
     let ffi_boundary_calls = ffi_calls + 3 + string_output_allocation_events;
     let local_string_bytes = 0;
     for (const value of strings) local_string_bytes += utf8ByteLength(value);
 
-    let ffi_output_bytes = packed.byteLength + local_string_bytes;
+    let ffi_output_bytes = packed.byteLength + local_string_bytes + conditional_values.byteLength;
     const ffi_output_allocation_events = 1 + string_output_allocation_events;
     ffi_largest_transfer_bytes = Math.max(
       ffi_largest_transfer_bytes,
@@ -612,8 +653,8 @@ export class StoreWindowReader {
     this.merge_hyperlink_styles(overlay, sheet);
     this.merge_pivot_formats(overlay, sheet);
 
-    if (cond_matches.length > 0) {
-      this.merge_cond_matches(sheet, cond_matches, style_ids, window_styles);
+    if (has_cond_rules && decoded.condMatches.length > 0) {
+      this.merge_cond_matches(sheet, decoded, conditional_values, window_styles);
     }
 
     return {
@@ -851,11 +892,20 @@ export class StoreWindowReader {
     const packable = rules
       .filter((rule) => rule.range.sheet === sheet)
       .slice(0, MAX_CONDITIONAL_FORMAT_RULES);
-    const signature = conditional_rules_signature(packable);
+    // Rules wait for the code they need: until it loads a scale or a formula
+    // rule is sent as one that holds nowhere, and the arrival resends them.
+    const painter = conditionalPaint.loaded;
+    const present =
+      (packable.length > 0 ? CONDITIONAL_HAS_RULES : 0) |
+      (painter && packable.some((rule) => isVisualPredicate(rule.when))
+        ? CONDITIONAL_HAS_SCALES
+        : 0);
+    const loaded = `${conditionalFormulas.loaded ? 1 : 0}${painter ? 1 : 0}`;
+    const signature = `${loaded}${conditional_rules_signature(packable)}`;
     if (this.cond_rules_synced.get(sheet) === signature) {
       this.conditional_rule_input_bytes = 0;
       this.conditional_rule_largest_input_bytes = 0;
-      return packable.length > 0 ? CONDITIONAL_HAS_RULES : 0;
+      return present;
     }
 
     this.cond_rules_synced.set(sheet, signature);
@@ -865,11 +915,15 @@ export class StoreWindowReader {
     const nums = new Float64Array(packable.length);
     const strs: string[] = new Array(packable.length).fill("");
     const flags = new Uint8Array(packable.length);
+    const thresholds: number[] = [];
+    const threshold_formulas: string[] = [];
 
     for (let i = 0; i < packable.length; i++) {
       const rule = packable[i]!;
-      bounds[i * 4] = Math.min(rule.range.start.row, rule.range.end.row);
-      bounds[i * 4 + 1] = Math.min(rule.range.start.col, rule.range.end.col);
+      const r0 = Math.min(rule.range.start.row, rule.range.end.row);
+      const c0 = Math.min(rule.range.start.col, rule.range.end.col);
+      bounds[i * 4] = r0;
+      bounds[i * 4 + 1] = c0;
       bounds[i * 4 + 2] = Math.max(rule.range.start.row, rule.range.end.row);
       bounds[i * 4 + 3] = Math.max(rule.range.start.col, rule.range.end.col);
 
@@ -894,26 +948,68 @@ export class StoreWindowReader {
         kinds[i] = CONDITIONAL_CONTAINS;
         strs[i] = when.text;
         flags[i] = when.matchCase ? CONDITIONAL_MATCH_CASE : 0;
-      } else {
+      } else if (when.kind === "formula") {
         kinds[i] = CONDITIONAL_FORMULA;
         strs[i] = when.source;
+      } else if (isFormulaPredicate(when)) {
+        const formulas = conditionalFormulas.loaded;
+        if (!formulas) requestPaintModule(conditionalFormulas);
+        kinds[i] = CONDITIONAL_FORMULA;
+        strs[i] = formulas?.predicateFormula(when, r0, c0) ?? NEVER_HOLDS;
+      } else if (when.kind === "top") {
+        kinds[i] = CONDITIONAL_TOP;
+        nums[i] = when.rank;
+        flags[i] = (when.percent ? CONDITIONAL_PERCENT : 0) | (when.bottom ? CONDITIONAL_LOW : 0);
+      } else if (when.kind === "average") {
+        kinds[i] = CONDITIONAL_AVERAGE;
+        nums[i] = when.stdDev ?? 0;
+        flags[i] = (when.below ? CONDITIONAL_LOW : 0) | (when.orEqual ? CONDITIONAL_OR_EQUAL : 0);
+      } else if (when.kind === "duplicates" || when.kind === "unique") {
+        kinds[i] = CONDITIONAL_DUPLICATES;
+        flags[i] = when.kind === "unique" ? CONDITIONAL_UNIQUE : 0;
+      } else if (painter) {
+        kinds[i] = CONDITIONAL_SCALE;
+        painter.encodeThresholds(when, thresholds, threshold_formulas);
+      } else {
+        requestPaintModule(conditionalPaint);
+        kinds[i] = CONDITIONAL_FORMULA;
+        strs[i] = NEVER_HOLDS;
       }
 
       if (rule.stopIfTrue) flags[i] = (flags[i] ?? 0) | CONDITIONAL_STOP_IF_TRUE;
     }
 
-    const string_bytes = strs.reduce((bytes, value) => bytes + utf8ByteLength(value), 0);
+    const threshold_values = Float64Array.from(thresholds);
+    const string_bytes = [...strs, ...threshold_formulas].reduce(
+      (bytes, value) => bytes + utf8ByteLength(value),
+      0,
+    );
     this.conditional_rule_input_bytes =
-      kinds.byteLength + bounds.byteLength + nums.byteLength + flags.byteLength + string_bytes;
+      kinds.byteLength +
+      bounds.byteLength +
+      nums.byteLength +
+      flags.byteLength +
+      threshold_values.byteLength +
+      string_bytes;
     this.conditional_rule_largest_input_bytes = Math.max(
       kinds.byteLength,
       bounds.byteLength,
       nums.byteLength,
       flags.byteLength,
+      threshold_values.byteLength,
       string_bytes,
     );
-    this.wasm.setConditionalRules(handle, kinds, bounds, nums, strs, flags);
-    return (packable.length > 0 ? CONDITIONAL_HAS_RULES : 0) | CONDITIONAL_RULES_UPDATED;
+    this.wasm.setConditionalRules(
+      handle,
+      kinds,
+      bounds,
+      nums,
+      strs,
+      flags,
+      threshold_values,
+      threshold_formulas,
+    );
+    return present | CONDITIONAL_RULES_UPDATED;
   }
 
   /**
@@ -925,7 +1021,7 @@ export class StoreWindowReader {
    */
   private merge_pivot_formats(window: StyleOverlayWindow, sheet: SheetId): void {
     const pivots = this.sheets.sheetMeta(sheet).pivots ?? [];
-    if (pivots.length === 0 || !this.wasm.pivotStatus) return;
+    if (pivots.length === 0) return;
 
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
     const merged = new Map<string, number>();
@@ -984,15 +1080,14 @@ export class StoreWindowReader {
     if (formats === null) return null;
 
     const first = Math.max(0, rows.start - layout.headerRows);
-    const depths =
-      pivotNeedsRowDepths(pivot) && this.wasm.pivotRowDepths
-        ? this.wasm.pivotRowDepths(
-            this.sheets.handleOf(sheet),
-            index,
-            first,
-            Math.max(first, rows.end - layout.headerRows),
-          )
-        : undefined;
+    const depths = pivotNeedsRowDepths(pivot)
+      ? this.wasm.pivotRowDepths(
+          this.sheets.handleOf(sheet),
+          index,
+          first,
+          Math.max(first, rows.end - layout.headerRows),
+        )
+      : undefined;
     return (row, col) =>
       pivotLabelFormat(
         pivot,
@@ -1037,61 +1132,93 @@ export class StoreWindowReader {
     }
   }
 
+  /**
+   * Restyle the cells conditional-format rules hold at: each matched rule's
+   * style, the colour of a colour scale, and the bar or icon of a data bar
+   * or icon set, the earlier rule winning a field two rules set.
+   */
   private merge_cond_matches(
     sheet: SheetId,
-    cond_matches: Uint32Array,
-    style_ids: Uint32Array,
-    styles: CellStyle[],
+    window: DecodedPackedWindow,
+    conditional_values: Float64Array,
+    styles: ConditionalCellStyle[],
   ): void {
     const rules = (this.sheets.sheetMeta(sheet).conditionalFormats ?? []).filter(
       (rule) => rule.range.sheet === sheet,
     );
-    const merged_ids = new Map<number, number>();
+    const { condActive: active, condMatches: matches, styleIds: style_ids, numbers } = window;
+    const words = Math.ceil(active.length / 32);
+    // Each active scale's resolved thresholds, by its place among the active rules.
+    const painter = conditionalPaint.loaded;
+    const thresholds = painter ? painter.activeThresholds(rules, active, conditional_values) : [];
 
-    for (let i = 0; i < cond_matches.length; i++) {
-      const full_mask = cond_matches[i]!;
-      if (full_mask === 0) continue;
-
-      const base = style_ids[i]!;
-      const combo_key = base * 0x1_0000_0000 + full_mask;
-      let local = merged_ids.get(combo_key);
-      if (local === undefined) {
-        let merged = styles[base] ?? {};
-        for (let bit = Math.min(rules.length, MAX_CONDITIONAL_FORMAT_RULES) - 1; bit >= 0; bit--) {
-          if ((full_mask & (1 << bit)) !== 0) merged = { ...merged, ...rules[bit]?.style };
+    // A cell's merged style depends on its value only where a scale holds.
+    const has_scales = thresholds.some(Boolean);
+    const contributions = (cell_masks: Uint32Array, value: number): ConditionalCellStyle[] => {
+      const parts: ConditionalCellStyle[] = [];
+      cell_masks.forEach((mask, word) => {
+        for (let bit = 0; bit < 32 && mask >>> bit !== 0; bit++) {
+          if (((mask >>> bit) & 1) === 0) continue;
+          const local = word * 32 + bit;
+          parts.push(
+            rule_contribution(rules[active[local] ?? -1], thresholds[local], value, painter),
+          );
         }
-        local = styles.length;
+      });
+      return parts;
+    };
+
+    const merged_ids = new Map<number | string, number>();
+    for (let cell = 0; cell < style_ids.length; cell++) {
+      const cell_masks = matches.subarray(cell * words, cell * words + words);
+      if (cell_masks.every((mask) => mask === 0)) continue;
+
+      const base = style_ids[cell]!;
+      const value = numbers[cell] ?? 0;
+      // A scale's part depends on the value, so it joins the key; the parts
+      // are worked out once per key, not per cell.
+      const masks_key =
+        words === 1
+          ? base * 0x1_0000_0000 + (cell_masks[0] ?? 0)
+          : `${base}|${cell_masks.join(",")}`;
+      const key = has_scales ? `${masks_key}|${value}` : masks_key;
+      let merged_id = merged_ids.get(key);
+      if (merged_id === undefined) {
+        const parts = contributions(cell_masks, value);
+        let merged = styles[base] ?? {};
+        for (let part = parts.length - 1; part >= 0; part--) merged = { ...merged, ...parts[part] };
+        merged_id = styles.length;
         styles.push(merged);
-        merged_ids.set(combo_key, local);
+        merged_ids.set(key, merged_id);
       }
-      style_ids[i] = local;
+      style_ids[cell] = merged_id;
     }
   }
 }
 
-function conditional_rules_signature(rules: readonly ConditionalFormatRule[]): string {
-  let signature = String(rules.length);
-  for (const rule of rules) {
-    const r0 = Math.min(rule.range.start.row, rule.range.end.row);
-    const c0 = Math.min(rule.range.start.col, rule.range.end.col);
-    const r1 = Math.max(rule.range.start.row, rule.range.end.row);
-    const c1 = Math.max(rule.range.start.col, rule.range.end.col);
-    signature += `|${r0},${c0},${r1},${c1}|stop:${rule.stopIfTrue ? 1 : 0}`;
+/** A window style: a cell style with what conditional formats draw in the cell. */
+type ConditionalCellStyle = CellStyle & ConditionalPaint;
 
-    const when = rule.when;
-    if (when.kind === "greaterThan" || when.kind === "lessThan") {
-      signature += `|${when.kind}:${when.value}`;
-    } else if (when.kind === "equal") {
-      const value = when.value;
-      signature +=
-        typeof value === "string" ? `|equal:s${value.length}:${value}` : `|equal:${value}`;
-    } else if (when.kind === "contains") {
-      signature += `|contains:${when.matchCase ? 1 : 0}:${when.text.length}:${when.text}`;
-    } else {
-      signature += `|formula:${when.source.length}:${when.source}`;
-    }
-  }
-  return signature;
+/**
+ * What `rule` adds to the style of a cell it holds at, showing `value`:
+ * its style, or for a colour scale, data bar or icon set what `painter`
+ * draws for `value` given its resolved `thresholds`.
+ */
+function rule_contribution(
+  rule: ConditionalFormatRule | undefined,
+  thresholds: Float64Array | undefined,
+  value: number,
+  painter: typeof conditionalPaint.loaded,
+): ConditionalCellStyle {
+  if (!rule) return {};
+  const when = rule.when;
+  if (!isVisualPredicate(when)) return rule.style;
+  return painter && thresholds ? painter.visualPaint(when, thresholds, value) : {};
+}
+
+/** What the engine reads of each rule, so a change re-sends the rules. */
+function conditional_rules_signature(rules: readonly ConditionalFormatRule[]): string {
+  return JSON.stringify(rules.map((rule) => [rule.range, rule.when, rule.stopIfTrue === true]));
 }
 
 /** The cells of one window read that per-window style overlays restyle. */

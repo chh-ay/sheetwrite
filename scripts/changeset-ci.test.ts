@@ -55,7 +55,10 @@ describe("changeset requirement", () => {
     "packages/wasm/src/move_tests.rs",
     "packages/queries/engine/src/csv/tests.rs",
     "packages/formula-assist/bench/enron/build.ts",
-    "packages/formulas/README.md",
+    "packages/wasm/README.md",
+    "bench/src/formula-bench.ts",
+    "bench/test/reader-gate.test.ts",
+    "scripts/excel-checks-read.ts",
     "scripts/rust-lint-baseline.json",
     ".github/workflows/ci.yml",
   ])("needs no changeset when only %p changes", (path) => {

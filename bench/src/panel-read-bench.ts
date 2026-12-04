@@ -9,8 +9,6 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 
-import * as formulas from "@sheetwrite/formulas";
-
 import {
   pivotOutputOf,
   slicerValuesOf,
@@ -45,7 +43,7 @@ const ROW_COUNT = SOURCE_ROWS + 1;
 
 const output = requiredOption(process.argv.slice(2), "--output");
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite();
 const restore_canvas = installCanvasTestStubs();
 const host = document.createElement("div");
 Object.defineProperties(host, {

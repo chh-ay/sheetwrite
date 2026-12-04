@@ -18,6 +18,11 @@ export interface Theme {
   fg: string;
   /** CSS color used for cell grid lines. */
   gridLine: string;
+  /**
+   * CSS color of a cell border with no color of its own: Excel's Automatic,
+   * black on a light sheet and light on a dark one.
+   */
+  automaticBorder: string;
   /** CSS color painted behind column and row headers. */
   headerBg: string;
   /** CSS color used for column letters and row numbers. */
@@ -87,6 +92,12 @@ export interface RenderLayout {
   merges?: ReadonlyArray<{ r0: number; c0: number; r1: number; c1: number }>;
   /** Columns whose registered renderer owns cell content in the DOM overlay. */
   domRendererColumns?: Uint8Array;
+  /**
+   * The sheet shows right to left (`Sheet.rightToLeft`). The frame still
+   * paints left to right, for the grid to mirror on screen; text is drawn
+   * mirrored, so it reads as usual once the frame is.
+   */
+  rightToLeft?: boolean;
 }
 
 export interface Viewport {

@@ -18,7 +18,7 @@ The typist:
 
 - presses Tab when the ghost text is a prefix of the rest of the formula;
 - otherwise takes the leading words that agree with Ctrl+→, when that saves keys;
-- takes the function list's entry with Tab when it is the function being typed, as in Excel;
+- takes the function list's first entry with Tab when it is the function being typed, as in Excel;
 - otherwise types the next character.
 
 The ghost shown is the one the formula bar would show: core's `shownSuggestion` decides.
@@ -31,7 +31,7 @@ The ghost shown is the one the formula bar would show: core's `shownSuggestion` 
 | Accepted | Suggestions taken, ÷ shown |
 | Shown per 100 keys | How often a suggestion appears: the "in the way" measure |
 
-The row "Excel floor" uses no signal: only the function list, as Excel has it. `--signals` runs only the signals named. `--per-signal` adds each signal alone and the predictor without each one, which shows what each signal earns.
+The row "Excel floor" uses no signal: only the function list, in core's order (see "Function frequency" below). `--signals` runs only the signals named. `--per-signal` adds each signal alone and the predictor without each one, which shows what each signal earns.
 
 ### Sets
 
@@ -57,6 +57,26 @@ bun packages/formula-assist/bench/calibrate.ts --write   # enron-dev, enron-dev2
 ```
 
 The confidences in `src/calibration.ts` are the 95% lower bounds this prints, from the development sets only. `--write` writes that file. It needs `enron-dev-large-whole`, which `enron/build.ts --dev-large-whole` builds.
+
+## Function frequency: the order of the function list
+
+Tab takes the first entry of the function list, so its order decides what the list saves. Core lists the name typed in full first, then the functions workbooks call most often, then longer names, then A to Z. The counts are in `packages/core/src/function-frequency.ts`, which `function-frequency.ts` writes from the calls in the formulas the Enron development sets type:
+
+```sh
+bun packages/formula-assist/bench/function-frequency.ts --write   # enron-dev and enron-dev2
+```
+
+Run it again when those sets change. `--set` counts other development sets instead, such as `--set enron-dev --set enron-dev2 --set enron-dev-large` once `enron/build.ts --dev-large` has built the larger set. It never reads the held-out sets, and it counts no conformance or fixture formulas: those are test cases, not workbooks. Then rebuild core (`bun run build` in `packages/core`), since the replay runs the built package.
+
+On the function list alone, with every function in the engine, the order moves the share of keystrokes saved as follows:
+
+| Order | conformance | enron-dev | enron-dev2 |
+| --- | ---: | ---: | ---: |
+| Shorter names first, then A to Z (before) | 15.0% | 4.1% | 3.3% |
+| Most called first, then A to Z | 14.5% | 7.8% | 5.5% |
+| Most called first, then longer names, then A to Z (now) | 16.0% | 7.8% | 5.5% |
+
+The conformance corpus types functions that workbooks rarely call far more often than workbooks do, so the counts alone cost it a little. Longer names first wins that back: Tab saves more keys on a longer name, and a shorter one is still first once typed in full. With all signals, conformance saves 16.3%.
 
 ## Latency: 4 ms per key on 100,000 rows
 

@@ -368,11 +368,15 @@ export function mountWorkbench(host: HTMLElement, whenNear: (start: () => void) 
   const timer = window.setInterval(() => {
     const current = mounted_grid;
     if (!current || !engine) return;
-    setStats({
-      paged: engine.pagedStatsOf(current, FEED_SHEET),
-      query: engine.queryCapabilityOf(current, FEED_SHEET),
-      resource: current.getRuntimeResourceSnapshot("scroll", "settled"),
-    });
+    const paged = engine.pagedStatsOf(current, FEED_SHEET);
+    const query = engine.queryCapabilityOf(current, FEED_SHEET);
+    // The report waits for the engine's memory family on its first call.
+    current.getRuntimeResourceSnapshot("scroll", "settled").then(
+      (resource) => {
+        if (mounted_grid === current) setStats({ paged, query, resource });
+      },
+      (error: unknown) => setStatus(`Resource report failed: ${errorText(error)}`),
+    );
     const watch = evictionWatch();
     if (!watch) return;
     const dirty_state = current.store.getCellLoadState?.(watch.dirty) ?? "unavailable";
@@ -463,15 +467,21 @@ export function runExport(): void {
     setExportAttempt(engine.attemptFullCsvExport(mounted_grid, FEED_SHEET));
 }
 
-export function runCrossings(kind: "values" | "styles"): void {
+/** Measures one bulk transaction; the resource reports wait for the engine's memory family. */
+export async function runCrossings(kind: "values" | "styles"): Promise<void> {
   const current = mounted_grid;
-  if (!current || !engine) return;
-  const before = current.getRuntimeResourceSnapshot("edit", "before");
-  const report = engine.measureBulkMutation(current, kind, 20_000);
-  const after = current.getRuntimeResourceSnapshot("edit", "settled");
-  setResourceDelta(engine.diffRuntimeResourcePhases(before, after));
-  setCrossings((previous) => [report, ...previous.slice(0, 3)]);
-  setStatus(
-    `${kind === "values" ? "Value" : "Style"} transaction touched ${report.cells.toLocaleString("en")} cells in ${report.durationMs.toFixed(1)} ms with ${report.ffiCalls} measured JS↔WASM crossing${report.ffiCalls === 1 ? "" : "s"}.`,
-  );
+  const active_engine = engine;
+  if (!current || !active_engine) return;
+  try {
+    const before = await current.getRuntimeResourceSnapshot("edit", "before");
+    const report = active_engine.measureBulkMutation(current, kind, 20_000);
+    const after = await current.getRuntimeResourceSnapshot("edit", "settled");
+    setResourceDelta(active_engine.diffRuntimeResourcePhases(before, after));
+    setCrossings((previous) => [report, ...previous.slice(0, 3)]);
+    setStatus(
+      `${kind === "values" ? "Value" : "Style"} transaction touched ${report.cells.toLocaleString("en")} cells in ${report.durationMs.toFixed(1)} ms with ${report.ffiCalls} measured JS↔WASM crossing${report.ffiCalls === 1 ? "" : "s"}.`,
+    );
+  } catch (error) {
+    setStatus(`The crossing measurement failed: ${errorText(error)}`);
+  }
 }

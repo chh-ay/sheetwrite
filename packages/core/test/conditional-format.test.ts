@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
+import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -9,6 +10,7 @@ import { makeWorkbook } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
+  await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
 });
 
 function style_at(store: SheetwriteStore, row: number) {
@@ -85,7 +87,109 @@ describe("conditional formula formats", () => {
     expect(style_at(store, 0).italic).toBeUndefined();
   });
 
-  it("rejects a 33rd renderer rule before snapshot allocation", () => {
+  it.each<[string, ConditionalFormatRule["when"], number, Record<string, unknown>]>([
+    [
+      "a colour scale blends between its points",
+      {
+        kind: "colorScale",
+        points: [
+          { type: "min", color: "#FF0000" },
+          { type: "max", color: "#00FF00" },
+        ],
+      },
+      1,
+      { backgroundColor: "#55AA00" },
+    ],
+    [
+      "a data bar grows from an axis placed by the negative numbers",
+      { kind: "dataBar", min: { type: "autoMin" }, max: { type: "autoMax" }, color: "#0000FF" },
+      1,
+      {
+        conditionalBar: expect.objectContaining({
+          start: expect.closeTo(1 / 3),
+          end: expect.closeTo(2 / 3),
+          color: "#0000FF",
+          axis: { at: expect.closeTo(1 / 3), color: "#000000" },
+        }),
+      },
+    ],
+    [
+      "an icon set picks the band of the highest threshold reached",
+      {
+        kind: "iconSet",
+        icons: "3Arrows",
+        showValue: false,
+        thresholds: [
+          { type: "percent", value: 0 },
+          { type: "percent", value: 33 },
+          { type: "percent", value: 67 },
+        ],
+      },
+      2,
+      { conditionalIcon: { set: "3Arrows", index: 2 }, hideValue: true },
+    ],
+    [
+      "a comparison reads a reference operand",
+      { kind: "compare", operator: "between", min: 40, max: "=$C$1" },
+      1,
+      { bold: true },
+    ],
+    ["a top rule reads the whole range", { kind: "top", rank: 1 }, 2, { bold: true }],
+  ])("%s", (_, when, row, expected) => {
+    const workbook = makeWorkbook(4);
+    workbook.sheets[0]!.conditionalFormats = [
+      {
+        range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
+        when,
+        style: { bold: true },
+      },
+    ];
+    const store = new SheetwriteStore(workbook);
+    store.applyTransaction({
+      patches: [
+        ...[0, 50, 100, -50].map((value, index) => ({
+          op: "set" as const,
+          addr: { sheet: "s1", row: index, col: 1 },
+          value: { kind: "literal" as const, value },
+        })),
+        { op: "set", addr: { sheet: "s1", row: 0, col: 2 }, value: { kind: "literal", value: 60 } },
+      ],
+    });
+
+    expect(style_at(store, row)).toMatchObject(expected);
+  });
+
+  it("a colour scale follows an edit outside the window it colours", () => {
+    const workbook = makeWorkbook(4);
+    workbook.sheets[0]!.conditionalFormats = [
+      {
+        range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
+        when: {
+          kind: "colorScale",
+          points: [
+            { type: "min", color: "#FF0000" },
+            { type: "max", color: "#00FF00" },
+          ],
+        },
+        style: {},
+      },
+    ];
+    const store = new SheetwriteStore(workbook);
+    const set = (row: number, value: number) =>
+      store.applyTransaction({
+        patches: [
+          { op: "set", addr: { sheet: "s1", row, col: 1 }, value: { kind: "literal", value } },
+        ],
+      });
+    for (const [row, value] of [0, 50, 100, -50].entries()) set(row, value);
+    expect(style_at(store, 1).backgroundColor).toBe("#55AA00");
+
+    // B3 drops from 100 to 50, so B2's 50 is now the highest number.
+    set(2, 50);
+    expect(style_at(store, 1).backgroundColor).toBe("#00FF00");
+  });
+
+  it("rejects rules past the limit before snapshot allocation", () => {
     const snapshot = new SheetwriteStore(makeWorkbook(1)).exportSnapshot();
     snapshot.sheets[0]!.conditionalFormats = Array.from(
       { length: MAX_CONDITIONAL_FORMAT_RULES + 1 },

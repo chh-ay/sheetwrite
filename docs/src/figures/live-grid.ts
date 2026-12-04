@@ -6,7 +6,7 @@ import { siteGridTheme } from "../showcases/site-grid-theme.js";
 import { LIVE_WORKBOOKS } from "./live-workbooks.js";
 
 /**
- * Mount the live grid `name` in `host` on the default engine, in the site's
+ * Mount the live grid `name` in `host`, in the site's
  * theme, and follow theme changes. Resolves the teardown.
  */
 export async function mountLiveGrid(host: HTMLElement, name: string): Promise<() => void> {

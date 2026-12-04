@@ -539,6 +539,13 @@ export interface GridActions {
    */
   showAllNotes(): void;
   /**
+   * Excel's Page Layout › Sheet Right-to-Left: show the active sheet right
+   * to left, column A at the right edge, or back left to right. Like the
+   * sheet's zoom, it is view state saved with the sheet (`Sheet.rightToLeft`)
+   * and takes no undo step. Its command state is `sheetRightToLeft`.
+   */
+  sheetRightToLeft(): void;
+  /**
    * Open a list of the column's entries under the focus cell, as Alt+Down does.
    * This is Excel's Pick From Drop-down List: the text entries of the column
    * above and below the cell, sorted. Does nothing when there are none, or on a
@@ -587,6 +594,7 @@ export type ToolbarActionName =
   | "newDashboard"
   | "showHideNote"
   | "showAllNotes"
+  | "sheetRightToLeft"
   | "undo"
   | "redo"
   | "separator";
@@ -1348,12 +1356,16 @@ export interface Grid {
   readonly store: Store;
   /** Imperative action surface for binding custom toolbars/menus. */
   readonly actions: GridActions;
-  /** Versioned coarse runtime ownership snapshot, including datasource state. */
+  /**
+   * Versioned coarse runtime ownership snapshot, including datasource state.
+   * It waits for the engine's memory family on the first call; never await
+   * it on an input or render path.
+   */
   getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot;
+  ): Promise<RuntimeResourceSnapshot>;
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**
@@ -1838,12 +1850,11 @@ export interface Grid {
   setPivot(pivot: PivotDefinition, sheet?: SheetId): ApplyTransactionResult;
   /** Remove a pivot from `sheet` (default: the sheet that holds it) as one undo entry. */
   removePivot(id: string, sheet?: SheetId): ApplyTransactionResult;
-  /** Source fields for the field list; empty on the default engine. */
+  /** Source fields for the field list; empty until the engine's pivot family loads. */
   getPivotFields(sheet: SheetId, id: string): PivotSourceField[];
   /**
-   * Plain-JSON output of one pivot. The default engine reports the saved
-   * output (`saved`), or `unavailable` without one. Null when `sheet` holds
-   * no pivot with `id`.
+   * Plain-JSON output of one pivot: `unavailable` until the engine's pivot
+   * family loads. Null when `sheet` holds no pivot with `id`.
    */
   getPivotResult(sheet: SheetId, id: string): PivotResultView | null;
   /** Clones of the chart definitions on `sheet` (default: the active sheet). */

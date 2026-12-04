@@ -283,6 +283,9 @@ macro_rules! define_function_registry {
 
             #[cfg(feature = "analysis")]
             if let Some(id) = crate::eval::analysis::lookup(name) {
+                // A parse is the first place a family is known to be needed,
+                // so its module starts loading before the first evaluation.
+                let _ = crate::eval::analysis::resident(id);
                 return Some(Func::Analysis(id));
             }
 

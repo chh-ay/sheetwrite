@@ -746,6 +746,33 @@ interface CompactRangeHistory
     dispose(): void;
   }
 
+interface ConditionalColorPoint
+  export interface ConditionalColorPoint {
+    color: string;
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
+  }
+
+type ConditionalDatePeriod
+  export type ConditionalDatePeriod =
+    | "yesterday"
+    | "today"
+    | "tomorrow"
+    | "last7Days"
+    | "lastWeek"
+    | "thisWeek"
+    | "nextWeek"
+    | "lastMonth"
+    | "thisMonth"
+    | "nextMonth";
+
 type ConditionalFormatPredicate
   export type ConditionalFormatPredicate =
     | {
@@ -768,6 +795,93 @@ type ConditionalFormatPredicate
     | {
     kind: "formula";
     source: string
+  }
+    | {
+    kind: "compare";
+    operator: "between"
+      | "notBetween";
+    min: ConditionalOperand;
+    max: ConditionalOperand;
+  }
+    | {
+    kind: "compare";
+    operator:
+      | "equal"
+      | "notEqual"
+      | "greaterThan"
+      | "lessThan"
+      | "greaterThanOrEqual"
+      | "lessThanOrEqual";
+    value: ConditionalOperand;
+  }
+    | {
+    kind: "text";
+    operator: "notContains"
+      | "beginsWith"
+      | "endsWith";
+    text: string
+  }
+    | {
+    kind: "noBlanks"
+  }
+    | {
+    kind: "errors"
+  }
+    | {
+    kind: "noErrors"
+  }
+    | {
+    kind: "date";
+    period: ConditionalDatePeriod
+  }
+    | {
+    kind: "top";
+    rank: number;
+    percent?: boolean;
+    bottom?: boolean
+  }
+    | {
+    kind: "average";
+    below?: boolean;
+    orEqual?: boolean;
+    stdDev?: number
+  }
+    | {
+    kind: "duplicates"
+  }
+    | {
+    kind: "unique"
+  }
+    | {
+    kind: "colorScale";
+    points: ConditionalColorPoint[]
+  }
+    | {
+    kind: "dataBar";
+    min: ConditionalThreshold;
+    max: ConditionalThreshold;
+    color: string;
+    gradient?: boolean;
+    borderColor?: string;
+    negativeColor?: string;
+    negativeBorderColor?: string;
+    axisColor?: string;
+    axisPosition?: "automatic"
+      | "middle"
+      | "none";
+    direction?: "leftToRight"
+      | "rightToLeft";
+    minLength?: number;
+    maxLength?: number;
+    showValue?: boolean;
+  }
+    | {
+    kind: "iconSet";
+    icons: ConditionalIconSetName;
+    thresholds: ConditionalIconThreshold[];
+    reverse?: boolean;
+    showValue?: boolean;
+    customIcons?: (ConditionalIcon | null)[];
   };
 
 interface ConditionalFormatRule
@@ -776,6 +890,67 @@ interface ConditionalFormatRule
     when: ConditionalFormatPredicate;
     style: CellStyle;
     stopIfTrue?: boolean;
+  }
+
+interface ConditionalIcon
+  export interface ConditionalIcon {
+    set: ConditionalIconSetName;
+    index: number;
+  }
+
+type ConditionalIconSetName
+  export type ConditionalIconSetName =
+    | "3Arrows"
+    | "3ArrowsGray"
+    | "3Flags"
+    | "3TrafficLights1"
+    | "3TrafficLights2"
+    | "3Signs"
+    | "3Symbols"
+    | "3Symbols2"
+    | "3Stars"
+    | "3Triangles"
+    | "4Arrows"
+    | "4ArrowsGray"
+    | "4RedToBlack"
+    | "4Rating"
+    | "4TrafficLights"
+    | "5Arrows"
+    | "5ArrowsGray"
+    | "5Rating"
+    | "5Quarters"
+    | "5Boxes";
+
+interface ConditionalIconThreshold
+  export interface ConditionalIconThreshold {
+    operator?: ">="
+      | ">";
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
+  }
+
+type ConditionalOperand
+  export type ConditionalOperand = number
+    | string;
+
+interface ConditionalThreshold
+  export interface ConditionalThreshold {
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
   }
 
 type ContextMenuActionName
@@ -1481,12 +1656,20 @@ type DynamicDateFilter
     | "M11"
     | "M12";
 
+type EngineFamily
+  export type EngineFamily = defaultEngine.EngineFamily;
+
 interface EngineMemoryReleaseReport
   export interface EngineMemoryReleaseReport {
     readonly stores: number;
     readonly wasmBytesBefore: number;
     readonly wasmBytesAfter: number;
     readonly pauseMs: number;
+  }
+
+interface EngineOptions
+  export interface EngineOptions {
+    preload?: "all" | readonly EngineFamily[];
   }
 
 interface ExternalLink
@@ -1586,7 +1769,7 @@ interface Grid
   export interface Grid {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): CellStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
@@ -1808,6 +1991,7 @@ interface GridActions
     nextNote(): void;
     showHideNote(): void;
     showAllNotes(): void;
+    sheetRightToLeft(): void;
     pickFromList(): void;
     showPivotFields(): void;
     undo(): void;
@@ -2178,7 +2362,8 @@ variable ICON_NAMES
     "selectPivotLabelsValues",
     "selectPivotValues",
     "selectPivotLabels",
-    "selectPivotEntire"]
+    "selectPivotEntire",
+    "sheetRightToLeft"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -2202,7 +2387,7 @@ class IncompleteDataError
 
 interface InitSheetwriteOptions
   export interface InitSheetwriteOptions {
-    engine?: SheetwriteEngine;
+    engine?: EngineOptions;
     source?: BufferSource | URL | string | Request | WebAssembly.Module;
     addons?: readonly SheetwriteAddon[];
   }
@@ -2291,7 +2476,7 @@ variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
   8192
 
 variable MAX_CONDITIONAL_FORMAT_RULES
-  32
+  65536
 
 variable MAX_EXTERNAL_SHEET_AREA
   5000000
@@ -2726,8 +2911,7 @@ interface PivotResultView
   export interface PivotResultView {
     status: "ok"
       | "error"
-      | "unavailable"
-      | "saved";
+      | "unavailable";
     error?: string;
     anchor: CellAddress;
     rows: number;
@@ -3861,6 +4045,7 @@ type SheetVisibility
 interface SheetwriteAddon
   export interface SheetwriteAddon<Settings = unknown> {
     readonly name: string;
+    readonly engineFamilies?: readonly EngineFamily[];
     setup?(context: SheetwriteAddonContext): void;
     grid?(context: SheetwriteAddonGridContext<Settings>): (() => void) | void;
   }
@@ -3887,15 +4072,6 @@ interface SheetwriteChartParts
   export interface SheetwriteChartParts {
     readonly views: ChartViewProviderFactory;
     readonly renderer: ChartRendererFactory;
-  }
-
-interface SheetwriteEngine
-  export interface SheetwriteEngine {
-    CellStore: defaultEngine.EngineInstance["CellStore"];
-    load: typeof defaultEngine.load;
-    isLoaded: typeof defaultEngine.isLoaded;
-    createEngine: typeof defaultEngine.createEngine;
-    functionNames?: () => string[];
   }
 
 class SheetwriteError
@@ -4074,7 +4250,7 @@ class SheetwriteStore
     getRefTarget: (addr: CellAddress) => CellAddress | null;
     getRelationshipStatus: (id: string) => RelationshipStatus;
     getRelationships: () => TableRelationship[];
-    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
     getSpillAnchor: (addr: CellAddress) => CellAddress | null;
     getVisibleWindow: (sheet: SheetId, rows: {
       start: number;
@@ -4301,6 +4477,7 @@ interface Theme
     bg: string;
     fg: string;
     gridLine: string;
+    automaticBorder: string;
     headerBg: string;
     headerFg: string;
     accent: string;
@@ -4344,6 +4521,7 @@ type ToolbarActionName
     | "newDashboard"
     | "showHideNote"
     | "showAllNotes"
+    | "sheetRightToLeft"
     | "undo"
     | "redo"
     | "separator";
@@ -4894,6 +5072,9 @@ function labelToCol
 
 function legacyFullWidthDataSource
   (loadRows: LegacyRowLoader): DataSource
+
+function loadEngineFamilies
+  (names: readonly EngineFamily[]): Promise<void>
 
 function observeRuntimeMemory
   (): RuntimeMemoryObservation
