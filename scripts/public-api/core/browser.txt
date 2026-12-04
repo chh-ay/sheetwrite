@@ -1,0 +1,34 @@
+class IndexedDbPendingCommitStorage
+  class IndexedDbPendingCommitStorage implements PendingCommitStorage {
+    constructor(options?: IndexedDbPendingCommitStorageOptions);
+    close: () => void;
+    load: (documentId: string, options: PendingCommitLoadOptions) => Promise<readonly PendingCommit[]>;
+    put: (commit: PendingCommit, signal?: AbortSignal) => Promise<void>;
+    remove: (documentId: string, clientMutationId: string, signal?: AbortSignal) => Promise<void>;
+    replace: (documentId: string, expectedClientMutationIds: readonly string[], commits: readonly PendingCommit[], signal?: AbortSignal) => Promise<void>
+  }
+
+class IndexedDbPendingCommitStorageError
+  class IndexedDbPendingCommitStorageError extends SheetwriteError {
+    constructor(code: IndexedDbPendingCommitStorageErrorCode, message: string, options?: ErrorOptions);
+    code: IndexedDbPendingCommitStorageErrorCode;
+    name: "IndexedDbPendingCommitStorageError"
+  }
+
+type IndexedDbPendingCommitStorageErrorCode
+  export type IndexedDbPendingCommitStorageErrorCode =
+    | "unavailable"
+    | "blocked"
+    | "aborted"
+    | "quota"
+    | "unsupported-schema"
+    | "transaction"
+    | "conflict"
+    | "limit"
+    | "invalid-limits";
+
+interface IndexedDbPendingCommitStorageOptions
+  export interface IndexedDbPendingCommitStorageOptions {
+    databaseName?: string;
+    storeName?: string;
+  }

@@ -83,4 +83,12 @@ host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 
 Series colors come from the CSS variables `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, and text uses `--sheetwrite-fg`. `@sheetwrite/core/styles/charts.css`, which `@sheetwrite/core/styles.css` includes, sets these variables for the light and dark themes. Set them on the grid or the page to change the colors.
 
+The chart's format draws as Excel's Format pane sets it:
+
+- `colors` picks a Change Colors palette over the first six variables, which stand for the theme's Accent 1 to 6; monochromatic palettes mix them with black or white. A color `accent1` to `accent6` reads the same variables, so it follows the theme too.
+- Each series takes its `fill`, its `line` (color, width in points and dash type) and its `marker`; a scatter series draws a line only when it has one.
+- `dataLabels` and a series's own `dataLabels` draw the series name, category, value and percentage, joined by commas, at their Label Position. A series with more points than the plot has pixels draws no labels.
+- `axes.x` and `axes.y` set the bounds, the major unit, the tick labels' number format and the gridlines; minor gridlines split each major step in five.
+- `chartArea` and `plotArea` draw a fill and a border behind the chart and the plot.
+
 `createChartRenderer(store)` is the renderer that `chartsAddon()` gives to core. A grid uses it to draw each chart in its box. A chart draws again only when an edit changes it or its box size changes, at most once in each animation frame.

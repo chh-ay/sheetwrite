@@ -12,6 +12,7 @@ import { iconNode } from "./icons/resolve.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import type { SearchMatchSet } from "./search-controller.js";
 import type { SelectionModel, SelRect } from "./selection.js";
+import { filterScopes } from "./store/autofilter.js";
 import { checkStylePart } from "./style-parts.js";
 import type { HighlightRange, PresenceOverlay, Range, SheetId } from "./types/coordinates.js";
 import type { AutoFilter, CellNote, DataValidationRule, Sheet } from "./types/document.js";
@@ -496,6 +497,7 @@ export class OverlayPainter {
   private last_auto_filter: AutoFilter | undefined;
   private last_validation_rules: Sheet["validationRules"];
   private last_filters: Sheet["filters"];
+  private last_tables: Sheet["tables"];
   private last_pivots: Sheet["pivots"];
   private last_search_active = -1;
   private last_editing = false;
@@ -809,6 +811,7 @@ export class OverlayPainter {
       auto_filter === this.last_auto_filter &&
       validation_rules === this.last_validation_rules &&
       filters === this.last_filters &&
+      sheet.tables === this.last_tables &&
       sheet.pivots === this.last_pivots &&
       search_active === this.last_search_active &&
       editing === this.last_editing &&
@@ -841,6 +844,7 @@ export class OverlayPainter {
     this.last_auto_filter = auto_filter;
     this.last_validation_rules = validation_rules;
     this.last_filters = filters;
+    this.last_tables = sheet.tables;
     this.last_pivots = sheet.pivots;
     this.last_search_active = search_active;
     this.last_editing = editing;
@@ -1885,16 +1889,18 @@ export class OverlayPainter {
     return this.deps.colLeftOf(col) + (sheet.columns[col]?.width ?? 0) * this.deps.zoom();
   }
 
-  /** The filter button of each AutoFilter header cell in view (see `paint_filter_button`). */
+  /**
+   * The filter button of each header cell in view of the worksheet's
+   * AutoFilter and of each table's (see `paint_filter_button`).
+   */
   private paint_filter_buttons(sheet: Sheet, frame: ButtonFrame): void {
-    const range = sheet.autoFilter?.range;
-    if (!range) return;
-    const row = this.deps.toViewRow(range.start.row);
-    if (row === null) return;
-
-    const filtered = new Set(sheet.filters?.map(([col]) => col));
-    for (let col = range.start.col; col <= range.end.col; col++) {
-      this.paint_filter_button(row, col, filtered.has(col), false, frame);
+    for (const { autoFilter: auto_filter, filters } of filterScopes(sheet)) {
+      const range = auto_filter?.range;
+      const row = range ? this.deps.toViewRow(range.start.row) : null;
+      if (!range || row === null) continue;
+      for (let col = range.start.col; col <= range.end.col; col++) {
+        this.paint_filter_button(row, col, filters.has(col), false, frame);
+      }
     }
   }
 

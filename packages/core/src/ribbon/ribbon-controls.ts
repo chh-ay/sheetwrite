@@ -209,11 +209,14 @@ function render_button(spec: RibbonButtonSpec, context: RibbonContext): RibbonCo
       const title = command_title(spec, context.grid);
       if (button.title !== title) button.title = title;
 
-      const pressed_by = spec.toggle ? spec.availability : "view";
-      if (pressed_by === "edit" || pressed_by === "view") return;
-
-      const activity = state(pressed_by).activity;
-      const next = activity === "mixed" ? "mixed" : String(activity === "active");
+      let next: string;
+      if (spec.pressed !== undefined) next = String(spec.pressed(context.grid));
+      else {
+        const pressed_by = spec.toggle ? spec.availability : "view";
+        if (pressed_by === "edit" || pressed_by === "view") return;
+        const activity = state(pressed_by).activity;
+        next = activity === "mixed" ? "mixed" : String(activity === "active");
+      }
       if (next === pressed) return;
       pressed = next;
       button.setAttribute("aria-pressed", next);

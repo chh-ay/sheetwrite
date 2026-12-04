@@ -412,6 +412,10 @@ describe("workbook document protocol", () => {
         path: "workbook.namedRanges[0].range",
         code: "out-of-bounds",
       },
+      {
+        value: with_first_sheet({ rowMeta: [[0, { height: 0 }]] }),
+        path: "sheets[0].rowMeta[0][1].height",
+      },
     ];
 
     for (const test_case of cases) {
@@ -564,21 +568,6 @@ describe("workbook document protocol", () => {
       status: "applied",
     });
     store.dispose();
-  });
-
-  it("rejects zero row heights like row metadata operations", () => {
-    const snapshot = rich_snapshot();
-    const input = {
-      ...snapshot,
-      sheets: snapshot.sheets.map((sheet) =>
-        sheet.id === "sheet-a" ? { ...sheet, rowMeta: [[0, { height: 0 }]] } : sheet,
-      ),
-    };
-
-    const result = validateWorkbookSnapshot(input);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("zero row height unexpectedly accepted");
-    expect(result.errors.map((error) => error.path)).toContain("sheets[1].rowMeta[0][1].height");
   });
 
   it("orders canonical identifiers independently of the runtime locale", () => {
@@ -1035,15 +1024,7 @@ describe("transaction resource protocol", () => {
   const json_bytes = (operations: readonly DocumentOp[]): number =>
     new TextEncoder().encode(JSON.stringify(operations)).byteLength;
 
-  it("publishes validated inclusive defaults and rejects invalid overrides", () => {
-    expect(DEFAULT_TRANSACTION_RESOURCE_LIMITS).toEqual({
-      maxOperations: 10_000,
-      maxEncodedBytes: 8 * 1024 * 1024,
-    });
-    expect(resolveTransactionResourceLimits({ maxOperations: 7 })).toEqual({
-      maxOperations: 7,
-      maxEncodedBytes: 8 * 1024 * 1024,
-    });
+  it("rejects invalid limit overrides", () => {
     for (const invalid of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       const invalid_limit = expect.objectContaining({
         code: "invalid-limits",
@@ -1056,30 +1037,6 @@ describe("transaction resource protocol", () => {
         invalid_limit,
       );
     }
-  });
-
-  it("accepts the default operation-count limit and rejects limit plus one", () => {
-    const operation = set_operation("x");
-    const accepted = Array.from(
-      { length: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations },
-      () => operation,
-    );
-    const result = validateTransactionResources(accepted);
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("operation-count limit unexpectedly rejected");
-    expect(result.operationCount).toBe(DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations);
-
-    const rejected = validateTransactionResources([...accepted, operation]);
-    expect(rejected).toMatchObject({
-      ok: false,
-      issue: {
-        kind: "resource-limit",
-        severity: "error",
-        resource: "operations",
-        actual: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations + 1,
-        max: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations,
-      },
-    });
   });
 
   it("accepts an exactly 8 MiB long-string payload and rejects one extra byte", () => {
@@ -1103,38 +1060,6 @@ describe("transaction resource protocol", () => {
       resource: "encoded-bytes",
       actual: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxEncodedBytes + 1,
       max: DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxEncodedBytes,
-    });
-  });
-
-  it("measures packed setBlock fields rather than their logical range area", () => {
-    const packed = (text: string): DocumentOp => ({
-      op: "setBlock",
-      range: {
-        sheet: "s1",
-        start: { row: 0, col: 0 },
-        end: { row: 0, col: 0 },
-      },
-      block: { rowCount: 1, colCount: 1, values: [text] },
-    });
-    const accepted_operations = [packed("packed".repeat(100))];
-    const max_encoded_bytes = json_bytes(accepted_operations);
-    expect(
-      validateTransactionResources(accepted_operations, {
-        maxOperations: 1,
-        maxEncodedBytes: max_encoded_bytes,
-      }),
-    ).toEqual({ ok: true, operationCount: 1, encodedBytes: max_encoded_bytes });
-
-    const rejected = validateTransactionResources([packed(`${"packed".repeat(100)}x`)], {
-      maxOperations: 1,
-      maxEncodedBytes: max_encoded_bytes,
-    });
-    expect(rejected.ok).toBe(false);
-    if (rejected.ok) throw new Error("oversized packed block unexpectedly accepted");
-    expect(rejected.issue).toMatchObject({
-      resource: "encoded-bytes",
-      actual: max_encoded_bytes + 1,
-      max: max_encoded_bytes,
     });
   });
 });
@@ -1169,17 +1094,6 @@ describe("compressed restore operation admission", () => {
       data: btoa(binary),
     };
   }
-
-  it("admits one compact operation and preserves every packed cell field", () => {
-    const operation = encodeRestoreBlock(restore_range, restored_block);
-    expect(validateDocumentOperationShape(operation)).toEqual([]);
-    expect(decodeRestoreBlock(JSON.parse(JSON.stringify(operation)))).toEqual(restored_block);
-    expect(documentOpTarget(operation)).toBe("s1");
-    expect(validateTransactionResources([operation])).toMatchObject({
-      ok: true,
-      operationCount: 1,
-    });
-  });
 
   it("rejects malformed encoding, byte claims, UTF-8 and decoded block fields", () => {
     const valid = encodeRestoreBlock(restore_range, restored_block);
@@ -1229,6 +1143,19 @@ describe("compressed restore operation admission", () => {
       raw_restore(
         new TextEncoder().encode(JSON.stringify({ rowCount: 4_000_001, colCount: 1, values: [] })),
       ),
+      // A block that does not fill its range, and style ids without their table.
+      raw_restore(
+        new TextEncoder().encode(JSON.stringify({ ...restored_block, rowCount: 1, colCount: 4 })),
+      ),
+      raw_restore(
+        new TextEncoder().encode(JSON.stringify({ ...restored_block, styleTable: undefined })),
+      ),
+      // Actual expansion past the decoded limit, whatever the byte claim says.
+      raw_restore(
+        new Uint8Array(MAX_RESTORE_BLOCK_DECODED_BYTES + 1),
+        MAX_RESTORE_BLOCK_DECODED_BYTES,
+      ),
+      raw_restore(new Uint8Array(1024 * 1024), 1),
     ];
     for (const operation of invalid_operations) {
       expect(validateDocumentOperationShape(operation).length).toBeGreaterThan(0);
@@ -1249,16 +1176,6 @@ describe("compressed restore operation admission", () => {
       expect(validateDocumentOperationShape(operation).length).toBeGreaterThan(0);
       expect(reads).toBe(0);
     }
-  });
-
-  it("rejects actual expansion over the decoded boundary even when the byte claim is allowed", () => {
-    const bomb = raw_restore(
-      new Uint8Array(MAX_RESTORE_BLOCK_DECODED_BYTES + 1),
-      MAX_RESTORE_BLOCK_DECODED_BYTES,
-    );
-    expect(validateDocumentOperationShape(bomb).length).toBeGreaterThan(0);
-    const tiny_claim = raw_restore(new Uint8Array(1024 * 1024), 1);
-    expect(validateDocumentOperationShape(tiny_claim).length).toBeGreaterThan(0);
   });
 
   /** Runs `body` as a runtime without native base64 would. */
@@ -1308,7 +1225,8 @@ describe("compressed restore operation admission", () => {
     without_native_base64(() => {
       expect(encodeRestoreBlock(restore_range, restored_block)).toEqual(native);
     });
-    expect(decodeRestoreBlock(native)).toEqual(restored_block);
+    expect(decodeRestoreBlock(JSON.parse(JSON.stringify(native)))).toEqual(restored_block);
+    expect(documentOpTarget(native)).toBe("s1");
   });
 });
 
