@@ -10,6 +10,8 @@ import { canvasPainted, cellValue, expect, test } from "./fixtures.js";
 declare global {
   interface Window {
     __sheetwriteVueWorkbench?: { grid: Grid };
+    /** Set when a frame showed the grid's cells without its sheet tabs. */
+    __cellsWithoutTabs?: boolean;
   }
 }
 
@@ -125,6 +127,37 @@ test("sheet tabs and the command toolbar stay keyboard-operable at any width, an
   await expect(overflow).toBeHidden();
   await expect(more).toBeFocused();
   await expect(more).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a workbook with several sheets shows its cells only with its tabs @portability", async ({
+  page,
+}) => {
+  // Each frame, note whether the cells show without their tabs.
+  await page.addInitScript(() => {
+    const frame = (): void => {
+      const canvas = document.querySelector<HTMLElement>(".sw-vuewb-app .sheetwrite-canvas");
+      const shown = canvas !== null && canvas.checkVisibility({ visibilityProperty: true });
+      const tabs = document.querySelector('.sw-vuewb-app .sheetwrite-tabbar [role="tab"]');
+      if (shown && !tabs) window.__cellsWithoutTabs = true;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  // The tabs' code loads with the engine; hold it back past the engine's load.
+  const release = Promise.withResolvers<void>();
+  await page.route(/\/sheet-tabs[.-][^/]*\.js$/, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  const engine = page.waitForResponse(/\.wasm$/);
+  await page.goto("/vue/");
+  await engine;
+  await page.waitForTimeout(1_000);
+
+  release.resolve();
+  await expect(page.getByRole("tab", { name: "Orders sheet" })).toBeVisible();
+  await expect(page.locator(`${GRID} .sheetwrite-canvas`)).toBeVisible();
+  expect(await page.evaluate(() => window.__cellsWithoutTabs)).toBeUndefined();
 });
 
 test("mutation policy is reset-bound, and read-only is a live option", async ({ page }) => {

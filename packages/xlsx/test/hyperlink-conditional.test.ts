@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { WorkbookSnapshot } from "@sheetwrite/core";
+import type { ConditionalFormatPredicate, WorkbookSnapshot } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import { rawXlsx, TRANSITIONAL_REL, worksheet } from "./raw-opc.js";
@@ -181,7 +181,7 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     });
   });
 
-  it("emits exact per-kind warnings and keeps only the bounded 32-rule prefix", async () => {
+  it("drops malformed colour scales and data bars with warnings and keeps rules past 32", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const rules = Array.from(
       { length: 33 },
@@ -194,10 +194,129 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
       }),
       { onWarning: on_warning },
     );
-    expect(sheetAt(imported).conditionalFormats).toHaveLength(32);
+    expect(sheetAt(imported).conditionalFormats).toHaveLength(33);
     expect(
       warnings.filter((warning) => warning.code === "format-loss").length,
-    ).toBeGreaterThanOrEqual(3);
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  const X14 = 'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"';
+  const XM = 'xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"';
+  const x14_rules = (rules: string): string =>
+    `<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" ${X14}><x14:conditionalFormattings><x14:conditionalFormatting ${XM}>${rules}<xm:sqref>A1:A2</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>`;
+  const rule = (body: string): string =>
+    `<conditionalFormatting sqref="A1:A2">${body}</conditionalFormatting>`;
+
+  it.each<[string, ConditionalFormatPredicate]>([
+    [
+      rule(
+        '<cfRule type="cellIs" priority="1" operator="between"><formula>1</formula><formula>$B$1</formula></cfRule>',
+      ),
+      { kind: "compare", operator: "between", min: 1, max: "=$B$1" },
+    ],
+    [
+      rule(
+        '<cfRule type="cellIs" priority="1" operator="notEqual"><formula>"x"</formula></cfRule>',
+      ),
+      { kind: "compare", operator: "notEqual", value: '="x"' },
+    ],
+    [
+      rule(
+        '<cfRule type="cellIs" priority="1" operator="greaterThanOrEqual"><formula>$B$1</formula></cfRule>',
+      ),
+      { kind: "compare", operator: "greaterThanOrEqual", value: "=$B$1" },
+    ],
+    [
+      rule('<cfRule type="beginsWith" priority="1" operator="beginsWith" text="Re"/>'),
+      { kind: "text", operator: "beginsWith", text: "Re" },
+    ],
+    [rule('<cfRule type="notContainsBlanks" priority="1"/>'), { kind: "noBlanks" }],
+    [rule('<cfRule type="containsErrors" priority="1"/>'), { kind: "errors" }],
+    [
+      rule('<cfRule type="timePeriod" priority="1" timePeriod="lastMonth"/>'),
+      { kind: "date", period: "lastMonth" },
+    ],
+    [
+      rule('<cfRule type="top10" priority="1" percent="1" bottom="1" rank="10"/>'),
+      { kind: "top", rank: 10, percent: true, bottom: true },
+    ],
+    [
+      rule(
+        '<cfRule type="aboveAverage" priority="1" aboveAverage="0" equalAverage="1" stdDev="2"/>',
+      ),
+      { kind: "average", below: true, orEqual: true, stdDev: 2 },
+    ],
+    [rule('<cfRule type="duplicateValues" priority="1"/>'), { kind: "duplicates" }],
+    [rule('<cfRule type="uniqueValues" priority="1"/>'), { kind: "unique" }],
+    [
+      rule(
+        '<cfRule type="colorScale" priority="1"><colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule>',
+      ),
+      {
+        kind: "colorScale",
+        points: [
+          { type: "min", color: "#F8696B" },
+          { type: "percentile", value: 50, color: "#FFEB84" },
+          { type: "max", color: "#63BE7B" },
+        ],
+      },
+    ],
+    [
+      rule(
+        `<cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar><extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" ${X14}><x14:id>{00000000-0000-0000-0000-000000000001}</x14:id></ext></extLst></cfRule>`,
+      ) +
+        x14_rules(
+          '<x14:cfRule type="dataBar" id="{00000000-0000-0000-0000-000000000001}"><x14:dataBar minLength="0" maxLength="100" border="1" negativeBarBorderColorSameAsPositive="0"><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/><x14:borderColor rgb="FF638EC6"/><x14:negativeFillColor rgb="FFFF0000"/><x14:negativeBorderColor rgb="FFC00000"/><x14:axisColor rgb="FF000000"/></x14:dataBar></x14:cfRule>',
+        ),
+      {
+        kind: "dataBar",
+        min: { type: "autoMin" },
+        max: { type: "autoMax" },
+        color: "#638EC6",
+        minLength: 0,
+        maxLength: 100,
+        borderColor: "#638EC6",
+        negativeColor: "#FF0000",
+        negativeBorderColor: "#C00000",
+        axisColor: "#000000",
+      },
+    ],
+    [
+      rule(
+        '<cfRule type="iconSet" priority="1"><iconSet iconSet="3Arrows" showValue="0"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67" gte="0"/></iconSet></cfRule>',
+      ),
+      {
+        kind: "iconSet",
+        icons: "3Arrows",
+        showValue: false,
+        thresholds: [
+          { type: "percent", value: 0 },
+          { type: "percent", value: 33 },
+          { type: "percent", value: 67, operator: ">" },
+        ],
+      },
+    ],
+    [
+      x14_rules(
+        '<x14:cfRule type="iconSet" priority="1" id="{00000000-0000-0000-0000-000000000002}"><x14:iconSet iconSet="3Stars" custom="1"><x14:cfvo type="percent"><xm:f>0</xm:f></x14:cfvo><x14:cfvo type="num"><xm:f>$B$1</xm:f></x14:cfvo><x14:cfvo type="percent"><xm:f>67</xm:f></x14:cfvo><x14:cfIcon iconSet="3Arrows" iconId="0"/><x14:cfIcon iconSet="NoIcons" iconId="0"/><x14:cfIcon iconSet="3Stars" iconId="2"/></x14:iconSet></x14:cfRule>',
+      ),
+      {
+        kind: "iconSet",
+        icons: "3Stars",
+        thresholds: [
+          { type: "percent", value: 0 },
+          { type: "number", value: "=$B$1" },
+          { type: "percent", value: 67 },
+        ],
+        customIcons: [{ set: "3Arrows", index: 0 }, null, { set: "3Stars", index: 2 }],
+      },
+    ],
+  ])("imports and round-trips Excel's rule %#", async (xml, when) => {
+    const imported = await backend.fromXlsxWorkbook(authored_vector({ worksheetExtra: xml }));
+    expect(sheetAt(imported).conditionalFormats?.map((format) => format.when)).toEqual([when]);
+
+    const reimported = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(imported));
+    expect(sheetAt(reimported).conditionalFormats?.map((format) => format.when)).toEqual([when]);
   });
 
   it("drops malformed, unsafe, and over-budget conditional rules independently", async () => {

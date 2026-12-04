@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
-export const BUN_VERSION = "1.4.4";
+export const BUN_VERSION = "1.4.5";
 export const RUST_VERSION = "1.100.1";
-export const NODE_VERSION = "26.12.1";
-export const NPM_VERSION = "11.19.1";
+export const NODE_VERSION = "26.14.0";
+export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
 export const WASM_PACK_VERSION = "0.15.1";
 export const MBX_VERSION = "1.32.0";
@@ -228,13 +228,15 @@ const TOOLING_TESTS: CommandNode = {
   ],
 };
 
-/** Unit suites import generated files, so they generate them first. */
+/**
+ * Every unit suite, in the two processes CI runs them in: the suites outside
+ * coverage, then the covered package suites. The engine is chosen once per
+ * process, and `scripts/conformance.test.ts` chooses the full one, so it must
+ * not share a process with the packages' default-engine suites.
+ */
 const UNIT_TEST_NODES: readonly CommandNode[] = [
-  ...GENERATED_SOURCE_NODES,
-  {
-    id: "test:unit",
-    command: ["bun", "test", ...UNIT_TEST_PATHS],
-  },
+  ...uncovered_unit_test_nodes(resolve(import.meta.dir, "..")),
+  { id: "test:unit:covered", command: ["bun", "test", ...COVERED_PACKAGE_TEST_ROOTS] },
 ];
 
 /**

@@ -8,13 +8,17 @@ import {
   filterTextRight,
   fontFor,
   getMergeIndexResourceStatsForTest,
+  installExcelTextLayout,
   layoutTextLines,
   type PaintDamage,
   paintFrame,
+  resetExcelTextLayoutForTest,
   resetMergeIndexResourceStatsForTest,
+  onExcelTextLayoutInstalled,
   sidewaysBlitSafe,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
+import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -28,11 +32,21 @@ type LineSegment = { x0: number; y0: number; x1: number; y1: number };
 interface RecordingCtx {
   fillStyle: string;
   strokeStyle: string;
+  font: string;
   fillRects: (Rect & { fillStyle: string })[];
-  /** Each text with the clip rectangles in effect when it was drawn (all apply at once). */
-  fillTexts: { text: string; x: number; y: number; fillStyle: string; clips: Rect[] }[];
+  /** Each text with its font and the clip rectangles in effect when it was drawn (all apply at once). */
+  fillTexts: {
+    text: string;
+    x: number;
+    y: number;
+    fillStyle: string;
+    font: string;
+    clips: Rect[];
+  }[];
   clipRects: Rect[];
   strokes: { style: string; segments: LineSegment[] }[];
+  /** Each `rotate` angle, in radians. */
+  rotations: number[];
   [op: string]: unknown;
 }
 
@@ -40,19 +54,29 @@ function make_recording_ctx(): RecordingCtx {
   const ctx: RecordingCtx = {
     fillStyle: "",
     strokeStyle: "",
+    font: "",
     fillRects: [],
     fillTexts: [],
     clipRects: [],
     strokes: [],
+    rotations: [],
   };
   // Capture the live `fillStyle` at call time, since it mutates between draws.
   ctx.fillRect = (x: number, y: number, w: number, h: number) =>
     ctx.fillRects.push({ x, y, w, h, fillStyle: ctx.fillStyle });
-  // Track the clip stack across save/restore so each draw knows its clips.
+  // Track the clip stack and the font across save/restore so each draw knows its own.
   let active_clips: Rect[] = [];
-  const saved_clips: Rect[][] = [];
+  const saved: { clips: Rect[]; font: string }[] = [];
   ctx.fillText = (text: string, x: number, y: number) =>
-    ctx.fillTexts.push({ text, x, y, fillStyle: ctx.fillStyle, clips: [...active_clips] });
+    ctx.fillTexts.push({
+      text,
+      x,
+      y,
+      fillStyle: ctx.fillStyle,
+      font: ctx.font,
+      clips: [...active_clips],
+    });
+  ctx.rotate = (angle: number) => ctx.rotations.push(angle);
   let segments: LineSegment[] = [];
   let at: { x: number; y: number } | undefined;
   ctx.moveTo = (x: number, y: number) => (at = { x, y });
@@ -72,9 +96,13 @@ function make_recording_ctx(): RecordingCtx {
     ctx.clipRects.push(pending_rect);
     active_clips = [...active_clips, pending_rect];
   };
-  ctx.save = () => saved_clips.push(active_clips);
-  ctx.restore = () => (active_clips = saved_clips.pop() ?? []);
-  for (const op of ["setTransform", "setLineDash", "roundRect", "fill"]) {
+  ctx.save = () => saved.push({ clips: active_clips, font: ctx.font });
+  ctx.restore = () => {
+    const state = saved.pop();
+    active_clips = state?.clips ?? [];
+    if (state) ctx.font = state.font;
+  };
+  for (const op of ["setTransform", "setLineDash", "roundRect", "fill", "translate"]) {
     ctx[op] = () => {};
   }
   return ctx;
@@ -121,6 +149,39 @@ it("paints virtual columns without borrowing the first real cell's fill or borde
   expect(border_lines.every((line) => line.x0 <= column_width && line.x1 <= column_width)).toBe(
     true,
   );
+});
+
+// Excel draws a border without a colour in its automatic colour: black on a light
+// sheet, light on a dark one. An explicit colour stays as set.
+it("strokes a border without a colour in the theme's automatic border colour", () => {
+  const columns = text_columns([100, 100]);
+  const store = new SheetwriteStore({
+    activeSheet: "s1",
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 2, columns: [...columns] }],
+  });
+  const cell = (col: number) => ({ start: { row: 0, col }, end: { row: 0, col } });
+  store.applyTransaction({
+    patches: [
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", ...cell(0) },
+        style: { border: { bottom: {} } },
+      },
+      {
+        op: "setRangeStyle",
+        range: { sheet: "s1", ...cell(1) },
+        style: { border: { bottom: { color: "#ff0000" } } },
+      },
+    ],
+  });
+  const view = store.getVisibleWindow("s1", { start: 0, end: 2 }, [0, 1]);
+  const dark = make_theme({ bg: "#0b0b0c", fg: "#e7e7e7", automaticBorder: "#e7e7e7" });
+  const styles = render(view, make_layout(columns), UNIFORM_VIEWPORT, dark).strokes.map(
+    (stroke) => stroke.style,
+  );
+  expect(styles).toContain("#e7e7e7");
+  expect(styles).toContain("#ff0000");
+  expect(styles).not.toContain("#000000");
 });
 
 const ROW_HEIGHT = 24;
@@ -462,21 +523,25 @@ it.each([
 
 it("repaints a sideways scroll in full when text can spill, and shifts borders", () => {
   const dense = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
-  expect(sidewaysBlitSafe(dense)).toBe(true);
+  const layout = make_layout(text_columns([20, 20, 20, 20, 20]));
+  expect(sidewaysBlitSafe(dense, layout)).toBe(true);
   // Text beside an empty cell spills only as far as the painted window
   // reaches, so shifted pixels need not match the next full repaint.
   const values = Array.from(dense.values);
   values[4] = null;
-  expect(sidewaysBlitSafe({ ...dense, values })).toBe(false);
+  expect(sidewaysBlitSafe({ ...dense, values }, layout)).toBe(false);
   // Not beside it when the empty cell's column is not the next one.
-  expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values })).toBe(true);
+  expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values }, layout)).toBe(true);
+  // Text centered across a selection spans the cells beside it, as spilled text does.
+  const across = make_view(new Uint32Array(9), [{ align: "centerAcrossSelection" }], [0, 1, 2]);
+  expect(sidewaysBlitSafe(across, layout)).toBe(false);
   // Borders shift with their cells; the strip grows past its seam instead.
   const bordered = make_view(
     new Uint32Array(9).fill(1),
     [{}, { border: { all: { color: "#000000" } } }],
     [0, 1, 2],
   );
-  expect(sidewaysBlitSafe(bordered)).toBe(true);
+  expect(sidewaysBlitSafe(bordered, layout)).toBe(true);
 
   const sideways = run_blit({ scrollLeft: 100 }, { scrollLeft: 130 }, false);
   expect(sideways.damage).toBeUndefined();
@@ -717,6 +782,101 @@ it("paints a number in its section's color, over the font color", () => {
     "#123456",
   ]);
   expect(color_of("1,200")).not.toBe("#ff0000");
+});
+
+// Excel's Format Cells › Alignment options:
+// https://support.microsoft.com/en-us/office/align-or-rotate-text-in-a-cell-8b9d6b3a-1a2f-4ab5-9e61-81e3fd4bbe39
+// The painter of these options is excel-text-layout.ts, which a sheet
+// without them never loads.
+it("paints such text level until its painter loads, then tells the grid to repaint", async () => {
+  resetExcelTextLayoutForTest();
+  const installed = Promise.withResolvers<void>();
+  const stop = onExcelTextLayoutInstalled(installed.resolve);
+  const styles: CellStyle[] = [{ textRotation: 90 }, { align: "justify" }, { indent: 1 }];
+  const values = ["up", "aaaa bbbb cccc dddd", "plain"];
+  const level = paint_column(styles, values);
+  expect(level.rotations).toEqual([]);
+  expect(level.fillTexts.map((call) => call.text)).toContain("aaaa bbbb cccc dddd");
+
+  await installed.promise;
+  stop();
+  expect(paint_column(styles, values).rotations).toEqual([-Math.PI / 2]);
+});
+
+it("repeats Fill text and spreads Justify and Distributed lines to both edges, as Excel does", () => {
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
+  // A 100 px cell leaves 88 px for text: 12 characters at the stub's 7 px each.
+  const ctx = paint_column(
+    [{ align: "fill" }, { align: "justify" }, { align: "distributed" }],
+    ["ab", "aaaa bbbb cccc dddd", "aaaa bbbb cccc dddd"],
+  );
+  const row = (index: number) =>
+    ctx.fillTexts
+      .filter((call) => {
+        const top = HEADER_HEIGHT + index * ROW_HEIGHT;
+        return call.y > top && call.y < top + ROW_HEIGHT;
+      })
+      .map((call) => [call.text, call.x]);
+  expect(row(0)).toEqual([["abababababab", 6]]);
+  // The line that wraps spreads; Justify leaves a paragraph's last line as it is.
+  expect(row(1)).toEqual([
+    ["aaaa", 6],
+    ["bbbb", 66],
+    ["cccc dddd", 6],
+  ]);
+  expect(row(2)).toEqual([
+    ["aaaa", 6],
+    ["bbbb", 66],
+    ["cccc", 6],
+    ["dddd", 66],
+  ]);
+});
+
+it("centers text across the empty cells to its right that share Center Across Selection", () => {
+  // Row 1: the title in A, B empty with the same alignment, C empty without it.
+  const view = make_view(
+    Uint32Array.from([1, 1, 0, 0, 0, 0, 0, 0, 0]),
+    [{}, { align: "centerAcrossSelection" }],
+    [0, 1, 2],
+  );
+  (view.values as string[]).splice(0, 3, "Title", "", "");
+  const ctx = render(view, make_layout(text_columns([100, 100, 100])), UNIFORM_VIEWPORT);
+  const title = ctx.fillTexts.find((call) => call.text === "Title");
+  expect(title?.x).toBe(100);
+  expect(title?.clips).toContainEqual({ x: 0, y: HEADER_HEIGHT, w: 200, h: ROW_HEIGHT });
+  // No gridline crosses the centered title, as under spilled text.
+  const grid_line = make_theme().gridLine;
+  const crosses_title = ctx.fillRects.some(
+    (rect) =>
+      rect.fillStyle === grid_line &&
+      rect.w === 1 &&
+      rect.x === 99 &&
+      rect.y < HEADER_HEIGHT + ROW_HEIGHT &&
+      rect.y + rect.h > HEADER_HEIGHT,
+  );
+  expect(crosses_title).toBe(false);
+});
+
+it("turns text by its angle, stacks Vertical Text and shrinks text to fit, as Excel does", () => {
+  installExcelTextLayout(EXCEL_TEXT_LAYOUT);
+  const ctx = paint_column(
+    [
+      { textRotation: 90 },
+      { textRotation: "vertical" },
+      { shrinkToFit: true },
+      { shrinkToFit: true },
+    ],
+    ["up", "ab", "abcdefghijklmnopqrstuvwxyz", "fits"],
+  );
+  expect(ctx.rotations).toEqual([-Math.PI / 2]);
+  // One letter under the other in a 7 px column at the cell's left padding.
+  const letters = ctx.fillTexts.filter((call) => call.text === "a" || call.text === "b");
+  expect(letters.map((call) => call.x)).toEqual([9.5, 9.5]);
+  expect((letters[1]?.y ?? 0) - (letters[0]?.y ?? 0)).toBeCloseTo(13 * 1.2);
+  // 26 letters are 182 px wide in 88 px of room, so 13 px text draws at 13 × 88 / 182 px.
+  const font_of = (text: string) => ctx.fillTexts.find((call) => call.text === text)?.font;
+  expect(font_of("abcdefghijklmnopqrstuvwxyz")).toStartWith(`${(13 * 88) / 182}px`);
+  expect(font_of("fits")).toBe(DEFAULT_THEME.font);
 });
 
 function invert(css: string): string {

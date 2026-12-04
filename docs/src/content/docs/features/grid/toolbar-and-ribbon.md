@@ -88,7 +88,7 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Tab | Groups and controls |
 | --- | --- |
 | File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
-| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, wrap, left, center, right, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
+| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart. **Dashboard**: New Dashboard, KPI Card. **Filters**: Slicer. **Links**: link form. **Notes**: note form. |
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/), which need the full engine. **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
 | Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (Excel's Sort dialog), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
@@ -278,7 +278,7 @@ These `GridConfig` fields ([`CommandFlags`](/docs/api/core/command-flags/)) choo
 | `undo` | `true` | Undo and Redo (also bound to Ctrl/Cmd+Z, and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y). |
 | `bold` | `true` | Bold. Underline and Strikethrough show while `bold` or `italic` is on. |
 | `italic` | `true` | Italic. |
-| `align` | `true` | Align Left, Center, Align Right, and Top, Middle and Bottom Align. |
+| `align` | `true` | Align Left, Center, Align Right, Top, Middle and Bottom Align, Decrease Indent, Increase Indent and Orientation. |
 | `textColor` | `true` | Font Color palette. |
 | `fillColor` | `true` | Fill Color palette. |
 | `border` | `true` | Borders. |

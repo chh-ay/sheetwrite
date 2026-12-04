@@ -46,7 +46,7 @@ mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
 mod statistic_args;
-mod statistics;
+pub(crate) mod statistics;
 mod subtotal;
 #[cfg(test)]
 mod subtotal_tests;
@@ -69,8 +69,8 @@ use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, StringStorage,
-    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-    RANGE_CELL_LIMIT,
+    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use areas::has_areas;
@@ -285,6 +285,7 @@ fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value 
             .map(Value::text)
             .unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
+        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => Value::Blank,
     }
 }
@@ -296,7 +297,7 @@ pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8
         Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
         Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
         Value::Blank => (KIND_EMPTY, 0),
-        Value::Error(error) => (KIND_FORMULA, error.slot() as u64),
+        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
     }
 }
 
@@ -1744,7 +1745,7 @@ impl CellStore {
             Value::Text(_) => (KIND_STRING, interned.map_or(0, encode_str_id)),
             Value::Bool(value) => (KIND_BOOL, encode_num(f64::from(value))),
             Value::Blank => (KIND_EMPTY, 0),
-            Value::Error(error) => (KIND_FORMULA, error.slot() as u64),
+            Value::Error(error) => (KIND_ERROR, error.slot() as u64),
         };
 
         assert!(
@@ -1813,9 +1814,6 @@ impl CellStore {
                     // This pass wrote the whole result, errors included, to
                     // the calculated slot, so no source-error lookup is needed.
                     return match s.cells.calculated_cell_at(i) {
-                        Some((KIND_FORMULA, payload)) => Value::Error(
-                            FormulaError::from_slot(payload).unwrap_or(FormulaError::Ref),
-                        ),
                         Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
                         None => Value::number(s.cells.num_at(i)),
                     };
@@ -2374,6 +2372,12 @@ impl CellStore {
             | Func::IsRef
             | Func::Sheet
             | Func::Sheets => return self.eval_information_family(func, args, sheet, pass, depth),
+            // Excel refuses an argument to a function that takes none when
+            // the formula is entered, so the argument is never evaluated:
+            // `=PI(1/0)` is #VALUE!, not #DIV/0!.
+            Func::Pi | Func::True | Func::False | Func::Na if !args.is_empty() => {
+                return Value::Error(FormulaError::Value)
+            }
             Func::Today | Func::Now | Func::Rand | Func::RandBetween => {
                 return self.eval_volatile_family(func, args, sheet, pass, depth)
             }
@@ -2396,7 +2400,10 @@ impl CellStore {
         }
 
         if func == Func::SumProduct {
-            if let Some(result) = self.sum_product_range_family(args, sheet, depth + 1) {
+            if let Some(result) = self
+                .sum_product_range_family(args, sheet, depth + 1)
+                .or_else(|| self.sum_product_streamed_family(args, sheet, pass, depth + 1))
+            {
                 return result;
             }
         }
@@ -2449,7 +2456,8 @@ impl CellStore {
             }
         }
 
-        let mut values = FuncAccumulator::default();
+        let mut values = FuncAccumulator::for_func(func);
+        let counts_errors = values.counts_errors();
         for arg in args {
             // An array parameter's values go straight into the accumulator.
             #[cfg(feature = "analysis")]
@@ -2458,8 +2466,8 @@ impl CellStore {
                 pass.results.call_frame(),
                 arg,
                 &mut |value| {
-                    if let Value::Error(error) = value {
-                        return Err(error);
+                    if let (Value::Error(error), false) = (&value, counts_errors) {
+                        return Err(*error);
                     }
                     values.push_range(value)
                 },
@@ -2489,7 +2497,7 @@ impl CellStore {
                         }
                         let shape = (matrix.rows, matrix.cols);
                         for value in &matrix.values {
-                            if let Value::Error(error) = value {
+                            if let (Value::Error(error), false) = (value, counts_errors) {
                                 return Value::Error(*error);
                             }
                             if let Err(error) = values.push_range(value.clone()) {
@@ -2501,8 +2509,8 @@ impl CellStore {
                     Some(Err(error)) => return Value::Error(error),
                     None => {
                         let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                        if let Value::Error(error) = value {
-                            return Value::Error(error);
+                        if let (Value::Error(error), false) = (&value, counts_errors) {
+                            return Value::Error(*error);
                         }
                         let pushed = if treats_cell_as_reference(func)
                             && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
@@ -2519,8 +2527,8 @@ impl CellStore {
                 }
             } else {
                 let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                if let Value::Error(error) = value {
-                    return Value::Error(error);
+                if let (Value::Error(error), false) = (&value, counts_errors) {
+                    return Value::Error(*error);
                 }
                 let pushed = if treats_cell_as_reference(func)
                     && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
@@ -2655,7 +2663,7 @@ impl CellStore {
             ranges.push(range_from_ast(arg, self.name_scope(sheet))?);
         }
         for range in ranges {
-            if let Err(error) = self.fold_range(range, &mut fold, false, pass, depth) {
+            if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {
                 return Some(Value::Error(error));
             }
         }
@@ -2723,8 +2731,8 @@ impl CellStore {
                 } else {
                     self.eval_at(sheet, row, col, pass, depth + 1)
                 };
-                if let Value::Error(error) = value {
-                    return Err(error);
+                if let (Value::Error(error), false) = (&value, values.counts_errors()) {
+                    return Err(*error);
                 }
                 values.push_range(value)?;
             }

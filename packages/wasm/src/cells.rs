@@ -3,8 +3,10 @@
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
 use crate::types::{
-    CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, NO_STRING,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use paged::{all_bits, bit, DirtyView, PagedStorage};
 
@@ -185,6 +187,27 @@ pub(crate) struct CellStorage {
     dense_calculated_cells: usize,
 }
 
+/// The value revision: it changes with every call that can change a value
+/// any sheet shows or holds loaded (writes, calculated values, structure,
+/// loaded pages, string ids, a new sheet) and with every conditional-rule
+/// change, and is never reused. It lives outside the cells, so tracking it
+/// costs no heap memory. Readers that cache what they read from the cells
+/// key the cache on it.
+static VALUES_REVISION: AtomicU64 = AtomicU64::new(1);
+
+/// The current value revision ([`VALUES_REVISION`]): equal at two reads
+/// only when no call between them could change what any cells hold.
+#[inline]
+pub(crate) fn values_revision() -> u64 {
+    VALUES_REVISION.load(Ordering::Relaxed)
+}
+
+/// Takes a new value revision: a call that can change a value starts with it.
+#[inline]
+pub(crate) fn values_changed() {
+    VALUES_REVISION.fetch_add(1, Ordering::Relaxed);
+}
+
 impl CellStorage {
     /// Visits every string id a payload holds. Paged storage visits whole
     /// clean pages, including rows that a dirty edit shadows, because
@@ -206,6 +229,7 @@ impl CellStorage {
     }
 
     pub(crate) fn remap_string_ids(&mut self, remap: &[u32]) {
+        self.changed();
         let remap_payload = |payload: &mut u64| {
             let id = payload_str_id(*payload);
             if id != NO_STRING {
@@ -226,6 +250,7 @@ impl CellStorage {
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {
         let (kind, payload, style) = try_dense_buffers(n_cols, row_count)?;
 
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -240,6 +265,7 @@ impl CellStorage {
     /// A sheet whose cells live in local pages: no datasource, every cell
     /// loaded. The store checks its workbook's local-cell limit first.
     pub(crate) fn try_new_local(n_cols: usize, row_count: usize) -> Result<Self, String> {
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -258,6 +284,7 @@ impl CellStorage {
         byte_budget: usize,
         max_dirty_cells: usize,
     ) -> Result<Self, String> {
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -293,6 +320,7 @@ impl CellStorage {
     /// empty unstyled cells allocate nothing, and calculated values move to
     /// calculated blocks. On error the dense cells stay as they were.
     pub(crate) fn convert_to_local_paged(&mut self) -> Result<(), String> {
+        self.changed();
         if self.paged.is_some() {
             return Ok(());
         }
@@ -475,12 +503,13 @@ impl CellStorage {
     #[inline]
     pub(crate) fn calculated_error_at(&self, index: usize) -> Option<FormulaError> {
         let (kind, payload) = self.calculated_cell_at(index)?;
-        (kind == KIND_FORMULA)
+        (kind == KIND_ERROR)
             .then(|| FormulaError::from_slot(payload))
             .flatten()
     }
 
     pub(crate) fn set_derived(&mut self, index: usize, kind: u8, payload: u64) -> bool {
+        self.changed();
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {
@@ -498,6 +527,7 @@ impl CellStorage {
     /// Allocates the calculated room the inclusive rectangle needs, so the
     /// results written into it cannot fail. Dense slots always have room.
     pub(crate) fn reserve_derived(&mut self, r0: usize, c0: usize, r1: usize, c1: usize) -> bool {
+        self.changed();
         self.paged
             .as_mut()
             .is_none_or(|paged| paged.reserve_calculated(r0, c0, r1, c1))
@@ -515,6 +545,7 @@ impl CellStorage {
     }
 
     pub(crate) fn invalidate_derived(&mut self) {
+        self.changed();
         if self.dense_calculated_cells != 0 {
             for (kind, payload) in self.kind.iter_mut().zip(&mut self.payload) {
                 if *kind & CALCULATED != 0 {
@@ -559,6 +590,7 @@ impl CellStorage {
         cols: usize,
         revision: u64,
     ) -> bool {
+        self.changed();
         self.paged
             .as_mut()
             .is_none_or(|paged| paged.prepare_dirty_rect(r0, c0, rows, cols, revision))
@@ -575,6 +607,7 @@ impl CellStorage {
         revision: u64,
         writes: impl Fn(&Self, usize, usize) -> bool,
     ) -> bool {
+        self.changed();
         let Some(paged) = self.paged.as_ref().filter(|paged| !paged.local) else {
             return true;
         };
@@ -595,6 +628,7 @@ impl CellStorage {
     }
 
     pub(crate) fn prepare_dirty_cells(&mut self, cells: &[(usize, usize)], revision: u64) -> bool {
+        self.changed();
         self.paged
             .as_mut()
             .is_none_or(|paged| paged.prepare_dirty_cells(cells, revision))
@@ -613,6 +647,7 @@ impl CellStorage {
         style: u32,
         dirty_revision: Option<u64>,
     ) -> bool {
+        self.changed();
         self.remove_source_calculation(row, col);
 
         if let Some(paged) = &mut self.paged {
@@ -634,6 +669,7 @@ impl CellStorage {
         style: u32,
         revision: Option<u64>,
     ) -> bool {
+        self.changed();
         let index = self.idx(row, col);
         let kind = self.source_kind_at(index);
         let payload = self.source_payload_at(index);
@@ -654,6 +690,7 @@ impl CellStorage {
         payload: u64,
         style: u32,
     ) -> bool {
+        self.changed();
         if let Some(paged) = &mut self.paged {
             if !paged.hydrate(row, col, kind, payload, style) {
                 return false;
@@ -674,6 +711,7 @@ impl CellStorage {
     /// source replacement removes it.
     #[inline]
     fn remove_source_calculation(&mut self, row: usize, col: usize) {
+        self.changed();
         self.remove_calculated(self.idx(row, col));
     }
 
@@ -704,6 +742,7 @@ impl CellStorage {
         start_col: usize,
         end_col: usize,
     ) {
+        self.changed();
         if let Some(paged) = &mut self.paged {
             for col in start_col..end_col {
                 for row in start_row..end_row {
@@ -714,6 +753,7 @@ impl CellStorage {
     }
 
     pub(crate) fn acknowledge_revision(&mut self, revision: u64) {
+        self.changed();
         if let Some(paged) = &mut self.paged {
             paged.acknowledge_revision(revision);
         }
@@ -792,6 +832,7 @@ impl CellStorage {
         kind: u8,
         payload: u64,
     ) -> Option<(u8, u64)> {
+        self.changed();
         if self.paged.is_some() || !self.contains_cell(row, col) {
             return None;
         }
@@ -811,6 +852,7 @@ impl CellStorage {
 
     /// Puts back what [`Self::show_dense_trial`] returned.
     pub(crate) fn restore_dense_slot(&mut self, row: usize, col: usize, saved: (u8, u64)) {
+        self.changed();
         if self.paged.is_some() || !self.contains_cell(row, col) {
             return;
         }
@@ -835,6 +877,7 @@ impl CellStorage {
     /// Rebuilds the dense buffers with `new_rows` rows, copying each run of
     /// old rows in every column. On error nothing changes.
     fn rebuild_rows(&mut self, new_rows: usize, runs: &[RowRun]) -> Result<(), String> {
+        self.changed();
         let (mut kind, mut payload, mut style) = try_dense_buffers(self.n_cols, new_rows)?;
         self.invalidate_derived();
 
@@ -865,6 +908,7 @@ impl CellStorage {
         new_cols: usize,
         old_col: impl Fn(usize) -> Option<usize>,
     ) -> Result<(), String> {
+        self.changed();
         let (mut kind, mut payload, mut style) = try_dense_buffers(new_cols, self.row_count)?;
         self.invalidate_derived();
 
@@ -890,6 +934,7 @@ impl CellStorage {
     /// Shift rows `[at, row_count)` down by `count`, opening a blank gap. On
     /// error nothing changes.
     pub(crate) fn insert_rows(&mut self, at: usize, count: usize) -> Result<(), String> {
+        self.changed();
         if count == 0 {
             return Ok(());
         }
@@ -928,6 +973,7 @@ impl CellStorage {
     /// Delete `count` rows starting at `at`, closing the gap. On error
     /// nothing changes.
     pub(crate) fn delete_rows(&mut self, at: usize, count: usize) -> Result<(), String> {
+        self.changed();
         if count == 0 || at >= self.row_count {
             return Ok(());
         }
@@ -963,6 +1009,7 @@ impl CellStorage {
     /// Shift columns `[at, n_cols)` right by `count`, opening blank columns.
     /// On error nothing changes.
     pub(crate) fn insert_cols(&mut self, at: usize, count: usize) -> Result<(), String> {
+        self.changed();
         if count == 0 {
             return Ok(());
         }
@@ -993,6 +1040,7 @@ impl CellStorage {
     /// Delete `count` columns starting at `at`, closing the gap. On error
     /// nothing changes.
     pub(crate) fn delete_cols(&mut self, at: usize, count: usize) -> Result<(), String> {
+        self.changed();
         if count == 0 || at >= self.n_cols {
             return Ok(());
         }
@@ -1052,7 +1100,8 @@ impl<'a> DenseSourceRun<'a> {
     #[inline]
     pub(crate) fn literal(&self, index: usize) -> Option<(u8, u64)> {
         let kind = self.kinds[index];
-        matches!(kind, KIND_NUMBER | KIND_STRING | KIND_BOOL).then(|| (kind, self.payloads[index]))
+        matches!(kind, KIND_NUMBER | KIND_STRING | KIND_BOOL | KIND_ERROR)
+            .then(|| (kind, self.payloads[index]))
     }
 }
 
@@ -1280,7 +1329,13 @@ impl CellStorage {
         self.row_count
     }
 
+    #[inline]
+    fn changed(&self) {
+        values_changed();
+    }
+
     pub(crate) fn remove_calculated(&mut self, index: usize) {
+        self.changed();
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {
@@ -1311,6 +1366,7 @@ impl CellStorage {
         revision: Option<u64>,
         cell: impl Fn(usize, usize) -> (u8, u64, u32),
     ) -> bool {
+        self.changed();
         let (rows, cols) = dimensions;
         if let Some(paged) = &mut self.paged {
             if revision.is_some() && !paged.local {
@@ -1366,6 +1422,7 @@ impl CellStorage {
         cell: impl Fn(usize) -> (usize, u8, u64, u32),
         dirty: DirtyRowWrite,
     ) {
+        self.changed();
         debug_assert!(col < self.n_cols, "column writes need an in-bounds column");
         if let Some(paged) = &mut self.paged {
             paged.write_column(
@@ -1394,6 +1451,7 @@ impl CellStorage {
 
     /// Releases the paged calculated blocks that hold no result.
     pub(crate) fn compact_calculated(&mut self) {
+        self.changed();
         if let Some(paged) = &mut self.paged {
             paged.compact_calculated();
         }
@@ -1512,13 +1570,13 @@ impl CellStorage {
         CellRun {
             start,
             end: run_end.min(column_base + view.end_row),
-            source_base: column_base + view.clean_first_row,
+            source_base: column_base + view.source_first_row,
             dirty_base: column_base + view.dirty_first_row,
             calculated_base: column_base + view.calculated_first_row,
-            kinds: view.clean.map_or(&[], |clean| clean.kind.as_slice()),
-            payloads: view.clean.map_or(&[], |clean| clean.payload.as_slice()),
-            styles: view.clean.map_or(&[], |clean| clean.style.as_slice()),
-            loaded: view.clean.map(|clean| clean.loaded.as_slice()),
+            kinds: view.kinds,
+            payloads: view.payloads,
+            styles: view.styles,
+            loaded: view.loaded,
             is_dense: false,
             is_local: paged.local,
             dirty: view.dirty,
@@ -1551,7 +1609,7 @@ mod calculated_slot_tests {
             cells.add_memory_stats(&mut before);
             assert!(cells.reserve_derived(0, 0, 1535, 0));
             assert!(cells.set_derived(0, KIND_STRING, encode_str_id(3)));
-            assert!(cells.set_derived(512, KIND_FORMULA, FormulaError::Ref.slot() as u64));
+            assert!(cells.set_derived(512, KIND_ERROR, FormulaError::Ref.slot() as u64));
             assert!(cells.set_derived(1535, KIND_BOOL, encode_num(1.0)));
             if !paged {
                 let mut after = StoreMemoryStats::default();

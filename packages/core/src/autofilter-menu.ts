@@ -7,14 +7,14 @@
 // module the first time a dropdown opens.
 
 import { serialToDate } from "./date-serial.js";
+import { dialogHeader } from "./dialog-header.js";
 import { dropdown, type Dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
-import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
+import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
-import type { CellScalar } from "./types/cell.js";
-import type { ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/document.js";
+import type { CellScalar, ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/cell.js";
 import type { IconOverrides } from "./types/grid.js";
 import type {
   PivotLabelFilter,
@@ -579,11 +579,24 @@ export class AutoFilterMenu {
     this.host.appendChild(root);
     checkStylePart(root, "context-menu", "The filter dropdown");
     checkIconStyles(root, "The filter dropdown");
+    // On a phone the dropdown fills the screen (`fillsScreen`), so it lays
+    // out before its rows are drawn for the height the list gets. Filling the
+    // screen hides the header cell, so a dialog's header names the column,
+    // and its close button cancels.
+    const full_screen = fillsScreen();
+    if (full_screen) {
+      root.dataset.layout = "screen";
+      const { header, close } = dialogHeader(request.header, `${id_prefix}-title`, icons);
+      close.addEventListener("click", () => this.close());
+      root.prepend(header);
+    }
     this.refilter();
-    const size = fitPopup(root, request.anchor, AUTOFILTER_PLACEMENT);
-    const position = popupPosition(request.anchor, size, AUTOFILTER_PLACEMENT);
-    root.style.left = `${position.left}px`;
-    root.style.top = `${position.top}px`;
+    if (!full_screen) {
+      const size = fitPopup(root, request.anchor, AUTOFILTER_PLACEMENT);
+      const position = popupPosition(request.anchor, size, AUTOFILTER_PLACEMENT);
+      root.style.left = `${position.left}px`;
+      root.style.top = `${position.top}px`;
+    }
     (sort_up.disabled ? search : sort_up).focus();
   }
 
@@ -1198,6 +1211,16 @@ export class AutoFilterMenu {
     return session.spacer.offsetHeight / session.items.length;
   }
 
+  /**
+   * How many rows the list shows: `LIST_ROWS` beside a header, as many as
+   * fit when the dropdown fills a phone's screen (`fillsScreen`).
+   */
+  private rows_in_view(session: Session): number {
+    const row_height = this.row_height(session);
+    if (session.root.dataset.layout !== "screen" || row_height <= 0) return LIST_ROWS;
+    return Math.max(1, Math.floor(session.list.clientHeight / row_height));
+  }
+
   /** Draw the rows in view, plus a few around them; the rest are spacer. */
   private render_rows(): void {
     const session = this.session;
@@ -1206,7 +1229,7 @@ export class AutoFilterMenu {
     const row_height = this.row_height(session);
     const in_view = row_height > 0 ? Math.floor(list.scrollTop / row_height) : 0;
     const first = Math.max(0, in_view - OVERSCAN);
-    const last = Math.min(items.length, first + LIST_ROWS + OVERSCAN * 2);
+    const last = Math.min(items.length, first + this.rows_in_view(session) + OVERSCAN * 2);
     for (const option of [...list.querySelectorAll(".sheetwrite-autofilter-option")]) {
       option.remove();
     }
@@ -1412,7 +1435,7 @@ export class AutoFilterMenu {
   private readonly on_list_key = (event: KeyboardEvent): void => {
     const session = this.session;
     if (!session) return;
-    const page = LIST_ROWS - 1;
+    const page = Math.max(1, this.rows_in_view(session) - 1);
     const item = session.items[session.active];
     switch (event.key) {
       case "ArrowDown":

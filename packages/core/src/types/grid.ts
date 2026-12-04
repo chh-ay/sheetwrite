@@ -16,9 +16,11 @@ import type {
   CellHyperlink,
   CellScalar,
   CellStyle,
+  CellTextRotation,
   CellValue,
   CellVerticalAlign,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition, ChartRef } from "./chart.js";
@@ -40,7 +42,6 @@ import type {
 import type {
   AddSheetInput,
   AutoFilter,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -272,6 +273,18 @@ export interface GridActions {
   stepFontSize(direction: 1 | -1): void;
   /** Set the selection's vertical text alignment. */
   setVerticalAlign(align: CellVerticalAlign): void;
+  /**
+   * Move the selection's text one indent level in (1) or out (-1) from the
+   * focus cell's level, as Excel's Increase Indent and Decrease Indent do.
+   * Increase Indent keeps a right or distributed alignment and makes any
+   * other one Left (Indent). Does nothing below level 0 or above 250.
+   */
+  stepIndent(direction: 1 | -1): void;
+  /**
+   * Set the selection's text orientation: an angle from -90 to 90 degrees, or
+   * `"vertical"` for stacked letters; null returns it to horizontal text.
+   */
+  setTextRotation(rotation: CellTextRotation | null): void;
   /** Turn text wrapping on or off for the selection, based on the focus cell. */
   toggleWrap(): void;
   /** Set the selection's number format; null returns it to the column's format. */
@@ -372,15 +385,20 @@ export interface GridActions {
     ask?: boolean;
   }): void;
   /**
-   * Ctrl+1, Format Cells. With `format`, merge `format.style` into the style
-   * of every selected cell and apply the border preset `format.border`, as
-   * one undoable step that applies before the call returns, as the dialog's
-   * OK does. Without it, open the Format Cells dialog for the selection, with
-   * Number, Alignment, Font, Border and Fill tabs, showing the active cell's
+   * Ctrl+1, Format Cells. With `format.style` or `format.border`, merge
+   * `format.style` into the style of every selected cell and apply the
+   * border preset `format.border`, as one undoable step that applies before
+   * the call returns, as the dialog's OK does. Without them, open the Format
+   * Cells dialog for the selection, with Number, Alignment, Font, Border and
+   * Fill tabs, on `format.tab` (Number by default), showing the active cell's
    * format; OK applies what changed. The dialog's code loads the first time it
    * opens. Does nothing on a read-only grid.
    */
-  formatCells(format?: { style?: Partial<CellStyle>; border?: BorderPreset }): void;
+  formatCells(format?: {
+    style?: Partial<CellStyle>;
+    border?: BorderPreset;
+    tab?: FormatCellsTab;
+  }): void;
   /**
    * Open the Data Validation dialog for the selection (Data › Data Validation).
    * As in Excel, its Settings, Input Message and Error Alert tabs show the
@@ -417,18 +435,28 @@ export interface GridActions {
   showColumns(cols?: readonly number[]): void;
   /** Fit the given columns' widths to their content, or every column when none are given. */
   autoFitColumns(cols?: readonly number[]): void;
-  /** Remove the filter on the given column, or on the focus cell's column. */
+  /**
+   * Remove the filter on the given column, or on the focus cell's column: the
+   * column of the table at the focus cell, else of the sheet's AutoFilter.
+   */
   clearFilter(col?: number): void;
   /**
-   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. It
-   * turns off when the sheet has one; else it turns on for the table, the
-   * selected range or the current region around the focus cell, whose first row
-   * becomes the header.
+   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. In a
+   * table it turns the table's own AutoFilter on or off. Elsewhere it turns
+   * off when the sheet has one; else it turns on for the selected range or
+   * the current region around the focus cell, whose first row becomes the
+   * header.
    */
   toggleAutoFilter(): void;
-  /** Data › Clear: remove every column filter of the sheet; the filter buttons stay. */
+  /**
+   * Data › Clear: remove every column filter of the table at the focus cell,
+   * else of the sheet; the filter buttons stay.
+   */
   clearFilters(): void;
-  /** Data › Reapply: filter again, after edits changed which rows match. */
+  /**
+   * Data › Reapply: filter the table at the focus cell, else the sheet, again,
+   * after edits changed which rows match.
+   */
   reapplyFilter(): void;
   /**
    * Filter the focus cell's column to the focus cell's value. This is Excel's
@@ -591,9 +619,9 @@ export interface SelectionSummary {
   /** Cells that hold a number (dates are numbers too). */
   readonly numericCount: number;
   /**
-   * Cells that hold a formula's error value, such as `#DIV/0!`. While any is
-   * selected, Excel's status bar shows only the counts, with no Sum,
-   * Average, Min or Max.
+   * Cells that hold an error value, such as `#DIV/0!` from a formula or a
+   * typed `#N/A`. While any is selected, Excel's status bar shows only the
+   * counts, with no Sum, Average, Min or Max.
    */
   readonly errorCount: number;
   readonly sum: number;
@@ -613,6 +641,9 @@ export type BorderPreset =
   | "left"
   | "right"
   | "none";
+
+/** A tab of the Format Cells dialog. */
+export type FormatCellsTab = "number" | "alignment" | "font" | "border" | "fill";
 
 /** Text, DOM node, or node factory used as toolbar icon content. */
 export type ToolbarIcon = string | Node | (() => Node);
@@ -866,6 +897,12 @@ export interface ContextMenuItem {
   visible?: boolean | ((context: ContextMenuContext) => boolean);
   /** Static or context-aware disabled state. */
   disabled?: boolean | ((context: ContextMenuContext) => boolean);
+  /**
+   * Show the row as an option that is on or off, as Excel's Subtotal "Field"
+   * and Summarize Values By rows: a check mark when on, and the menu item
+   * checkbox role for assistive technology.
+   */
+  checked?: boolean | ((context: ContextMenuContext) => boolean);
   /** Glyph shown before the label. Built-in actions have one by default; `config.icons` overrides apply. */
   icon?: IconName;
   /** Rows of a submenu. The row opens it on click, hover or the Right Arrow key and runs nothing itself. */
@@ -918,7 +955,7 @@ export interface GridConfig {
   bold?: boolean;
   /** Show Italic, and Underline and Strikethrough with Bold (default true). */
   italic?: boolean;
-  /** Show the horizontal and vertical alignment commands (default true). */
+  /** Show the horizontal and vertical alignment, indent and Orientation commands (default true). */
   align?: boolean;
   /** Show the Font Color command (default true). */
   textColor?: boolean;
@@ -956,6 +993,13 @@ export interface GridConfig {
    * "Enable AutoComplete for cell values" does.
    */
   autoComplete?: boolean;
+  /**
+   * Generate GetPivotData (default true): pointing at one PivotTable value
+   * while entering a formula inserts `GETPIVOTDATA(...)` for it instead of
+   * its cell reference, as Excel does. `false` inserts the plain reference,
+   * as Excel's "Use GetPivotData functions for PivotTable references" off does.
+   */
+  generateGetPivotData?: boolean;
   /** How a paste treats the cells it lands on. */
   paste?: {
     /**

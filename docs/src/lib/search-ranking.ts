@@ -38,10 +38,11 @@ export interface SearchEntry {
 
 /**
  * Pagefind's best pages that are ranked again. A guide titled with the query
- * can follow 30 API pages that name the same word ("charts" puts the Charts
- * guide 31st), so the pool is wider than the list.
+ * can follow dozens of API pages that name the same word ("charts" puts the
+ * Charts guide after the forty-odd chart API pages), so the pool is wider
+ * than the list.
  */
-export const RANKED_PAGES = 40;
+export const RANKED_PAGES = 60;
 /** Pages shown, each with up to three of its sections. */
 const SHOWN_PAGES = 8;
 /** Sections shown under each page. */
@@ -188,6 +189,12 @@ interface Ranked {
   exact: SearchEntry | undefined;
   order: number;
   tier: number;
+  /**
+   * For a guide the query names, how many of its title words the query
+   * names: "conditional formatting" names "Conditional formats" more fully
+   * than "Formatting", so it lists first.
+   */
+  namedWords: number;
   isApiReference: boolean;
 }
 
@@ -218,11 +225,12 @@ function rank_page(
 ): Ranked {
   const title = normalized(page.meta.title ?? "");
   const is_api_reference = page.url.startsWith(API_REFERENCE_PREFIX);
-  const ranked = (tier: number, exact?: SearchEntry): Ranked => ({
+  const ranked = (tier: number, exact?: SearchEntry, named_words = 0): Ranked => ({
     page,
     exact,
     order,
     tier,
+    namedWords: named_words,
     isApiReference: is_api_reference,
   });
   if (title === query || singular(title) === singular(query)) return ranked(TIER_TITLE);
@@ -240,7 +248,7 @@ function rank_page(
     title_words.length > 0 &&
     title_words.every((title_word) => words.some((word) => same_word(word, title_word)))
   ) {
-    return ranked(TIER_GUIDE_NAMED);
+    return ranked(TIER_GUIDE_NAMED, undefined, title_words.length);
   }
   if (title.includes(query) || words.every((word) => holds_word(title, word))) {
     return ranked(TIER_TITLE_WORDS_OR_PHRASE);
@@ -272,6 +280,7 @@ export function rankEntries(pages: readonly PagefindResultData[], rawQuery: stri
     .sort(
       (left, right) =>
         left.tier - right.tier ||
+        right.namedWords - left.namedWords ||
         (guides_first ? Number(left.isApiReference) - Number(right.isApiReference) : 0) ||
         left.order - right.order,
     )

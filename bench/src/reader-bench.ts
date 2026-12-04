@@ -55,8 +55,12 @@ const COLUMN_B = 1;
 const COLUMN_C = 2;
 const COLUMN_D = 3;
 const COLUMN_E = 4;
-/** `CellOut.kind` of a formula with a numeric result; an error result reads as text instead. */
-const CELL_KIND_NUMERIC_FORMULA = 4;
+/**
+ * `CellOut.kind` of a formula with a numeric result; an error result reads as
+ * text instead. The harness measures older engines too: the kind is 8 since
+ * typed error values took 4 (#1460), and 4 before.
+ */
+const CELL_KINDS_NUMERIC_FORMULA: ReadonlySet<number> = new Set([4, 8]);
 const AGGREGATE_SUM = 0;
 const AGGREGATE_AVERAGE = 1;
 const AGGREGATE_COUNT = 4;
@@ -232,6 +236,8 @@ interface Engine {
     nums: Float64Array,
     strs: string[],
     flags: Uint8Array,
+    thresholds: Float64Array,
+    thresholdFormulas: string[],
   ): void;
   recompute(sheet: number): void;
   getCell(sheet: number, row: number, col: number): CellHandle;
@@ -443,7 +449,7 @@ function recomputed_number(store: Engine, sheet: number, row: number, col: numbe
   const cell = store.getCell(sheet, row, col);
   const { kind, num, string } = cell;
   cell.free();
-  if (kind !== CELL_KIND_NUMERIC_FORMULA || !Number.isFinite(num)) {
+  if (!CELL_KINDS_NUMERIC_FORMULA.has(kind) || !Number.isFinite(num)) {
     throw new Error(`formula at row ${row}, column ${col} computed ${string ?? num}, not a number`);
   }
   return num;
@@ -687,6 +693,8 @@ function build_reader_cases(store: Engine): ReaderCase[] {
     Float64Array.of(COND_A_THRESHOLD, 0, 0, 0),
     ["", "item-17", "x1", "=D1>A1*3"],
     Uint8Array.of(0, 0, 0, 0),
+    new Float64Array(0),
+    [],
   );
 
   const formula_rule_sheet = fixtures.dataSheet(MAIN_COLUMNS);
@@ -697,6 +705,8 @@ function build_reader_cases(store: Engine): ReaderCase[] {
     Float64Array.of(0),
     [`=$A1>${COND_A_THRESHOLD}`],
     Uint8Array.of(0),
+    new Float64Array(0),
+    [],
   );
 
   // Range scenarios build their sheets last, after the main and conditional sheets.

@@ -1,5 +1,6 @@
 import { dataProperties } from "./plain-data.js";
 import type {
+  CellAlign,
   CellBorder,
   CellDiagonalBorder,
   CellGradientFill,
@@ -36,8 +37,26 @@ export function isCellFontFamily(value: string): boolean {
   return value.length <= MAX_FONT_FAMILY_LENGTH && FONT_FAMILY_RE.test(value);
 }
 
+export function isCellAlign(value: unknown): value is CellAlign {
+  return (
+    value === "left" ||
+    value === "center" ||
+    value === "right" ||
+    value === "fill" ||
+    value === "justify" ||
+    value === "centerAcrossSelection" ||
+    value === "distributed"
+  );
+}
+
 export function isCellVerticalAlign(value: unknown): value is CellVerticalAlign {
-  return value === "top" || value === "middle" || value === "bottom";
+  return (
+    value === "top" ||
+    value === "middle" ||
+    value === "bottom" ||
+    value === "justify" ||
+    value === "distributed"
+  );
 }
 
 /** Excel's largest Format Cells › Alignment › Indent level. */
@@ -46,6 +65,17 @@ export const MAX_CELL_INDENT = 250;
 export function isCellIndent(value: unknown): value is number {
   return (
     typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_CELL_INDENT
+  );
+}
+
+/** Excel's steepest text angle, in degrees either way. */
+export const MAX_TEXT_ROTATION = 90;
+
+/** Whether `value` is a cell `textRotation`: whole degrees from -90 to 90, or `"vertical"`. */
+export function isCellTextRotation(value: unknown): value is CellStyle["textRotation"] {
+  return (
+    value === "vertical" ||
+    (typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= MAX_TEXT_ROTATION)
   );
 }
 
@@ -68,7 +98,7 @@ export const MAX_CELL_FONT_SIZE = 409 * PIXELS_PER_POINT;
 /** Widest border a cell style may draw, in CSS pixels. */
 const MAX_BORDER_WIDTH = 64;
 const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
-const BOOLEAN_STYLE_KEYS = ["bold", "italic", "strikethrough", "wrap"] as const;
+const BOOLEAN_STYLE_KEYS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit"] as const;
 const BORDER_SIDE_KEYS = ["all", "top", "right", "bottom", "left"] as const;
 const STYLE_KEYS = new Set<string>([
   ...BOOLEAN_STYLE_KEYS,
@@ -84,6 +114,7 @@ const STYLE_KEYS = new Set<string>([
   "align",
   "verticalAlign",
   "indent",
+  "textRotation",
   "border",
 ]);
 const BORDER_SIDES = new Set<string>([...BORDER_SIDE_KEYS, "diagonal"]);
@@ -282,6 +313,7 @@ export function sanitizeCellStyle(value: unknown): CellStyle | null {
     align,
     verticalAlign: vertical_align,
     indent,
+    textRotation: text_rotation,
     border,
   } = style;
   if (underline !== undefined) {
@@ -323,7 +355,7 @@ export function sanitizeCellStyle(value: unknown): CellStyle | null {
   }
 
   if (align !== undefined) {
-    if (align !== "left" && align !== "center" && align !== "right") return null;
+    if (!isCellAlign(align)) return null;
     result.align = align;
   }
 
@@ -335,6 +367,11 @@ export function sanitizeCellStyle(value: unknown): CellStyle | null {
   if (indent !== undefined) {
     if (!isCellIndent(indent)) return null;
     result.indent = indent;
+  }
+
+  if (text_rotation !== undefined) {
+    if (!isCellTextRotation(text_rotation)) return null;
+    result.textRotation = text_rotation;
   }
 
   if (border !== undefined) {

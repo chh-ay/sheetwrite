@@ -1,6 +1,5 @@
 import type {
   CellScalar,
-  ConditionalFormatRule,
   DataValidationOperand,
   DataValidationRule,
   SheetSnapshot,
@@ -43,6 +42,7 @@ import {
   type SpillOutput,
   spillKey,
 } from "./writer-cells.js";
+import { conditionalFormatsXml } from "./writer-conditional.js";
 import { appendTableRule, sortStateFits, tableXml } from "./writer-tables.js";
 import type { AbsoluteCell, WorkbookWriteHook, ExtraRelationship } from "./writer.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
@@ -202,51 +202,6 @@ function validation_xml(
     ...text_attributes,
   ].join(" ");
   return `<dataValidation ${attributes}>${formulas.map((formula, index) => `<formula${index + 1}>${escapeXml(encodeXstring(String(formula)))}</formula${index + 1}>`).join("")}</dataValidation>`;
-}
-
-function conditional_scalar(value: unknown): string | null {
-  if (value === null) return null;
-  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-  if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
-  if (typeof value === "string") return `"${encodeXstring(value).replaceAll('"', '""')}"`;
-  return null;
-}
-
-function conditional_format_xml(
-  rule: ConditionalFormatRule,
-  dxf_id: number,
-  priority: number,
-): string | null {
-  const start_col = Math.min(rule.range.start.col, rule.range.end.col);
-  const start_row = Math.min(rule.range.start.row, rule.range.end.row);
-  const range = areaA1(rule.range);
-  const stop_if_true = rule.stopIfTrue ? ' stopIfTrue="1"' : "";
-  if (rule.when.kind === "formula") {
-    const source = rule.when.source.startsWith("=") ? rule.when.source.slice(1) : rule.when.source;
-    return `<conditionalFormatting sqref="${range}"><cfRule type="expression" dxfId="${dxf_id}" priority="${priority}"${stop_if_true}><formula>${escapeXml(encodeXstring(source))}</formula></cfRule></conditionalFormatting>`;
-  }
-  if (rule.when.kind === "contains") {
-    const text = rule.when.text;
-    const formula_text = text.replaceAll('"', '""');
-    const anchor = cellA1(start_row, start_col);
-    if (rule.when.matchCase) {
-      return `<conditionalFormatting sqref="${range}"><cfRule type="expression" dxfId="${dxf_id}" priority="${priority}"${stop_if_true}><formula>ISNUMBER(FIND("${escapeXml(encodeXstring(formula_text))}",${anchor}))</formula></cfRule></conditionalFormatting>`;
-    }
-    return `<conditionalFormatting sqref="${range}"><cfRule type="containsText" dxfId="${dxf_id}" priority="${priority}"${stop_if_true} operator="containsText" text="${escapeXml(encodeXstring(text))}"><formula>NOT(ISERROR(SEARCH("${escapeXml(encodeXstring(formula_text))}",${anchor})))</formula></cfRule></conditionalFormatting>`;
-  }
-  if (rule.when.kind === "equal" && rule.when.value === null) {
-    const anchor = cellA1(start_row, start_col);
-    return `<conditionalFormatting sqref="${range}"><cfRule type="containsBlanks" dxfId="${dxf_id}" priority="${priority}"${stop_if_true}><formula>LEN(TRIM(${anchor}))=0</formula></cfRule></conditionalFormatting>`;
-  }
-  const formula = conditional_scalar(rule.when.value);
-  if (formula === null) return null;
-  const operator =
-    rule.when.kind === "greaterThan"
-      ? "greaterThan"
-      : rule.when.kind === "lessThan"
-        ? "lessThan"
-        : "equal";
-  return `<conditionalFormatting sqref="${range}"><cfRule type="cellIs" dxfId="${dxf_id}" priority="${priority}"${stop_if_true} operator="${operator}"><formula>${escapeXml(formula)}</formula></cfRule></conditionalFormatting>`;
 }
 
 function index_sheet_rows(sheet: SheetSnapshot) {
@@ -484,12 +439,14 @@ function* write_sheet_rows(
   xml.append("</sheetData>");
 }
 
+/** Appends the sheet's format elements; returns its conditional formats' x14 extension, if any. */
 function append_sheet_formats(
   xml: XmlBuffer,
   sheet: SheetSnapshot,
   styles: StylesRegistry,
   context: XlsxCodecContext,
-): void {
+  sheet_number: number,
+): string {
   const max_row = Math.max(1, sheet.rowCount);
   const max_col = Math.max(0, sheet.columns.length - 1);
   if (sheet.autoFilter) xml.append(autoFilterXml(sheet, sheet.autoFilter));
@@ -521,23 +478,8 @@ function append_sheet_formats(
     }
     xml.append("</mergeCells>");
   }
-  if (sheet.conditionalFormats?.length) {
-    for (const [index, rule] of sheet.conditionalFormats.entries()) {
-      const encoded = conditional_format_xml(
-        rule,
-        styles.registerDifferential(rule.style),
-        index + 1,
-      );
-      if (encoded) xml.append(encoded);
-      else
-        emitWarning(context, {
-          code: "format-loss",
-          message:
-            "Case-sensitive contains conditional formatting has no equivalent SpreadsheetML rule and remains in Sheetwrite metadata",
-          sheet: sheet.name,
-        });
-    }
-  }
+  const conditional = conditionalFormatsXml(sheet, styles, context, sheet_number);
+  xml.append(conditional.sheet);
   if (sheet.validationRules?.length) {
     const validations: string[] = [];
     for (const rule of sheet.validationRules) {
@@ -571,6 +513,7 @@ function append_sheet_formats(
       sheet: sheet.name,
     });
   }
+  return conditional.extension;
 }
 
 function append_sheet_relationships(
@@ -696,7 +639,7 @@ function append_sheet_relationships(
     const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet.name, context, styles, query_table?.fieldIds),
+      xml: tableXml(table, native_id, sheet, context, styles, query_table?.fieldIds),
       ...(query_table
         ? {
             queryTable: {
@@ -791,7 +734,7 @@ export function* writeSheet(
     arrays,
   );
 
-  append_sheet_formats(xml, sheet, styles, context);
+  const conditional_extension = append_sheet_formats(xml, sheet, styles, context, sheetNumber);
 
   const { extensions, ...result } = append_sheet_relationships(
     xml,
@@ -805,8 +748,12 @@ export function* writeSheet(
     pivotRelationships,
     pivotCharts,
   );
-  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`.
-  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
+  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the
+  // conditional formats' extension before slicers and timelines.
+  const sheet_extensions = conditional_extension
+    ? [conditional_extension, ...extensions]
+    : extensions;
+  if (sheet_extensions.length > 0) xml.append(`<extLst>${sheet_extensions.join("")}</extLst>`);
   xml.append("</worksheet>");
   const chunk = xml.drain(true);
   if (chunk) yield* chunk;

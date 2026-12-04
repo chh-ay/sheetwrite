@@ -1157,6 +1157,8 @@ fn math_functions() {
             // Scalar TRUE and "3" count; logical and text cells do not.
             ("=PRODUCT(TRUE,\"3\",A1:A4)", "6"),
             ("=SUMPRODUCT(A1:A4,B1:B4)", "6"),
+            // The SUMPRODUCT page: a non-numeric entry, here text in A3, is 0.
+            ("=SUMPRODUCT(A3,2)", "0"),
             ("=SUMPRODUCT(C1:C2,B1)", "#VALUE!"),
             ("=SUMPRODUCT(C1:D1,C1:C2)", "#VALUE!"),
             ("=SUMPRODUCT(D1:D2,C1:C2)", "#REF!"),
@@ -1202,12 +1204,14 @@ fn financial_functions() {
 }
 
 /// AVERAGEA to VARPA count text as 0 and logical values in ranges; their
-/// examples, order statistics and conditional extremes.
+/// examples, order statistics and conditional extremes. LARGE, SMALL,
+/// PERCENTILE.INC and QUARTILE.INC skip the number text in `H1`, as in any
+/// range, so their array is empty.
 #[test]
 fn statistics_functions() {
     assert_results_on(
         &[
-            &["10", "1345", "0", "=FALSE()", "5", "-4", "west"],
+            &["10", "1345", "0", "=FALSE()", "5", "-4", "west", "'2"],
             &["7", "1301", "0.2", "0.2", "3", "8", "east"],
             &["9", "1368", "0.5", "0.5", "1", "3", "west"],
             &["2", "1322", "0.4", "0.4", "", "", ""],
@@ -1236,9 +1240,19 @@ fn statistics_functions() {
             ("=SMALL({5,1,3,3},9223372036854775807)", "#NUM!"),
             ("=PERCENTILE.INC({5,1,3,3},0.25)", "2.5"),
             ("=QUARTILE.INC({5,1,3,3},3)", "3.5"),
+            // Text in a reference is ignored, which leaves no numbers.
+            ("=MEDIAN(H1)", "#NUM!"),
+            ("=LARGE(H1,1)", "#NUM!"),
+            ("=SMALL(H1,1)", "#NUM!"),
+            ("=PERCENTILE.INC(H1,0.5)", "#NUM!"),
+            ("=QUARTILE.INC(H1,1)", "#NUM!"),
             ("=RANK.EQ(3,E1:E3,1)", "2"),
             ("=RANK.EQ(4,E1:E3)", "#N/A"),
             ("=RANK.EQ(4,E1:E3,1)", "#N/A"),
+            ("=LARGE(H1,1)", "#NUM!"),
+            ("=SMALL(H1,1)", "#NUM!"),
+            ("=PERCENTILE.INC(H1,0.5)", "#NUM!"),
+            ("=QUARTILE.INC(H1,2)", "#NUM!"),
             ("=MAXIFS(F1:F3,G1:G3,\"w*\")", "3"),
             ("=MINIFS(F1:F3,G1:G3,\"w*\")", "-4"),
             ("=MAXIFS(F1,F1:F2,1)", "#VALUE!"),
@@ -1283,6 +1297,7 @@ fn subtotal_function_rules() {
 
 /// Text functions count code points, not bytes; their boundaries, locale
 /// rules and output limit.
+#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn text_functions() {
     let over_limit = "a".repeat(16 * 1024 * 1024 + 1);
@@ -1333,8 +1348,13 @@ fn text_functions() {
             ),
             ("=NUMBERVALUE(\"1 234,5\",\",\",\" \")", "1234.5±1.2345E-9"),
             ("=NUMBERVALUE(\"1,2,3\",\",\",\".\")", "#VALUE!"),
-            ("=NUMBERVALUE(\"1.2\",\".\",\".\")", "#VALUE!"),
             ("=NUMBERVALUE(\"1,2.3\",\",\",\".\")", "#VALUE!"),
+            // The NUMBERVALUE page: empty text is 0. VALUE and TEXT read an
+            // empty cell as 0.
+            ("=NUMBERVALUE(A2)", "0"),
+            ("=NUMBERVALUE(\" \")", "0"),
+            ("=VALUE(A2)", "0"),
+            ("=TEXT(A2,\"0.0\")", "0.0"),
             (
                 "=CLEAN(\"a\"&CHAR(1)&\"b\"&CHAR(31)&\"c\"&CHAR(127))",
                 "abc\u{7f}",
@@ -1421,6 +1441,10 @@ fn date_and_time_functions() {
             ("=WORKDAY(59,1)", "60"),
             ("=WEEKNUM(1)", "1"),
             ("=WEEKNUM(60)", "9"),
+            // Serial 0, and an empty cell, is the Saturday before week 1.
+            ("=WEEKNUM(0)", "0"),
+            ("=WEEKNUM(A3)", "0"),
+            ("=WEEKNUM(0,2)", "1"),
             ("=WEEKNUM(DATE(2024,1,1),21)", "1"),
             ("=NETWORKDAYS(59,61)", "3"),
             // A1:A2 hold the same holiday twice: Monday, January 8, 2024.
@@ -1921,6 +1945,13 @@ fn matrix_functions() {
             ("=MDETERM({1,2;2,4})", "~0.000000000"),
             ("=MDETERM({1,\"text\";1,1})", "#VALUE!"),
             ("=MDETERM(MUNIT(3))", "~1.000000000"),
+            // A single number is a 1×1 array.
+            ("=MDETERM(5)", "5"),
+            ("=MAP(3,LAMBDA(a,a+1))", "4"),
+            ("=BYROW(3,LAMBDA(r,SUM(r)))", "3"),
+            ("=BYCOL(3,LAMBDA(c,SUM(c)))", "3"),
+            ("=REDUCE(1,5,LAMBDA(a,b,a+b))", "6"),
+            ("=SCAN(1,5,LAMBDA(a,b,a+b))", "6"),
             ("=SUMXMY2(MINVERSE({4,-1;2,0}),{0,0.5;-1,2})<1E-18", "TRUE"),
             (
                 "=SUMXMY2(MINVERSE({1,2,1;3,4,-1;0,2,0}),{0.25,0.25,-0.75;0,0,0.5;0.75,-0.25,-0.25})<1E-18",
@@ -2236,9 +2267,10 @@ fn group_and_pivot_functions() {
 }
 
 /// The vector example of the LOOKUP page on Microsoft Support, the array
-/// form in both orientations, and TRIMRANGE on a column with blank rows.
+/// form in both orientations, and TRIMRANGE on a column with blank rows. The
+/// array functions read one cell or one value as a 1 × 1 array.
 #[test]
-fn lookup_and_trimrange_follow_the_microsoft_rules() {
+fn lookup_and_array_functions_follow_the_microsoft_rules() {
     assert_results(&[
         (
             "=LOOKUP(4.19,{4.14;4.19;5.17;5.77;6.39},{\"red\";\"orange\";\"yellow\";\"green\";\"blue\"})",
@@ -2267,6 +2299,23 @@ fn lookup_and_trimrange_follow_the_microsoft_rules() {
         ("=TRIMRANGE(Data!A1:A3,4)", "#VALUE!"),
         ("=TRIMRANGE(Data!A2)", "2"),
         ("=TRIMRANGE(Data!F1)", "#REF!"),
+        ("=TRANSPOSE(Data!D2)", "x"),
+        ("=SORT(5)", "5"),
+        ("=UNIQUE(Data!A2)", "2"),
+        ("=TAKE(Data!A2,1)", "2"),
+        ("=CHOOSECOLS(Data!D2,1)", "x"),
+        ("=CHOOSEROWS(7,1)", "7"),
+        ("=TRANSPOSE(1/0)", "#DIV/0!"),
+        // The approximate search of MATCH, VLOOKUP and LOOKUP compares the key
+        // with values of its own type only and skips errors, so the text "2"
+        // finds no number, and `LOOKUP(2,1/(…),…)` finds the last 1. Among
+        // equal values it answers the last one.
+        ("=LOOKUP(\"2\",{-100;60;60},{1;2;3})", "#N/A"),
+        ("=LOOKUP(2,1/({1;0;1}=1),{\"a\";\"b\";\"c\"})", "c"),
+        ("=LOOKUP(9.99E+307,{1;\"x\";5;\"y\"})", "5"),
+        ("=MATCH(\"b\",{1,\"a\",2,\"c\"},1)", "2"),
+        ("=VLOOKUP(\"z\",{1,\"one\";2,\"two\"},2)", "#N/A"),
+        ("=MATCH(1,{1,1,1},1)", "3"),
     ]);
 }
 
@@ -2304,6 +2353,9 @@ fn information_functions() {
         ("=ISODD(-1)", "TRUE"),
         ("=ISEVEN(TRUE)", "#VALUE!"),
         ("=ISNONTEXT(Data!F1)", "TRUE"),
+        // N and T read the top-left cell of a range.
+        ("=N(Data!A1:A3)", "1"),
+        ("=T(Data!D2:D3)", "x"),
         ("=ISNONTEXT(Data!D2)", "FALSE"),
         ("=ISREF(Data!A1:B2)", "TRUE"),
         ("=ISREF(INDIRECT(\"Data!A1\"))", "TRUE"),
@@ -2371,6 +2423,8 @@ fn a_formula_that_reads_an_empty_cell_holds_0() {
         ("=ISBLANK(Data!F1)", "TRUE"),
         ("=COUNTA(Data!F1)", "0"),
         ("=COUNTBLANK(Data!F1:F2)", "2"),
+        ("=TRANSPOSE(Data!F1)", "0"),
+        ("=SORT(Data!F1)", "0"),
         #[cfg(feature = "analysis")]
         ("=LAMBDA(cell,cell)(Data!F1)", "0"),
     ]);
@@ -2457,6 +2511,23 @@ fn text_applies_the_number_format_codes() {
         ("=TEXT(7,\"0 \"\"units\"\"\")", "7 units"),
         ("=TEXT(1234.5,\"General\")", "1234.5"),
         ("=TEXT(45000,\"yyyy-mm-dd\")", "2023-03-15"),
+        ("=TEXT(40944,\"m/dd/yyyy\")", "2/05/2012"),
+        ("=TEXT(40944,\"yyyy\")", "2012"),
+        ("=TEXT(40944,\"yy\")", "12"),
+        ("=TEXT(40944,\"d mmm yyyy\")", "5 Feb 2012"),
+        ("=TEXT(40944,\"mmmm\")", "February"),
+        ("=TEXT(40944,\"mmmmm\")", "F"),
+        ("=TEXT(40944,\"DDDD\")", "Sunday"),
+        ("=TEXT(40944,\"ddd, dd\")", "Sun, 05"),
+        ("=TEXT(0.5,\"h:mm AM/PM\")", "12:00 PM"),
+        ("=TEXT(0.75,\"h:mm:ss A/P\")", "6:00:00 P"),
+        ("=TEXT(TIME(13,5,9),\"h:m:s\")", "13:5:9"),
+        (
+            "=TEXT(TIME(1,2,3)+0.5/86400,\"hh:mm:ss.00\")",
+            "01:02:03.50",
+        ),
+        ("=TEXT(1.25,\"[h]:mm\")", "30:00"),
+        ("=TEXT(40944.5,\"yyyy-mm-dd hh:mm\")", "2012-02-05 12:00"),
         // A percent code that takes the number past the largest double
         // overflows: #NUM!, as for Excel's numeric functions.
         ("=TEXT(9.99999999999999E+307,\"0%\")", "#NUM!"),
@@ -2756,6 +2827,15 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=MATCH({3,1},Data!A1:A3,0)", 2, &["3", "1"]),
     ("=VLOOKUP({2;3},Data!A1:B3,2,FALSE)", 1, &["20", "30"]),
     ("=LOOKUP({2,3},Data!A1:A3,Data!B1:B3)", 2, &["20", "30"]),
+    ("=ADDRESS(Data!A1:A2,2)", 1, &["$B$1", "$B$2"]),
+    (
+        "=HYPERLINK({\"https://a.example\",\"https://b.example\"},\"Docs\")",
+        2,
+        &["Docs", "Docs"],
+    ),
+    // Each element keeps the top-left value of its own sequence.
+    ("=SEQUENCE(Data!A1:A2,2)", 1, &["1", "1"]),
+    ("=SEQUENCE(5,,{1})", 1, &["1", ""]),
     ("=RANDBETWEEN(Data!A1:A2,Data!A1:A2)", 1, &["1", "2"]),
     ("=LET(x,Data!A1:A3,ABS(x-2))", 1, &["1", "0", "1"]),
 ];

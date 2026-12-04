@@ -5,7 +5,6 @@
 // The DOM side (ribbon-controls.ts) never decides behavior, so Excel parity
 // is checked here. Add a command together with the feature it runs.
 
-import { actionFeedbackFor } from "../action-feedback.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import {
@@ -33,9 +32,10 @@ import {
   showNameManager,
 } from "../panels/panel-loader.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
-import { queryCommandsOf, queryRefreshRunning, toggleQueryRefresh } from "../query-commands.js";
+import { queryCommandsOf } from "../query-commands.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
+import type { CellTextRotation } from "../types/cell.js";
 import type { ChartKind } from "../types/chart.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import { xlsxImportCommand } from "../workbook-io.js";
@@ -51,6 +51,8 @@ import type {
   RibbonTabSpec,
 } from "./command-spec.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
+import { pivotChartMenu, recommendedPivotsButton } from "./pivot-ribbon.js";
+import { refreshAll, refreshAllAvailable } from "./refresh-all.js";
 import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
@@ -102,24 +104,6 @@ function show_query_panel(grid: Grid, create: boolean): void {
  */
 const queries_connected = (grid: Grid): boolean => queryCommandsOf(grid) !== undefined;
 
-const QUERIES_REFRESHED = "Queries refreshed.";
-const QUERIES_REFRESHING = "Refreshing queries. Select Refresh All again to cancel.";
-
-/** Data › Refresh All: one refresh of every output table; a second press cancels it. */
-function refresh_all_queries(grid: Grid): void {
-  const feedback = actionFeedbackFor(grid);
-  if (queryRefreshRunning(grid)) {
-    // The running refresh reports its own cancellation.
-    void toggleQueryRefresh(grid, null);
-    return;
-  }
-
-  feedback?.show(QUERIES_REFRESHING);
-  void toggleQueryRefresh(grid, null).then((outcome) =>
-    feedback?.show(outcome ?? QUERIES_REFRESHED),
-  );
-}
-
 const button = (
   label: string,
   icon: IconName,
@@ -165,6 +149,39 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset][] = [
   ["Outside Borders", "borderOutside", "outside"],
   ["Thick Outside Borders", "borderThickOutside", "thickOutside"],
 ];
+
+/**
+ * Turns the selection's text to `rotation`, or back to horizontal when the
+ * active cell already has it, as Excel's Orientation choices do.
+ */
+const turn_text =
+  (rotation: CellTextRotation) =>
+  (grid: Grid): void =>
+    grid.actions.setTextRotation(
+      grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
+    );
+
+/** Excel's Home › Alignment › Orientation. */
+const orientation: RibbonMenuSpec = {
+  kind: "menu",
+  id: "orientation",
+  flags: ALIGN,
+  label: "Orientation",
+  icon: "angleCounterclockwise",
+  availability: "edit",
+  items: [
+    item("Angle Counterclockwise", turn_text(45), "angleCounterclockwise"),
+    item("Angle Clockwise", turn_text(-45), "angleClockwise"),
+    item("Vertical Text", turn_text("vertical"), "verticalText"),
+    item("Rotate Text Up", turn_text(90), "rotateTextUp"),
+    item("Rotate Text Down", turn_text(-90), "rotateTextDown"),
+    item(
+      "Format Cell Alignment",
+      (grid) => grid.actions.formatCells({ tab: "alignment" }),
+      "formatCells",
+    ),
+  ],
+};
 
 const INSERT_ITEMS: readonly RibbonMenuItem[] = [
   item("Insert Cells…", (grid) => grid.actions.insertCells({ ask: true }), "insertCells"),
@@ -337,6 +354,9 @@ const pivot_table: RibbonPlacementSpec = {
     (await loadPanels(grid)).insertPivot(grid, destination, source),
 };
 
+/** Insert › Tables › Recommended PivotTables: Excel's suggested layouts for the selection's data. */
+const recommended_pivots = recommendedPivotsButton(pivotsAvailable, false);
+
 /** Insert › Tables › Table: Excel's Create Table dialog over the data around the selection. */
 const table: RibbonButtonSpec = {
   ...button("Table", "table", (grid) => grid.actions.createTable(), "edit", { large: true }),
@@ -349,12 +369,6 @@ const insert_chart_of =
   (kind: ChartKind) =>
   async (grid: Grid): Promise<boolean> =>
     (await loadPanels(grid)).insertChart(grid, kind);
-
-/** Insert › Charts › PivotChart inserts a chart of `kind` over a dashboard or worksheet pivot. */
-const insert_pivot_chart_of =
-  (kind: ChartKind) =>
-  async (grid: Grid): Promise<boolean> =>
-    (await loadPanels(grid)).insertPivotChart(grid, kind);
 
 /** Insert › Dashboard › KPI Card opens the measure picker. */
 const insert_kpi = async (grid: Grid): Promise<void> => (await loadPanels(grid)).openKpiPanel(grid);
@@ -401,21 +415,9 @@ const chart: RibbonMenuSpec = {
  * Excel's PivotChart: on a dashboard with a pivot, or with the active cell in
  * a worksheet pivot, a chart over that pivot.
  */
-const pivot_chart: RibbonMenuSpec = {
-  kind: "menu",
-  id: "pivotChart",
-  label: "PivotChart",
-  icon: "pivotChart",
-  availability: "newDashboard",
-  large: true,
-  run: insert_pivot_chart_of("column"),
-  items: CHART_KINDS.map(({ kind, label, icon }) => ({
-    label,
-    icon,
-    run: insert_pivot_chart_of(kind),
-  })),
-  available: (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
-};
+const pivot_chart = pivotChartMenu(
+  (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
+);
 
 function outline(group: boolean): (grid: Grid) => void {
   return (grid) => {
@@ -628,12 +630,31 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               (grid) => grid.actions.setVerticalAlign("bottom"),
               ALIGN,
             ),
+            orientation,
             toggle("Wrap Text", "wrap", (grid) => grid.actions.toggleWrap()),
           ],
           [
             toggle("Align Left", "alignLeft", (grid) => grid.actions.setAlign("left"), ALIGN),
             toggle("Center", "alignCenter", (grid) => grid.actions.setAlign("center"), ALIGN),
             toggle("Align Right", "alignRight", (grid) => grid.actions.setAlign("right"), ALIGN),
+            button(
+              "Decrease Indent",
+              "decreaseIndent",
+              (grid) => grid.actions.stepIndent(-1),
+              "edit",
+              {
+                flags: ALIGN,
+              },
+            ),
+            button(
+              "Increase Indent",
+              "increaseIndent",
+              (grid) => grid.actions.stepIndent(1),
+              "edit",
+              {
+                flags: ALIGN,
+              },
+            ),
             {
               kind: "menu",
               id: "mergeAndCenter",
@@ -797,7 +818,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         label: "Tables",
         icon: "pivotTable",
         layout: "flow",
-        controls: [pivot_table, table],
+        controls: [pivot_table, recommended_pivots, table],
       },
       {
         id: "charts",
@@ -917,8 +938,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         layout: "flow",
         controls: [
           {
-            ...button("Refresh All", "refreshAll", refresh_all_queries, "view", { large: true }),
-            available: queries_connected,
+            ...button("Refresh All", "refreshAll", refreshAll, "view", { large: true }),
+            available: refreshAllAvailable,
           },
           {
             ...button(

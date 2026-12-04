@@ -1,7 +1,7 @@
 import type { SheetSnapshot, SheetSplit } from "@sheetwrite/core";
 import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core/codec";
 
-import { parseCellReference } from "./cell-reference.js";
+import { type CellRect, parseCellReference } from "./cell-reference.js";
 import {
   FULL_ZOOM_PERCENT,
   MAX_ZOOM_PERCENT,
@@ -15,13 +15,13 @@ import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
 import { ingestWorksheetRows } from "./reader-rows.js";
-import { parseValidation, parseConditionalFormats, xmlHasDescendant } from "./reader-rules.js";
+import { hasConditionalFormats, parseConditionalFormats, parseValidation } from "./reader-rules.js";
 import { parseTables, parseSortState } from "./reader-tables.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { ParsedStyles } from "./styles.js";
-import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren, xmlLocalName } from "./xml.js";
+import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 type RowGroups = NonNullable<SheetSnapshot["rowGroups"]>;
 
@@ -140,14 +140,6 @@ export async function parseSheet(
   assertResource(context, "maxColumnsPerSheet", max_col + 1);
 
   const auto_filter = parseAutoFilter(root, context, reference.name);
-  const shown_row_meta =
-    auto_filter && auto_filter.columns.length > 0
-      ? rowMetaShownByFilter(row_meta, auto_filter.range)
-      : row_meta;
-  const hidden_outline_rows = new Set(
-    shown_row_meta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
-  );
-  const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
 
   // Each sheetView belongs to the workbook window its workbookViewId names; Excel opens the
   // first window, so its view is the one the sheet shows.
@@ -234,7 +226,13 @@ export async function parseSheet(
     });
     validations.length = MAX_VALIDATION_RULES;
   }
-  const conditional_formats = parseConditionalFormats(root, styles, reference.name, context);
+  const conditional_formats = parseConditionalFormats(
+    root,
+    styles,
+    reference.name,
+    context,
+    reference.relationship.target,
+  );
   const sort_state = parseSortState(root, styles, context, reference.name);
 
   const relationships = packageFile.relationships(reference.relationship.target);
@@ -272,17 +270,6 @@ export async function parseSheet(
   assertResource(context, "maxRowsPerSheet", max_row + 1);
   assertResource(context, "maxColumnsPerSheet", max_col + 1);
 
-  const extension_list = xmlChild(root, "extLst");
-  const has_conditional_format_extensions =
-    extension_list !== undefined && xmlHasDescendant(extension_list, "conditionalFormattings");
-  if (has_conditional_format_extensions) {
-    emitWarning(context, {
-      code: "format-loss",
-      message: "Extended conditional formatting is unsupported and was dropped",
-      sheet: reference.name,
-    });
-  }
-
   const comments = parseComments(
     packageFile,
     reference.relationship.target,
@@ -290,6 +277,31 @@ export async function parseSheet(
     context,
   );
   const tables = parseTables(packageFile, root, relationships, reference.name, context, styles);
+  // Excel stores the rows an AutoFilter hides, the sheet's or a table's, as
+  // hidden rows; a table's filters only its data rows, below the header.
+  const filter_ranges: CellRect[] = tables.flatMap((table) =>
+    table.headerRow &&
+    (table.filterColumns.length > 0 ||
+      table.autoFilter?.children.some(
+        (child) => child.name === "filterColumn" && child.children.length > 0,
+      ))
+      ? [
+          {
+            r0: table.range.start.row,
+            c0: table.range.start.col,
+            r1: table.range.end.row - (table.totalsRow ? 1 : 0),
+            c1: table.range.end.col,
+          },
+        ]
+      : [],
+  );
+  if (auto_filter && auto_filter.columns.length > 0) filter_ranges.push(auto_filter.range);
+  const shown_row_meta =
+    filter_ranges.length > 0 ? rowMetaShownByFilter(row_meta, filter_ranges) : row_meta;
+  const hidden_outline_rows = new Set(
+    shown_row_meta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
+  );
+  const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
   for (const relationship of relationships) {
     if (
       ["comments", "vmlDrawing", "hyperlink", "table"].some((kind) =>
@@ -342,14 +354,11 @@ export async function parseSheet(
     hyperlinks,
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
-    hasConditionalFormatting: root.children.some(
-      (child) => xmlLocalName(child.name) === "conditionalFormatting",
-    ),
+    hasConditionalFormatting: hasConditionalFormats(root),
     hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
     hasValidationCollection: Boolean(validation_collection),
     hasComments: comments.present,
     hasHyperlinks: hyperlink_collection !== undefined,
-    hasConditionalFormatExtensions: has_conditional_format_extensions,
   };
 }

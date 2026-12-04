@@ -1,0 +1,85 @@
+interface FormulaBarOptions
+  export interface FormulaBarOptions {
+    focusGrid?: () => void;
+    label?: string;
+  }
+
+interface FormulaBarPiece
+  export interface FormulaBarPiece {
+    setReadOnly(readOnly: boolean): void;
+    destroy(): void;
+    readonly element: HTMLElement;
+  }
+
+interface NameBoxOptions
+  export interface NameBoxOptions {
+    focusGrid?: () => void;
+    label?: string;
+  }
+
+interface RibbonOptions
+  export interface RibbonOptions {
+    focusGrid?: () => void;
+    onHeightChange?: (height: number) => void;
+    icons?: IconOverrides;
+    flags?: CommandFlags;
+    compactWidth?: number;
+    mode?: RibbonMode;
+  }
+
+interface ShellPiece
+  export interface ShellPiece {
+    readonly element: HTMLElement;
+    destroy(): void;
+  }
+
+interface SpreadsheetShell
+  export interface SpreadsheetShell {
+    readonly grid: Grid;
+    readonly element: HTMLElement;
+    setTheme(theme: Partial<Theme>): void;
+    setReadOnly(readOnly: boolean): void;
+    setGridConfig(config: GridConfig | undefined): void;
+    setActiveSheet(id: SheetId): void;
+    destroy(): void;
+  }
+
+interface SpreadsheetShellOptions
+  export interface SpreadsheetShellOptions {
+    grid: GridOptions;
+    toolbar?: readonly ToolbarItem[];
+    ribbon?: boolean | RibbonConfig;
+    onChange?: (event: ChangeEvent) => void;
+    onSelectionChange?: (selection: Selection | null) => void;
+    onReady?: (grid: Grid) => void;
+  }
+
+interface ToolbarOptions
+  export interface ToolbarOptions {
+    items?: readonly ToolbarItem[];
+    flags?: CommandFlags;
+    icons?: IconOverrides;
+    label?: string;
+    focusGrid?: () => void;
+  }
+
+function createFormulaBar
+  (host: HTMLElement, grid: Grid, options?: FormulaBarOptions): FormulaBarPiece
+
+function createNameBox
+  (host: HTMLElement, grid: Grid, options?: NameBoxOptions): ShellPiece
+
+function createRibbon
+  (host: HTMLElement, grid: Grid, options?: RibbonOptions): ShellPiece
+
+function createSelectionStatus
+  (host: HTMLElement, grid: Grid): ShellPiece
+
+function createSpreadsheetShell
+  (host: HTMLElement, options: SpreadsheetShellOptions): SpreadsheetShell
+
+function createToolbar
+  (host: HTMLElement, grid: Grid, options?: ToolbarOptions): ShellPiece
+
+function describeSelection
+  (selection: Selection | null, sheetRowOf?: (viewRow: number) => number | null): string
