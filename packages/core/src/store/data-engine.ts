@@ -2122,7 +2122,12 @@ export class StoreDataEngine {
     }
 
     const handle = this.sheets.handleOf(sheet);
-    const path = this.wasm.pivotQuery(handle, index, QUERY_CELL_PATH, out_row, out_col);
+    const path = this.wasm.pivotQuery(
+      handle,
+      index,
+      QUERY_CELL_PATH,
+      Uint32Array.of(out_row, out_col),
+    );
     try {
       const kinds = path.takeKinds();
       const numbers = path.takeNumbers();
@@ -2254,7 +2259,7 @@ export class StoreDataEngine {
     first: number,
     second: number,
   ): Uint32Array {
-    const output = this.wasm.pivotQuery(handle, index, query, first, second);
+    const output = this.wasm.pivotQuery(handle, index, query, Uint32Array.of(first, second));
     try {
       return Uint32Array.from(output.takeNumbers());
     } finally {

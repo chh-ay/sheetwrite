@@ -1265,26 +1265,20 @@ impl CellStore {
     }
 
     /// One of core's in-grid questions about pivot `index` on `sheet`, as a
-    /// `PivotOutput`'s cells, by `query`: `QUERY_CELL_PATH` (what output
-    /// cell `first`, `second` is; see `pivot_cell_path`),
-    /// `QUERY_DETAIL_ROWS` (the source rows behind that value cell; see
+    /// `PivotOutput`'s cells, by `query`, with `at` its two numbers:
+    /// `QUERY_CELL_PATH` (what output cell `at` is; see `pivot_cell_path`),
+    /// `QUERY_DETAIL_ROWS` (the source rows behind value cell `at`; see
     /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
-    /// output rows `first..second`; see `pivot_expand_buttons`). One export
-    /// for the three keeps the primary module small. No cells for another
-    /// query or while the pivot has no layout.
+    /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`). One export
+    /// in the pivot family answers all three. No cells for another query,
+    /// for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
-    pub fn pivot_query(
-        &self,
-        sheet: usize,
-        index: usize,
-        query: u32,
-        first: usize,
-        second: usize,
-    ) -> PivotOutput {
-        if self.pivots.is_none() {
+    pub fn pivot_query(&self, sheet: usize, index: usize, query: u32, at: &[u32]) -> PivotOutput {
+        let (Some(&first), Some(&second), Some(_)) = (at.first(), at.get(1), self.pivots.as_ref())
+        else {
             return PivotOutput::default();
-        }
-        self.pivot_query_family(sheet, index, query, (first, second))
+        };
+        self.pivot_query_family(sheet, index, query, (first as usize, second as usize))
     }
 }
 
