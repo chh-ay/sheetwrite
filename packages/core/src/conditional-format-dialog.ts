@@ -13,15 +13,12 @@ import type { DialogHost } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { CellStyle } from "./types/cell.js";
 
-/** A label over its control, as `dialogField` (dialog-fields.ts) draws it. */
-function labelled(label: string, control: HTMLElement): HTMLLabelElement {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-field";
-  const text = document.createElement("span");
-  text.className = "sheetwrite-dialog-label";
-  text.textContent = label;
-  wrapper.append(text, control);
-  return wrapper;
+/** Words between a dialog's controls on one line, as Excel's "and" and "with". */
+function words(text: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = "sheetwrite-dialog-label sheetwrite-rule-dialog-words";
+  span.textContent = text;
+  return span;
 }
 
 /** One value box of a rule dialog. */
@@ -89,7 +86,7 @@ export async function ruleDialog(
   body.append(prompt);
 
   const row = document.createElement("div");
-  row.className = "sheetwrite-dialog-row";
+  row.className = "sheetwrite-dialog-row sheetwrite-rule-dialog-row";
   const boxes = spec.values.map((field) => {
     const box = document.createElement("input");
     box.className = "sheetwrite-dialog-control sheetwrite-input";
@@ -100,10 +97,13 @@ export async function ruleDialog(
       box.setAttribute("aria-valuemin", "1");
       box.setAttribute("aria-valuemax", String(field.max));
     }
-    const wrapper = labelled(field.label, box);
-    if (field.label === "") box.setAttribute("aria-label", spec.prompt);
-    if (field.suffix !== undefined) wrapper.append(field.suffix);
-    row.append(wrapper);
+    if (field.label !== "") row.append(words(field.label));
+    box.setAttribute(
+      "aria-label",
+      field.label === "" ? spec.prompt : `${spec.prompt} ${field.label}`,
+    );
+    row.append(box);
+    if (field.suffix !== undefined) row.append(words(field.suffix));
     return { field, box };
   });
   const choice =
@@ -116,7 +116,9 @@ export async function ruleDialog(
     PRESETS.map(([label], index) => [String(index), label] as const),
     "0",
   );
-  row.append(labelled(spec.with ?? "with", preset));
+  const with_words = words(spec.with ?? "with");
+  preset.setAttribute("aria-label", `${spec.with ?? "with"} format`);
+  row.append(with_words, preset);
   const error = document.createElement("p");
   error.className = "sheetwrite-dialog-error";
   error.setAttribute("role", "alert");
@@ -139,6 +141,7 @@ export async function ruleDialog(
 
   const dialog = dialogs.openDialog(host, {
     title: spec.title,
+    size: "medium",
     body,
     buttons: [
       { label: "OK", value: "ok", default: true },
