@@ -2054,26 +2054,76 @@ export class StoreDataEngine {
     return this.wasm.pivotOutput(this.sheets.handleOf(sheet), index);
   }
 
-  /**
-   * Where the computed output of the pivot with `id` on `sheet` sits (its
-   * status record), and the axis depth of each of its data rows, top to
-   * bottom below the header: 0 for the grand total, `n` for an item of its
-   * `n`th row field. Reads no output cells. Null on the default engine and
-   * for a pivot that shows an error.
-   */
-  pivotRowLayout(
+  /** The payload index and status record of the computed pivot with `id` on `sheet`, or null. */
+  private placed_pivot(
     sheet: SheetId,
     id: string,
-  ): { record: PivotStatusRecord; depths: Uint32Array } | null {
+  ): { index: number; record: PivotStatusRecord } | null {
     const index =
       this.workbook.sheets
         .find((candidate) => candidate.id === sheet)
         ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
     const record = index < 0 ? null : this.pivot_status_record(sheet, index);
-    if (!record || record.error !== 0 || !this.wasm.pivotRowDepths) return null;
-    const rows = Math.max(0, record.rows - record.headerRows);
-    const depths = this.wasm.pivotRowDepths(this.sheets.handleOf(sheet), index, 0, rows);
-    return { record, depths };
+    return record && record.error === 0 ? { index, record } : null;
+  }
+
+  /**
+   * What sheet cell (`row`, `col`) of the computed pivot with `id` on
+   * `sheet` is, as the engine lays the pivot out (`PivotCellPathBuffers`):
+   * the pivot's status record, the path's info and its item keys, row items
+   * first. Null on the default engine, for a pivot that shows an error, and
+   * outside its output.
+   */
+  pivotCellPath(
+    sheet: SheetId,
+    id: string,
+    row: number,
+    col: number,
+  ): { record: PivotStatusRecord; info: Uint32Array; keys: CellScalar[] } | null {
+    const placed = this.placed_pivot(sheet, id);
+    if (placed === null || !this.wasm.pivotCellPath) return null;
+    const { index, record } = placed;
+    const [out_row, out_col] = [row - record.row, col - record.col];
+    if (out_row < 0 || out_col < 0 || out_row >= record.rows || out_col >= record.cols) {
+      return null;
+    }
+
+    const path = this.wasm.pivotCellPath(this.sheets.handleOf(sheet), index, out_row, out_col);
+    try {
+      const info = path.takeInfo();
+      const kinds = path.takeKinds();
+      const numbers = path.takeNumbers();
+      const texts = path.takeTexts();
+      let text = 0;
+      const keys = Array.from(kinds, (kind, at): CellScalar => {
+        const number = numbers[at] ?? 0;
+        if (kind === 1) return number;
+        if (kind === 2) return texts[text++] ?? "";
+        if (kind === 3) return number !== 0;
+        if (kind === 4) return PIVOT_ERRORS[number] ?? "#VALUE!";
+        return null;
+      });
+      return { record, info, keys };
+    } finally {
+      path.free();
+    }
+  }
+
+  /**
+   * The source rows behind value cell (`row`, `col`) of the computed pivot
+   * with `id` on `sheet`, counted from the source's first data row,
+   * ascending: Excel's Show Details. Null where the engine says nothing.
+   */
+  pivotDetailRows(sheet: SheetId, id: string, row: number, col: number): Uint32Array | null {
+    const placed = this.placed_pivot(sheet, id);
+    if (placed === null || !this.wasm.pivotDetailRows) return null;
+    const { index, record } = placed;
+    return this.wasm.pivotDetailRows(
+      this.sheets.handleOf(sheet),
+      index,
+      row - record.row,
+      col - record.col,
+    );
   }
 
   /**

@@ -42,6 +42,19 @@ export type RecomputingCellStore = Omit<CellStore, "setSavedPivots" | "setHostFu
     pivotRowDepths?(sheet: number, index: number, start: number, end: number): Uint32Array;
 
     /**
+     * Full engine only: what output cell (`row`, `col`) of a pivot, counted
+     * from its anchor, is: its part of the report, value field, item paths
+     * and named field (`PivotCellPath` in store/pivots.rs).
+     */
+    pivotCellPath?(sheet: number, index: number, row: number, col: number): PivotCellPathBuffers;
+
+    /**
+     * Full engine only: the source rows, from the first data row, behind value
+     * cell (`row`, `col`) of a pivot, ascending; empty for any other cell.
+     */
+    pivotDetailRows?(sheet: number, index: number, row: number, col: number): Uint32Array;
+
+    /**
      * Full engine only: replace every relationship and measure; five strings
      * each (`setRelationships`).
      */
@@ -68,6 +81,22 @@ export interface PivotOutputCells {
   /** Per cell: the number, the boolean as 0 or 1, or the error slot. */
   takeNumbers(): Float64Array;
   /** The text cells, in order. */
+  takeTexts(): string[];
+  free(): void;
+}
+
+/**
+ * One pivot output cell's path; take each buffer once, then free it. The
+ * item keys are encoded as `PivotOutputCells` encodes cells.
+ */
+export interface PivotCellPathBuffers {
+  /**
+   * `[area, slot + 1, field axis, field depth, page field + 1, row items,
+   * column items]`, then each item's field, row items first.
+   */
+  takeInfo(): Uint32Array;
+  takeKinds(): Uint8Array;
+  takeNumbers(): Float64Array;
   takeTexts(): string[];
   free(): void;
 }

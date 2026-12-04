@@ -14,7 +14,7 @@ import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { ContextMenuItem, Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { rejectionMessage } from "./panel-dom.js";
-import { type PivotCell, pivotCellAt, pivotOutputAt, pivotOutputCell } from "./pivot-cell.js";
+import { type PivotCell, pivotCellAt } from "./pivot-cell.js";
 import { PIVOT_CANNOT_CHANGE, pivotAlert, showPivotDetails } from "./pivot-drill.js";
 import {
   AGGREGATION_LABELS,
@@ -93,14 +93,15 @@ function field_values(grid: Grid, pivot: PivotDefinition, field: number): CellSc
 
 /**
  * The items of `cell`'s field in the selected cells of its pivot, its own
- * first, as Keep Only Selected Items and Hide Selected Items read them.
+ * first, as Keep Only Selected Items and Hide Selected Items read them. A
+ * row field's items are read down the clicked cell's column, a column
+ * field's along its row, so a large selection costs one line of cells.
  */
-function selected_items(grid: Grid, cell: PivotCell): CellScalar[] {
+function selected_items(grid: Grid, cell: PivotCell, address: CellAddress): CellScalar[] {
   const target = cell.field;
-  const output = pivotOutputAt(grid, cell.result.anchor);
-  if (target === null || output === null) return [];
-  const items_of = (other: PivotCell) =>
-    target.axis === "columns" ? other.columnItems : other.rowItems;
+  if (target === null) return [];
+  const on_rows = target.axis === "rows";
+  const items_of = (other: PivotCell) => (on_rows ? other.rowItems : other.columnItems);
   const items = new Set<CellScalar>();
   const own = items_of(cell).at(-1);
   if (own) items.add(own.value);
@@ -115,24 +116,30 @@ function selected_items(grid: Grid, cell: PivotCell): CellScalar[] {
   const { anchor, rows, cols } = cell.result;
   for (const range of ranges) {
     if (range.sheet !== cell.sheet) continue;
-    const top = Math.max(range.start.row, anchor.row);
-    const bottom = Math.min(range.end.row, anchor.row + rows - 1);
-    const left = Math.max(range.start.col, anchor.col);
-    const right = Math.min(range.end.col, anchor.col + cols - 1);
-    for (let row = top; row <= bottom; row++) {
-      for (let col = left; col <= right; col++) {
-        const other = pivotOutputCell(output, row - anchor.row, col - anchor.col);
-        if (other.field?.field !== target.field) continue;
-        const item = items_of(other).at(-1);
-        if (item) items.add(item.value);
-      }
+    const [start, end] = on_rows
+      ? [Math.max(range.start.row, anchor.row), Math.min(range.end.row, anchor.row + rows - 1)]
+      : [Math.max(range.start.col, anchor.col), Math.min(range.end.col, anchor.col + cols - 1)];
+    const crosses = on_rows
+      ? address.col >= range.start.col && address.col <= range.end.col
+      : address.row >= range.start.row && address.row <= range.end.row;
+    if (!crosses) continue;
+    for (let at = start; at <= end; at++) {
+      const other = pivotCellAt(grid, on_rows ? { ...address, row: at } : { ...address, col: at });
+      if (other?.field?.field !== target.field) continue;
+      const item = items_of(other).at(-1);
+      if (item) items.add(item.value);
     }
   }
   return [...items];
 }
 
 /** The Filter ▸ rows of an item label. */
-function filter_rows(grid: Grid, cell: PivotCell, name: string): ContextMenuItem[] {
+function filter_rows(
+  grid: Grid,
+  cell: PivotCell,
+  address: CellAddress,
+  name: string,
+): ContextMenuItem[] {
   const { pivot } = cell;
   const field = cell.field?.field;
   if (field === undefined) return [];
@@ -165,14 +172,14 @@ function filter_rows(grid: Grid, cell: PivotCell, name: string): ContextMenuItem
       id: "pivotKeepSelected",
       label: "Keep Only Selected Items",
       icon: "filter",
-      onClick: () => commit(grid, cell, keep(selected_items(grid, cell))),
+      onClick: () => commit(grid, cell, keep(selected_items(grid, cell, address))),
     },
     {
       id: "pivotHideSelected",
       label: "Hide Selected Items",
       icon: "pivotHideItems",
       onClick: () => {
-        const hidden = new Set(selected_items(grid, cell));
+        const hidden = new Set(selected_items(grid, cell, address));
         const kept = pivot.filters?.find((filter) => filter.field === field)?.values;
         commit(
           grid,
@@ -319,7 +326,7 @@ export function pivotMenuItems(
         id: "pivotFilter",
         label: "Filter",
         icon: "filter",
-        items: filter_rows(grid, cell, caption),
+        items: filter_rows(grid, cell, address, caption),
       },
       {
         id: "pivotSubtotal",

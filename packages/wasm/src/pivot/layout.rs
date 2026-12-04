@@ -119,7 +119,8 @@ pub(crate) struct Collapsed {
 }
 
 impl Collapsed {
-    fn collapses(&self, label: &Value) -> bool {
+    /// Whether the item labelled `label` is collapsed.
+    pub(super) fn collapses(&self, label: &Value) -> bool {
         self.all != self.items.iter().any(|item| same_item(item, label))
     }
 }

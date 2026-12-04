@@ -387,4 +387,87 @@ impl PivotCache {
         }
         rows
     }
+
+    /// Excel's +/- buttons: `[row, col, collapsed]` for each output cell
+    /// that shows the label of an item of a field that is not the innermost
+    /// of its axis, with `collapsed` 1 when its inner items are hidden.
+    /// Totals and blank lines have none.
+    pub(crate) fn expand_buttons(&self, layout: &PivotLayout) -> Vec<u32> {
+        let mut buttons = Vec::new();
+        if layout.placeholder {
+            return buttons;
+        }
+        let body = layout.header_rows;
+        for (index, &line) in layout.row_lines.iter().enumerate() {
+            self.push_line_buttons(layout, true, line, &mut |level, collapsed| {
+                let Some(&column) = layout.level_columns.get(level as usize) else {
+                    return;
+                };
+                buttons.extend([
+                    (body + index) as u32,
+                    u32::from(column),
+                    u32::from(collapsed),
+                ]);
+            });
+        }
+        for (index, &line) in layout.col_lines.iter().enumerate() {
+            self.push_line_buttons(layout, false, line, &mut |level, collapsed| {
+                let Some(header) = layout
+                    .col_header_levels
+                    .iter()
+                    .position(|&shown| shown == level)
+                else {
+                    return;
+                };
+                let row = layout.page_rows + 1 + header;
+                let col = layout.label_cols + index;
+                buttons.extend([row as u32, col as u32, u32::from(collapsed)]);
+            });
+        }
+        buttons
+    }
+
+    /// Calls `push(level, collapsed)` for each level whose item label `line`
+    /// shows and whose field has inner fields: its own level, and in tabular
+    /// form the outer levels whose items start on it.
+    fn push_line_buttons(
+        &self,
+        layout: &PivotLayout,
+        on_rows: bool,
+        line: Line,
+        push: &mut dyn FnMut(u16, bool),
+    ) {
+        if line.level == ROOT_LEVEL || !matches!(line.kind, LineKind::Item | LineKind::Label) {
+            return;
+        }
+        let (levels, fields) = if on_rows {
+            (&layout.row_levels, &self.definition.rows)
+        } else {
+            (&layout.col_levels, &self.definition.columns)
+        };
+        let axis = self.axis(on_rows);
+        for level in line.carry.min(line.level)..=line.level {
+            let Some(Level::Field(depth)) = levels.get(level as usize) else {
+                continue;
+            };
+            if *depth as usize >= fields.len() {
+                continue;
+            }
+            let Some(&field) = fields.get(*depth as usize - 1) else {
+                continue;
+            };
+            let group = axis.ancestor(line.group, *depth);
+            let Some(entry) = axis.groups.get(group as usize) else {
+                continue;
+            };
+            let collapsed = self
+                .definition
+                .options
+                .collapsed
+                .iter()
+                .find(|collapsed| collapsed.field == field)
+                .is_some_and(|collapsed| collapsed.collapses(&entry.label));
+            push(level, collapsed);
+        }
+    }
 }
