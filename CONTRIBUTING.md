@@ -10,6 +10,10 @@ bun install --frozen-lockfile
 bun scripts/install-tools.ts wasm-pack
 ```
 
+### Fast builds
+
+Engine builds reuse `wasm-opt` output from earlier builds of the same engine on their own. Install [mbx](https://mr-boxington.jdx.dev/) too, so every checkout and worktree restores the Rust crates another one compiled and concurrent builds share one compiler budget: [Fast builds](docs/contributing/rust.md#fast-builds) has the setup for macOS and Linux.
+
 ## Development checks
 
 Run the narrowest relevant test while editing, then run the full repository gate before submitting:
