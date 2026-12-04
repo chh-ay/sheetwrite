@@ -406,7 +406,10 @@ test("the Data tab creates a list rule from another sheet and runs the query com
   const dialog = page.getByRole("dialog", { name: "Data Validation" });
   const allow = dialog.getByLabel("Allow");
   await expect(allow).toBeFocused();
-  await allow.selectOption("list");
+  // Typeahead: "l" opens the list on List, and Enter chooses it.
+  await page.keyboard.press("l");
+  await page.keyboard.press("Enter");
+  await expect(allow).toHaveText("List");
   // The Summary sheet lists the four regions in A2:A5.
   await dialog.getByLabel("Source").fill("=Summary!$A$2:$A$5");
   await dialog.getByRole("tab", { name: "Settings" }).focus();
@@ -1162,9 +1165,12 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   await expect(count).toHaveText("1 of 1");
   // Alt+H shows the options and focuses Within, as in Excel's dialog.
   await page.keyboard.press("Alt+h");
-  const within = page.locator(".sheetwrite-find-options select").first();
+  const within = page.getByRole("combobox", { name: "Within" });
   await expect(within).toBeFocused();
-  await within.selectOption("workbook");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(within).toHaveText("Workbook");
   await expect(count).toHaveText(/ of 2$/);
   // Alt+C ticks Match case: only the lower-case marker is left.
   await page.keyboard.press("Alt+c");

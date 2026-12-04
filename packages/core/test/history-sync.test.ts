@@ -10,12 +10,11 @@ import {
   initSheetwrite,
   MemoryPersistenceAdapter,
   PersistenceError,
-  SyncCoordinator,
-  type SyncCoordinatorEvent,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { IndexedDbPendingCommitStorage } from "../src/indexeddb.js";
+import { SyncCoordinator, type SyncCoordinatorEvent } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 const DOCUMENT = "shared";

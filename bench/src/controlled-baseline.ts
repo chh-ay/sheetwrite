@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, normalize, resolve } from "node:path";
 
 import type { ControlledRunnerFingerprint, HarnessFingerprint } from "./gate-protocol.js";
 import { fingerprintMismatches, MATRIX_IDS, validateExactMatrix } from "./gate-protocol.js";
+import { finite, record, sha256, text } from "./harness.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import {
   RENDER_PROTOCOL_VERSION,
@@ -13,7 +13,7 @@ import {
 } from "./render-protocol.js";
 import { summarizeFinite } from "./stats.js";
 
-export const CONTROLLED_BASELINE_SCHEMA_VERSION = 2 as const;
+const CONTROLLED_BASELINE_SCHEMA_VERSION = 2 as const;
 export const CONTROLLED_BASELINE_MINIMUM_ROUNDS = 10;
 export const CONTROLLED_COMPARISON_POLICY = {
   method: "independent-bootstrap-median-delta",
@@ -22,7 +22,7 @@ export const CONTROLLED_COMPARISON_POLICY = {
   maximumRegressionMs: 0,
 } as const;
 
-export interface ControlledBaselineCell {
+interface ControlledBaselineCell {
   readonly key: string;
   readonly samplesMs: readonly number[];
   readonly medianMs: number;
@@ -46,17 +46,17 @@ export interface ControlledRenderBaseline {
   readonly cells: readonly ControlledBaselineCell[];
 }
 
-export function controlledCellKey(
+function controlled_cell_key(
   value: Pick<SuccessfulScenario, "engine" | "rows" | "scenarioId">,
 ): string {
   return `engine=${value.engine};rows=${value.rows};scenario=${value.scenarioId}`;
 }
 
-export function expectedControlledCellKeys(): string[] {
+function expected_controlled_cell_keys(): string[] {
   const keys: string[] = [];
   for (const engine of ["sheetwrite", "handsontable"] as const) {
     for (const scenario of RENDER_SCENARIOS) {
-      keys.push(controlledCellKey({ engine, rows: 100_000, scenarioId: scenario.id }));
+      keys.push(controlled_cell_key({ engine, rows: 100_000, scenarioId: scenario.id }));
     }
   }
   return keys;
@@ -68,14 +68,14 @@ export function samplesByControlledCell(
   const samples = new Map<string, number[]>();
   for (const result of artifact.results) {
     if (result.status !== "success") {
-      throw new Error(`controlled comparison contains failed cell ${controlledCellKey(result)}`);
+      throw new Error(`controlled comparison contains failed cell ${controlled_cell_key(result)}`);
     }
-    const key = controlledCellKey(result);
+    const key = controlled_cell_key(result);
     const values = samples.get(key) ?? [];
     values.push(...result.rawSamples.map((sample) => sample.perOperationMs));
     samples.set(key, values);
   }
-  validateExactMatrix("controlled render", expectedControlledCellKeys(), [...samples.keys()]);
+  validateExactMatrix("controlled render", expected_controlled_cell_keys(), [...samples.keys()]);
   const expected_samples = artifact.metadata.rounds * artifact.metadata.measuredSamples;
   for (const [key, values] of samples) {
     if (values.length !== expected_samples) {
@@ -131,13 +131,6 @@ export function buildControlledBaseline(
   };
 }
 
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
 function exact_keys(
   value: Record<string, unknown>,
   expected: readonly string[],
@@ -156,20 +149,6 @@ function exact_keys(
       ].join("; ")}`,
     );
   }
-}
-
-function text(value: unknown, path: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new TypeError(`${path} must be a non-empty string`);
-  }
-  return value;
-}
-
-function finite(value: unknown, path: string, minimum = 0): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
-    throw new TypeError(`${path} must be a finite number >= ${minimum}`);
-  }
-  return value;
 }
 
 function positive_integer(value: unknown, path: string): number {
@@ -309,15 +288,15 @@ export function parseControlledBaseline(value: unknown): ControlledRenderBaselin
     exact_keys(cell, ["key", "samplesMs", "medianMs", "p95Ms", "observedMadMs"], path);
     if (!Array.isArray(cell.samplesMs)) throw new TypeError(`${path}.samplesMs must be an array`);
     const samples_ms = cell.samplesMs.map((sample, sample_index) =>
-      finite(sample, `${path}.samplesMs[${sample_index}]`),
+      finite(sample, `${path}.samplesMs[${sample_index}]`, 0),
     );
     if (samples_ms.length !== expected_samples) {
       throw new TypeError(`${path}.samplesMs must contain ${expected_samples} raw samples`);
     }
     const summary = summarizeFinite(samples_ms);
-    const median_ms = finite(cell.medianMs, `${path}.medianMs`);
-    const p95_ms = finite(cell.p95Ms, `${path}.p95Ms`);
-    const observed_mad_ms = finite(cell.observedMadMs, `${path}.observedMadMs`);
+    const median_ms = finite(cell.medianMs, `${path}.medianMs`, 0);
+    const p95_ms = finite(cell.p95Ms, `${path}.p95Ms`, 0);
+    const observed_mad_ms = finite(cell.observedMadMs, `${path}.observedMadMs`, 0);
     if (median_ms !== summary.median || p95_ms !== summary.p95 || observed_mad_ms !== summary.mad) {
       throw new TypeError(`${path} statistics do not match raw samples`);
     }
@@ -331,7 +310,7 @@ export function parseControlledBaseline(value: unknown): ControlledRenderBaselin
   });
   validateExactMatrix(
     "controlled baseline",
-    expectedControlledCellKeys(),
+    expected_controlled_cell_keys(),
     cells.map((cell) => cell.key),
   );
   return {
@@ -353,7 +332,7 @@ export function validateControlledBaselineProvenance(
   const baseline = parseControlledBaseline(value);
   const raw_path = resolve(repositoryRoot, baseline.source.rawArtifact);
   const raw_bytes = readFileSync(raw_path);
-  const digest = createHash("sha256").update(raw_bytes).digest("hex");
+  const digest = sha256(raw_bytes);
   if (digest !== baseline.source.rawSha256) {
     throw new Error(
       `baseline raw artifact checksum mismatch: expected ${baseline.source.rawSha256}, observed ${digest}`,

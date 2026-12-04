@@ -257,6 +257,7 @@ grid.removePivot("sales-by-region");
 | `columnTotals` | The grand-total column at the right. Default `true`. |
 | `subtotals` | Subtotal rows and columns for multi-field axes. Default `true`. |
 | `layout` | `"compact"` (one label column) or `"tabular"` (one label column per row field). Default `"compact"`. |
+| `style` | The PivotTable style and its Style Options: `{ name, rowHeaders, columnHeaders, bandedRows, bandedColumns }`. Default: Excel's `PivotStyleLight16` with row and column headers on and bands off. See [PivotTable style](#pivottable-style). |
 
 A field index is an offset in the source: column `range.start.col + i`, or
 table column `i`. Invalid definitions are rejected before the document
@@ -298,6 +299,20 @@ cleared. Output that would cover its own source also shows `#SPILL!`.
 Output cells are read-only. A local edit that writes a value into them is
 rejected with a `pivot-output` mutation issue. Undo and redo are not checked:
 a value that undo puts back blocks the pivot, and the anchor shows `#SPILL!`.
+
+### PivotTable style
+
+Every pivot draws in Excel's default PivotTable style, `PivotStyleLight16`, so it stands out from the cells around it ([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)):
+
+- The header rows have a light Accent 1 fill, bold text and a line under them.
+- Subtotal rows are bold. The Grand Total row has the header fill, bold text and a line over it; the Grand Total column is bold.
+- In compact layout each row field's labels sit one indent level further in than the field before, Excel's default "Indent row labels when in compact form" of one character.
+
+The colours are Excel's tints of Office Accent 1, mixed toward the grid's background, so they read in a light and a dark theme. They draw under the cells' own formats: a fill, border or bold that a cell sets wins. A dashboard's pivot view draws the same style. The style needs the full engine, which knows the header rows and totals; the default engine shows a file's saved output plain.
+
+`style` holds the style name and the PivotTable Style Options. `rowHeaders: false` turns off the bold subtotal rows, `columnHeaders: false` the header fill, and `bandedRows` or `bandedColumns` tint every other data row or value column. A style without a `name` is Excel's None: the pivot draws plain, with the compact indent only. The grid draws every other name, such as a style from an imported file, in the default style's look and keeps the name; the full style gallery is not available yet.
+
+XLSX files keep the style as the pivot's `pivotTableStyleInfo`: its `name` and the `showRowHeaders`, `showColHeaders`, `showRowStripes` and `showColStripes` options.
 
 ## Row and column edits
 

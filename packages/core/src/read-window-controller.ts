@@ -143,6 +143,8 @@ export interface ReadWindowControllerOptions {
   }) => void;
   /** Receives a WASM trap from a frame's engine reads; without it the trap is rethrown. */
   onEngineTrap?: (cause: unknown) => void;
+  /** The table and PivotTable styles drawn under the cells' own (`region-styles.ts`); null for none. */
+  regionStyles?: () => PaintedWindowTransform | null;
   /** A change to each window before it paints, such as the Format Cells preview; null for none. */
   previewWindow?: () => PaintedWindowTransform | null;
 }
@@ -970,7 +972,8 @@ export class ReadWindowController {
   }
 
   private previewed(view: VisibleWindowView): VisibleWindowView {
-    return this.options.previewWindow?.()?.(view) ?? view;
+    const styled = this.options.regionStyles?.()?.(view) ?? view;
+    return this.options.previewWindow?.()?.(styled) ?? styled;
   }
 
   private retain_pane_view(view: VisibleWindowView, slot: number): VisibleWindowView {

@@ -1,6 +1,6 @@
 import { type ActionState, createActionGuard } from "@docs/lib/action-guard.js";
 import type { ShowcaseLinkState } from "@docs/showcases/collaboration-protocol.js";
-import type { PresenceMessage, SyncStateSnapshot } from "@sheetwrite/core";
+import type { PresenceMessage, SyncStateSnapshot } from "@sheetwrite/core/sync";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 

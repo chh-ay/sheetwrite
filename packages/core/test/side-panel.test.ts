@@ -93,7 +93,7 @@ async function setup(read_only = false) {
     const match = labels.find(
       (candidate) => candidate.querySelector(".sheetwrite-panel-label")?.textContent === label,
     );
-    const input = match?.querySelector<HTMLInputElement>("input, select");
+    const input = match?.querySelector<HTMLInputElement>("input, [role=combobox]");
     if (input == null) throw new Error(`no panel field "${label}"`);
     return input;
   };
@@ -396,7 +396,7 @@ it("commits each chart kind, title and legend change as one setChart", async () 
   expect(chart_ops).toHaveLength(4);
   expect(chart_ops.at(-1)?.axes).toEqual({ yTitle: "Units" });
 
-  const legend = field("Legend position") as unknown as HTMLSelectElement;
+  const legend = field("Legend position");
   legend.value = "bottom";
   legend.dispatchEvent(new Event("change", { bubbles: true }));
   expect(chart_ops).toHaveLength(5);
