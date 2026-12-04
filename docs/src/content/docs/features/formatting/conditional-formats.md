@@ -231,6 +231,8 @@ Export writes each rule as a native conditional-format record, in array order as
 
 Import reads the same rule types back, in priority order, joining each x14 extension to the rule it extends. A data bar without one is an Excel 2007 bar: 10 % to 90 % of the cell, with no axis. An `expression` rule of the form `ISNUMBER(FIND("text", …))` imports as a case-sensitive `contains`.
 
+Rule formulas (a `formula` source, formula operands and formula thresholds) use the file's spelling in the file and the editor's spelling in Sheetwrite, as cell formulas do: import reads `_xlfn.XOR(A1>1,B1>1)` as `=XOR(A1>1,B1>1)`, and export writes the prefix back ([Issue: An _xlfn. prefix is displayed in front of a formula](https://support.microsoft.com/en-us/office/issue-an-xlfn-prefix-is-displayed-in-front-of-a-formula-882f1ef7-68fb-4fcd-8d54-9fbb77fd5025)). Only the spelling changes: relative references stay written for the top-left cell of the rule's first area, in both directions, as in the file.
+
 Vertical alignment in a differential style maps as described in [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#vertical-alignment-in-xlsx-and-libreoffice).
 
 ## Edge cases and limits
