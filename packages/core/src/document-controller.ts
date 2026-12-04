@@ -30,6 +30,7 @@ import {
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import {
@@ -127,6 +128,8 @@ export class DocumentController {
     operations: readonly DocumentOp[],
     options: RemoteOperationOptions = {},
   ): ApplyTransactionResult {
+    // A local commit after this one never joins the undo step before it.
+    this.history.seal();
     const atomic = isAtomicBatch(operations);
     const limits = atomic
       ? atomicBatchLimits(this.transaction_resource_limits)
@@ -198,12 +201,18 @@ export class DocumentController {
    * Commit `input` as one undoable transaction. `trailingInverse` runs at the
    * end of this transaction's undo, after every captured inverse: history
    * restore uses it to put back sources that an inverse insert alone cannot.
+   * `join`, the {@link historyJoin} taken right after the commit before it,
+   * records this one in that commit's undo step instead of a step of its
+   * own; anything between the two makes it a step of its own (see
+   * `UndoManager.push`). Grid-internal: it is not reachable from
+   * `applyTransaction`.
    */
   commit(
     input: DocumentOp[],
     reason: CommitReason,
     admitted?: AdmittedTransactionResources,
     trailingInverse: readonly DocumentOp[] = [],
+    join?: object | null,
   ): ApplyTransactionResult {
     const atomic = isAtomicBatch(input);
     const limits = atomic
@@ -318,7 +327,7 @@ export class DocumentController {
 
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
     this.rebase_history_for(recorded);
-    this.history.push(inverse, recorded, historyStepName(reason, applied));
+    this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
     return outcome;
   }
@@ -330,6 +339,11 @@ export class DocumentController {
   /** See `UndoManager.lastUndo`. */
   get lastUndo(): object | null {
     return this.history.lastUndo;
+  }
+
+  /** The token a following commit passes as `join`; see `UndoManager.joinToken`. */
+  get historyJoin(): object | null {
+    return this.history.joinToken;
   }
 
   get canRedo(): boolean {
@@ -533,6 +547,7 @@ export class DocumentController {
   }
 
   private rollback_replay(action: HistoryAction): void {
+    this.history.seal();
     const preparation = new TransactionPreparation();
     try {
       const patches = materializeHistoryAction(action, preparation);
@@ -875,7 +890,15 @@ export class DocumentController {
         const previous: WorkbookTablePatch = {};
         if (patch.patch.name !== undefined) previous.name = table.name;
         if (patch.patch.range !== undefined) previous.range = structuredClone(table.range);
-        if (patch.patch.columns !== undefined) previous.columns = structuredClone(table.columns);
+        // Turning the AutoFilter or the header row off drops the column
+        // filters (`dropInactiveTableFilters`), so undo puts them back.
+        if (
+          patch.patch.columns !== undefined ||
+          patch.patch.autoFilter === null ||
+          patch.patch.headerRow === false
+        ) {
+          previous.columns = structuredClone(table.columns);
+        }
         if (patch.patch.headerRow !== undefined) previous.headerRow = table.headerRow;
         if (patch.patch.totalsRow !== undefined) previous.totalsRow = table.totalsRow;
         if (patch.patch.style !== undefined) {
@@ -1384,21 +1407,14 @@ export class DocumentController {
       snapshot.dispose();
     }
 
-    const formulas = new Map(block.formulas);
-    const references = new Map(block.refs);
-    return block.values.map((value, offset) => {
-      const formula = formulas.get(offset);
-      const reference = references.get(offset);
+    const sources = packedSources(block);
+    return block.values.map((_, offset) => {
       const style_id = block.styleIds?.[offset];
 
       return {
         rowOffset: Math.floor(offset / block.colCount),
         colOffset: offset % block.colCount,
-        value: formula
-          ? { kind: "formula", src: formula }
-          : reference
-            ? { kind: "ref", target: reference }
-            : { kind: "literal", value },
+        value: packedCellValue(block, sources, offset),
         style: style_id === undefined ? undefined : block.styleTable?.[style_id],
       };
     });

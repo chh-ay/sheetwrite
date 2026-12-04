@@ -43,7 +43,7 @@ While the active cell is in a table, the ribbon shows Excel's **Table Design** t
 | Table Style Options | Header Row | Off, the header row leaves the table, its cells are emptied and the filter buttons go, as Excel turns AutoFilter off with it; the column names stay. On, the names come back in the row above the data. A value in that row refuses it with Excel's message, because a table's cells never shift in part. |
 | Table Style Options | Total Row | A row under the data with "Total" and a `SUBTOTAL` of the last column, as Excel writes it. Cells under the table shift down to make room. |
 | Table Style Options | Banded Rows, Banded Columns, First Column, Last Column | The style's parts, saved with the table. |
-| Table Style Options | Filter Button | Whether Excel shows the table's filter buttons, saved and written to XLSX. The grid doesn't draw them on the header: its [AutoFilter](/docs/features/data/autofilter/) is one per sheet, and a table's own filter rules are kept for Excel, not applied. |
+| Table Style Options | Filter Button | Turns the table's own [AutoFilter](/docs/features/data/autofilter/#tables) on and off: the buttons on its header row. Off removes the table's filters and shows its rows, as Data › Filter does in a table. |
 | Table Styles | Quick Styles | The same gallery as Format as Table. |
 
 Each change is one undoable step and syncs like any other edit.

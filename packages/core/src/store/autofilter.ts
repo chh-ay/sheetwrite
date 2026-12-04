@@ -4,11 +4,13 @@
 
 import { dateToSerial } from "../date-serial.js";
 import type {
-  AutoFilter,
+  ColumnFilter,
   CustomColumnFilter,
   DynamicDateFilter,
   FilterCondition,
-} from "../types/document.js";
+} from "../types/cell.js";
+import type { AutoFilter, Sheet } from "../types/document.js";
+import type { WorkbookTable, WorkbookTableXmlElement } from "../types/table.js";
 
 const COMPARISON_PREFIX = {
   eq: "=",
@@ -205,6 +207,93 @@ export function autoFilterBody(autoFilter: AutoFilter): { start: number; end: nu
   return { start: autoFilter.range.start.row + 1, end: autoFilter.range.end.row };
 }
 
+/**
+ * Whether a table filters its rows: it has an AutoFilter and a header row to
+ * show the buttons on, as Excel's tables do.
+ */
+function table_filters(table: WorkbookTable): boolean {
+  return table.headerRow && table.autoFilter !== undefined;
+}
+
+/** A table's AutoFilter with no rules of its own: Data › Filter turns it on. */
+export const EMPTY_TABLE_AUTO_FILTER: WorkbookTableXmlElement = {
+  name: "autoFilter",
+  attributes: {},
+  text: "",
+  children: [],
+};
+
+/** Whether a table hides rows: it filters, and a column has a filter. */
+export function tableHidesRows(table: WorkbookTable): boolean {
+  return table_filters(table) && table.columns.some((column) => column.filter !== undefined);
+}
+
+/**
+ * Drop the column filters of a table that doesn't filter: they go with its
+ * AutoFilter or its header row, as Excel clears a filter it turns off.
+ */
+export function dropInactiveTableFilters(table: WorkbookTable): void {
+  if (table_filters(table)) return;
+  for (const column of table.columns) delete column.filter;
+}
+
+/**
+ * One AutoFilter and its column filters: the worksheet's, or a table's. A
+ * scope's filters hide rows of its own body only; a row any scope hides is
+ * hidden, as in Excel.
+ */
+export interface FilterScope {
+  /**
+   * The AutoFilter, whose range's first row shows the filter buttons. The
+   * worksheet may have filters without one (set through the API); they
+   * filter every row, and no buttons show.
+   */
+  readonly autoFilter: AutoFilter | undefined;
+  /** The column filters, by sheet column. */
+  readonly filters: ReadonlyMap<number, ColumnFilter>;
+  /** The table whose AutoFilter this is; none for the worksheet's. */
+  readonly table?: WorkbookTable;
+}
+
+/**
+ * The sheet's filter scopes: the worksheet's first, when it has an
+ * AutoFilter or filters, then each table that filters, in sheet order.
+ * `sheetFilters` are the worksheet's filters, by default those of `sheet`.
+ */
+export function filterScopes(
+  sheet: Pick<Sheet, "autoFilter" | "filters" | "tables">,
+  sheetFilters: ReadonlyMap<number, ColumnFilter> = new Map(sheet.filters ?? []),
+): FilterScope[] {
+  const scopes: FilterScope[] = [];
+  if (sheet.autoFilter || sheetFilters.size > 0) {
+    scopes.push({ autoFilter: sheet.autoFilter, filters: sheetFilters });
+  }
+  for (const table of sheet.tables ?? []) {
+    if (!table_filters(table)) continue;
+    const filters = new Map<number, ColumnFilter>();
+    for (const [index, column] of table.columns.entries()) {
+      if (column.filter) filters.set(table.range.start.col + index, column.filter);
+    }
+    // The header row and the data rows, without the totals row.
+    const { range } = table;
+    const end = { row: range.end.row - (table.totalsRow ? 1 : 0), col: range.end.col };
+    scopes.push({ autoFilter: { range: { ...range, end } }, filters, table });
+  }
+  return scopes;
+}
+
+/** The scope with a filter button on cell `row`, `col`: the cell is in its AutoFilter's header row. */
+export function filterScopeAt(
+  sheet: Pick<Sheet, "autoFilter" | "filters" | "tables">,
+  row: number,
+  col: number,
+): FilterScope | undefined {
+  return filterScopes(sheet).find(({ autoFilter: auto_filter }) => {
+    const range = auto_filter?.range;
+    return range?.start.row === row && col >= range.start.col && col <= range.end.col;
+  });
+}
+
 /** The first index in ascending `rows` whose row is at least `row`. */
 export function lowerBound(rows: Uint32Array, row: number): number {
   let low = 0;
@@ -240,4 +329,32 @@ export function keepOutsideAutoFilter(
   let at = start + (to - from);
   for (let row = end; row < rowCount; row++) kept[at++] = row;
   return kept;
+}
+
+/**
+ * The rows that show under several filter scopes: a row shows unless a
+ * scope's filters leave it out of that scope's body. Each scope's `kept`
+ * rows are ascending, as `keepOutsideAutoFilter` takes them.
+ */
+export function keepOutsideScopes(
+  scopes: readonly { readonly kept: Uint32Array; readonly autoFilter: AutoFilter | undefined }[],
+  rowCount: number,
+): Uint32Array {
+  const hidden = new Uint8Array(rowCount);
+  for (const { kept, autoFilter: auto_filter } of scopes) {
+    const body = auto_filter ? autoFilterBody(auto_filter) : { start: 0, end: rowCount - 1 };
+    const end = Math.min(body.end, rowCount - 1);
+    let at = lowerBound(kept, body.start);
+    for (let row = body.start; row <= end; row++) {
+      if (kept[at] === row) at++;
+      else hidden[row] = 1;
+    }
+  }
+
+  let shown = 0;
+  for (let row = 0; row < rowCount; row++) if (hidden[row] === 0) shown++;
+  const rows = new Uint32Array(shown);
+  let at = 0;
+  for (let row = 0; row < rowCount; row++) if (hidden[row] === 0) rows[at++] = row;
+  return rows;
 }

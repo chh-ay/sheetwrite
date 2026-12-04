@@ -102,6 +102,14 @@ it("shows Excel's Average, Count and Sum in the shell status line", async () => 
   expect(status()).toContain("Count: 8");
   expect(status()).not.toContain("Sum:");
   expect(status()).not.toContain("Average:");
+
+  // A typed #N/A is an error value too.
+  grid.applyTransaction({
+    patches: [
+      { op: "set", addr: { sheet: "s1", row: 3, col: 0 }, value: { kind: "error", error: "#N/A" } },
+    ],
+  });
+  expect(await grid.summarizeSelection()).toMatchObject({ count: 8, errorCount: 2 });
 });
 
 // Excel shows Sum and Average in the number format of the active cell, and

@@ -13,8 +13,7 @@ import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js"
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
-import type { CellScalar } from "./types/cell.js";
-import type { ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/document.js";
+import type { CellScalar, ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/cell.js";
 import type { IconOverrides } from "./types/grid.js";
 import type {
   PivotLabelFilter,
