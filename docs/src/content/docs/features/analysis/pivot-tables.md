@@ -368,6 +368,12 @@ caches. Definitions that cannot be written natively are preserved in Sheetwrite
 metadata, with a warning. Export also writes their current output as cells with
 its number formats, so Excel shows the values but does not recalculate them.
 
+A value field's % of Row Total, % of Column Total, % of Grand Total and Index
+are written as Excel writes them: the data field's `showDataAs`, and for a share
+without its own format the built-in `0.00%` format. The other Show Values As
+calculations need a base field or Excel 2010 extensions, so a pivot that uses
+one stays in metadata.
+
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
 removes them from ordinary source cells. No engine shows those values: the
 pivot family calculates fresh output. Snapshots and collaboration carry the

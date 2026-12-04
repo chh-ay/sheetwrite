@@ -731,7 +731,17 @@ impl CellStore {
             Ast::Func(Func::TrimRange, args, _) => {
                 self.eval_trim_range(args, sheet, pass, depth + 1)
             }
-            Ast::Func(Func::Sequence, args, _) => self.eval_sequence(args, sheet, pass, depth + 1),
+            // An array argument lifts SEQUENCE like any function that takes
+            // values; see `lift::value_args`.
+            Ast::Func(Func::Sequence, args, _)
+                if !super::lift::lifts(
+                    Func::Sequence,
+                    args,
+                    pass.shapes(self.name_scope(sheet)),
+                ) =>
+            {
+                self.eval_sequence(args, sheet, pass, depth + 1)
+            }
             // Out of line; `eval_branches_family` says why.
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -926,7 +936,15 @@ impl CellStore {
                 )?;
                 return Ok((cols, rows, cells));
             }
-            Ast::Func(Func::Sequence, args, _) => return sequence_shape(args),
+            Ast::Func(Func::Sequence, args, _)
+                if !super::lift::lifts(
+                    Func::Sequence,
+                    args,
+                    pass.shapes(self.name_scope(formula_sheet)),
+                ) =>
+            {
+                return sequence_shape(args)
+            }
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
                 ..,

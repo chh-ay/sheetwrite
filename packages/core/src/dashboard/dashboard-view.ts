@@ -12,6 +12,7 @@ import { formatNumber } from "../number-format.js";
 import { pivotsAvailable } from "../panels/panel-loader.js";
 import { menuButton, type PanelMenuItem } from "../panels/panel-menu.js";
 import { scalarLabel } from "../panels/pivot-model.js";
+import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import { pivotCellPlace, pivotPlaceClasses, pivotPlaceIndent } from "../pivot-styles.js";
 import { Scope } from "../scope.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
@@ -502,7 +503,7 @@ function render_pivot(
   }
   const pivots = grid.getPivots(sheet);
   const index = pivots.findIndex((pivot) => pivot.id === item.pivot);
-  const formats = pivots[index]?.values.map((value) => value.numberFormat);
+  const formats = pivots[index]?.values.map(pivotValueNumberFormat);
   const label_at = pivotLabelFormatsOf(grid.store, sheet, index, result);
   const style = pivotStyleLayoutOf(grid.store, sheet, item.pivot);
   body.appendChild(pivot_table(result, formats ?? [], label_at, style));

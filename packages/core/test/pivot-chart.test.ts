@@ -250,6 +250,28 @@ describe("a chart over a worksheet pivot", () => {
     );
   });
 
+  it("formats its values as the pivot shows them: a Show Values As share as a percentage", async () => {
+    const grid = mount(
+      sales_pivot({
+        columns: [QUARTER],
+        values: [
+          {
+            field: AMOUNT,
+            aggregation: "SUM",
+            showValuesAs: { calculation: "percentOfColumnTotal" },
+          },
+        ],
+      }),
+    );
+    const chart_view = await loaded_view(grid);
+
+    // The value axis takes the first series' format, as Excel's "Linked to source" axis does.
+    expect(chart_view?.series.map((series) => [...new Set(series.numberFormats)])).toEqual([
+      ["0.00%"],
+      ["0.00%"],
+    ]);
+  });
+
   it("plots only the chosen value fields", async () => {
     const grid = mount(
       sales_pivot({
