@@ -7,7 +7,7 @@
 
 import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
-import { numberFormatDateKind } from "../general-entry.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
