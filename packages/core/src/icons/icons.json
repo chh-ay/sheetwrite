@@ -776,6 +776,10 @@
     "sheetRightToLeft": {
       "column": 13,
       "row": 15
+    },
+    "split": {
+      "column": 14,
+      "row": 15
     }
   }
 }

@@ -1144,5 +1144,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M12.5 12h-7m2.5-2.5L5.5 12 8 14.5",
       ],
     ],
+    // View › Split: the window divided by its two split bars, tinted bands
+    // across the frame, where Freeze Panes draws heavy lines.
+    [
+      "split",
+      [
+        frame(3, 3, 18, 18),
+        tint("M3 10.5h18v3H3ZM10.5 3h3v18h-3Z"),
+        "M3 10.5h7.5m3 0H21M3 13.5h7.5m3 0H21M10.5 3v7.5m0 3V21M13.5 3v7.5m0 3V21",
+      ],
+    ],
   ],
 ];

@@ -94,9 +94,9 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/). **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
 | Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (Excel's Sort dialog), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
 | Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
-| View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes. **Zoom**: zoom out, current percent, zoom in. |
+| View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes, Split (see [Split panes](/docs/features/grid/grid-methods/#split-panes)). **Zoom**: zoom out, current percent, zoom in. |
 
-Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only.
+Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only, except Split, which changes only the view.
 
 **Insert Function** lists the grid's host functions from the [functions add-on](/docs/features/formulas/custom-functions/), with each signature and description as the tooltip. Pick one to start `=NAME(` in the focus cell's editor, then type the arguments. Insert Function, in the ribbon and in the toolbar, appears only in a grid with host functions. Built-in functions are offered by [formula autocomplete](/docs/features/formulas/formula-help/) as you type.
 

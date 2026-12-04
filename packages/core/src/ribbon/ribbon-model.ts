@@ -1308,6 +1308,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               item("Unfreeze Panes", (grid) => grid.setFrozen(0, 0), "unfreezePanes"),
             ],
           },
+          // Excel's Split, beside Freeze Panes in View › Window.
+          toggle("Split", "split", (grid) => grid.actions.toggleSplit()),
         ],
       },
       {
