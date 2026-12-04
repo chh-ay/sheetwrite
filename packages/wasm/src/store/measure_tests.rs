@@ -227,8 +227,9 @@ impl MeasureFixture {
         for channel in KEPT_CHANNELS {
             numbers.extend([FILTER_NUMBER, channel]);
         }
-        // No sort, the flags, and no label or value filters.
-        numbers.extend([0.0, f64::from(flags), 0.0, 0.0]);
+        // No sort, the flags, no label or value filters, groups,
+        // calculated fields, Show Values As or value sorts.
+        numbers.extend([0.0, f64::from(flags), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),

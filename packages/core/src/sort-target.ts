@@ -1,6 +1,6 @@
 // Excel's guesses for a sort that the user starts without naming a range:
 // the current region around a cell and whether its first row is a header.
-// The quick sort commands and the Sort panel share them.
+// The quick sort commands, the Sort dialog and Create Table share them.
 
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellAddress, Range } from "./types/coordinates.js";

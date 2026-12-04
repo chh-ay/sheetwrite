@@ -1,13 +1,18 @@
 import type { ChartRenderer, MountedChart, SheetwriteAddon, Store } from "@sheetwrite/core";
 
-import type * as ChartRendererChunk from "./chart-renderer.js";
+import type * as SvgRendererChunk from "./svg-renderer.js";
 import { createChartViewCache } from "./view-cache.js";
 
-let loading: Promise<typeof ChartRendererChunk> | null = null;
+let loading: Promise<typeof SvgRendererChunk> | null = null;
 
-/** Load the drawing code once; a failed load is not kept, so the next chart tries again. */
-function load_drawing_code(): Promise<typeof ChartRendererChunk> {
-  loading ??= import("./chart-renderer.js").catch((error: unknown) => {
+/**
+ * Load the drawing code once; a failed load is not kept, so the next chart
+ * tries again. The lazy module imports no module of this package that this
+ * one imports (the view cache comes from here), so bundlers keep it out of the
+ * page's initial chunks.
+ */
+function load_drawing_code(): Promise<typeof SvgRendererChunk> {
+  loading ??= import("./svg-renderer.js").catch((error: unknown) => {
     loading = null;
     throw error;
   });
@@ -28,8 +33,8 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
   let is_disposed = false;
 
   const load = () =>
-    load_drawing_code().then(({ createChartRenderer: create_chart_renderer }) => {
-      if (!is_disposed) renderer ??= create_chart_renderer(store);
+    load_drawing_code().then(({ createSvgChartRenderer: create_svg_chart_renderer }) => {
+      if (!is_disposed) renderer ??= create_svg_chart_renderer(createChartViewCache(store));
       return renderer;
     });
   load().catch(report_load_failure);

@@ -2,13 +2,17 @@
 
 ## Prerequisites
 
-Use Bun 1.4.4, Rust 1.99.0 with `wasm32-unknown-unknown`, Node 26.12.1, and npm 11.19.1. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+Use Bun 1.4.4, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.12.1, and npm 11.19.1. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
 
 ```sh
 rustup toolchain install
 bun install --frozen-lockfile
 bun scripts/install-tools.ts wasm-pack
 ```
+
+### Fast builds
+
+Engine builds reuse `wasm-opt` output from earlier builds of the same engine on their own. Install [mbx](https://mr-boxington.jdx.dev/) too, so every checkout and worktree restores the Rust crates another one compiled and concurrent builds share one compiler budget: [Fast builds](docs/contributing/rust.md#fast-builds) has the setup for macOS and Linux.
 
 ## Development checks
 

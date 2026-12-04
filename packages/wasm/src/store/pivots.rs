@@ -26,8 +26,11 @@ use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
     source_fields, Aggregation, LabelFilter, PivotCache, PivotDefinition, PivotFilter, PivotLayout,
-    PivotSource, PivotValue, ValueFilter, ValueRule,
+    PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
+use crate::pivot_calc::CalculatedField;
+use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
+use crate::pivot_show_as::{BaseItem, BaseLevel, ShowAs};
 use crate::sheet::SheetData;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
@@ -83,6 +86,22 @@ const FILTER_VALUE_NUMBERS: usize = 2;
 const SORT_NUMBERS: usize = 3;
 const LABEL_FILTER_NUMBERS: usize = 6;
 const VALUE_FILTER_NUMBERS: usize = 5;
+/// A grouping's fewest numbers: base field, kind, name, then its rule.
+const GROUP_NUMBERS: usize = 4;
+const CALCULATED_NUMBERS: usize = 2;
+const SHOW_AS_NUMBERS: usize = 5;
+const VALUE_SORT_NUMBERS: usize = 5;
+
+/// Grouping kinds on the wire.
+const GROUP_DATES: u32 = 0;
+const GROUP_NUMBERS_KIND: u32 = 1;
+const GROUP_ITEMS: u32 = 2;
+
+/// Base item kinds of Show Values As on the wire.
+const BASE_ITEM_NONE: u32 = 0;
+const BASE_ITEM_VALUE: u32 = 1;
+const BASE_ITEM_PREVIOUS: u32 = 2;
+const BASE_ITEM_NEXT: u32 = 3;
 
 /// The wire value of a value field without a custom name.
 const NO_NAME: f64 = -1.0;
@@ -153,6 +172,17 @@ impl Payload<'_> {
         (count.saturating_mul(numbers_per_item) <= self.numbers.len() - self.at).then_some(count)
     }
 
+    /// [`Self::count`] of a section after the value filters, 0 at the end of
+    /// the payload: the last pivot may stop after its value filters, as a
+    /// payload written before groups, calculated fields, Show Values As and
+    /// value sorts does (the benchmark fixtures encode one pivot by hand).
+    fn trailing_count(&mut self, numbers_per_item: usize) -> Option<usize> {
+        if self.at == self.numbers.len() {
+            return Some(0);
+        }
+        self.count(numbers_per_item)
+    }
+
     fn text(&mut self) -> Option<String> {
         let index = self.index()?;
         self.strings.get(index as usize).cloned()
@@ -169,7 +199,7 @@ impl Payload<'_> {
         let anchor = (self.index()?, self.index()?);
         let rows = self.fields()?;
         let columns = self.fields()?;
-        let values = self.value_fields()?;
+        let mut values = self.value_fields()?;
         if values.iter().any(|value| value.measure.is_some())
             && !matches!(source, SourceRef::Model { .. })
         {
@@ -183,25 +213,33 @@ impl Payload<'_> {
         label_filters.retain(|filter| on_axis(&filter.field));
         let mut value_filters = self.value_filters()?;
         value_filters.retain(|filter| on_axis(&filter.field) && filter.slot < values.len());
+        let groups = self.groups()?;
+        let calculated = self.calculated_fields()?;
+        self.show_values_as(&mut values, &rows, &columns)?;
+        let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
 
-        Some(SheetPivot {
+        let definition = PivotDefinition {
+            rows,
+            columns,
+            values,
+            filters,
+            label_filters,
+            value_filters,
+            row_descending,
+            column_descending,
+            row_totals: flags & FLAG_ROW_TOTALS != 0,
+            column_totals: flags & FLAG_COLUMN_TOTALS != 0,
+            subtotals: flags & FLAG_SUBTOTALS != 0,
+            tabular: flags & FLAG_TABULAR != 0,
+            groups,
+            calculated,
+            value_sorts,
+        };
+        derived_fields_exist(&definition).then_some(SheetPivot {
             id,
             source,
             anchor,
-            definition: PivotDefinition {
-                rows,
-                columns,
-                values,
-                filters,
-                label_filters,
-                value_filters,
-                row_descending,
-                column_descending,
-                row_totals: flags & FLAG_ROW_TOTALS != 0,
-                column_totals: flags & FLAG_COLUMN_TOTALS != 0,
-                subtotals: flags & FLAG_SUBTOTALS != 0,
-                tabular: flags & FLAG_TABULAR != 0,
-            },
+            definition,
         })
     }
 
@@ -265,6 +303,9 @@ impl Payload<'_> {
             let field = if measure.is_some() { 0 } else { field_slot };
             let aggregation = if measure.is_some() {
                 Aggregation::Count
+            } else if field >= CALC_FIELD_BASE {
+                // Excel sums a calculated field, whatever it is set to.
+                Aggregation::Sum
             } else {
                 Aggregation::from_code(aggregation_code)?
             };
@@ -280,6 +321,7 @@ impl Payload<'_> {
                 aggregation,
                 name,
                 measure,
+                show_as: None,
             });
         }
         Some(values)
@@ -290,13 +332,20 @@ impl Payload<'_> {
         let mut filters = Vec::with_capacity(count);
         for _ in 0..count {
             let field = self.index()? as usize;
-            let keep_count = self.count(FILTER_VALUE_NUMBERS)?;
-            let keep = (0..keep_count)
-                .map(|_| self.filter_value())
-                .collect::<Option<Vec<Value>>>()?;
+            let keep = self.filter_values()?;
             filters.push(PivotFilter::new(field, keep));
         }
         Some(filters)
+    }
+
+    /// A count, then that many kept values (see [`Self::filter_value`]).
+    fn filter_values(&mut self) -> Option<Vec<Value>> {
+        let count = self.count(FILTER_VALUE_NUMBERS)?;
+        let mut values = Vec::with_capacity(count);
+        for _ in 0..count {
+            values.push(self.filter_value()?);
+        }
+        Some(values)
     }
 
     /// One kept value: a kind, then its payload (unused for a blank).
@@ -342,6 +391,218 @@ impl Payload<'_> {
             .collect()
     }
 
+    /// Grouped fields: a base field, a kind, a name (or `NO_NAME`), then the
+    /// rule (see [`Self::group_rule`]).
+    fn groups(&mut self) -> Option<Vec<FieldGroup>> {
+        let count = self.trailing_count(GROUP_NUMBERS)?;
+        let mut groups = Vec::with_capacity(count);
+        for _ in 0..count {
+            let base = self.index()? as usize;
+            let kind = self.index()?;
+            let name_slot = self.number()?;
+            let name = if name_slot == NO_NAME {
+                None
+            } else {
+                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
+            };
+            let rule = self.group_rule(kind)?;
+            groups.push(FieldGroup::new(base, name, rule));
+        }
+        Some(groups)
+    }
+
+    /// A grouping rule. Dates: a part, a number of days and the bounds;
+    /// numbers: the range width and the bounds; items: the item groups, each
+    /// a name and its kept values.
+    fn group_rule(&mut self, kind: u32) -> Option<GroupRule> {
+        Some(match kind {
+            GROUP_DATES => {
+                let part = DatePart::from_code(self.index()?)?;
+                let days = self.index()?.max(1);
+                GroupRule::Dates {
+                    part,
+                    days,
+                    bounds: self.bounds()?,
+                }
+            }
+            GROUP_NUMBERS_KIND => {
+                let by = self.number()?;
+                if by <= 0.0 {
+                    return None;
+                }
+                GroupRule::Numbers {
+                    by,
+                    bounds: self.bounds()?,
+                }
+            }
+            GROUP_ITEMS => {
+                let count = self.count(2)?;
+                let mut groups = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let name = self.text()?;
+                    let items = self.filter_values()?;
+                    groups.push(ItemGroup {
+                        name: name.into(),
+                        items,
+                    });
+                }
+                GroupRule::Items(groups)
+            }
+            _ => return None,
+        })
+    }
+
+    /// "Starting at" and "Ending at": each a flag (0 for auto) and a number.
+    fn bounds(&mut self) -> Option<GroupBounds> {
+        let mut bound = || {
+            let given = self.index()? != 0;
+            let number = self.number()?;
+            Some(given.then_some(number))
+        };
+        Some(GroupBounds {
+            start: bound()?,
+            end: bound()?,
+        })
+    }
+
+    /// Calculated fields: a name and a formula, both strings.
+    fn calculated_fields(&mut self) -> Option<Vec<CalculatedField>> {
+        let count = self.trailing_count(CALCULATED_NUMBERS)?;
+        let mut fields = Vec::with_capacity(count);
+        for _ in 0..count {
+            fields.push(CalculatedField {
+                name: self.text()?,
+                formula: self.text()?,
+            });
+        }
+        Some(fields)
+    }
+
+    /// Show Values As of each value field, in output order: a calculation
+    /// code, a base field (or `NO_NAME`), and a base item kind and value;
+    /// none at all when every value field shows its aggregates. A base
+    /// field on neither axis leaves the calculation without one, which shows
+    /// `#N/A` as in Excel.
+    fn show_values_as(
+        &mut self,
+        values: &mut [PivotValue],
+        rows: &[usize],
+        columns: &[usize],
+    ) -> Option<()> {
+        let count = self.trailing_count(SHOW_AS_NUMBERS)?;
+        if count == 0 {
+            return Some(());
+        }
+        if count != values.len() {
+            return None;
+        }
+        for value in values {
+            let code = self.index()?;
+            let base_slot = self.number()?;
+            let item_kind = self.index()?;
+            let item_value = self.filter_value()?;
+            let base = if base_slot == NO_NAME {
+                None
+            } else {
+                base_level(as_index(base_slot)? as usize, rows, columns)
+            };
+            let item = match item_kind {
+                BASE_ITEM_NONE | BASE_ITEM_PREVIOUS => BaseItem::Previous,
+                BASE_ITEM_VALUE => BaseItem::Item(item_value),
+                BASE_ITEM_NEXT => BaseItem::Next,
+                _ => return None,
+            };
+            let show = ShowAs::from_code(code, base, item)?;
+            value.show_as = (show != ShowAs::Normal).then(|| Box::new(show));
+        }
+        Some(())
+    }
+
+    /// Sorts by value: an axis, the sorted field, a value field slot, a
+    /// direction, and the other axis's items, outer first. A sort of a
+    /// field off its axis, or of a missing value field, is ignored.
+    fn value_sorts(
+        &mut self,
+        rows: &[usize],
+        columns: &[usize],
+        values: usize,
+    ) -> Option<Vec<ValueSort>> {
+        let count = self.trailing_count(VALUE_SORT_NUMBERS)?;
+        let mut sorts = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (axis, field, slot) = (self.index()?, self.index()? as usize, self.index()?);
+            let descending = self.index()? != 0;
+            let path = self.filter_values()?;
+            let (on_rows, fields) = match axis {
+                SORT_ROWS => (true, rows),
+                SORT_COLUMNS => (false, columns),
+                _ => return None,
+            };
+            let position = fields.iter().position(|&axis_field| axis_field == field);
+            if let Some(level) = position.filter(|_| (slot as usize) < values) {
+                sorts.push(ValueSort {
+                    on_rows,
+                    level,
+                    slot: slot as usize,
+                    path,
+                    descending,
+                });
+            }
+        }
+        Some(sorts)
+    }
+}
+
+/// The level of base field `field` on the row or column axis, 1 for the
+/// outer field; `None` when it is on neither.
+fn base_level(field: usize, rows: &[usize], columns: &[usize]) -> Option<BaseLevel> {
+    let level_in = |fields: &[usize]| {
+        fields
+            .iter()
+            .position(|&axis_field| axis_field == field)
+            .map(|index| index as u32 + 1)
+    };
+    level_in(rows)
+        .map(|level| BaseLevel {
+            on_rows: true,
+            level,
+        })
+        .or_else(|| {
+            level_in(columns).map(|level| BaseLevel {
+                on_rows: false,
+                level,
+            })
+        })
+}
+
+/// Whether every grouped and calculated field a definition names exists.
+fn derived_fields_exist(definition: &PivotDefinition) -> bool {
+    let grouped_ok = |field: usize| {
+        field < GROUP_FIELD_BASE || field - GROUP_FIELD_BASE < definition.groups.len()
+    };
+    let fields = definition
+        .rows
+        .iter()
+        .chain(&definition.columns)
+        .chain(definition.filters.iter().map(|filter| &filter.field))
+        .chain(definition.label_filters.iter().map(|filter| &filter.field))
+        .chain(definition.value_filters.iter().map(|filter| &filter.field));
+    let values_ok = definition
+        .values
+        .iter()
+        .all(|value| match value.calculated(CALC_FIELD_BASE) {
+            Some(calculated) => calculated < definition.calculated.len(),
+            None => grouped_ok(value.field),
+        });
+    values_ok
+        && fields.copied().all(grouped_ok)
+        && definition
+            .groups
+            .iter()
+            .all(|group| group.base() < GROUP_FIELD_BASE)
+}
+
+impl Payload<'_> {
     /// The descending flag of each row and column level. A sort on a field
     /// outside its axis is ignored; levels without one sort ascending.
     fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<(Vec<bool>, Vec<bool>)> {
@@ -720,6 +981,7 @@ fn meets_upstream_source(footprints: &[Footprint], index: usize, range: SpillRan
 pub struct PivotFields {
     names: Vec<String>,
     types: Vec<u8>,
+    date_groups: Vec<u8>,
 }
 
 #[wasm_bindgen]
@@ -736,6 +998,14 @@ impl PivotFields {
     #[wasm_bindgen(js_name = takeTypes)]
     pub fn take_types(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.types)
+    }
+
+    /// Surrenders each field's automatic date groups, the parts Excel
+    /// groups a date field by when it goes to Rows or Columns: bit 4
+    /// months, 5 quarters, 6 years; 0 for a field that is not all numbers.
+    #[wasm_bindgen(js_name = takeDateGroups)]
+    pub fn take_date_groups(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.date_groups)
     }
 }
 
@@ -852,6 +1122,28 @@ impl CellStore {
         status
     }
 
+    /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
+    /// the exclusive end of the output range last attempted, installed or
+    /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
+    /// the output runs past the sheet's last row or column.
+    #[wasm_bindgen(js_name = pivotExtents)]
+    pub fn pivot_extents(&self, sheet: usize) -> Vec<u32> {
+        let Some(pivots) = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet))
+        else {
+            return Vec::new();
+        };
+        pivots
+            .iter()
+            .flat_map(|pivot| match pivot.attempt {
+                Some(range) => [range.row_end + 1, range.col_end + 1],
+                None => [0, 0],
+            })
+            .collect()
+    }
+
     /// The fields of pivot `index` on `sheet`; empty while its source is
     /// invalid.
     #[wasm_bindgen(js_name = pivotFields)]
@@ -862,8 +1154,18 @@ impl CellStore {
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
             .and_then(|pivot| self.read_pivot_source(&pivot.saved.source).ok())
             .map(|source| source_fields(&source));
-        let (names, types) = fields.unwrap_or_default();
-        PivotFields { names, types }
+        fields.map_or_else(
+            || PivotFields {
+                names: Vec::new(),
+                types: Vec::new(),
+                date_groups: Vec::new(),
+            },
+            |found| PivotFields {
+                names: found.names,
+                types: found.types,
+                date_groups: found.date_groups,
+            },
+        )
     }
 
     /// The output cells of pivot `index` on `sheet`, in row-major order; empty
@@ -1404,11 +1706,13 @@ impl CellStore {
 
         let pending = &mut pivot.pending;
         match pivot.cache.as_mut() {
-            // A value filter ranks every item again, so its cache is rebuilt.
+            // Value filters and automatic grouping bounds depend on the whole
+            // source, and a calculated field resolves its names against the
+            // headers, so those caches are rebuilt.
             Some(cache)
                 if !pending.rebuild
                     && pivot.source == Some(rect)
-                    && pivot.saved.definition.value_filters.is_empty() =>
+                    && !pivot.saved.definition.rebuilds_on_edit(pending.headers) =>
             {
                 if pending.headers {
                     cache.update_headers(&source);

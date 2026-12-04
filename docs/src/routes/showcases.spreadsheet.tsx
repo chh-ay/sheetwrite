@@ -82,7 +82,7 @@ function SpreadsheetShowcase() {
             props={{ salesLastRow: SALES_ROWS + 1 }}
           />
         }
-        task="The composable shell puts an Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Try the ribbon on a sales workbook, then narrow the window."
+        task="The composable shell puts an Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Name a range, chart two columns and open Format Cells on a sales workbook, then narrow the window and pick a theme."
         title="A spreadsheet app, not just a grid"
       ></ShowcasePage>
     </NoHydration>

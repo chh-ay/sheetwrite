@@ -297,7 +297,10 @@ function plan_output(
   );
   if (!sheet) return "missing-sheet";
 
-  const block = packOutput(batch);
+  const block = packOutput(
+    batch,
+    batch.columns.map((_, col) => sheet.columns[anchor.col + col]?.numberLocale),
+  );
   const range: Range = {
     sheet: sheet.id,
     start: { row: anchor.row, col: anchor.col },

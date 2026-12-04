@@ -52,6 +52,9 @@
   z-index: var(--sheetwrite-z-status);
   display: flex;
   align-items: center;
+  /* The tabs mount after the first paint (src/lazy-ui.ts); until then the
+     empty bar keeps their height, so the cells above it do not move. */
+  min-height: var(--sheetwrite-chrome-tabbar);
   gap: var(--sheetwrite-space-1);
   padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
   overflow-x: auto;

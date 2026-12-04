@@ -1,6 +1,7 @@
 import type {
   SheetSnapshot,
   SnapshotCell,
+  WorkbookFont,
   WorkbookSnapshot,
   XlsxFormulaEngine,
 } from "@sheetwrite/core";
@@ -8,6 +9,7 @@ import { withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
 import { hasExcelDataModel, readExcelDataModel } from "./data-model.js";
+import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivots } from "./pivot.js";
@@ -45,6 +47,24 @@ function has_custom_xml(package_file: OpcPackage): boolean {
     (relationship) =>
       !relationship.external && relationshipTypeMatches(relationship.type, "customXml"),
   );
+}
+
+/**
+ * The workbook default font: the Normal style font, except in a file
+ * Sheetwrite wrote for a workbook without one. There font 0 is Calibri 11
+ * only because XLSX needs a font, so while it still is, the workbook keeps
+ * no default font and its cells keep the theme font.
+ */
+function workbook_default_font(
+  normal_font: WorkbookFont | undefined,
+  metadata: WorkbookSnapshot | null,
+): WorkbookFont | undefined {
+  const written_without_one =
+    metadata !== null &&
+    metadata.workbook.defaultFont === undefined &&
+    normal_font?.fontFamily === FALLBACK_DEFAULT_FONT.fontFamily &&
+    normal_font.fontSize === FALLBACK_DEFAULT_FONT.fontSize;
+  return written_without_one ? undefined : normal_font;
 }
 
 /**
@@ -242,6 +262,7 @@ export async function readWorkbook(
   reconcileDefinedNames(named_ranges, sheets, context);
 
   const calculation = workbookCalculation(workbook_root);
+  const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
   const data_model = await workbook_data_model(loaded, metadata, sheets, context);
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
@@ -251,6 +272,7 @@ export async function readWorkbook(
       activeSheet: active_sheet,
       ...(named_ranges?.length ? { namedRanges: structuredClone(named_ranges) } : {}),
       ...(calculation ? { calculation } : {}),
+      ...(default_font ? { defaultFont: default_font } : {}),
       // A model with only measures is still a model.
       ...(data_model?.relationships.length || data_model?.measures?.length
         ? { dataModel: structuredClone(data_model) }

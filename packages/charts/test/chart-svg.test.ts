@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { ChartKind, ChartView } from "@sheetwrite/core";
 
-import { renderChartSvg } from "../src/chart-svg.js";
+import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
 import { chartView, seriesView } from "./fixtures.js";
 
