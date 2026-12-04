@@ -292,6 +292,94 @@ impl DateFilter {
     }
 }
 
+/// How a field's filter changes between two definitions.
+#[derive(Clone, Copy, PartialEq)]
+enum FilterChange {
+    Same,
+    /// The new filter keeps a subset of the rows.
+    Narrows,
+    /// The new filter keeps a superset of the rows.
+    Widens,
+    /// Neither keeps a subset of the other's rows.
+    Moves,
+}
+
+impl FilterChange {
+    /// The change from the rows `old` keeps to those `new` keeps, where
+    /// `within(a, b)` tells whether `a` keeps a subset of what `b` keeps.
+    fn of<T>(old: Option<&T>, new: Option<&T>, within: impl Fn(&T, &T) -> bool) -> Self {
+        match (old, new) {
+            (None, None) => Self::Same,
+            (None, Some(_)) => Self::Narrows,
+            (Some(_), None) => Self::Widens,
+            (Some(old), Some(new)) => match (within(new, old), within(old, new)) {
+                (true, true) => Self::Same,
+                (true, false) => Self::Narrows,
+                (false, true) => Self::Widens,
+                (false, false) => Self::Moves,
+            },
+        }
+    }
+}
+
+/// Whether the row filters of `new` keep a subset or a superset of the rows
+/// those of `old` keep, field by field in one direction: then few rows move
+/// for a small change, such as ticking one more slicer item. Label filters
+/// must be equal.
+fn filters_nest(old: &PivotDefinition, new: &PivotDefinition) -> bool {
+    if old.label_filters != new.label_filters {
+        return false;
+    }
+    let keeps_within = |inner: &PivotFilter, outer: &PivotFilter| {
+        inner.keep.iter().all(|value| {
+            outer
+                .keep
+                .iter()
+                .any(|kept| compare_group_values(kept, value).is_eq())
+        })
+    };
+    let days_within = |inner: &DateFilter, outer: &DateFilter| {
+        inner.start >= outer.start && inner.end <= outer.end
+    };
+    let keep_list = |definition: &'_ PivotDefinition, field: usize| {
+        definition
+            .filters
+            .iter()
+            .find(|filter| filter.field == field)
+    };
+    let date_range = |definition: &'_ PivotDefinition, field: usize| {
+        definition
+            .date_filters
+            .iter()
+            .find(|filter| filter.field == field)
+    };
+    let keep_fields = old
+        .filters
+        .iter()
+        .chain(&new.filters)
+        .map(|filter| filter.field);
+    let date_fields = old
+        .date_filters
+        .iter()
+        .chain(&new.date_filters)
+        .map(|filter| filter.field);
+    let changes = keep_fields
+        .map(|field| FilterChange::of(keep_list(old, field), keep_list(new, field), keeps_within))
+        .chain(date_fields.map(|field| {
+            FilterChange::of(date_range(old, field), date_range(new, field), days_within)
+        }));
+    let (mut narrows, mut widens) = (false, false);
+    for change in changes {
+        match change {
+            FilterChange::Same => {}
+            FilterChange::Narrows => narrows = true,
+            FilterChange::Widens => widens = true,
+            FilterChange::Moves => return false,
+        }
+    }
+    !(narrows && widens)
+}
+
 /// The caption Excel shows for a blank item, which label filters match.
 const BLANK_CAPTION: &str = "(blank)";
 
@@ -2769,14 +2857,15 @@ impl PivotCache {
 
     /// Takes the row filters of `next` (keep-lists, date ranges and label
     /// filters, grouped fields numbered as saved) in one pass over the
-    /// source rows. When few rows change, only they leave or enter their
-    /// groups: ticking one more item of a multi-select slicer moves that
-    /// item's rows. When a move would cost more than grouping the rows left,
-    /// as when a click keeps one item instead of another, the cache is built
-    /// again from that pass without testing the filters a second time. The
-    /// rest of `next` must equal the cache's definition, and neither has
-    /// value filters. Returns `false` when that build fails; the caller then
-    /// builds the cache from scratch, which reports the error.
+    /// source rows, when they keep a subset or a superset of the rows the
+    /// cache's filters keep: ticking one more item of a multi-select slicer
+    /// moves only that item's rows. When a move would still cost more than
+    /// grouping the rows left, the cache is built again from that pass
+    /// without testing the filters a second time. The rest of `next` must
+    /// equal the cache's definition, and neither has value filters. Returns
+    /// `false` when the filters do not nest, as when a click keeps one item
+    /// instead of another and most kept rows change, or when the build
+    /// fails; the caller then builds the cache from scratch.
     pub(crate) fn refilter(&mut self, next: &PivotDefinition, source: &impl PivotSource) -> bool {
         if next
             .max_field()
@@ -2785,6 +2874,9 @@ impl PivotCache {
             return false;
         }
         let resolved = next.with_grouped_fields(self.source_width);
+        if !filters_nest(&self.definition, &resolved) {
+            return false;
+        }
         self.definition.filters.clone_from(&resolved.filters);
         self.definition
             .date_filters
