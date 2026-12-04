@@ -6,9 +6,9 @@
     "version": "2.0.0"
   },
   "meta": {
-    "commit": "0d2eef06da091199deb923cfd3b4a6525edaf445",
-    "dirty": false,
-    "timestamp": "2026-12-04T19:53:08.820Z"
+    "commit": "a8af61efe02ea347cf41c531dba779ae2bc569da",
+    "dirty": true,
+    "timestamp": "2026-12-04T19:58:52.781Z"
   },
   "toolchain": {
     "bun": "1.4.5",
@@ -4858,6 +4858,36 @@
       ],
       "assets": [
         {
+          "path": "test/bundler-fixtures/next/.next/static/36IQ8u2wG_PHeXTCt0u0P/_buildManifest.js",
+          "kind": "javascript",
+          "owner": "next-async",
+          "roles": ["next-async"],
+          "rawBytes": 219,
+          "gzipBytes": 151,
+          "brotliBytes": 133,
+          "sha256": "9476e0afd3f9da68a64e6ec58631191fd3eaca62c9f5a377e7517fe9a89e59ea"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/36IQ8u2wG_PHeXTCt0u0P/_clientMiddlewareManifest.js",
+          "kind": "javascript",
+          "owner": "next-async",
+          "roles": ["next-async"],
+          "rawBytes": 96,
+          "gzipBytes": 66,
+          "brotliBytes": 64,
+          "sha256": "5483e3295dc35dfe29ea932efc85341c916f10ff78ff5b0e965e003710893a4a"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/36IQ8u2wG_PHeXTCt0u0P/_ssgManifest.js",
+          "kind": "javascript",
+          "owner": "next-async",
+          "roles": ["next-async"],
+          "rawBytes": 80,
+          "gzipBytes": 64,
+          "brotliBytes": 67,
+          "sha256": "678f6ce2cb80b1fe72fc67e7412be6e2ab6ada083111b64f7c40d35e3cba5e00"
+        },
+        {
           "path": "test/bundler-fixtures/next/.next/static/chunks/0-anpfcst4f44.js",
           "kind": "javascript",
           "owner": "shared:core-initial+core-attribution-initial",
@@ -5636,36 +5666,6 @@
           "gzipBytes": 634,
           "brotliBytes": 511,
           "sha256": "3560694bfc52b1f7b44e6b258ada6d0005b6d4f769352345d76e1db9facd137c"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/hGqLm7ToXqcIegkV4QRqy/_buildManifest.js",
-          "kind": "javascript",
-          "owner": "next-async",
-          "roles": ["next-async"],
-          "rawBytes": 219,
-          "gzipBytes": 151,
-          "brotliBytes": 133,
-          "sha256": "9476e0afd3f9da68a64e6ec58631191fd3eaca62c9f5a377e7517fe9a89e59ea"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/hGqLm7ToXqcIegkV4QRqy/_clientMiddlewareManifest.js",
-          "kind": "javascript",
-          "owner": "next-async",
-          "roles": ["next-async"],
-          "rawBytes": 96,
-          "gzipBytes": 66,
-          "brotliBytes": 64,
-          "sha256": "5483e3295dc35dfe29ea932efc85341c916f10ff78ff5b0e965e003710893a4a"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/hGqLm7ToXqcIegkV4QRqy/_ssgManifest.js",
-          "kind": "javascript",
-          "owner": "next-async",
-          "roles": ["next-async"],
-          "rawBytes": 80,
-          "gzipBytes": 64,
-          "brotliBytes": 67,
-          "sha256": "678f6ce2cb80b1fe72fc67e7412be6e2ab6ada083111b64f7c40d35e3cba5e00"
         },
         {
           "path": "test/bundler-fixtures/next/.next/static/media/array.0j25hcncr1rzb.wasm",
@@ -10404,7 +10404,7 @@
         "name": "primary",
         "path": "pkg/sheetwrite_wasm_bg.wasm",
         "brotliBytes": 397466,
-        "budgetBytes": 397019
+        "budgetBytes": 399856
       },
       {
         "name": "array",
@@ -10493,7 +10493,7 @@
         "pkg/sheetwrite_families.js"
       ],
       "brotliBytes": 409272,
-      "budgetBytes": 408825
+      "budgetBytes": 411662
     }
   },
   "reproduction": "bun run size:report"
