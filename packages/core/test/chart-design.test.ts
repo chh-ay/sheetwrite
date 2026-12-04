@@ -1,0 +1,88 @@
+import { describe, expect, it } from "bun:test";
+
+import {
+  applyChartColors,
+  applyChartStyle,
+  applyQuickLayout,
+  chartStyleNumber,
+  hasChartElement,
+  setChartElement,
+} from "../src/chart-design.js";
+import type { ChartDefinition, ChartKind } from "../src/types/chart.js";
+
+function chart(kind: ChartKind, fields: Partial<ChartDefinition> = {}): ChartDefinition {
+  return {
+    id: "c",
+    kind,
+    anchor: { row: 0, col: 0, offsetX: 0, offsetY: 0, width: 400, height: 300 },
+    series: [{ values: { sheet: "s", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } } }],
+    ...fields,
+  };
+}
+
+describe("Chart Design", () => {
+  it.each<[string, ChartDefinition, Partial<ChartDefinition>]>([
+    [
+      "Layout 2 of a column chart",
+      applyQuickLayout(chart("column", { axes: { xTitle: "Month" } }), 2),
+      {
+        title: "Chart Title",
+        legend: "top",
+        dataLabels: { value: true, position: "outsideEnd" },
+        axes: { y: { majorGridlines: false } },
+      },
+    ],
+    [
+      "Layout 9 of a line chart keeps its own axis title",
+      applyQuickLayout(chart("line", { title: "Sales", axes: { xTitle: "Month" } }), 9),
+      { title: "Sales", legend: "right", axes: { xTitle: "Month", yTitle: "Axis Title" } },
+    ],
+    [
+      "Layout 1 of a pie chart",
+      applyQuickLayout(chart("pie", { legend: "bottom" }), 1),
+      {
+        title: "Chart Title",
+        legend: "none",
+        dataLabels: { category: true, percent: true, position: "bestFit" },
+      },
+    ],
+    [
+      "Style 2 of a column chart",
+      applyChartStyle(chart("column"), 2),
+      { style: 202, dataLabels: { value: true }, axes: { y: { majorGridlines: false } } },
+    ],
+    [
+      "Change Colors back to Colorful Palette 1",
+      applyChartColors(chart("bar", { colors: "colorful3" }), undefined),
+      {},
+    ],
+  ])("%s", (_label, result, fields) => {
+    const kind = result.kind;
+    expect(result).toEqual(chart(kind, fields));
+  });
+
+  it("turns each Chart Elements box on and off", () => {
+    const plain = chart("bar");
+    for (const element of [
+      "axisTitles",
+      "chartTitle",
+      "dataLabels",
+      "gridlines",
+      "legend",
+    ] as const) {
+      const on = setChartElement(plain, element, true);
+      const off = setChartElement(on, element, false);
+      expect(hasChartElement(on, element), element).toBe(true);
+      expect(hasChartElement(off, element), element).toBe(false);
+    }
+    // A bar chart's value axis is its horizontal axis.
+    expect(setChartElement(plain, "gridlines", false).axes).toEqual({
+      x: { majorGridlines: false },
+    });
+  });
+
+  it("names the Chart Styles entry of a style ID, and none for another kind's", () => {
+    expect(chartStyleNumber(chart("line", { style: 229 }))).toBe(3);
+    expect(chartStyleNumber(chart("column", { style: 300 }))).toBe(null);
+  });
+});

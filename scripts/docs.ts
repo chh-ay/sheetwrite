@@ -56,6 +56,7 @@ import {
   unresolvedCssTokens,
   validateMarkdown,
 } from "./docs-content-checks.js";
+import { renderErrorReference } from "./docs-errors.js";
 import { expectedChangelogFeed } from "./docs-feed.js";
 import { expectedLlmsFiles } from "./docs-llms.js";
 import { entrySlug } from "./docs-paths.js";
@@ -406,6 +407,10 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     {
       path: join(contentRoot, "reference/moved-guides.md"),
       content: renderMovedGuides(),
+    },
+    {
+      path: join(contentRoot, "reference/errors.md"),
+      content: renderErrorReference(repositoryRoot),
     },
     {
       path: join(contentRoot, "reference/compatibility-results.md"),

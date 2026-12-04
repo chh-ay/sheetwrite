@@ -225,6 +225,14 @@
       "column": 11,
       "row": 3
     },
+    "borderDiagonalUp": {
+      "column": 12,
+      "row": 3
+    },
+    "borderDiagonalDown": {
+      "column": 13,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4
@@ -563,6 +571,30 @@
     },
     "saveVersion": {
       "column": 4,
+      "row": 10
+    },
+    "chartAddElement": {
+      "column": 5,
+      "row": 10
+    },
+    "chartQuickLayout": {
+      "column": 6,
+      "row": 10
+    },
+    "chartChangeColors": {
+      "column": 7,
+      "row": 10
+    },
+    "chartStyles": {
+      "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
       "row": 10
     },
     "importXlsx": {

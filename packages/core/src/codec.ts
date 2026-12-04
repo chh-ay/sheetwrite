@@ -16,7 +16,13 @@ export {
   sanitizeGradientFill,
 } from "./cell-style-fields.js";
 export { CHART_PALETTES } from "./chart-definition.js";
-export { type ChartPaletteColor, chartPaletteColor, chartPaletteStyle } from "./chart-palette.js";
+export {
+  chartCssColor,
+  type ChartPaletteColor,
+  chartPaletteColor,
+  chartPaletteCss,
+  chartPaletteStyle,
+} from "./chart-palette.js";
 export {
   conditionalPredicateProblem,
   iconSetSize,
@@ -37,6 +43,7 @@ export {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
+export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
 export {

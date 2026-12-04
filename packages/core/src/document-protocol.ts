@@ -34,6 +34,7 @@ import {
   validateRelationshipShape,
 } from "./data-model.js";
 import { isStoredName } from "./defined-name.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -187,7 +188,10 @@ export function resolveTransactionResourceLimits(
       throw new SheetwriteError(
         "invalid-limits",
         "transaction",
-        `Transaction resource limit ${resource} must be a non-negative safe integer`,
+        errorMessage(
+          "transaction-limit-invalid",
+          `Transaction resource limit ${resource} must be a non-negative safe integer`,
+        ),
         { context: { resource } },
       );
     }
@@ -214,7 +218,10 @@ export function validateTransactionResources(
     throw new SheetwriteError(
       "invalid-operations",
       "transaction",
-      "Transaction patches must be an array of DocumentOps",
+      errorMessage(
+        "transaction-operations-not-array",
+        "Transaction patches must be an array of DocumentOps",
+      ),
     );
   }
 
@@ -505,8 +512,14 @@ export class SnapshotResourceError extends SheetwriteError {
       "resource-limit",
       "snapshot-allocate",
       actual > limit
-        ? `Snapshot ${resource} limit ${limit} exceeded by ${actual}`
-        : `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+        ? errorMessage(
+            "snapshot-limit-exceeded",
+            `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+          )
+        : errorMessage(
+            "snapshot-allocation-failed",
+            `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+          ),
       { cause: options?.cause, context: { resource, limit, actual } },
     );
   }
@@ -553,7 +566,9 @@ export class SnapshotValidationError extends SheetwriteError {
     super(
       "invalid-snapshot",
       "snapshot-validate",
-      errors[0]?.message ?? "Invalid workbook snapshot",
+      errors[0] === undefined
+        ? errorMessage("snapshot-invalid", "Invalid workbook snapshot")
+        : errorMessage("snapshot-issue", `${errors[0].message}`),
       {
         cause: options?.cause,
         context: {
@@ -889,7 +904,12 @@ export function assertWorkbookAllocationLimits(
     throw new SheetwriteError(
       resolved.path === "options.storage" ? "invalid-argument" : "invalid-limits",
       "snapshot-allocate",
-      resolved.message,
+      resolved.path === "options.storage"
+        ? errorMessage("snapshot-storage-invalid", "Snapshot storage must be dense or paged")
+        : errorMessage(
+            "snapshot-limit-invalid",
+            `${resolved.path.slice("options.resourceLimits.".length)} must be a non-negative safe integer`,
+          ),
       { context: { path: resolved.path } },
     );
   }
@@ -2711,7 +2731,9 @@ export function validateDocumentOperationShape(
           }
         }
       } catch (error) {
-        invalid(errors, path, error instanceof Error ? error.message : "Invalid restore block");
+        if (error instanceof Error)
+          errors.push({ path, code: "invalid-value", message: error.message });
+        else invalid(errors, path, "Invalid restore block");
       }
 
       break;
