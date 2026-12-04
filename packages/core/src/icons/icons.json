@@ -477,6 +477,34 @@
       "column": 3,
       "row": 8
     },
+    "conditionalFormatting": {
+      "column": 4,
+      "row": 8
+    },
+    "highlightCellsRules": {
+      "column": 5,
+      "row": 8
+    },
+    "topBottomRules": {
+      "column": 6,
+      "row": 8
+    },
+    "dataBars": {
+      "column": 7,
+      "row": 8
+    },
+    "colorScales": {
+      "column": 8,
+      "row": 8
+    },
+    "iconSets": {
+      "column": 9,
+      "row": 8
+    },
+    "clearRules": {
+      "column": 10,
+      "row": 8
+    },
     "getData": {
       "column": 0,
       "row": 9
