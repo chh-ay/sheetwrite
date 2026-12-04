@@ -14,8 +14,8 @@ name = "sheetwrite_wasm"
 default = ["formula-engine"]
 formula-engine = []
 analysis = ["formula-engine", "host-functions", "dep:regex-lite"]
-# Formulas that call JavaScript functions the host registers. Only the full
-# engine (`@sheetwrite/formulas`, built with `analysis`) carries it.
+# Formulas that call JavaScript functions the host registers. The published
+# engine is built with `analysis`, so it carries them.
 host-functions = ["formula-engine"]
 
 [dependencies]
@@ -52,6 +52,9 @@ wasm-opt = ["--no-inline=*_family", "-O3", "--converge", "-g"]
 # The three crates share this lint set. `bun scripts/rust-lint.ts` fails when
 # their `[lints]` tables differ, or when a lint's warning count differs from
 # scripts/rust-lint-baseline.json. Policy and examples: docs/contributing/rust.md.
+
+[lints.cargo]
+unused_dependencies = "deny"
 
 [lints.rust]
 elided_lifetimes_in_paths = "warn"

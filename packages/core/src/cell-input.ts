@@ -1,10 +1,6 @@
 import { parseDateInput } from "./date-serial.js";
-import {
-  mayBeGeneralNumber,
-  numberFormatDateKind,
-  parseGeneralNumber,
-  shortDateOf,
-} from "./general-entry.js";
+import { mayBeGeneralNumber, parseGeneralNumber, shortDateOf } from "./general-entry.js";
+import { numberFormatDateKind } from "./number-format-kind.js";
 import { formatNumber } from "./number-format.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 

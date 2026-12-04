@@ -55,9 +55,9 @@ const RIBBON_MARKER = "sheetwrite-ribbon-tabs";
 const TOOLBAR_MARKER = "sheetwrite-command-toolbar";
 const CHROME_MARKER = "sheetwrite-ribbon-";
 const PANEL_MARKER = "sheetwrite-panel-section";
-// Text that only the Sort panel renders. The Sort panel is a chunk of its own,
-// apart from the other side panels, so it loads only when it opens.
-const SORT_PANEL_MARKER = "My data has headers";
+// Text that only the Sort dialog renders. The Sort dialog is a chunk of its
+// own, apart from the side panels, so it loads only when it opens.
+const SORT_DIALOG_MARKER = "My data has headers";
 // The Queries & Connections panel is its own chunk too; its Add step focus
 // key is a DOM name that survives minifiers and copy changes.
 const QUERY_PANEL_MARKER = "query-add-step";
@@ -114,7 +114,7 @@ const REPLACEMENT_MARKER = "Disconnect collaboration before import";
 const NUMBER_FORMAT_MARKER = "fixed:";
 const chrome_chunks = [];
 const panel_chunks = [];
-const sort_panel_chunks = [];
+const sort_dialog_chunks = [];
 const query_panel_chunks = [];
 const edit_links_panel_chunks = [];
 const function_table_chunks = [];
@@ -142,7 +142,7 @@ for (const file of lazy_chunks) {
   else if (code.includes(EDIT_LINKS_PANEL_MARKER)) edit_links_panel_chunks.push(file);
   else if (code.includes(ADDON_REGISTRY_MARKER)) addon_registry_chunks.push(file);
   else if (ADDON_SEAM_MARKERS.some((marker) => code.includes(marker))) addon_seam_chunks.push(file);
-  else if (code.includes(SORT_PANEL_MARKER)) sort_panel_chunks.push(file);
+  else if (code.includes(SORT_DIALOG_MARKER)) sort_dialog_chunks.push(file);
   else if (code.includes(PANEL_MARKER)) panel_chunks.push(file);
   // Before the dashboard markers: the dropdown's chunk may hold the pivot model.
   else if (code.includes(AUTOFILTER_MARKER)) auto_filter_chunks.push(file);
@@ -182,8 +182,8 @@ if (number_format_chunks.length > 1) {
     `Expected at most one webpack number format chunk, got ${number_format_chunks.length}`,
   );
 }
-if (sort_panel_chunks.length !== 1)
-  throw new Error(`Expected one lazy webpack Sort panel chunk, got ${sort_panel_chunks.length}`);
+if (sort_dialog_chunks.length !== 1)
+  throw new Error(`Expected one lazy webpack Sort dialog chunk, got ${sort_dialog_chunks.length}`);
 if (query_panel_chunks.length !== 1)
   throw new Error(`Expected one lazy webpack query panel chunk, got ${query_panel_chunks.length}`);
 if (edit_links_panel_chunks.length !== 1) {
@@ -244,8 +244,8 @@ for (const marker of [CHROME_MARKER, TOOLBAR_MARKER]) {
 if (main_code.includes(PANEL_MARKER)) {
   throw new Error("The side panels are in webpack's main.js; they must load lazily");
 }
-if (main_code.includes(SORT_PANEL_MARKER)) {
-  throw new Error("The Sort panel is in webpack's main.js; it must load lazily");
+if (main_code.includes(SORT_DIALOG_MARKER)) {
+  throw new Error("The Sort dialog is in webpack's main.js; it must load lazily");
 }
 if (main_code.includes(QUERY_PANEL_MARKER)) {
   throw new Error("The query panel is in webpack's main.js; it must load lazily");
@@ -347,7 +347,7 @@ const assets = public_files.map((file) => {
     [
       chrome_chunks,
       panel_chunks,
-      sort_panel_chunks,
+      sort_dialog_chunks,
       query_panel_chunks,
       edit_links_panel_chunks,
       function_table_chunks,

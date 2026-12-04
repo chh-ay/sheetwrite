@@ -78,7 +78,7 @@ export function SortStage(props: SortStageProps) {
             icon="layers"
             label="Data › Custom Sort"
             onClick={() => void action.run("Custom Sort", (current) => current.openCustomSort())}
-            result="Sort by Column B, press Add Level, then by Column C, then Sort"
+            result="Sort by Column B, press Add Level, then by Column C, then OK"
             testId="sort-custom"
           />
           <ShowcaseAction
