@@ -3,10 +3,12 @@
 // Values areas, two by two (stacked on a phone). Ticking a field adds it where
 // Excel does. Fields and area entries also move by drag and drop and, on touch
 // screens and from the keyboard, through the ▾ menu each one has. Each change
-// is ONE `grid.setPivot`, so it is one undo step and the output updates at once.
+// is ONE `setPivot`, so it is one undo step and the output updates at once,
+// with Excel's update options (pivot-update.ts); Defer Layout Update holds
+// the changes until Update.
 
-import { scanColumnValues } from "../data-window-reads.js";
-import { dropdown, type Dropdown } from "../dropdown.js";
+import { dropdown } from "../dropdown.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -36,6 +38,7 @@ import {
   rejectionMessage,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
+import { pivotFieldItems } from "./pivot-items.js";
 import {
   AGGREGATION_LABELS,
   AREA_MENU_NAMES,
@@ -51,13 +54,8 @@ import {
   removeField,
   removeFieldEverywhere,
   scalarLabel,
-  setAggregation,
   setFilterValues,
-  setNumberFormat,
   setSortOrder,
-  setValueName,
-  sourceFieldSpan,
-  VALUE_NUMBER_FORMATS,
   valuesType,
   withMeasureValue,
   withModelField,
@@ -66,6 +64,7 @@ import {
   type PivotFieldKind,
   type PivotPlacement,
 } from "./pivot-model.js";
+import { updatePivot } from "./pivot-update.js";
 
 /** The badge of a measure in the field list, as Excel marks measures with fx. */
 const MEASURE_BADGE = "fx";
@@ -102,8 +101,14 @@ function area_label(area: PivotArea): string {
 }
 
 function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: string): () => void {
+  /**
+   * Excel's Defer Layout Update: while it is ticked, edits change `deferred`,
+   * which the panel shows, and Update commits it as one step.
+   */
+  let deferring = false;
+  let deferred: PivotDefinition | null = null;
   const read = (): PivotDefinition | null =>
-    grid.getPivots(sheet).find((pivot) => pivot.id === id) ?? null;
+    deferred ?? grid.getPivots(sheet).find((pivot) => pivot.id === id) ?? null;
   const workbook_tables = (): WorkbookTable[] =>
     grid.store.getWorkbook().sheets.flatMap((candidate) => candidate.tables ?? []);
   // The panel's lifetime: its grid listener and the document listener of an open menu.
@@ -134,40 +139,8 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     body.querySelector<HTMLElement>(`[data-focus-key="${focus_key}"]`)?.focus();
   };
 
-  /**
-   * Distinct values of one source field, at most one more than a filter may
-   * keep, so an overflow is visible without reading every row twice.
-   */
-  const distinct_values = (pivot: PivotDefinition, field: number): CellScalar[] => {
-    const span = sourceFieldSpan(pivot.source, field, workbook_tables());
-    if (span === null) return [];
-
-    // Related fields can be blank because a fact key has no matching row.
-    const is_model_field =
-      "model" in pivot.source && pivot.source.model.fields[field] !== undefined;
-    const seen = new Set<CellScalar>(is_model_field ? [null] : []);
-    const keep = (value: CellScalar): boolean => {
-      seen.add(value);
-      return seen.size <= MAX_FILTER_VALUES;
-    };
-
-    // The engine scans the source rows in one call; a custom store, or a
-    // paged sheet that is not fully loaded, is read through data windows.
-    const engine = storeEngine(grid.store);
-    if (engine && engine.queryCapability(span.sheet).status === "complete") {
-      const rows = { start: span.startRow, end: span.endRow + 1 };
-      // The engine keeps 0 and -0 apart and the Set merges them, so one more
-      // value still shows an overflow.
-      const limit = MAX_FILTER_VALUES + 2;
-      for (const value of engine.distinctValues(span.sheet, span.col, limit, rows)) {
-        if (!keep(value)) break;
-      }
-    } else {
-      scanColumnValues(grid.store, span, keep);
-    }
-
-    return [...seen].sort(compareScalars);
-  };
+  const distinct_values = (pivot: PivotDefinition, field: number): CellScalar[] =>
+    pivotFieldItems(grid, pivot, field);
 
   /** The kind of a source field: a number field can hold dates (see {@link pivotFieldIsDate}). */
   const field_kind = (
@@ -184,14 +157,28 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
 
   /**
    * Commit one edit, then rebuild with focus on `focus_key` when given, and
-   * announce `announcement` once the grid accepted the edit.
+   * announce `announcement` once the grid accepted the edit. While the
+   * layout update is deferred, the edit waits for Update.
    */
   const commit = (next: PivotDefinition, focus_key?: string, announcement = ""): void => {
-    message = rejectionMessage(grid.setPivot(next, sheet));
+    if (deferring) {
+      deferred = next;
+      message = null;
+    } else {
+      message = rejectionMessage(updatePivot(grid, sheet, next));
+    }
     settings = null;
     refresh(true);
     if (focus_key !== undefined) focus_on(focus_key);
     status.textContent = message === null ? announcement : "";
+  };
+
+  /** Commit the deferred edits as one step, as Excel's Update button does. */
+  const update = (): void => {
+    const next = deferred;
+    deferred = null;
+    if (next !== null) message = rejectionMessage(updatePivot(grid, sheet, next));
+    refresh(true);
   };
 
   /**
@@ -533,12 +520,39 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     for (const [area, label] of PIVOT_AREAS) {
       areas.appendChild(area_section(area, label, pivot, header, actions));
     }
-    target.append(areas, status);
+    // Excel's Defer Layout Update and Update, under the areas.
+    const defer = document.createElement("div");
+    defer.className = "sheetwrite-panel-actions";
+    const { element: defer_label, box: defer_box } = panelCheckbox(
+      "Defer Layout Update",
+      deferring,
+      "defer-layout",
+    );
+    defer_box.addEventListener("change", () => {
+      deferring = defer_box.checked;
+      // Unticked, the edits made meanwhile apply at once.
+      if (deferring) refresh(true);
+      else update();
+      focus_on("defer-layout");
+    });
+    const update_button = panelButton("Update", update, "defer-update");
+    update_button.disabled = deferred === null;
+    defer.append(defer_label, update_button);
+    target.append(areas, defer, status);
     apply_search(target);
   };
 
-  /** Open the settings form of one area entry, with focus on its first control. */
+  /**
+   * Open the settings of one area entry: Excel's Value Field Settings dialog
+   * for a value field, else its form under the entry, with focus on its first
+   * control.
+   */
   const open_settings = (placement: PivotPlacement): void => {
+    if (placement.area === "values") {
+      // Excel's Value Field Settings dialog, which the grid loads.
+      pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
+      return;
+    }
     settings = placement;
     refresh(true);
     focus_on(`${placement.area}-${placement.index}-settings`);
@@ -838,8 +852,10 @@ function area_section(
     );
 
     const open = actions.settings();
-    if (open?.area === area && open.index === index) {
-      item.appendChild(settings_form(pivot, placement, field, caption, header(field), actions));
+    if (area !== "values" && open?.area === area && open.index === index) {
+      item.appendChild(
+        settings_form(pivot, { area, index }, field, caption, header(field), actions),
+      );
     }
 
     item.addEventListener("dragstart", (event) => {
@@ -890,14 +906,14 @@ function value_caption(aggregation: string, field_name: string): string {
 const no_facts: FieldFacts = { type: undefined, distinctValues: () => [] };
 
 /**
- * The settings of one area entry, as Excel's Field Settings and Value Field
- * Settings dialogs, under the entry: a value field's custom name,
- * aggregation and number format; a row or column field's sort order; a
- * filter's kept values. OK commits ONE change; Cancel and Escape close it.
+ * The settings of a row, column or filter entry, as Excel's Field Settings,
+ * under the entry: a row or column field's sort order, a filter's kept
+ * values. A value field opens Excel's Value Field Settings dialog instead.
+ * OK commits ONE change; Cancel and Escape close it.
  */
 function settings_form(
   pivot: PivotDefinition,
-  placement: PivotPlacement,
+  placement: { readonly area: Exclude<PivotArea, "values">; readonly index: number },
   field: number,
   caption: string,
   field_name: string,
@@ -910,9 +926,7 @@ function settings_form(
   form.setAttribute("aria-label", `${caption} settings`);
 
   let apply: () => PivotDefinition;
-  if (area === "values") {
-    apply = value_settings(form, pivot, index, caption, field_name, first_key);
-  } else if (area === "filters") {
+  if (area === "filters") {
     apply = filter_settings(form, pivot, index, field, field_name, first_key, actions);
   } else {
     const select = panelControl(
@@ -938,61 +952,6 @@ function settings_form(
     actions.closeSettings();
   });
   return form;
-}
-
-/**
- * Excel's Value Field Settings: Custom Name, Summarize value field by (a
- * field value; a measure has its own formula), and Number Format as a
- * category or a typed code. Returns what OK commits.
- */
-function value_settings(
-  form: HTMLFormElement,
-  pivot: PivotDefinition,
-  index: number,
-  caption: string,
-  field_name: string,
-  first_key: string,
-): () => PivotDefinition {
-  const value = pivot.values[index];
-  const custom_name = panelControl(panelTextInput(caption));
-  form.appendChild(panelField("Custom Name", custom_name, first_key).element);
-
-  let summarize: Dropdown | null = null;
-  if (value !== undefined && "aggregation" in value) {
-    summarize = panelControl(dropdown(AGGREGATION_LABELS, value.aggregation));
-    summarize.setAttribute("aria-label", `Summarize ${field_name} by`);
-    form.appendChild(panelField("Summarize value field by", summarize, `${first_key}-by`).element);
-  }
-
-  const current = value?.numberFormat;
-  const preset = VALUE_NUMBER_FORMATS.find(([code]) => code === (current ?? ""));
-  const category = panelControl(
-    dropdown([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom"),
-  );
-  const code = panelControl(panelTextInput(current ?? ""));
-  category.addEventListener("change", () => {
-    if (category.value !== "custom") code.value = category.value;
-  });
-  code.addEventListener("input", () => {
-    const match = VALUE_NUMBER_FORMATS.find(([candidate]) => candidate === code.value);
-    category.value = match?.[0] ?? "custom";
-  });
-  form.append(
-    panelField("Number Format", category, `${first_key}-format`).element,
-    panelField("Format code", code, `${first_key}-code`).element,
-  );
-
-  return () => {
-    const aggregation = AGGREGATION_LABELS.find(([key]) => key === summarize?.value)?.[0];
-    let next = aggregation === undefined ? pivot : setAggregation(pivot, index, aggregation);
-    // The caption the entry shows without a custom name: an unchanged or
-    // empty name keeps following the aggregation, as Excel's does.
-    const typed = custom_name.value.trim();
-    const automatic = value !== undefined && value.name === undefined && typed === caption;
-    next = setValueName(next, index, typed === "" || automatic ? undefined : typed);
-    const format = code.value.trim();
-    return setNumberFormat(next, index, format === "" ? undefined : format);
-  };
 }
 
 /** A filter's kept values as checkboxes, as Excel's report filter list. Returns what OK commits. */
