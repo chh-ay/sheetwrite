@@ -311,7 +311,9 @@ describe("Show Detail", () => {
     const grid = mount();
     pivotCellDoubleClick(grid, at(2, 0));
     const dialog = await dialog_titled("Show Detail");
-    expect(dialog.textContent).toContain("Choose the field containing the detail you want to show:");
+    expect(dialog.textContent).toContain(
+      "Choose the field containing the detail you want to show:",
+    );
     const options = [...dialog.querySelectorAll<HTMLElement>("[role=option]")];
     expect(options.map((option) => option.textContent)).toEqual(["Segment", "Amount"]);
     options[0]?.click();
