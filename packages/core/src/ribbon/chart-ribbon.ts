@@ -237,6 +237,7 @@ const chart_styles: RibbonGallerySpec = {
 export const CHART_DESIGN_TAB: RibbonTabSpec = {
   label: "Chart Design",
   shortLabel: "Chart",
+  keyTip: "JC",
   contextual: (grid) => selected_chart(grid) !== null,
   reduceOrder: ["chartStyles", "chartLayouts"],
   groups: [
@@ -251,6 +252,7 @@ export const CHART_DESIGN_TAB: RibbonTabSpec = {
           id: "chartAddElement",
           label: "Add Chart Element",
           icon: "chartAddElement",
+          keyTip: "A",
           availability: "edit",
           large: true,
           items: add_chart_element_items,
