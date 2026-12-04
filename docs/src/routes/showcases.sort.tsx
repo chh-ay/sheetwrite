@@ -20,7 +20,7 @@ export const Route = createFileRoute("/showcases/sort")({
   head: () => ({
     meta: pageMeta(
       "Sort in place — Sheetwrite showcases",
-      "Sort orders in place as Excel does, or sort only the view, and see which formulas follow. Includes the Sort panel and undo.",
+      "Sort orders in place as Excel does, or sort only the view, and see which formulas follow. Includes the Sort dialog and undo.",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },

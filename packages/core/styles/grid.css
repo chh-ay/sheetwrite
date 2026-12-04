@@ -678,6 +678,88 @@
   padding-inline: calc(var(--sheetwrite-space-3) + var(--sheetwrite-hairline));
 }
 
+/* The Sort dialog (src/sort-dialog.ts), as Excel's: the level buttons and
+   "My data has headers" over a table of levels, one row each of Column, Sort
+   On and Order. The selected level, which Delete and Copy Level act on, is
+   the selected row. */
+.sheetwrite-sort-dialog {
+  display: grid;
+  gap: var(--sheetwrite-space-3);
+}
+
+.sheetwrite-sort-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sheetwrite-space-2);
+}
+
+/* The header check ends the row, as in Excel. */
+.sheetwrite-sort-toolbar > .sheetwrite-dialog-choice {
+  margin-inline-start: auto;
+}
+
+.sheetwrite-sort-levels {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.sheetwrite-sort-levels th {
+  font-weight: 500;
+  text-align: start;
+  white-space: nowrap;
+}
+
+/* The first column holds "Sort by" and "Then by"; the controls share the rest. */
+.sheetwrite-sort-levels thead td {
+  width: calc(var(--sheetwrite-width-sm) / 3);
+}
+
+.sheetwrite-sort-levels thead th {
+  padding: 0 var(--sheetwrite-space-1) var(--sheetwrite-space-1);
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
+}
+
+.sheetwrite-sort-levels tr.sheetwrite-row > * {
+  padding: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-sort-levels .sheetwrite-select {
+  width: 100%;
+}
+
+/* On a phone each level is a card: its label over Column, then Sort On beside
+   a wider Order, so "Smallest to Largest" fits. The column names stay the
+   controls' accessible names. */
+@media (max-width: 37.5em) {
+  .sheetwrite-sort-levels thead {
+    display: none;
+  }
+
+  .sheetwrite-sort-levels tbody {
+    display: grid;
+    gap: var(--sheetwrite-space-2);
+  }
+
+  .sheetwrite-sort-levels tr.sheetwrite-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    border-radius: var(--sheetwrite-radius);
+  }
+
+  .sheetwrite-sort-levels tr.sheetwrite-row > th {
+    height: auto;
+    padding-bottom: 0;
+  }
+
+  .sheetwrite-sort-levels tr.sheetwrite-row > th,
+  .sheetwrite-sort-levels tr.sheetwrite-row > td:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+}
+
 /* The data-validation error alert (src/validation-alert.ts): the style's
    glyph beside the message, as Excel's Stop, Warning and Information icons.
    Hosts can recolour each style with --sheetwrite-validation-*. */
