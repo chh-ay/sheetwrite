@@ -86,21 +86,21 @@ export interface CellGradientStop {
 
 /**
  * Excel's Format Cells › Fill › Fill Effects gradient. A `linear` gradient
- * runs at `degree`; a `path` gradient runs from the rectangle `left`, `right`,
- * `top` and `bottom` (fractions of the cell from its edges) out to the edges.
+ * runs at `degree`; a `path` gradient runs from its inner rectangle (`left`,
+ * `right`, `top` and `bottom`) out to the cell's edges.
  */
 export interface CellGradientFill {
   /** `linear` (the default) or `path`. */
   type?: "linear" | "path";
   /** Angle of a linear gradient in degrees, clockwise from left to right; defaults to 0. */
   degree?: number;
-  /** Left edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  /** Left edge of a path gradient's inner rectangle, from 0 (the cell's left edge) to 1 (its right edge); defaults to 0. */
   left?: number;
-  /** Right edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  /** Right edge of a path gradient's inner rectangle, from 0 (the cell's left edge) to 1 (its right edge); defaults to 0. */
   right?: number;
-  /** Top edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  /** Top edge of a path gradient's inner rectangle, from 0 (the cell's top edge) to 1 (its bottom edge); defaults to 0. */
   top?: number;
-  /** Bottom edge of a path gradient's inner rectangle, from 0 to 1; defaults to 0. */
+  /** Bottom edge of a path gradient's inner rectangle, from 0 (the cell's top edge) to 1 (its bottom edge); defaults to 0. */
   bottom?: number;
   /** The gradient's colors in position order; 1 to 16 stops. */
   stops: CellGradientStop[];
