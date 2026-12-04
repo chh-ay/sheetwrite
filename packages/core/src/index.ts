@@ -26,6 +26,8 @@ export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 
 export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
 
+export { shortDateFormat } from "./general-entry.js";
+
 export {
   DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS,
   type DelimitedTextOperation,

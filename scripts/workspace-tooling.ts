@@ -4,16 +4,19 @@ import { resolve } from "node:path";
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
 export const BUN_VERSION = "1.4.5";
-export const RUST_VERSION = "1.99.0";
+export const RUST_VERSION = "1.100.1";
 export const NODE_VERSION = "26.14.0";
 export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const WASM_PACK_VERSION = "0.15.0";
+export const WASM_PACK_VERSION = "0.15.1";
 export const MBX_VERSION = "1.32.0";
-/** The binaryen release wasm-pack 0.15.0 runs wasm-opt from; `install-tools.ts` pins its digests. */
-export const BINARYEN_VERSION = "version_117";
-export const CARGO_AUDIT_VERSION = "0.22.2";
-export const CARGO_LLVM_COV_VERSION = "0.8.7";
+/**
+ * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
+ * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
+ */
+export const BINARYEN_VERSION = "version_134.a";
+export const CARGO_AUDIT_VERSION = "0.23.0";
+export const CARGO_LLVM_COV_VERSION = "0.9.3";
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [

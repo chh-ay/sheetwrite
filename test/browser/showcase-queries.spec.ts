@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("the try-it steps edit a saved query's steps and refresh new orders into the tables", async ({
   page,
@@ -43,4 +44,18 @@ test("the try-it steps edit a saved query's steps and refresh new orders into th
   await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect(orders_counted).toHaveText(all_statuses.toLocaleString("en"));
   await expect(fetches).toHaveText(loads);
+});
+
+test("Download .xlsx writes the saved queries as Power Query parts", async ({ page }) => {
+  await page.goto("/showcases/queries/");
+  await expect(page.getByTestId("queries-open")).toBeEnabled({ timeout: 30_000 });
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-queries.xlsx");
+  expect(parts.get("customXml/item1.xml")).toContain("<DataMashup");
+  const connections = parts.get("xl/connections.xml") ?? "";
+  for (const query of ["Region totals", "Large orders"]) {
+    expect(connections).toContain(`name="Query - ${query}"`);
+  }
+  // The sources are the host's, which Excel cannot load; the export says so.
+  await expect(page.getByTestId("excel-download-warnings")).toContainText("source-locator");
 });
