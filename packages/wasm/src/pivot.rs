@@ -2793,33 +2793,60 @@ impl PivotCache {
             .label_filters
             .clone_from(&resolved.label_filters);
         let groups = Rc::clone(&self.groups);
-        let grouped = GroupedSource::new(source, &groups);
+        // As in a build, a cache without grouped fields reads its source
+        // directly: the wrapper's field check costs on every source read.
+        if groups.is_empty() {
+            return self.refilter_rows(&resolved, source, groups);
+        }
+        self.refilter_rows(
+            &resolved,
+            &GroupedSource::new(source, &groups),
+            Rc::clone(&groups),
+        )
+    }
+
+    /// [`Self::refilter`] of a `resolved` definition, read from `source`
+    /// with the cache's `groups`.
+    fn refilter_rows(
+        &mut self,
+        resolved: &PivotDefinition,
+        source: &impl PivotSource,
+        groups: Rc<[FieldGroup]>,
+    ) -> bool {
         let mut left_out = vec![false; self.row_leaf.len()];
-        let mut changed = Vec::new();
-        for (row, out) in left_out.iter_mut().enumerate() {
+        let mut moved_rows = Vec::new();
+        for (row, is_left_out) in left_out.iter_mut().enumerate() {
             // A row passed the old filters when it entered its groups or
             // holds a key error.
             let passed =
                 self.row_leaf[row] != NO_GROUP || self.key_errors.contains_key(&(row as u32));
-            let passes = self.passes_filters(row, &grouped);
-            *out = !passes;
+            let passes = self.passes_filters(row, source);
+            *is_left_out = !passes;
             if passed != passes {
-                changed.push(row as u32);
+                moved_rows.push(row as u32);
             }
         }
-        let kept = left_out.iter().filter(|&&out| !out).count();
-        if changed.len() * MOVE_COST <= kept {
-            self.update_grouped_rows(&changed, &grouped);
+        let kept = left_out.iter().filter(|&&is_left_out| !is_left_out).count();
+        if moved_rows.len() * MOVE_COST <= kept {
+            self.update_grouped_rows(&moved_rows, source);
             return true;
         }
-        let built = Self::build_leaving_out(&resolved, &grouped, Rc::clone(&groups), left_out);
-        let Ok(mut rebuilt) = built else {
+        // Same value fields, so the measure names the store gave them stay.
+        let outputs = std::mem::take(&mut self.outputs);
+        // Free the old rows before the build allocates new ones, as a build
+        // from scratch does; a failed build leaves the caller to rebuild.
+        self.row_leaf = Vec::new();
+        self.col_leaf = Vec::new();
+        self.contribution_kinds = Vec::new();
+        self.contribution_payloads = Vec::new();
+        self.pairs = FxHashMap::default();
+        self.pair_rows = Vec::new();
+        let Ok(mut rebuilt) = Self::build_leaving_out(resolved, source, groups, left_out) else {
             return false;
         };
         // The pass decided the rows; later edits test the filters again.
         rebuilt.value_filtered = Vec::new();
-        // Same value fields, so the measure names the store gave them stay.
-        rebuilt.outputs = std::mem::take(&mut self.outputs);
+        rebuilt.outputs = outputs;
         *self = rebuilt;
         true
     }
