@@ -58,6 +58,21 @@ export function autofitPivot(
 }
 
 /**
+ * Excel's "There's already data in … Do you want to replace it?" when the
+ * output of pivot `id` landed on cells that block it; the prompt's chunk
+ * loads only then (panels/pivot-replace-prompt.ts). With `joinLast`, the
+ * commit just before was this action's: Replace joins its undo step and
+ * Cancel reverts it.
+ */
+function confirm_if_blocked(grid: Grid, sheet: SheetId, id: string, joinLast: boolean): void {
+  if (storeEngine(grid.store)?.pivotBlocked(sheet, id) !== true) return;
+  const join = joinLast ? (pivotFitHostOf(grid)?.joinToken() ?? null) : null;
+  void import("./pivot-replace-prompt.js").then((prompt) =>
+    prompt.confirmPivotPlacement(grid, id, join),
+  );
+}
+
+/**
  * Commit `next`, the changed definition of a pivot on `sheet`, as one undo
  * step, with Excel's update options. Returns the commit's result.
  */
@@ -73,7 +88,10 @@ export function updatePivot(
     clears.length === 0
       ? grid.setPivot(pivot, sheet)
       : grid.applyTransaction({ patches: [...clears, { op: "setPivot", sheet, pivot }] });
-  if (result.status === "applied") autofitPivot(grid, sheet, pivot, true);
+  if (result.status === "applied") {
+    autofitPivot(grid, sheet, pivot, true);
+    confirm_if_blocked(grid, sheet, pivot.id, true);
+  }
   return result;
 }
 
@@ -86,6 +104,7 @@ export function refreshPivot(grid: Grid, sheet: SheetId, pivot: PivotDefinition)
   const cleared =
     clears.length > 0 && grid.applyTransaction({ patches: clears }).status === "applied";
   autofitPivot(grid, sheet, pivot, cleared);
+  confirm_if_blocked(grid, sheet, pivot.id, cleared);
 }
 
 /** Refresh every worksheet pivot in the workbook, as Refresh All does. */
