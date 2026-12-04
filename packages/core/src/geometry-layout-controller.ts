@@ -280,8 +280,9 @@ export class GeometryLayoutController {
 
   /** The split the sheet shows: none while it has frozen panes, which take its place, as in Excel. */
   split(): SheetSplit | null {
-    if (this.frozenRowCount() > 0 || this.frozenColumnCount() > 0) return null;
-    return this.options.split();
+    const split = this.options.split();
+    if (split === null || this.frozenRowCount() > 0 || this.frozenColumnCount() > 0) return null;
+    return split;
   }
 
   /** The panes along the rows: frozen rows, or a split's top pane. */
