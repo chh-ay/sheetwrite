@@ -12,11 +12,14 @@ import {
 } from "./autofilter-commands.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import {
+  cellWrapsText,
   fontFor,
   intersectingMerges,
   layoutTextLines,
   mergeAnchorAt,
+  onExcelTextLayoutInstalled,
   prepareMergeIndex,
+  turnedTextSize,
 } from "./canvas-paint.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
 import {
@@ -26,7 +29,7 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
-import { EMPTY_STYLE } from "./cell-style-fields.js";
+import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
@@ -70,7 +73,7 @@ import {
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogHost } from "./grid-dialogs.js";
+import { registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -101,7 +104,7 @@ import {
   type PaintedWindowTransform,
   ReadWindowController,
 } from "./read-window-controller.js";
-import { regionStylesTransform } from "./region-styles.js";
+import { regionStylesTransform, type StyledRegion } from "./region-styles.js";
 import {
   createRuntimeResourceSnapshot,
   type RuntimeMemoryObservation,
@@ -150,6 +153,7 @@ import {
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import { checkStylePart } from "./style-parts.js";
+import type { TableCommandsHost } from "./table-commands.js";
 import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
@@ -215,6 +219,7 @@ import type {
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
+import type { WorkbookTable } from "./types/table.js";
 import type {
   ApplyTransactionResult,
   ChangeEvent,
@@ -788,6 +793,12 @@ export class GridImpl implements Grid {
   private readonly virtual_column_targets = new Map<SheetId, number>();
   /** Format Cells' preview of the selection while the dialog is open; nothing reaches the document. */
   private format_preview: PaintedWindowTransform | null = null;
+  /**
+   * `table-styles.ts`'s `tableRegion`, once loaded: the first sheet with a
+   * table loads it, so a workbook without tables never downloads it.
+   */
+  private table_region: ((table: WorkbookTable, theme: Theme) => StyledRegion | null) | null = null;
+  private table_styles_requested = false;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
   /**
@@ -958,6 +969,13 @@ export class GridImpl implements Grid {
     });
     registerGridDocument(this, this.document);
     this.lifetime.add(() => window.clearTimeout(this.flash_timer));
+    // Turned, stacked and spread text paints level until its painter loads.
+    this.lifetime.add(
+      onExcelTextLayoutInstalled(() => {
+        this.read_windows.invalidateData();
+        this.schedule_render();
+      }),
+    );
     registerEditDraft(this, {
       subscribe: (listener) => {
         this.edit_draft_listeners.add(listener);
@@ -1189,6 +1207,20 @@ export class GridImpl implements Grid {
       icons: () => this.config?.icons,
     };
     registerDialogHost(this, this.dialog_host);
+    registerTableCommands(this, {
+      resize: (table) =>
+        this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
+          if (!this.lifetime.closed) void resize(this.table_commands_host(), table);
+        }),
+      setRow: (table, part, on) =>
+        this.load_command(import("./table-commands.js"), ({ tableRowCommand: set_row }) => {
+          if (!this.lifetime.closed) set_row(this.table_commands_host(), table, part, on);
+        }),
+      regions: async () => {
+        const { tableRegion: table_region } = await import("./table-styles.js");
+        return (table) => table_region(table, this.theme);
+      },
+    });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
@@ -2469,18 +2501,26 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * The window transform that draws the active sheet's PivotTable styles
-   * under the cells' own. A pivot's output and row depths follow its data,
-   * so each window reads them again.
+   * The window transform that draws the active sheet's table and PivotTable
+   * styles under the cells' own. A pivot's output and row depths follow its
+   * data, so each window reads them again; tables come from the sheet.
    */
   private region_styles_window(): PaintedWindowTransform | null {
     const sheet = this.sheet();
-    if (!sheet.pivots?.length) return null;
-
     const theme = this.theme;
+    const table_region = sheet.tables?.length ? this.loaded_table_region() : null;
+    const tables =
+      table_region === null
+        ? []
+        : (sheet.tables ?? []).flatMap((table) => table_region(table, theme) ?? []);
+    const to_data_row = (row: number) => this.to_data_row(row);
+    if (!sheet.pivots?.length) return regionStylesTransform(tables, to_data_row);
+
     return (view) => {
       const engine = storeEngine(this.store);
-      if (engine === null || view.rows.end <= view.rows.start) return view;
+      if (engine === null || view.rows.end <= view.rows.start) {
+        return regionStylesTransform(tables, to_data_row)?.(view) ?? view;
+      }
 
       // A sorted or filtered view shows data rows out of order; read the span they cover.
       let start = Number.POSITIVE_INFINITY;
@@ -2490,11 +2530,25 @@ export class GridImpl implements Grid {
         start = Math.min(start, data_row);
         end = Math.max(end, data_row + 1);
       }
-      const regions = engine
+      const pivots = engine
         .pivotStyleLayouts(sheet.id, { start, end })
         .map((layout) => pivotRegion(sheet.id, layout, theme));
-      return regionStylesTransform(regions, (row) => this.to_data_row(row))?.(view) ?? view;
+      return regionStylesTransform([...tables, ...pivots], to_data_row)?.(view) ?? view;
     };
+  }
+
+  /** `tableRegion`, or null while it loads; the frame after it loads draws the tables. */
+  private loaded_table_region(): typeof this.table_region {
+    if (this.table_region === null && !this.table_styles_requested) {
+      this.table_styles_requested = true;
+      void import("./table-styles.js").then(({ tableRegion: table_region }) => {
+        if (this.lifetime.closed) return;
+        this.table_region = table_region;
+        this.read_windows.invalidateData();
+        this.schedule_render();
+      });
+    }
+    return this.table_region;
   }
 
   private to_data_row(view_row: number): number {
@@ -3092,17 +3146,19 @@ export class GridImpl implements Grid {
         if (!cell) continue;
         const { value, style } = cell;
         const text = cellScalarToText(value);
-        if (!style.wrap && !text.includes("\n")) continue;
+        const rotation = style.textRotation;
+        if (!rotation && !cellWrapsText(style) && !text.includes("\n")) continue;
         const width =
           merge_widths.get(row * sheet.columns.length + col) ?? sheet.columns[col]!.width;
         const font_size = style.fontSize ?? fallback_font_size;
         context.font = fontFor(this.content_theme, style);
-        const line_count = layoutTextLines(
-          context,
-          text,
-          Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING),
-        ).length;
-        required = Math.max(required, Math.ceil(line_count * font_size * 1.2 + 8));
+        const text_height = rotation
+          ? turnedTextSize(context, text, rotation, font_size).height
+          : layoutTextLines(context, text, Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING))
+              .length *
+            font_size *
+            1.2;
+        required = Math.max(required, Math.ceil(text_height + 8));
       }
       required_heights[required_index] = required;
     }
@@ -3116,6 +3172,8 @@ export class GridImpl implements Grid {
     target_offset: number,
     widths: Float64Array,
   ): void {
+    const fallback_font_size =
+      Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.content_theme.font)?.[1] ?? "") || 12;
     for (let row = view.rows.start; row < view.rows.end; row++) {
       for (let column_index = 0; column_index < columns.length; column_index++) {
         const col = columns[column_index]!;
@@ -3129,8 +3187,14 @@ export class GridImpl implements Grid {
           style.numberFormat ?? column.numberFormat,
           column.numberLocale,
         );
-        for (const line of text.split("\n")) {
-          width = Math.max(width, context.measureText(line).width + CELL_TEXT_HORIZONTAL_PADDING);
+        if (style.textRotation) {
+          const font_size = style.fontSize ?? fallback_font_size;
+          const turned = turnedTextSize(context, text, style.textRotation, font_size);
+          width = Math.max(width, turned.width + CELL_TEXT_HORIZONTAL_PADDING);
+        } else {
+          for (const line of text.split("\n")) {
+            width = Math.max(width, context.measureText(line).width + CELL_TEXT_HORIZONTAL_PADDING);
+          }
         }
         widths[target_offset + column_index] = width;
       }
@@ -3970,12 +4034,16 @@ export class GridImpl implements Grid {
     );
   }
 
-  /** Insert › Table; the command and its dialog load the first time it opens. */
-  private create_table(): void {
-    this.load_command(import("./create-table.js"), ({ createTableCommand: create_table }) => {
-      if (this.lifetime.closed) return;
-      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() });
+  /** Insert › Table and Format as Table; the command and its dialog load the first time it opens. */
+  private create_table(style?: string): void {
+    this.load_command(import("./table-commands.js"), ({ createTableCommand: create_table }) => {
+      if (!this.lifetime.closed) void create_table(this.table_commands_host(), style);
     });
+  }
+
+  /** What the commands of `table-commands.ts` use. */
+  private table_commands_host(): TableCommandsHost {
+    return { dialogs: this.dialog_host, cells: this.cell_commands() };
   }
 
   /** Data › Custom Sort; the command and its dialog load the first time it opens. */
@@ -4001,9 +4069,9 @@ export class GridImpl implements Grid {
           import("./dialog.js"),
           (dialogs, host) => dialogs.insertDeleteDialog(host, insert, wide).result,
         ),
-      formatCellsDialog: () =>
+      formatCellsDialog: (tab) =>
         this.open_dialog(import("./format-cells.js"), (dialogs, host) =>
-          dialogs.formatSelectionDialog(host, this.style_deps, this.theme.font, (preview) => {
+          dialogs.formatSelectionDialog(host, this.style_deps, this.theme.font, tab, (preview) => {
             this.format_preview = preview;
             this.read_windows.invalidateData();
             this.schedule_render();
@@ -4779,7 +4847,14 @@ export class GridImpl implements Grid {
     // refuses focus. The host takes its width first: a focus in a host still
     // shrunk to its content would scroll the body and leave it scrolled.
     this.panel_host.hidden = !is_open;
-    if (is_open !== was_open) {
+    // A panel that replaces another opens at its own remembered width.
+    let width_changed = false;
+    if (panel) {
+      const old_width = was_open ? this.panel_width.value : 0;
+      this.panel_width.select(panel.title);
+      width_changed = was_open && this.panel_width.value !== old_width;
+    }
+    if (is_open !== was_open || width_changed) {
       this.place_panel();
       this.sync_sizer();
       this.render();
@@ -4995,6 +5070,20 @@ export class GridImpl implements Grid {
       },
       setVerticalAlign: (vertical_align) =>
         this.style_actions.applyStyle({ verticalAlign: vertical_align }),
+      stepIndent: (direction) => {
+        const { indent = 0, align } = this.getFocusCellStyle();
+        const next = indent + direction;
+        if (next < 0 || next > MAX_CELL_INDENT) return;
+
+        // Excel's Increase Indent keeps Right and Distributed (Indent) and
+        // makes every other alignment Left (Indent).
+        const keeps_align = direction < 0 || align === "right" || align === "distributed";
+        this.style_actions.applyStyle(
+          keeps_align ? { indent: next || undefined } : { indent: next, align: "left" },
+        );
+      },
+      setTextRotation: (rotation) =>
+        this.style_actions.applyStyle({ textRotation: rotation || undefined }),
       toggleWrap: () => this.style_actions.applyStyle({ wrap: !this.getFocusCellStyle().wrap }),
       setNumberFormat: (code) => this.style_actions.applyStyle({ numberFormat: code ?? undefined }),
       stepDecimals: (direction) => {
@@ -5082,7 +5171,7 @@ export class GridImpl implements Grid {
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),
       dataValidation: () => this.data_validation(),
-      createTable: () => this.create_table(),
+      createTable: (options) => this.create_table(options?.style),
       hideRows: (rows) => {
         const span = this.selected_rows();
         const targets =
