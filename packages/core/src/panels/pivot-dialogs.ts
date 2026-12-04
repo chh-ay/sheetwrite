@@ -143,8 +143,6 @@ export async function openValueFieldSettings(
   let aggregation: PivotAggregation | undefined =
     draft?.aggregation ?? ("field" in value ? value.aggregation : undefined);
   if ("field" in value) {
-    const tabs = dialogTabs(`sheetwrite-value-field-${sheet}-${id}-${index}`, VALUE_FIELD_SETTINGS);
-    const summarize = tabs.add("Summarize Values By");
     const intro = document.createElement("p");
     intro.className = "sheetwrite-dialog-note";
     intro.textContent =
@@ -161,9 +159,8 @@ export async function openValueFieldSettings(
         aggregation = choice;
       },
     );
-    summarize.append(intro, list.element);
-    body.append(tabs.list, ...tabs.panels);
-    tabs.show(0);
+    // Excel's first tab; Show Values As joins it as a second tab once pivots compute it.
+    body.append(group("Summarize Values By", [intro, list.element]));
   }
   const status = status_line();
   body.append(status);
