@@ -59,17 +59,24 @@ export function autofitPivot(
 
 /**
  * Excel's "There's already data in … Do you want to replace it?" when the
- * output of pivot `id` landed on cells that block it; the prompt's chunk
- * loads only then (panels/pivot-replace-prompt.ts). With `joinLast`, the
- * commit just before was this action's: Replace joins its undo step and
- * Cancel reverts it.
+ * output of `pivot` landed on cells that block it; the prompt's chunk loads
+ * only then (panels/pivot-replace-prompt.ts). With `join_last`, the commit
+ * just before was this action's: Replace joins its undo step, the widths
+ * then fit the placed output in it too, and Cancel reverts it.
  */
-function confirm_if_blocked(grid: Grid, sheet: SheetId, id: string, joinLast: boolean): void {
-  if (storeEngine(grid.store)?.pivotBlocked(sheet, id) !== true) return;
-  const join = joinLast ? (pivotFitHostOf(grid)?.joinToken() ?? null) : null;
-  void import("./pivot-replace-prompt.js").then((prompt) =>
-    prompt.confirmPivotPlacement(grid, id, join),
-  );
+function confirm_if_blocked(
+  grid: Grid,
+  sheet: SheetId,
+  pivot: PivotDefinition,
+  join_last: boolean,
+): void {
+  if (storeEngine(grid.store)?.pivotBlocked(sheet, pivot.id) !== true) return;
+  const join = join_last ? (pivotFitHostOf(grid)?.joinToken() ?? null) : null;
+  void import("./pivot-replace-prompt.js")
+    .then((prompt) => prompt.confirmPivotPlacement(grid, pivot.id, join))
+    .then((replaced) => {
+      if (replaced) autofitPivot(grid, sheet, pivot, true);
+    });
 }
 
 /**
@@ -90,7 +97,7 @@ export function updatePivot(
       : grid.applyTransaction({ patches: [...clears, { op: "setPivot", sheet, pivot }] });
   if (result.status === "applied") {
     autofitPivot(grid, sheet, pivot, true);
-    confirm_if_blocked(grid, sheet, pivot.id, true);
+    confirm_if_blocked(grid, sheet, pivot, true);
   }
   return result;
 }
@@ -104,7 +111,7 @@ export function refreshPivot(grid: Grid, sheet: SheetId, pivot: PivotDefinition)
   const cleared =
     clears.length > 0 && grid.applyTransaction({ patches: clears }).status === "applied";
   autofitPivot(grid, sheet, pivot, cleared);
-  confirm_if_blocked(grid, sheet, pivot.id, cleared);
+  confirm_if_blocked(grid, sheet, pivot, cleared);
 }
 
 /** Refresh every worksheet pivot in the workbook, as Refresh All does. */

@@ -59,7 +59,7 @@ const EMPTY: PivotDefinition = {
 /** The same pivot with Name on rows: header, three names and the grand total in D1:D5. */
 const BY_NAME: PivotDefinition = { ...EMPTY, rows: [0] };
 
-function snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
+function snapshot(pivots: PivotDefinition[], note: boolean): WorkbookSnapshot {
   return {
     schemaVersion: 1,
     workbook: { activeSheet: "data" },
@@ -91,7 +91,7 @@ function snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
               literal(2, 1, 6),
               literal(3, 0, "Cy"),
               literal(3, 1, 7),
-              literal(3, 3, "note"),
+              ...(note ? [literal(3, 3, "note")] : []),
             ],
           },
         ],
@@ -100,12 +100,12 @@ function snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
   };
 }
 
-function mount(pivots: PivotDefinition[]): { grid: Grid; host: HTMLElement } {
+function mount(pivots: PivotDefinition[], note = true): { grid: Grid; host: HTMLElement } {
   const host = document.createElement("div");
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 600, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot(pivots));
+  const grid = createGridFromSnapshot(host, snapshot(pivots, note));
   grids.push(grid);
   return { grid, host };
 }
@@ -148,20 +148,26 @@ it("Cancel reverts the change and leaves nothing to redo", async () => {
 });
 
 it("refuses an output over another PivotTable and reverts the change", async () => {
-  // A second pivot at D4 takes the note's place; the first would cover it.
-  const other: PivotDefinition = { ...BY_NAME, id: "other", name: "PivotTable2", anchor: { row: 3, col: 3 } };
-  const { grid, host } = mount([EMPTY, other]);
-  grid.store.applyTransaction({
-    patches: [{ op: "clearRange", range: { sheet: "data", start: { row: 3, col: 3 }, end: { row: 3, col: 3 } }, contents: true }],
-  });
-  expect(updatePivot(grid, "data", BY_NAME).status).toBe("applied");
+  // Sum of Score in D1:D2, and a second pivot at D4, placed first, where
+  // Name on rows would take the first one down to D5.
+  const sums: PivotDefinition = { ...EMPTY, values: [{ field: 1, aggregation: "SUM" }] };
+  const other: PivotDefinition = {
+    ...BY_NAME,
+    id: "other",
+    name: "PivotTable2",
+    anchor: { row: 3, col: 3 },
+  };
+  const { grid, host } = mount([other, sums], false);
+  expect(result(grid)?.status).toBe("ok");
+  expect(updatePivot(grid, "data", { ...sums, rows: [0] }).status).toBe("applied");
 
   const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
   expect(dialog.textContent).toContain(
     "A PivotTable report cannot overlap another PivotTable report.",
   );
   await answerDialog(host, "OK");
-  expect(grid.getPivots("data")[0]?.rows).toEqual([]);
+  expect(grid.getPivots("data")[1]?.rows).toEqual([]);
+  expect(result(grid)?.status).toBe("ok");
 });
 
 it("does not ask when the output places, or when a host sets the pivot", () => {

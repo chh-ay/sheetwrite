@@ -16,8 +16,8 @@ import { pivotFitHostOf } from "../pivot-fit.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { rangesIntersect } from "../store/ranges.js";
 import type { Range } from "../types/coordinates.js";
+import type { DocumentOp } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
-import { autofitPivot } from "./pivot-update.js";
 
 /** Excel's refusal of an output that would cover another PivotTable. */
 const PIVOT_OVERLAP_MESSAGE = "A PivotTable report cannot overlap another PivotTable report.";
@@ -39,26 +39,27 @@ function absolute_reference(sheet_name: string, range: Range): string {
  * the undo step that change committed (null when it committed none). When
  * the pivot's output is blocked, ask the user as Excel does: Replace clears
  * the blocking cells into that step (or a step of their own), Cancel reverts
- * the step. Does nothing when the output placed, on a dashboard, or without
- * the grid's dialog and undo hosts.
+ * the step. Resolves `true` once the cells are replaced, for the caller to
+ * fit the columns; `false` when the output placed already, on a dashboard,
+ * without the grid's dialog and undo hosts, or when the change is refused
+ * or cancelled.
  */
 export async function confirmPivotPlacement(
   grid: Grid,
   pivotId: string,
   join: object | null,
-): Promise<void> {
+): Promise<boolean> {
   const engine = storeEngine(grid.store);
   const host = dialogHostOf(grid);
   const history = pivotFitHostOf(grid);
-  if (engine === null || host === undefined || history === undefined) return;
+  if (engine === null || host === undefined || history === undefined) return false;
   const sheet = grid.store
     .getWorkbook()
     .sheets.find((candidate) => candidate.pivots?.some((pivot) => pivot.id === pivotId));
-  const pivot = sheet?.pivots?.find((candidate) => candidate.id === pivotId);
-  if (sheet === undefined || pivot === undefined || isDashboard(sheet)) return;
-  if (!engine.pivotBlocked(sheet.id, pivotId)) return;
+  if (sheet === undefined || isDashboard(sheet)) return false;
+  if (!engine.pivotBlocked(sheet.id, pivotId)) return false;
   const range = engine.pivotAttempt(sheet.id, pivotId);
-  if (range === null) return;
+  if (range === null) return false;
 
   const covered = engine
     .pivotOutputs(sheet.id)
@@ -66,7 +67,7 @@ export async function confirmPivotPlacement(
   if (covered) {
     await alertDialog(host, { title: PROMPT_TITLE, message: PIVOT_OVERLAP_MESSAGE });
     if (join !== null) history.revertLast(join);
-    return;
+    return false;
   }
   const replace = await confirmDialog(host, {
     title: PROMPT_TITLE,
@@ -74,8 +75,35 @@ export async function confirmPivotPlacement(
   }).result;
   if (!replace) {
     if (join !== null) history.revertLast(join);
-    return;
+    return false;
   }
-  history.commitJoined([{ op: "clearRange", range, contents: true }], join);
-  autofitPivot(grid, sheet.id, pivot, true);
+  return history.commitJoined(blocking_ranges(range), join).status === "applied";
+}
+
+/**
+ * The cells of `range` to clear so the output places: all but its first
+ * cell, the anchor, where the blocked pivot shows #SPILL! and which it owns.
+ */
+function blocking_ranges(range: Range): DocumentOp[] {
+  const { sheet, start, end } = range;
+  const clears: DocumentOp[] = [];
+  if (end.col > start.col) {
+    clears.push({
+      op: "clearRange",
+      range: {
+        sheet,
+        start: { row: start.row, col: start.col + 1 },
+        end: { row: start.row, col: end.col },
+      },
+      contents: true,
+    });
+  }
+  if (end.row > start.row) {
+    clears.push({
+      op: "clearRange",
+      range: { sheet, start: { row: start.row + 1, col: start.col }, end },
+      contents: true,
+    });
+  }
+  return clears;
 }
