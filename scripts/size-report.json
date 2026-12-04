@@ -6,9 +6,9 @@
     "version": "2.0.0"
   },
   "meta": {
-    "commit": "1e3d99c05d6254feb0e985a70af97fe3cb00baba",
-    "dirty": true,
-    "timestamp": "2026-12-04T10:05:23.274Z"
+    "commit": "5d159d0cbc3cf25f3368af9a2745d0ed338ca6f9",
+    "dirty": false,
+    "timestamp": "2026-12-04T10:19:13.678Z"
   },
   "toolchain": {
     "bun": "1.4.4",
@@ -19,18 +19,6 @@
     "webpack": "5.102.1"
   },
   "metrics": {
-    "attribution.next.collaboration.brotliBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "next:@sheetwrite/core/collaboration"
-    },
-    "attribution.next.collaboration.rawBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "next:@sheetwrite/core/collaboration"
-    },
     "attribution.next.coreFirstPaint.rootBarrelRawBytes": {
       "actual": 0,
       "unit": "bytes",
@@ -43,53 +31,17 @@
       "category": "browser-module-attribution",
       "owner": "next:@sheetwrite/core"
     },
-    "attribution.next.persistence.brotliBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "next:@sheetwrite/core/persistence"
-    },
-    "attribution.next.persistence.rawBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "next:@sheetwrite/core/persistence"
-    },
-    "attribution.next.rebase.brotliBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "next:@sheetwrite/core/rebase"
-    },
-    "attribution.next.rebase.rawBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "next:@sheetwrite/core/rebase"
-    },
-    "attribution.next.sync.brotliBytes": {
+    "attribution.next.syncEntry.brotliBytes": {
       "actual": 0,
       "unit": "bytes",
       "category": "browser-module-attribution",
       "owner": "next:@sheetwrite/core/sync"
     },
-    "attribution.next.sync.rawBytes": {
+    "attribution.next.syncEntry.rawBytes": {
       "actual": 0,
       "unit": "bytes",
       "category": "browser-module-attribution",
       "owner": "next:@sheetwrite/core/sync"
-    },
-    "attribution.vite.collaboration.brotliBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "vite:@sheetwrite/core/collaboration"
-    },
-    "attribution.vite.collaboration.rawBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "vite:@sheetwrite/core/collaboration"
     },
     "attribution.vite.coreFirstPaint.rootBarrelRawBytes": {
       "actual": 0,
@@ -103,146 +55,122 @@
       "category": "browser-module-attribution",
       "owner": "vite:@sheetwrite/core"
     },
-    "attribution.vite.persistence.brotliBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "vite:@sheetwrite/core/persistence"
-    },
-    "attribution.vite.persistence.rawBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "vite:@sheetwrite/core/persistence"
-    },
-    "attribution.vite.rebase.brotliBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "vite:@sheetwrite/core/rebase"
-    },
-    "attribution.vite.rebase.rawBytes": {
-      "actual": 0,
-      "unit": "bytes",
-      "category": "browser-module-attribution",
-      "owner": "vite:@sheetwrite/core/rebase"
-    },
-    "attribution.vite.sync.brotliBytes": {
+    "attribution.vite.syncEntry.brotliBytes": {
       "actual": 0,
       "unit": "bytes",
       "category": "browser-module-attribution",
       "owner": "vite:@sheetwrite/core/sync"
     },
-    "attribution.vite.sync.rawBytes": {
+    "attribution.vite.syncEntry.rawBytes": {
       "actual": 0,
       "unit": "bytes",
       "category": "browser-module-attribution",
       "owner": "vite:@sheetwrite/core/sync"
     },
     "bundler.next.coreAttributionInitial.css.brotliBytes": {
-      "actual": 15745,
+      "actual": 16128,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "next:core-attribution-initial"
     },
     "bundler.next.coreAttributionInitial.css.gzipBytes": {
-      "actual": 17775,
+      "actual": 18169,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "next:core-attribution-initial"
     },
     "bundler.next.coreAttributionInitial.css.rawBytes": {
-      "actual": 121089,
+      "actual": 123894,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "next:core-attribution-initial"
     },
     "bundler.next.coreAttributionInitial.javascript.brotliBytes": {
-      "actual": 341969,
+      "actual": 342108,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "next:core-attribution-initial"
     },
     "bundler.next.coreAttributionInitial.javascript.gzipBytes": {
-      "actual": 411486,
+      "actual": 411492,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "next:core-attribution-initial"
     },
     "bundler.next.coreAttributionInitial.javascript.rawBytes": {
-      "actual": 1362278,
+      "actual": 1362412,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "next:core-attribution-initial"
     },
     "bundler.next.coreInitial.css.brotliBytes": {
-      "actual": 15745,
+      "actual": 16128,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.css.gzipBytes": {
-      "actual": 17775,
+      "actual": 18169,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.css.rawBytes": {
-      "actual": 121089,
+      "actual": 123894,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.javascript.brotliBytes": {
-      "actual": 349240,
+      "actual": 349379,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.javascript.gzipBytes": {
-      "actual": 419537,
+      "actual": 419543,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.javascript.rawBytes": {
-      "actual": 1386362,
+      "actual": 1386496,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "next:core-initial"
     },
     "bundler.next.coreInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "next:core-initial"
     },
     "bundler.next.engineFamiliesAsync.wasm.brotliBytes": {
-      "actual": 238006,
+      "actual": 238310,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "next:engine-families-async"
     },
     "bundler.next.engineFamiliesAsync.wasm.gzipBytes": {
-      "actual": 280279,
+      "actual": 280398,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "next:engine-families-async"
     },
     "bundler.next.engineFamiliesAsync.wasm.rawBytes": {
-      "actual": 688645,
+      "actual": 685359,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "next:engine-families-async"
@@ -266,13 +194,13 @@
       "owner": "next:next-async"
     },
     "bundler.vite.addonsAsync.javascript.brotliBytes": {
-      "actual": 207082,
+      "actual": 207096,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:addons-async"
     },
     "bundler.vite.addonsAsync.javascript.gzipBytes": {
-      "actual": 234766,
+      "actual": 234758,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:addons-async"
@@ -284,55 +212,55 @@
       "owner": "vite:addons-async"
     },
     "bundler.vite.addonsAsync.wasm.brotliBytes": {
-      "actual": 120982,
+      "actual": 121001,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:addons-async"
     },
     "bundler.vite.addonsAsync.wasm.gzipBytes": {
-      "actual": 145490,
+      "actual": 145473,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:addons-async"
     },
     "bundler.vite.addonsAsync.wasm.rawBytes": {
-      "actual": 355007,
+      "actual": 355014,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:addons-async"
     },
     "bundler.vite.addonsInitial.javascript.brotliBytes": {
-      "actual": 241895,
+      "actual": 242095,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:addons-initial"
     },
     "bundler.vite.addonsInitial.javascript.gzipBytes": {
-      "actual": 289077,
+      "actual": 289076,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:addons-initial"
     },
     "bundler.vite.addonsInitial.javascript.rawBytes": {
-      "actual": 941909,
+      "actual": 942045,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:addons-initial"
     },
     "bundler.vite.addonsInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:addons-initial"
     },
     "bundler.vite.addonsInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:addons-initial"
     },
     "bundler.vite.addonsInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:addons-initial"
@@ -344,7 +272,7 @@
       "owner": "vite:charts-async"
     },
     "bundler.vite.chartsAsync.javascript.gzipBytes": {
-      "actual": 15000,
+      "actual": 15001,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:charts-async"
@@ -356,13 +284,13 @@
       "owner": "vite:charts-async"
     },
     "bundler.vite.chartsLoaderInitial.javascript.brotliBytes": {
-      "actual": 1250,
+      "actual": 1248,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:charts-loader-initial"
     },
     "bundler.vite.chartsLoaderInitial.javascript.gzipBytes": {
-      "actual": 1508,
+      "actual": 1512,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:charts-loader-initial"
@@ -374,13 +302,13 @@
       "owner": "vite:charts-loader-initial"
     },
     "bundler.vite.chromeAsync.javascript.brotliBytes": {
-      "actual": 112634,
+      "actual": 112642,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:chrome-async"
     },
     "bundler.vite.chromeAsync.javascript.gzipBytes": {
-      "actual": 126882,
+      "actual": 126868,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:chrome-async"
@@ -392,73 +320,73 @@
       "owner": "vite:chrome-async"
     },
     "bundler.vite.coreInitial.css.brotliBytes": {
-      "actual": 14548,
+      "actual": 14868,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.css.gzipBytes": {
-      "actual": 16978,
+      "actual": 17344,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.css.rawBytes": {
-      "actual": 120863,
+      "actual": 123537,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.javascript.brotliBytes": {
-      "actual": 232185,
+      "actual": 232366,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.javascript.gzipBytes": {
-      "actual": 278374,
+      "actual": 278371,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.javascript.rawBytes": {
-      "actual": 916840,
+      "actual": 916976,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:core-initial"
     },
     "bundler.vite.coreInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:core-initial"
     },
     "bundler.vite.engineFamiliesAsync.wasm.brotliBytes": {
-      "actual": 238006,
+      "actual": 238310,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:engine-families-async"
     },
     "bundler.vite.engineFamiliesAsync.wasm.gzipBytes": {
-      "actual": 280279,
+      "actual": 280398,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:engine-families-async"
     },
     "bundler.vite.engineFamiliesAsync.wasm.rawBytes": {
-      "actual": 688645,
+      "actual": 685359,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:engine-families-async"
@@ -518,217 +446,217 @@
       "owner": "vite:queries-loader-initial"
     },
     "bundler.vite.reactInitial.css.brotliBytes": {
-      "actual": 14202,
+      "actual": 14518,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.css.gzipBytes": {
-      "actual": 16507,
+      "actual": 16874,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.css.rawBytes": {
-      "actual": 118147,
+      "actual": 120821,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.javascript.brotliBytes": {
-      "actual": 290455,
+      "actual": 290631,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.javascript.gzipBytes": {
-      "actual": 345622,
+      "actual": 345619,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.javascript.rawBytes": {
-      "actual": 1127312,
+      "actual": 1127448,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:react-initial"
     },
     "bundler.vite.reactInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:react-initial"
     },
     "bundler.vite.shellInitial.css.brotliBytes": {
-      "actual": 14548,
+      "actual": 14868,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.css.gzipBytes": {
-      "actual": 16978,
+      "actual": 17344,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.css.rawBytes": {
-      "actual": 120863,
+      "actual": 123537,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.javascript.brotliBytes": {
-      "actual": 238716,
+      "actual": 238895,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.javascript.gzipBytes": {
-      "actual": 285595,
+      "actual": 285590,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.javascript.rawBytes": {
-      "actual": 935906,
+      "actual": 936042,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.shellInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:shell-initial"
     },
     "bundler.vite.svelteInitial.css.brotliBytes": {
-      "actual": 14202,
+      "actual": 14518,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.css.gzipBytes": {
-      "actual": 16507,
+      "actual": 16874,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.css.rawBytes": {
-      "actual": 118147,
+      "actual": 120821,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.javascript.brotliBytes": {
-      "actual": 253242,
+      "actual": 253435,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.javascript.gzipBytes": {
-      "actual": 301560,
+      "actual": 301554,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.javascript.rawBytes": {
-      "actual": 978790,
+      "actual": 978926,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.svelteInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:svelte-initial"
     },
     "bundler.vite.vueInitial.css.brotliBytes": {
-      "actual": 14202,
+      "actual": 14518,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.css.gzipBytes": {
-      "actual": 16507,
+      "actual": 16874,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.css.rawBytes": {
-      "actual": 118147,
+      "actual": 120821,
       "unit": "bytes",
       "category": "browser-css",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.javascript.brotliBytes": {
-      "actual": 262153,
+      "actual": 262338,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.javascript.gzipBytes": {
-      "actual": 311476,
+      "actual": 311470,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.javascript.rawBytes": {
-      "actual": 1003577,
+      "actual": 1003713,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:vue-initial"
     },
     "bundler.vite.vueInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "vite:vue-initial"
@@ -770,13 +698,13 @@
       "owner": "vite:worker-loader-initial"
     },
     "bundler.vite.xlsxAsync.javascript.brotliBytes": {
-      "actual": 67939,
+      "actual": 67943,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:xlsx-async"
     },
     "bundler.vite.xlsxAsync.javascript.gzipBytes": {
-      "actual": 78607,
+      "actual": 78611,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:xlsx-async"
@@ -788,13 +716,13 @@
       "owner": "vite:xlsx-async"
     },
     "bundler.vite.xlsxLoaderInitial.javascript.brotliBytes": {
-      "actual": 1250,
+      "actual": 1254,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:xlsx-loader-initial"
     },
     "bundler.vite.xlsxLoaderInitial.javascript.gzipBytes": {
-      "actual": 1512,
+      "actual": 1511,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "vite:xlsx-loader-initial"
@@ -824,55 +752,55 @@
       "owner": "webpack:chrome-async"
     },
     "bundler.webpack.coreInitial.javascript.brotliBytes": {
-      "actual": 11720,
+      "actual": 11732,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "webpack:core-initial"
     },
     "bundler.webpack.coreInitial.javascript.gzipBytes": {
-      "actual": 13773,
+      "actual": 13784,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "webpack:core-initial"
     },
     "bundler.webpack.coreInitial.javascript.rawBytes": {
-      "actual": 52305,
+      "actual": 52443,
       "unit": "bytes",
       "category": "browser-javascript",
       "owner": "webpack:core-initial"
     },
     "bundler.webpack.coreInitial.wasm.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "webpack:core-initial"
     },
     "bundler.webpack.coreInitial.wasm.gzipBytes": {
-      "actual": 504220,
+      "actual": 506190,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "webpack:core-initial"
     },
     "bundler.webpack.coreInitial.wasm.rawBytes": {
-      "actual": 1219411,
+      "actual": 1222977,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "webpack:core-initial"
     },
     "bundler.webpack.engineFamiliesAsync.wasm.brotliBytes": {
-      "actual": 238006,
+      "actual": 238310,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "webpack:engine-families-async"
     },
     "bundler.webpack.engineFamiliesAsync.wasm.gzipBytes": {
-      "actual": 280279,
+      "actual": 280398,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "webpack:engine-families-async"
     },
     "bundler.webpack.engineFamiliesAsync.wasm.rawBytes": {
-      "actual": 688645,
+      "actual": 685359,
       "unit": "bytes",
       "category": "browser-wasm",
       "owner": "webpack:engine-families-async"
@@ -896,7 +824,7 @@
       "owner": "webpack:worker-async"
     },
     "closure.core-charts.logicalBytes": {
-      "actual": 6782316,
+      "actual": 6788441,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "core-charts"
@@ -926,7 +854,7 @@
       "owner": "core-formula-assist"
     },
     "closure.core-formula-assist.logicalBytes": {
-      "actual": 6796727,
+      "actual": 6802852,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "core-formula-assist"
@@ -956,7 +884,7 @@
       "owner": "core-queries"
     },
     "closure.core-queries.logicalBytes": {
-      "actual": 7158829,
+      "actual": 7164975,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "core-queries"
@@ -980,7 +908,7 @@
       "owner": "core-xlsx"
     },
     "closure.core-xlsx.logicalBytes": {
-      "actual": 7251825,
+      "actual": 7257950,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "core-xlsx"
@@ -1004,7 +932,7 @@
       "owner": "core"
     },
     "closure.core.logicalBytes": {
-      "actual": 6713938,
+      "actual": 6720063,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "core"
@@ -1034,7 +962,7 @@
       "owner": "react"
     },
     "closure.react.logicalBytes": {
-      "actual": 6911098,
+      "actual": 6917252,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "react"
@@ -1064,7 +992,7 @@
       "owner": "svelte"
     },
     "closure.svelte.logicalBytes": {
-      "actual": 11772013,
+      "actual": 11778167,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "svelte"
@@ -1094,7 +1022,7 @@
       "owner": "vue"
     },
     "closure.vue.logicalBytes": {
-      "actual": 23598448,
+      "actual": 23604602,
       "unit": "bytes",
       "category": "install-closure",
       "owner": "vue"
@@ -1352,91 +1280,91 @@
       "owner": "@sheetwrite/core/styles/tabs.css"
     },
     "engine.array.brotliBytes": {
-      "actual": 20428,
+      "actual": 20466,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/array.wasm"
     },
     "engine.database.brotliBytes": {
-      "actual": 2771,
+      "actual": 2749,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/database.wasm"
     },
     "engine.dates.brotliBytes": {
-      "actual": 2865,
+      "actual": 2962,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/dates.wasm"
     },
     "engine.engineering.brotliBytes": {
-      "actual": 13191,
+      "actual": 13308,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/engineering.wasm"
     },
     "engine.finance.brotliBytes": {
-      "actual": 14364,
+      "actual": 13155,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/finance.wasm"
     },
     "engine.firstLoad.brotliBytes": {
-      "actual": 398328,
+      "actual": 400789,
       "unit": "bytes",
       "category": "engine-first-load",
       "owner": "@sheetwrite/wasm"
     },
     "engine.functions.brotliBytes": {
-      "actual": 2178,
+      "actual": 2183,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/functions.wasm"
     },
     "engine.lambda.brotliBytes": {
-      "actual": 8008,
+      "actual": 8124,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/lambda.wasm"
     },
     "engine.math.brotliBytes": {
-      "actual": 13574,
+      "actual": 13582,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/math.wasm"
     },
     "engine.memory.brotliBytes": {
-      "actual": 23960,
+      "actual": 24853,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/memory.wasm"
     },
     "engine.pivot.brotliBytes": {
-      "actual": 70063,
+      "actual": 70219,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/pivot.wasm"
     },
     "engine.primary.brotliBytes": {
-      "actual": 387446,
+      "actual": 389903,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/sheetwrite_wasm_bg.wasm"
     },
     "engine.stats.brotliBytes": {
-      "actual": 23961,
+      "actual": 23801,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/stats.wasm"
     },
     "engine.text.brotliBytes": {
-      "actual": 32397,
+      "actual": 32622,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/text.wasm"
     },
     "engine.xlsx.brotliBytes": {
-      "actual": 10246,
+      "actual": 10286,
       "unit": "bytes",
       "category": "engine-module",
       "owner": "@sheetwrite/wasm/pkg/families/xlsx.wasm"
@@ -1508,13 +1436,13 @@
       "owner": "@sheetwrite/charts"
     },
     "package.@sheetwrite/core.assetsBytes": {
-      "actual": 41946,
+      "actual": 42656,
       "unit": "bytes",
       "category": "package-unpacked-assets",
       "owner": "@sheetwrite/core"
     },
     "package.@sheetwrite/core.cssBytes": {
-      "actual": 181679,
+      "actual": 185881,
       "unit": "bytes",
       "category": "package-unpacked-css",
       "owner": "@sheetwrite/core"
@@ -1538,7 +1466,7 @@
       "owner": "@sheetwrite/core"
     },
     "package.@sheetwrite/core.metadataBytes": {
-      "actual": 13298,
+      "actual": 13402,
       "unit": "bytes",
       "category": "package-unpacked-metadata",
       "owner": "@sheetwrite/core"
@@ -1556,13 +1484,13 @@
       "owner": "@sheetwrite/core"
     },
     "package.@sheetwrite/core.tarballBytes": {
-      "actual": 886749,
+      "actual": 887807,
       "unit": "bytes",
       "category": "package-tarball",
       "owner": "@sheetwrite/core"
     },
     "package.@sheetwrite/core.unpackedBytes": {
-      "actual": 3736043,
+      "actual": 3741059,
       "unit": "bytes",
       "category": "package-unpacked",
       "owner": "@sheetwrite/core"
@@ -1670,7 +1598,7 @@
       "owner": "@sheetwrite/queries"
     },
     "package.@sheetwrite/queries.metadataBytes": {
-      "actual": 12068,
+      "actual": 12089,
       "unit": "bytes",
       "category": "package-unpacked-metadata",
       "owner": "@sheetwrite/queries"
@@ -1688,13 +1616,13 @@
       "owner": "@sheetwrite/queries"
     },
     "package.@sheetwrite/queries.tarballBytes": {
-      "actual": 161122,
+      "actual": 161133,
       "unit": "bytes",
       "category": "package-tarball",
       "owner": "@sheetwrite/queries"
     },
     "package.@sheetwrite/queries.unpackedBytes": {
-      "actual": 444891,
+      "actual": 444912,
       "unit": "bytes",
       "category": "package-unpacked",
       "owner": "@sheetwrite/queries"
@@ -1736,7 +1664,7 @@
       "owner": "@sheetwrite/react"
     },
     "package.@sheetwrite/react.metadataBytes": {
-      "actual": 8298,
+      "actual": 8327,
       "unit": "bytes",
       "category": "package-unpacked-metadata",
       "owner": "@sheetwrite/react"
@@ -1754,13 +1682,13 @@
       "owner": "@sheetwrite/react"
     },
     "package.@sheetwrite/react.tarballBytes": {
-      "actual": 8157,
+      "actual": 8166,
       "unit": "bytes",
       "category": "package-tarball",
       "owner": "@sheetwrite/react"
     },
     "package.@sheetwrite/react.unpackedBytes": {
-      "actual": 25556,
+      "actual": 25585,
       "unit": "bytes",
       "category": "package-unpacked",
       "owner": "@sheetwrite/react"
@@ -1802,7 +1730,7 @@
       "owner": "@sheetwrite/svelte"
     },
     "package.@sheetwrite/svelte.metadataBytes": {
-      "actual": 7638,
+      "actual": 7667,
       "unit": "bytes",
       "category": "package-unpacked-metadata",
       "owner": "@sheetwrite/svelte"
@@ -1820,13 +1748,13 @@
       "owner": "@sheetwrite/svelte"
     },
     "package.@sheetwrite/svelte.tarballBytes": {
-      "actual": 8224,
+      "actual": 8228,
       "unit": "bytes",
       "category": "package-tarball",
       "owner": "@sheetwrite/svelte"
     },
     "package.@sheetwrite/svelte.unpackedBytes": {
-      "actual": 23213,
+      "actual": 23242,
       "unit": "bytes",
       "category": "package-unpacked",
       "owner": "@sheetwrite/svelte"
@@ -1868,7 +1796,7 @@
       "owner": "@sheetwrite/vue"
     },
     "package.@sheetwrite/vue.metadataBytes": {
-      "actual": 7842,
+      "actual": 7871,
       "unit": "bytes",
       "category": "package-unpacked-metadata",
       "owner": "@sheetwrite/vue"
@@ -1886,13 +1814,13 @@
       "owner": "@sheetwrite/vue"
     },
     "package.@sheetwrite/vue.tarballBytes": {
-      "actual": 8654,
+      "actual": 8656,
       "unit": "bytes",
       "category": "package-tarball",
       "owner": "@sheetwrite/vue"
     },
     "package.@sheetwrite/vue.unpackedBytes": {
-      "actual": 25972,
+      "actual": 26001,
       "unit": "bytes",
       "category": "package-unpacked",
       "owner": "@sheetwrite/vue"
@@ -1916,7 +1844,7 @@
       "owner": "@sheetwrite/wasm"
     },
     "package.@sheetwrite/wasm.declarationsBytes": {
-      "actual": 103669,
+      "actual": 104198,
       "unit": "bytes",
       "category": "package-unpacked-declarations",
       "owner": "@sheetwrite/wasm"
@@ -1934,13 +1862,13 @@
       "owner": "@sheetwrite/wasm"
     },
     "package.@sheetwrite/wasm.metadataBytes": {
-      "actual": 8547,
+      "actual": 8601,
       "unit": "bytes",
       "category": "package-unpacked-metadata",
       "owner": "@sheetwrite/wasm"
     },
     "package.@sheetwrite/wasm.runtimeJsBytes": {
-      "actual": 119003,
+      "actual": 119242,
       "unit": "bytes",
       "category": "package-unpacked-runtime-js",
       "owner": "@sheetwrite/wasm"
@@ -1952,19 +1880,19 @@
       "owner": "@sheetwrite/wasm"
     },
     "package.@sheetwrite/wasm.tarballBytes": {
-      "actual": 849833,
+      "actual": 852102,
       "unit": "bytes",
       "category": "package-tarball",
       "owner": "@sheetwrite/wasm"
     },
     "package.@sheetwrite/wasm.unpackedBytes": {
-      "actual": 2181153,
+      "actual": 2182262,
       "unit": "bytes",
       "category": "package-unpacked",
       "owner": "@sheetwrite/wasm"
     },
     "package.@sheetwrite/wasm.wasmBytes": {
-      "actual": 1949934,
+      "actual": 1950221,
       "unit": "bytes",
       "category": "package-unpacked-wasm",
       "owner": "@sheetwrite/wasm"
@@ -2055,15 +1983,15 @@
     },
     {
       "name": "@sheetwrite/core",
-      "tarballBytes": 886749,
-      "unpackedBytes": 3736043,
+      "tarballBytes": 887807,
+      "unpackedBytes": 3741059,
       "fileCount": 395,
       "categories": {
-        "assets": 41946,
-        "css": 181679,
+        "assets": 42656,
+        "css": 185881,
         "declarations": 686708,
         "maps": 0,
-        "metadata": 13298,
+        "metadata": 13402,
         "runtime-js": 2812412,
         "runtime-source": 0,
         "wasm": 0
@@ -2087,15 +2015,15 @@
     },
     {
       "name": "@sheetwrite/queries",
-      "tarballBytes": 161122,
-      "unpackedBytes": 444891,
+      "tarballBytes": 161133,
+      "unpackedBytes": 444912,
       "fileCount": 24,
       "categories": {
         "assets": 0,
         "css": 0,
         "declarations": 28011,
         "maps": 0,
-        "metadata": 12068,
+        "metadata": 12089,
         "runtime-js": 91683,
         "runtime-source": 0,
         "wasm": 313129
@@ -2103,15 +2031,15 @@
     },
     {
       "name": "@sheetwrite/react",
-      "tarballBytes": 8157,
-      "unpackedBytes": 25556,
+      "tarballBytes": 8166,
+      "unpackedBytes": 25585,
       "fileCount": 16,
       "categories": {
         "assets": 0,
         "css": 507,
         "declarations": 6330,
         "maps": 0,
-        "metadata": 8298,
+        "metadata": 8327,
         "runtime-js": 10421,
         "runtime-source": 0,
         "wasm": 0
@@ -2119,15 +2047,15 @@
     },
     {
       "name": "@sheetwrite/svelte",
-      "tarballBytes": 8224,
-      "unpackedBytes": 23213,
+      "tarballBytes": 8228,
+      "unpackedBytes": 23242,
       "fileCount": 20,
       "categories": {
         "assets": 0,
         "css": 507,
         "declarations": 1535,
         "maps": 0,
-        "metadata": 7638,
+        "metadata": 7667,
         "runtime-js": 0,
         "runtime-source": 13533,
         "wasm": 0
@@ -2135,15 +2063,15 @@
     },
     {
       "name": "@sheetwrite/vue",
-      "tarballBytes": 8654,
-      "unpackedBytes": 25972,
+      "tarballBytes": 8656,
+      "unpackedBytes": 26001,
       "fileCount": 16,
       "categories": {
         "assets": 0,
         "css": 507,
         "declarations": 8687,
         "maps": 0,
-        "metadata": 7842,
+        "metadata": 7871,
         "runtime-js": 8936,
         "runtime-source": 0,
         "wasm": 0
@@ -2151,18 +2079,18 @@
     },
     {
       "name": "@sheetwrite/wasm",
-      "tarballBytes": 849833,
-      "unpackedBytes": 2181153,
+      "tarballBytes": 852102,
+      "unpackedBytes": 2182262,
       "fileCount": 35,
       "categories": {
         "assets": 0,
         "css": 0,
-        "declarations": 103669,
+        "declarations": 104198,
         "maps": 0,
-        "metadata": 8547,
-        "runtime-js": 119003,
+        "metadata": 8601,
+        "runtime-js": 119242,
         "runtime-source": 0,
-        "wasm": 1949934
+        "wasm": 1950221
       }
     },
     {
@@ -2186,13 +2114,13 @@
     {
       "name": "core",
       "packageCount": 3,
-      "logicalBytes": 6713938,
+      "logicalBytes": 6720063,
       "packages": ["@sheetwrite/core@0.7.4", "@sheetwrite/wasm@0.7.4", "fflate@0.8.3"]
     },
     {
       "name": "core-charts",
       "packageCount": 4,
-      "logicalBytes": 6782316,
+      "logicalBytes": 6788441,
       "packages": [
         "@sheetwrite/charts@0.7.4",
         "@sheetwrite/core@0.7.4",
@@ -2203,7 +2131,7 @@
     {
       "name": "core-formula-assist",
       "packageCount": 4,
-      "logicalBytes": 6796727,
+      "logicalBytes": 6802852,
       "packages": [
         "@sheetwrite/core@0.7.4",
         "@sheetwrite/formula-assist@0.7.4",
@@ -2214,7 +2142,7 @@
     {
       "name": "core-queries",
       "packageCount": 4,
-      "logicalBytes": 7158829,
+      "logicalBytes": 7164975,
       "packages": [
         "@sheetwrite/core@0.7.4",
         "@sheetwrite/queries@0.7.4",
@@ -2225,7 +2153,7 @@
     {
       "name": "core-xlsx",
       "packageCount": 4,
-      "logicalBytes": 7251825,
+      "logicalBytes": 7257950,
       "packages": [
         "@sheetwrite/core@0.7.4",
         "@sheetwrite/wasm@0.7.4",
@@ -2236,7 +2164,7 @@
     {
       "name": "react",
       "packageCount": 5,
-      "logicalBytes": 6911098,
+      "logicalBytes": 6917252,
       "packages": [
         "@sheetwrite/core@0.7.4",
         "@sheetwrite/react@0.7.4",
@@ -2248,7 +2176,7 @@
     {
       "name": "svelte",
       "packageCount": 24,
-      "logicalBytes": 11772013,
+      "logicalBytes": 11778167,
       "packages": [
         "@jridgewell/gen-mapping@0.3.13",
         "@jridgewell/remapping@2.3.5",
@@ -2279,7 +2207,7 @@
     {
       "name": "vue",
       "packageCount": 27,
-      "logicalBytes": 23598448,
+      "logicalBytes": 23604602,
       "packages": [
         "@babel/helper-string-parser@7.29.7",
         "@babel/helper-validator-identifier@7.29.7",
@@ -2342,8 +2270,8 @@
               "sha256": "2c752a401191671d5bbbe7514f5828bbb0a7cc50bfbe77ddaf1b1ccba4412ed2"
             },
             {
-              "path": "test/bundler-fixtures/next/.next/static/chunks/59-da27ca7fa2e06d6a.js",
-              "sha256": "b0c269fdb843908fafcb6ad4fde89193e8d4c9f295174e1da4e26c7808378f0d"
+              "path": "test/bundler-fixtures/next/.next/static/chunks/59-86bd2365d04968b5.js",
+              "sha256": "c4da95919373cde1d2b98e9d876d24ff9e2d49b931bba176829cebc2c14bd693"
             },
             {
               "path": "test/bundler-fixtures/next/.next/static/chunks/76ee852d-198e6e902f3a6e63.js",
@@ -2366,7 +2294,7 @@
               "sha256": "d81ab7aaa08527cba4f9dcd063e66d0a754097d33ac7e86e0869389a0169cd2e"
             }
           ],
-          "generatedBytes": 1362278,
+          "generatedBytes": 1362412,
           "modules": [
             {
               "id": "@sheetwrite/core/dist/a1.js",
@@ -2381,8 +2309,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 2094,
-              "gzipBytes": 1006,
-              "brotliBytes": 827
+              "gzipBytes": 1005,
+              "brotliBytes": 826
             },
             {
               "id": "@sheetwrite/core/dist/aria-mirror.js",
@@ -2462,7 +2390,7 @@
               "attribution": "source-map",
               "rawBytes": 219,
               "gzipBytes": 186,
-              "brotliBytes": 154
+              "brotliBytes": 147
             },
             {
               "id": "@sheetwrite/core/dist/chart-definition.js",
@@ -2485,8 +2413,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 29164,
-              "gzipBytes": 10124,
-              "brotliBytes": 9212
+              "gzipBytes": 10123,
+              "brotliBytes": 9214
             },
             {
               "id": "@sheetwrite/core/dist/clipboard.js",
@@ -2516,9 +2444,9 @@
               "id": "@sheetwrite/core/dist/command-icons.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 143,
-              "gzipBytes": 134,
-              "brotliBytes": 84
+              "rawBytes": 133,
+              "gzipBytes": 127,
+              "brotliBytes": 80
             },
             {
               "id": "@sheetwrite/core/dist/conditional-format.js",
@@ -2669,8 +2597,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 626,
-              "gzipBytes": 363,
-              "brotliBytes": 311
+              "gzipBytes": 364,
+              "brotliBytes": 314
             },
             {
               "id": "@sheetwrite/core/dist/editor.js",
@@ -2678,7 +2606,7 @@
               "attribution": "source-map",
               "rawBytes": 8714,
               "gzipBytes": 2890,
-              "brotliBytes": 2568
+              "brotliBytes": 2571
             },
             {
               "id": "@sheetwrite/core/dist/engine.js",
@@ -2724,17 +2652,17 @@
               "id": "@sheetwrite/core/dist/fill-controller.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 6041,
-              "gzipBytes": 2556,
-              "brotliBytes": 2327
+              "rawBytes": 6032,
+              "gzipBytes": 2552,
+              "brotliBytes": 2319
             },
             {
               "id": "@sheetwrite/core/dist/fill-series.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 4637,
-              "gzipBytes": 1989,
-              "brotliBytes": 1852
+              "rawBytes": 4646,
+              "gzipBytes": 1991,
+              "brotliBytes": 1854
             },
             {
               "id": "@sheetwrite/core/dist/focus-exit.js",
@@ -2773,8 +2701,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 2248,
-              "gzipBytes": 1119,
-              "brotliBytes": 1019
+              "gzipBytes": 1120,
+              "brotliBytes": 1013
             },
             {
               "id": "@sheetwrite/core/dist/formula-token-kinds.js",
@@ -2804,9 +2732,9 @@
               "id": "@sheetwrite/core/dist/geometry-layout-controller.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 8533,
-              "gzipBytes": 2419,
-              "brotliBytes": 2224
+              "rawBytes": 8524,
+              "gzipBytes": 2417,
+              "brotliBytes": 2216
             },
             {
               "id": "@sheetwrite/core/dist/grid-constants.js",
@@ -2852,17 +2780,17 @@
               "id": "@sheetwrite/core/dist/icons/resolve.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 320,
-              "gzipBytes": 246,
-              "brotliBytes": 205
+              "rawBytes": 330,
+              "gzipBytes": 249,
+              "brotliBytes": 206
             },
             {
               "id": "@sheetwrite/core/dist/interaction-sessions.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 36666,
-              "gzipBytes": 10411,
-              "brotliBytes": 9426
+              "rawBytes": 36663,
+              "gzipBytes": 10405,
+              "brotliBytes": 9429
             },
             {
               "id": "@sheetwrite/core/dist/json-bytes.js",
@@ -2926,15 +2854,15 @@
               "attribution": "source-map",
               "rawBytes": 12086,
               "gzipBytes": 4572,
-              "brotliBytes": 4170
+              "brotliBytes": 4172
             },
             {
               "id": "@sheetwrite/core/dist/object-layer.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 11761,
-              "gzipBytes": 4124,
-              "brotliBytes": 3679
+              "gzipBytes": 4123,
+              "brotliBytes": 3678
             },
             {
               "id": "@sheetwrite/core/dist/overlay-painter.js",
@@ -3013,8 +2941,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 15235,
-              "gzipBytes": 4273,
-              "brotliBytes": 3918
+              "gzipBytes": 4274,
+              "brotliBytes": 3919
             },
             {
               "id": "@sheetwrite/core/dist/reference.js",
@@ -3028,9 +2956,9 @@
               "id": "@sheetwrite/core/dist/resize.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 134,
+              "rawBytes": 137,
               "gzipBytes": 133,
-              "brotliBytes": 107
+              "brotliBytes": 109
             },
             {
               "id": "@sheetwrite/core/dist/resource-accounting.js",
@@ -3045,8 +2973,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 3361,
-              "gzipBytes": 1736,
-              "brotliBytes": 1605
+              "gzipBytes": 1735,
+              "brotliBytes": 1602
             },
             {
               "id": "@sheetwrite/core/dist/restore-block.js",
@@ -3118,7 +3046,7 @@
               "attribution": "source-map",
               "rawBytes": 3874,
               "gzipBytes": 1330,
-              "brotliBytes": 1213
+              "brotliBytes": 1214
             },
             {
               "id": "@sheetwrite/core/dist/sheet-commands.js",
@@ -3173,8 +3101,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 529,
-              "gzipBytes": 333,
-              "brotliBytes": 295
+              "gzipBytes": 332,
+              "brotliBytes": 296
             },
             {
               "id": "@sheetwrite/core/dist/store.js",
@@ -3196,9 +3124,9 @@
               "id": "@sheetwrite/core/dist/store/data-engine.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 77215,
-              "gzipBytes": 21643,
-              "brotliBytes": 18973
+              "rawBytes": 77205,
+              "gzipBytes": 21642,
+              "brotliBytes": 18969
             },
             {
               "id": "@sheetwrite/core/dist/store/engine-hidden-rows.js",
@@ -3213,7 +3141,7 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 665,
-              "gzipBytes": 414,
+              "gzipBytes": 413,
               "brotliBytes": 366
             },
             {
@@ -3252,9 +3180,9 @@
               "id": "@sheetwrite/core/dist/store/permute-rows.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 1668,
-              "gzipBytes": 735,
-              "brotliBytes": 669
+              "rawBytes": 1669,
+              "gzipBytes": 734,
+              "brotliBytes": 666
             },
             {
               "id": "@sheetwrite/core/dist/store/pivot-status.js",
@@ -3300,9 +3228,9 @@
               "id": "@sheetwrite/core/dist/store/validation-reads.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 1556,
-              "gzipBytes": 796,
-              "brotliBytes": 735
+              "rawBytes": 1565,
+              "gzipBytes": 803,
+              "brotliBytes": 738
             },
             {
               "id": "@sheetwrite/core/dist/store/view-patches.js",
@@ -3420,9 +3348,9 @@
               "id": "@sheetwrite/core/dist/virtualization.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
-              "rawBytes": 458,
-              "gzipBytes": 240,
-              "brotliBytes": 213
+              "rawBytes": 467,
+              "gzipBytes": 243,
+              "brotliBytes": 214
             },
             {
               "id": "@sheetwrite/core/dist/visible-cells.js",
@@ -3508,9 +3436,9 @@
               "id": "@sheetwrite/wasm/pkg/sheetwrite_wasm_factory.js",
               "owner": "@sheetwrite/wasm",
               "attribution": "source-map",
-              "rawBytes": 36244,
-              "gzipBytes": 7485,
-              "brotliBytes": 6429
+              "rawBytes": 36378,
+              "gzipBytes": 7496,
+              "brotliBytes": 6426
             },
             {
               "id": "@sheetwrite/wasm/pkg/sheetwrite_wasm.js",
@@ -5065,14 +4993,14 @@
           "sha256": "47e14ca57d2e1aeaeb853df51499aa8468584e3fd99383cc3d01644087cfae33"
         },
         {
-          "path": "test/bundler-fixtures/next/.next/static/chunks/59-da27ca7fa2e06d6a.js",
+          "path": "test/bundler-fixtures/next/.next/static/chunks/59-86bd2365d04968b5.js",
           "kind": "javascript",
           "owner": "shared:core-initial+core-attribution-initial",
           "roles": ["core-attribution-initial", "core-initial"],
-          "rawBytes": 799940,
-          "gzipBytes": 240539,
-          "brotliBytes": 195511,
-          "sha256": "b0c269fdb843908fafcb6ad4fde89193e8d4c9f295174e1da4e26c7808378f0d"
+          "rawBytes": 800074,
+          "gzipBytes": 240545,
+          "brotliBytes": 195650,
+          "sha256": "c4da95919373cde1d2b98e9d876d24ff9e2d49b931bba176829cebc2c14bd693"
         },
         {
           "path": "test/bundler-fixtures/next/.next/static/chunks/63.133be23a9df0d698.js",
@@ -5335,167 +5263,27 @@
           "sha256": "d81ab7aaa08527cba4f9dcd063e66d0a754097d33ac7e86e0869389a0169cd2e"
         },
         {
-          "path": "test/bundler-fixtures/next/.next/static/css/7c24b105a64d0876.css",
+          "path": "test/bundler-fixtures/next/.next/static/css/4632d82f07e765d1.css",
           "kind": "css",
           "owner": "shared:core-initial+core-attribution-initial",
           "roles": ["core-attribution-initial", "core-initial"],
-          "rawBytes": 64767,
-          "gzipBytes": 9037,
-          "brotliBytes": 7957,
-          "sha256": "2ff533cb185c5bddbed7a327035b963faa15c68711d031c0f9e3845a640f4812"
+          "rawBytes": 67241,
+          "gzipBytes": 9364,
+          "brotliBytes": 8267,
+          "sha256": "4447d67ee5fb6159f2cf0c20595c56aa6f1e460f991f88ce34664c07833fcfa4"
         },
         {
-          "path": "test/bundler-fixtures/next/.next/static/css/c4f34de5f8875735.css",
+          "path": "test/bundler-fixtures/next/.next/static/css/8adcf48c90ede90c.css",
           "kind": "css",
           "owner": "shared:core-initial+core-attribution-initial",
           "roles": ["core-attribution-initial", "core-initial"],
-          "rawBytes": 56322,
-          "gzipBytes": 8738,
-          "brotliBytes": 7788,
-          "sha256": "f29460fb3c08a6d9dd60c431600ea6e81e37338e0f5fb87c751ae3189120741c"
+          "rawBytes": 56653,
+          "gzipBytes": 8805,
+          "brotliBytes": 7861,
+          "sha256": "6f160b0d8a125f2cd79c136ca6a6e3332bee489c9a3334d09ea00b999286c700"
         },
         {
-          "path": "test/bundler-fixtures/next/.next/static/media/array.a39c7e6b.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 55556,
-          "gzipBytes": 23719,
-          "brotliBytes": 20428,
-          "sha256": "f198f963df13d20386cd67ace656a6883ac7f16cb83a67d0a12279827c200b27"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/database.04eb1490.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 6102,
-          "gzipBytes": 2985,
-          "brotliBytes": 2771,
-          "sha256": "a6f9bb82ae30e957854a4ae2370b093a0b557325e21160f85f69b458d998bc5e"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/dates.b10d86da.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 6618,
-          "gzipBytes": 3112,
-          "brotliBytes": 2865,
-          "sha256": "6f903bb0f5b2cfebaaf8af1d4c2aff0e976f1617fb74d13dcdd804672109cc76"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/engineering.1e3dc7c3.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 33840,
-          "gzipBytes": 14714,
-          "brotliBytes": 13191,
-          "sha256": "a3b7dbccb80b69d283394506d8e4cef429df426b4cf20e5dcf5afb57fe3b941d"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/finance.b6b679e9.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 45929,
-          "gzipBytes": 16928,
-          "brotliBytes": 14364,
-          "sha256": "7ffa8a002b20203fd4cb364e14f8b5c3208ec3887e98038be9f1e8376345f6e7"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/functions.39e222ae.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 4798,
-          "gzipBytes": 2407,
-          "brotliBytes": 2178,
-          "sha256": "0be9c184b267aa4e594fe8bbe6e45960a41bfe0b65e01430aaa0b8e6ef260250"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/lambda.2aa8a470.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 23140,
-          "gzipBytes": 9233,
-          "brotliBytes": 8008,
-          "sha256": "4a04d8c25e907b4790ce047aced9e7b7b8bed981ff3ecc6dc1476e76502be3d3"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/math.aa70d5e7.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 35559,
-          "gzipBytes": 15091,
-          "brotliBytes": 13574,
-          "sha256": "bea15c4b2e21c0eac7d35a3db93bef7f7b674a189cb56344bc29575341220631"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/memory.96242391.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 80445,
-          "gzipBytes": 28752,
-          "brotliBytes": 23960,
-          "sha256": "5139212c8c79b11d7703689919856baae3b901e8466747a57d0353d0f23cc0b3"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/pivot.9569add6.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 200960,
-          "gzipBytes": 85374,
-          "brotliBytes": 70063,
-          "sha256": "5fe14e3116951fbfca3dbbac9cea11b571ae5a55d78a45ce212d4921cc7390b3"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/sheetwrite_wasm_bg.149c258a.wasm",
-          "kind": "wasm",
-          "owner": "core-initial",
-          "roles": ["core-initial"],
-          "rawBytes": 1219411,
-          "gzipBytes": 504220,
-          "brotliBytes": 387446,
-          "sha256": "dfacfd25c1b6b5a6b254015345acabd8679deb9c7f8802233bc61bd26d6a0ce2"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/stats.a4ad8a35.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 77354,
-          "gzipBytes": 28105,
-          "brotliBytes": 23961,
-          "sha256": "093a92eb18a82bd3f30bbe5f8fc852598260631e677b01eac9008c646d9ef4ad"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/text.f1bf763f.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 89595,
-          "gzipBytes": 37904,
-          "brotliBytes": 32397,
-          "sha256": "e156fef002501d57d6a512077736177c486c1f0830fd3ef45d12e9208d35518c"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/media/xlsx.1ce4d239.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 28749,
-          "gzipBytes": 11955,
-          "brotliBytes": 10246,
-          "sha256": "691b87a1622546a0dbe5bb6ecad62c74f8ccad974520c4a584af432389a21562"
-        },
-        {
-          "path": "test/bundler-fixtures/next/.next/static/YD-FC7SWVB1Wv9fSgriB3/_buildManifest.js",
+          "path": "test/bundler-fixtures/next/.next/static/ftR3tHKCgbGdhYcMcUXKe/_buildManifest.js",
           "kind": "javascript",
           "owner": "next-async",
           "roles": ["next-async"],
@@ -5505,7 +5293,7 @@
           "sha256": "9de87d6d2d392f8791be55e547eb3eb7764d034dcc178ed624a3c5a339f35807"
         },
         {
-          "path": "test/bundler-fixtures/next/.next/static/YD-FC7SWVB1Wv9fSgriB3/_ssgManifest.js",
+          "path": "test/bundler-fixtures/next/.next/static/ftR3tHKCgbGdhYcMcUXKe/_ssgManifest.js",
           "kind": "javascript",
           "owner": "next-async",
           "roles": ["next-async"],
@@ -5513,6 +5301,146 @@
           "gzipBytes": 64,
           "brotliBytes": 67,
           "sha256": "678f6ce2cb80b1fe72fc67e7412be6e2ab6ada083111b64f7c40d35e3cba5e00"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/array.57f22359.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 56494,
+          "gzipBytes": 23857,
+          "brotliBytes": 20466,
+          "sha256": "a70eff5b25698a6494c97dc22c22e479e88be2e7d5e13f85d31921555b9b0493"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/database.caf31e2c.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 6074,
+          "gzipBytes": 2978,
+          "brotliBytes": 2749,
+          "sha256": "d5581e538ab9f6ebb838043abbfd8e8001599c2349584e4e9393fa987128bca0"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/dates.f67ee7c4.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 6982,
+          "gzipBytes": 3224,
+          "brotliBytes": 2962,
+          "sha256": "916583e65af52b883cae8c174356df26ba94baf82fcfba3b97bb4ed3c660cda1"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/engineering.40488c55.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 34789,
+          "gzipBytes": 14884,
+          "brotliBytes": 13308,
+          "sha256": "9c72792db4493a6f98ef8314ae655aa03b464bee889a960752ee92f18761521d"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/finance.ab950184.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 41204,
+          "gzipBytes": 15500,
+          "brotliBytes": 13155,
+          "sha256": "d00fd17b5f9f8becbe185afafe09a212de9563d68b77cacee633a01e40d138a5"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/functions.18d6e120.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 4566,
+          "gzipBytes": 2353,
+          "brotliBytes": 2183,
+          "sha256": "0c47c242beb17ead3fd8de50705c99bcd67b8de827ecf0359babce00e5625597"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/lambda.5dd9f6fd.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 23591,
+          "gzipBytes": 9450,
+          "brotliBytes": 8124,
+          "sha256": "7bed07496f4a21503f290f1c03971c05070f063472f65c51b5816c77383eb65b"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/math.9eb43534.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 35448,
+          "gzipBytes": 15125,
+          "brotliBytes": 13582,
+          "sha256": "8c994d56488329303aaaefc0d367644918f990223ede013b7233d3fab8a66870"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/memory.1981ed5d.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 80357,
+          "gzipBytes": 29712,
+          "brotliBytes": 24853,
+          "sha256": "dfd79f36a8241ccbfab800df5129cf7db08c0220bc53e899298c9fbabb1d7778"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/pivot.8ce8e68e.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 200901,
+          "gzipBytes": 85308,
+          "brotliBytes": 70219,
+          "sha256": "2c3dab3bd5141dfffb5b7610859f8b873a8d7f511f2272142eb1b21652acc742"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/sheetwrite_wasm_bg.5037ef84.wasm",
+          "kind": "wasm",
+          "owner": "core-initial",
+          "roles": ["core-initial"],
+          "rawBytes": 1222977,
+          "gzipBytes": 506190,
+          "brotliBytes": 389903,
+          "sha256": "dec89b7c0d4e82319619dede6dc513ba5f5f71acbe741f464a83ca3fc59c978a"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/stats.3cec0103.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 76276,
+          "gzipBytes": 27830,
+          "brotliBytes": 23801,
+          "sha256": "266f8bc6bad26eb82d19809d589a00a64b5c52088258a6ed3ffb58d891c1a964"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/text.8f371314.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 89782,
+          "gzipBytes": 38075,
+          "brotliBytes": 32622,
+          "sha256": "09a14a0a2ec04eeef3ffb4c809cde7133a8302ffa9d6d7a518492cd5273a3d37"
+        },
+        {
+          "path": "test/bundler-fixtures/next/.next/static/media/xlsx.1074aafd.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 28895,
+          "gzipBytes": 12102,
+          "brotliBytes": 10286,
+          "sha256": "c09d4b0c6441e83624aef7be6724b220d2bf51bd425957529e4320f31e5ea872"
         }
       ]
     },
@@ -5542,8 +5470,8 @@
               "sha256": "f31e1934acae00227aad6288c5b3042640b88a6d3580f77ce3dbdd5d29544a5a"
             },
             {
-              "path": "test/bundler-fixtures/vite/dist/assets/core-GXi6b-Mn.js",
-              "sha256": "c97c6240a24b80a4adcde1492dfb265e039dd5ee801d892f64a6cf9432a9e02b"
+              "path": "test/bundler-fixtures/vite/dist/assets/core-DJ48QL4R.js",
+              "sha256": "00e2448d4a06ba9b7e48bd3c5b16c5d9abbdb4d1c15e70af87da3f8455c8197f"
             },
             {
               "path": "test/bundler-fixtures/vite/dist/assets/engine-registry-BlYImwoo.js",
@@ -5554,8 +5482,8 @@
               "sha256": "2951890b4a9a10b4d7ee2b095e6ab5dc53e40cb3526b015d8cf8f3bd48d768b6"
             },
             {
-              "path": "test/bundler-fixtures/vite/dist/assets/grid-CZjj-DuD.js",
-              "sha256": "3a19b089b031a8297a67360d2337bfcef2c173e89cc3b43c8529ce92b2d73ba2"
+              "path": "test/bundler-fixtures/vite/dist/assets/grid-C2Jrryvj.js",
+              "sha256": "26a20ea1104b97a0881b67b9c31b0089b742a8b4f04be402addf745e4521c7a2"
             },
             {
               "path": "test/bundler-fixtures/vite/dist/assets/modulepreload-polyfill-B5Qt9EMX.js",
@@ -5566,11 +5494,11 @@
               "sha256": "d887044e7c17fd90344fc4f74f53cac686584daf2a458ab2136d36f1946e9ab6"
             },
             {
-              "path": "test/bundler-fixtures/vite/dist/assets/sheet-name-4vmbM-5J.js",
-              "sha256": "f3e5c6bdfab17c285f2aa95de0d836b722dd98bbfc2d929cf100a91e3d289faa"
+              "path": "test/bundler-fixtures/vite/dist/assets/sheet-name-DQNJMXvo.js",
+              "sha256": "b7be834a1924ff3c94880503dda69850a6d3dd6e87db91698e0cd5224f95e330"
             }
           ],
-          "generatedBytes": 916840,
+          "generatedBytes": 916976,
           "modules": [
             {
               "id": "@sheetwrite/core/dist/a1.js",
@@ -5770,7 +5698,7 @@
               "attribution": "source-map",
               "rawBytes": 427,
               "gzipBytes": 327,
-              "brotliBytes": 294
+              "brotliBytes": 292
             },
             {
               "id": "@sheetwrite/core/dist/data-model.js",
@@ -5778,7 +5706,7 @@
               "attribution": "source-map",
               "rawBytes": 4502,
               "gzipBytes": 1578,
-              "brotliBytes": 1425
+              "brotliBytes": 1426
             },
             {
               "id": "@sheetwrite/core/dist/datasource-controller.js",
@@ -5850,7 +5778,7 @@
               "attribution": "source-map",
               "rawBytes": 53373,
               "gzipBytes": 15848,
-              "brotliBytes": 14011
+              "brotliBytes": 14017
             },
             {
               "id": "@sheetwrite/core/dist/dom-overlay.js",
@@ -5961,8 +5889,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 823,
-              "gzipBytes": 419,
-              "brotliBytes": 362
+              "gzipBytes": 418,
+              "brotliBytes": 364
             },
             {
               "id": "@sheetwrite/core/dist/formula-references.js",
@@ -6033,8 +5961,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 101041,
-              "gzipBytes": 28806,
-              "brotliBytes": 25082
+              "gzipBytes": 28802,
+              "brotliBytes": 25063
             },
             {
               "id": "@sheetwrite/core/dist/history.js",
@@ -6065,16 +5993,16 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 37103,
-              "gzipBytes": 10647,
-              "brotliBytes": 9660
+              "gzipBytes": 10645,
+              "brotliBytes": 9648
             },
             {
               "id": "@sheetwrite/core/dist/json-bytes.js",
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 6015,
-              "gzipBytes": 2255,
-              "brotliBytes": 2052
+              "gzipBytes": 2253,
+              "brotliBytes": 2050
             },
             {
               "id": "@sheetwrite/core/dist/keymap.js",
@@ -6153,8 +6081,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 2151,
-              "gzipBytes": 925,
-              "brotliBytes": 857
+              "gzipBytes": 926,
+              "brotliBytes": 859
             },
             {
               "id": "@sheetwrite/core/dist/panels/pivot-model.js",
@@ -6290,7 +6218,7 @@
               "attribution": "source-map",
               "rawBytes": 5294,
               "gzipBytes": 2063,
-              "brotliBytes": 1824
+              "brotliBytes": 1825
             },
             {
               "id": "@sheetwrite/core/dist/scope.js",
@@ -6585,7 +6513,7 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 2379,
-              "gzipBytes": 1095,
+              "gzipBytes": 1096,
               "brotliBytes": 982
             },
             {
@@ -6649,8 +6577,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 6917,
-              "gzipBytes": 2743,
-              "brotliBytes": 2493
+              "gzipBytes": 2744,
+              "brotliBytes": 2502
             },
             {
               "id": "@sheetwrite/core/dist/worker-renderer.js",
@@ -6705,16 +6633,16 @@
               "owner": "@sheetwrite/wasm",
               "attribution": "source-map",
               "rawBytes": 1232,
-              "gzipBytes": 468,
-              "brotliBytes": 400
+              "gzipBytes": 470,
+              "brotliBytes": 429
             },
             {
               "id": "@sheetwrite/wasm/pkg/sheetwrite_wasm_factory.js",
               "owner": "@sheetwrite/wasm",
               "attribution": "source-map",
-              "rawBytes": 37119,
-              "gzipBytes": 7700,
-              "brotliBytes": 6657
+              "rawBytes": 37255,
+              "gzipBytes": 7708,
+              "brotliBytes": 6650
             },
             {
               "id": "@sheetwrite/wasm/pkg/sheetwrite_wasm.js",
@@ -6730,7 +6658,7 @@
               "attribution": "source-map",
               "rawBytes": 16181,
               "gzipBytes": 7328,
-              "brotliBytes": 6651
+              "brotliBytes": 6642
             },
             {
               "id": "fixture/src/main.ts",
@@ -6745,82 +6673,82 @@
               "owner": "vite:runtime",
               "attribution": "source-map",
               "rawBytes": 6013,
-              "gzipBytes": 2838,
-              "brotliBytes": 2343
+              "gzipBytes": 2833,
+              "brotliBytes": 2301
             }
           ]
         }
       ],
       "assets": [
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/addon-_pUDp9Tc.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/addon-D7YHTi20.js",
+          "kind": "javascript",
+          "owner": "shared:addons-async+addons-initial+charts-async",
+          "roles": ["addons-async", "addons-initial", "charts-async"],
+          "rawBytes": 1602,
+          "gzipBytes": 878,
+          "brotliBytes": 794,
+          "sha256": "57e15d3d3896ccb4f5f9534bb8143bf9438fc4a58e809e70763f3cafc2af5105"
+        },
+        {
+          "path": "test/bundler-fixtures/vite/dist/assets/addon-DuS2tR94.js",
           "kind": "javascript",
           "owner": "shared:addons-async+addons-initial+xlsx-async",
           "roles": ["addons-async", "addons-initial", "xlsx-async"],
           "rawBytes": 1535,
           "gzipBytes": 575,
-          "brotliBytes": 515,
-          "sha256": "2fdca95f5022860e58bff5667dfba8d4c7126f6294c861b860fa56ac6d8eebf6"
+          "brotliBytes": 520,
+          "sha256": "7289f9ad83d7e404c2039fe972f7fe63f5ac49fc299da9feabdc279e45b322c3"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/addon-DhwsccWW.js",
-          "kind": "javascript",
-          "owner": "shared:addons-async+addons-initial+charts-async",
-          "roles": ["addons-async", "addons-initial", "charts-async"],
-          "rawBytes": 1602,
-          "gzipBytes": 875,
-          "brotliBytes": 786,
-          "sha256": "31c997c0b46bd16364869182f52de764f4743ac21ff15816cc653ef543e1db3b"
-        },
-        {
-          "path": "test/bundler-fixtures/vite/dist/assets/addons-BGVF3j5j.js",
-          "kind": "javascript",
-          "owner": "addons-initial",
-          "roles": ["addons-initial"],
-          "rawBytes": 2152,
-          "gzipBytes": 1090,
-          "brotliBytes": 971,
-          "sha256": "5d507fe490101a0c04eec694b653431f5d52f5a3d4d8908b6b66f3c6f3e6a6dc"
-        },
-        {
-          "path": "test/bundler-fixtures/vite/dist/assets/addons-CzkPGVfw.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/addons-Ct4zA1P5.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 2087,
-          "gzipBytes": 972,
-          "brotliBytes": 872,
-          "sha256": "8eec66f6e630e769a28f478321dc79a4e7888ee88fb74e18dbb1c1d1ab615d44"
+          "gzipBytes": 971,
+          "brotliBytes": 878,
+          "sha256": "88d8029f870339ce40a15489bf04e4890176218c9be1449ca00b10ae3dcf3c67"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/array-W7X_KmMU.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/addons-qjNbFvC7.js",
+          "kind": "javascript",
+          "owner": "addons-initial",
+          "roles": ["addons-initial"],
+          "rawBytes": 2152,
+          "gzipBytes": 1089,
+          "brotliBytes": 975,
+          "sha256": "15c4cad90b7b714736e2f129188a25e75ceba51fb3a14b01c52effac0cb42767"
+        },
+        {
+          "path": "test/bundler-fixtures/vite/dist/assets/array-_grdoecA.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 55556,
-          "gzipBytes": 23719,
-          "brotliBytes": 20428,
-          "sha256": "f198f963df13d20386cd67ace656a6883ac7f16cb83a67d0a12279827c200b27"
+          "rawBytes": 56494,
+          "gzipBytes": 23857,
+          "brotliBytes": 20466,
+          "sha256": "a70eff5b25698a6494c97dc22c22e479e88be2e7d5e13f85d31921555b9b0493"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/autocomplete-CgD5Ru5M.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/autocomplete-DILabMrb.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 7360,
-          "gzipBytes": 3010,
-          "brotliBytes": 2686,
-          "sha256": "aac046d4904d1c939efb1a9108edc698ef44b58d4186d9f9acfe2d8fec117b0e"
+          "gzipBytes": 3009,
+          "brotliBytes": 2682,
+          "sha256": "7c1e873701188ba77c05d4ef54e15c2ea5467fd6e817c0534262adfd1a26cd39"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/autofilter-actions-aHKRtCpU.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/autofilter-actions-BCmYvNsH.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 27818,
-          "gzipBytes": 8920,
-          "brotliBytes": 8013,
-          "sha256": "41e6800f8c85d3b8d63696cf5200fbbbde6cee0590acf1b1b13373d6613b479c"
+          "gzipBytes": 8918,
+          "brotliBytes": 8010,
+          "sha256": "8b08943a5c35f6929cf78ddfb20149cd0520cb9d7d9e96722f454f486a7de7da"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/bridge-CpciiVHA.js",
@@ -6850,114 +6778,114 @@
           "sha256": "f31e1934acae00227aad6288c5b3042640b88a6d3580f77ce3dbdd5d29544a5a"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/chart-model-Dm4ClZQe.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/chart-model-DwGYl2wd.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 5527,
           "gzipBytes": 2514,
-          "brotliBytes": 2315,
-          "sha256": "35defeb65750e3dcd802174e076825cdf394da5dc2c137df33477da0fbdaf452"
+          "brotliBytes": 2316,
+          "sha256": "881282e61228d0621654601fa92533cc25d239f2055b91cc77bcf9a9c94d2fc3"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/charts-CNFbdUY0.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/charts-B0Hk4pdD.js",
           "kind": "javascript",
           "owner": "charts-loader-initial",
           "roles": ["charts-loader-initial"],
           "rawBytes": 702,
-          "gzipBytes": 456,
-          "brotliBytes": 386,
-          "sha256": "97f4cdf8ab59596c01b7a42859c443283d01df8dbcad9fe83515b496f8093334"
+          "gzipBytes": 460,
+          "brotliBytes": 384,
+          "sha256": "f7c1d7ce306e72a31af999205eeedb1cd3eaaac10aa7753eb7622249256f11b3"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/charts-live-CCQw5fPt.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/charts-live-BAVYa3J_.js",
           "kind": "javascript",
           "owner": "shared:addons-async+addons-initial+charts-async",
           "roles": ["addons-async", "addons-initial", "charts-async"],
           "rawBytes": 10129,
           "gzipBytes": 3823,
-          "brotliBytes": 3518,
-          "sha256": "6001fd5ae331517e5c7b410bb70ee7a80545a2bfc78c24b18162cc0b3b97e5df"
+          "brotliBytes": 3520,
+          "sha256": "6d529759b4113c20a361e99d9cc3c1c4724195801b5189702090dc103e144823"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/codec-B0leOWC8.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/codec-KzBt_G4D.js",
           "kind": "javascript",
           "owner": "shared:addons-async+xlsx-async",
           "roles": ["addons-async", "xlsx-async"],
           "rawBytes": 208484,
           "gzipBytes": 72445,
-          "brotliBytes": 62337,
-          "sha256": "d9f792aaa0b9d88f862b538a251979d6b3c1ef24352f40d9cd0b29cb2e7817ac"
+          "brotliBytes": 62342,
+          "sha256": "7e3797842ba1bcb27a586eb4f71ac5a866794ada32d4a16222578837765c2428"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/command-toolbar-0SzXZYSF.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/command-toolbar-DSphWOyB.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 7268,
-          "gzipBytes": 2777,
-          "brotliBytes": 2499,
-          "sha256": "461966585c3bc171ae31908f6fa56b117aad02917d61a0882217db0274d00fa8"
+          "gzipBytes": 2774,
+          "brotliBytes": 2493,
+          "sha256": "ff53d3e7249592311d13630bd6d5db1a23fd3eeac6a04835321d73b4c3329728"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/core-GXi6b-Mn.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/core-DJ48QL4R.js",
           "kind": "javascript",
           "owner": "core-initial",
           "roles": ["core-initial"],
           "rawBytes": 396,
           "gzipBytes": 281,
           "brotliBytes": 226,
-          "sha256": "c97c6240a24b80a4adcde1492dfb265e039dd5ee801d892f64a6cf9432a9e02b"
+          "sha256": "00e2448d4a06ba9b7e48bd3c5b16c5d9abbdb4d1c15e70af87da3f8455c8197f"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/create-table-DgJmQ5wL.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/create-table-DyZ3oC90.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 3637,
-          "gzipBytes": 1844,
-          "brotliBytes": 1655,
-          "sha256": "dcc7243d711453c036fd2dd55b6976926313b1daaaa4da8803d4a4614ede58d0"
+          "gzipBytes": 1843,
+          "brotliBytes": 1657,
+          "sha256": "3a1a1df0f0f2b04bc7afd3903f2e7bbd731d44e0724df2140022ff729173e0e7"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/dashboard-engine-pwkPIJRW.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/dashboard-engine-jAKwXOnJ.js",
           "kind": "javascript",
           "owner": "shared:addons-async+charts-async",
           "roles": ["addons-async", "charts-async"],
           "rawBytes": 7003,
-          "gzipBytes": 2888,
-          "brotliBytes": 2644,
-          "sha256": "83a1bf399cde3366050c24912c13f2ff4986377b0ac9b9fc549b11a06e6b7ba9"
+          "gzipBytes": 2886,
+          "brotliBytes": 2642,
+          "sha256": "76100371f86ffcdccdc97a818ef8c3c8cb50f3097b1d5002fc67837db6c7bb3b"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/dashboard-layout-DuIxbjaI.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/dashboard-layout-CGxNFXlI.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 970,
-          "gzipBytes": 573,
-          "brotliBytes": 510,
-          "sha256": "9c900b31761f72161bdab4ed49c57064cf1869b67d99e14e8a2c6ecc7daf40f6"
+          "gzipBytes": 574,
+          "brotliBytes": 517,
+          "sha256": "245648cf9558f76d2849a857ae4e4cbc4f2c9a692fda7f34e5f9ff9a3b84c695"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/dashboard-view-6hF31ZGx.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/dashboard-view-L89N1Mfe.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 9764,
-          "gzipBytes": 3989,
-          "brotliBytes": 3579,
-          "sha256": "992ad34fe8df4105d1720035dc552cf2d01b8bbaddfb61958c93ca703b426930"
+          "gzipBytes": 3991,
+          "brotliBytes": 3563,
+          "sha256": "9290bd879bfec510786812ff6cf372e68ba36d9568ac88c3758e311f11b263f0"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/data-validation-command-ZNDNtw0o.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/data-validation-command-CKGsdaBM.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 8882,
-          "gzipBytes": 3813,
-          "brotliBytes": 3415,
-          "sha256": "c002b64722e61e9e1059a4adfbed1b1b141c20110aa5487d5153146ae7b4b017"
+          "gzipBytes": 3811,
+          "brotliBytes": 3414,
+          "sha256": "e9202dcd6a2cf28bd619f017354085fc0a9631f36bc0cf36110404dfa72c40be"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/data-window-reads-DeDZCihG.js",
@@ -6970,34 +6898,34 @@
           "sha256": "fbea786eac741786b18f9605c6c6edeb577162f56ff68d5205db350da855340a"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/database-CeRQPV2i.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/database-CgfC9Rkc.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 6102,
-          "gzipBytes": 2985,
-          "brotliBytes": 2771,
-          "sha256": "a6f9bb82ae30e957854a4ae2370b093a0b557325e21160f85f69b458d998bc5e"
+          "rawBytes": 6074,
+          "gzipBytes": 2978,
+          "brotliBytes": 2749,
+          "sha256": "d5581e538ab9f6ebb838043abbfd8e8001599c2349584e4e9393fa987128bca0"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/dates-CbbsmnnU.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/dates-s-5DhGZ2.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 6618,
-          "gzipBytes": 3112,
-          "brotliBytes": 2865,
-          "sha256": "6f903bb0f5b2cfebaaf8af1d4c2aff0e976f1617fb74d13dcdd804672109cc76"
+          "rawBytes": 6982,
+          "gzipBytes": 3224,
+          "brotliBytes": 2962,
+          "sha256": "916583e65af52b883cae8c174356df26ba94baf82fcfba3b97bb4ed3c660cda1"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/dialog-D8gtJg2R.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/dialog-CyqzIkOA.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 5212,
-          "gzipBytes": 2046,
-          "brotliBytes": 1779,
-          "sha256": "c9724b6bf9f2790ce3c4c98272b9e862b8ecfb5efa406499ba23a7ed70e2a80f"
+          "gzipBytes": 2045,
+          "brotliBytes": 1777,
+          "sha256": "b636a51e355327e3e5e253e1edf20d826c636940f82a1f1b60e7576568ea4e2a"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/dialog-fields-DbAYBcC-.js",
@@ -7010,14 +6938,14 @@
           "sha256": "5d39c36c95f498726f3d322d99c82112acdd5509a642bfeb15d7e7589d48069f"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/document-replace-B2UvGmu_.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/document-replace-D10p_tJb.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 1499,
-          "gzipBytes": 834,
-          "brotliBytes": 681,
-          "sha256": "50e98f2bee9260327389e50c367e892c42e80bbfd6b804ccf128b812e1a0e839"
+          "gzipBytes": 831,
+          "brotliBytes": 678,
+          "sha256": "b2130b19171199f07aab6d81421c38277f40202a68a9803ee1e585e429af7e31"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/edit-links-panel-BJxjFDL9.js",
@@ -7047,14 +6975,14 @@
           "sha256": "bd2b9cfacea0ea9b936d13112b2a758c02f148e41e972a7af3e7d972ddb07f6e"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/engineering-CtESSgAb.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/engineering-pHtlTwN-.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 33840,
-          "gzipBytes": 14714,
-          "brotliBytes": 13191,
-          "sha256": "a3b7dbccb80b69d283394506d8e4cef429df426b4cf20e5dcf5afb57fe3b941d"
+          "rawBytes": 34789,
+          "gzipBytes": 14884,
+          "brotliBytes": 13308,
+          "sha256": "9c72792db4493a6f98ef8314ae655aa03b464bee889a960752ee92f18761521d"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/errors-CGDNDruc.js",
@@ -7104,64 +7032,64 @@
           "sha256": "dc3f7ada8b5d2d85029e5c4359f3b2b9f3d026a807216e822f43bcbf201da0a7"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/finance-tGk7KQst.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/finance-B6ATO8z3.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 45929,
-          "gzipBytes": 16928,
-          "brotliBytes": 14364,
-          "sha256": "7ffa8a002b20203fd4cb364e14f8b5c3208ec3887e98038be9f1e8376345f6e7"
+          "rawBytes": 41204,
+          "gzipBytes": 15500,
+          "brotliBytes": 13155,
+          "sha256": "d00fd17b5f9f8becbe185afafe09a212de9563d68b77cacee633a01e40d138a5"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/find-bar-CyT10fRC.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/find-bar-rWX1ceqI.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 14741,
           "gzipBytes": 4681,
-          "brotliBytes": 4170,
-          "sha256": "c7b3028a03477485f0f322aa83f0ef4446353833e458206c20f3676ce7dca77d"
+          "brotliBytes": 4167,
+          "sha256": "4459aa83b9becd076819e48b082a022fb58b805664cddbf40e0b81a09135c188"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/format-cells-BgnID_LM.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/format-cells-DdZaf2L8.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 21606,
           "gzipBytes": 8176,
-          "brotliBytes": 7372,
-          "sha256": "380e7b264b35f7223275475f024808ae4cdab6038a12dcd2636d803fa010c1af"
+          "brotliBytes": 7374,
+          "sha256": "47562df1b8e1cdab5121db58caba46c7a84da2e9c23f756b0e55c67d2496897e"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/formula-colors-B43d8e8T.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/formula-colors-OEiRO3ys.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 4404,
           "gzipBytes": 2007,
-          "brotliBytes": 1852,
-          "sha256": "71a80c6c347d9a33540962ba44d7df451daddf23860ba1f8e22991f1a7e0b0f3"
+          "brotliBytes": 1854,
+          "sha256": "52ffbcfc570f40db296dbacb7f0daf551562b8568fa631f0bf61d419523c900b"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/formula-help-CixIdbdM.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/formula-help-Dyk_F4gc.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 19896,
-          "gzipBytes": 6899,
-          "brotliBytes": 6227,
-          "sha256": "372a48eaf27790fd9182ae55d81f93649d9e7daa6af116ff1d19170cc97c5395"
+          "gzipBytes": 6897,
+          "brotliBytes": 6226,
+          "sha256": "dfd39112db4c5c7579b55e381dece4281f0d298c37258314dac6e7b999d02e86"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/formula-suggestions-BhhDUT0i.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/formula-suggestions-w6ccRU-i.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 866,
-          "gzipBytes": 478,
-          "brotliBytes": 422,
-          "sha256": "06950d360bffeb8b477ff08c48b7da85f0006d2b72c71cad600f0f0abc7eb6be"
+          "gzipBytes": 477,
+          "brotliBytes": 426,
+          "sha256": "79913d7fdf15d3d9a686249dc211638e23123b90d1855bfd9a157f064e1cab21"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/function-metadata-BVh7uED4.js",
@@ -7174,27 +7102,17 @@
           "sha256": "4485adb71c7c63743fb03f00281fc48dd019af10c8646f0002cba067542ba287"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/functions-CU5rCeM5.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/functions-DK5zElXJ.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 4798,
-          "gzipBytes": 2407,
-          "brotliBytes": 2178,
-          "sha256": "0be9c184b267aa4e594fe8bbe6e45960a41bfe0b65e01430aaa0b8e6ef260250"
+          "rawBytes": 4566,
+          "gzipBytes": 2353,
+          "brotliBytes": 2183,
+          "sha256": "0c47c242beb17ead3fd8de50705c99bcd67b8de827ecf0359babce00e5625597"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/grid-controller-M3mWcI9r.js",
-          "kind": "javascript",
-          "owner": "shared-initial",
-          "roles": ["react-initial", "shell-initial", "svelte-initial", "vue-initial"],
-          "rawBytes": 1445,
-          "gzipBytes": 644,
-          "brotliBytes": 573,
-          "sha256": "4abfbeaf78cc92afbf3e202f48b546ba91036c6ccc1a21991fa9b0f19ae8575e"
-        },
-        {
-          "path": "test/bundler-fixtures/vite/dist/assets/grid-CZjj-DuD.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/grid-C2Jrryvj.js",
           "kind": "javascript",
           "owner": "shared:addons-initial+core-initial+react-initial+shell-initial+svelte-initial+vue-initial",
           "roles": [
@@ -7206,29 +7124,29 @@
             "vue-initial"
           ],
           "rawBytes": 701954,
-          "gzipBytes": 210088,
-          "brotliBytes": 172529,
-          "sha256": "3a19b089b031a8297a67360d2337bfcef2c173e89cc3b43c8529ce92b2d73ba2"
+          "gzipBytes": 210073,
+          "brotliBytes": 172544,
+          "sha256": "26a20ea1104b97a0881b67b9c31b0089b742a8b4f04be402addf745e4521c7a2"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/history-panel-DLFA_Ck5.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/grid-controller-Dp3XXot8.js",
+          "kind": "javascript",
+          "owner": "shared-initial",
+          "roles": ["react-initial", "shell-initial", "svelte-initial", "vue-initial"],
+          "rawBytes": 1445,
+          "gzipBytes": 644,
+          "brotliBytes": 571,
+          "sha256": "74d359febf7499475c137bb732dd2212320e98c2a3a4ed886b90dfb666b578af"
+        },
+        {
+          "path": "test/bundler-fixtures/vite/dist/assets/history-panel-BGKrAvLD.js",
           "kind": "javascript",
           "owner": "addons-async",
           "roles": ["addons-async"],
           "rawBytes": 12723,
-          "gzipBytes": 4842,
-          "brotliBytes": 4271,
-          "sha256": "d39bb0d65adeca0a67c359e45c845bedefd07402eff15bf0bd9a2a075dcdf840"
-        },
-        {
-          "path": "test/bundler-fixtures/vite/dist/assets/index-3TWo0-7T.js",
-          "kind": "javascript",
-          "owner": "shared:addons-async+charts-async",
-          "roles": ["addons-async", "charts-async"],
-          "rawBytes": 17820,
-          "gzipBytes": 6987,
-          "brotliBytes": 6389,
-          "sha256": "90d8046214aabf0b78795ddc8f97e28b1e03b2d4ddeb564e3c75ede7739db6e3"
+          "gzipBytes": 4841,
+          "brotliBytes": 4275,
+          "sha256": "ac466aa93442b68fdfff641aa3d490783dce84cd5c71f57f862978936b1cdb38"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/index-Cgxyctl3.js",
@@ -7241,54 +7159,64 @@
           "sha256": "92242abf3d26cbd1fef0550ae4f4f137a0edf1126faccab3f5d32dcf3141d99e"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/keyboard-settings-D9_kn646.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/index-DUBHJNGQ.js",
+          "kind": "javascript",
+          "owner": "shared:addons-async+charts-async",
+          "roles": ["addons-async", "charts-async"],
+          "rawBytes": 17820,
+          "gzipBytes": 6987,
+          "brotliBytes": 6381,
+          "sha256": "ae0773fd5e34fc6537c9bf374f21a2594777fad67b7a1fa8a87b748633164e35"
+        },
+        {
+          "path": "test/bundler-fixtures/vite/dist/assets/keyboard-settings-DBooeu1U.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 22311,
-          "gzipBytes": 7993,
-          "brotliBytes": 7139,
-          "sha256": "d2c57eb9b9097c05bfe7b4461058a96bd14f52f2344f0abdbcbbf1fbe459115f"
+          "gzipBytes": 7992,
+          "brotliBytes": 7135,
+          "sha256": "ebc9c6dc636b232f73f2eb186a1bf07ae739b491706903089c4ccf4d5f18213c"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/lambda-z9AdrH6m.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/lambda-DDkSITIX.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 23140,
-          "gzipBytes": 9233,
-          "brotliBytes": 8008,
-          "sha256": "4a04d8c25e907b4790ce047aced9e7b7b8bed981ff3ecc6dc1476e76502be3d3"
+          "rawBytes": 23591,
+          "gzipBytes": 9450,
+          "brotliBytes": 8124,
+          "sha256": "7bed07496f4a21503f290f1c03971c05070f063472f65c51b5816c77383eb65b"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/lifecycle-2us3T39E.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/lifecycle-DgxL_AvC.js",
           "kind": "javascript",
           "owner": "shared-initial",
           "roles": ["react-initial", "svelte-initial", "vue-initial"],
           "rawBytes": 19324,
           "gzipBytes": 6653,
-          "brotliBytes": 5984,
-          "sha256": "111c8ebdd6fc6235981d2bd3ddf85738a341e21ce7ba3ff9fb36805c4c8725cb"
+          "brotliBytes": 5986,
+          "sha256": "6a9da9e9eeb8fee8a2e61c85385a937765464ecf4e43130ee3a39e16d3e3e758"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/math-TjedoJ98.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/math-DUeN16zg.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 35559,
-          "gzipBytes": 15091,
-          "brotliBytes": 13574,
-          "sha256": "bea15c4b2e21c0eac7d35a3db93bef7f7b674a189cb56344bc29575341220631"
+          "rawBytes": 35448,
+          "gzipBytes": 15125,
+          "brotliBytes": 13582,
+          "sha256": "8c994d56488329303aaaefc0d367644918f990223ede013b7233d3fab8a66870"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/memory-BpDO4P3a.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/memory-DgpphpmP.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 80445,
-          "gzipBytes": 28752,
-          "brotliBytes": 23960,
-          "sha256": "5139212c8c79b11d7703689919856baae3b901e8466747a57d0353d0f23cc0b3"
+          "rawBytes": 80357,
+          "gzipBytes": 29712,
+          "brotliBytes": 24853,
+          "sha256": "dfd79f36a8241ccbfab800df5129cf7db08c0220bc53e899298c9fbabb1d7778"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/modulepreload-polyfill-B5Qt9EMX.js",
@@ -7312,14 +7240,14 @@
           "sha256": "d2a32840421496e872ade591618d2fa5c33797605d1aec04301717e5a90757d0"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/panel-controller-NOl9BK-3.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/panel-controller-D8qZHZOE.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 42142,
-          "gzipBytes": 14870,
-          "brotliBytes": 13258,
-          "sha256": "b5dc5f3fdb5ab4594925848bb6cbf19a108fcf11e1376f4f7c925ac920344ce0"
+          "gzipBytes": 14871,
+          "brotliBytes": 13304,
+          "sha256": "9391f9ced118dad2391021d16c32c8ca485596af41d3a3dabd3354e38b882bd2"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/panel-menu-CwoGusp9.js",
@@ -7332,44 +7260,44 @@
           "sha256": "ea326b65170f7caad904b91ee3b249d61ebfd327b3aefc4c2271d6b9ee9a6ebb"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/paste-special-tDQSvods.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/paste-special-1q-Vb0bw.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 6509,
-          "gzipBytes": 2618,
-          "brotliBytes": 2363,
-          "sha256": "5099287c6b5ee24cdafaaa5cd1a7a0d0b7a259f3b25b59812e1380536fd32db3"
+          "gzipBytes": 2619,
+          "brotliBytes": 2366,
+          "sha256": "3538bb0427d7591f694923a5026b077e8703f0944122575a12ba4c00cd0b6d87"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/pivot-Dr_nmv9u.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/pivot-CUwzmggs.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 200960,
-          "gzipBytes": 85374,
-          "brotliBytes": 70063,
-          "sha256": "5fe14e3116951fbfca3dbbac9cea11b571ae5a55d78a45ce212d4921cc7390b3"
+          "rawBytes": 200901,
+          "gzipBytes": 85308,
+          "brotliBytes": 70219,
+          "sha256": "2c3dab3bd5141dfffb5b7610859f8b873a8d7f511f2272142eb1b21652acc742"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/pivot-dropdown-Bms3in9L.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/pivot-dropdown-wtahM1BD.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 2849,
           "gzipBytes": 1430,
           "brotliBytes": 1288,
-          "sha256": "8d67da6294c0b4ee8d1289614c056bcdc2c40e828c7583d6e23cb75f5d966e5a"
+          "sha256": "ddb988be4a242a31c4018145a32b374686d8493048f020757cbc52a64d1016da"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/power-query-0AKjMBRu.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/power-query-BPcOKbp9.js",
           "kind": "javascript",
           "owner": "shared:addons-async+xlsx-async",
           "roles": ["addons-async", "xlsx-async"],
           "rawBytes": 10978,
-          "gzipBytes": 4551,
-          "brotliBytes": 4116,
-          "sha256": "a81f7ff3042c07ddec9b2b1d0e40355199c22b0ba1441282709afc2b6a54dcbd"
+          "gzipBytes": 4555,
+          "brotliBytes": 4110,
+          "sha256": "643608bdee12ab2129f6e1455aecffbf2ac863bc3f799f8cc703dcde094713e3"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/preload-helper-BXl3LOEh.js",
@@ -7412,24 +7340,24 @@
           "sha256": "3bcc858448dec4bbf4c0d11f2a3ed0503e02b651098932c1ed4c7527f3bd7f6a"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/query-panel-BWta37lP.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/query-panel-CZ_PYu-j.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 17088,
           "gzipBytes": 6691,
-          "brotliBytes": 6000,
-          "sha256": "49691717bb287a2848dab8d5f61cb5b56648c6ae19f63e5f37ca80ec0e7724bd"
+          "brotliBytes": 5986,
+          "sha256": "9479327d19bfb4648ed286ceff365afed948c77c62b4f8293372f3e9b6e36327"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/react-DAlbfl-C.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/react-CyBzfMlQ.js",
           "kind": "javascript",
           "owner": "react-initial",
           "roles": ["react-initial"],
           "rawBytes": 190099,
           "gzipBytes": 60232,
-          "brotliBytes": 51939,
-          "sha256": "36606b215360dd675d852ba2f8f21a86a2cdbfaee2387b838bc3f1fe4d6e3ee9"
+          "brotliBytes": 51934,
+          "sha256": "3cbe05b88862957a7fa151bdbd5dd4f97620dc585de4d9462d2020fbbc8b7006"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/registry-5NqWB3_u.js",
@@ -7442,16 +7370,6 @@
           "sha256": "b9ba7ff437fefd51d9d78ca66e75b67064da11a5a43bc7db196fb49f4235edad"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/ribbon-BRaUwmJx.js",
-          "kind": "javascript",
-          "owner": "shared:addons-async+chrome-async",
-          "roles": ["addons-async", "chrome-async"],
-          "rawBytes": 12538,
-          "gzipBytes": 3912,
-          "brotliBytes": 3482,
-          "sha256": "9acec2a08d5eb10aa27a2e43db8ba01018cc77ee7cb4cb2c62ac483177577452"
-        },
-        {
           "path": "test/bundler-fixtures/vite/dist/assets/ribbon-colors-B3ELXHku.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
@@ -7462,44 +7380,54 @@
           "sha256": "15b18a70b1b1e4da223a28b28d50c96c28aabcee9410bfd088fee2dc2b5d51da"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/ribbon-controls-XKZ2QJMw.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/ribbon-controls-CGHaeCfT.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 36373,
-          "gzipBytes": 11069,
-          "brotliBytes": 9875,
-          "sha256": "bd6f2a10cd5abdd8aaec24a7318c804c4afd648163cd48f13296816aa24a1818"
+          "gzipBytes": 11071,
+          "brotliBytes": 9873,
+          "sha256": "76c35e518d1bc5a5da1c4383f9192060d65ceeca2f8bb0ddbcd2551b30578d6a"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/ribbon-factory-CeKU15Lr.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/ribbon-factory-Biq41tA5.js",
           "kind": "javascript",
           "owner": "chrome-async",
           "roles": ["chrome-async"],
           "rawBytes": 880,
-          "gzipBytes": 484,
-          "brotliBytes": 419,
-          "sha256": "d7f7aac28e26f73cbd10e6a413d56434ecf7c41396e37de104693d6febf118a5"
+          "gzipBytes": 482,
+          "brotliBytes": 417,
+          "sha256": "a945a23970ede998e3fce4ee6671f70de3282452bd0a54fb587265ba50a1db0a"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/selected-pivot-Z5YtyKF9.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/ribbon-Fpzr6b0K.js",
+          "kind": "javascript",
+          "owner": "shared:addons-async+chrome-async",
+          "roles": ["addons-async", "chrome-async"],
+          "rawBytes": 12538,
+          "gzipBytes": 3910,
+          "brotliBytes": 3476,
+          "sha256": "f794f602120d84f13d10b4d40941e9e044c4aeff3623dc636e9869f3ffe43767"
+        },
+        {
+          "path": "test/bundler-fixtures/vite/dist/assets/selected-pivot-DOULt308.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 705,
-          "gzipBytes": 379,
-          "brotliBytes": 364,
-          "sha256": "4c8d68250fe408bb498476b45c3ef1b16265b4c0de9e2c6f7a0d71a77609ecb4"
+          "gzipBytes": 381,
+          "brotliBytes": 363,
+          "sha256": "b21d97e6c94f6d1768297c7947b88ee5d183a68cfd783e0c9428a8e483025857"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/selection-summary-DiMg4DX-.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/selection-summary-D8ObJq3N.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 928,
           "gzipBytes": 617,
           "brotliBytes": 552,
-          "sha256": "d226cd4dad716676ad6df1157d060bd027b8eebca029eb2ebfbe61619703a0d9"
+          "sha256": "117af157a93a2d51cf7ec9dd6d031bd2bd394d46368882e532865b33ddd78ee5"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/session-D25x7jwh.js",
@@ -7512,7 +7440,7 @@
           "sha256": "c581460a477029eee232183e44aee0a38b327e7721881297e3d0f5b7a2a1a710"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/sheet-name-4vmbM-5J.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/sheet-name-DQNJMXvo.js",
           "kind": "javascript",
           "owner": "shared:addons-initial+core-initial+react-initial+shell-initial+svelte-initial+vue-initial",
           "roles": [
@@ -7523,30 +7451,30 @@
             "svelte-initial",
             "vue-initial"
           ],
-          "rawBytes": 175585,
-          "gzipBytes": 53703,
-          "brotliBytes": 46589,
-          "sha256": "f3e5c6bdfab17c285f2aa95de0d836b722dd98bbfc2d929cf100a91e3d289faa"
+          "rawBytes": 175721,
+          "gzipBytes": 53715,
+          "brotliBytes": 46755,
+          "sha256": "b7be834a1924ff3c94880503dda69850a6d3dd6e87db91698e0cd5224f95e330"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/sheet-tab-panels-ZJePeLKw.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/sheet-tab-panels-Dlbv_Nqj.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 3050,
           "gzipBytes": 1445,
-          "brotliBytes": 1242,
-          "sha256": "0aaa1bdfdeb1604f50b9debdac360fb5af97fa77b473c963ea1110e8205650cc"
+          "brotliBytes": 1241,
+          "sha256": "446970b7e587a9e0480b765c80f03442776a9f12e5960ba37f85443919d0d634"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/sheetwrite_history_bg-Do5uOlnt.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/sheetwrite_history_bg-Cl4Wqoyu.wasm",
           "kind": "wasm",
           "owner": "addons-async",
           "roles": ["addons-async"],
-          "rawBytes": 41878,
-          "gzipBytes": 16688,
-          "brotliBytes": 14118,
-          "sha256": "2928f39dcfbe904ccc9c5fba1adbbe28c72678a9cea3a4ef289ef7dde55df683"
+          "rawBytes": 41885,
+          "gzipBytes": 16671,
+          "brotliBytes": 14137,
+          "sha256": "b13bc3701362350f7250590b6fd3ca65d1d08b26569a2bf0575e34cfdee9d139"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/sheetwrite_queries_bg-dHkiGLJ3.wasm",
@@ -7569,7 +7497,7 @@
           "sha256": "09721272aac52c3ef42b86cae6a70d08ecb3ce2e9a47288b9e2d5f6e3a726980"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/sheetwrite_wasm_bg-DlPfZPIw.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/sheetwrite_wasm_bg-ClyOw2Bk.wasm",
           "kind": "wasm",
           "owner": "shared:addons-initial+core-initial+react-initial+shell-initial+svelte-initial+vue-initial",
           "roles": [
@@ -7580,20 +7508,20 @@
             "svelte-initial",
             "vue-initial"
           ],
-          "rawBytes": 1219411,
-          "gzipBytes": 504220,
-          "brotliBytes": 387446,
-          "sha256": "dfacfd25c1b6b5a6b254015345acabd8679deb9c7f8802233bc61bd26d6a0ce2"
+          "rawBytes": 1222977,
+          "gzipBytes": 506190,
+          "brotliBytes": 389903,
+          "sha256": "dec89b7c0d4e82319619dede6dc513ba5f5f71acbe741f464a83ca3fc59c978a"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/shell-DimKarqQ.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/shell-C_pf2Lwf.js",
           "kind": "javascript",
           "owner": "shell-initial",
           "roles": ["shell-initial"],
           "rawBytes": 18017,
-          "gzipBytes": 6858,
+          "gzipBytes": 6856,
           "brotliBytes": 6184,
-          "sha256": "53a6f8766a2220a6f481720aa74cb3aac65d3be2a0a3d92754222ce4cc9b4bbf"
+          "sha256": "0450fad75b1c5238173221f4bb2396e39f51e543e3ebe2c9bfc8f7c8266a5b58"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/signature-mmk_A9k9.js",
@@ -7606,104 +7534,104 @@
           "sha256": "6c3faf3795c52bd24cc139c0ac0ccdc5f2505ccd26473330197a3ad5635b1c57"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/sort-panel-BDuptBGK.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/sort-panel-DPMrss8Z.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 3252,
-          "gzipBytes": 1548,
-          "brotliBytes": 1368,
-          "sha256": "636d06833ad80de7eb03efde75864b73edf5f6a8328102b3d2f63927aabc090d"
+          "gzipBytes": 1551,
+          "brotliBytes": 1367,
+          "sha256": "912cd7f6ecc6b28f2d0129ec1f64cca94c33bd688f24da0085f5f2bb010034cf"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/stats-tQq85Z0d.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/stats-BxxbtRfK.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 77354,
-          "gzipBytes": 28105,
-          "brotliBytes": 23961,
-          "sha256": "093a92eb18a82bd3f30bbe5f8fc852598260631e677b01eac9008c646d9ef4ad"
+          "rawBytes": 76276,
+          "gzipBytes": 27830,
+          "brotliBytes": 23801,
+          "sha256": "266f8bc6bad26eb82d19809d589a00a64b5c52088258a6ed3ffb58d891c1a964"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/styles-DQkC_AOF.css",
+          "path": "test/bundler-fixtures/vite/dist/assets/styles-DGosELf5.css",
           "kind": "css",
           "owner": "shared-initial",
           "roles": ["core-initial", "shell-initial"],
-          "rawBytes": 120863,
-          "gzipBytes": 16978,
-          "brotliBytes": 14548,
-          "sha256": "d62e1ade158bfc4227ecb8983807cd4b28a844b4f1898f2e85892298105cb157"
+          "rawBytes": 123537,
+          "gzipBytes": 17344,
+          "brotliBytes": 14868,
+          "sha256": "981155bc54d98bbdf2d683850231bddb022932ae3db203327531d3438a0ec8b7"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/svelte-Ba9tROh-.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/svelte-COK2a3RD.js",
           "kind": "javascript",
           "owner": "svelte-initial",
           "roles": ["svelte-initial"],
           "rawBytes": 41577,
-          "gzipBytes": 16170,
-          "brotliBytes": 14726,
-          "sha256": "defd10521ff2ff072f072e9cf5a5880d9d1e3a931ca63501f117fd7906632bc4"
+          "gzipBytes": 16167,
+          "brotliBytes": 14738,
+          "sha256": "6c1a23c18bd689be6c22c5d7774d8b1fa917c9a55b21ad468d1d92b604386047"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/text-OSiu85lR.wasm",
+          "path": "test/bundler-fixtures/vite/dist/assets/text-CT8_Er5b.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 89595,
-          "gzipBytes": 37904,
-          "brotliBytes": 32397,
-          "sha256": "e156fef002501d57d6a512077736177c486c1f0830fd3ef45d12e9208d35518c"
+          "rawBytes": 89782,
+          "gzipBytes": 38075,
+          "brotliBytes": 32622,
+          "sha256": "09a14a0a2ec04eeef3ffb4c809cde7133a8302ffa9d6d7a518492cd5273a3d37"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/toolbar-factory-C6nZqVEj.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/toolbar-factory-D5dPEO6M.js",
           "kind": "javascript",
           "owner": "chrome-async",
           "roles": ["chrome-async"],
           "rawBytes": 866,
           "gzipBytes": 503,
-          "brotliBytes": 422,
-          "sha256": "179da0687c1900d53504666ade3feb1369e4a7dc34bbfdcce6f0413791590766"
+          "brotliBytes": 426,
+          "sha256": "c6dfec6fae20bf0281bf07d42db9a9e64cc4461b5d4e8f2dce48a9c708fd5db6"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/validation-alert-DJh9BjyI.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/validation-alert-UKhCsPho.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 2891,
-          "gzipBytes": 1316,
-          "brotliBytes": 1146,
-          "sha256": "3e039902928d733de2f6829dd37955b845bfde5d1e398fe9307606ba20ab116f"
+          "gzipBytes": 1315,
+          "brotliBytes": 1144,
+          "sha256": "0c948c5386472ab3cf9c10300e1ba512656e20cbb98a43960054423177619358"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/vue-Chk1AW3r.css",
+          "path": "test/bundler-fixtures/vite/dist/assets/vue-CMjESi7h.css",
           "kind": "css",
           "owner": "shared-initial",
           "roles": ["react-initial", "svelte-initial", "vue-initial"],
-          "rawBytes": 118147,
-          "gzipBytes": 16507,
-          "brotliBytes": 14202,
-          "sha256": "1a71a4c050cf1e8973d8d7ca6c95ce44cb3817b8cdc7095322fd635ac377d959"
+          "rawBytes": 120821,
+          "gzipBytes": 16874,
+          "brotliBytes": 14518,
+          "sha256": "a11e7e6d948c0ae35fde152fc7b5bdb1e426bb07a0f2584b27d9a8a39f6cdea0"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/vue-DKw8-WQL.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/vue-DslcyTH3.js",
           "kind": "javascript",
           "owner": "vue-initial",
           "roles": ["vue-initial"],
           "rawBytes": 66364,
-          "gzipBytes": 26086,
-          "brotliBytes": 23637,
-          "sha256": "b6e33028ab3bf2415c374c58cbb394aa52a6c5e867df77abde6e046d578cd35c"
+          "gzipBytes": 26083,
+          "brotliBytes": 23641,
+          "sha256": "ea9041872160822e32f9f8d426bffc9dcd13e1434be3f1eeee5f2237b634dc8e"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/workbook-io-C5y22HyX.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/workbook-io-BXv88yMB.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 2869,
-          "gzipBytes": 1256,
-          "brotliBytes": 1080,
-          "sha256": "3f44f0e5356d487659fdb45c8052a96d2269a89dfb28bae249fa04eb9cb26d7e"
+          "gzipBytes": 1255,
+          "brotliBytes": 1083,
+          "sha256": "10f75baebacb390732b4b6a0ceb85d8b496b66949cd689788bf5c93028b108bf"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/assets/worker-B077Cy1A.js",
@@ -7716,34 +7644,34 @@
           "sha256": "9f9e23548e8bd0f55152ee2935dadf57af0fe48aee4b9ac094f7d19d0a9937ce"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/xlsx-BGsLwMgE.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/xlsx-BAJAjC8p.wasm",
+          "kind": "wasm",
+          "owner": "engine-families-async",
+          "roles": ["engine-families-async"],
+          "rawBytes": 28895,
+          "gzipBytes": 12102,
+          "brotliBytes": 10286,
+          "sha256": "c09d4b0c6441e83624aef7be6724b220d2bf51bd425957529e4320f31e5ea872"
+        },
+        {
+          "path": "test/bundler-fixtures/vite/dist/assets/xlsx-C-pTjLGb.js",
           "kind": "javascript",
           "owner": "xlsx-loader-initial",
           "roles": ["xlsx-loader-initial"],
           "rawBytes": 692,
-          "gzipBytes": 460,
-          "brotliBytes": 386,
-          "sha256": "016a8564e10ef857e0a17232113a3232eb6944bbb4c1edd7c36aec18d91bcea5"
+          "gzipBytes": 459,
+          "brotliBytes": 390,
+          "sha256": "1088113947a3b001a5d9055a9677d5391353daf963331052ad516e74a4ac3bd1"
         },
         {
-          "path": "test/bundler-fixtures/vite/dist/assets/xlsx-Bn_mbTbf.wasm",
-          "kind": "wasm",
-          "owner": "engine-families-async",
-          "roles": ["engine-families-async"],
-          "rawBytes": 28749,
-          "gzipBytes": 11955,
-          "brotliBytes": 10246,
-          "sha256": "691b87a1622546a0dbe5bb6ecad62c74f8ccad974520c4a584af432389a21562"
-        },
-        {
-          "path": "test/bundler-fixtures/vite/dist/assets/xlsx-slots-BaiXpxFu.js",
+          "path": "test/bundler-fixtures/vite/dist/assets/xlsx-slots-CG3cHEjJ.js",
           "kind": "javascript",
           "owner": "shared:addons-async+chrome-async",
           "roles": ["addons-async", "chrome-async"],
           "rawBytes": 568,
-          "gzipBytes": 308,
+          "gzipBytes": 306,
           "brotliBytes": 260,
-          "sha256": "61f31dcbdcc31e6f4b81ae99905486861a345bb3c0f436450ba448516923b9c6"
+          "sha256": "11d757196690bc5a769e84e42651e0cd1f64e2856e8c6f929b0ee45055672fb2"
         },
         {
           "path": "test/bundler-fixtures/vite/dist/recipe-worker-2_bqIPcU.js",
@@ -7780,10 +7708,10 @@
           "assets": [
             {
               "path": "test/bundler-fixtures/webpack/dist/main.js",
-              "sha256": "21cbd71f2843def37c7673f74b3482295bd212cbb0b1be484560df9ca94d5b66"
+              "sha256": "f73c8bef751df3f94e5471997ca4e6a8742f7ae5a84bd8efdd2233b4fac364a9"
             }
           ],
-          "generatedBytes": 52305,
+          "generatedBytes": 52443,
           "modules": [
             {
               "id": "@sheetwrite/core/dist/engine.js",
@@ -7798,8 +7726,8 @@
               "owner": "@sheetwrite/core",
               "attribution": "source-map",
               "rawBytes": 4418,
-              "gzipBytes": 1778,
-              "brotliBytes": 1620
+              "gzipBytes": 1779,
+              "brotliBytes": 1627
             },
             {
               "id": "@sheetwrite/core/dist/grid.js",
@@ -7845,9 +7773,9 @@
               "id": "@sheetwrite/wasm/pkg/sheetwrite_wasm_factory.js",
               "owner": "@sheetwrite/wasm",
               "attribution": "source-map",
-              "rawBytes": 37214,
-              "gzipBytes": 7571,
-              "brotliBytes": 6477
+              "rawBytes": 37352,
+              "gzipBytes": 7581,
+              "brotliBytes": 6496
             },
             {
               "id": "@sheetwrite/wasm/pkg/sheetwrite_wasm.js",
@@ -7942,8 +7870,8 @@
               "owner": "webpack:runtime",
               "attribution": "source-map",
               "rawBytes": 887,
-              "gzipBytes": 533,
-              "brotliBytes": 433
+              "gzipBytes": 532,
+              "brotliBytes": 432
             },
             {
               "id": "webpack:runtime/webpack/runtime/make namespace object",
@@ -7974,154 +7902,154 @@
       ],
       "assets": [
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/array-423dde3a41e07ee61f62.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/array-46929863929af7b062ae.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 55556,
-          "gzipBytes": 23719,
-          "brotliBytes": 20428,
-          "sha256": "f198f963df13d20386cd67ace656a6883ac7f16cb83a67d0a12279827c200b27"
+          "rawBytes": 56494,
+          "gzipBytes": 23857,
+          "brotliBytes": 20466,
+          "sha256": "a70eff5b25698a6494c97dc22c22e479e88be2e7d5e13f85d31921555b9b0493"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/database-713c1117262a35caadf2.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/database-ff60df7333d0c2a04aee.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 6102,
-          "gzipBytes": 2985,
-          "brotliBytes": 2771,
-          "sha256": "a6f9bb82ae30e957854a4ae2370b093a0b557325e21160f85f69b458d998bc5e"
+          "rawBytes": 6074,
+          "gzipBytes": 2978,
+          "brotliBytes": 2749,
+          "sha256": "d5581e538ab9f6ebb838043abbfd8e8001599c2349584e4e9393fa987128bca0"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/dates-8dde9528d6779350384d.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/dates-71df4eb761ea563676c9.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 6618,
-          "gzipBytes": 3112,
-          "brotliBytes": 2865,
-          "sha256": "6f903bb0f5b2cfebaaf8af1d4c2aff0e976f1617fb74d13dcdd804672109cc76"
+          "rawBytes": 6982,
+          "gzipBytes": 3224,
+          "brotliBytes": 2962,
+          "sha256": "916583e65af52b883cae8c174356df26ba94baf82fcfba3b97bb4ed3c660cda1"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/engineering-c4debdf5f25a45d9768d.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/engineering-9e2a7d23594dbe10bd9b.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 33840,
-          "gzipBytes": 14714,
-          "brotliBytes": 13191,
-          "sha256": "a3b7dbccb80b69d283394506d8e4cef429df426b4cf20e5dcf5afb57fe3b941d"
+          "rawBytes": 34789,
+          "gzipBytes": 14884,
+          "brotliBytes": 13308,
+          "sha256": "9c72792db4493a6f98ef8314ae655aa03b464bee889a960752ee92f18761521d"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/finance-f0c3ae9f1facd6243b7b.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/finance-b6ccb00dfe900c755272.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 45929,
-          "gzipBytes": 16928,
-          "brotliBytes": 14364,
-          "sha256": "7ffa8a002b20203fd4cb364e14f8b5c3208ec3887e98038be9f1e8376345f6e7"
+          "rawBytes": 41204,
+          "gzipBytes": 15500,
+          "brotliBytes": 13155,
+          "sha256": "d00fd17b5f9f8becbe185afafe09a212de9563d68b77cacee633a01e40d138a5"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/functions-10b97b4ece625f5e3da5.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/functions-fd3710e955bb850c05a0.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 4798,
-          "gzipBytes": 2407,
-          "brotliBytes": 2178,
-          "sha256": "0be9c184b267aa4e594fe8bbe6e45960a41bfe0b65e01430aaa0b8e6ef260250"
+          "rawBytes": 4566,
+          "gzipBytes": 2353,
+          "brotliBytes": 2183,
+          "sha256": "0c47c242beb17ead3fd8de50705c99bcd67b8de827ecf0359babce00e5625597"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/lambda-2db61c26afadf132c746.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/lambda-f7eb87b4b45ae4891643.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 23140,
-          "gzipBytes": 9233,
-          "brotliBytes": 8008,
-          "sha256": "4a04d8c25e907b4790ce047aced9e7b7b8bed981ff3ecc6dc1476e76502be3d3"
+          "rawBytes": 23591,
+          "gzipBytes": 9450,
+          "brotliBytes": 8124,
+          "sha256": "7bed07496f4a21503f290f1c03971c05070f063472f65c51b5816c77383eb65b"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/math-7899fb73eec4548562ea.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/math-8664534fc445a45b389d.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 35559,
-          "gzipBytes": 15091,
-          "brotliBytes": 13574,
-          "sha256": "bea15c4b2e21c0eac7d35a3db93bef7f7b674a189cb56344bc29575341220631"
+          "rawBytes": 35448,
+          "gzipBytes": 15125,
+          "brotliBytes": 13582,
+          "sha256": "8c994d56488329303aaaefc0d367644918f990223ede013b7233d3fab8a66870"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/memory-5e81e70e38a3d03c616a.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/memory-afd9dfc3e3e5ad86b37a.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 80445,
-          "gzipBytes": 28752,
-          "brotliBytes": 23960,
-          "sha256": "5139212c8c79b11d7703689919856baae3b901e8466747a57d0353d0f23cc0b3"
+          "rawBytes": 80357,
+          "gzipBytes": 29712,
+          "brotliBytes": 24853,
+          "sha256": "dfd79f36a8241ccbfab800df5129cf7db08c0220bc53e899298c9fbabb1d7778"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/pivot-1b6745158c23d72ef0da.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/pivot-ee1252d0a0994e9eb329.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 200960,
-          "gzipBytes": 85374,
-          "brotliBytes": 70063,
-          "sha256": "5fe14e3116951fbfca3dbbac9cea11b571ae5a55d78a45ce212d4921cc7390b3"
+          "rawBytes": 200901,
+          "gzipBytes": 85308,
+          "brotliBytes": 70219,
+          "sha256": "2c3dab3bd5141dfffb5b7610859f8b873a8d7f511f2272142eb1b21652acc742"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/sheetwrite_wasm_bg-587dd13f3925869529b5.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/sheetwrite_wasm_bg-0e22ca28737055811e08.wasm",
           "kind": "wasm",
           "owner": "core-initial",
           "roles": ["core-initial"],
-          "rawBytes": 1219411,
-          "gzipBytes": 504220,
-          "brotliBytes": 387446,
-          "sha256": "dfacfd25c1b6b5a6b254015345acabd8679deb9c7f8802233bc61bd26d6a0ce2"
+          "rawBytes": 1222977,
+          "gzipBytes": 506190,
+          "brotliBytes": 389903,
+          "sha256": "dec89b7c0d4e82319619dede6dc513ba5f5f71acbe741f464a83ca3fc59c978a"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/stats-682876203d118b2da543.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/stats-5f48c7964d6e43adaef1.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 77354,
-          "gzipBytes": 28105,
-          "brotliBytes": 23961,
-          "sha256": "093a92eb18a82bd3f30bbe5f8fc852598260631e677b01eac9008c646d9ef4ad"
+          "rawBytes": 76276,
+          "gzipBytes": 27830,
+          "brotliBytes": 23801,
+          "sha256": "266f8bc6bad26eb82d19809d589a00a64b5c52088258a6ed3ffb58d891c1a964"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/text-2268cdf2552d040811aa.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/text-0bdef826fff4a6db94aa.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 89595,
-          "gzipBytes": 37904,
-          "brotliBytes": 32397,
-          "sha256": "e156fef002501d57d6a512077736177c486c1f0830fd3ef45d12e9208d35518c"
+          "rawBytes": 89782,
+          "gzipBytes": 38075,
+          "brotliBytes": 32622,
+          "sha256": "09a14a0a2ec04eeef3ffb4c809cde7133a8302ffa9d6d7a518492cd5273a3d37"
         },
         {
-          "path": "test/bundler-fixtures/webpack/dist/assets/xlsx-005fc6ca987b5da6b377.wasm",
+          "path": "test/bundler-fixtures/webpack/dist/assets/xlsx-c74ec5fbd8a4fdbcfc13.wasm",
           "kind": "wasm",
           "owner": "engine-families-async",
           "roles": ["engine-families-async"],
-          "rawBytes": 28749,
-          "gzipBytes": 11955,
-          "brotliBytes": 10246,
-          "sha256": "691b87a1622546a0dbe5bb6ecad62c74f8ccad974520c4a584af432389a21562"
+          "rawBytes": 28895,
+          "gzipBytes": 12102,
+          "brotliBytes": 10286,
+          "sha256": "c09d4b0c6441e83624aef7be6724b220d2bf51bd425957529e4320f31e5ea872"
         },
         {
           "path": "test/bundler-fixtures/webpack/dist/main.js",
           "kind": "javascript",
           "owner": "core-initial",
           "roles": ["core-initial"],
-          "rawBytes": 52305,
-          "gzipBytes": 13773,
-          "brotliBytes": 11720,
-          "sha256": "21cbd71f2843def37c7673f74b3482295bd212cbb0b1be484560df9ca94d5b66"
+          "rawBytes": 52443,
+          "gzipBytes": 13784,
+          "brotliBytes": 11732,
+          "sha256": "f73c8bef751df3f94e5471997ca4e6a8742f7ae5a84bd8efdd2233b4fac364a9"
         },
         {
           "path": "test/bundler-fixtures/webpack/dist/worker-233-d24591d04c8db02a55e6.js",
@@ -8459,13 +8387,13 @@
         {
           "bundler": "next",
           "eagerImports": ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
-          "nonSheetwriteRawBytes": 512902,
+          "nonSheetwriteRawBytes": 513036,
           "opaqueFrameworkRawBytes": 112594
         },
         {
           "bundler": "vite",
           "eagerImports": ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
-          "nonSheetwriteRawBytes": 64589,
+          "nonSheetwriteRawBytes": 64725,
           "opaqueFrameworkRawBytes": 0
         }
       ]
@@ -8473,194 +8401,119 @@
     "firstPaint": [
       {
         "bundler": "next",
-        "generatedBytes": 1362278,
+        "generatedBytes": 1362412,
         "sheetwriteRawBytes": 849376,
         "rootBarrelRawBytes": 0,
         "eagerImports": ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"]
       },
       {
         "bundler": "vite",
-        "generatedBytes": 916840,
+        "generatedBytes": 916976,
         "sheetwriteRawBytes": 852251,
         "rootBarrelRawBytes": 0,
         "eagerImports": ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"]
       }
     ],
-    "subpaths": [
-      {
-        "subpath": "sync",
-        "publicExportAdded": false,
-        "decision": "retain-root-export",
-        "reason": "Neither comparable first-paint graph retains this module, so a dedicated public subpath has no measured initial-bundle benefit.",
-        "retainedModules": [
-          {
-            "bundler": "next",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          },
-          {
-            "bundler": "vite",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          }
-        ],
-        "materialWinThreshold": {
-          "brotliBytes": 7680,
-          "percent": 10
+    "syncEntry": {
+      "modules": ["sync-entry", "sync", "sync-queue", "collaboration", "rebase"],
+      "retainedModules": [
+        {
+          "bundler": "next",
+          "rawBytes": 0,
+          "brotliBytes": 0
+        },
+        {
+          "bundler": "vite",
+          "rawBytes": 0,
+          "brotliBytes": 0
         }
-      },
-      {
-        "subpath": "collaboration",
-        "publicExportAdded": false,
-        "decision": "retain-root-export",
-        "reason": "Neither comparable first-paint graph retains this module, so a dedicated public subpath has no measured initial-bundle benefit.",
-        "retainedModules": [
-          {
-            "bundler": "next",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          },
-          {
-            "bundler": "vite",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          }
-        ],
-        "materialWinThreshold": {
-          "brotliBytes": 7680,
-          "percent": 10
-        }
-      },
-      {
-        "subpath": "rebase",
-        "publicExportAdded": false,
-        "decision": "retain-root-export",
-        "reason": "Neither comparable first-paint graph retains this module, so a dedicated public subpath has no measured initial-bundle benefit.",
-        "retainedModules": [
-          {
-            "bundler": "next",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          },
-          {
-            "bundler": "vite",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          }
-        ],
-        "materialWinThreshold": {
-          "brotliBytes": 7680,
-          "percent": 10
-        }
-      },
-      {
-        "subpath": "persistence",
-        "publicExportAdded": false,
-        "decision": "retain-root-export",
-        "reason": "Neither comparable first-paint graph retains this module, so a dedicated public subpath has no measured initial-bundle benefit.",
-        "retainedModules": [
-          {
-            "bundler": "next",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          },
-          {
-            "bundler": "vite",
-            "rawBytes": 0,
-            "brotliBytes": 0
-          }
-        ],
-        "materialWinThreshold": {
-          "brotliBytes": 7680,
-          "percent": 10
-        }
-      }
-    ]
+      ]
+    }
   },
   "engine": {
     "modules": [
       {
         "name": "primary",
         "path": "pkg/sheetwrite_wasm_bg.wasm",
-        "brotliBytes": 387446,
+        "brotliBytes": 389903,
         "budgetBytes": 395544
       },
       {
         "name": "array",
         "path": "pkg/families/array.wasm",
-        "brotliBytes": 20428,
+        "brotliBytes": 20466,
         "budgetBytes": 24440
       },
       {
         "name": "database",
         "path": "pkg/families/database.wasm",
-        "brotliBytes": 2771,
+        "brotliBytes": 2749,
         "budgetBytes": 6867
       },
       {
         "name": "dates",
         "path": "pkg/families/dates.wasm",
-        "brotliBytes": 2865,
+        "brotliBytes": 2962,
         "budgetBytes": 6961
       },
       {
         "name": "engineering",
         "path": "pkg/families/engineering.wasm",
-        "brotliBytes": 13191,
+        "brotliBytes": 13308,
         "budgetBytes": 17287
       },
       {
         "name": "finance",
         "path": "pkg/families/finance.wasm",
-        "brotliBytes": 14364,
+        "brotliBytes": 13155,
         "budgetBytes": 18484
       },
       {
         "name": "functions",
         "path": "pkg/families/functions.wasm",
-        "brotliBytes": 2178,
+        "brotliBytes": 2183,
         "budgetBytes": 6274
       },
       {
         "name": "lambda",
         "path": "pkg/families/lambda.wasm",
-        "brotliBytes": 8008,
+        "brotliBytes": 8124,
         "budgetBytes": 12105
       },
       {
         "name": "math",
         "path": "pkg/families/math.wasm",
-        "brotliBytes": 13574,
+        "brotliBytes": 13582,
         "budgetBytes": 17670
       },
       {
         "name": "memory",
         "path": "pkg/families/memory.wasm",
-        "brotliBytes": 23960,
+        "brotliBytes": 24853,
         "budgetBytes": 28056
       },
       {
         "name": "pivot",
         "path": "pkg/families/pivot.wasm",
-        "brotliBytes": 70063,
+        "brotliBytes": 70219,
         "budgetBytes": 74159
       },
       {
         "name": "stats",
         "path": "pkg/families/stats.wasm",
-        "brotliBytes": 23961,
+        "brotliBytes": 23801,
         "budgetBytes": 28057
       },
       {
         "name": "text",
         "path": "pkg/families/text.wasm",
-        "brotliBytes": 32397,
+        "brotliBytes": 32622,
         "budgetBytes": 36493
       },
       {
         "name": "xlsx",
         "path": "pkg/families/xlsx.wasm",
-        "brotliBytes": 10246,
+        "brotliBytes": 10286,
         "budgetBytes": 14342
       }
     ],
@@ -8671,7 +8524,7 @@
         "families.mjs",
         "pkg/sheetwrite_families.js"
       ],
-      "brotliBytes": 398328,
+      "brotliBytes": 400789,
       "budgetBytes": 402504
     }
   },
