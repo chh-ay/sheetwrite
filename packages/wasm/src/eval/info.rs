@@ -386,6 +386,10 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
+    #[allow(
+        clippy::cognitive_complexity,
+        reason = "one flat match over the IS functions, TYPE, N and T; moving N and T's top-left read out would need a sixth argument"
+    )]
     pub(super) fn eval_information_family(
         &self,
         func: Func,
@@ -410,7 +414,12 @@ impl CellStore {
             if args.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
-            let value = self.eval_ast(&args[0], sheet, pass, depth + 1);
+            // N and T take a reference: given a range they read its top-left
+            // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).
+            let top_left = matches!(func, Func::N | Func::T)
+                .then(|| self.top_left_value(&args[0], sheet, pass, depth))
+                .flatten();
+            let value = top_left.unwrap_or_else(|| self.eval_ast(&args[0], sheet, pass, depth + 1));
             return match func {
                 Func::IsBlank => Value::Bool(matches!(value, Value::Blank)),
                 Func::IsNumber => Value::Bool(matches!(value, Value::Number(_))),
@@ -443,5 +452,23 @@ impl CellStore {
             };
         }
         self.eval_info_func(func, args, sheet, pass, depth + 1)
+    }
+
+    /// The value of the top-left cell of `arg` when it is a range reference.
+    fn top_left_value(
+        &self,
+        arg: &Ast,
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<Value> {
+        let range = range_from_ast(arg, self.name_scope(sheet))?;
+        Some(self.eval_at(
+            range.sheet as usize,
+            range.row_start as usize,
+            range.col_start as usize,
+            pass,
+            depth + 1,
+        ))
     }
 }

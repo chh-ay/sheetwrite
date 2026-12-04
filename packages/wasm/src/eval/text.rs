@@ -261,7 +261,15 @@ fn format_text(values: &FuncAccumulator) -> Value {
         Ok(format) => format,
         Err(error) => return Value::Error(error),
     };
-    match format_basic_text(value, &format) {
+    // An empty cell is the number 0 here, as in Excel: TEXT of an empty cell
+    // with "0.00" is "0.00", and with a date code it is day 0 of 1900.
+    let zero = Value::Number(0.0);
+    let shown = if matches!(value, Value::Blank) {
+        &zero
+    } else {
+        value
+    };
+    match format_basic_text(shown, &format) {
         Ok(text) => Value::text(text),
         Err(error) => Value::Error(error),
     }
@@ -519,6 +527,11 @@ fn value(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
+    // An empty cell is 0, as Excel gives for VALUE of an empty cell; the
+    // empty text "" is not a number.
+    if matches!(values.arg_value(0), Some(Value::Blank)) {
+        return Value::number(0.0);
+    }
     let text = match text_arg(values, 0, None) {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
@@ -637,6 +650,10 @@ fn number_value(values: &FuncAccumulator) -> Value {
     let Some((decimal, group)) = number_separators(&decimal_text, &group_text) else {
         return Value::Error(FormulaError::Value);
     };
+    // The NUMBERVALUE page: empty text is 0, and spaces are ignored.
+    if text.trim().is_empty() {
+        return Value::number(0.0);
+    }
     parse_number(&text, decimal, group, InnerSpaces::Ignore)
         .map_or_else(Value::Error, Value::number)
 }

@@ -135,11 +135,19 @@ describe("analyzeFormula: diagnostics", () => {
     expect(messages("=LAMBDA(x, x + 1)(2)")).toEqual(["This is not expected here."]);
   });
 
-  it("reports unknown functions and wrong argument counts", () => {
+  it("reports unknown functions, wrong argument counts and values where a reference must be", () => {
     expect(messages("=NOPE(1)")).toEqual(["NOPE is not a known function. The cell shows #NAME?."]);
     expect(messages("=ROUND(1)")).toEqual(["ROUND needs at least 2 arguments."]);
     expect(messages("=ROUND(1, 2, 3)")).toEqual(["ROUND takes at most 2 arguments."]);
     expect(messages("=ROUND()")).toEqual(["ROUND needs at least 2 arguments."]);
     expect(messages("=_xlfn.FUTURE(1)")).toEqual([]);
+    // Excel refuses these at entry: the argument must be a reference. The
+    // test's function list leaves COUNTIF and ROW out, so they are also unknown.
+    expect(messages('=COUNTIF(1/0,">1")')).toContain(
+      "COUNTIF needs a reference here, such as A1:A10, not a value.",
+    );
+    expect(messages("=ROW(1)")).toContain(
+      "ROW needs a reference here, such as A1:A10, not a value.",
+    );
   });
 });

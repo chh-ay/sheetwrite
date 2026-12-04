@@ -63,6 +63,8 @@ export const STYLE_FIELD_WORDS: Readonly<Record<keyof CellStyle, string>> = {
   align: "horizontal alignment",
   verticalAlign: "vertical alignment",
   indent: "indent",
+  shrinkToFit: "shrink to fit",
+  textRotation: "text orientation",
   numberFormat: "number format",
   wrap: "text wrapping",
   border: "borders",
