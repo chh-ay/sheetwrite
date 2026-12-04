@@ -1,0 +1,48 @@
+interface CanvasTestStubOptions
+  export interface CanvasTestStubOptions {
+    width?: number;
+    height?: number;
+  }
+
+interface GhostOnScreen
+  export interface GhostOnScreen {
+    readonly text: string;
+    readonly shown: ShownSuggestion;
+  }
+
+interface RecordingContext2D
+  export interface RecordingContext2D {
+    readonly calls: Record<string, number>;
+    fillStyle: string;
+    strokeStyle: string;
+    font: string;
+    textAlign: string;
+    textBaseline: string;
+    lineWidth: number;
+    [method: string]: unknown;
+  }
+
+interface ShownSuggestion
+  export interface ShownSuggestion {
+    readonly text: string;
+    readonly listIndex: number | null;
+  }
+
+function installCanvasTestStubs
+  (options?: CanvasTestStubOptions): () => void
+
+function installDatasourceClockForTest
+  (now: () => number): () => void
+
+function installXlsxTableExportForTest
+  (backend: XlsxTableExportBackend): () => void
+
+function openFormulaEdit
+  (store: Store, cell: CellAddress): Promise<FormulaEdit>
+
+function shownSuggestion
+  (text: string, analysis: Pick<FormulaAnalysis, "completion">, suggestion: FormulaSuggestion | null, previous?: GhostOnScreen | null): ShownSuggestion
+    | null
+
+function suggestionWordEnds
+  (analysis: Pick<FormulaAnalysis, "tokens" | "references">, from: number, end: number): number[]
