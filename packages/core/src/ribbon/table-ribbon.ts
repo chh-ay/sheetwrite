@@ -209,6 +209,7 @@ const filter_button: RibbonCheckSpec = {
 export const TABLE_DESIGN_TAB: RibbonTabSpec = {
   label: "Table Design",
   shortLabel: "Table",
+  keyTip: "JT",
   contextual: (grid) => focus_table(grid) !== null,
   reduceOrder: ["tableStyles", "tableStyleOptions", "properties"],
   groups: [

@@ -4,6 +4,7 @@
 // built-in chrome and the composable shell mount the same class. Owners place
 // the element; the ribbon never positions itself.
 
+import { dialogHostOf } from "../grid-dialogs.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -17,6 +18,7 @@ import {
   type RibbonTabSpec,
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
+import type { KeyTipRibbon, KeyTips } from "./key-tips.js";
 import {
   buttonLabel,
   chevron,
@@ -37,6 +39,9 @@ import {
 import { assertRibbonConfig, ribbonIsCompact } from "./ribbon-metrics.js";
 import { RIBBON_TABS } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
+
+/** Pointers no finer than a finger: a touch screen. */
+const TOUCH_SCREEN = "(pointer: coarse)";
 
 export interface RibbonMountOptions extends RibbonConfig {
   /**
@@ -103,11 +108,24 @@ export class Ribbon {
   private fitted_width = -1;
   /** The height last passed to `onHeightChange`. */
   private reported_height = -1;
+  /** Excel's KeyTips, loaded on the first chord (key-tips.ts). */
+  private key_tips: Promise<KeyTips> | null = null;
+  /** Whether the keys down since the last keydown are the KeyTips chord alone. */
+  private key_tip_chord = false;
+  /** Where the chord counts: the ribbon's host and the grid's root. */
+  private readonly chord_scopes: readonly HTMLElement[];
+  /** Whether the KeyTips expanded a minimized ribbon, which collapses again after them. */
+  private expanded_for_key_tips = false;
+  /** Keys typed after the chord while key-tips.ts loads; null while none is loading. */
+  private key_tip_queue: string[] | null = null;
+  /** Where the ribbon and its popups mount. */
+  private readonly host: HTMLElement;
 
   constructor(host: HTMLElement, grid: Grid, options: RibbonMountOptions) {
     ribbon_serial += 1;
     this.id = ribbon_serial;
     this.grid = grid;
+    this.host = host;
     this.options = options;
     assertRibbonConfig(options);
     this.mode = options.mode ?? "full";
@@ -187,10 +205,21 @@ export class Ribbon {
     tab_row.append(this.mode_button, this.minimize_button);
     this.element.appendChild(tab_row);
     this.element.addEventListener("keydown", this.on_keydown);
+    // The chord counts from the grid too; in the shell the grid is not in `host`.
+    const grid_root = dialogHostOf(grid)?.host;
+    this.chord_scopes = [...new Set(grid_root === undefined ? [host] : [host, grid_root])];
+    for (const scope of this.chord_scopes) {
+      scope.addEventListener("keydown", this.on_chord_down, {
+        capture: true,
+        signal: this.lifetime.signal,
+      });
+    }
     host.appendChild(this.element);
     checkStylePart(this.element, "ribbon", "The ribbon");
     this.lifetime.add(() => this.element.remove());
     this.lifetime.add(() => this.popup.destroy());
+    this.lifetime.add(() => this.arm_chord(false));
+    this.lifetime.add(() => void this.key_tips?.then((key_tips) => key_tips.end(false)));
 
     this.lifetime.add(
       grid.on("command-state-change", (event) => this.refresh((command) => event.states[command])),
@@ -238,6 +267,7 @@ export class Ribbon {
     const tab = ribbonButton("sheetwrite-ribbon-tab");
     tab.id = `sheetwrite-ribbon-${this.id}-tab-${index}`;
     tab.append(buttonLabel(spec.label));
+    tab.dataset.keyTip = spec.keyTip;
     if (spec.shortLabel !== undefined) {
       // The row may show the short name; the tab keeps its full name for assistive tech.
       tab.dataset.label = spec.label;
@@ -295,11 +325,14 @@ export class Ribbon {
 
     const groups = new Map<string, GroupView>();
     const controls: RibbonControlView[] = [];
-    for (const group of spec.groups) {
-      const view = this.create_group(group, controls);
+    // More takes its letter last, so the groups keep the first letters of their names.
+    const group_tips = collapsed_key_tips([...spec.groups.map((group) => group.label), "More"]);
+    const more_tip = group_tips.pop();
+    spec.groups.forEach((group, group_index) => {
+      const view = this.create_group(group, controls, group_tips[group_index]);
       groups.set(group.id, view);
       element.appendChild(view.element);
-    }
+    });
     for (const group of groups.values()) this.show_available(group);
 
     const reduce_order: RibbonFitGroup[] = [];
@@ -315,6 +348,7 @@ export class Ribbon {
     more.setAttribute("aria-expanded", "false");
     more.hidden = true;
     more.append(buttonLabel("More"), chevron());
+    if (more_tip !== undefined) more.dataset.keyTip = more_tip;
     element.appendChild(more);
 
     const panel = { element, groups, controls, fitSteps: ribbonFitSteps(reduce_order), more };
@@ -325,7 +359,11 @@ export class Ribbon {
     return panel;
   }
 
-  private create_group(spec: RibbonGroupSpec, controls: RibbonControlView[]): GroupView {
+  private create_group(
+    spec: RibbonGroupSpec,
+    controls: RibbonControlView[],
+    key_tip: string | undefined,
+  ): GroupView {
     const group_controls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
     const element = document.createElement("div");
     element.className = "sheetwrite-ribbon-group";
@@ -359,6 +397,7 @@ export class Ribbon {
     collapsed.setAttribute("aria-label", spec.label);
     collapsed.setAttribute("aria-haspopup", "true");
     collapsed.setAttribute("aria-expanded", "false");
+    if (key_tip !== undefined) collapsed.dataset.keyTip = key_tip;
     // At most two lines in the full ribbon; the compact ribbon shows one.
     collapsed.append(
       iconSlot(spec.icon, this.options.icons),
@@ -494,9 +533,11 @@ export class Ribbon {
 
   /**
    * Move the tabs that do not fit, last first, into the More tabs menu, so no
-   * tab label is cut off. The selected tab always stays in the row; when it
-   * still doesn't fit alone, it shows its short name (Table for Table Design),
-   * as Excel does on a phone.
+   * tab label is cut off. The selected tab always stays in the row with its
+   * whole name where it can: when it alone does not fit, as Page Layout on a
+   * phone, the Shortcuts gear gives way, since File › Options has the same
+   * command; when it still does not fit, it shows its short name (Table for
+   * Table Design), as Excel does on a phone.
    */
   private fit_tabs(): void {
     const list = this.tab_list;
@@ -515,6 +556,9 @@ export class Ribbon {
     for (let index = this.tabs.length - 1; index >= 0 && overflows(); index -= 1) {
       const tab = this.tabs[index];
       if (tab !== undefined && index !== this.active_tab && !tab.hidden) tab.dataset.overflow = "";
+    }
+    if (this.settings_button !== null && !this.settings_button.hidden && overflows()) {
+      this.settings_button.hidden = true;
     }
     const active = this.tabs[this.active_tab];
     if (active !== undefined && overflows()) name(active, active.dataset.short);
@@ -676,4 +720,126 @@ export class Ribbon {
     event.preventDefault();
     this.select_tab(next, true);
   };
+
+  /**
+   * Excel's KeyTips chord: Alt pressed and released alone, which is Option on
+   * a Mac, as Excel for Mac offers it. A key between the press and the release
+   * makes a shortcut (Alt+Enter, Alt+Down), which keeps its meaning. Text
+   * fields, the cell editor among them, keep the chord.
+   */
+  private readonly on_chord_down = (event: KeyboardEvent): void => {
+    const alt = event.key === "Alt";
+    if (event.repeat && alt) return;
+    const queue = this.key_tip_queue;
+    if (queue !== null && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      // Typed before key-tips.ts loaded: the KeyTips take it once they show.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      queue.push(event.key);
+      return;
+    }
+    this.arm_chord(
+      alt && !event.ctrlKey && !event.shiftKey && !event.metaKey && !is_text_field(event.target),
+    );
+  };
+
+  private readonly on_chord_up = (event: KeyboardEvent): void => {
+    if (event.key !== "Alt") return;
+    this.arm_chord(false);
+    // Firefox shows its menu bar on Alt's release.
+    event.preventDefault();
+    this.toggle_key_tips();
+  };
+
+  /**
+   * The keyup listener is there only while the chord is down, so the grid's
+   * other keys pay for one listener, not two.
+   */
+  private arm_chord(armed: boolean): void {
+    if (armed === this.key_tip_chord) return;
+    this.key_tip_chord = armed;
+    for (const scope of this.chord_scopes) {
+      if (armed) scope.addEventListener("keyup", this.on_chord_up, true);
+      else scope.removeEventListener("keyup", this.on_chord_up, true);
+    }
+  }
+
+  private toggle_key_tips(): void {
+    // A touch screen has no keyboard to type KeyTips with.
+    if (matchMedia(TOUCH_SCREEN).matches) return;
+    const queue: string[] = [];
+    this.key_tip_queue = queue;
+    this.key_tips ??= import("./key-tips.js").then(
+      ({ KeyTips: KeyTipsClass }) => new KeyTipsClass(this.key_tip_ribbon()),
+      (error: unknown) => {
+        // Letters go back to the grid, and the next chord tries the chunk again.
+        this.key_tip_queue = null;
+        this.key_tips = null;
+        throw error;
+      },
+    );
+    void this.key_tips.then((key_tips) => {
+      if (this.key_tip_queue === queue) this.key_tip_queue = null;
+      if (this.lifetime.closed) return;
+      if (key_tips.active) {
+        key_tips.end(true);
+        return;
+      }
+      key_tips.start();
+      for (const key of queue) key_tips.type(key);
+    });
+  }
+
+  private key_tip_ribbon(): KeyTipRibbon {
+    return {
+      element: this.element,
+      host: this.host,
+      tabs: this.tabs,
+      selectTab: (index) => {
+        // The commands' letters need the panel: a minimized ribbon opens until the KeyTips end.
+        if (this.minimized) {
+          this.expanded_for_key_tips = true;
+          this.set_minimized(false);
+        }
+        this.select_tab(index, true);
+        return this.panel_at(index).element;
+      },
+      topPopup: () => this.popup.top(),
+      closePopups: (return_focus) => this.popup.closeAll(return_focus),
+      closeTopPopup: () => this.popup.closeTop(true),
+      focusGrid: () => this.context.focusGrid(),
+      ended: () => {
+        if (!this.expanded_for_key_tips) return;
+        this.expanded_for_key_tips = false;
+        // A value box the KeyTips focused (Font) keeps the ribbon open.
+        if (!this.element.contains(document.activeElement)) this.set_minimized(true);
+      },
+    };
+  }
+}
+
+function is_text_field(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/**
+ * KeyTips for a tab's collapsed group buttons, in order: Z and the first
+ * letter of the name that no earlier name took (ZF for Font), so typing it
+ * opens the group and shows its commands' letters. The `ribbon-key-tips`
+ * Excel check records the letters Excel gives collapsed groups.
+ */
+function collapsed_key_tips(labels: readonly string[]): string[] {
+  const used = new Set<string>();
+  return labels.map((label) => {
+    const letter = [...label.toUpperCase()].find(
+      (character) => character >= "A" && character <= "Z" && !used.has(character),
+    );
+    if (letter === undefined) return "Z";
+    used.add(letter);
+    return `Z${letter}`;
+  });
 }

@@ -225,6 +225,7 @@
   --sheetwrite-bg: #ffffff;
   --sheetwrite-fg: #111111;
   --sheetwrite-grid-line: #eeeeee;
+  --sheetwrite-automatic-border: #000000;
   --sheetwrite-header-bg: #f4ede1;
   --sheetwrite-header-fg: #6b4a1f;
   --sheetwrite-accent: #00744f;
@@ -255,6 +256,7 @@
   --sheetwrite-bg: #0b0b0c;
   --sheetwrite-fg: #e7e7e7;
   --sheetwrite-grid-line: #26262a;
+  --sheetwrite-automatic-border: #e7e7e7;
   --sheetwrite-header-bg: #1a160f;
   --sheetwrite-header-fg: #e8c98a;
   --sheetwrite-accent: #3edc9b;

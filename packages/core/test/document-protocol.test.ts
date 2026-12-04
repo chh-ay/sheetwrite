@@ -350,6 +350,24 @@ describe("workbook document protocol", () => {
         path: `${cell_path}.style.numberFormat`,
       },
       {
+        value: with_first_cell({ style: { underline: "triple" } }),
+        path: `${cell_path}.style.underline`,
+      },
+      {
+        value: with_first_cell({ style: { patternStyle: "solid" } }),
+        path: `${cell_path}.style.patternStyle`,
+      },
+      {
+        value: with_first_cell({ style: { gradientFill: { stops: [] } } }),
+        path: `${cell_path}.style.gradientFill`,
+      },
+      {
+        value: with_first_cell({ style: { border: { diagonal: { up: "yes" } } } }),
+        path: `${cell_path}.style.border.diagonal.up`,
+      },
+      { value: with_first_sheet({ zoom: 5 }), path: "sheets[0].zoom" },
+      { value: with_first_sheet({ split: { x: -1, y: 0 } }), path: "sheets[0].split.x" },
+      {
         value: with_first_sheet({ conditionalFormats: [{ ...conditional_format, range: null }] }),
         path: "sheets[0].conditionalFormats[0].range",
       },

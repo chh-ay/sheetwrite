@@ -9,6 +9,7 @@ import {
 } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
+import { sheetPrintName } from "./format.js";
 import type { WorkbookSheetReference } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -59,8 +60,15 @@ export function parseNativeDefinedNames(
   for (const definition of xmlChildren(definitions, "definedName")) {
     const raw_name = xmlAttribute(definition, "name");
     if (!raw_name) continue;
-    const name = decodeXstring(raw_name);
-    if (name.startsWith("_xlnm.")) {
+    const decoded = decodeXstring(raw_name);
+    const local_sheet_id = xmlAttribute(definition, "localSheetId");
+    // A sheet's print area and titles keep their names without `_xlnm.`, as Name Manager shows them.
+    const print_name =
+      decoded.startsWith("_xlnm.") && local_sheet_id !== undefined
+        ? sheetPrintName(decoded.slice("_xlnm.".length))
+        : undefined;
+    const name = print_name ?? decoded;
+    if (print_name === undefined && name.startsWith("_xlnm.")) {
       emitWarning(context, {
         code: "unsupported-feature",
         message: `Reserved Excel defined name ${name} was dropped`,
@@ -76,7 +84,6 @@ export function parseNativeDefinedNames(
       });
       continue;
     }
-    const local_sheet_id = xmlAttribute(definition, "localSheetId");
     let scope: string | undefined;
     if (local_sheet_id !== undefined) {
       const scope_index = /^\d+$/.test(local_sheet_id) ? Number(local_sheet_id) : Number.NaN;

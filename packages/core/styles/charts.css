@@ -148,6 +148,21 @@
   min-width: calc(var(--sheetwrite-width-sm) / 2);
 }
 
+/* On a right-to-left sheet the object layer is mirrored (grid.css); a
+   chart and its Edit chart button are mirrored back, and a corner handle
+   that now shows at the other side takes that side's cursor. */
+.sheetwrite-rtl .sheetwrite-object :is(.sheetwrite-object-host, .sheetwrite-object-edit) {
+  scale: -1 1;
+}
+
+.sheetwrite-rtl .sheetwrite-object-handle:is([data-handle="nw"], [data-handle="se"]) {
+  cursor: nesw-resize;
+}
+
+.sheetwrite-rtl .sheetwrite-object-handle:is([data-handle="ne"], [data-handle="sw"]) {
+  cursor: nwse-resize;
+}
+
 /* Bars on a baseline until the charts chunk draws (@sheetwrite/charts). */
 .sheetwrite-chart-skeleton {
   position: absolute;
