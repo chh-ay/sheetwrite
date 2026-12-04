@@ -16,7 +16,7 @@ import type {
 } from "@sheetwrite/core";
 import {
   conditionalPredicateProblem,
-  ICON_SET_SIZES,
+  iconSetSize,
   isVisualPredicate,
   mapPredicateFormulas,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
@@ -436,13 +436,13 @@ function icon_set(
     xmlChild(element, "iconSet");
   if (!set) return undefined;
   const icons = xmlAttribute(set, "iconSet") ?? "3TrafficLights1";
-  if (!Object.hasOwn(ICON_SET_SIZES, icons)) return undefined;
+  if (iconSetSize(icons) === undefined) return undefined;
   const thresholds = xmlChildren(set, "cfvo").map(conditional_threshold);
   if (!thresholds.every((threshold) => threshold !== undefined)) return undefined;
   const custom = xmlBoolean(xmlAttribute(set, "custom"))
     ? xmlChildren(set, "cfIcon").map((icon) => {
         const name = xmlAttribute(icon, "iconSet") ?? "";
-        return name === "NoIcons" || !Object.hasOwn(ICON_SET_SIZES, name)
+        return name === "NoIcons" || iconSetSize(name) === undefined
           ? null
           : { set: name as ConditionalIconSetName, index: Number(xmlAttribute(icon, "iconId")) };
       })

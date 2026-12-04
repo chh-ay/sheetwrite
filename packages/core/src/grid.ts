@@ -73,6 +73,7 @@ import { registerDialogHost } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
+import { onPaintModuleLoaded } from "./lazy-paint.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import { type NoteCell, type NotedCell, NotePopover } from "./note-popover.js";
@@ -770,6 +771,8 @@ export class GridImpl implements Grid {
   /** Set once the engine stopped; read-only stays on until the host recreates the grid. */
   private engine_failure: SheetwriteError | null = null;
   private readonly remove_engine_failure_listener: () => void;
+  /** Repaints with paint code that loaded after earlier frames (`lazy-paint.ts`). */
+  private readonly remove_paint_module_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
   private source_sheet: SheetId | null = null;
@@ -1545,6 +1548,12 @@ export class GridImpl implements Grid {
     if (this.engine_generation !== engineGeneration()) this.on_engine_failed(engineFailedError());
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
+    // Paint code that arrives later (colour scales, data bars, icon sets)
+    // needs the windows read again: they carry what it draws.
+    this.remove_paint_module_listener = onPaintModuleLoaded(() => {
+      this.read_windows.invalidateData();
+      this.read_windows.schedule();
+    });
     // Registered last: a constructor that throws earlier leaves no listener
     // behind. A trap in the first paint reaches `on_engine_failed` through `onEngineTrap`.
     this.remove_engine_failure_listener = onEngineFailure((failure) =>
@@ -5688,6 +5697,7 @@ export class GridImpl implements Grid {
   destroy(): void {
     if (this.lifetime.closed) return;
     this.remove_engine_failure_listener();
+    this.remove_paint_module_listener();
     const failures = new FirstFailure();
     const cleanup = (operation: () => void): void => failures.run(operation);
 

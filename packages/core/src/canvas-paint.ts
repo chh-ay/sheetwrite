@@ -1,8 +1,9 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
 import type { ConditionalPaint } from "./conditional-format.js";
-import { iconWidth, paintConditionalIcon, paintDataBar } from "./conditional-paint.js";
+import { conditionalPaint } from "./conditional-paint-loader.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
+import { requestPaintModule } from "./lazy-paint.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
 import type {
   CellAlign,
@@ -1273,8 +1274,15 @@ function paint_cell(
   }
 
   const zoom = layout.zoom ?? 1;
-  if (effective.conditionalBar) {
-    paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
+  // Data bars and icons come from a lazily loaded painter: a worker that has
+  // not loaded it yet starts it and repaints once it arrives (`lazy-paint.ts`).
+  const painter =
+    effective.conditionalBar || effective.conditionalIcon ? conditionalPaint.current : undefined;
+  if ((effective.conditionalBar || effective.conditionalIcon) && !painter) {
+    requestPaintModule(conditionalPaint);
+  }
+  if (effective.conditionalBar && painter) {
+    painter.paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
   }
 
   paint_borders(ctx, effective, x, y, w, h);
@@ -1292,9 +1300,9 @@ function paint_cell(
   if (value === null || value === "") return;
 
   // An icon set's icon sits at the cell's left; the text keeps the rest.
-  if (effective.conditionalIcon) {
-    paintConditionalIcon(ctx, effective.conditionalIcon, [x, y, h], zoom);
-    const icon_w = iconWidth(h, zoom);
+  if (effective.conditionalIcon && painter) {
+    painter.paintConditionalIcon(ctx, effective.conditionalIcon, [x, y, h], zoom);
+    const icon_w = painter.iconWidth(h, zoom);
     x += icon_w;
     w -= icon_w;
   }

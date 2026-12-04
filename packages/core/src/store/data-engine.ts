@@ -19,7 +19,11 @@ import {
   sheetChartsFit,
 } from "../chart-definition.js";
 import { capturedClearCells } from "../clear-capture.js";
-import { mapPredicateFormulas, validConditionalRules } from "../conditional-format.js";
+import {
+  mapPredicateFormulas,
+  preloadConditionalModules,
+  validConditionalRules,
+} from "../conditional-format.js";
 import {
   dashboardFields,
   dashboardPivotAllowed,
@@ -4102,6 +4106,7 @@ export class StoreDataEngine {
         if (patch.patch.conditionalFormats !== undefined) {
           patch.patch.conditionalFormats = structuredClone(patch.patch.conditionalFormats);
           sheet.conditionalFormats = patch.patch.conditionalFormats;
+          preloadConditionalModules(sheet.conditionalFormats);
           this.window_reader.conditionalRulesChanged(patch.sheet);
         }
 

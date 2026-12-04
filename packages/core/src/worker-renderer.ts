@@ -1,4 +1,5 @@
 import { SheetwriteError } from "./errors.js";
+import { announcePaintModuleLoaded } from "./lazy-paint.js";
 import type { PanePaint, Renderer, RenderLayout, Theme, Viewport } from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
 
@@ -423,6 +424,10 @@ export class WorkerRenderer implements Renderer {
         this.frame_generation++;
         if (this.canvas) this.canvas.dataset.workerFrame = String(this.frame_generation);
         if (this.frame_generation === 1) this.on_first_frame?.();
+        break;
+      case "repaint":
+        // The worker loaded paint code it lacked for earlier frames.
+        announcePaintModuleLoaded();
         break;
       default:
         // A worker from another release (a stale `workerUrl` copy) can send

@@ -4,6 +4,7 @@
 // the worker boundary, so the renderer registry here (`NO_RENDERERS`) is
 // always empty.
 import { blitScroll, paintFrame, paintFreezeDivider, sidewaysBlitSafe } from "./canvas-paint.js";
+import { onPaintModuleLoaded } from "./lazy-paint.js";
 import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
@@ -268,11 +269,16 @@ function paint_panes_frame(state: WorkerRuntimeState, msg: PanesMessage): boolea
   return true;
 }
 
-/** Lifecycle and frame acknowledgements posted back to the sender. */
+/**
+ * Lifecycle and frame acknowledgements posted back to the sender. `repaint`
+ * says a lazily loaded paint module arrived in the worker after it painted
+ * frames without it (see `lazy-paint.ts`).
+ */
 export type WorkerAcknowledgement =
   | { type: "ready" }
   | { type: "fatal"; reason: string }
-  | { type: "painted" };
+  | { type: "painted" }
+  | { type: "repaint" };
 
 /**
  * Build the worker-side protocol handler. Keeping the mutable render state
@@ -300,6 +306,7 @@ export function createWorkerMessageHandler(
     lastSidewaysSafe: false,
   };
 
+  const stop_repaints = onPaintModuleLoaded(() => postAcknowledgement({ type: "repaint" }));
   const acknowledge_frame = (painted: boolean): void => {
     if (painted) postAcknowledgement({ type: "painted" });
   };
@@ -400,6 +407,7 @@ export function createWorkerMessageHandler(
         state.ctx = null;
         state.canvas = null;
         state.lastViewport = null;
+        stop_repaints();
         break;
 
       default:

@@ -2,14 +2,13 @@ import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import {
   type ConditionalPaint,
-  dataBarPaint,
-  iconFor,
+  isFormulaPredicate,
   isVisualPredicate,
   MAX_CONDITIONAL_FORMAT_RULES,
-  predicateFormula,
-  predicateThresholds,
-  scaleColor,
+  preloadConditionalModules,
 } from "../conditional-format.js";
+import { conditionalFormulas, conditionalPaint } from "../conditional-paint-loader.js";
+import { requestPaintModule } from "../lazy-paint.js";
 import {
   type PivotAxisFormats,
   type PivotLabelLayout,
@@ -49,7 +48,6 @@ import {
   CONDITIONAL_LOW,
   CONDITIONAL_OR_EQUAL,
   CONDITIONAL_UNIQUE,
-  CONDITIONAL_THRESHOLD_KINDS,
   CONDITIONAL_HAS_RULES,
   CONDITIONAL_RULES_UPDATED,
   CONDITIONAL_HAS_SCALES,
@@ -62,6 +60,8 @@ const STRING_CACHE_CAP = 65_536;
 const WINDOW_SCRATCH_MAX_REUSE = 65_536;
 const UTF8_DECODER = new TextDecoder();
 const DEFAULT_HYPERLINK_STYLE: CellStyle = { color: "#0563C1", underline: true };
+/** The formula a rule is sent as while the formulas of its kind load: it holds nowhere. */
+const NEVER_HOLDS = "=FALSE";
 
 const WINDOW_PACKED_MAGIC = 0x3157_4e53;
 /** Version 2 lists the rules that reach the window before the conditional masks. */
@@ -251,7 +251,12 @@ export class StoreWindowReader {
     private wasm: RecomputingCellStore,
     private readonly sheets: SheetRegistry,
     private readonly styles: StyleDictionary,
-  ) {}
+  ) {
+    // Colour scales, data bars, icon sets and the formula rules' formulas
+    // start loading with the document, so they usually arrive before the
+    // first paint.
+    for (const sheet of sheets.workbook.sheets) preloadConditionalModules(sheet.conditionalFormats);
+  }
 
   replaceEngine(wasm: RecomputingCellStore): void {
     this.clear();
@@ -874,10 +879,16 @@ export class StoreWindowReader {
     const packable = rules
       .filter((rule) => rule.range.sheet === sheet)
       .slice(0, MAX_CONDITIONAL_FORMAT_RULES);
+    // Rules wait for the code they need: until it loads a scale or a formula
+    // rule is sent as one that holds nowhere, and the arrival resends them.
+    const painter = conditionalPaint.current;
     const present =
       (packable.length > 0 ? CONDITIONAL_HAS_RULES : 0) |
-      (packable.some((rule) => isVisualPredicate(rule.when)) ? CONDITIONAL_HAS_SCALES : 0);
-    const signature = conditional_rules_signature(packable);
+      (painter && packable.some((rule) => isVisualPredicate(rule.when))
+        ? CONDITIONAL_HAS_SCALES
+        : 0);
+    const loaded = `${conditionalFormulas.current ? 1 : 0}${painter ? 1 : 0}`;
+    const signature = `${loaded}${conditional_rules_signature(packable)}`;
     if (this.cond_rules_synced.get(sheet) === signature) {
       this.conditional_rule_input_bytes = 0;
       this.conditional_rule_largest_input_bytes = 0;
@@ -904,7 +915,6 @@ export class StoreWindowReader {
       bounds[i * 4 + 3] = Math.max(rule.range.start.col, rule.range.end.col);
 
       const when = rule.when;
-      const formula = predicateFormula(when, r0, c0);
       if (when.kind === "greaterThan") {
         kinds[i] = CONDITIONAL_GREATER_THAN;
         nums[i] = when.value;
@@ -925,9 +935,14 @@ export class StoreWindowReader {
         kinds[i] = CONDITIONAL_CONTAINS;
         strs[i] = when.text;
         flags[i] = when.matchCase ? CONDITIONAL_MATCH_CASE : 0;
-      } else if (formula !== undefined) {
+      } else if (when.kind === "formula") {
         kinds[i] = CONDITIONAL_FORMULA;
-        strs[i] = formula;
+        strs[i] = when.source;
+      } else if (isFormulaPredicate(when)) {
+        const formulas = conditionalFormulas.current;
+        if (!formulas) requestPaintModule(conditionalFormulas);
+        kinds[i] = CONDITIONAL_FORMULA;
+        strs[i] = formulas?.predicateFormula(when, r0, c0) ?? NEVER_HOLDS;
       } else if (when.kind === "top") {
         kinds[i] = CONDITIONAL_TOP;
         nums[i] = when.rank;
@@ -939,17 +954,13 @@ export class StoreWindowReader {
       } else if (when.kind === "duplicates" || when.kind === "unique") {
         kinds[i] = CONDITIONAL_DUPLICATES;
         flags[i] = when.kind === "unique" ? CONDITIONAL_UNIQUE : 0;
-      } else {
+      } else if (painter) {
         kinds[i] = CONDITIONAL_SCALE;
-        const points = predicateThresholds(when);
-        thresholds.push(points.length);
-        for (const point of points) {
-          thresholds.push(
-            CONDITIONAL_THRESHOLD_KINDS[point.type],
-            typeof point.value === "number" ? point.value : 0,
-          );
-          threshold_formulas.push(typeof point.value === "string" ? point.value : "");
-        }
+        painter.encodeThresholds(when, thresholds, threshold_formulas);
+      } else {
+        requestPaintModule(conditionalPaint);
+        kinds[i] = CONDITIONAL_FORMULA;
+        strs[i] = NEVER_HOLDS;
       }
 
       if (rule.stopIfTrue) flags[i] = (flags[i] ?? 0) | CONDITIONAL_STOP_IF_TRUE;
@@ -1126,14 +1137,8 @@ export class StoreWindowReader {
     const { condActive: active, condMatches: matches, styleIds: style_ids, numbers } = window;
     const words = Math.ceil(active.length / 32);
     // Each active scale's resolved thresholds, by its place among the active rules.
-    const thresholds: (Float64Array | undefined)[] = [];
-    let offset = 0;
-    for (const index of active) {
-      const rule = rules[index];
-      const count = rule ? predicateThresholds(rule.when).length : 0;
-      thresholds.push(count > 0 ? conditional_values.subarray(offset, offset + count) : undefined);
-      offset += count;
-    }
+    const painter = conditionalPaint.current;
+    const thresholds = painter ? painter.activeThresholds(rules, active, conditional_values) : [];
 
     // A cell's merged style depends on its value only where a scale holds.
     const has_scales = thresholds.some(Boolean);
@@ -1143,7 +1148,9 @@ export class StoreWindowReader {
         for (let bit = 0; bit < 32 && mask >>> bit !== 0; bit++) {
           if (((mask >>> bit) & 1) === 0) continue;
           const local = word * 32 + bit;
-          parts.push(rule_contribution(rules[active[local] ?? -1], thresholds[local], value));
+          parts.push(
+            rule_contribution(rules[active[local] ?? -1], thresholds[local], value, painter),
+          );
         }
       });
       return parts;
@@ -1180,34 +1187,19 @@ type ConditionalCellStyle = CellStyle & ConditionalPaint;
 
 /**
  * What `rule` adds to the style of a cell it holds at, showing `value`:
- * its style, or for a colour scale, data bar or icon set what it draws for
- * `value` given its resolved `thresholds`.
+ * its style, or for a colour scale, data bar or icon set what `painter`
+ * draws for `value` given its resolved `thresholds`.
  */
 function rule_contribution(
   rule: ConditionalFormatRule | undefined,
   thresholds: Float64Array | undefined,
   value: number,
+  painter: typeof conditionalPaint.current,
 ): ConditionalCellStyle {
   if (!rule) return {};
   const when = rule.when;
   if (!isVisualPredicate(when)) return rule.style;
-  if (!thresholds) return {};
-
-  const hide = when.kind !== "colorScale" && when.showValue === false ? { hideValue: true } : {};
-  if (when.kind === "colorScale") {
-    const color = scaleColor(when.points, thresholds, value);
-    return color === undefined ? {} : { backgroundColor: color };
-  }
-  if (when.kind === "dataBar") {
-    const bar = dataBarPaint(
-      when,
-      [thresholds[0] ?? Number.NaN, thresholds[1] ?? Number.NaN],
-      value,
-    );
-    return bar === undefined ? {} : { conditionalBar: bar, ...hide };
-  }
-  const icon = iconFor(when, thresholds, value);
-  return icon === undefined ? {} : { conditionalIcon: icon, ...hide };
+  return painter && thresholds ? painter.visualPaint(when, thresholds, value) : {};
 }
 
 /** What the engine reads of each rule, so a change re-sends the rules. */

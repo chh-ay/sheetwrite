@@ -12,13 +12,13 @@ export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { isCellFontFamily } from "./cell-style-fields.js";
 export {
   conditionalPredicateProblem,
-  ICON_SET_SIZES,
+  iconSetSize,
   isVisualPredicate,
   mapPredicateFormulas,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
-  predicateFormula,
 } from "./conditional-format.js";
+export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial } from "./date-serial.js";
 export {
   DEFAULT_MAX_CHANGE,
