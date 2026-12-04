@@ -238,4 +238,57 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       expect((await backend.fromXlsxWorkbook(exported)).workbook.defaultFont).toEqual(default_font);
     },
   );
+
+  // Format Cells › Alignment in SpreadsheetML (ECMA-376 Part 1, §18.8.1
+  // alignment): a negative angle is written as 90 plus its size, and 255 is
+  // Vertical Text.
+  it("reads and writes Excel's alignment options: fill, justify, center across selection, distributed, indent, shrink to fit and rotation", async () => {
+    const alignments: readonly (readonly [xml: string, style: CellStyle])[] = [
+      ['horizontal="fill"', { align: "fill" }],
+      ['horizontal="justify" vertical="justify"', { align: "justify", verticalAlign: "justify" }],
+      ['horizontal="centerContinuous"', { align: "centerAcrossSelection" }],
+      [
+        'horizontal="distributed" vertical="distributed" indent="2"',
+        { align: "distributed", verticalAlign: "distributed", indent: 2 },
+      ],
+      ['shrinkToFit="1"', { shrinkToFit: true }],
+      ['textRotation="45"', { textRotation: 45 }],
+      ['textRotation="135"', { textRotation: -45 }],
+      ['textRotation="255"', { textRotation: "vertical" }],
+    ];
+    const xfs = alignments
+      .map(
+        ([xml]) =>
+          `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment ${xml}/></xf>`,
+      )
+      .join("");
+    const rows = alignments
+      .map((_, row) => `<row r="${row + 1}"><c r="A${row + 1}" s="${row + 1}"><v>1</v></c></row>`)
+      .join("");
+    const imported = await backend.fromXlsxWorkbook(
+      rawXlsx({
+        styles: stylesXml(
+          BASE_STYLES_BODY.replace(
+            '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellXfs>',
+            `<cellXfs count="${alignments.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>${xfs}</cellXfs>`,
+          ),
+        ),
+        sheets: [{ xml: worksheet(`<sheetData>${rows}</sheetData>`) }],
+      }),
+    );
+    const expected = alignments.map(([, style]): CellStyle => ({
+      verticalAlign: "bottom",
+      ...style,
+    }));
+    const styles = (snapshot: typeof imported) =>
+      alignments.map((_, row) => styleAt(snapshot, row, 0));
+    expect(styles(imported)).toEqual(expected);
+
+    const exported = await backend.toXlsxWorkbook(imported);
+    const styles_xml = partText(exported, "xl/styles.xml");
+    for (const [xml] of alignments) {
+      for (const attribute of xml.split(" ")) expect(styles_xml).toContain(attribute);
+    }
+    expect(styles(await backend.fromXlsxWorkbook(exported))).toEqual(expected);
+  });
 });

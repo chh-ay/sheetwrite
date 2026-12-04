@@ -6,6 +6,9 @@ import type { WorkbookTable } from "./types/table.js";
 /** Each grid's dialog host, so chrome built outside the grid (the shell's name box) opens its dialogs. */
 const hosts = new WeakMap<Grid, DialogHost>();
 
+/** Each grid's alert, which loads the dialog code on first use. */
+const alerts = new WeakMap<Grid, (title: string, message: string) => void>();
+
 /**
  * The table commands a grid runs for the ribbon's Table Design tab and
  * Format as Table gallery. The grid loads `table-commands.ts` and draws table
@@ -25,9 +28,6 @@ export interface GridTableCommands {
 
 const table_commands = new WeakMap<Grid, GridTableCommands>();
 
-/** Each grid's alert, which loads the dialog code on first use. */
-const alerts = new WeakMap<Grid, (title: string, message: string) => void>();
-
 export function registerDialogHost(
   grid: Grid,
   host: DialogHost,
@@ -42,15 +42,6 @@ export function dialogHostOf(grid: Grid): DialogHost | undefined {
   return hosts.get(grid);
 }
 
-export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {
-  table_commands.set(grid, commands);
-}
-
-/** `grid`'s table commands; undefined for a grid that registered none. */
-export function tableCommandsOf(grid: Grid): GridTableCommands | undefined {
-  return table_commands.get(grid);
-}
-
 /**
  * Tell the user `message` in `grid`'s alert dialog with OK. Lazy chunks call
  * it instead of importing the dialog code, which then stays in one chunk of
@@ -58,4 +49,13 @@ export function tableCommandsOf(grid: Grid): GridTableCommands | undefined {
  */
 export function gridAlert(grid: Grid, title: string, message: string): void {
   alerts.get(grid)?.(title, message);
+}
+
+export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {
+  table_commands.set(grid, commands);
+}
+
+/** `grid`'s table commands; undefined for a grid that registered none. */
+export function tableCommandsOf(grid: Grid): GridTableCommands | undefined {
+  return table_commands.get(grid);
 }

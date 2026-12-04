@@ -51,6 +51,7 @@ function layered(under: CellStyle, over: CellStyle): CellStyle {
       const own = over.border[side] ?? over.border.all;
       if (own !== undefined) border[side] = own;
     }
+    if (over.border.diagonal !== undefined) border.diagonal = over.border.diagonal;
     next.border = border;
   }
   return next;

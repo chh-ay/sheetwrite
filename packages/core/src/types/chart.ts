@@ -22,8 +22,141 @@ export interface ChartAnchor {
   height: number;
 }
 
-/** One series of a chart: its values, and optionally its name and category labels. Sources are read in row-major order. */
-export interface ChartSeries {
+/**
+ * A color: `#rrggbb`, or a theme color `accent1` to `accent6`, which follows
+ * the theme as Excel's Theme Colors do.
+ */
+export type ChartColor = string;
+
+/** Excel's Format pane › Line › Dash type, from Solid to Long Dash Dot Dot. */
+export type ChartDash =
+  | "solid"
+  | "roundDot"
+  | "squareDot"
+  | "dash"
+  | "dashDot"
+  | "longDash"
+  | "longDashDot"
+  | "longDashDotDot";
+
+/** Format pane › Border (or Line). Absent fields are Automatic. */
+export interface ChartLine {
+  /** Solid line color; `"none"` is No line. */
+  color?: ChartColor | "none";
+  /** Width in points, from 0 to 1584. */
+  width?: number;
+  /** Dash type. */
+  dash?: ChartDash;
+}
+
+/** Format pane › Fill and Border of an area: the chart area, the plot area or a series. */
+export interface ChartShape {
+  /** Solid fill color; `"none"` is No fill; absent is Automatic. */
+  fill?: ChartColor | "none";
+  /** The border, or the line of a line or scatter series. */
+  line?: ChartLine;
+}
+
+/** Format Data Series › Marker › Marker Options › Built-in Type, or `none`. */
+export type ChartMarkerSymbol =
+  | "none"
+  | "circle"
+  | "square"
+  | "diamond"
+  | "triangle"
+  | "x"
+  | "star"
+  | "dash"
+  | "dot"
+  | "plus";
+
+/** The markers of a line or scatter series; absent fields are Automatic. */
+export interface ChartMarker {
+  symbol?: ChartMarkerSymbol;
+  /** Size in points, a whole number from 2 to 72. */
+  size?: number;
+}
+
+/**
+ * Format Data Labels › Label Position. Columns and bars take `center`,
+ * `insideEnd`, `insideBase` and `outsideEnd`; lines and scatter `center`,
+ * `left`, `right`, `above` and `below`; pies `center`, `insideEnd`,
+ * `outsideEnd` and `bestFit`. Another kind draws its default position.
+ */
+export type ChartLabelPosition =
+  | "center"
+  | "insideEnd"
+  | "insideBase"
+  | "outsideEnd"
+  | "left"
+  | "right"
+  | "above"
+  | "below"
+  | "bestFit";
+
+/** Data labels: Format Data Labels › Label Options. A label shows each `true` part. */
+export interface ChartDataLabels {
+  /** Value. */
+  value?: boolean;
+  /** Category Name. */
+  category?: boolean;
+  /** Series Name. */
+  seriesName?: boolean;
+  /** Percentage; pie and doughnut charts only. */
+  percent?: boolean;
+  /** Label Position; absent is the kind's default. */
+  position?: ChartLabelPosition;
+  /** Number format code; absent is Linked to source. */
+  numberFormat?: string;
+}
+
+/** Format Axis › Axis Options, and the axis's gridlines. Absent fields are Automatic. */
+export interface ChartAxis {
+  /** Bounds › Minimum, on a value axis. */
+  min?: number;
+  /** Bounds › Maximum, on a value axis; more than `min`. */
+  max?: number;
+  /** Units › Major, on a value axis; more than 0. */
+  majorUnit?: number;
+  /** Number › Format Code; absent is Linked to source. */
+  numberFormat?: string;
+  /** Major gridlines; absent draws them on the value axis only. */
+  majorGridlines?: boolean;
+  /** Minor gridlines; absent draws none. */
+  minorGridlines?: boolean;
+}
+
+/**
+ * Chart Design › Change Colors. Absent is Colorful Palette 1, the theme's
+ * colors in order. Colorful Palette 2 uses Accent 1, 3 and 5, Palette 3
+ * Accent 2, 4 and 6, and Palette 4 Accent 6, 5 and 4. Monochromatic
+ * Palettes 1 to 6 run from dark to light shades of Accent 1 to 6, Palette 7
+ * through tints of the text color, and Palettes 8 to 13 from light to dark
+ * shades of Accent 1 to 6.
+ */
+export type ChartColors =
+  | "colorful2"
+  | "colorful3"
+  | "colorful4"
+  | "monochromatic1"
+  | "monochromatic2"
+  | "monochromatic3"
+  | "monochromatic4"
+  | "monochromatic5"
+  | "monochromatic6"
+  | "monochromatic7"
+  | "monochromatic8"
+  | "monochromatic9"
+  | "monochromatic10"
+  | "monochromatic11"
+  | "monochromatic12"
+  | "monochromatic13";
+
+/**
+ * One series of a chart: its values, and optionally its name, category labels
+ * and format. Sources are read in row-major order.
+ */
+export interface ChartSeries extends ChartShape {
   /** Name shown in the legend; it wins over `nameRange`. */
   name?: string;
   /** Cell that holds the name; only its top-left cell is read. */
@@ -32,6 +165,10 @@ export interface ChartSeries {
   values: ChartRange;
   /** Cells that hold the category labels; several columns or rows give levels of labels. */
   categories?: ChartRange;
+  /** Markers of a line or scatter series. */
+  marker?: ChartMarker;
+  /** This series's data labels; they replace the chart's `dataLabels`. */
+  dataLabels?: ChartDataLabels;
 }
 
 /** Persisted chart definition; IDs are unique within the owning sheet. */
@@ -56,7 +193,27 @@ export interface ChartDefinition {
      * of labels per level.
      */
     multiLevelLabels?: boolean;
+    /** The horizontal axis: the category axis, or the value axis of a bar chart. */
+    x?: ChartAxis;
+    /** The vertical axis: the value axis, or the category axis of a bar chart. */
+    y?: ChartAxis;
   };
+  /** Data labels of every series; absent shows none. */
+  dataLabels?: ChartDataLabels;
+  /** Chart Design › Change Colors: the automatic series colors. */
+  colors?: ChartColors;
+  /**
+   * Chart Design › Chart Styles: the ID of the chart's Office chart style,
+   * such as 201, as the `id` of its Chart Style part (MS-ODRAWXML). XLSX keeps
+   * it as it is.
+   */
+  style?: number;
+  /** The chart's ECMA-376 `c:style`, 1 to 48, which XLSX keeps as it is. */
+  legacyStyle?: number;
+  /** Format Chart Area: the fill and border behind the whole chart. */
+  chartArea?: ChartShape;
+  /** Format Plot Area: the fill and border behind the plotted data. */
+  plotArea?: ChartShape;
   /** Legend position; `undefined` lets the renderer use its default position. */
   legend?: "none" | "top" | "right" | "bottom" | "left";
   /** Where the chart sits on the sheet, and its size. */

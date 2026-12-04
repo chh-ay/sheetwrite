@@ -11,7 +11,12 @@ import {
 
 import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
-import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
+import {
+  createListeners,
+  mountShowcaseShell,
+  pressRibbonCommand,
+  requireApplied,
+} from "./showcase-shell.js";
 
 // The sort showcase: 40 orders whose revenue is a formula, and a Watch sheet
 // whose formulas read row 1 of the orders. An in-place sort moves the cells,
@@ -170,6 +175,8 @@ export interface SortScenario extends LiveScenario<SortSnapshot> {
   clearViewSort(): void;
   /** Show the Watch sheet with its first formula selected, or go back to the orders. */
   toggleWatch(): void;
+  /** Open Data › Custom Sort on the orders through the ribbon, as a reader would. */
+  openCustomSort(): void;
 }
 
 function key_label(keys: readonly SortKey[]): string {
@@ -192,6 +199,7 @@ export function createSortScenario(host: HTMLElement): SortScenario {
   let dispose = () => {};
   let start_order: readonly string[] = [];
   let last_reason: CommitReason | null = null;
+  let shell_element: HTMLElement | null = null;
 
   const order_at = (row: number) =>
     grid ? read_text(grid, { sheet: ORDERS_SHEET, row, col: column("order") }) : "";
@@ -205,6 +213,7 @@ export function createSortScenario(host: HTMLElement): SortScenario {
     );
     if (!shell) return;
     grid = shell.grid;
+    shell_element = shell.element;
     // Seed the document as a host load: it is not an undo step.
     requireApplied(grid.applyRemoteOperations(order_operations()), "The order list");
     start_order = Array.from({ length: ORDER_COUNT }, (_, row) => order_at(row));
@@ -294,10 +303,19 @@ export function createSortScenario(host: HTMLElement): SortScenario {
         { sheet: WATCH_SHEET, start: { row: 0, col: 1 }, end: { row: WATCH.length - 1, col: 1 } },
       ]);
     },
+    openCustomSort() {
+      const current = require_grid();
+      if (!shell_element) throw new Error("The order list is still loading");
+      // From A1 the dialog's range is the whole order list, as Excel's current region.
+      current.setActiveSheet(ORDERS_SHEET);
+      openAtTopLeft(current);
+      pressRibbonCommand(shell_element, "Data", "sortCustom");
+    },
     dispose() {
       controller.abort();
       dispose();
       grid = null;
+      shell_element = null;
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { ColumnarData, Workbook } from "@sheetwrite/core";
+import { type ColumnarData, dateToSerial, type Workbook } from "@sheetwrite/core";
 
 export const REVENUE_ROWS = 100_000;
 export const REVENUE_CITIES = [
@@ -74,7 +74,7 @@ export function revenueAccountName(row: number): string {
 
 function build_revenue_data(): ColumnarData {
   const id = new Float64Array(REVENUE_ROWS);
-  const date: string[] = new Array(REVENUE_ROWS);
+  const date = new Float64Array(REVENUE_ROWS);
   const account: string[] = new Array(REVENUE_ROWS);
   const city: string[] = new Array(REVENUE_ROWS);
   const owner: string[] = new Array(REVENUE_ROWS);
@@ -82,7 +82,7 @@ function build_revenue_data(): ColumnarData {
 
   for (let row = 0; row < REVENUE_ROWS; row++) {
     id[row] = row + 1;
-    date[row] = new Date(Date.UTC(2024, 0, 1 + (row % 730))).toISOString().slice(0, 10);
+    date[row] = dateToSerial(new Date(Date.UTC(2024, 0, 1 + (row % 730))));
     account[row] = revenueAccountName(row);
     city[row] = REVENUE_CITIES[row % REVENUE_CITIES.length] ?? "";
     owner[row] = REVENUE_REPS[(row * 7) % REVENUE_REPS.length] ?? "";
@@ -110,7 +110,13 @@ export function createRevenueWorkbook(positiveFill = "#34d39924"): Workbook {
         rowCount: REVENUE_ROWS,
         columns: [
           { key: "id", header: "ID", width: 72, type: "number" },
-          { key: "date", header: "Close date", width: 118, type: "text" },
+          {
+            key: "date",
+            header: "Close date",
+            width: 118,
+            type: "date",
+            numberFormat: "m/d/yyyy",
+          },
           { key: "account", header: "Account", width: 210, type: "text" },
           { key: "city", header: "Market", width: 130, type: "text" },
           { key: "owner", header: "Owner", width: 96, type: "text" },

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { ChartKind, ChartView } from "@sheetwrite/core";
 
-import { renderChartSvg } from "../src/chart-svg.js";
+import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
 import { chartView, seriesView } from "./fixtures.js";
 
@@ -349,6 +349,131 @@ describe("renderChartSvg", () => {
     // The spike is the top of the plot and the dip is the bottom, so both extremes survived.
     expect(ys.filter((y) => y === top || y === bottom)).toHaveLength(2);
     expect(bottom - top).toBeGreaterThan(SIZE.height / 2);
+  });
+
+  describe("format", () => {
+    const SOURCE = { sheet: "s", start: { row: 0, col: 0 }, end: { row: 2, col: 0 } };
+    const COST = seriesView("Cost", [2, 4, 1], { categories: ["Jan", "Feb", "Mar"] });
+
+    it("colors series from the palette and from their own fill, line and markers", () => {
+      const columns = render(
+        chartView("column", [SALES, COST], {
+          colors: "colorful3",
+          series: [
+            {
+              values: SOURCE,
+              fill: "#1f6fd1",
+              line: { color: "accent4", width: 1.5, dash: "dash" },
+            },
+            { values: SOURCE },
+          ],
+        }),
+      );
+      const [own, automatic] = columns.querySelectorAll(".sheetwrite-chart-series");
+      expect(own?.getAttribute("fill")).toBe("#1f6fd1");
+      expect(own?.getAttribute("stroke")).toBe("var(--sheetwrite-chart-4)");
+      // 1.5 points are 2 pixels; a dash is 4 widths on and 3 off.
+      expect(own?.getAttribute("stroke-width")).toBe("2");
+      expect(own?.getAttribute("stroke-dasharray")).toBe("8 6");
+      // Colorful Palette 3 runs Accent 2, 4 and 6.
+      expect(automatic?.getAttribute("fill")).toBe("var(--sheetwrite-chart-4)");
+
+      const lines = render(
+        chartView("line", [SALES, COST], {
+          colors: "monochromatic1",
+          series: [
+            { values: SOURCE, marker: { symbol: "diamond", size: 6 } },
+            { values: SOURCE, line: { color: "none" } },
+          ],
+        }),
+      );
+      const paths = lines.querySelectorAll(".sheetwrite-chart-line");
+      expect(paths).toHaveLength(1);
+      expect(paths[0]?.getAttribute("stroke")).toContain("var(--sheetwrite-chart-1)");
+      const markers = lines.querySelectorAll(".sheetwrite-chart-markers");
+      expect(markers).toHaveLength(1);
+      expect(markers[0]?.getAttribute("d")?.match(/M/g)).toHaveLength(3);
+    });
+
+    it("draws data labels with their parts and number format", () => {
+      const labels = (view: ChartView) => texts(render(view), ".sheetwrite-chart-data-labels text");
+
+      expect(
+        labels(chartView("column", [SALES], { dataLabels: { value: true, numberFormat: "0.0" } })),
+      ).toEqual(["3.0", "5.0", "2.0"]);
+      // A series's own labels replace the chart's.
+      expect(
+        labels(
+          chartView("line", [SALES], {
+            dataLabels: { value: true },
+            series: [{ values: SOURCE, dataLabels: { seriesName: true, category: true } }],
+          }),
+        ),
+      ).toEqual(["Sales, Jan", "Sales, Feb", "Sales, Mar"]);
+      expect(
+        labels(chartView("pie", [SALES], { dataLabels: { category: true, percent: true } })),
+      ).toEqual(["Jan, 30%", "Feb, 50%", "Mar, 20%"]);
+    });
+
+    it("puts a column's label above its top at Outside End and inside it at Center", () => {
+      const label_y = (position: "outsideEnd" | "center") =>
+        number_attribute(
+          render(
+            chartView("column", [SALES], { dataLabels: { value: true, position } }),
+          ).querySelector(".sheetwrite-chart-data-labels text"),
+          "y",
+        );
+      const bar = render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-bar");
+      const top = number_attribute(bar, "y");
+
+      expect(label_y("outsideEnd")).toBeLessThan(top);
+      expect(label_y("center")).toBeGreaterThan(top);
+    });
+
+    it("uses the axis bounds, major unit, number format and gridlines", () => {
+      const svg = render(
+        chartView("column", [SALES], {
+          axes: {
+            x: { majorGridlines: true },
+            y: { min: 0, max: 50, majorUnit: 10, numberFormat: "0.0", minorGridlines: true },
+          },
+        }),
+      );
+
+      expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([
+        "0.0",
+        "10.0",
+        "20.0",
+        "30.0",
+        "40.0",
+        "50.0",
+      ]);
+      // Excel's minor unit is a fifth of the major unit.
+      expect(svg.querySelectorAll(".sheetwrite-chart-minor-gridlines line")).toHaveLength(20);
+      expect(svg.querySelectorAll(".sheetwrite-chart-category-gridlines line").length).toBe(4);
+      const bare = render(chartView("column", [SALES], { axes: { y: { majorGridlines: false } } }));
+      expect(bare.querySelectorAll(".sheetwrite-chart-value-axis line")).toHaveLength(0);
+    });
+
+    it("fills and borders the chart area and the plot area", () => {
+      const svg = render(
+        chartView("column", [SALES], {
+          chartArea: { fill: "#fafafa", line: { color: "accent2", width: 0.75 } },
+          plotArea: { fill: "accent1", line: { color: "none" } },
+        }),
+      );
+      const chart_area = svg.querySelector(".sheetwrite-chart-chart-area");
+      const plot_area = svg.querySelector(".sheetwrite-chart-plot-area");
+
+      expect(chart_area?.getAttribute("fill")).toBe("#fafafa");
+      expect(chart_area?.getAttribute("stroke")).toBe("var(--sheetwrite-chart-2)");
+      expect(chart_area?.getAttribute("stroke-width")).toBe("1");
+      expect(plot_area?.getAttribute("fill")).toBe("var(--sheetwrite-chart-1)");
+      expect(plot_area?.getAttribute("stroke")).toBe("none");
+      expect(
+        render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-plot-area"),
+      ).toBe(null);
+    });
   });
 });
 

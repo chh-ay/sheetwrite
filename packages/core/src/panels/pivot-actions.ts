@@ -7,7 +7,7 @@
 
 import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
-import { numberFormatDateKind } from "../general-entry.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
@@ -164,11 +164,13 @@ function filter_rows(grid: Grid, cell: PivotCell, name: string): ContextMenuItem
     {
       id: "pivotKeepSelected",
       label: "Keep Only Selected Items",
+      icon: "filter",
       onClick: () => commit(grid, cell, keep(selected_items(grid, cell))),
     },
     {
       id: "pivotHideSelected",
       label: "Hide Selected Items",
+      icon: "pivotHideItems",
       onClick: () => {
         const hidden = new Set(selected_items(grid, cell));
         const kept = pivot.filters?.find((filter) => filter.field === field)?.values;
@@ -298,6 +300,7 @@ export function pivotMenuItems(
     {
       id: "pivotNumberFormat",
       label: "Number Format…",
+      icon: "pivotNumberFormat",
       visible: value_index !== null,
       onClick: settings,
     },
@@ -332,6 +335,7 @@ export function pivotMenuItems(
     items.push({
       id: "pivotMove",
       label: "Move",
+      icon: "pivotMoveField",
       items: move_rows(grid, cell, placement, caption),
     });
   }
@@ -349,6 +353,7 @@ export function pivotMenuItems(
       {
         id: "pivotSummarize",
         label: "Summarize Values By",
+        icon: "autoSum",
         items: [
           ...SUMMARIZE_BY.map((aggregation): ContextMenuItem => ({
             id: `pivotSummarize${aggregation}`,
@@ -357,7 +362,12 @@ export function pivotMenuItems(
             onClick: () => commit(grid, cell, setAggregation(pivot, value_index, aggregation)),
           })),
           { action: "separator" },
-          { id: "pivotSummarizeMore", label: "More Options…", onClick: settings },
+          {
+            id: "pivotSummarizeMore",
+            label: "More Options…",
+            icon: "pivotFieldSettings",
+            onClick: settings,
+          },
         ],
       },
     );

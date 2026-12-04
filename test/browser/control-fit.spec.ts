@@ -1,0 +1,201 @@
+import type { Page } from "@playwright/test";
+
+import type { Grid } from "../../packages/core/src/types.js";
+import { expect, test } from "./fixtures.js";
+
+// Every control of a dialog or side panel stays inside its parent's box, at a
+// phone's width with a touch screen's larger targets and at a desktop's width.
+// A parent sized for the fine pointer's target lets a coarse-pointer control
+// spill out of it, as the Sort dialog's selected level once did.
+
+declare global {
+  interface Window {
+    __sheetwriteSpreadsheetGrid?: Grid;
+    __sheetwriteAnalysisGrid?: Grid;
+  }
+}
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1_440, height: 900 };
+/** Sub-pixel rounding a box may differ by without leaving its parent. */
+const SLACK_PX = 0.5;
+const CONTROLS = "button, input, textarea, select, [role=combobox], [role=tab], [role=listbox]";
+const OPEN_DIALOG = "dialog[open]";
+const OPEN_PANEL = ".sheetwrite-panel-host:not([hidden])";
+const BOOT_TIMEOUT_MS = 30_000;
+/** Two showcases and eight surfaces, each opened in turn. */
+const AUDIT_TIMEOUT_MS = 120_000;
+
+/**
+ * The controls under `surface` whose box leaves their parent's. A scroll
+ * container's child may extend past it, and an inline or `display: contents`
+ * parent has no box of its own, so neither counts.
+ */
+async function overflowing_controls(page: Page, surface: string): Promise<string[]> {
+  return page.evaluate(
+    ({ selector, controls, slack }) => {
+      const root = document.querySelector(selector);
+      if (root === null) return [`nothing matches ${selector}`];
+      const name = (element: Element): string => {
+        const label =
+          element.getAttribute("aria-label") ?? element.textContent?.trim().slice(0, 24) ?? "";
+        return `${element.tagName.toLowerCase()}.${[...element.classList].join(".")} "${label}"`;
+      };
+      const found: string[] = [];
+      for (const control of root.querySelectorAll(controls)) {
+        const box = control.getBoundingClientRect();
+        const parent = control.parentElement;
+        if (parent === null || box.width === 0 || box.height === 0) continue;
+        const style = getComputedStyle(parent);
+        if (style.display === "inline" || style.display === "contents") continue;
+        if (/auto|scroll/.test(`${style.overflowX} ${style.overflowY}`)) continue;
+        const outer = parent.getBoundingClientRect();
+        const outside =
+          box.left < outer.left - slack ||
+          box.top < outer.top - slack ||
+          box.right > outer.right + slack ||
+          box.bottom > outer.bottom + slack;
+        if (outside) {
+          found.push(
+            `${name(control)} (${Math.round(box.top)}–${Math.round(box.bottom)}) leaves ${name(parent)} (${Math.round(outer.top)}–${Math.round(outer.bottom)})`,
+          );
+        }
+      }
+      return found;
+    },
+    { selector: surface, controls: CONTROLS, slack: SLACK_PX },
+  );
+}
+
+/** Check the open dialog with each of its tabs shown, then close it. */
+async function check_dialog(page: Page, title: string, problems: string[]): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: title });
+  await expect(dialog).toBeVisible();
+  const tabs = dialog.getByRole("tab");
+  const tab_count = await tabs.count();
+  for (let index = 0; index < Math.max(tab_count, 1); index++) {
+    if (tab_count > 0) await tabs.nth(index).click();
+    for (const problem of await overflowing_controls(page, OPEN_DIALOG)) {
+      problems.push(`${title}: ${problem}`);
+    }
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
+
+/**
+ * Run a ribbon command. On a phone the ribbon folds tabs into More tabs and
+ * each group into one button, so the command is found there.
+ */
+async function ribbon_command(
+  page: Page,
+  { tab, group, command }: { tab: string; group: string; command: string },
+): Promise<void> {
+  const tab_button = page.getByRole("tab", { name: tab, exact: true });
+  if (await tab_button.isVisible()) {
+    await tab_button.click();
+  } else {
+    await page.getByRole("button", { name: "More tabs" }).click();
+    await page.getByText(tab, { exact: true }).last().click();
+  }
+  const command_button = page.getByRole("button", { name: command, exact: true }).first();
+  if (!(await command_button.isVisible())) {
+    await page.getByRole("group", { name: group }).getByRole("button", { name: group }).click();
+  }
+  await page.getByRole("button", { name: command, exact: true }).last().click();
+}
+
+async function spreadsheet_problems(page: Page): Promise<string[]> {
+  await page.goto("/showcases/spreadsheet/");
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteSpreadsheetGrid)), {
+      timeout: BOOT_TIMEOUT_MS,
+    })
+    .toBe(true);
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteSpreadsheetGrid;
+    if (!grid) throw new Error("the spreadsheet grid is unavailable");
+    grid.setSelection({ kind: "cell", addr: { sheet: grid.getActiveSheet(), row: 1, col: 0 } });
+  });
+  const run = (action: "customSort" | "formatCells" | "dataValidation" | "createTable") =>
+    page.evaluate((name) => window.__sheetwriteSpreadsheetGrid?.actions[name](), action);
+  const problems: string[] = [];
+
+  await run("customSort");
+  const sort = page.getByRole("dialog", { name: "Sort" });
+  for (const label of ["Add Level", "Add Level", "Options…"]) {
+    await sort.getByRole("button", { name: label }).click();
+  }
+  await check_dialog(page, "Sort", problems);
+  await run("formatCells");
+  await check_dialog(page, "Format Cells", problems);
+  await run("dataValidation");
+  await check_dialog(page, "Data Validation", problems);
+  await run("createTable");
+  await check_dialog(page, "Create Table", problems);
+
+  await ribbon_command(page, { tab: "Formulas", group: "Defined Names", command: "Name Manager" });
+  await expect(page.locator(OPEN_PANEL)).toBeVisible();
+  for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
+    problems.push(`Name Manager: ${problem}`);
+  }
+  return problems;
+}
+
+async function pivot_problems(page: Page): Promise<string[]> {
+  await page.goto("/showcases/analysis/");
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteAnalysisGrid)), {
+      timeout: BOOT_TIMEOUT_MS,
+    })
+    .toBe(true);
+  await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteAnalysisGrid;
+    if (!grid) throw new Error("the analysis grid is unavailable");
+    grid.setSelection({ kind: "cell", addr: { sheet: "summary", row: 2, col: 1 } });
+    grid.actions.showPivotFields();
+  });
+  const panel = page.locator(OPEN_PANEL);
+  await expect(panel).toBeVisible();
+  const problems = (await overflowing_controls(page, OPEN_PANEL)).map(
+    (problem) => `PivotTable Fields: ${problem}`,
+  );
+  const open_entry = async (area: string, settings: string): Promise<void> => {
+    await panel
+      .getByRole("button", { name: new RegExp(` in ${area} actions$`) })
+      .first()
+      .click();
+    await page.getByRole("menuitem", { name: settings, exact: true }).click();
+  };
+  // A value field's settings are Excel's Value Field Settings dialog.
+  await open_entry("Values", "Value Field Settings…");
+  await check_dialog(page, "Value Field Settings", problems);
+  // A row field's settings form opens under its entry, in the panel.
+  await open_entry("Rows", "Field Settings…");
+  await expect(panel.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+  for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
+    problems.push(`Field Settings…: ${problem}`);
+  }
+  return problems;
+}
+
+test.describe("on a phone with a touch screen", () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+  test("dialog and panel controls stay inside their parents", async ({ page }) => {
+    test.setTimeout(AUDIT_TIMEOUT_MS);
+    const problems = await spreadsheet_problems(page);
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    problems.push(...(await pivot_problems(page)));
+    expect(problems).toEqual([]);
+  });
+});
+
+test("on a desktop, dialog and panel controls stay inside their parents", async ({ page }) => {
+  test.setTimeout(AUDIT_TIMEOUT_MS);
+  await page.setViewportSize(DESKTOP);
+  const problems = await spreadsheet_problems(page);
+  problems.push(...(await pivot_problems(page)));
+  expect(problems).toEqual([]);
+});

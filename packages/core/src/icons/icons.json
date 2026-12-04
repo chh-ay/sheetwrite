@@ -109,6 +109,26 @@
       "column": 9,
       "row": 1
     },
+    "angleCounterclockwise": {
+      "column": 10,
+      "row": 1
+    },
+    "angleClockwise": {
+      "column": 11,
+      "row": 1
+    },
+    "verticalText": {
+      "column": 12,
+      "row": 1
+    },
+    "rotateTextUp": {
+      "column": 13,
+      "row": 1
+    },
+    "rotateTextDown": {
+      "column": 14,
+      "row": 1
+    },
     "alignLeft": {
       "column": 0,
       "row": 2
@@ -147,6 +167,14 @@
     },
     "mergeAndCenter": {
       "column": 9,
+      "row": 2
+    },
+    "decreaseIndent": {
+      "column": 10,
+      "row": 2
+    },
+    "increaseIndent": {
+      "column": 11,
       "row": 2
     },
     "border": {
@@ -257,6 +285,10 @@
       "column": 14,
       "row": 4
     },
+    "pivotNumberFormat": {
+      "column": 15,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
@@ -359,6 +391,10 @@
     },
     "filterActive": {
       "column": 9,
+      "row": 6
+    },
+    "pivotHideItems": {
+      "column": 10,
       "row": 6
     },
     "chart": {
@@ -479,6 +515,30 @@
     },
     "changeDataSource": {
       "column": 9,
+      "row": 9
+    },
+    "pivotOutlineForm": {
+      "column": 10,
+      "row": 9
+    },
+    "pivotRepeatLabels": {
+      "column": 11,
+      "row": 9
+    },
+    "pivotNoRepeatLabels": {
+      "column": 12,
+      "row": 9
+    },
+    "pivotBlankRows": {
+      "column": 13,
+      "row": 9
+    },
+    "pivotNoBlankRows": {
+      "column": 14,
+      "row": 9
+    },
+    "pivotFieldHeaders": {
+      "column": 15,
       "row": 9
     },
     "dashboard": {
@@ -649,44 +709,32 @@
       "column": 5,
       "row": 15
     },
-    "selectPivotLabelsValues": {
+    "fillDown": {
       "column": 6,
       "row": 15
     },
-    "selectPivotValues": {
+    "fillRight": {
       "column": 7,
       "row": 15
     },
-    "selectPivotLabels": {
+    "pivotMoveField": {
       "column": 8,
       "row": 15
     },
-    "selectPivotEntire": {
+    "selectPivotLabelsValues": {
       "column": 9,
       "row": 15
     },
-    "pivotOutlineForm": {
+    "selectPivotValues": {
       "column": 10,
       "row": 15
     },
-    "pivotRepeatLabels": {
+    "selectPivotLabels": {
       "column": 11,
       "row": 15
     },
-    "pivotNoRepeatLabels": {
+    "selectPivotEntire": {
       "column": 12,
-      "row": 15
-    },
-    "pivotBlankRows": {
-      "column": 13,
-      "row": 15
-    },
-    "pivotNoBlankRows": {
-      "column": 14,
-      "row": 15
-    },
-    "pivotFieldHeaders": {
-      "column": 15,
       "row": 15
     }
   }

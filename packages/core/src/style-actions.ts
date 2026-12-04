@@ -210,8 +210,10 @@ export class StyleActions {
 
       const value: CellValue = formula
         ? { kind: "formula", src: formula }
-        : { kind: "literal", value: cell.resolved };
-      const style = patch ? { ...cell.style, ...patch } : undefined;
+        : cell.error !== undefined
+          ? { kind: "error", error: cell.error }
+          : { kind: "literal", value: cell.resolved };
+      const style = patch ? { ...cell.style, ...patch } : {};
       if (scalar_writes) patches.push({ op: "set", addr, value, style });
       else {
         cells.push({ rowOffset: addr.row, colOffset: addr.col, value, style });

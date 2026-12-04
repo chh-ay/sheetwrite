@@ -192,6 +192,12 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         const input = text_input(text);
         panelControl(input);
         input.setAttribute("aria-label", "Step");
+        // A long step runs past the field; its tooltip has it whole, as in Excel.
+        const show_full_text = (): void => {
+          input.title = input.value;
+        };
+        input.addEventListener("input", show_full_text);
+        show_full_text();
         const hint = (): void => {
           input.placeholder = STEP_KINDS.find(([value]) => value === kind_select.value)?.[2] ?? "";
         };

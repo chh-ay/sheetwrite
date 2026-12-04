@@ -11,7 +11,7 @@ import {
   type FillOptions,
   type FillSeries,
 } from "./fill-series.js";
-import { numberFormatDateKind } from "./general-entry.js";
+import { numberFormatDateKind } from "./number-format-kind.js";
 import type { SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
@@ -153,6 +153,7 @@ export class FillController {
     const row = vertical && end.r0 < source.rect.r0 ? end.r0 : end.r1;
     const col = !vertical && end.c0 < source.rect.c0 ? end.c0 : end.c1;
     const write = this.write(plan, row, col);
+    if (write.value.kind === "error") return write.value.error;
     return write.value.kind === "literal"
       ? cellDisplayText(write.value.value, write.style.numberFormat)
       : null;
@@ -320,9 +321,11 @@ export class FillController {
       const formula = this.deps.loadable?.getFormula(addr) ?? null;
       return {
         value:
-          formula === null
-            ? { kind: "literal", value: read.resolved }
-            : { kind: "formula", src: formula },
+          formula !== null
+            ? { kind: "formula", src: formula }
+            : read.error !== undefined
+              ? { kind: "error", error: read.error }
+              : { kind: "literal", value: read.resolved },
         resolved: read.resolved,
         style: read.style,
         formula,
@@ -348,7 +351,8 @@ export class FillController {
         const cell = vertical ? at(along, line) : at(line, along);
         line_cells.push({
           value: cell.resolved,
-          isFormula: cell.formula !== null,
+          // A typed error is copied, never counted, as a formula is.
+          isFormula: cell.formula !== null || cell.value.kind === "error",
           isDate: cell.kind === "date",
           isTime: cell.kind === "time",
         });
@@ -378,6 +382,8 @@ export class FillController {
     // Fill copies the source cell's format along with its value, as in Excel.
     if (step.kind === "value")
       return { value: { kind: "literal", value: step.value }, style: cell.style };
+    // A typed error repeats as the error, not as its text.
+    if (cell.value.kind === "error") return { value: cell.value, style: cell.style };
     if (cell.formula === null) {
       return { value: { kind: "literal", value: cell.resolved }, style: cell.style };
     }
