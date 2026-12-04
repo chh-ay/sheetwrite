@@ -101,7 +101,7 @@ These `CellStyle` fields control text. All of them are optional.
 | `underline` | `boolean` | Underlined text. |
 | `strikethrough` | `boolean` | Struck-through text. |
 | `color` | `string` | Hex text color, for example `"#111111"`. |
-| `align` | `"left" \| "center" \| "right"` | Horizontal alignment. |
+| `align` | `"left" \| "center" \| "right"` | Horizontal alignment. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. |
 | `verticalAlign` | `"top" \| "middle" \| "bottom"` | Vertical alignment. Omitted means centered. |
 | `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, or right-aligned text left, by about one character (9 px at 100 % zoom). Centered text ignores it. XLSX files keep it as `<alignment indent>`. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |
