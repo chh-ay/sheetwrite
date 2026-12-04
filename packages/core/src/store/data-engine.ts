@@ -677,29 +677,14 @@ export interface StoreDataEngineEffects {
    * target gone or out of bounds, or nothing to change) is not a refusal: a
    * remote operation racing a structural edit lands that way on every peer.
    */
-  readonly refused?: {
-    readonly operationIndex: number;
-    readonly message: SheetwriteErrorMessage;
-  };
+  readonly refused?: { readonly operationIndex: number; readonly message: string };
 }
 
 /** Refusal messages, in Excel's words where Excel has one. */
-const REFUSED_OWNED = errorMessage(
-  "operation-moves-part-of-table",
-  "This operation would move part of a table or PivotTable.",
-);
-const REFUSED_MERGE = errorMessage(
-  "operation-on-merged-cell",
-  "We can't do that to a merged cell.",
-);
-const REFUSED_ENGINE = errorMessage(
-  "engine-refused-operation",
-  "The engine refused this operation.",
-);
-const REFUSED_TABLE_FILTER = errorMessage(
-  "sheet-filter-overlaps-table",
-  "A table has its own AutoFilter; the sheet's can't overlap it.",
-);
+const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
+const REFUSED_MERGE = "We can't do that to a merged cell.";
+const REFUSED_ENGINE = "The engine refused this operation.";
+const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
 
 function literal_of(value: CellScalar): CellValue {
   return { kind: "literal", value };
@@ -734,7 +719,7 @@ export class StoreDataEngine {
   private readonly sheet_ids_by_handle: SheetId[] = [];
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
-  private refusal: SheetwriteErrorMessage | null = null;
+  private refusal: string | null = null;
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
   private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
@@ -4836,7 +4821,7 @@ export class StoreDataEngine {
   }
 
   /** Refuse the operation being applied: see {@link StoreDataEngineEffects.refused}. */
-  private refuse(message: SheetwriteErrorMessage): false {
+  private refuse(message: string): false {
     this.refusal = message;
     return false;
   }

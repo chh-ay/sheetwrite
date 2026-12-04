@@ -2,7 +2,6 @@
 // shape checks, structural checks and copies of table relationships. Nothing
 // here reads cells; the engine checks key values.
 
-import { errorMessage, issueMessage } from "./error-text.js";
 import { isPlainRecord, ownValue } from "./plain-data.js";
 import type { DataModel, Measure, TableColumnRef, TableRelationship } from "./types/data-model.js";
 import type { Sheet } from "./types/document.js";
@@ -23,7 +22,6 @@ export interface DataModelIssue {
   path: string;
   code: "invalid-value" | "duplicate-id" | "missing-reference" | "resource-limit";
   message: string;
-  messageId?: string;
 }
 
 /** Where checks append issues; a `DocumentValidationError[]` qualifies. */
@@ -37,11 +35,7 @@ function is_bounded_id(value: unknown, max: number): value is string {
 
 function validate_column_ref_shape(value: unknown, path: string, issues: DataModelIssueSink): void {
   if (!isPlainRecord(value)) {
-    issues.push({
-      path,
-      code: "invalid-value",
-      ...issueMessage(errorMessage("column-reference-not-object", `${path} must be an object`)),
-    });
+    issues.push({ path, code: "invalid-value", message: `${path} must be an object` });
     return;
   }
 
@@ -50,12 +44,7 @@ function validate_column_ref_shape(value: unknown, path: string, issues: DataMod
       issues.push({
         path: `${path}.${key}`,
         code: "invalid-value",
-        ...issueMessage(
-          errorMessage(
-            "column-reference-id-invalid",
-            `${key} must be a non-empty string of at most ${MAX_REFERENCE_ID_LENGTH}`,
-          ),
-        ),
+        message: `${key} must be a non-empty string of at most ${MAX_REFERENCE_ID_LENGTH}`,
       });
     }
   }
@@ -68,11 +57,7 @@ export function validateRelationshipShape(
   issues: DataModelIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
-    issues.push({
-      path,
-      code: "invalid-value",
-      ...issueMessage(errorMessage("relationship-not-object", "Relationship must be an object")),
-    });
+    issues.push({ path, code: "invalid-value", message: "Relationship must be an object" });
     return;
   }
 
@@ -80,12 +65,7 @@ export function validateRelationshipShape(
     issues.push({
       path: `${path}.id`,
       code: "invalid-value",
-      ...issueMessage(
-        errorMessage(
-          "relationship-id-invalid",
-          `id must be a non-empty string of at most ${MAX_RELATIONSHIP_ID_LENGTH}`,
-        ),
-      ),
+      message: `id must be a non-empty string of at most ${MAX_RELATIONSHIP_ID_LENGTH}`,
     });
   }
 
@@ -129,12 +109,7 @@ function validate_relationship_structure(
     issues.push({
       path,
       code: "resource-limit",
-      ...issueMessage(
-        errorMessage(
-          "too-many-relationships",
-          `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
-        ),
-      ),
+      message: `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
     });
     return;
   }
@@ -148,12 +123,7 @@ function validate_relationship_structure(
       issues.push({
         path: `${item_path}.id`,
         code: "duplicate-id",
-        ...issueMessage(
-          errorMessage(
-            "relationship-id-duplicate",
-            "Relationship IDs must be unique in the workbook",
-          ),
-        ),
+        message: "Relationship IDs must be unique in the workbook",
       });
     }
     ids.add(relationship.id);
@@ -162,12 +132,7 @@ function validate_relationship_structure(
       issues.push({
         path: item_path,
         code: "invalid-value",
-        ...issueMessage(
-          errorMessage(
-            "relationship-joins-one-table",
-            "A relationship must join two different tables",
-          ),
-        ),
+        message: "A relationship must join two different tables",
       });
       return;
     }
@@ -177,12 +142,7 @@ function validate_relationship_structure(
       issues.push({
         path: item_path,
         code: "invalid-value",
-        ...issueMessage(
-          errorMessage(
-            "relationship-pair-duplicate",
-            "At most one relationship may join two tables",
-          ),
-        ),
+        message: "At most one relationship may join two tables",
       });
       return;
     }
@@ -194,9 +154,7 @@ function validate_relationship_structure(
       issues.push({
         path: item_path,
         code: "invalid-value",
-        ...issueMessage(
-          errorMessage("relationship-cycle", "Relationships must not form a cycle between tables"),
-        ),
+        message: "Relationships must not form a cycle between tables",
       });
       return;
     }
@@ -211,11 +169,7 @@ export function validateDataModelShape(
   issues: DataModelIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
-    issues.push({
-      path,
-      code: "invalid-value",
-      ...issueMessage(errorMessage("data-model-not-object", `${path} must be an object`)),
-    });
+    issues.push({ path, code: "invalid-value", message: `${path} must be an object` });
     return;
   }
 
@@ -230,7 +184,7 @@ export function validateDataModelShape(
     issues.push({
       path: relationships_path,
       code: "invalid-value",
-      ...issueMessage(errorMessage("relationships-not-array", "relationships must be an array")),
+      message: "relationships must be an array",
     });
     return;
   }
@@ -239,12 +193,7 @@ export function validateDataModelShape(
     issues.push({
       path: relationships_path,
       code: "resource-limit",
-      ...issueMessage(
-        errorMessage(
-          "too-many-relationships",
-          `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
-        ),
-      ),
+      message: `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
     });
     return;
   }
@@ -288,12 +237,7 @@ export function validateRelationshipAdmission(
       issues.push({
         path: `relationship.${side}`,
         code: "missing-reference",
-        ...issueMessage(
-          errorMessage(
-            "relationship-column-missing",
-            `relationship.${side} must name an existing table column`,
-          ),
-        ),
+        message: `relationship.${side} must name an existing table column`,
       });
     }
   }
@@ -377,18 +321,14 @@ export function validateMeasureShape(
     issues.push({
       path,
       code: "invalid-value",
-      ...issueMessage(errorMessage("measure-invalid", "Invalid measure")),
+      message: "Invalid measure",
     });
   }
 }
 
 function validate_measures(value: unknown, path: string, issues: DataModelIssueSink): void {
   if (!Array.isArray(value) || value.length > MAX_MEASURES) {
-    issues.push({
-      path,
-      code: "resource-limit",
-      ...issueMessage(errorMessage("measure-list-invalid", "Invalid measure list")),
-    });
+    issues.push({ path, code: "resource-limit", message: "Invalid measure list" });
     return;
   }
 
@@ -403,11 +343,7 @@ function validate_measures(value: unknown, path: string, issues: DataModelIssueS
     keys.add(`id:${String(ownValue(measure, "id"))}`);
     keys.add(`name:${String(ownValue(measure, "name")).toLowerCase()}`);
     if (keys.size !== before + 2) {
-      issues.push({
-        path: item_path,
-        code: "duplicate-id",
-        ...issueMessage(errorMessage("measure-duplicate", "Duplicate measure")),
-      });
+      issues.push({ path: item_path, code: "duplicate-id", message: "Duplicate measure" });
     }
   });
 }
@@ -461,7 +397,7 @@ export function validateMeasureAdmission(
     issues.push({
       path: "measure.table",
       code: "missing-reference",
-      ...issueMessage(errorMessage("measure-table-invalid", "Invalid measure table")),
+      message: "Invalid measure table",
     });
   }
 }

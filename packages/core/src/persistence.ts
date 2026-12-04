@@ -111,9 +111,7 @@ export function createGridFromSnapshot(
         : "invalid-snapshot";
       throw new PersistenceError(
         code,
-        error.messageId === undefined
-          ? errorMessage("persistence-snapshot-rejected", `${error.message}`)
-          : { id: error.messageId, text: error.message },
+        errorMessage("persistence-snapshot-rejected", `${error.message}`),
         { cause: error },
       );
     }
@@ -130,9 +128,7 @@ export function createGridFromSnapshot(
     ) {
       throw new PersistenceError(
         "resource-limit",
-        error instanceof SheetwriteError && error.messageId !== undefined
-          ? { id: error.messageId, text: error.message }
-          : errorMessage("persistence-grid-resource-limit", `${error.message}`),
+        errorMessage("persistence-grid-resource-limit", `${error.message}`),
         { cause: error },
       );
     }
@@ -157,9 +153,7 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
         const cause = new SnapshotValidationError(checked.errors);
         throw new PersistenceError(
           "invalid-snapshot",
-          cause.messageId === undefined
-            ? errorMessage("persistence-snapshot-rejected", `${cause.message}`)
-            : { id: cause.messageId, text: cause.message },
+          errorMessage("persistence-snapshot-rejected", `${cause.message}`),
           { cause },
         );
       }

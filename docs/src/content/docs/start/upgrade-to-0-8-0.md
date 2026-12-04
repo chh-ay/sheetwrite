@@ -88,10 +88,9 @@ export function showChart(host: HTMLElement, view: ChartView) {
 }
 ```
 
-## Errors and issues carry stable message ids
+## Errors carry stable message ids
 
-Errors (`SheetwriteError`), validation issues (`DocumentValidationError`) and
-mutation issues (`MutationIssue`) that Sheetwrite writes now carry a
-`messageId`, such as `"addon-listed-twice"`, that names the exact failure. The
-[errors reference](/docs/reference/errors/) lists every id. This is additive:
-`code` and the English `message` are unchanged.
+A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
+`"addon-listed-twice"`, that names the exact failure. The [errors
+reference](/docs/reference/errors/) lists every id. This is additive: `code`
+and the English `message` are unchanged.

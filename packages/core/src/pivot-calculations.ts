@@ -2,7 +2,6 @@
 // pivot definition: their validation, copy and wire encoding, which the
 // definition rules in `pivot.ts` apply. Nothing here touches the engine.
 
-import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
@@ -108,7 +107,7 @@ const BASE_ITEM_NEXT = 3;
 const NO_SLOT = -1;
 
 /** Reports one problem with a pivot definition. */
-export type PivotProblem = (path: string, message: SheetwriteErrorMessage, limit?: boolean) => void;
+export type PivotProblem = (path: string, message: string, limit?: boolean) => void;
 
 /** The number of grouped fields a definition declares, for field checks. */
 export function pivotGroupCount(pivot: PlainRecord): number {
@@ -169,14 +168,7 @@ export function validatePivotCalculations(
   const calculated = ownValue(pivot, "calculatedFields");
   if (calculated !== undefined) {
     if (!Array.isArray(calculated) || calculated.length > MAX_DERIVED_FIELDS) {
-      problem(
-        `${path}.calculatedFields`,
-        errorMessage(
-          "pivot-calculated-fields-invalid",
-          "calculatedFields must be an array of at most 256",
-        ),
-        true,
-      );
+      problem(`${path}.calculatedFields`, "calculatedFields must be an array of at most 256", true);
     } else {
       calculated.forEach((entry, index) => {
         const formula = isPlainRecord(entry) ? ownValue(entry, "formula") : undefined;
@@ -189,10 +181,7 @@ export function validatePivotCalculations(
         ) {
           problem(
             `${path}.calculatedFields[${index}]`,
-            errorMessage(
-              "pivot-calculated-field-invalid",
-              "A calculated field needs a name and a formula",
-            ),
+            "A calculated field needs a name and a formula",
           );
         }
       });
@@ -222,21 +211,14 @@ function validate_groups(pivot: PlainRecord, path: string, problem: PivotProblem
   const groups = ownValue(pivot, "groups");
   if (groups === undefined) return;
   if (!Array.isArray(groups) || groups.length > MAX_DERIVED_FIELDS) {
-    problem(
-      `${path}.groups`,
-      errorMessage("pivot-groups-invalid", "groups must be an array of at most 256"),
-      true,
-    );
+    problem(`${path}.groups`, "groups must be an array of at most 256", true);
     return;
   }
   let items = 0;
   groups.forEach((group, index) => {
     const group_path = `${path}.groups[${index}]`;
     if (!isPlainRecord(group)) {
-      problem(
-        group_path,
-        errorMessage("pivot-group-not-object", "A grouped field must be an object"),
-      );
+      problem(group_path, "A grouped field must be an object");
       return;
     }
     const field = ownValue(group, "field");
@@ -246,29 +228,16 @@ function validate_groups(pivot: PlainRecord, path: string, problem: PivotProblem
       field < 0 ||
       field > MAX_SOURCE_FIELD
     ) {
-      problem(
-        `${group_path}.field`,
-        errorMessage("pivot-group-field-invalid", "field must be a source column index"),
-      );
+      problem(`${group_path}.field`, "field must be a source column index");
     }
     const name = ownValue(group, "name");
     if (name !== undefined && !is_name(name)) {
-      problem(
-        `${group_path}.name`,
-        errorMessage("pivot-group-name-invalid", "name must be a string of 1 to 255 characters"),
-      );
+      problem(`${group_path}.name`, "name must be a string of 1 to 255 characters");
     }
     items += validate_group_rule(group, group_path, problem);
   });
   if (items > MAX_GROUPED_ITEMS) {
-    problem(
-      `${path}.groups`,
-      errorMessage(
-        "pivot-grouped-items-too-many",
-        `Grouped item limit ${MAX_GROUPED_ITEMS} exceeded`,
-      ),
-      true,
-    );
+    problem(`${path}.groups`, `Grouped item limit ${MAX_GROUPED_ITEMS} exceeded`, true);
   }
 }
 
@@ -278,13 +247,7 @@ function validate_group_rule(group: PlainRecord, path: string, problem: PivotPro
   const numbers = ownValue(group, "numbers");
   const items = ownValue(group, "items");
   if ([dates, numbers, items].filter((rule) => rule !== undefined).length !== 1) {
-    problem(
-      path,
-      errorMessage(
-        "pivot-group-rule-ambiguous",
-        "A grouped field needs exactly one of dates, numbers or items",
-      ),
-    );
+    problem(path, "A grouped field needs exactly one of dates, numbers or items");
     return 0;
   }
   if (dates !== undefined) {
@@ -302,13 +265,7 @@ function validate_group_rule(group: PlainRecord, path: string, problem: PivotPro
       !is_optional_number(dates, "start") ||
       !is_optional_number(dates, "end")
     ) {
-      problem(
-        `${path}.dates`,
-        errorMessage(
-          "pivot-date-group-invalid",
-          "dates needs a date part, a day count and number bounds",
-        ),
-      );
+      problem(`${path}.dates`, "dates needs a date part, a day count and number bounds");
     }
     return 0;
   }
@@ -322,21 +279,12 @@ function validate_group_rule(group: PlainRecord, path: string, problem: PivotPro
       !is_optional_number(numbers, "start") ||
       !is_optional_number(numbers, "end")
     ) {
-      problem(
-        `${path}.numbers`,
-        errorMessage(
-          "pivot-number-group-invalid",
-          "numbers needs a positive range width and number bounds",
-        ),
-      );
+      problem(`${path}.numbers`, "numbers needs a positive range width and number bounds");
     }
     return 0;
   }
   if (!Array.isArray(items)) {
-    problem(
-      `${path}.items`,
-      errorMessage("pivot-item-groups-invalid", "items must be an array of named groups"),
-    );
+    problem(`${path}.items`, "items must be an array of named groups");
     return 0;
   }
   let count = 0;
@@ -348,10 +296,7 @@ function validate_group_rule(group: PlainRecord, path: string, problem: PivotPro
       !Array.isArray(listed) ||
       !listed.every(is_scalar)
     ) {
-      problem(
-        `${path}.items[${index}]`,
-        errorMessage("pivot-item-group-invalid", "A group needs a name and its items"),
-      );
+      problem(`${path}.items[${index}]`, "A group needs a name and its items");
       return;
     }
     count += listed.length;
@@ -371,7 +316,7 @@ function validate_show_values(
     typeof calculation !== "string" ||
     !Object.hasOwn(SHOW_AS_CODES, calculation)
   ) {
-    problem(path, errorMessage("pivot-show-values-unknown", "Unknown Show Values As calculation"));
+    problem(path, "Unknown Show Values As calculation");
     return;
   }
   const base_field = ownValue(show, "baseField");
@@ -379,15 +324,7 @@ function validate_show_values(
   if (
     needs_field ? !isPivotAxisField(base_field, pivotGroupCount(pivot)) : base_field !== undefined
   ) {
-    problem(
-      `${path}.baseField`,
-      needs_field
-        ? errorMessage("pivot-show-values-needs-base-field", `${calculation} needs base field`)
-        : errorMessage(
-            "pivot-show-values-takes-no-base-field",
-            `${calculation} takes no base field`,
-          ),
-    );
+    problem(`${path}.baseField`, `${calculation} ${needs_field ? "needs" : "takes no"} base field`);
   }
   const base_item = ownValue(show, "baseItem");
   const needs_item = BASE_ITEM_CALCULATIONS[calculation as PivotShowValuesAs] === true;
@@ -396,12 +333,7 @@ function validate_show_values(
     base_item === "next" ||
     (isPlainRecord(base_item) && is_scalar(ownValue(base_item, "item")));
   if (needs_item ? !item_ok : base_item !== undefined) {
-    problem(
-      `${path}.baseItem`,
-      needs_item
-        ? errorMessage("pivot-show-values-needs-base-item", `${calculation} needs base item`)
-        : errorMessage("pivot-show-values-takes-no-base-item", `${calculation} takes no base item`),
-    );
+    problem(`${path}.baseItem`, `${calculation} ${needs_item ? "needs" : "takes no"} base item`);
   }
 }
 
@@ -422,13 +354,7 @@ function validate_sort_by_value(
     (column !== undefined &&
       (!Array.isArray(column) || column.length > MAX_SORT_PATH || !column.every(is_scalar)))
   ) {
-    problem(
-      path,
-      errorMessage(
-        "pivot-sort-by-value-invalid",
-        "byValue needs a value field index and the column items to sort by",
-      ),
-    );
+    problem(path, "byValue needs a value field index and the column items to sort by");
   }
 }
 

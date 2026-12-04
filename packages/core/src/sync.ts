@@ -4,7 +4,7 @@ import {
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
-import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
+import { errorMessage } from "./error-text.js";
 import {
   normalizeSheetwriteError,
   SheetwriteError,
@@ -148,14 +148,9 @@ export class SyncPendingCapacityError extends SheetwriteError {
     /** The limit the queue hit, with its maximum and the size asked for. */
     readonly issue: Extract<MutationIssue, { kind: "resource-limit" }>,
   ) {
-    super(
-      "pending-capacity",
-      "synchronize",
-      issue.messageId === undefined ? issue.message : { id: issue.messageId, text: issue.message },
-      {
-        context: { resource: issue.resource, limit: issue.max, actual: issue.actual },
-      },
-    );
+    super("pending-capacity", "synchronize", issue.message, {
+      context: { resource: issue.resource, limit: issue.max, actual: issue.actual },
+    });
   }
 }
 
@@ -1111,7 +1106,7 @@ export class SyncCoordinator {
         "pending-commits",
         this.limits.maxPendingCommits + 1,
         this.limits.maxPendingCommits,
-        errorMessage("pending-sync-queue-unavailable", `The pending sync queue is ${reason}`),
+        `The pending sync queue is ${reason}`,
       );
     }
 
@@ -1120,10 +1115,7 @@ export class SyncCoordinator {
         "pending-commits",
         this.pending_commit_total + 1,
         this.limits.maxPendingCommits,
-        errorMessage(
-          "pending-sync-commits-too-many",
-          `Pending sync commits exceed the ${this.limits.maxPendingCommits} commit limit`,
-        ),
+        `Pending sync commits exceed the ${this.limits.maxPendingCommits} commit limit`,
       );
     }
 
@@ -1133,10 +1125,7 @@ export class SyncCoordinator {
         "pending-operations",
         operation_total,
         this.limits.maxPendingOperations,
-        errorMessage(
-          "pending-sync-operations-too-many",
-          `Pending sync operations exceed the ${this.limits.maxPendingOperations} operation limit`,
-        ),
+        `Pending sync operations exceed the ${this.limits.maxPendingOperations} operation limit`,
       );
     }
 
@@ -1154,10 +1143,7 @@ export class SyncCoordinator {
             (error.actual ??
               this.limits.maxPendingEncodedBytes - this.pending_encoded_byte_total + 1),
           this.limits.maxPendingEncodedBytes,
-          errorMessage(
-            "pending-sync-bytes-too-many",
-            `Pending sync operations exceed the ${this.limits.maxPendingEncodedBytes} encoded-byte limit`,
-          ),
+          `Pending sync operations exceed the ${this.limits.maxPendingEncodedBytes} encoded-byte limit`,
         );
       }
 
@@ -1170,12 +1156,7 @@ export class SyncCoordinator {
       this.emit_state();
       this.emit({
         type: "error",
-        error: new SyncProtocolError(
-          "batch-limit",
-          version_issue.messageId === undefined
-            ? version_issue.message
-            : { id: version_issue.messageId, text: version_issue.message },
-        ),
+        error: new SyncProtocolError("batch-limit", version_issue.message),
       });
 
       return { ok: false, issue: version_issue };
@@ -1318,14 +1299,14 @@ export class SyncCoordinator {
       resource: "operations" | "encoded-bytes" | "batch-versions",
       actual: number,
       max: number,
-      message: SheetwriteErrorMessage,
+      message: string,
     ): Extract<MutationIssue, { kind: "resource-limit" }> => ({
       kind: "resource-limit",
       severity: "error",
       resource,
       actual,
       max,
-      ...issueMessage(message),
+      message,
     });
 
     if (!this.adapter.commitBatch) {
@@ -1334,19 +1315,13 @@ export class SyncCoordinator {
             "encoded-bytes",
             encoded_bytes,
             limits.maxVersionPayloadBytes,
-            errorMessage(
-              "sync-commit-larger-than-version",
-              `The commit is larger than one server version (${limits.maxVersionPayloadBytes} bytes), and the persistence adapter cannot commit an atomic batch`,
-            ),
+            `The commit is larger than one server version (${limits.maxVersionPayloadBytes} bytes), and the persistence adapter cannot commit an atomic batch`,
           )
         : issue(
             "operations",
             sizes.length,
             limits.maxOperationsPerVersion,
-            errorMessage(
-              "sync-commit-operations-exceed-version",
-              `The commit has more operations than one server version (${limits.maxOperationsPerVersion}), and the persistence adapter cannot commit an atomic batch`,
-            ),
+            `The commit has more operations than one server version (${limits.maxOperationsPerVersion}), and the persistence adapter cannot commit an atomic batch`,
           );
     }
 
@@ -1355,10 +1330,7 @@ export class SyncCoordinator {
         "encoded-bytes",
         encoded_bytes,
         limits.maxBatchBytes,
-        errorMessage(
-          "sync-commit-exceeds-batch-bytes",
-          `The commit exceeds the ${limits.maxBatchBytes} byte atomic batch limit`,
-        ),
+        `The commit exceeds the ${limits.maxBatchBytes} byte atomic batch limit`,
       );
     }
 
@@ -1372,10 +1344,7 @@ export class SyncCoordinator {
         "encoded-bytes",
         encoded_bytes,
         limits.maxVersionPayloadBytes,
-        errorMessage(
-          "sync-operation-larger-than-version",
-          `One operation of the commit is larger than one server version (${limits.maxVersionPayloadBytes} bytes)`,
-        ),
+        `One operation of the commit is larger than one server version (${limits.maxVersionPayloadBytes} bytes)`,
       );
     }
 
@@ -1384,10 +1353,7 @@ export class SyncCoordinator {
         "batch-versions",
         counts.length,
         limits.maxBatchVersions,
-        errorMessage(
-          "sync-commit-exceeds-batch-versions",
-          `The commit needs ${counts.length} server versions, above the ${limits.maxBatchVersions} version atomic batch limit`,
-        ),
+        `The commit needs ${counts.length} server versions, above the ${limits.maxBatchVersions} version atomic batch limit`,
       );
     }
 
@@ -1425,7 +1391,7 @@ export class SyncCoordinator {
     resource: Extract<MutationIssue, { kind: "resource-limit" }>["resource"],
     actual: number,
     max: number,
-    message: SheetwriteErrorMessage,
+    message: string,
   ): GridTransactionAdmissionDecision {
     const issue: Extract<MutationIssue, { kind: "resource-limit" }> = {
       kind: "resource-limit",
@@ -1433,7 +1399,7 @@ export class SyncCoordinator {
       resource,
       actual,
       max,
-      ...issueMessage(message),
+      message,
     };
     this.emit_state();
     this.emit({ type: "error", error: new SyncPendingCapacityError(issue) });

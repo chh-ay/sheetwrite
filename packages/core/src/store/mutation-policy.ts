@@ -1,4 +1,3 @@
-import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "../error-text.js";
 import { restoreBlockFacts } from "../restore-block.js";
 import type { CellValue } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
@@ -54,9 +53,7 @@ export class StoreMutationPolicy {
      * Why a local `setPivot` of this definition is refused, such as Excel's
      * "PivotTable field name already exists.", or undefined.
      */
-    private readonly pivotRefusal: (
-      pivot: PivotDefinition,
-    ) => SheetwriteErrorMessage | undefined = () => undefined,
+    private readonly pivotRefusal: (pivot: PivotDefinition) => string | undefined = () => undefined,
   ) {}
 
   /**
@@ -87,12 +84,7 @@ export class StoreMutationPolicy {
             resource: "validation-checks",
             actual: error.spent,
             max: error.budget,
-            ...issueMessage(
-              errorMessage(
-                "validation-too-much-work",
-                "Data validation of this change needs too much work; nothing was changed",
-              ),
-            ),
+            message: "Data validation of this change needs too much work; nothing was changed",
           },
         ],
       };
@@ -204,7 +196,7 @@ export class StoreMutationPolicy {
           kind: "invalid-operation",
           severity: "error",
           operationIndex: operation_index,
-          ...issueMessage(pivot_refusal),
+          message: pivot_refusal,
         });
       }
 
@@ -352,12 +344,9 @@ export class StoreMutationPolicy {
           protectedRangeId: protected_range.id,
           range: normalizedRange(protected_range.range),
           operationIndex: operation_index,
-          ...issueMessage(
-            errorMessage(
-              "protected-range-denied",
-              `Protected range "${protected_range.label || protected_range.id}" denied this mutation`,
-            ),
-          ),
+          message: protected_range.label
+            ? `Protected range "${protected_range.label}" denied this mutation`
+            : `Protected range "${protected_range.id}" denied this mutation`,
         });
       }
     }
@@ -507,7 +496,7 @@ export class StoreMutationPolicy {
           addr: patch.addr,
           value: patch.value,
           operationIndex: operation_index,
-          ...validationIssueMessage(rule),
+          message: validationIssueMessage(rule),
         });
       }
 
@@ -560,7 +549,7 @@ export class StoreMutationPolicy {
             addr,
             value: cell.value,
             operationIndex: operation_index,
-            ...validationIssueMessage(rule),
+            message: validationIssueMessage(rule),
           });
         }
       }
@@ -593,7 +582,7 @@ export class StoreMutationPolicy {
           addr,
           value: { kind: "literal", value: null },
           operationIndex: operation_index,
-          ...validationIssueMessage(rule),
+          message: validationIssueMessage(rule),
         });
       }
 
@@ -636,7 +625,7 @@ export class StoreMutationPolicy {
             addr: { sheet: range.sheet, row, col },
             value,
             operationIndex: operation_index,
-            ...validationIssueMessage(rule),
+            message: validationIssueMessage(rule),
           });
         }
       }
@@ -657,11 +646,13 @@ function pivot_output_issue(
     pivotId: pivot_id,
     range,
     operationIndex: operation_index,
-    ...issueMessage(errorMessage("pivot-owns-cells", `Pivot table "${pivot_id}" owns these cells`)),
+    message: `Pivot table "${pivot_id}" owns these cells`,
   };
 }
 
 /** Excel's refusal of a pivot placed on another pivot's anchor or in its output. */
+const PIVOT_OVERLAP_MESSAGE = "A PivotTable report cannot overlap another PivotTable report.";
+
 function pivot_overlap_issue(
   pivot_id: string,
   range: Range,
@@ -669,11 +660,6 @@ function pivot_overlap_issue(
 ): MutationIssue {
   return {
     ...pivot_output_issue(pivot_id, range, operation_index),
-    ...issueMessage(
-      errorMessage(
-        "pivot-overlaps-pivot",
-        "A PivotTable report cannot overlap another PivotTable report.",
-      ),
-    ),
+    message: PIVOT_OVERLAP_MESSAGE,
   };
 }

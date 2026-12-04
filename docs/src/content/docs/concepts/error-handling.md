@@ -88,8 +88,7 @@ they are not converted into generic exceptions.
 
 A message Sheetwrite writes has a stable `messageId`, such as
 `"addon-listed-twice"`, that names the exact failure where `code` names its
-category; `toJSON()` includes it. Validation issues (`DocumentValidationError`)
-and mutation issues (`MutationIssue`) carry one too. The [errors
+category; `toJSON()` includes it. The [errors
 reference](/docs/reference/errors/) lists every id with its English text.
 Branch on `code`; use `messageId` to tell failures apart in logs or to show
 your own text for one of them, since an id stays the same when its text is

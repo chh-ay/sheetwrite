@@ -1,5 +1,4 @@
 import type { SnapshotResourceLimits } from "../document-protocol.js";
-import { errorMessage, issueMessage } from "../error-text.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { MutationIssue } from "../types/document.js";
 
@@ -65,12 +64,7 @@ export class SheetGrowth {
       resource,
       actual,
       max,
-      ...issueMessage(
-        errorMessage(
-          "sheet-growth-limit",
-          `${current.name} cannot grow to ${actual.toLocaleString("en-US")} ${what}: the limit is ${max.toLocaleString("en-US")}.`,
-        ),
-      ),
+      message: `${current.name} cannot grow to ${actual.toLocaleString("en-US")} ${what}: the limit is ${max.toLocaleString("en-US")}.`,
     });
 
     if (next_rows > this.limits.maxRowsPerSheet) {

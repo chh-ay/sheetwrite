@@ -1,5 +1,4 @@
 import { colToA1, rangeA1 } from "../a1.js";
-import { errorMessage, type SheetwriteErrorMessage } from "../error-text.js";
 /**
  * Sheet metadata that moves with the rows of a `permuteRows` operation.
  * Notes and hyperlinks are cell properties, so they move with their row, as
@@ -141,16 +140,14 @@ export function tablesAllowRowMove(tables: readonly WorkbookTable[], bounds: Ran
 }
 
 /** Excel's message when merged cells of different sizes block a sort. */
-export const MERGED_CELLS_SORT_MESSAGE = errorMessage(
-  "sort-merged-cells-differ",
-  "To do this, all the merged cells need to be the same size.",
-);
+export const MERGED_CELLS_SORT_MESSAGE =
+  "To do this, all the merged cells need to be the same size.";
 
 /** How a sort request changes a range. */
 export type SortRangePlan =
   | { kind: "move"; operations: DocumentOp[] }
   | { kind: "unchanged" }
-  | { kind: "refused"; message: SheetwriteErrorMessage };
+  | { kind: "refused"; message: string };
 
 /** The table whose body (the rows between its header and totals rows) is `range`. */
 export function tableWithBody(

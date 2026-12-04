@@ -1,4 +1,3 @@
-import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "../error-text.js";
 import { consumeSourceSnapshot } from "../reference.js";
 import type {
   BoundaryResourceAccounting,
@@ -110,12 +109,7 @@ export class PagedDirtyPreflight {
       resource: "paged-reference-simulation",
       actual: reference_simulation_actual,
       max: reference_simulation_limit,
-      ...issueMessage(
-        errorMessage(
-          "paged-reference-simulation-too-large",
-          `Paged reference simulation exceeds the ${reference_simulation_limit} entry limit`,
-        ),
-      ),
+      message: `Paged reference simulation exceeds the ${reference_simulation_limit} entry limit`,
     });
 
     const materialize_virtual_refs = (force = false): Map<string, CellAddress> | null => {
@@ -279,19 +273,14 @@ export class PagedDirtyPreflight {
       resource: "paged-dirty-cells",
       actual: Math.min(Number.MAX_SAFE_INTEGER, actual),
       max: limit,
-      ...issueMessage(
-        errorMessage(
-          "paged-dirty-cells-too-many",
-          `Paged dirty cells exceed the ${limit} cell limit`,
-        ),
-      ),
+      message: `Paged dirty cells exceed the ${limit} cell limit`,
     });
 
-    const invalid = (operation_index: number, message: SheetwriteErrorMessage): MutationIssue => ({
+    const invalid = (operation_index: number, message: string): MutationIssue => ({
       kind: "invalid-operation",
       severity: "error",
       operationIndex: operation_index,
-      ...issueMessage(message),
+      message,
     });
 
     const consume = (state: PagedDirtyPreflightState): MutationIssue | null => {
@@ -570,26 +559,14 @@ export class PagedDirtyPreflight {
         };
         if (patch.op === "addRows") {
           if (patch.at > state.rows || patch.count > wasm_index_limit - state.rows) {
-            return invalid(
-              operation_index,
-              errorMessage(
-                "paged-add-rows-out-of-bounds",
-                "addRows exceeds the current sheet bounds",
-              ),
-            );
+            return invalid(operation_index, "addRows exceeds the current sheet bounds");
           }
 
           rebase_axes(insertRemap(patch.at, patch.count), keep);
           state.rows += patch.count;
         } else if (patch.op === "removeRows") {
           if (patch.at > state.rows || patch.count > state.rows - patch.at) {
-            return invalid(
-              operation_index,
-              errorMessage(
-                "paged-remove-rows-out-of-bounds",
-                "removeRows exceeds the current sheet bounds",
-              ),
-            );
+            return invalid(operation_index, "removeRows exceeds the current sheet bounds");
           }
 
           rebase_axes(deleteRemap(patch.at, patch.count), keep);
@@ -600,13 +577,7 @@ export class PagedDirtyPreflight {
             patch.count > state.rows - patch.from ||
             patch.to > state.rows - patch.count
           ) {
-            return invalid(
-              operation_index,
-              errorMessage(
-                "paged-move-rows-out-of-bounds",
-                "moveRows exceeds the current sheet bounds",
-              ),
-            );
+            return invalid(operation_index, "moveRows exceeds the current sheet bounds");
           }
 
           rebase_axes(moveRemap(patch.from, patch.count, patch.to), keep);
@@ -619,13 +590,7 @@ export class PagedDirtyPreflight {
             new Set([...state.columnKeys, ...inserted_keys]).size !==
               state.columnKeys.length + inserted_keys.length
           ) {
-            return invalid(
-              operation_index,
-              errorMessage(
-                "paged-add-columns-out-of-bounds",
-                "addColumns exceeds the current sheet bounds",
-              ),
-            );
+            return invalid(operation_index, "addColumns exceeds the current sheet bounds");
           }
 
           rebase_axes(keep, insertRemap(patch.at, patch.columns.length));
@@ -637,13 +602,7 @@ export class PagedDirtyPreflight {
             patch.count > state.cols - patch.at ||
             patch.count === state.cols
           ) {
-            return invalid(
-              operation_index,
-              errorMessage(
-                "paged-remove-columns-out-of-bounds",
-                "removeColumns exceeds the current sheet bounds",
-              ),
-            );
+            return invalid(operation_index, "removeColumns exceeds the current sheet bounds");
           }
 
           rebase_axes(keep, deleteRemap(patch.at, patch.count));
@@ -655,13 +614,7 @@ export class PagedDirtyPreflight {
             patch.count > state.cols - patch.from ||
             patch.to > state.cols - patch.count
           ) {
-            return invalid(
-              operation_index,
-              errorMessage(
-                "paged-move-columns-out-of-bounds",
-                "moveColumns exceeds the current sheet bounds",
-              ),
-            );
+            return invalid(operation_index, "moveColumns exceeds the current sheet bounds");
           }
 
           rebase_axes(keep, moveRemap(patch.from, patch.count, patch.to));

@@ -1,5 +1,4 @@
 import { conditionalFormulas, conditionalPaint } from "./conditional-paint-loader.js";
-import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import type {
   ConditionalFormatPredicate,
   ConditionalFormatRule,
@@ -229,13 +228,10 @@ function valid_excel_predicate(value: Fields): boolean {
  * fields of the first five kinds (`greaterThan` to `formula`) are left to
  * the snapshot validator, which reports each one at its own path.
  */
-export function conditionalPredicateProblem(value: Fields): SheetwriteErrorMessage | undefined {
+export function conditionalPredicateProblem(value: Fields): string | undefined {
   return valid_excel_predicate(value)
     ? undefined
-    : errorMessage(
-        "conditional-format-predicate-invalid",
-        `Conditional format predicate ${String(value["kind"])} is invalid`,
-      );
+    : `Conditional format predicate ${String(value["kind"])} is invalid`;
 }
 
 /** Validate bounded, sheet-local renderer rules without allocating normalized range objects. */

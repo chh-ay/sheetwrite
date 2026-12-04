@@ -29,7 +29,6 @@ import {
   isEngineTrap,
   stopEngine,
 } from "./engine.js";
-import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
@@ -129,35 +128,18 @@ export interface SheetwriteStoreOptions extends StoreDataEngineOptions {
 
 type ChangeListener = (event: ChangeEvent) => void;
 /** The message of each sheet lifecycle issue code. */
-export const SHEET_LIFECYCLE_MESSAGES: Readonly<
-  Record<SheetLifecycleIssueCode, SheetwriteErrorMessage>
-> = {
-  blank: errorMessage("sheet-name-blank", "Sheet name cannot be blank"),
-  "too-long": errorMessage("sheet-name-too-long", "Sheet name exceeds 31 UTF-16 code units"),
-  "forbidden-character": errorMessage(
-    "sheet-name-forbidden-character",
-    "Sheet name contains a forbidden character",
-  ),
-  "edge-apostrophe": errorMessage(
-    "sheet-name-edge-apostrophe",
-    "Sheet name cannot begin or end with an apostrophe",
-  ),
-  reserved: errorMessage("sheet-name-reserved", "History is a reserved sheet name"),
-  duplicate: errorMessage(
-    "sheet-name-duplicate",
-    "Sheet name duplicates another sheet case-insensitively",
-  ),
-  "duplicate-sheet-id": errorMessage("sheet-id-duplicate", "Sheet ID already exists"),
-  "sheet-not-found": errorMessage("sheet-lifecycle-sheet-not-found", "Sheet does not exist"),
-  "invalid-sheet": errorMessage("sheet-snapshot-invalid", "Sheet snapshot is invalid"),
-  "invalid-position": errorMessage(
-    "sheet-position-out-of-bounds",
-    "Sheet position is out of bounds",
-  ),
-  "last-visible-sheet": errorMessage(
-    "last-visible-sheet",
-    "Workbook must retain at least one visible sheet",
-  ),
+export const SHEET_LIFECYCLE_MESSAGES: Readonly<Record<SheetLifecycleIssueCode, string>> = {
+  blank: "Sheet name cannot be blank",
+  "too-long": "Sheet name exceeds 31 UTF-16 code units",
+  "forbidden-character": "Sheet name contains a forbidden character",
+  "edge-apostrophe": "Sheet name cannot begin or end with an apostrophe",
+  reserved: "History is a reserved sheet name",
+  duplicate: "Sheet name duplicates another sheet case-insensitively",
+  "duplicate-sheet-id": "Sheet ID already exists",
+  "sheet-not-found": "Sheet does not exist",
+  "invalid-sheet": "Sheet snapshot is invalid",
+  "invalid-position": "Sheet position is out of bounds",
+  "last-visible-sheet": "Workbook must retain at least one visible sheet",
 };
 
 /** Edits that move or resize cells, and so the anchors of retained OOXML drawings. */
@@ -336,14 +318,7 @@ export class SheetwriteStore implements Store {
             {
               path: "$",
               code: "resource-limit",
-              ...(error instanceof Error
-                ? { message: error.message }
-                : issueMessage(
-                    errorMessage(
-                      "snapshot-allocation-failed-unknown",
-                      "Snapshot allocation failed",
-                    ),
-                  )),
+              message: error instanceof Error ? error.message : "Snapshot allocation failed",
             },
           ],
           { cause: error },
@@ -390,7 +365,7 @@ export class SheetwriteStore implements Store {
   }
 
   /** Excel refuses a value field named like one of the pivot's source fields. */
-  private pivot_refusal(pivot: PivotDefinition): SheetwriteErrorMessage | undefined {
+  private pivot_refusal(pivot: PivotDefinition): string | undefined {
     const names = this.engine.pivotSourceFieldNames(pivot);
     return pivotValueNameClash(pivot, names) >= 0 ? PIVOT_FIELD_NAME_EXISTS : undefined;
   }
@@ -755,7 +730,7 @@ export class SheetwriteStore implements Store {
             kind: "invalid-operation",
             severity: "error",
             operationIndex: 0,
-            ...issueMessage(plan.message),
+            message: plan.message,
           },
         ],
       };
@@ -1022,7 +997,7 @@ export class SheetwriteStore implements Store {
             kind: "invalid-operation",
             severity: "error",
             operationIndex: index < 0 ? effects.refused.operationIndex : index,
-            ...issueMessage(effects.refused.message),
+            message: effects.refused.message,
           },
         ],
       };
@@ -1290,9 +1265,7 @@ export class SheetwriteStore implements Store {
           kind: "invalid-operation",
           severity: "error",
           operationIndex: operation_index,
-          ...(unsafe_error
-            ? { message: unsafe_error.message, messageId: unsafe_error.messageId }
-            : issueMessage(errorMessage("operation-missing", "Operation is missing"))),
+          message: unsafe_error?.message ?? "Operation is missing",
         };
       }
 
@@ -1307,7 +1280,7 @@ export class SheetwriteStore implements Store {
               ? operation.sheet.id
               : (patchSheetId(operation) ?? undefined),
           operationIndex: operation_index,
-          ...issueMessage(SHEET_LIFECYCLE_MESSAGES[lifecycle.code]),
+          message: SHEET_LIFECYCLE_MESSAGES[lifecycle.code],
         };
       }
 
@@ -1320,9 +1293,7 @@ export class SheetwriteStore implements Store {
           kind: "invalid-operation",
           severity: "error",
           operationIndex: operation_index,
-          ...issueMessage(
-            errorMessage("operation-sheet-missing", `Sheet ${missing_sheet} does not exist`),
-          ),
+          message: `Sheet ${missing_sheet} does not exist`,
         };
       }
 

@@ -58,7 +58,7 @@ import {
   type SheetwriteEngine,
   stopEngine,
 } from "./engine.js";
-import { errorMessage, issueMessage } from "./error-text.js";
+import { errorMessage } from "./error-text.js";
 import {
   isSheetwriteError,
   normalizeSheetwriteError,
@@ -4783,7 +4783,7 @@ export class GridImpl implements Grid {
       code,
       sheet: id,
       operationIndex: 0,
-      ...issueMessage(SHEET_LIFECYCLE_MESSAGES[code]),
+      message: SHEET_LIFECYCLE_MESSAGES[code],
     };
     for (const fn of this.listeners["mutation-rejected"]) fn({ issues: [issue] });
     return { status: "rejected", epoch: this.store_epoch, issues: [issue], sheet: id };
@@ -5801,7 +5801,7 @@ export class GridImpl implements Grid {
         kind: "invalid-operation",
         severity: "error",
         operationIndex: 0,
-        ...issueMessage(plan.message),
+        message: plan.message,
       };
       for (const fn of this.listeners["mutation-rejected"]) fn({ issues: [issue] });
       return { status: "rejected", epoch: this.store_epoch, issues: [issue] };

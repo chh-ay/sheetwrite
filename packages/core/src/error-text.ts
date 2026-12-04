@@ -1,5 +1,5 @@
 /**
- * A message Sheetwrite wrote for one of its own failures or issues: a stable
+ * A message Sheetwrite wrote for one of its own failures: a stable
  * id, and its English text. The errors reference lists every id.
  */
 export interface SheetwriteErrorMessage {
@@ -16,12 +16,4 @@ export interface SheetwriteErrorMessage {
  */
 export function errorMessage(id: string, text: string): SheetwriteErrorMessage {
   return { id, text };
-}
-
-/** A message as the `message` and `messageId` fields of a validation or mutation issue. */
-export function issueMessage(message: SheetwriteErrorMessage): {
-  message: string;
-  messageId: string;
-} {
-  return { message: message.text, messageId: message.id };
 }

@@ -4,7 +4,6 @@
 // this module at first paint, so each check reports one short message.
 
 import type { DataModelIssue, DataModelIssueSink } from "./data-model.js";
-import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { isPivotScalar, MAX_PIVOT_FILTER_VALUES } from "./pivot.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { Dashboard, DashboardBox, DashboardItem } from "./types/dashboard.js";
@@ -42,8 +41,8 @@ interface DashboardSheet {
   dashboard?: Dashboard;
 }
 
-function invalid(issues: DataModelIssueSink, path: string, message: SheetwriteErrorMessage): void {
-  issues.push({ path, code: "invalid-value", ...issueMessage(message) });
+function invalid(issues: DataModelIssueSink, path: string, message: string): void {
+  issues.push({ path, code: "invalid-value", message });
 }
 
 function is_text(value: unknown): value is string {
@@ -126,13 +125,7 @@ export function validateDashboardItemShape(
     is_text(ownValue(value, "id")) &&
     is_box(ownValue(value, "box")) &&
     is_item_body(value);
-  if (!valid) {
-    invalid(
-      issues,
-      path,
-      errorMessage("dashboard-item-invalid", "Dashboard item is invalid; see DashboardItem"),
-    );
-  }
+  if (!valid) invalid(issues, path, "Dashboard item is invalid; see DashboardItem");
 }
 
 /** Whether two boxes share a grid cell. */
@@ -162,14 +155,7 @@ function validate_items(
       .some((earlier) => earlier.id === item.id || boxesOverlap(earlier.box, item.box)),
   );
   if (items.length > MAX_DASHBOARD_ITEMS || clash) {
-    invalid(
-      issues,
-      path,
-      errorMessage(
-        "dashboard-items-invalid",
-        `Items need unique IDs, no overlap and at most ${MAX_DASHBOARD_ITEMS}`,
-      ),
-    );
+    invalid(issues, path, `Items need unique IDs, no overlap and at most ${MAX_DASHBOARD_ITEMS}`);
   }
 }
 
@@ -193,11 +179,7 @@ export function validateSheetKindShape(
   const dashboard = ownValue(sheet, "dashboard");
   if (kind !== "dashboard") {
     if ((kind !== undefined && kind !== "worksheet") || dashboard !== undefined) {
-      invalid(
-        issues,
-        path,
-        errorMessage("worksheet-has-dashboard-items", 'Only a sheet of kind "dashboard" has items'),
-      );
+      invalid(issues, path, 'Only a sheet of kind "dashboard" has items');
     }
     return;
   }
@@ -214,14 +196,7 @@ export function validateSheetKindShape(
     (!Array.isArray(pivots) || !pivots.some(reads_range)) &&
     (dashboard === undefined || Array.isArray(items));
   if (!valid) {
-    invalid(
-      issues,
-      path,
-      errorMessage(
-        "dashboard-has-grid-content",
-        "A dashboard has no rows, columns, cells or range pivots",
-      ),
-    );
+    invalid(issues, path, "A dashboard has no rows, columns, cells or range pivots");
     return;
   }
   if (!Array.isArray(items)) return;
@@ -245,15 +220,8 @@ export function validateDashboardItemAdmission(
   sheet: DashboardSheet,
   issues: DataModelIssueSink,
 ): void {
-  if (!isDashboard(sheet)) {
-    invalid(
-      issues,
-      "sheet",
-      errorMessage("dashboard-item-off-dashboard", "Items go on a dashboard"),
-    );
-  } else {
-    validate_items(withDashboardItem(sheet.dashboard, item).items, "dashboard", issues);
-  }
+  if (!isDashboard(sheet)) invalid(issues, "sheet", "Items go on a dashboard");
+  else validate_items(withDashboardItem(sheet.dashboard, item).items, "dashboard", issues);
 }
 
 /** Whether a sheet can take `pivot`: a dashboard pivot does not read a range. */
