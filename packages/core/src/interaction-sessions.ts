@@ -1181,7 +1181,12 @@ export class InteractionSessions {
   private editor_look(column: Column, own: CellStyle, shown: CellScalar): EditorLook {
     const style = column.cellStyle === undefined ? own : { ...column.cellStyle, ...own };
     const theme = this.deps.theme();
-    const lines = [style.underline ? "underline" : "", style.strikethrough ? "line-through" : ""];
+    const underline = style.underline;
+    const lines = [
+      underline ? "underline" : "",
+      style.strikethrough ? "line-through" : "",
+      underline === "double" || underline === "doubleAccounting" ? "double" : "",
+    ];
     return {
       align: cellAlign(style, shown, column.type),
       font: fontFor(theme, style, this.deps.zoom()),
