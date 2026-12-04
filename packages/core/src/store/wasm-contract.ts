@@ -25,6 +25,9 @@ export type RecomputingCellStore = Omit<CellStore, "setSavedPivots" | "setHostFu
     /** Full engine only: one `pivotStatusAt` record per pivot, in the order sent to `setPivots`. */
     pivotStatus?(sheet: number): Uint32Array;
 
+    /** Full engine only: per pivot, the exclusive `[rowEnd, colEnd]` of the output last attempted, or `[0, 0]`. */
+    pivotExtents?(sheet: number): Uint32Array;
+
     /** Full engine only: source fields of the pivot at `index` in the sheet's payload. */
     pivotFields?(sheet: number, index: number): PivotFieldList;
 
@@ -74,5 +77,7 @@ interface PivotFieldList {
   takeNames(): string[];
   /** 0 blank, 1 number, 2 text, 3 boolean, 4 mixed. */
   takeTypes(): Uint8Array;
+  /** Automatic date group bits per field: 4 months, 5 quarters, 6 years. */
+  takeDateGroups(): Uint8Array;
   free(): void;
 }

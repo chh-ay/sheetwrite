@@ -1,7 +1,9 @@
 import { createChartRenderer } from "./chart-backend.js";
 import { CHART_KIND_LABELS } from "./chart-definition.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";
+import { TapMenu } from "./tap-menu.js";
 import type {
   ChartAnchor,
   ChartDefinition,
@@ -11,6 +13,7 @@ import type {
   MountedChart,
 } from "./types/chart.js";
 import type { SheetId } from "./types/coordinates.js";
+import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 
@@ -66,6 +69,8 @@ export interface ObjectLayerOptions {
   /** Commit one `removeChart` on the active sheet; one undo step. */
   removeChart: (id: string) => void;
   focusGrid: () => void;
+  /** The host's glyph overrides, for the Edit chart button. */
+  icons: () => IconOverrides | undefined;
   onSelect: (chart: ChartRef | null) => void;
   onActivate: (chart: ChartRef) => void;
   /** Open the chart's own context menu at a client point. */
@@ -149,6 +154,8 @@ export class ObjectLayer {
   private last_scroll_left = 0;
   private is_read_only_shown: boolean | null = null;
   private destroyed = false;
+  /** On touch, a tap on the selected chart opens its menu. */
+  private readonly tap_menu = new TapMenu();
 
   constructor(private readonly options: ObjectLayerOptions) {
     const root = document.createElement("div");
@@ -248,6 +255,7 @@ export class ObjectLayer {
     if (this.destroyed) return;
     this.destroyed = true;
     this.cancel_drag();
+    this.tap_menu.cancel();
     this.options.scroller.removeEventListener("pointerdown", this.on_grid_pointer_down);
     for (const entry of this.entries.values()) dispose_entry(entry);
     this.entries.clear();
@@ -290,6 +298,16 @@ export class ObjectLayer {
       frame.appendChild(element);
     }
 
+    // iOS opens no menu on a long press, so on a touch screen the selected
+    // chart shows its Edit chart command, as Excel mobile shows a toolbar on
+    // a selected chart; styles show it for a coarse pointer only.
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "sheetwrite-button sheetwrite-object-edit";
+    edit.tabIndex = -1;
+    edit.append(iconNode("chart", this.options.icons()), "Edit chart");
+    frame.appendChild(edit);
+
     // Charts paint in document order, so a later chart covers an earlier one.
     this.panes["bottom-right"].appendChild(frame);
     checkStylePart(frame, "charts", "The chart");
@@ -318,6 +336,9 @@ export class ObjectLayer {
       preview: null,
     };
     this.update(entry, chart);
+    // A press on the button is not a move of the chart or a tap on it.
+    edit.addEventListener("pointerdown", (event) => event.stopPropagation());
+    edit.addEventListener("click", () => this.activate(entry));
     frame.addEventListener("pointerdown", (event) => this.on_object_pointer_down(event, entry));
     frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
     frame.addEventListener("contextmenu", (event) => {
@@ -543,7 +564,21 @@ export class ObjectLayer {
     // Keep the press away from text selection and from the grid's own pointer handling.
     event.preventDefault();
     event.stopPropagation();
+    const was_selected = this.selected_id === entry.chart.id;
     this.select(entry.chart.id, true);
+    if (event.pointerType === "touch") {
+      const { clientX: x, clientY: y } = event;
+      // A press that moves the chart is no tap.
+      this.tap_menu.press(
+        event,
+        DRAG_THRESHOLD,
+        was_selected
+          ? () => {
+              if (this.entries.get(entry.chart.id) === entry) this.open_menu(entry, x, y);
+            }
+          : null,
+      );
+    }
     if (this.options.readOnly()) return;
 
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -655,11 +690,7 @@ export class ObjectLayer {
         return;
       case "Enter":
         event.preventDefault();
-        this.select(entry.chart.id);
-        this.options.onActivate({
-          sheet: this.sheet ?? this.options.activeSheet(),
-          id: entry.chart.id,
-        });
+        this.activate(entry);
         return;
       case "Delete":
       case "Backspace":
@@ -676,6 +707,15 @@ export class ObjectLayer {
       default:
         return;
     }
+  }
+
+  /** Open the chart's panel: Enter, and Edit chart on its menu or its frame. */
+  private activate(entry: ObjectEntry): void {
+    this.select(entry.chart.id);
+    this.options.onActivate({
+      sheet: this.sheet ?? this.options.activeSheet(),
+      id: entry.chart.id,
+    });
   }
 
   /** Select the chart, then ask the grid for its menu; Escape gives focus back to it. */

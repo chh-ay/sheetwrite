@@ -110,8 +110,14 @@ try {
   assert.equal(button.disabled, false, "the full engine enables Insert › PivotTable");
   press(button);
   const form = find<HTMLFormElement>("form.sheetwrite-ribbon-popup");
-  const [, existing] = [...form.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-  const location = find<HTMLInputElement>("form.sheetwrite-ribbon-popup .sheetwrite-input");
+  // The dialog lists the data choices first, as Excel's does, so fields are found by their labels.
+  const labelled = (text: string): HTMLInputElement | undefined =>
+    [...form.querySelectorAll("label")]
+      .find((label) => label.textContent?.trim().startsWith(text))
+      ?.querySelector("input") ?? undefined;
+  const existing = labelled("Existing worksheet");
+  const location = labelled("Location");
+  assert.ok(location);
   assert.ok(existing);
   existing.checked = true;
   existing.dispatchEvent(new Event("change", { bubbles: true }));
@@ -366,7 +372,8 @@ try {
   );
   await loadPanels(grid);
   await Promise.resolve();
-  const added = grid.store.getWorkbook().sheets.at(-1);
+  // As in Excel, the new sheet goes to the left of the active one.
+  const added = grid.store.getWorkbook().sheets[0];
   assert.equal(added?.name, "Sheet2");
   assert.equal(grid.getActiveSheet(), added?.id);
   const inserted = grid.getPivots(added?.id).find((pivot) => pivot.id === "pivot-2");
