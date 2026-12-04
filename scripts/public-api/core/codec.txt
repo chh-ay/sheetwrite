@@ -173,7 +173,7 @@ function colToA1
   (col: number): string
 
 function conditionalPredicateProblem
-  (value: Fields): SheetwriteErrorMessage
+  (value: Fields): string
     | undefined
 
 function dateToSerial

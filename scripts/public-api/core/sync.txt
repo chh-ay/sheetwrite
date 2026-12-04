@@ -451,7 +451,6 @@ class SyncPendingCapacityError
       actual: number;
       max: number;
       message: string;
-      messageId?: string;
     };
     name: "SyncPendingCapacityError"
   }

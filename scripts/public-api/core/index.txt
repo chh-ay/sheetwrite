@@ -1608,7 +1608,6 @@ interface DocumentValidationError
       | "non-serializable"
       | "resource-limit";
     message: string;
-    messageId?: string;
   }
 
 type DocumentValidationResult
@@ -2542,7 +2541,6 @@ type MutationIssue
     addr: CellAddress;
     value: CellValue;
     message: string;
-    messageId?: string;
     operationIndex: number;
   }
     | {
@@ -2552,14 +2550,12 @@ type MutationIssue
     range: Range;
     operationIndex: number;
     message: string;
-    messageId?: string;
   }
     | {
     kind: "invalid-operation";
     severity: "error";
     operationIndex: number;
     message: string;
-    messageId?: string;
   }
     | {
     kind: "resource-limit";
@@ -2581,7 +2577,6 @@ type MutationIssue
     actual: number;
     max: number;
     message: string;
-    messageId?: string;
   }
     | {
     kind: "sheet-lifecycle";
@@ -2590,7 +2585,6 @@ type MutationIssue
     sheet?: SheetId;
     operationIndex: number;
     message: string;
-    messageId?: string;
   }
     | {
     kind: "pivot-output";
@@ -2599,7 +2593,6 @@ type MutationIssue
     range: Range;
     operationIndex: number;
     message: string;
-    messageId?: string;
   };
 
 type MutationPolicyMode
