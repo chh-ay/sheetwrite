@@ -35,6 +35,7 @@ export const SHEET_FIELD_WORDS: Readonly<Record<Exclude<keyof Sheet, "id"> | "or
   tables: "tables",
   charts: "charts",
   pivots: "PivotTables",
+  slicers: "slicers and timelines",
   order: "position",
 };
 
