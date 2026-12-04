@@ -18,9 +18,14 @@ export {
 export { CHART_PALETTES } from "./chart-definition.js";
 export { type ChartPaletteColor, chartPaletteColor, chartPaletteStyle } from "./chart-palette.js";
 export {
+  conditionalPredicateProblem,
+  iconSetSize,
+  isVisualPredicate,
+  mapPredicateFormulas,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
+export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
 export {
   DEFAULT_MAX_CHANGE,

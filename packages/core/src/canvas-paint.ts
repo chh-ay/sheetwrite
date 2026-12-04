@@ -1,5 +1,7 @@
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
+import { conditionalDraw } from "./conditional-draw-slot.js";
+import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
@@ -1542,7 +1544,7 @@ function paint_cell_content(
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  effective: CellStyle,
+  effective: CellStyle & ConditionalPaint,
   x: number,
   y: number,
   w: number,
@@ -1556,6 +1558,16 @@ function paint_cell_content(
 ): void {
   const column = layout.columns[col];
 
+  const zoom = layout.zoom ?? 1;
+  // Data bars and icons: a window style carries them only once this thread
+  // has their drawing (`conditional-draw-slot.ts`). A bar lies over the
+  // fills and under the borders, which are stroked last.
+  const painter =
+    effective.conditionalBar || effective.conditionalIcon ? conditionalDraw.current : undefined;
+  if (effective.conditionalBar && painter) {
+    painter.paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
+  }
+
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
   if (custom?.dom || layout.domRendererColumns?.[col] === 1) return;
   if (custom?.canvas) {
@@ -1567,6 +1579,15 @@ function paint_cell_content(
   }
 
   if (value === null || value === "") return;
+
+  // An icon set's icon sits at the cell's left; the text keeps the rest.
+  if (effective.conditionalIcon && painter) {
+    painter.paintConditionalIcon(ctx, effective.conditionalIcon, [x, y, h], zoom);
+    const icon_w = painter.iconWidth(h, zoom);
+    x += icon_w;
+    w -= icon_w;
+  }
+  if (effective.hideValue) return;
 
   const effective_font = fontFor(theme, effective, layout.zoom ?? 1, state.fontCache);
   apply_font(ctx, state, effective_font);
@@ -1599,7 +1620,6 @@ function paint_cell_content(
 
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
-  const zoom = layout.zoom ?? 1;
   const font_px =
     effective.fontSize === undefined
       ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
