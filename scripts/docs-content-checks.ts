@@ -422,6 +422,7 @@ const SNIPPET_COMPILER_OPTIONS = {
   noEmit: true,
   paths: {
     "@sheetwrite/charts": ["../packages/charts/dist/index.d.ts"],
+    "@sheetwrite/charts/svg": ["../packages/charts/dist/svg.d.ts"],
     "@sheetwrite/core": ["../packages/core/dist/index.d.ts"],
     "@sheetwrite/formula-assist": ["../packages/formula-assist/dist/index.d.ts"],
     // Subpaths whose `exports` target differs from the file name; the wildcard below
