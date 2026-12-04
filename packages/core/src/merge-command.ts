@@ -186,10 +186,12 @@ function commit_merge(deps: StyleActionsDeps, merge: MergeBounds, center: boolea
       if (row === merge.r0 && col === merge.c0) continue;
       const value: CellValue = { kind: "literal", value: null };
       if (scalar_writes) {
+        // `{}` clears the covered cell's style, as the `setRange` below does.
         patches.push({
           op: "set",
           addr: { sheet: active_sheet, row: deps.toDataRow(row), col },
           value,
+          style: {},
         });
       } else cells.push({ rowOffset: row - merge.r0, colOffset: col - merge.c0, value });
     }

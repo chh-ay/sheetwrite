@@ -687,6 +687,27 @@ describe("workbook document protocol", () => {
     }
   });
 
+  it("accepts a workbook default font a cell style could name and rejects any other", () => {
+    const valid = { fontFamily: "等线", fontSize: (11 * 96) / 72 };
+    expect(validateWorkbookSnapshot(with_workbook({ defaultFont: valid })).ok).toBe(true);
+
+    const invalid: Array<[field: string, value: unknown]> = [
+      ["fontFamily", undefined],
+      ["fontFamily", 'Aptos", serif'],
+      ["fontSize", undefined],
+      ["fontSize", 0],
+      ["fontSize", Number.NaN],
+      ["fontSize", "11pt"],
+    ];
+    for (const [field, value] of invalid) {
+      const snapshot = validateWorkbookSnapshot(
+        with_workbook({ defaultFont: { ...valid, [field]: value } }),
+      );
+      if (snapshot.ok) throw new Error(`defaultFont.${field} = ${String(value)} accepted`);
+      expect(snapshot.errors.map((error) => error.path)).toEqual([`workbook.defaultFont.${field}`]);
+    }
+  });
+
   it("checks a conditional format's stopIfTrue in snapshots and operations alike", () => {
     const format = {
       range: { sheet: "sheet-a", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },

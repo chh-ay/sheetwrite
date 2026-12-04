@@ -340,6 +340,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["nextNote", [...NARROW_NOTE, "M16.5 12h5m-2.5-2.5 2.5 2.5-2.5 2.5"]],
     ["showHideNote", [tint("M3 14h7v6H3Z"), "M3 14h7v6H3Z", "m10 14 2-2", ...small_note(12, 3)]],
     ["showAllNotes", [...small_note(3, 3), ...small_note(12, 12)]],
+    // Open Hyperlink: Link's chain, smaller, with Edit Links' arrow out of it.
+    [
+      "openHyperlink",
+      [
+        "M7.9 16.1a2.8 2.8 0 0 0 3.96.24l2.1-2.1a2.8 2.8 0 0 0-3.96-3.96l-1.19 1.19",
+        "M10.7 13.3a2.8 2.8 0 0 0-3.96-.24l-2.1 2.1a2.8 2.8 0 0 0 3.96 3.96l1.19-1.19",
+        "M14.5 3.5h6v6M20.5 3.5l-5 5",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [
@@ -825,6 +834,24 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         tint("M14 21l-3.5-3.5 1.75-1.75 3.5 3.5Z"),
         "M14 21l-3.5-3.5 7-7 3.5 3.5Z",
         "m12.25 15.75 3.5 3.5",
+      ],
+    ],
+    // Fill Down and Fill Right: the first cell, tinted, copied along its
+    // column or row, as Auto Fill Options draws the source cell.
+    [
+      "fillDown",
+      [
+        tint("M4 3.5h8V9H4Z"),
+        "M4 3.5h8V20H4ZM4 9h8M4 14.5h8",
+        "M17.5 4.5V19m-2.5-2.5 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    [
+      "fillRight",
+      [
+        tint("M3.5 4H9v8H3.5Z"),
+        "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
+        "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
       ],
     ],
   ],
