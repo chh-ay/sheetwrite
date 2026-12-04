@@ -75,6 +75,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
+import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -257,6 +258,7 @@ import type { PivotOutputCells, RecomputingCellStore } from "./wasm-contract.js"
 import { StoreWindowReader } from "./window-reader.js";
 import {
   KIND_BOOL,
+  KIND_ERROR,
   KIND_FORMULA,
   KIND_NUMBER,
   KIND_STRING,
@@ -2156,10 +2158,12 @@ export class StoreDataEngine {
     try {
       const names = list.takeNames();
       const types = list.takeTypes();
+      const date_groups = list.takeDateGroups();
       return names.map((header, field) => ({
         index: field,
         header,
         type: PIVOT_FIELD_TYPES[types[field] ?? 0] ?? "mixed",
+        automaticDateGroups: automaticDateGroups(date_groups[field] ?? 0),
       }));
     } finally {
       list.free();
@@ -5747,7 +5751,8 @@ function write_columnar_value(
 function resolved_scalar(kind: number, num: number, text: string | null): CellScalar {
   if (kind === KIND_NUMBER || kind === KIND_FORMULA) return num;
   if (kind === KIND_BOOL) return num !== 0;
-  if (kind === KIND_STRING) return text;
+  // A typed error shows its code, as a formula's error does.
+  if (kind === KIND_STRING || kind === KIND_ERROR) return text;
   return null;
 }
 

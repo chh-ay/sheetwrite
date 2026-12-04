@@ -1,8 +1,29 @@
 import type { DialogHost } from "./dialog.js";
+import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
+import type { WorkbookTable } from "./types/table.js";
 
 /** Each grid's dialog host, so chrome built outside the grid (the shell's name box) opens its dialogs. */
 const hosts = new WeakMap<Grid, DialogHost>();
+
+/**
+ * The table commands a grid runs for the ribbon's Table Design tab and
+ * Format as Table gallery. The grid loads `table-commands.ts` and draws table
+ * styles, so the ribbon's chunk carries neither.
+ */
+export interface GridTableCommands {
+  /** Table Design › Resize Table on `table`. */
+  resize(table: WorkbookTable): void;
+  /** Table Design › Header Row or Total Row: `table` gains or loses the row. */
+  setRow(table: WorkbookTable, part: "header" | "total", on: boolean): void;
+  /**
+   * What draws a table's cells in the grid's theme: `table-styles.ts`, which
+   * loads on first use. Its result is null for no style or a custom one.
+   */
+  regions(): Promise<(table: WorkbookTable) => StyledRegion | null>;
+}
+
+const table_commands = new WeakMap<Grid, GridTableCommands>();
 
 export function registerDialogHost(grid: Grid, host: DialogHost): void {
   hosts.set(grid, host);
@@ -11,4 +32,13 @@ export function registerDialogHost(grid: Grid, host: DialogHost): void {
 /** The host that opens `grid`'s dialogs; undefined for a grid that registered none. */
 export function dialogHostOf(grid: Grid): DialogHost | undefined {
   return hosts.get(grid);
+}
+
+export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {
+  table_commands.set(grid, commands);
+}
+
+/** `grid`'s table commands; undefined for a grid that registered none. */
+export function tableCommandsOf(grid: Grid): GridTableCommands | undefined {
+  return table_commands.get(grid);
 }

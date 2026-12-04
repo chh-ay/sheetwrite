@@ -310,31 +310,37 @@ async function verify_no_optional_package_closure(
 async function verify_adapter_stylesheets(consumer_root: string): Promise<void> {
   // Each stylesheet is the only import in its bundle. A combined framework
   // bundle could hide a dropped adapter import behind another copy of core CSS.
+  // The probe bundles with the consumer's own Vite, so it needs no other bundler.
   await run(
     [
       "node",
       "--input-type=module",
       "--eval",
-      `import { build } from "esbuild";
+      `import { build } from "vite";
        for (const framework of ["react", "vue", "svelte"]) {
+         const entry = "\\0stylesheet-probe-" + framework;
          const result = await build({
-           stdin: {
-             contents: 'import "@sheetwrite/' + framework + '/styles.css";',
-             resolveDir: process.cwd(),
-             sourcefile: framework + ".js",
+           configFile: false,
+           root: process.cwd(),
+           logLevel: "warn",
+           plugins: [{
+             name: "stylesheet-probe",
+             resolveId: id => (id === entry ? id : null),
+             load: id => (id === entry ? 'import "@sheetwrite/' + framework + '/styles.css";' : null),
+           }],
+           build: {
+             write: false,
+             // icons.css loads the icon sheet as a file; keep it a file, not a data URL.
+             assetsInlineLimit: 0,
+             rolldownOptions: { input: entry },
            },
-           bundle: true,
-           treeShaking: true,
-           write: false,
-           outdir: "stylesheet-probe",
-           // icons.css loads the icon sheet as a file; esbuild needs a loader for it.
-           loader: { ".svg": "file" },
          });
-         const css = result.outputFiles.filter(file => file.path.endsWith(".css"));
-         if (!css.some(file => file.text.includes(".sheetwrite"))) {
+         const files = (Array.isArray(result) ? result : [result]).flatMap(bundle => bundle.output);
+         const css = files.filter(file => file.fileName.endsWith(".css"));
+         if (!css.some(file => String(file.source).includes(".sheetwrite"))) {
            throw new Error(framework + " packed stylesheet was removed by tree shaking");
          }
-         if (!result.outputFiles.some(file => file.path.endsWith(".svg"))) {
+         if (!files.some(file => file.fileName.endsWith(".svg"))) {
            throw new Error(framework + " packed stylesheet did not emit the icon sheet");
          }
        }`,
@@ -572,6 +578,7 @@ try {
   await run(["npm", "run", "runtime"], consumer_root);
   await run(["npm", "run", "runtime:formulas"], consumer_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
+  await run(["npm", "run", "runtime:entries"], consumer_root);
 
   // The Vite build must have compiled the packed Svelte adapter and retained
   // its operational-event wiring, in addition to the mounted browser proof.

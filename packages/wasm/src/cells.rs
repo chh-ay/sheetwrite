@@ -3,7 +3,8 @@
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
 use crate::types::{
-    CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, NO_STRING,
 };
 
 use paged::{all_bits, bit, DirtyView, PagedStorage};
@@ -475,7 +476,7 @@ impl CellStorage {
     #[inline]
     pub(crate) fn calculated_error_at(&self, index: usize) -> Option<FormulaError> {
         let (kind, payload) = self.calculated_cell_at(index)?;
-        (kind == KIND_FORMULA)
+        (kind == KIND_ERROR)
             .then(|| FormulaError::from_slot(payload))
             .flatten()
     }
@@ -1052,7 +1053,8 @@ impl<'a> DenseSourceRun<'a> {
     #[inline]
     pub(crate) fn literal(&self, index: usize) -> Option<(u8, u64)> {
         let kind = self.kinds[index];
-        matches!(kind, KIND_NUMBER | KIND_STRING | KIND_BOOL).then(|| (kind, self.payloads[index]))
+        matches!(kind, KIND_NUMBER | KIND_STRING | KIND_BOOL | KIND_ERROR)
+            .then(|| (kind, self.payloads[index]))
     }
 }
 
@@ -1551,7 +1553,7 @@ mod calculated_slot_tests {
             cells.add_memory_stats(&mut before);
             assert!(cells.reserve_derived(0, 0, 1535, 0));
             assert!(cells.set_derived(0, KIND_STRING, encode_str_id(3)));
-            assert!(cells.set_derived(512, KIND_FORMULA, FormulaError::Ref.slot() as u64));
+            assert!(cells.set_derived(512, KIND_ERROR, FormulaError::Ref.slot() as u64));
             assert!(cells.set_derived(1535, KIND_BOOL, encode_num(1.0)));
             if !paged {
                 let mut after = StoreMemoryStats::default();
