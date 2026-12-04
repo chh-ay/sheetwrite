@@ -884,6 +884,12 @@ export interface ContextMenuItem {
   visible?: boolean | ((context: ContextMenuContext) => boolean);
   /** Static or context-aware disabled state. */
   disabled?: boolean | ((context: ContextMenuContext) => boolean);
+  /**
+   * Show the row as an option that is on or off, as Excel's Subtotal "Field"
+   * and Summarize Values By rows: a check mark when on, and the menu item
+   * checkbox role for assistive technology.
+   */
+  checked?: boolean | ((context: ContextMenuContext) => boolean);
   /** Glyph shown before the label. Built-in actions have one by default; `config.icons` overrides apply. */
   icon?: IconName;
   /** Rows of a submenu. The row opens it on click, hover or the Right Arrow key and runs nothing itself. */
@@ -974,6 +980,13 @@ export interface GridConfig {
    * "Enable AutoComplete for cell values" does.
    */
   autoComplete?: boolean;
+  /**
+   * Generate GetPivotData (default true): pointing at one PivotTable value
+   * while entering a formula inserts `GETPIVOTDATA(...)` for it instead of
+   * its cell reference, as Excel does. `false` inserts the plain reference,
+   * as Excel's "Use GetPivotData functions for PivotTable references" off does.
+   */
+  generateGetPivotData?: boolean;
   /** How a paste treats the cells it lands on. */
   paste?: {
     /**

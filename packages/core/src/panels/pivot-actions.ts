@@ -1,0 +1,520 @@
+// What a pivot's cells do in the grid, as Excel's PivotTable does: the
+// right-click PivotTable menu, a double-click (Show Details on a value, Field
+// Settings on a field's caption), typing over a value caption (its custom
+// name) and Generate GetPivotData while a formula points at a value. The
+// panel chunk loads this with the field list; panel-loader.ts reaches it.
+// https://support.microsoft.com/en-us/office/overview-of-pivottables-and-pivotcharts-527c8fa3-02c0-445a-a2db-7794676bce96
+
+import { cellA1 } from "../a1.js";
+import { serialToDate } from "../date-serial.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
+import { storeEngine } from "../store/engine-registry.js";
+import type { CellScalar } from "../types/cell.js";
+import type { CellAddress, SheetId } from "../types/coordinates.js";
+import type { ContextMenuItem, Grid } from "../types/grid.js";
+import type { PivotDefinition } from "../types/pivot.js";
+import { rejectionMessage } from "./panel-dom.js";
+import { type PivotCell, pivotCellAt, pivotOutputAt, pivotOutputCell } from "./pivot-cell.js";
+import { PIVOT_CANNOT_CHANGE, pivotAlert, showPivotDetails } from "./pivot-drill.js";
+import {
+  AGGREGATION_LABELS,
+  type PivotPlacement,
+  placeField,
+  removeField,
+  setAggregation,
+  setSortOrder,
+  setValueName,
+  sourceFieldSpan,
+} from "./pivot-model.js";
+
+/** Excel's message for a custom name that a source field already has. */
+const NAME_EXISTS = "PivotTable field name already exists.";
+/** Most items a field's keep-list reads, as the field list's filter limit. */
+const ITEM_LIMIT = 10_000;
+/** The aggregations Summarize Values By lists before More Options…, in Excel's order. */
+const SUMMARIZE_BY = ["SUM", "COUNT", "AVERAGE", "MAX", "MIN"] as const;
+
+/** The field list's parts the PivotTable menu drives. */
+export interface PivotFieldListHooks {
+  /** Open the field list of pivot `id`, at the settings of `placement` when given. */
+  open(grid: Grid, sheet: SheetId, id: string, placement?: PivotPlacement): void;
+  /** Whether the field list shows while a pivot cell is selected. */
+  shown(grid: Grid): boolean;
+  /** Show or hide the field list, as Show/Hide Field List does. */
+  setShown(grid: Grid, shown: boolean): void;
+}
+
+/** Commit `next` for the pivot of `cell` as one undo step; a refusal is shown. */
+function commit(grid: Grid, cell: PivotCell, next: PivotDefinition): void {
+  const message = rejectionMessage(grid.setPivot(next, cell.sheet));
+  if (message !== null) pivotAlert(grid, message);
+}
+
+/** The source field names of the pivot of `cell`, read without scanning its rows for types. */
+function source_names(grid: Grid, cell: PivotCell): string[] {
+  return storeEngine(grid.store)?.pivotSourceFieldNames(cell.pivot) ?? [];
+}
+
+/** The caption of value field `index`: its custom name, or "Sum of Field". */
+function value_caption(grid: Grid, cell: PivotCell, index: number): string {
+  const value = cell.pivot.values[index];
+  if (value === undefined) return "";
+  if (value.name !== undefined) return value.name;
+  if ("measure" in value) {
+    const model = grid.store.getWorkbook().dataModel;
+    return model?.measures?.find((measure) => measure.id === value.measure)?.name ?? "";
+  }
+  const word = AGGREGATION_LABELS.find(([key]) => key === value.aggregation)?.[1] ?? "";
+  return `${word} of ${source_names(grid, cell)[value.field] ?? ""}`;
+}
+
+/** Where the field `cell` names sits in the pivot's areas, or null. */
+function placement_of(cell: PivotCell): PivotPlacement | null {
+  if (cell.value !== null && (cell.area === "value" || cell.area === "valueHeader")) {
+    return { area: "values", index: cell.value };
+  }
+  if (cell.field === null) return null;
+  const { axis, field } = cell.field;
+  const index = (axis === "rows" ? cell.pivot.rows : cell.pivot.columns).indexOf(field);
+  return index < 0 ? null : { area: axis, index };
+}
+
+/** The distinct values of source field `field`, as the dropdown lists them. */
+function field_values(grid: Grid, pivot: PivotDefinition, field: number): CellScalar[] {
+  const engine = storeEngine(grid.store);
+  const tables = grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
+  const span = sourceFieldSpan(pivot.source, field, tables);
+  if (!engine || span === null || engine.queryCapability(span.sheet).status !== "complete") {
+    return [];
+  }
+  const rows = { start: span.startRow, end: span.endRow + 1 };
+  return engine.distinctEntries(span.sheet, span.col, ITEM_LIMIT, rows).values;
+}
+
+/**
+ * The items of `cell`'s field in the selected cells of its pivot, its own
+ * first, as Keep Only Selected Items and Hide Selected Items read them.
+ */
+function selected_items(grid: Grid, cell: PivotCell): CellScalar[] {
+  const target = cell.field;
+  const output = pivotOutputAt(grid, cell.result.anchor);
+  if (target === null || output === null) return [];
+  const items_of = (other: PivotCell) =>
+    target.axis === "columns" ? other.columnItems : other.rowItems;
+  const items = new Set<CellScalar>();
+  const own = items_of(cell).at(-1);
+  if (own) items.add(own.value);
+
+  const selection = grid.getSelection();
+  const ranges =
+    selection?.kind === "range"
+      ? [selection.range]
+      : selection?.kind === "multi"
+        ? selection.ranges
+        : [];
+  const { anchor, rows, cols } = cell.result;
+  for (const range of ranges) {
+    if (range.sheet !== cell.sheet) continue;
+    const top = Math.max(range.start.row, anchor.row);
+    const bottom = Math.min(range.end.row, anchor.row + rows - 1);
+    const left = Math.max(range.start.col, anchor.col);
+    const right = Math.min(range.end.col, anchor.col + cols - 1);
+    for (let row = top; row <= bottom; row++) {
+      for (let col = left; col <= right; col++) {
+        const other = pivotOutputCell(output, row - anchor.row, col - anchor.col);
+        if (other.field?.field !== target.field) continue;
+        const item = items_of(other).at(-1);
+        if (item) items.add(item.value);
+      }
+    }
+  }
+  return [...items];
+}
+
+/** The Filter ▸ rows of an item label. */
+function filter_rows(grid: Grid, cell: PivotCell, name: string): ContextMenuItem[] {
+  const { pivot } = cell;
+  const field = cell.field?.field;
+  if (field === undefined) return [];
+  const filtered =
+    (pivot.filters ?? []).some((filter) => filter.field === field) ||
+    (pivot.labelFilters ?? []).some((filter) => filter.field === field) ||
+    (pivot.valueFilters ?? []).some((filter) => filter.field === field);
+  const keep = (values: CellScalar[]): PivotDefinition => ({
+    ...pivot,
+    filters: [
+      ...(pivot.filters ?? []).filter((filter) => filter.field !== field),
+      { field, values },
+    ],
+  });
+  return [
+    {
+      id: "pivotClearFilter",
+      label: `Clear Filter From "${name}"`,
+      icon: "clearFilter",
+      disabled: !filtered,
+      onClick: () =>
+        commit(grid, cell, {
+          ...pivot,
+          filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
+          labelFilters: (pivot.labelFilters ?? []).filter((filter) => filter.field !== field),
+          valueFilters: (pivot.valueFilters ?? []).filter((filter) => filter.field !== field),
+        }),
+    },
+    {
+      id: "pivotKeepSelected",
+      label: "Keep Only Selected Items",
+      icon: "filter",
+      onClick: () => commit(grid, cell, keep(selected_items(grid, cell))),
+    },
+    {
+      id: "pivotHideSelected",
+      label: "Hide Selected Items",
+      icon: "pivotHideItems",
+      onClick: () => {
+        const hidden = new Set(selected_items(grid, cell));
+        const kept = pivot.filters?.find((filter) => filter.field === field)?.values;
+        commit(
+          grid,
+          cell,
+          keep((kept ?? field_values(grid, pivot, field)).filter((value) => !hidden.has(value))),
+        );
+      },
+    },
+  ];
+}
+
+/** Sort ▸ of an item label: A to Z for text, Smallest to Largest for numbers, Oldest to Newest for dates. */
+function sort_rows(grid: Grid, cell: PivotCell): ContextMenuItem[] {
+  const target = cell.field;
+  if (target === null) return [];
+  const item = (target.axis === "rows" ? cell.rowItems : cell.columnItems).at(-1)?.value;
+  const formats = storeEngine(grid.store)?.pivotAxisFormats(cell.pivot);
+  const format = (target.axis === "rows" ? formats?.rows : formats?.columns)?.[target.level];
+  const [up, down] =
+    typeof item !== "number"
+      ? ["Sort A to Z", "Sort Z to A"]
+      : numberFormatDateKind(format) === "date"
+        ? ["Sort Oldest to Newest", "Sort Newest to Oldest"]
+        : ["Sort Smallest to Largest", "Sort Largest to Smallest"];
+  const sort = (descending: boolean): void =>
+    commit(grid, cell, setSortOrder(cell.pivot, target.axis, target.field, descending));
+  return [
+    { id: "pivotSortAscending", label: up, icon: "sortAsc", onClick: () => sort(false) },
+    { id: "pivotSortDescending", label: down, icon: "sortDesc", onClick: () => sort(true) },
+  ];
+}
+
+/** Move ▸ of a row or column field: within its area, then to the other axis. */
+function move_rows(
+  grid: Grid,
+  cell: PivotCell,
+  placement: PivotPlacement,
+  name: string,
+): ContextMenuItem[] {
+  const { pivot } = cell;
+  const { area, index } = placement;
+  if (area !== "rows" && area !== "columns") return [];
+  const fields = area === "rows" ? pivot.rows : pivot.columns;
+  const field = fields[index];
+  if (field === undefined) return [];
+  const facts = { type: undefined, distinctValues: () => [] };
+  const last = fields.length - 1;
+  const move = (to: number) => () =>
+    commit(grid, cell, placeField(pivot, field, area, facts, placement, to));
+  const other = area === "rows" ? "columns" : "rows";
+  return [
+    {
+      id: "pivotMoveFirst",
+      label: `Move "${name}" to Beginning`,
+      disabled: index === 0,
+      onClick: move(0),
+    },
+    {
+      id: "pivotMoveUp",
+      label: `Move "${name}" Up`,
+      disabled: index === 0,
+      onClick: move(index - 1),
+    },
+    {
+      id: "pivotMoveDown",
+      label: `Move "${name}" Down`,
+      disabled: index === last,
+      onClick: move(index + 1),
+    },
+    {
+      id: "pivotMoveLast",
+      label: `Move "${name}" to End`,
+      disabled: index === last,
+      onClick: move(last),
+    },
+    { action: "separator" },
+    {
+      id: "pivotMoveAxis",
+      label: `Move "${name}" to ${other === "rows" ? "Rows" : "Columns"}`,
+      onClick: () => commit(grid, cell, placeField(pivot, field, other, facts, placement)),
+    },
+  ];
+}
+
+/**
+ * Excel's PivotTable menu for the pivot cell at `address`, or null outside
+ * every computed pivot. It replaces the cell menu, so Insert, Delete and
+ * Clear Contents, which a pivot's output refuses, are not offered. A
+ * read-only grid offers only Copy.
+ */
+export function pivotMenuItems(
+  grid: Grid,
+  address: CellAddress,
+  hooks: PivotFieldListHooks,
+): ContextMenuItem[] | null {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null) return null;
+  if (grid.getCommandState("clearFormat").disabled) return [{ action: "copy" }];
+
+  const { pivot } = cell;
+  const placement = placement_of(cell);
+  const names = source_names(grid, cell);
+  const is_value = cell.area === "value" || cell.area === "valueHeader";
+  const value_index = is_value ? cell.value : null;
+  const value = value_index === null ? undefined : pivot.values[value_index];
+  const caption =
+    value_index !== null
+      ? value_caption(grid, cell, value_index)
+      : cell.field === null
+        ? ""
+        : (names[cell.field.field] ?? "");
+  const is_item = cell.field !== null && (cell.area === "rowLabel" || cell.area === "columnLabel");
+  const settings = (): void => hooks.open(grid, cell.sheet, pivot.id, placement ?? undefined);
+  const outer =
+    cell.field !== null &&
+    cell.field.level < (cell.field.axis === "rows" ? pivot.rows : pivot.columns).length - 1;
+  // One subtotal flag covers every field, so Subtotal "Field" is offered when
+  // this is the only field that has subtotals.
+  const only_outer =
+    outer && Math.max(0, pivot.rows.length - 1) + Math.max(0, pivot.columns.length - 1) === 1;
+
+  const items: ContextMenuItem[] = [
+    { action: "copy" },
+    { action: "formatCells" },
+    {
+      id: "pivotNumberFormat",
+      label: "Number Format…",
+      icon: "pivotNumberFormat",
+      visible: value_index !== null,
+      onClick: settings,
+    },
+    {
+      id: "pivotRefresh",
+      label: "Refresh",
+      icon: "refreshAll",
+      onClick: () => refresh_pivot(grid, cell),
+    },
+    { action: "separator" },
+  ];
+  if (is_item) {
+    items.push(
+      { id: "pivotSort", label: "Sort", icon: "sortAsc", items: sort_rows(grid, cell) },
+      {
+        id: "pivotFilter",
+        label: "Filter",
+        icon: "filter",
+        items: filter_rows(grid, cell, caption),
+      },
+      {
+        id: "pivotSubtotal",
+        label: `Subtotal "${caption}"`,
+        checked: pivot.subtotals !== false,
+        visible: only_outer,
+        onClick: () => commit(grid, cell, { ...pivot, subtotals: pivot.subtotals === false }),
+      },
+      { action: "separator" },
+    );
+  }
+  if (placement !== null && placement.area !== "values") {
+    items.push({
+      id: "pivotMove",
+      label: "Move",
+      icon: "pivotMoveField",
+      items: move_rows(grid, cell, placement, caption),
+    });
+  }
+  if (placement !== null) {
+    items.push({
+      id: "pivotRemoveField",
+      label: `Remove "${caption}"`,
+      icon: "pivotRemoveField",
+      onClick: () => commit(grid, cell, removeField(pivot, placement)),
+    });
+  }
+  if (value !== undefined && value_index !== null && "aggregation" in value) {
+    items.push(
+      { action: "separator" },
+      {
+        id: "pivotSummarize",
+        label: "Summarize Values By",
+        icon: "autoSum",
+        items: [
+          ...SUMMARIZE_BY.map((aggregation): ContextMenuItem => ({
+            id: `pivotSummarize${aggregation}`,
+            label: AGGREGATION_LABELS.find(([key]) => key === aggregation)?.[1] ?? aggregation,
+            checked: value.aggregation === aggregation,
+            onClick: () => commit(grid, cell, setAggregation(pivot, value_index, aggregation)),
+          })),
+          { action: "separator" },
+          {
+            id: "pivotSummarizeMore",
+            label: "More Options…",
+            icon: "pivotFieldSettings",
+            onClick: settings,
+          },
+        ],
+      },
+    );
+  }
+  items.push({ action: "separator" });
+  if (cell.area === "value") {
+    items.push({
+      id: "pivotShowDetails",
+      label: "Show Details",
+      icon: "pivotShowDetails",
+      disabled: cell.value === null || pivot.enableShowDetails === false,
+      onClick: () => showPivotDetails(grid, address),
+    });
+  }
+  if (placement !== null) {
+    items.push({
+      id: "pivotFieldSettings",
+      label: placement.area === "values" ? "Value Field Settings…" : "Field Settings…",
+      icon: "pivotFieldSettings",
+      onClick: settings,
+    });
+  }
+  const shown = hooks.shown(grid);
+  items.push(
+    { action: "separator" },
+    {
+      id: "pivotFieldList",
+      label: shown ? "Hide Field List" : "Show Field List",
+      icon: "pivotTable",
+      onClick: () => hooks.setShown(grid, !shown),
+    },
+  );
+  return items;
+}
+
+/**
+ * Refresh: the pivot recomputes as its source changes, so it is current; a
+ * pivot that still shows the output a file saved drops it and shows the
+ * engine's own.
+ */
+function refresh_pivot(grid: Grid, cell: PivotCell): void {
+  if (cell.pivot.savedOutput === undefined) return;
+  commit(grid, cell, { ...cell.pivot });
+}
+
+/**
+ * A double-click on a pivot cell, as Excel: Show Details on a value, Field
+ * Settings or Value Field Settings on a field's or a value's caption. Item
+ * labels keep the selection. Never the cell editor: the output is read-only.
+ */
+export function pivotDoubleClick(
+  grid: Grid,
+  address: CellAddress,
+  hooks: PivotFieldListHooks,
+): void {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null || grid.getCommandState("clearFormat").disabled) return;
+  if (cell.area === "value") {
+    showPivotDetails(grid, address);
+    return;
+  }
+  const placement = placement_of(cell);
+  const header =
+    cell.area === "valueHeader" || cell.area === "rowHeader" || cell.area === "columnHeader";
+  if (header && placement !== null) hooks.open(grid, cell.sheet, cell.pivot.id, placement);
+}
+
+/**
+ * Typing over a pivot cell: a value field's caption takes the text as its
+ * custom name, unless a source field has that name, as Excel refuses; other
+ * output cells cannot change.
+ */
+export function editPivotCell(grid: Grid, address: CellAddress, text: string): void {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null || cell.area !== "valueHeader" || cell.value === null) {
+    pivotAlert(grid, PIVOT_CANNOT_CHANGE);
+    return;
+  }
+  const name = text.trim();
+  if (name === "") {
+    pivotAlert(grid, PIVOT_CANNOT_CHANGE);
+    return;
+  }
+  const taken = source_names(grid, cell).some(
+    (field) => field.toLowerCase() === name.toLowerCase(),
+  );
+  if (taken) {
+    pivotAlert(grid, NAME_EXISTS);
+    return;
+  }
+  commit(grid, cell, setValueName(cell.pivot, cell.value, name));
+}
+
+/** An item as GETPIVOTDATA takes it: text in quotes, a date as DATE(), a number, TRUE or FALSE. */
+function item_argument(value: CellScalar, format: string | undefined): string {
+  if (typeof value === "number") {
+    if (numberFormatDateKind(format) !== "date") return String(value);
+    const date = serialToDate(value);
+    return `DATE(${date.getUTCFullYear()},${date.getUTCMonth() + 1},${date.getUTCDate()})`;
+  }
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  return `"${(value ?? "").replaceAll('"', '""')}"`;
+}
+
+/** A sheet name as a reference writes it: quoted unless plain. */
+function sheet_prefix(name: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? `${name}!` : `'${name.replaceAll("'", "''")}'!`;
+}
+
+/**
+ * Generate GetPivotData: the `GETPIVOTDATA(...)` call that a formula gets
+ * when it points at the pivot value at `address`, as Excel writes it: the
+ * value field (its source field's name, its caption when another value
+ * field summarizes the same field, or its custom name), the pivot's
+ * top-left cell as an absolute reference, then each row and column field
+ * and item of the value. Null for any other cell, where the formula gets
+ * the plain reference. `from` is the sheet of the formula's cell.
+ * https://support.microsoft.com/en-us/excel/getpivotdata-function
+ */
+export function pivotDataFormula(grid: Grid, address: CellAddress, from: SheetId): string | null {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null || cell.area !== "value" || cell.value === null) return null;
+  const value = cell.pivot.values[cell.value];
+  if (value === undefined) return null;
+
+  // The source field's name names the value unless another value field
+  // summarizes the same field; then the caption tells them apart.
+  const names = source_names(grid, cell);
+  const field = "field" in value ? value.field : undefined;
+  const shared =
+    field !== undefined &&
+    cell.pivot.values.filter((other) => "field" in other && other.field === field).length > 1;
+  const data_field =
+    value.name ??
+    (field === undefined || shared ? value_caption(grid, cell, cell.value) : (names[field] ?? ""));
+  const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === cell.sheet);
+  const { anchor } = cell.result;
+  const corner = cellA1(anchor.row, anchor.col).replace(/^([A-Z]+)(\d+)$/, "$$$1$$$2");
+  const table = `${sheet && cell.sheet !== from ? sheet_prefix(sheet.name) : ""}${corner}`;
+
+  const formats = storeEngine(grid.store)?.pivotAxisFormats(cell.pivot);
+  const pairs = [
+    ...cell.rowItems.map((item, level) => ({ ...item, format: formats?.rows[level] })),
+    ...cell.columnItems.map((item, level) => ({ ...item, format: formats?.columns[level] })),
+  ].map(
+    (item) =>
+      `,${item_argument(names[item.field] ?? "", undefined)},${item_argument(item.value, item.format)}`,
+  );
+  return `GETPIVOTDATA(${item_argument(data_field ?? "", undefined)},${table}${pairs.join("")})`;
+}
