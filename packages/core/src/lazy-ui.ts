@@ -74,13 +74,15 @@ export function tabsShowAtOnce(sheetCount: number, tabs: boolean | undefined): b
 }
 
 /**
- * Start loading the tabs' code with the engine (`initSheetwrite`), in a
- * browser. The engine takes far longer, so the tabs are in the grid's first
- * frame; a page whose grids show no tabs fetches a few KB off the critical path.
+ * Load the tabs' code with the engine (`initSheetwrite`), in a browser, so a
+ * grid made after it has its tabs in its first frame. The engine takes far
+ * longer; a page whose grids show no tabs fetches a few KB off the critical
+ * path. Settles when the code is here, or when its load failed (reported:
+ * the grid tries again on first use).
  */
-export function preloadSheetTabs(): void {
+export async function preloadSheetTabs(): Promise<void> {
   if (typeof document === "undefined" || sheetTabsModule.loaded) return;
-  sheetTabsModule.load().catch((error: unknown) => reportError(error));
+  await sheetTabsModule.load().catch((error: unknown) => reportError(error));
 }
 
 /** Wait for idle time after paint before an idle preload; at most this long. */

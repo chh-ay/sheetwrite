@@ -484,8 +484,9 @@ let addons: AddonRegistry | undefined;
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
-  // The sheet tabs' code loads with the engine, so they are in a grid's first frame.
-  preloadSheetTabs();
+  // The sheet tabs' code loads alongside the engine, and is here before a grid
+  // paints its first frame; the engine takes far longer.
+  const tabs = preloadSheetTabs();
   try {
     await loadEngine(options.source, options.engine);
   } catch (error) {
@@ -497,6 +498,7 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
     addons = registry.addonRegistry;
     await addons.install(options.addons);
   }
+  await tabs;
 }
 
 /**
