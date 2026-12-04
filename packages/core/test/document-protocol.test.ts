@@ -111,6 +111,10 @@ function rich_snapshot(): WorkbookSnapshot {
                   fontSize: 18,
                   fontFamily: "Calibri Light",
                   verticalAlign: "top",
+                  align: "distributed",
+                  indent: 1,
+                  shrinkToFit: true,
+                  textRotation: -45,
                   numberFormat: "0.00%",
                 },
               },
@@ -234,6 +238,10 @@ describe("workbook document protocol", () => {
         fontSize: 18,
         fontFamily: "Calibri Light",
         verticalAlign: "top",
+        align: "distributed",
+        indent: 1,
+        shrinkToFit: true,
+        textRotation: -45,
         numberFormat: "0.00%",
       },
     });
@@ -328,6 +336,14 @@ describe("workbook document protocol", () => {
       {
         value: with_first_cell({ style: { verticalAlign: "center" } }),
         path: `${cell_path}.style.verticalAlign`,
+      },
+      {
+        value: with_first_cell({ style: { textRotation: 91 } }),
+        path: `${cell_path}.style.textRotation`,
+      },
+      {
+        value: with_first_cell({ style: { shrinkToFit: "yes" } }),
+        path: `${cell_path}.style.shrinkToFit`,
       },
       {
         value: with_first_cell({ style: { numberFormat: "0".repeat(256) } }),

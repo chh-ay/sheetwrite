@@ -55,8 +55,12 @@ const COLUMN_B = 1;
 const COLUMN_C = 2;
 const COLUMN_D = 3;
 const COLUMN_E = 4;
-/** `CellOut.kind` of a formula with a numeric result; an error result reads as text instead. */
-const CELL_KIND_NUMERIC_FORMULA = 4;
+/**
+ * `CellOut.kind` of a formula with a numeric result; an error result reads as
+ * text instead. The harness measures older engines too: the kind is 8 since
+ * typed error values took 4 (#1460), and 4 before.
+ */
+const CELL_KINDS_NUMERIC_FORMULA: ReadonlySet<number> = new Set([4, 8]);
 const AGGREGATE_SUM = 0;
 const AGGREGATE_AVERAGE = 1;
 const AGGREGATE_COUNT = 4;
@@ -443,7 +447,7 @@ function recomputed_number(store: Engine, sheet: number, row: number, col: numbe
   const cell = store.getCell(sheet, row, col);
   const { kind, num, string } = cell;
   cell.free();
-  if (kind !== CELL_KIND_NUMERIC_FORMULA || !Number.isFinite(num)) {
+  if (!CELL_KINDS_NUMERIC_FORMULA.has(kind) || !Number.isFinite(num)) {
     throw new Error(`formula at row ${row}, column ${col} computed ${string ?? num}, not a number`);
   }
   return num;

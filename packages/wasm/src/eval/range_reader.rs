@@ -11,7 +11,7 @@ use super::preview_limits::RangeRead;
 use super::{EvalPass, LiteralSources};
 
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
 
 #[cfg(test)]
 thread_local! {
@@ -160,18 +160,13 @@ impl<'a> RangeReader<'a> {
                 .eval_at(self.view.sheet, row, col, pass, self.view.depth + 1);
         }
 
-        match self
+        let (kind, payload) = self
             .view
             .data
             .cells
             .calculated_cell_at(index)
-            .unwrap_or((KIND_EMPTY, 0))
-        {
-            (KIND_FORMULA, payload) => {
-                Value::Error(FormulaError::from_slot(payload).unwrap_or(FormulaError::Value))
-            }
-            (kind, payload) => super::literal_cell_value(&self.view.store.strings, kind, payload),
-        }
+            .unwrap_or((KIND_EMPTY, 0));
+        super::literal_cell_value(&self.view.store.strings, kind, payload)
     }
 
     /// The value of a paged cell, or `Loading` when it is not resident. Out

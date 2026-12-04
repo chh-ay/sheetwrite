@@ -1,6 +1,6 @@
 ---
 title: Fonts and alignment
-description: Set the font family, size, emphasis, horizontal and vertical alignment, and text wrap of cells.
+description: Set the font family, size, emphasis, horizontal and vertical alignment, indent, orientation, Shrink to fit and text wrap of cells.
 ---
 
 `CellStyle` sets a cell's font, its alignment, and its text wrap, and the `grid.actions` commands apply the same fields to the selection.
@@ -101,12 +101,43 @@ These `CellStyle` fields control text. All of them are optional.
 | `underline` | `boolean` | Underlined text. |
 | `strikethrough` | `boolean` | Struck-through text. |
 | `color` | `string` | Hex text color, for example `"#111111"`. |
-| `align` | `"left" \| "center" \| "right"` | Horizontal alignment. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. |
-| `verticalAlign` | `"top" \| "middle" \| "bottom"` | Vertical alignment. Omitted means centered. |
-| `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, or right-aligned text left, by about one character (9 px at 100 % zoom). Centered text ignores it. XLSX files keep it as `<alignment indent>`. |
+| `align` | `CellAlign` | Horizontal alignment, Excel's Format Cells › Alignment › Horizontal. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. See [Horizontal alignment](#horizontal-alignment). |
+| `verticalAlign` | `"top" \| "middle" \| "bottom" \| "justify" \| "distributed"` | Vertical alignment. Omitted means centered. `"justify"` puts the first line at the top of the cell and the last at the bottom; `"distributed"` leaves the same space above, between and below the lines. Both wrap the text. |
+| `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, right-aligned text left, and distributed text in from both edges, by about one character (9 px at 100 % zoom). Other alignments ignore it. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |
+| `shrinkToFit` | `boolean` | Draw text wider than its cell in a smaller font, so it fits, as Excel's Shrink to fit does. Text that wraps keeps its size. |
+| `textRotation` | `number \| "vertical"` | Orientation: an angle in whole degrees from -90 to 90, counterclockwise, or `"vertical"` for letters stacked one under another (Excel's Vertical Text). |
 
-Paint, column auto-fit, snapshots, the clipboard and hyperlink styles all honor `fontFamily`, `verticalAlign` and `numberFormat`.
+### Horizontal alignment
+
+`CellAlign` holds the choices of Excel's Horizontal list:
+
+| Value | Excel | Effect |
+| --- | --- | --- |
+| `"left"` | Left (Indent) | Text starts at the left edge, `indent` levels in. |
+| `"center"` | Center | Text is centered. |
+| `"right"` | Right (Indent) | Text ends at the right edge, `indent` levels in. |
+| `"fill"` | Fill | The text repeats as many whole times as fit across the cell. It never spills. |
+| `"justify"` | Justify | The text wraps, and each line that wraps is spread to both edges; a paragraph's last line stays on the left. |
+| `"centerAcrossSelection"` | Center Across Selection | The text is centered over its cell and the empty cells to its right that also have this alignment, without a merge. No gridline is drawn through it. |
+| `"distributed"` | Distributed (Indent) | The text wraps, and every line is spread to both edges, `indent` levels in from each. A line of one word is centered. |
+
+```ts prelude="core" partial="requires the initialized grid from Full setup" title="Excel's alignment options"
+// A1:C1 hold a title in A1: center it over the three cells without merging them.
+grid.styleRange(
+  { sheet: "sheet1", start: { row: 0, col: 0 }, end: { row: 0, col: 2 } },
+  { align: "centerAcrossSelection" },
+);
+// Turn B2 up, indent A3 two levels, and shrink A4 to fit its cell.
+grid.styleRange({ sheet: "sheet1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } }, { textRotation: 90 });
+grid.styleRange(
+  { sheet: "sheet1", start: { row: 2, col: 0 }, end: { row: 2, col: 0 } },
+  { align: "left", indent: 2 },
+);
+grid.styleRange({ sheet: "sheet1", start: { row: 3, col: 0 }, end: { row: 3, col: 0 } }, { shrinkToFit: true });
+```
+
+Paint, row and column auto-fit, snapshots, the clipboard and hyperlink styles all honor these fields. Row auto-fit makes room for turned and stacked text, and for text that Justify or Distributed wraps.
 
 ### Font family names
 
@@ -130,9 +161,11 @@ isCellFontFamily("Arial, sans-serif"); // false: a comma is not allowed
 | `setFontFamily(family: string \| null)` | Sets the font family. `null` returns the cells to the column or theme font. |
 | `setFontSize(size: number \| null)` | Sets the font size in CSS pixels. `null` returns the cells to the default. |
 | `stepFontSize(direction: 1 \| -1)` | Steps the focus cell's font size to the next larger (`1`) or smaller (`-1`) standard size, and applies it to the selection. |
-| `setVerticalAlign(align: CellVerticalAlign)` | Sets `verticalAlign` to `"top"`, `"middle"` or `"bottom"`. |
+| `setVerticalAlign(align: CellVerticalAlign)` | Sets `verticalAlign`. |
 | `toggleWrap()` | Sets `wrap` to the opposite of the focus cell's `wrap`. |
 | `setAlign(align)` | Sets the horizontal alignment. |
+| `stepIndent(direction: 1 \| -1)` | Moves the text one indent level in (`1`) or out (`-1`) from the focus cell's level, from 0 to 250. As Excel's Increase Indent, `1` keeps a right or distributed alignment and makes any other one `"left"`. |
+| `setTextRotation(rotation: CellTextRotation \| null)` | Sets `textRotation`. `null` returns the text to horizontal. |
 | `toggleBold()`, `toggleItalic()`, `toggleUnderline()`, `toggleStrikethrough()` | Turn the field on or off, from the focus cell's current value. |
 
 `stepFontSize` uses Excel's standard sizes, in points: 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72.
@@ -141,7 +174,11 @@ isCellFontFamily("Arial, sans-serif"); // false: a comma is not allowed
 - Sheetwrite converts pixels to points at 96/72 pixels per point and rounds to the nearest half point.
 - Above 72 pt, a step up goes to the next multiple of 10 points. Below 8 pt, a step down removes 1 point and stops at 1 pt.
 
-The ribbon's font list calls `setFontFamily` (an empty name sends `null`). Its size box calls `setFontSize` with the points converted to pixels. Increase Font Size and Decrease Font Size call `stepFontSize(1)` and `stepFontSize(-1)`. Top Align, Middle Align and Bottom Align call `setVerticalAlign`, and Wrap Text calls `toggleWrap`.
+The ribbon's font list calls `setFontFamily` (an empty name sends `null`). Its size box calls `setFontSize` with the points converted to pixels. Increase Font Size and Decrease Font Size call `stepFontSize(1)` and `stepFontSize(-1)`. Top Align, Middle Align and Bottom Align call `setVerticalAlign`, and Wrap Text calls `toggleWrap`. Decrease Indent and Increase Indent call `stepIndent(-1)` and `stepIndent(1)`.
+
+The Orientation menu has Excel's choices: Angle Counterclockwise (45°), Angle Clockwise (-45°), Vertical Text, Rotate Text Up (90°) and Rotate Text Down (-90°). A choice the active cell already has returns the text to horizontal, as in Excel. Format Cell Alignment opens Format Cells on its Alignment tab, `grid.actions.formatCells({ tab: "alignment" })`.
+
+Format Cells › Alignment has Excel's layout: Horizontal with its Indent, Vertical, Wrap text and Shrink to fit, and Orientation with the Vertical Text button, a dial to drag and the Degrees box. Indent applies only to Left, Right and Distributed, and Shrink to fit only to text that does not wrap, so the dialog turns them off otherwise.
 
 ```ts prelude="core" partial="requires a selection in the grid" title="Shrink the font and wrap"
 grid.actions.stepFontSize(-1);
@@ -178,13 +215,17 @@ Export also writes the workbook's normal cell style with `vertical="center"`, so
 
 Conditional-format styles are differential: they change only the fields they set. For them, import maps `center` to `"middle"`, `top` and `bottom` to the same names, and a missing attribute to unset. Export writes only a value that the style sets (`"middle"` as `center`).
 
+The other alignment options keep their XLSX names. `"centerAcrossSelection"` is `horizontal="centerContinuous"`; `"fill"`, `"justify"` and `"distributed"` and the vertical `"justify"` and `"distributed"` have the same names. `shrinkToFit` is `shrinkToFit="1"`. A `textRotation` from 0 to 90 is the same `textRotation`, an angle below zero is written as 90 plus its size (-45° is `135`), and `"vertical"` is `255`.
+
 Fonts on import: only fonts other than the workbook default become a cell `fontFamily`.
 
 ## Edge cases and limits
 
 - `wrap` applies to text, not to numbers. A number in General that does not fit its cell first takes fewer decimals, then scientific notation; see [Number formats](/docs/features/formatting/number-formats/). A number that still does not fit, or one in another format, paints as `#` characters.
-- A wrapped block that is taller than its cell starts at the top of the cell.
+- A wrapped block that is taller than its cell starts at the top of the cell, whatever its vertical alignment.
 - Text that does not wrap can spill past its cell: left-aligned text to the right, right-aligned text to the left, and centered text to both sides. It spills only into empty cells and, as in Excel, no gridline is drawn through it. Numbers never spill.
+- Turned, stacked, filled and justified text stays inside its cell. A row's height does not follow turned text by itself; auto-fit the row to make room.
+- Center Across Selection spans only the empty cells the grid has painted to the right of the text: the cells of a scrolled-off column do not count until they show.
 - Native boolean values are centered unless `CellStyle.align` overrides it.
 - A font that the browser does not have falls back to the theme font.
 
