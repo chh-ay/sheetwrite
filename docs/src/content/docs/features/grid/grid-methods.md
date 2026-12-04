@@ -284,11 +284,22 @@ interface Grid {
 | Method | Purpose |
 | --- | --- |
 | [`setFrozen(rows, cols?)`](/docs/api/core/grid/#grid-set-frozen) | Pin leading view rows/columns while the body scrolls. |
+| [`actions.toggleSplit()`](/docs/api/core/grid-actions/#grid-actions-toggle-split) | Excel's View › Split: split the window above and left of the active cell into panes that scroll on their own, or remove the split. See [Split panes](#split-panes). |
 | [`setZoom(z)`](/docs/api/core/grid/#grid-set-zoom) / `getZoom()` | Scale grid content between `0.5` and `2` without mutating workbook base sizes. |
 | [`setRowHeight(row, h)`](/docs/api/core/grid/#grid-set-row-height) / `setColumnWidth(col, w)` | Set one row height or column width. `row` is a displayed row; the height is saved on its data row, so it stays with the row when the view changes. |
 | [`autoFitRows(range?)`](/docs/api/core/grid/#grid-auto-fit-rows) / `autoFitColumns(cols?)` | Explicit, undoable geometry fitting from bulk reads; auto-fit never runs during paint. |
 | [`setTheme(partial)`](/docs/api/core/grid/#grid-set-theme) | Merge a partial theme and repaint. |
 | [`defineCellRenderer(name, r)`](/docs/api/core/grid/#grid-define-cell-renderer) | Register a custom renderer after construction. See [Custom cell renderers](/docs/features/grid/options-and-presentation/#custom-cell-renderers). |
+
+### Split panes
+
+**View › Split** divides the window into up to four panes that scroll on their own, as in Excel ([Split panes to lock rows or columns in separate worksheet areas](https://support.microsoft.com/en-us/office/split-panes-to-lock-rows-or-columns-in-separate-worksheet-areas-516a7001-b3ed-4122-a6bb-fd6d4a9d6434)). The bars go above and left of the active cell; a cell in the window's first row or column splits only the other way, and the window's top-left cell splits it into four equal panes. The panes above and below the bar share columns, and the panes left and right of it share rows.
+
+- Drag a split bar to move it, or both where they cross. Drag it onto the headers or past the window's edge, or double-click it, to remove it. **View › Split** again removes the whole split.
+- A click in a pane makes it the active pane: the active cell, the editor and the fill handle go there, and the keyboard scrolls that pane. Selections, search matches and notes show in every pane that shows their cells. A chart shows in one pane, the active one when two show its cell.
+- The mouse wheel or touchpad scrolls the pane under the pointer. On touch, a split shows and the bars stay where they are, as Excel's phone and tablet apps have no Split command.
+- Splitting and freezing are exclusive, as in Excel: Freeze Panes over a split freezes at the split, and **View › Split** over frozen panes unfreezes them first.
+- The split is view state, like the active cell: `Sheet.split` holds the bars' positions and the bottom-right pane's first cell, an XLSX export writes them as Excel's `<pane>`, and no undo step records a change.
 
 ## Lifecycle
 

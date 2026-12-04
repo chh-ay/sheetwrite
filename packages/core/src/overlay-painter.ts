@@ -7,6 +7,7 @@ import {
 import { contrastRatio, relativeLuminance } from "./color-contrast.js";
 import type { EditRect } from "./editor.js";
 import type { FillTip } from "./fill-controller.js";
+import { trailingScroll, type PaneAxis } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import type { SearchMatchSet } from "./search-controller.js";
@@ -57,6 +58,10 @@ const INPUT_MESSAGE_GAP = 4;
 
 /** Edge of the dropdown arrow beside a selected list cell, in CSS pixels at zoom 1. */
 const LIST_BUTTON_SIZE = 18;
+
+/** The panes along one axis, in order: the leading (top or left) pane, then the trailing one. */
+const LEAD_PANE = 0;
+const TRAILING_PANE = 1;
 
 /**
  * Where the dropdown arrow of a selected list cell sits at `zoom`: a square
@@ -326,11 +331,15 @@ export interface OverlayPainterDeps {
    */
   geometryVersion: () => number;
   /**
-   * Frozen-pane geometry for freeze-aware rect mapping: `fr` pinned view rows
-   * of total height `frozenH`; columns before `firstBodyCol` are pinned within
-   * `frozenW`. All zeros when nothing is frozen.
+   * The panes along the rows and the columns (see `PaneAxis`): frozen rows
+   * and columns, or a split's. A range paints in every pane it shows in.
    */
-  freeze: () => { fr: number; frozenH: number; frozenW: number; firstBodyCol: number };
+  rowPanes: () => PaneAxis;
+  columnPanes: () => PaneAxis;
+  /** The content-space box of the cell at view `row`, `col`: its merge's whole area for a merged cell. */
+  cellBox: (row: number, col: number) => ContentBox;
+  /** Bumped when a split's pane scrolls or its active pane changes. */
+  paneVersion: () => number;
   /** Content zoom factor (column base widths scale by it). */
   zoom: () => number;
   /** The validation rule over the cell at view `row`, `col`, if any. */
@@ -346,6 +355,26 @@ interface ButtonFrame {
   readonly scrollLeft: number;
   readonly clientW: number;
   readonly clientH: number;
+}
+
+/** A rectangle in content offsets: the zoomed sheet before any pane's scroll. */
+interface ContentBox {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+}
+
+/** A content box's screen rect in one pane, and that pane's clip, all in viewport pixels. */
+interface PaneRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  clipTop: number;
+  clipBottom: number;
+  clipLeft: number;
+  clipRight: number;
 }
 
 /** Where the four dash strips of a cut mark start, and where one step of their run ends. */
@@ -428,6 +457,19 @@ export class OverlayPainter {
   private match_index_geometry = -1;
   /** Match indices of the painted band, kept in match order. */
   private readonly match_paint_order: number[] = [];
+  /** Two ascending, disjoint position ranges `[a0, a1)` and `[b0, b1)`; see `pane_bands`. */
+  private readonly bands = [0, 0, 0, 0];
+  /** Reused by `for_each_pane`. */
+  private readonly pane_rect: PaneRect = {
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    clipTop: 0,
+    clipBottom: 0,
+    clipLeft: 0,
+    clipRight: 0,
+  };
   private readonly note_index = new ViewRowIndex();
   private note_index_notes: readonly CellNote[] | null = null;
   private note_index_geometry = -1;
@@ -442,6 +484,7 @@ export class OverlayPainter {
   private last_client_w = 0;
   private last_client_h = 0;
   private last_active_sheet: SheetId = "";
+  private last_pane_version = -1;
   private last_sel_version = -1;
   private last_highlight_version = -1;
   private last_presence_version = -1;
@@ -728,6 +771,7 @@ export class OverlayPainter {
     const selection = this.deps.selection();
     const fill = this.deps.fillTarget();
     const active_sheet = this.deps.activeSheet();
+    const pane_version = this.deps.paneVersion();
     const sel_version = selection.version;
     const search_version = this.deps.searchVersion();
     const geometry_version = this.deps.geometryVersion();
@@ -753,6 +797,7 @@ export class OverlayPainter {
       client_w === this.last_client_w &&
       client_h === this.last_client_h &&
       active_sheet === this.last_active_sheet &&
+      pane_version === this.last_pane_version &&
       sel_version === this.last_sel_version &&
       this.highlight_version === this.last_highlight_version &&
       this.presence_version === this.last_presence_version &&
@@ -784,6 +829,7 @@ export class OverlayPainter {
     this.last_client_w = client_w;
     this.last_client_h = client_h;
     this.last_active_sheet = active_sheet;
+    this.last_pane_version = pane_version;
     this.last_sel_version = sel_version;
     this.last_highlight_version = this.highlight_version;
     this.last_presence_version = this.presence_version;
@@ -877,10 +923,42 @@ export class OverlayPainter {
   }
 
   /**
-   * Append the match rects the painted band covers: every match in a frozen row
-   * plus the body rows between the freeze boundary and the viewport bottom. The
-   * band lookup is two binary searches. The rects keep match order, also when
-   * a view sort puts the matches out of view-row order.
+   * Fill `this.bands` with the positions of `index` the panes show: the
+   * leading pane's rows (frozen rows, or a split's top pane) and the trailing
+   * pane's from content offset `trailing_from` to `trailing_to`, as two
+   * ascending, disjoint ranges. Each lookup is two binary searches.
+   */
+  private pane_bands(index: ViewRowIndex, trailing_from: number, trailing_to: number): void {
+    const offset_of = this.deps.rowOffsetOf;
+    const rows = this.deps.rowPanes();
+    let lead_start = 0;
+    let lead_end = 0;
+    if (rows.lead > 0) {
+      lead_start = index.bandStart(rows.leadScroll, offset_of);
+      lead_end = index.lowerBoundOffset(rows.leadScroll + rows.lead, offset_of);
+    }
+    const trailing_start = index.bandStart(trailing_from, offset_of);
+    const trailing_end = index.lowerBoundOffset(trailing_to, offset_of);
+
+    const lead_first = lead_start <= trailing_start;
+    const first_start = lead_first ? lead_start : trailing_start;
+    let first_end = lead_first ? lead_end : trailing_end;
+    let second_start = lead_first ? trailing_start : lead_start;
+    const second_end = lead_first ? trailing_end : lead_end;
+    // A split's panes can show the same rows; overlapping ranges merge.
+    if (second_start <= first_end) {
+      first_end = Math.max(first_end, second_end);
+      second_start = first_end;
+    }
+    this.bands[0] = first_start;
+    this.bands[1] = first_end;
+    this.bands[2] = second_start;
+    this.bands[3] = Math.max(second_start, second_end);
+  }
+
+  /**
+   * Append the match rects the panes show (see `pane_bands`). The rects keep
+   * match order, also when a view sort puts the matches out of view-row order.
    */
   private paint_search_matches(
     matches: SearchMatchSet,
@@ -895,47 +973,19 @@ export class OverlayPainter {
     if (index.count === 0) return;
 
     const active = this.deps.searchActive();
-    const { fr, frozenH: frozen_h } = this.deps.freeze();
-    const offset_of = this.deps.rowOffsetOf;
-    const frozen_end = fr > 0 ? index.lowerBoundRow(fr) : 0;
-    const body_start = Math.max(frozen_end, index.bandStart(content_top + frozen_h, offset_of));
-    const body_end = index.lowerBoundOffset(content_top + client_h - theme.headerHeight, offset_of);
-
-    if (index.isOrdered) {
-      for (let position = 0; position < frozen_end; position++) {
-        this.append_search_match(
-          matches,
-          position,
-          active,
-          theme,
-          sheet,
-          content_top,
-          scroll_left,
-          client_w,
-          client_h,
-        );
-      }
-      for (let position = body_start; position < body_end; position++) {
-        this.append_search_match(
-          matches,
-          position,
-          active,
-          theme,
-          sheet,
-          content_top,
-          scroll_left,
-          client_w,
-          client_h,
-        );
-      }
-      return;
-    }
+    const rows = this.deps.rowPanes();
+    this.pane_bands(
+      index,
+      content_top + rows.shift,
+      content_top + client_h - theme.headerHeight - rows.start + rows.shift,
+    );
+    const [first_start = 0, first_end = 0, second_start = 0, second_end = 0] = this.bands;
 
     const order = this.match_paint_order;
     order.length = 0;
-    for (let position = 0; position < frozen_end; position++) order.push(position);
-    for (let position = body_start; position < body_end; position++) order.push(position);
-    order.sort((left, right) => index.itemAt(left) - index.itemAt(right));
+    for (let position = first_start; position < first_end; position++) order.push(position);
+    for (let position = second_start; position < second_end; position++) order.push(position);
+    if (!index.isOrdered) order.sort((left, right) => index.itemAt(left) - index.itemAt(right));
     for (const position of order) {
       this.append_search_match(
         matches,
@@ -1013,10 +1063,8 @@ export class OverlayPainter {
   }
 
   /**
-   * Map a cell range to screen rects, splitting at the freeze boundaries: a
-   * range spanning pinned and scrolling zones becomes up to four pieces, each
-   * positioned with its zone's scroll offsets and clamped to its zone so
-   * scrolled body content never bleeds into a pinned band.
+   * Map a cell range to screen rects in every pane it shows in: frozen panes
+   * show a cell in one pane, a split's panes can show it in two or four.
    */
   private append_clamped_range(
     r0: number,
@@ -1032,51 +1080,102 @@ export class OverlayPainter {
     client_w: number,
     client_h: number,
   ): void {
-    const {
-      fr,
-      frozenH: frozen_h,
-      frozenW: frozen_w,
-      firstBodyCol: first_body_col,
-    } = this.deps.freeze();
-    const g = theme.rowHeaderWidth;
-    const hh = theme.headerHeight;
+    this.append_pane_rects(
+      {
+        top: this.deps.rowOffsetOf(r0),
+        bottom: this.deps.rowOffsetOf(r1 + 1),
+        left: this.deps.colLeftOf(c0),
+        right: this.col_right(c1, sheet),
+      },
+      fill,
+      border,
+      theme,
+      { contentTop: content_top, scrollLeft: scroll_left, clientW: client_w, clientH: client_h },
+    );
+  }
 
-    const row_segs: Array<{ r0: number; r1: number; frozen: boolean }> = [];
-    if (fr > 0 && r0 < fr) row_segs.push({ r0, r1: Math.min(r1, fr - 1), frozen: true });
-    if (r1 >= fr) row_segs.push({ r0: Math.max(r0, fr), r1, frozen: false });
+  /** Append the piece of the content-space `box` each pane shows, clamped to the pane. */
+  private append_pane_rects(
+    box: ContentBox,
+    fill: string,
+    border: string,
+    theme: Theme,
+    frame: ButtonFrame,
+  ): void {
+    this.for_each_pane(box, theme, frame, (rect) => {
+      const left = Math.max(rect.clipLeft, rect.left);
+      const top = Math.max(rect.clipTop, rect.top);
+      this.acquire_rect(
+        left,
+        top,
+        Math.min(rect.clipRight, rect.right) - left,
+        Math.min(rect.clipBottom, rect.bottom) - top,
+        fill,
+        border,
+      );
+    });
+  }
 
-    const has_frozen_cols = frozen_w > 0;
-    const col_segs: Array<{ c0: number; c1: number; frozen: boolean }> = [];
-    if (has_frozen_cols && c0 < first_body_col) {
-      col_segs.push({ c0, c1: Math.min(c1, first_body_col - 1), frozen: true });
-    }
-    if (!has_frozen_cols || c1 >= first_body_col) {
-      col_segs.push({ c0: has_frozen_cols ? Math.max(c0, first_body_col) : c0, c1, frozen: false });
-    }
+  /**
+   * Visit each pane that shows part of the content-space `box`, with the
+   * box's screen rect in that pane, positioned with the pane's paint scroll,
+   * and the pane's clip. A leading pane clips on both edges; a trailing pane
+   * only at its leading edge (the viewport edge is overlay overflow), so one
+   * pane's content never bleeds into another. `visit` gets one reused object.
+   */
+  private for_each_pane(
+    box: ContentBox,
+    theme: Theme,
+    frame: ButtonFrame,
+    visit: (rect: PaneRect) => void,
+  ): void {
+    const rows = this.deps.rowPanes();
+    const columns = this.deps.columnPanes();
+    const gutter = theme.rowHeaderWidth;
+    const header = theme.headerHeight;
+    const rect = this.pane_rect;
 
-    for (const rs of row_segs) {
-      const row_scroll = rs.frozen ? 0 : content_top;
-      const top = hh + this.deps.rowOffsetOf(rs.r0) - row_scroll;
-      const bottom = hh + this.deps.rowOffsetOf(rs.r1 + 1) - row_scroll;
-      // Pinned bands clamp hard on both edges; the body clamps only against
-      // the band (the viewport edge is handled by overlay overflow).
-      const clip_top = rs.frozen ? hh : hh + frozen_h;
-      const clip_bottom = rs.frozen ? hh + frozen_h : Number.POSITIVE_INFINITY;
-      const c_top = Math.max(clip_top, top);
-      const c_bottom = Math.min(clip_bottom, bottom);
-      if (c_bottom <= c_top || top >= client_h) continue;
+    for (
+      let row_pane = rows.lead > 0 ? LEAD_PANE : TRAILING_PANE;
+      row_pane <= TRAILING_PANE;
+      row_pane++
+    ) {
+      const is_lead_row = row_pane === LEAD_PANE;
+      const row_scroll = is_lead_row ? rows.leadScroll : trailingScroll(rows, frame.contentTop);
+      const top = header + box.top - row_scroll;
+      const bottom = header + box.bottom - row_scroll;
+      const clip_top = header + (is_lead_row ? 0 : rows.start);
+      const clip_bottom = is_lead_row ? header + rows.lead : Number.POSITIVE_INFINITY;
+      if (Math.min(clip_bottom, bottom) <= Math.max(clip_top, top) || top >= frame.clientH) {
+        continue;
+      }
 
-      for (const cs of col_segs) {
-        const col_scroll = cs.frozen ? 0 : scroll_left;
-        const left = g + this.deps.colLeftOf(cs.c0) - col_scroll;
-        const right = g + this.col_right(cs.c1, sheet) - col_scroll;
-        const clip_left = cs.frozen ? g : g + frozen_w;
-        const clip_right = cs.frozen ? g + frozen_w : Number.POSITIVE_INFINITY;
-        const c_left = Math.max(clip_left, left);
-        const c_right = Math.min(clip_right, right);
-        if (c_right <= c_left || left >= client_w) continue;
+      for (
+        let column_pane = columns.lead > 0 ? LEAD_PANE : TRAILING_PANE;
+        column_pane <= TRAILING_PANE;
+        column_pane++
+      ) {
+        const is_lead_column = column_pane === LEAD_PANE;
+        const column_scroll = is_lead_column
+          ? columns.leadScroll
+          : trailingScroll(columns, frame.scrollLeft);
+        const left = gutter + box.left - column_scroll;
+        const right = gutter + box.right - column_scroll;
+        const clip_left = gutter + (is_lead_column ? 0 : columns.start);
+        const clip_right = is_lead_column ? gutter + columns.lead : Number.POSITIVE_INFINITY;
+        if (Math.min(clip_right, right) <= Math.max(clip_left, left) || left >= frame.clientW) {
+          continue;
+        }
 
-        this.acquire_rect(c_left, c_top, c_right - c_left, c_bottom - c_top, fill, border);
+        rect.top = top;
+        rect.bottom = bottom;
+        rect.left = left;
+        rect.right = right;
+        rect.clipTop = clip_top;
+        rect.clipBottom = clip_bottom;
+        rect.clipLeft = clip_left;
+        rect.clipRight = clip_right;
+        visit(rect);
       }
     }
   }
@@ -1424,69 +1523,56 @@ export class OverlayPainter {
     const index = this.note_index;
     if (index.count === 0) return;
 
-    // Notes in pinned rows stay at their pinned position, so they are always in
-    // the painted band; body notes are found by their scrolled content offset.
-    const { fr } = this.deps.freeze();
-    const offset_of = this.deps.rowOffsetOf;
-    const frozen_end = fr > 0 ? index.lowerBoundRow(fr) : 0;
+    const rows = this.deps.rowPanes();
     // Indicators draw over the header band, so the upper edge of the searched
     // range sits one header height above the scroll offset.
-    const start = Math.max(
-      frozen_end,
-      index.bandStart(content_top - theme.headerHeight, offset_of),
+    this.pane_bands(
+      index,
+      content_top + rows.shift - theme.headerHeight,
+      content_top + client_h - theme.headerHeight - rows.start + rows.shift,
     );
-    const end = index.lowerBoundOffset(content_top + client_h - theme.headerHeight, offset_of);
-
-    if (index.isOrdered) {
-      for (let position = 0; position < frozen_end; position++) {
-        this.append_note_indicator(notes, position, content_top, scroll_left, client_w, client_h);
-      }
-      for (let position = start; position < end; position++) {
-        this.append_note_indicator(notes, position, content_top, scroll_left, client_w, client_h);
-      }
-      return;
-    }
-
+    const [first_start = 0, first_end = 0, second_start = 0, second_end = 0] = this.bands;
     const order = this.note_paint_order;
     order.length = 0;
-    for (let position = 0; position < frozen_end; position++) order.push(position);
-    for (let position = start; position < end; position++) order.push(position);
-    order.sort((left, right) => index.itemAt(left) - index.itemAt(right));
-    for (const position of order) {
-      this.append_note_indicator(notes, position, content_top, scroll_left, client_w, client_h);
-    }
+    for (let position = first_start; position < first_end; position++) order.push(position);
+    for (let position = second_start; position < second_end; position++) order.push(position);
+    if (!index.isOrdered) order.sort((left, right) => index.itemAt(left) - index.itemAt(right));
+    const frame = {
+      contentTop: content_top,
+      scrollLeft: scroll_left,
+      clientW: client_w,
+      clientH: client_h,
+    };
+    for (const position of order) this.append_note_indicator(notes, position, theme, frame);
   }
 
+  /** The note's marker in the top-right corner of its cell, in each pane that shows the cell. */
   private append_note_indicator(
     notes: readonly CellNote[],
     position: number,
-    content_top: number,
-    scroll_left: number,
-    client_w: number,
-    client_h: number,
+    theme: Theme,
+    frame: ButtonFrame,
   ): void {
     const note = notes[this.note_index.itemAt(position)];
     if (!note) return;
-    const rect = this.deps.screenRect(
-      this.note_index.rowAt(position),
-      note.addr.col,
-      content_top,
-      scroll_left,
-    );
-    if (rect.x + rect.w <= 0 || rect.y + rect.h <= 0 || rect.x >= client_w || rect.y >= client_h) {
-      return;
-    }
+    const box = this.deps.cellBox(this.note_index.rowAt(position), note.addr.col);
     // The marker scales with the zoom, as the cell does.
-    const size = Math.min(NOTE_INDICATOR_SIZE * this.deps.zoom(), rect.w, rect.h);
-    const indicator = this.acquire_rect(
-      rect.x + rect.w - size,
-      rect.y,
-      size,
-      size,
-      NOTE_INDICATOR_COLOR,
-      "transparent",
+    const size = Math.min(
+      NOTE_INDICATOR_SIZE * this.deps.zoom(),
+      box.right - box.left,
+      box.bottom - box.top,
     );
-    indicator.style.clipPath = "polygon(0 0, 100% 0, 100% 100%)";
+    this.for_each_pane(box, theme, frame, (rect) => {
+      const indicator = this.acquire_rect(
+        rect.right - size,
+        rect.top,
+        size,
+        size,
+        NOTE_INDICATOR_COLOR,
+        "transparent",
+      );
+      indicator.style.clipPath = "polygon(0 0, 100% 0, 100% 100%)";
+    });
   }
 
   private readonly append_selection_rect = (rect: SelRect): void => {
@@ -1533,6 +1619,10 @@ export class OverlayPainter {
     );
   };
 
+  /**
+   * The active cell's ring, in every pane that shows the cell. A cell
+   * scrolled under another pane is cut at that pane's edge, not moved onto it.
+   */
   private paint_focus(
     theme: Theme,
     content_top: number,
@@ -1543,34 +1633,18 @@ export class OverlayPainter {
     const focus = this.deps.selection().focusCell;
     if (!focus || this.deps.isEditing()) return;
 
-    const {
-      fr,
-      frozenH: frozen_h,
-      frozenW: frozen_w,
-      firstBodyCol: first_body_col,
-    } = this.deps.freeze();
-    const r = this.deps.screenRect(focus.row, focus.col, content_top, scroll_left);
-    // A body-zone focus cell scrolled under a pinned band is hidden, not
-    // clamped onto the band.
-    const clamp_top =
-      fr > 0 && focus.row >= fr ? theme.headerHeight + frozen_h : theme.headerHeight;
-    const clamp_left =
-      frozen_w > 0 && focus.col >= first_body_col
-        ? theme.rowHeaderWidth + frozen_w
-        : theme.rowHeaderWidth;
-    if (r.y + r.h <= clamp_top || r.y >= client_h || r.x + r.w <= clamp_left || r.x >= client_w) {
-      return;
-    }
-
-    const ring = this.acquire_rect(
-      Math.max(clamp_left, r.x),
-      Math.max(clamp_top, r.y),
-      r.w - Math.max(0, clamp_left - r.x),
-      r.h - Math.max(0, clamp_top - r.y),
+    const before = this.cursor;
+    this.append_pane_rects(
+      this.deps.cellBox(focus.row, focus.col),
       "transparent",
       theme.selectionBorder,
+      theme,
+      { contentTop: content_top, scrollLeft: scroll_left, clientW: client_w, clientH: client_h },
     );
-    ring.style.outlineWidth = "2px";
+    for (let index = before; index < this.cursor; index++) {
+      const ring = this.pool[index];
+      if (ring) ring.style.outlineWidth = "2px";
+    }
   }
 
   private paint_fill_preview(

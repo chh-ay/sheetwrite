@@ -605,3 +605,7 @@
   --sheetwrite-icon-x: -10.5;
   --sheetwrite-icon-y: -22.5;
 }
+.sheetwrite-icon[data-icon="split"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -22.5;
+}

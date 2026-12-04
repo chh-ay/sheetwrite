@@ -1,0 +1,228 @@
+import type { Locator, Page } from "@playwright/test";
+
+import type { Grid } from "../../packages/core/src/types.js";
+import { expect, nextFrames, test } from "./fixtures.js";
+
+declare global {
+  interface Window {
+    __sheetwriteSpreadsheetGrid?: Grid;
+  }
+}
+
+// Excel's View › Split on the spreadsheet showcase, which publishes its grid
+// as `window.__sheetwriteSpreadsheetGrid`: the bars, the panes that scroll on
+// their own, and selection, editing, keys and overlays in each pane.
+
+/** A point on the page, in CSS pixels. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+async function open(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/showcases/spreadsheet/");
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+}
+
+async function select(page: Page, reference: string): Promise<void> {
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill(reference);
+  await name_box.press("Enter");
+}
+
+/** The ribbon's View › Split toggle. */
+async function split_button(page: Page): Promise<Locator> {
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "View", exact: true }).click();
+  return ribbon.getByRole("button", { name: "Split", exact: true });
+}
+
+/** The active sheet's split as a save writes it. */
+function saved_split(page: Page) {
+  return page.evaluate(() => {
+    const grid = window.__sheetwriteSpreadsheetGrid;
+    if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+    const sheet = grid.exportSnapshot().sheets.find(({ id }) => id === grid.getActiveSheet());
+    return sheet?.split ?? null;
+  });
+}
+
+/** The cell the grid hit-tests at a page point. */
+function cell_at(page: Page, point: Point) {
+  return page.evaluate(
+    ({ x, y }) => window.__sheetwriteSpreadsheetGrid?.getCellAtPoint(x, y),
+    point,
+  );
+}
+
+function selected_cell(page: Page) {
+  return page.evaluate(() => {
+    const selection = window.__sheetwriteSpreadsheetGrid?.getSelection();
+    return selection?.kind === "cell" ? { row: selection.addr.row, col: selection.addr.col } : null;
+  });
+}
+
+async function box_of(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("The element must have a box");
+  return box;
+}
+
+/** Points inside the top-left and bottom-right panes, a little past their cells' edges. */
+async function panes(page: Page): Promise<{ top_left: Point; bottom_right: Point }> {
+  const rows = await box_of(page.locator('.sheetwrite-split-bar[data-axis="rows"]'));
+  const columns = await box_of(page.locator('.sheetwrite-split-bar[data-axis="columns"]'));
+  return {
+    top_left: { x: columns.x - 20, y: rows.y - 10 },
+    bottom_right: { x: columns.x + columns.width + 20, y: rows.y + rows.height + 10 },
+  };
+}
+
+test("View › Split splits at the active cell into panes that scroll, select, edit and move by keys on their own, and the split saves and goes", async ({
+  page,
+}) => {
+  await open(page);
+  await select(page, "E12");
+  const split = await split_button(page);
+  await split.click();
+  await expect(split).toHaveAttribute("aria-pressed", "true");
+  const row_bar = page.locator('.sheetwrite-split-bar[data-axis="rows"]');
+  const column_bar = page.locator('.sheetwrite-split-bar[data-axis="columns"]');
+  await expect(row_bar).toBeVisible();
+  await expect(column_bar).toBeVisible();
+  // The bottom-right pane starts at the active cell, which a save writes as Excel's topLeftCell.
+  expect((await saved_split(page))?.topLeftCell).toEqual({ row: 11, col: 4 });
+
+  const { top_left, bottom_right } = await panes(page);
+  const top_left_cell = await cell_at(page, top_left);
+  const bottom_right_cell = await cell_at(page, bottom_right);
+  expect(top_left_cell?.row).toBeLessThan(11);
+  expect(bottom_right_cell).toMatchObject({ row: 11, col: 4 });
+
+  // The wheel scrolls the pane under the pointer, and only that pane.
+  await page.mouse.move(top_left.x, top_left.y);
+  await page.mouse.wheel(0, 400);
+  await nextFrames(page);
+  expect((await cell_at(page, top_left))?.row).toBeGreaterThan(top_left_cell?.row ?? 0);
+  expect(await cell_at(page, bottom_right)).toEqual(bottom_right_cell);
+  await page.mouse.move(bottom_right.x, bottom_right.y);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(async () => (await cell_at(page, bottom_right))?.row).toBeGreaterThan(11);
+  const scrolled_top_left = await cell_at(page, top_left);
+
+  // A click selects the cell under it in its own pane, and typing edits that cell.
+  await page.mouse.click(top_left.x, top_left.y);
+  expect(await selected_cell(page)).toEqual({
+    row: scrolled_top_left?.row,
+    col: scrolled_top_left?.col,
+  });
+  await page.keyboard.type("in the top pane");
+  await page.keyboard.press("Enter");
+  const typed = await page.evaluate(
+    ({ row, col }) => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      return grid?.getCellInput(row, col)?.text;
+    },
+    { row: scrolled_top_left?.row ?? 0, col: scrolled_top_left?.col ?? 0 },
+  );
+  expect(typed).toBe("in the top pane");
+
+  // The keys move the active cell in the active pane, which scrolls; the other panes stay.
+  const before_keys = await cell_at(page, bottom_right);
+  for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowDown");
+  await nextFrames(page);
+  expect((await cell_at(page, top_left))?.row).toBeGreaterThan(scrolled_top_left?.row ?? 0);
+  expect(await cell_at(page, bottom_right)).toEqual(before_keys);
+  // The active cell's ring, the overlay's 2 px outline, shows in the top pane, above the bar.
+  const row_bar_box = await box_of(row_bar);
+  const ring_bottoms = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".sheetwrite-overlay div")]
+      .filter((element) => getComputedStyle(element).outlineWidth === "2px")
+      .map((element) => element.getBoundingClientRect().bottom),
+  );
+  expect(ring_bottoms.some((bottom) => bottom <= row_bar_box.y + 1)).toBe(true);
+
+  // A double-click removes one bar; View › Split removes the split.
+  // At the bar's top, in the column headers, away from where the bars cross.
+  await column_bar.dblclick({ position: { x: 3, y: 10 } });
+  await expect(column_bar).toBeHidden();
+  await expect(row_bar).toBeVisible();
+  expect((await saved_split(page))?.x).toBe(0);
+  await split.click();
+  await expect(split).toHaveAttribute("aria-pressed", "false");
+  await expect(row_bar).toBeHidden();
+  expect(await saved_split(page)).toBeNull();
+});
+
+test("a split bar moves by drag and goes when dragged out of the cells, and touch leaves it in place", async ({
+  page,
+}) => {
+  await open(page);
+  await select(page, "E12");
+  await (await split_button(page)).click();
+  const row_bar = page.locator('.sheetwrite-split-bar[data-axis="rows"]');
+  await expect(row_bar).toBeVisible();
+  const start = await saved_split(page);
+  const bar = await box_of(row_bar);
+  const x = bar.x + 200;
+  const y = bar.y + bar.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 60, { steps: 4 });
+  await page.mouse.up();
+  expect((await saved_split(page))?.y).toBeCloseTo((start?.y ?? 0) + 60, 0);
+
+  // Touch shows a split but does not move it, as Excel's phone and tablet apps.
+  const moved = await saved_split(page);
+  await row_bar.dispatchEvent("pointerdown", {
+    pointerType: "touch",
+    pointerId: 7,
+    clientX: x,
+    clientY: y + 60,
+  });
+  await row_bar.dispatchEvent("pointermove", {
+    pointerType: "touch",
+    pointerId: 7,
+    clientX: x,
+    clientY: y + 160,
+  });
+  await row_bar.dispatchEvent("pointerup", { pointerType: "touch", pointerId: 7 });
+  expect(await saved_split(page)).toEqual(moved);
+
+  // Dragged into the column headers, the bar goes, and the split with its last bar.
+  const viewport = await box_of(page.locator(".sheetwrite-viewport").first());
+  await page.mouse.move(x, y + 60);
+  await page.mouse.down();
+  await page.mouse.move(x, viewport.y + 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(row_bar).toBeHidden();
+  expect((await saved_split(page))?.y ?? 0).toBe(0);
+});
+
+test("splitting and freezing are exclusive: Freeze Panes freezes at the split, Split unfreezes", async ({
+  page,
+}) => {
+  await open(page);
+  await select(page, "E12");
+  const split = await split_button(page);
+  await split.click();
+  const frozen = () =>
+    page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      const sheet = grid?.exportSnapshot().sheets.find(({ id }) => id === grid.getActiveSheet());
+      return { rows: sheet?.frozenRows ?? 0, cols: sheet?.frozenCols ?? 0 };
+    });
+
+  await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.freezePanes());
+  await expect(split).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('.sheetwrite-split-bar[data-axis="rows"]')).toBeHidden();
+  expect(await frozen()).toEqual({ rows: 11, cols: 4 });
+  expect(await saved_split(page)).toBeNull();
+
+  await split.click();
+  await expect(split).toHaveAttribute("aria-pressed", "true");
+  expect(await frozen()).toEqual({ rows: 0, cols: 0 });
+  expect(await saved_split(page)).not.toBeNull();
+});

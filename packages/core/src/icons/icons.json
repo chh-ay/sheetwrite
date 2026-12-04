@@ -576,6 +576,10 @@
     "fillRight": {
       "column": 7,
       "row": 15
+    },
+    "split": {
+      "column": 8,
+      "row": 15
     }
   }
 }

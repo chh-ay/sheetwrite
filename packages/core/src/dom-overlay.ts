@@ -306,8 +306,8 @@ export class DomOverlay {
         const value = view.values[index] ?? null;
         const row_end = merge?.r1 ?? row;
         const col_end = merge?.c1 ?? col;
-        const x = this.geometry.screenColumnLeft(col, pane.scrollLeft);
-        const y = this.geometry.screenRowTop(row, pane.scrollTop);
+        const x = this.geometry.paneColumnLeft(col, pane.scrollLeft);
+        const y = this.geometry.paneRowTop(row, pane.scrollTop);
         const w = this.geometry.columnLeft(col_end + 1) - this.geometry.columnLeft(col);
         const h = this.geometry.rowOffset(row_end + 1) - this.geometry.rowOffset(row);
 
@@ -368,8 +368,8 @@ export class DomOverlay {
             source_style,
           );
     const value = anchor_view.values[index] ?? null;
-    const x = this.geometry.screenColumnLeft(merge.c0, pane.scrollLeft);
-    const y = this.geometry.screenRowTop(merge.r0, pane.scrollTop);
+    const x = this.geometry.paneColumnLeft(merge.c0, pane.scrollLeft);
+    const y = this.geometry.paneRowTop(merge.r0, pane.scrollTop);
     const w = this.geometry.columnLeft(merge.c1 + 1) - this.geometry.columnLeft(merge.c0);
     const h = this.geometry.rowOffset(merge.r1 + 1) - this.geometry.rowOffset(merge.r0);
 
