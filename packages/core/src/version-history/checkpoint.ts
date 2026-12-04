@@ -37,13 +37,28 @@ const SNAPSHOT_RESERVATION_MULTIPLIER = 8;
 
 const CHECKPOINT_SCHEMA_VERSION = 1;
 
-const WORKBOOK_FIELDS: readonly string[] = [
-  "activeSheet",
-  "namedRanges",
-  "xlsxSource",
-  "calculation",
-  "defaultFont",
-];
+/**
+ * Every field of a snapshot's workbook record: what a checkpoint writes and
+ * all it reads back. The type requires every field of
+ * `WorkbookSnapshot["workbook"]`, so a new field fails to compile until it is
+ * listed here, instead of making its checkpoints unreadable.
+ */
+const WORKBOOK_FIELDS = {
+  activeSheet: true,
+  namedRanges: true,
+  xlsxSource: true,
+  calculation: true,
+  defaultFont: true,
+  dataModel: true,
+  queries: true,
+  externalLinks: true,
+} as const satisfies Record<keyof WorkbookSnapshot["workbook"], true>;
+
+function is_workbook_field(field: string): field is keyof typeof WORKBOOK_FIELDS {
+  return Object.hasOwn(WORKBOOK_FIELDS, field);
+}
+
+const WORKBOOK_FIELD_NAMES = Object.keys(WORKBOOK_FIELDS).filter(is_workbook_field);
 
 /** Keys that must never be written onto a decoded sheet object. */
 const FORBIDDEN_SHEET_FIELDS: readonly string[] = [
@@ -226,7 +241,8 @@ export async function writeCheckpoint(
   const records: HistoryStoredRecord[] = [];
 
   const fields: Array<[field: string, id: string]> = [];
-  for (const [field, value] of Object.entries(snapshot.workbook)) {
+  for (const field of WORKBOOK_FIELD_NAMES) {
+    const value = snapshot.workbook[field];
     if (value !== undefined) {
       fields.push([field, await write_metadata(value, records, limits)]);
     }
@@ -336,7 +352,7 @@ async function read_workbook(
 
   const workbook: Record<string, unknown> = {};
   for (const field of source.fields) {
-    if (!field_reference(field, record) || !WORKBOOK_FIELDS.includes(field[0])) {
+    if (!field_reference(field, record) || !is_workbook_field(field[0])) {
       throw new HistoryError("integrity", "Invalid historical workbook metadata reference");
     }
 

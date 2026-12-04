@@ -1,5 +1,6 @@
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
+import { registerActiveCells, withActiveCells } from "./active-cells.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -761,10 +762,13 @@ export class GridImpl implements Grid {
   private format_preview: PaintedWindowTransform | null = null;
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
-  /** Each sheet's selection and scroll when another sheet became active. */
+  /**
+   * Each sheet's selection and scroll when another sheet became active, with
+   * its active cell as a sheet address, which a save writes.
+   */
   private readonly sheet_views = new Map<
     SheetId,
-    { selection: Selection | null; top: number; left: number }
+    { selection: Selection | null; active: CellAddress | null; top: number; left: number }
   >();
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
@@ -906,6 +910,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       epoch: () => this.store_epoch,
       materializeVirtualColumns: (patches) => this.materialize_virtual_columns(patches),
+      fitPivotOutputs: (applied) => this.fit_pivot_outputs(applied),
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
       },
@@ -1154,6 +1159,8 @@ export class GridImpl implements Grid {
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
     registerVisibleCells(this, () => this.visible_cells());
+    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell; it is view state.
+    registerActiveCells(this, () => this.active_cells());
 
     this.actions = this.build_actions();
 
@@ -1319,6 +1326,7 @@ export class GridImpl implements Grid {
           return false;
         }
       },
+      canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
       undo: () => this.undo(),
       redo: () => this.redo(),
@@ -1437,6 +1445,7 @@ export class GridImpl implements Grid {
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
       focusGrid: () => this.host.focus(),
+      icons: () => this.config?.icons,
       onSelect: (chart) => {
         for (const fn of this.listeners["chart-select"]) fn(chart);
       },
@@ -1554,6 +1563,9 @@ export class GridImpl implements Grid {
     this.attach_panels();
     // A host store built before an engine stop starts this grid read-only.
     if (this.engine_generation !== engineGeneration()) this.on_engine_failed(engineFailedError());
+    // Excel always has an active cell, so selection commands work from the
+    // start. Setting it moves no focus; a host's own `setSelection` replaces it.
+    this.selection.set(this.start_selection());
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
     // Registered last: a constructor that throws earlier leaves no listener
@@ -3292,6 +3304,7 @@ export class GridImpl implements Grid {
     else {
       this.sheet_views.set(this.active_sheet, {
         selection: this.getSelection(),
+        active: this.getActiveSheetCell(),
         top: this.scroller.scrollTop,
         left: this.scroller.scrollLeft,
       });
@@ -3315,12 +3328,9 @@ export class GridImpl implements Grid {
     this.datasource_controller.reset(sheet.rowCount);
 
     // As in Excel, a sheet shows the selection and scroll it was left with;
-    // a spreadsheet's sheet shown for the first time has A1 selected.
+    // a sheet shown for the first time opens on its saved active cell.
     const view = this.sheet_views.get(id);
-    const first_cell =
-      this.presentation === "spreadsheet" && !isDashboard(sheet) && this.geometry.rowCount > 0
-        ? { kind: "cell" as const, addr: { sheet: id, row: 0, col: this.first_col() } }
-        : null;
+    const first_cell = this.start_selection();
     this.selection.set(view ? view.selection : first_cell);
     // Rows or columns removed while the sheet was away can leave the old active cell outside it.
     const focus = this.selection.focusCell;
@@ -3337,6 +3347,42 @@ export class GridImpl implements Grid {
     for (const fn of this.listeners["active-sheet"]) fn({ sheet: id });
     this.emit_selection();
     this.render();
+  }
+
+  /**
+   * The selection a sheet opens with. Excel always has an active cell: the
+   * one saved with the sheet (`Sheet.activeCell`) while its row and column
+   * show, else the top-left cell that shows. None on a dashboard or a sheet
+   * without rows.
+   */
+  private start_selection(): Selection | null {
+    const sheet = this.sheet();
+    const id = this.active_sheet;
+    if (isDashboard(sheet) || this.geometry.rowCount === 0) return null;
+
+    const saved = sheet.activeCell;
+    const row = saved ? this.to_view_row(saved.row) : null;
+    if (
+      saved &&
+      row !== null &&
+      saved.col >= this.first_col() &&
+      saved.col <= this.last_col() &&
+      sheet.columns[saved.col]?.visible !== false
+    ) {
+      return { kind: "cell", addr: { sheet: id, row, col: saved.col } };
+    }
+    return { kind: "cell", addr: { sheet: id, row: 0, col: this.first_col() } };
+  }
+
+  /** Each shown sheet's active cell, as sheet rows, for a save (see `registerActiveCells`). */
+  private active_cells(): Map<SheetId, { row: number; col: number }> {
+    const cells = new Map<SheetId, { row: number; col: number }>();
+    for (const [id, view] of this.sheet_views) {
+      if (view.active) cells.set(id, { row: view.active.row, col: view.active.col });
+    }
+    const current = this.getActiveSheetCell();
+    if (current) cells.set(this.active_sheet, { row: current.row, col: current.col });
+    return cells;
   }
 
   getActiveSheet(): SheetId {
@@ -4086,10 +4132,11 @@ export class GridImpl implements Grid {
         "Sheetwrite: the injected Store does not support snapshot export",
       );
     }
-    if (snapshot.workbook.activeSheet === this.active_sheet) return snapshot;
+    // The grid's own view state: the sheet it shows and each sheet's active cell.
     return {
       ...snapshot,
       workbook: { ...snapshot.workbook, activeSheet: this.active_sheet },
+      sheets: withActiveCells(this, snapshot.sheets),
     };
   }
 
@@ -4701,19 +4748,35 @@ export class GridImpl implements Grid {
     for (const [sheet_id, missing] of missing_by_sheet) {
       const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
       if (!stored || missing <= 0) continue;
-      const used = new Set(stored.columns.map((column) => column.key));
-      const columns: Column[] = [];
-      for (let col = stored.columns.length; col < stored.columns.length + missing; col++) {
-        const base = `col_${col}`;
-        let key = base;
-        let suffix = 1;
-        while (used.has(key)) key = `${base}_${suffix++}`;
-        used.add(key);
-        columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
-      }
-      additions.push({ op: "addColumns", sheet: sheet_id, at: stored.columns.length, columns });
+      additions.push(trailing_columns(stored, missing));
     }
     return additions.length > 0 ? [...additions, ...patches] : patches;
+  }
+
+  /**
+   * The rows and columns that let each pivot `applied` set place its whole
+   * output, up to Excel's sheet limits. A data grid's size comes from its
+   * data, and a dashboard has no cells, so neither grows.
+   */
+  private fit_pivot_outputs(applied: readonly DocumentOp[]): DocumentOp[] {
+    if (this.presentation === "data-grid") return [];
+    const engine = storeEngine(this.store);
+    if (!engine) return [];
+    const sheets = new Set<SheetId>();
+    for (const patch of applied) if (patch.op === "setPivot") sheets.add(patch.sheet);
+
+    const growth: DocumentOp[] = [];
+    for (const sheet_id of sheets) {
+      const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
+      if (!stored || isDashboard(stored)) continue;
+      const extent = engine.pivotExtent(sheet_id);
+      const rows = Math.min(extent.rows, EXCEL_ROWS) - stored.rowCount;
+      if (rows > 0)
+        growth.push({ op: "addRows", sheet: sheet_id, at: stored.rowCount, count: rows });
+      const cols = Math.min(extent.cols, EXCEL_COLUMNS) - stored.columns.length;
+      if (cols > 0) growth.push(trailing_columns(stored, cols));
+    }
+    return growth;
   }
 
   /**
@@ -5946,4 +6009,22 @@ function auto_fit_cell(
   const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
   const style = column.cellStyle ? { ...column.cellStyle, ...cell_style } : cell_style;
   return { value, style, column };
+}
+
+/** Adds `count` blank columns after the last column of `sheet`, each with a key it does not use. */
+function trailing_columns(
+  sheet: Pick<Sheet, "id" | "columns">,
+  count: number,
+): Extract<DocumentOp, { op: "addColumns" }> {
+  const used = new Set(sheet.columns.map((column) => column.key));
+  const columns: Column[] = [];
+  for (let col = sheet.columns.length; col < sheet.columns.length + count; col++) {
+    const base = `col_${col}`;
+    let key = base;
+    let suffix = 1;
+    while (used.has(key)) key = `${base}_${suffix++}`;
+    used.add(key);
+    columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
+  }
+  return { op: "addColumns", sheet: sheet.id, at: sheet.columns.length, columns };
 }

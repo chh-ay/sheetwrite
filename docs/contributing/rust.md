@@ -74,6 +74,7 @@ cargo install mbx --locked     # or a checksum-verified release archive: mr-boxi
 mbx setup                      # installs the Cargo shim; prints the directory to put first on PATH
 mbx settings set gc.max_total_size 30GiB   # one disk budget for everything mbx keeps
 mbx settings set scheduler.reserve_cpus 2  # keep cores free for the editor and browser
+mbx settings set learned_incremental false # never compile the engine incrementally (below)
 mbx doctor
 ```
 
@@ -86,8 +87,20 @@ one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
 dependency and for the history and query crates. The engine crate itself
 always compiles, in every checkout: mbx never caches a workspace library with
-both `cdylib` and `rlib` crate types, and keeps its incremental state per
-checkout instead.
+both `cdylib` and `rlib` crate types.
+
+**Never build the engine incrementally.** Outside CI, mbx by default compiles
+a workspace crate it has seen change with its own incremental state, and it
+does that for the engine. An incremental release build of the engine is a
+different program from the fat-LTO one CI publishes: on the same source it had
+17 more functions and ran lookups and iterative finance up to 2.5 times
+slower, so benchmark results from it are wrong. `learned_incremental = false`
+turns that off for every build. The engine builds (`build-rust` in
+`scripts/workspace-tooling.ts` and the package builds through
+`scripts/wasm-pack.ts`) also turn incremental compilation off in Cargo and in
+mbx for themselves, and fail when mbx reports an incremental compilation
+anyway (`scripts/engine-release-build.ts`). A plain `cargo build --release` in
+`packages/wasm` has no such guard, so keep the setting off.
 
 mbx moves each checkout's `target/` into its cache directory and leaves a
 `target` link behind, which it prunes within the budget. Checkout tools that
@@ -120,6 +133,13 @@ count.
 
 Windows builds keep `wasm-pack`'s own `wasm-opt`: the shim is a POSIX shell
 script.
+
+**In CI.** Each job that runs Cargo installs the pinned mbx
+(`bun scripts/install-tools.ts mbx`, version `MBX_VERSION` in
+`scripts/workspace-tooling.ts`) and runs its GitHub Action, which restores
+that job's compiled crates from the GitHub Actions cache. The Canonical
+Artifacts job also restores the `wasm-opt` store. Pushes to `develop`, and the
+docs build of a release, save new entries; pull requests only restore them.
 
 ## Lint policy
 

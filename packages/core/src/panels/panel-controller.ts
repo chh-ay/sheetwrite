@@ -24,7 +24,6 @@ import {
   DEFAULT_CHART_HEIGHT,
   DEFAULT_CHART_WIDTH,
   nextChartId,
-  selectionRange,
   selectionRanges,
 } from "./chart-model.js";
 import { chartPanel } from "./chart-panel.js";
@@ -33,8 +32,9 @@ import { kpiPanel } from "./kpi-panel.js";
 import { measurePanel } from "./measure-panel.js";
 import { namePanel } from "./name-panel.js";
 import { rejectionMessage } from "./panel-dom.js";
-import { nextPivotIdentity, pivotSourceFor } from "./pivot-model.js";
+import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
+import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
@@ -413,18 +413,27 @@ export type PivotDestination =
   | { readonly kind: "dashboard"; readonly table: string };
 
 /**
- * Insert › PivotTable: a pivot with no fields over the selection, or over the
- * table that holds it, at `destination`, in one undo step: a new sheet and
- * its pivot are one transaction, so a rejected pivot leaves no sheet behind.
- * The pivot's anchor is selected and the field list opens. Returns an error
- * message for the form, or null.
+ * Insert › PivotTable: a pivot with no fields over the data `choice` names
+ * (by default Excel's Table/Range box: the current region around a single
+ * selected cell, or the table that holds the selection) at `destination`, in
+ * one undo step: a new sheet and its pivot are one transaction, so a rejected
+ * pivot leaves no sheet behind. The pivot's anchor is selected and the field
+ * list opens. Returns an error message for the form, or null.
  */
-export function insertPivot(grid: Grid, destination: PivotDestination): string | null {
+export function insertPivot(
+  grid: Grid,
+  destination: PivotDestination,
+  choice: PivotSourceChoice = {
+    data: { kind: "range", text: pivotSourceText(grid) },
+    addToDataModel: false,
+  },
+): string | null {
   if (destination.kind === "dashboard") return insert_dashboard_pivot(grid, destination.table);
-  const workbook = grid.store.getWorkbook();
-  const range = selectionRange(grid.getSelection(), workbook.sheets);
-  if (range === null) return NO_SELECTION;
+  if (choice.data.kind === "range" && choice.data.text.trim() === "") return NO_SELECTION;
+  const source = resolvePivotSource(grid, choice);
+  if (typeof source === "string") return source;
 
+  const workbook = grid.store.getWorkbook();
   let anchor: CellAddress;
   let new_sheet: SheetSnapshot | null = null;
   if (destination.kind === "cell") {
@@ -440,14 +449,13 @@ export function insertPivot(grid: Grid, destination: PivotDestination): string |
     }
     anchor = { sheet: parsed.range.sheet, ...parsed.range.start };
   } else {
-    new_sheet = pivot_sheet(workbook.sheets);
+    new_sheet = pivot_sheet(workbook.sheets, grid.getActiveSheet());
     anchor = { sheet: new_sheet.id, ...NEW_SHEET_ANCHOR };
   }
 
-  const tables = workbook.sheets.flatMap((sheet) => sheet.tables ?? []);
   const pivot: PivotDefinition = {
     ...nextPivotIdentity(grid.getPivots()),
-    source: pivotSourceFor(range, tables),
+    source,
     anchor: { row: anchor.row, col: anchor.col },
     rows: [],
     columns: [],
@@ -511,18 +519,23 @@ function insert_dashboard_pivot(grid: Grid, table: string): string | null {
   return null;
 }
 
-/** An empty sheet for a new pivot, with Excel's next free `SheetN` name and a free ID. */
+/**
+ * An empty sheet for a new pivot, with Excel's next free `SheetN` name and a
+ * free ID, to the left of the `active` sheet as Excel puts it.
+ */
 function pivot_sheet(
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
+  active: SheetId,
 ): SheetSnapshot {
   const ids = new Set(sheets.map((sheet) => sheet.id));
   let suffix = sheets.length + 1;
   while (ids.has(`sheet-${suffix}`)) suffix += 1;
+  const at = sheets.findIndex((sheet) => sheet.id === active);
 
   return {
     id: `sheet-${suffix}`,
     name: nextSheetName(sheets),
-    order: sheets.length,
+    order: at < 0 ? sheets.length : at,
     ...newSheetShape(),
     cells: [],
   };

@@ -168,6 +168,9 @@ test("every ribbon button shows its whole label, on any tab, 1440 px to 320 px",
     for (let width = 1_440; width >= 320; width -= 20) {
       await page.setViewportSize({ width, height: 900 });
       await nextFrames(page);
+      // The page's try steps above the ribbon wrap as it narrows; measure the
+      // ribbon where a visitor sees it, not below the window's foot.
+      await page.locator(".sheetwrite-ribbon").scrollIntoViewIfNeeded();
       for (const problem of await label_problems_on_every_tab(page)) {
         problems.add(`${side_panel ? "with" : "without"} panel at ${width} px, ${problem}`);
       }

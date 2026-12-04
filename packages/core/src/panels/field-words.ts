@@ -31,6 +31,7 @@ export const SHEET_FIELD_WORDS: Readonly<Record<Exclude<keyof Sheet, "id"> | "or
   merges: "merged cells",
   frozenRows: "frozen rows",
   frozenCols: "frozen columns",
+  activeCell: "active cell",
   tables: "tables",
   charts: "charts",
   pivots: "PivotTables",
