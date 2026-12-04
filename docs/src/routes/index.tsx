@@ -82,11 +82,12 @@ interface LandingEvidence {
 
 interface LandingBenchData extends Partial<LandingEvidence> {
   available: boolean;
-  /** Brotli-compressed downloads; absent when the size report or engine artifact is incomplete. */
+  /** Brotli-compressed downloads; absent when the size report or engine artifacts are incomplete. */
   downloads?: {
     coreFirstLoadBrotliBytes: number;
-    defaultEngineBrotliBytes: number;
-    fullEngineBrotliBytes: number;
+    primaryEngineBrotliBytes: number;
+    smallestFamilyBrotliBytes: number;
+    largestFamilyBrotliBytes: number;
   };
 }
 
@@ -296,7 +297,7 @@ function Landing() {
                   {(sizes) => (
                     <div>
                       <dt>{kib(sizes().coreFirstLoadBrotliBytes)}</dt>
-                      <dd>first load with the default engine, Brotli, in a Vite app</dd>
+                      <dd>first load of the grid and its engine, Brotli, in a Vite app</dd>
                     </div>
                   )}
                 </Show>
@@ -399,20 +400,21 @@ function Landing() {
 
         <section aria-labelledby="landing-engine" class="sw-lp-section sw-lp-engines">
           <header class="sw-lp-head">
-            <p class="sw-lp-eyebrow">Formula engines</p>
-            <h2 id="landing-engine">Pick the formula engine that fits your download budget.</h2>
+            <p class="sw-lp-eyebrow">Formula engine</p>
+            <h2 id="landing-engine">Every function in one engine, loaded as formulas need it.</h2>
           </header>
           <div class="sw-lp-engines__choices">
             <article>
-              <span>Default</span>
+              <span>First load</span>
               <strong>@sheetwrite/wasm</strong>
               <p>
-                Included by the core package. The standard function set and the smaller download.
+                Included by the core package. Storage, recalculation and the standard functions in
+                the primary module.
               </p>
               <Show when={downloads}>
                 {(sizes) => (
                   <p class="sw-lp-engines__size">
-                    <b>{kib(sizes().defaultEngineBrotliBytes)}</b> WASM, Brotli
+                    <b>{kib(sizes().primaryEngineBrotliBytes)}</b> WASM, Brotli
                   </p>
                 )}
               </Show>
@@ -424,16 +426,20 @@ function Landing() {
               </pre>
             </article>
             <article data-variant="full">
-              <span>Full</span>
-              <strong>@sheetwrite/formulas</strong>
+              <span>On first use</span>
+              <strong>Engine families</strong>
               <p>
-                The same engine with the analysis families: grouping, pivots, LAMBDA, statistics,
-                regression, finance, regex, and matrices.
+                Grouping, pivots, LAMBDA, statistics, regression, finance, regex and matrices, each
+                loaded the first time a formula needs it.
               </p>
               <Show when={downloads}>
                 {(sizes) => (
                   <p class="sw-lp-engines__size">
-                    <b>{kib(sizes().fullEngineBrotliBytes)}</b> WASM, Brotli
+                    <b>
+                      {kib(sizes().smallestFamilyBrotliBytes)} to{" "}
+                      {kib(sizes().largestFamilyBrotliBytes)}
+                    </b>{" "}
+                    each, Brotli
                   </p>
                 )}
               </Show>
@@ -441,7 +447,7 @@ function Landing() {
                 <code>
                   <span class="sw-code-keyword">await</span>{" "}
                   <span class="sw-code-function">initSheetwrite</span>
-                  {"({ engine: formulas });"}
+                  {'({ engine: { preload: "all" } });'}
                 </code>
               </pre>
             </article>

@@ -7,11 +7,11 @@ import {
   formatNumber,
   type ReadonlyChartDefinition,
 } from "@sheetwrite/core";
+import { chartCssColor } from "@sheetwrite/core/codec";
 
 import {
   areaAttributes,
   categoryAxisFormat,
-  cssColor,
   isStrokedSymbol,
   labelText,
   markerPath,
@@ -141,7 +141,7 @@ function draws_line(kind: ChartKind): boolean {
 function swatch_color(chart: ReadonlyChartDefinition, index: number): string {
   const format = chart.series[index];
   const own = draws_line(chart.kind) ? format?.line?.color : format?.fill;
-  return own === undefined || own === "none" ? seriesColor(chart, index) : cssColor(own);
+  return own === undefined || own === "none" ? seriesColor(chart, index) : chartCssColor(own);
 }
 
 function text_width(text: string, font_size = FONT_SIZE): number {
@@ -1051,7 +1051,10 @@ function draw_bars(
       "g",
       {
         class: "sheetwrite-chart-series",
-        fill: format?.fill === undefined ? seriesColor(chart, series_index) : cssColor(format.fill),
+        fill:
+          format?.fill === undefined
+            ? seriesColor(chart, series_index)
+            : chartCssColor(format.fill),
         ...strokeAttributes(format?.line, null),
       },
       context.root,
@@ -1214,7 +1217,7 @@ function draw_lines(
             d: `${path_data(run)}L${last[0]} ${baseline}L${first[0]} ${baseline}Z`,
             ...(format?.fill === undefined
               ? { fill: color, "fill-opacity": AREA_FILL_OPACITY }
-              : { fill: cssColor(format.fill) }),
+              : { fill: chartCssColor(format.fill) }),
             ...stroke,
           },
           group,

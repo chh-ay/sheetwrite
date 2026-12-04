@@ -8,13 +8,10 @@ import type {
   ReadonlyChartDefinition,
 } from "@sheetwrite/core";
 import { formatNumber } from "@sheetwrite/core";
-import { type ChartPaletteColor, chartPaletteColor } from "@sheetwrite/core/codec";
+import { chartCssColor, chartPaletteCss } from "@sheetwrite/core/codec";
 
 import type { SvgAttributes } from "./svg-dom.js";
 
-/** Number of `--sheetwrite-chart-N` color variables; series colors repeat after the last one. */
-const CHART_COLOR_COUNT = 8;
-const TEXT_COLOR = "var(--sheetwrite-fg)";
 /** Format pane widths are in points; a CSS pixel is 3/4 of a point. */
 export const POINTS_TO_PIXELS = 4 / 3;
 /** DrawingML's preset dashes, in multiples of the line width. */
@@ -36,25 +33,9 @@ export const MINOR_STEPS = 5;
 
 type ReadonlyLine = Readonly<ChartLine>;
 
-/** The CSS color of a model color: a theme accent reads its chart color variable. */
-export function cssColor(color: string): string {
-  return color.startsWith("accent")
-    ? `var(--sheetwrite-chart-${color.slice("accent".length)})`
-    : color;
-}
-
-function palette_css({ theme, mix }: ChartPaletteColor): string {
-  const base = theme === "tx1" ? TEXT_COLOR : cssColor(theme);
-  if (mix === 0) return base;
-  const share = Math.round((1 - Math.abs(mix)) * 100);
-  return `color-mix(in srgb, ${base} ${share}%, ${mix < 0 ? "black" : "white"})`;
-}
-
 /** The automatic CSS color of series (or pie slice) `index`: the chart's palette, or the theme's chart colors. */
 export function seriesColor(chart: ReadonlyChartDefinition, index: number): string {
-  return chart.colors === undefined
-    ? `var(--sheetwrite-chart-${(index % CHART_COLOR_COUNT) + 1})`
-    : palette_css(chartPaletteColor(chart.colors, index));
+  return chartPaletteCss(chart.colors, index);
 }
 
 /**
@@ -67,7 +48,7 @@ export function strokeAttributes(
   automatic: string | null,
   width?: number,
 ): SvgAttributes {
-  const color = line?.color === undefined ? automatic : cssColor(line.color);
+  const color = line?.color === undefined ? automatic : chartCssColor(line.color);
   if (color === null) return {};
   if (color === "none") return { stroke: "none" };
   const pixels = line?.width === undefined ? width : line.width * POINTS_TO_PIXELS;
@@ -87,7 +68,7 @@ export function areaAttributes(
 ): SvgAttributes | null {
   if (shape === undefined) return null;
   return {
-    fill: shape.fill === undefined ? "none" : cssColor(shape.fill),
+    fill: shape.fill === undefined ? "none" : chartCssColor(shape.fill),
     ...strokeAttributes(shape.line, null, 1),
   };
 }

@@ -189,6 +189,57 @@ describe("conditional formula formats", () => {
     expect(style_at(store, 1).backgroundColor).toBe("#00FF00");
   });
 
+  it("reads a rule over several areas together, its formulas written for the first", () => {
+    const workbook = makeWorkbook(6);
+    const area = (r0: number, r1: number) => ({
+      sheet: "s1",
+      start: { row: r0, col: 1 },
+      end: { row: r1, col: 1 },
+    });
+    workbook.sheets[0]!.conditionalFormats = [
+      {
+        range: area(4, 5),
+        ranges: [area(0, 1)],
+        when: { kind: "top", rank: 2 },
+        style: { bold: true },
+      },
+      {
+        range: area(4, 5),
+        ranges: [area(0, 1)],
+        when: { kind: "formula", source: "=B5>1" },
+        style: { italic: true },
+      },
+    ];
+    const store = new SheetwriteStore(workbook);
+    store.applyTransaction({
+      patches: [1, 2, 50, 60, 8, 9].map((value, row) => ({
+        op: "set" as const,
+        addr: { sheet: "s1", row, col: 1 },
+        value: { kind: "literal" as const, value },
+      })),
+    });
+    // The top 2 of B1:B2 and B5:B6 are 8 and 9, not B3:B4's 50 and 60;
+    // each cell's formula reads the cell itself, B1:B2 above the first area too.
+    const shown = (row: number) => {
+      const style = style_at(store, row);
+      return [style.bold === true, style.italic === true];
+    };
+    expect([0, 1, 2, 3, 4, 5].map(shown)).toEqual([
+      [false, false],
+      [false, true],
+      [false, false],
+      [false, false],
+      [true, true],
+      [true, true],
+    ]);
+
+    // Removing B5:B6 leaves B1:B2, which the formula is now written for.
+    store.applyTransaction({ patches: [{ op: "removeRows", sheet: "s1", at: 4, count: 2 }] });
+    const [top, formula] = store.exportSnapshot().sheets[0]!.conditionalFormats!;
+    expect([top!.range, top!.ranges]).toEqual([area(0, 1), undefined]);
+    expect(formula!.when).toEqual({ kind: "formula", source: "=B1>1" });
+  });
+
   it("rejects rules past the limit before snapshot allocation", () => {
     const snapshot = new SheetwriteStore(makeWorkbook(1)).exportSnapshot();
     snapshot.sheets[0]!.conditionalFormats = Array.from(

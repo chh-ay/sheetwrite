@@ -16,14 +16,22 @@ export {
   sanitizeGradientFill,
 } from "./cell-style-fields.js";
 export { CHART_PALETTES } from "./chart-definition.js";
-export { type ChartPaletteColor, chartPaletteColor, chartPaletteStyle } from "./chart-palette.js";
+export {
+  chartCssColor,
+  type ChartPaletteColor,
+  chartPaletteColor,
+  chartPaletteCss,
+  chartPaletteStyle,
+} from "./chart-palette.js";
 export {
   conditionalPredicateProblem,
   iconSetSize,
   isVisualPredicate,
   mapPredicateFormulas,
+  MAX_CONDITIONAL_FORMAT_AREAS,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
+  ruleAreas,
 } from "./conditional-format.js";
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
@@ -35,6 +43,7 @@ export {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
+export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
 export {

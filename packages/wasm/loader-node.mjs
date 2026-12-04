@@ -1,12 +1,19 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
+import { createFamilyLoader, FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 import { createLoader } from "./loader-state.mjs";
 import init, { initSync } from "./pkg/sheetwrite_wasm.js";
-import { adoptPublishedModule, createInstance } from "./pkg/sheetwrite_wasm_factory.js";
+import {
+  adoptPublishedModule,
+  createInstance,
+  setFamilyHook,
+} from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
 export * from "./cell-blocks.mjs";
 export * from "./formula-batches.mjs";
+export { FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 
 /**
  * The bundled engine's bytes. The read is synchronous: compiling the bytes
@@ -18,7 +25,33 @@ function read_bundled_engine() {
   return readFileSync(new URL("./pkg/sheetwrite_wasm_bg.wasm", import.meta.url));
 }
 
+/**
+ * One family module's bytes. The path is built at run time on purpose: a
+ * server bundle, such as Next's, rewrites a literal `new URL()` of a `.wasm`
+ * file to its public asset path, which is no file on the server.
+ * @param {string} name
+ */
+function read_family(name) {
+  const file = `./pkg/families/${name}.wasm`;
+  return readFileSync(fileURLToPath(new URL(file, import.meta.url).href));
+}
+
+export const families = createFamilyLoader({
+  compile: (name) => WebAssembly.compile(read_family(name)),
+  compileSync: (name) => new WebAssembly.Module(read_family(name)),
+});
+setFamilyHook(families.attach);
+// Node runs every function from the first call, as the full engine did. A
+// test or measurement of the on-demand path names the families to preload
+// instead (`SHEETWRITE_ENGINE_FAMILIES=memory`), or none (`lazy`). They load
+// with the engine, not at import, so a server bundle that never starts the
+// engine reads none of them.
+const preload = process.env.SHEETWRITE_ENGINE_FAMILIES;
+const preloaded_families =
+  preload === undefined ? FAMILY_NAMES : preload.split(",").filter((name) => name in FAMILY_BITS);
+
 const loader = createLoader(async (source) => {
+  families.preloadSync(preloaded_families);
   if (source !== undefined) {
     await init({ module_or_path: source });
     return;
@@ -31,6 +64,7 @@ export const { load, isLoaded } = loader;
 
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
+  families.preloadSync(preloaded_families);
   const engine = createInstance();
 
   if (source === undefined) {

@@ -9,7 +9,7 @@ added: "0.6.0"
 Update the Sheetwrite packages your app uses to the same release. Keep XLSX and
 the full engine explicit: install `@sheetwrite/xlsx` for XLSX and select
 `@sheetwrite/formulas` before mounting when analysis functions are needed.
-See [Choose an engine](/docs/start/choose-an-engine/).
+From 0.8.0, `@sheetwrite/wasm` computes every function; see [Engine families](/docs/start/engine-families/).
 
 ## Review changed results
 

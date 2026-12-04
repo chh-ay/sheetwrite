@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import { optionValue } from "../bench/src/cli-options.js";
@@ -172,6 +172,27 @@ export interface AttributionFindings {
   };
 }
 
+/** One engine module as a browser fetches it, against its delivery budget. */
+export interface EngineModuleReport {
+  /** `primary`, or the family name. */
+  name: string;
+  /** Path inside the `@sheetwrite/wasm` package. */
+  path: string;
+  brotliBytes: number;
+  budgetBytes: number;
+}
+
+export interface EngineReport {
+  modules: EngineModuleReport[];
+  /** What a page fetches before its first formula runs. */
+  firstLoad: { paths: string[]; brotliBytes: number; budgetBytes: number };
+}
+
+/** `scripts/size-budgets.json`: reviewed evidence, like the benchmark baselines. */
+export interface SizeBudgets {
+  engine: { firstLoadBrotliBytes: number; modules: Record<string, number> };
+}
+
 export interface SizeReport {
   schemaVersion: number;
   protocolVersion: number;
@@ -190,6 +211,7 @@ export interface SizeReport {
     assets: AssetReport[];
   }>;
   attributionFindings: AttributionFindings;
+  engine: EngineReport;
   reproduction: string;
 }
 
@@ -197,6 +219,30 @@ export const repositoryRoot = resolve(import.meta.dir, "..");
 export const bundlerEvidenceRoot = join(repositoryRoot, "test-results/bundlers");
 const report_path = join(import.meta.dir, "size-report.json");
 const history_path = join(import.meta.dir, "size-history.json");
+const budgets_path = join(import.meta.dir, "size-budgets.json");
+
+export const ENGINE_PRIMARY_MODULE = "pkg/sheetwrite_wasm_bg.wasm";
+const ENGINE_FAMILY_DIRECTORY = "pkg/families";
+/**
+ * The engine files a page fetches before its first formula: the primary
+ * module, the glue that instantiates it, and the family loader. The first-load
+ * budget is the default engine just before the split (407,346 Brotli bytes)
+ * plus its glue (8,461): splitting the engine into families must not grow the
+ * first load.
+ */
+export const ENGINE_FIRST_LOAD_FILES = [
+  ENGINE_PRIMARY_MODULE,
+  "pkg/sheetwrite_wasm_factory.js",
+  "families.mjs",
+  "pkg/sheetwrite_families.js",
+];
+
+/**
+ * Brotli bytes a page fetched for the default engine just before the split
+ * and its glue, the first load that the engine families replaced.
+ */
+export const DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES = 415_807;
+
 export function isNonNegativeInteger(value: unknown): value is number {
   return (
     typeof value === "number" && Number.isFinite(value) && value >= 0 && Number.isInteger(value)
@@ -345,6 +391,94 @@ async function inline_css_imports(path: string): Promise<string> {
     (result, match, index) => result.replace(match[0], inlined[index] ?? ""),
     css,
   );
+}
+
+/**
+ * Brotli bytes of the primary engine module, each family module and the first
+ * load, read from an unpacked `@sheetwrite/wasm`, each with its budget from
+ * `scripts/size-budgets.json`. Each module's budget is its size when it was set
+ * plus 4 KiB, the per-pull-request engine allowance in
+ * docs/contributing/rust.md. A module without a budget, or a budget without a
+ * module, fails: a new family needs a reviewed budget.
+ */
+export async function measureEngineModules(
+  packageRoot: string,
+  budgets: SizeBudgets["engine"],
+): Promise<EngineReport> {
+  const brotli_bytes = async (path: string): Promise<number> =>
+    compressedSizes(await readFile(join(packageRoot, path))).brotliBytes;
+  const families = (await readdir(join(packageRoot, ENGINE_FAMILY_DIRECTORY)))
+    .filter((file) => file.endsWith(".wasm"))
+    .sort();
+  const paths = new Map([
+    ["primary", ENGINE_PRIMARY_MODULE],
+    ...families.map(
+      (file) => [basename(file, ".wasm"), `${ENGINE_FAMILY_DIRECTORY}/${file}`] as const,
+    ),
+  ]);
+  const unbudgeted = [...paths.keys()].filter((name) => budgets.modules[name] === undefined);
+  const stale = Object.keys(budgets.modules).filter((name) => !paths.has(name));
+  if (unbudgeted.length > 0 || stale.length > 0) {
+    throw new Error(
+      `scripts/size-budgets.json does not match the engine modules (no budget: ${unbudgeted.join(", ") || "none"}; no module: ${stale.join(", ") || "none"})`,
+    );
+  }
+  const modules = await Promise.all(
+    [...paths].map(async ([name, path]) => ({
+      name,
+      path,
+      brotliBytes: await brotli_bytes(path),
+      budgetBytes: budgets.modules[name] ?? 0,
+    })),
+  );
+  const first_load = await Promise.all(ENGINE_FIRST_LOAD_FILES.map(brotli_bytes));
+  return {
+    modules,
+    firstLoad: {
+      paths: ENGINE_FIRST_LOAD_FILES,
+      brotliBytes: first_load.reduce((sum, bytes) => sum + bytes, 0),
+      budgetBytes: budgets.firstLoadBrotliBytes,
+    },
+  };
+}
+
+/** Each engine module and the first load that exceed their budget, as messages. */
+export function engineBudgetFailures(engine: EngineReport): string[] {
+  return [...engine.modules, { name: "first load", ...engine.firstLoad }]
+    .filter((entry) => entry.brotliBytes > entry.budgetBytes)
+    .map(
+      (entry) =>
+        `Engine ${entry.name} is ${entry.brotliBytes.toLocaleString("en-US")} Brotli bytes, over its budget of ${entry.budgetBytes.toLocaleString("en-US")}`,
+    );
+}
+
+export function formatEngineTable(engine: EngineReport): string {
+  const row = (name: string, path: string, brotli: number, budget: number): string =>
+    `${name}\t${path}\t${brotli.toLocaleString("en-US")}\t${budget.toLocaleString("en-US")}\t${brotli > budget ? "over" : "ok"}`;
+  return [
+    "engine module\tfile\tbrotli B\tbudget B\tstatus",
+    ...engine.modules.map((entry) =>
+      row(entry.name, entry.path, entry.brotliBytes, entry.budgetBytes),
+    ),
+    row(
+      "first load",
+      engine.firstLoad.paths.join(" + "),
+      engine.firstLoad.brotliBytes,
+      engine.firstLoad.budgetBytes,
+    ),
+  ].join("\n");
+}
+
+/** The engine report of the packed `@sheetwrite/wasm` tarball, unpacked under `temporary_root`. */
+async function packed_engine_report(
+  tarball_path: string,
+  temporary_root: string,
+): Promise<EngineReport> {
+  const directory = join(temporary_root, "engine-modules");
+  await mkdir(directory);
+  await runCommand(["tar", "-xzf", tarball_path, "-C", directory]);
+  const budgets = await readJson<SizeBudgets>(budgets_path);
+  return measureEngineModules(join(directory, "package"), budgets.engine);
 }
 
 async function build_size_report(
@@ -529,6 +663,28 @@ async function build_size_report(
       }
     }
 
+    const engine_tarball = tarballs.get("@sheetwrite/wasm");
+    if (engine_tarball === undefined) throw new Error("No packed @sheetwrite/wasm to measure");
+    const engine = await packed_engine_report(engine_tarball, temporary_root);
+    for (const entry of engine.modules) {
+      add_metric(
+        metrics,
+        `engine.${entry.name}.brotliBytes`,
+        entry.brotliBytes,
+        "bytes",
+        "engine-module",
+        `@sheetwrite/wasm/${entry.path}`,
+      );
+    }
+    add_metric(
+      metrics,
+      "engine.firstLoad.brotliBytes",
+      engine.firstLoad.brotliBytes,
+      "bytes",
+      "engine-first-load",
+      "@sheetwrite/wasm",
+    );
+
     const node_version = (await runCommand(["node", "--version"])).trim().replace(/^v/, "");
     const npm_version = (await runCommand(["npm", "--version"])).trim();
 
@@ -560,6 +716,7 @@ async function build_size_report(
       closures: closures.sort((left, right) => left.name.localeCompare(right.name)),
       bundlers,
       attributionFindings: attribution_findings,
+      engine,
       reproduction: "bun run size:report",
     };
   } finally {
@@ -842,12 +999,15 @@ async function cli(): Promise<void> {
         `\nCurrent workspace vs latest published release:\n${formatReleaseComparison(report.metrics, baseline)}`,
       );
     }
+    process.stdout.write(`\nEngine modules (Brotli):\n${formatEngineTable(report.engine)}\n`);
     console.log(`JSON report: ${relative(repositoryRoot, report_path)}`);
     if (artifact_directory !== undefined) {
       console.log(
         `Artifact manifest SHA-512: ${await readReleaseManifestDigest(artifact_directory)}`,
       );
     }
+    const over_budget = engineBudgetFailures(report.engine);
+    if (over_budget.length > 0) throw new Error(over_budget.join("\n"));
   } catch (error) {
     await write_failure(error);
     throw error;

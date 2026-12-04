@@ -1,7 +1,8 @@
-import { withActiveCells } from "./active-cells.js";
 import { isDashboard } from "./dashboard.js";
+import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
+import { withSheetViews } from "./saved-sheet-views.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -32,7 +33,10 @@ function missing_xlsx_backend(
   return new SheetwriteError(
     "optional-backend-unavailable",
     operation,
-    `Sheetwrite: XLSX add-on not installed. Install @sheetwrite/xlsx and call initSheetwrite({ addons: [xlsxAddon()] }) before calling ${function_name}.`,
+    errorMessage(
+      "xlsx-addon-not-installed",
+      `Sheetwrite: XLSX add-on not installed. Install @sheetwrite/xlsx and call initSheetwrite({ addons: [xlsxAddon()] }) before calling ${function_name}.`,
+    ),
     { context: { backend: "xlsx", functionName: function_name }, retryable: false },
   );
 }
@@ -202,11 +206,11 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
   return {
-    // And each sheet's active cell, which a grid keeps as view state.
+    // And each sheet's active cell and zoom, which a grid keeps as view state.
     snapshot: {
       ...snapshot,
       workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
-      sheets: withActiveCells(input, snapshot.sheets),
+      sheets: withSheetViews(input, snapshot.sheets),
     },
     context: { sourceTracked: hasAdmittedXlsxSource(store) },
     store,
@@ -246,7 +250,11 @@ async function with_engine_content(
     await import("./dashboard/dashboard-export.js");
   // The store can be disposed, with its grid, while the module loads.
   if (storeEngine(store)?.isDisposed) {
-    throw new SheetwriteError("aborted", "xlsx-export", "The store was disposed during the export");
+    throw new SheetwriteError(
+      "aborted",
+      "xlsx-export",
+      errorMessage("xlsx-export-store-disposed", "The store was disposed during the export"),
+    );
   }
   return {
     ...context,

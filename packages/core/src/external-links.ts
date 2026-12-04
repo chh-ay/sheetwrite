@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { externalSheetText, rewriteExternalSheets } from "./external-link-formula.js";
 import { connectExternalLinkResolver, type ExternalLinkResolver } from "./external-link-session.js";
@@ -165,7 +166,10 @@ export async function updateExternalLinks(
       const error = new SheetwriteError(
         "datasource-request-failed",
         "external-link",
-        `The values of ${link.book} could not be resolved`,
+        errorMessage(
+          "external-link-resolve-failed",
+          `The values of ${link.book} could not be resolved`,
+        ),
         { cause, context: { book: link.book } },
       );
       results.push({ book: link.book, status: "failed", error });
@@ -177,7 +181,10 @@ export async function updateExternalLinks(
     throw new SheetwriteError(
       "aborted",
       "external-link",
-      "The grid was destroyed while the links resolved",
+      errorMessage(
+        "external-link-grid-destroyed",
+        "The grid was destroyed while the links resolved",
+      ),
     );
   }
 
@@ -193,7 +200,10 @@ export async function updateExternalLinks(
   const error = new SheetwriteError(
     "commit-rejected",
     "external-link",
-    `The document rejected the new link values (${outcome.status})`,
+    errorMessage(
+      "external-link-update-rejected",
+      `The document rejected the new link values (${outcome.status})`,
+    ),
   );
   return results.map((result) =>
     result.status === "updated" ? { ...result, status: "failed", error } : result,
