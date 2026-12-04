@@ -25,7 +25,7 @@ import { type AutoFillChoice, FillController, type FillTip } from "./fill-contro
 import { focusOutside } from "./focus-exit.js";
 import { storeFunctions } from "./functions/registry.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import type { GeometryLayoutController } from "./geometry-layout-controller.js";
+import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import type { LazyModule } from "./lazy-module.js";
@@ -1469,8 +1469,24 @@ export class InteractionSessions {
     if (!src) return null;
     const r = this.deps.screenRect(src.r1, src.c1, contentTop, scrollLeft);
     const y = r.y + r.h;
-    if (y < this.deps.theme().headerHeight) return null;
-    return { x: r.x + r.w, y };
+    const x = r.x + r.w;
+    const theme = this.deps.theme();
+    if (y < theme.headerHeight) return null;
+    // Under frozen panes or a split, the handle shows only while the corner
+    // shows in the pane its cell places in, as the selection's edges do.
+    const { geometry } = this.deps;
+    const shows =
+      corner_shows(
+        geometry.rowPanes(),
+        geometry.rowInLead(src.r1, contentTop),
+        y - theme.headerHeight,
+      ) &&
+      corner_shows(
+        geometry.columnPanes(),
+        geometry.columnInLead(src.c1, scrollLeft),
+        x - theme.rowHeaderWidth,
+      );
+    return shows ? { x, y } : null;
   }
 
   destroy(): void {
@@ -2804,4 +2820,14 @@ export class InteractionSessions {
       scroller.releasePointerCapture(pointer_id);
     }
   }
+}
+
+/**
+ * Whether a cell's far edge, `edge` past the headers on `axis`, shows in the
+ * pane the cell places in: inside a leading pane, or past the trailing
+ * pane's near edge.
+ */
+function corner_shows(axis: PaneAxis, in_lead: boolean, edge: number): boolean {
+  if (axis.lead <= 0) return true;
+  return in_lead ? edge <= axis.lead : edge > axis.start;
 }
