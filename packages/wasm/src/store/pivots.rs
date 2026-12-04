@@ -884,11 +884,16 @@ struct Pivot {
 impl Pivot {
     /// Whether `next` changes only the row filters of this pivot, so its
     /// cache can take them with [`PivotCache::refilter`]. Value filters rank
-    /// every item, so a pivot with them is rebuilt.
+    /// every item, so a pivot with them is rebuilt, and so is a cache that
+    /// groups few rows, which builds faster than the refilter pass.
     fn refilters_to(&self, next: &SheetPivot) -> bool {
         self.saved.source == next.source
             && self.saved.anchor == next.anchor
             && next.definition.value_filters.is_empty()
+            && self
+                .cache
+                .as_ref()
+                .is_some_and(|cache| !cache.groups_few_rows())
             && self.saved.definition.same_but_row_filters(&next.definition)
     }
 

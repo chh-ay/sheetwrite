@@ -2772,6 +2772,14 @@ impl PivotCache {
         self.update_grouped_rows(rows, &GroupedSource::new(source, &groups));
     }
 
+    /// Whether this cache groups so few source rows that building it again
+    /// costs less than [`Self::refilter`]'s pass over every source row, as
+    /// after a click that keeps one slicer item.
+    pub(crate) fn groups_few_rows(&self) -> bool {
+        let grouped_rows = self.row_axis.groups[ROOT as usize].rows as usize;
+        grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len()
+    }
+
     /// Takes the row filters of `next` (keep-lists, date ranges and label
     /// filters, grouped fields numbered as saved) in one pass over the
     /// source rows. When few rows change, only they leave or enter their
@@ -2779,19 +2787,13 @@ impl PivotCache {
     /// item's rows. When a move would cost more than grouping the rows left,
     /// the cache is built again from that pass without testing the filters
     /// a second time. The rest of `next` must equal the cache's definition,
-    /// and neither has value filters. Returns `false` when the cache groups
-    /// so few rows that a build from scratch costs less than the pass, as
-    /// when a click keeps one item instead of another, or when the build
-    /// fails; the caller then builds the cache from scratch.
+    /// and neither has value filters. Returns `false` when that build fails;
+    /// the caller then builds the cache from scratch, which reports the error.
     pub(crate) fn refilter(&mut self, next: &PivotDefinition, source: &impl PivotSource) -> bool {
         if next
             .max_field()
             .is_some_and(|field| field >= source.width())
         {
-            return false;
-        }
-        let grouped_rows = self.row_axis.groups[ROOT as usize].rows as usize;
-        if grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len() {
             return false;
         }
         let resolved = next.with_grouped_fields(self.source_width);
@@ -3010,16 +3012,22 @@ impl PivotCache {
             .filters
             .iter()
             .all(|filter| filter.keeps(&item(filter.field), &mut self.folded))
-            && self
-                .definition
-                .date_filters
-                .iter()
-                .all(|filter| filter.keeps(&source.value(row, filter.field)))
+            && (self.definition.date_filters.is_empty() || self.passes_dates(row, source))
             && self
                 .definition
                 .label_filters
                 .iter()
                 .all(|filter| filter.keeps(&item(filter.field)))
+    }
+
+    /// Whether `row` passes every date filter; kept out of
+    /// [`Self::passes_filters`] so a pivot without them pays one check.
+    #[inline(never)]
+    fn passes_dates(&self, row: usize, source: &impl PivotSource) -> bool {
+        self.definition
+            .date_filters
+            .iter()
+            .all(|filter| filter.keeps(&source.value(row, filter.field)))
     }
 
     /// Replaces the values `row` contributes when its keys and filter fields
