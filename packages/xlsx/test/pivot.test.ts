@@ -13,6 +13,9 @@ import {
 } from "@sheetwrite/core";
 
 import { xlsxAddon } from "../src/index.js";
+import { preparePivots } from "../src/pivot.js";
+import { createCodecContext } from "../src/resources.js";
+import { StylesRegistry } from "../src/styles.js";
 import {
   block,
   book,
@@ -297,6 +300,24 @@ describe("XLSX pivot tables", () => {
     );
     expect(ids).not.toContain(undefined);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it("lists the items of the fields a save names, such as a connected slicer's", () => {
+    const snapshot = authored([pivot_on({})]);
+    const context = createCodecContext("export");
+    const flag_cache = (itemized?: ReadonlyMap<string, ReadonlySet<number>>) => {
+      const write = preparePivots(snapshot, snapshot.sheets, new StylesRegistry(context), context, {
+        ...(itemized ? { itemizedFields: itemized } : {}),
+      });
+      const cache = write?.parts.find((part) => part.name.includes("pivotCacheDefinition"));
+      const bytes =
+        cache && "data" in cache && cache.data instanceof Uint8Array ? cache.data : undefined;
+      return new TextDecoder().decode(bytes).match(/<cacheField name="Flag".*?<\/cacheField>/)?.[0];
+    };
+    expect(flag_cache()).not.toContain("<b ");
+    expect(flag_cache(new Map([["units", new Set([3])]]))).toContain(
+      '<b v="0"/><b v="1"/><m/></sharedItems>',
+    );
   });
 
   it("gives new pivots part names and cache ids that preserved pivots do not use", async () => {

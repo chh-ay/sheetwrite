@@ -708,6 +708,121 @@ function pivot_calculations_workbook(): Snapshot {
 }
 
 /**
+ * Check chart-format: on Sales, a column, a line and a pie chart over A1:C5
+ * with a palette, data labels, chart and plot area fills and borders, axis
+ * bounds, units, number formats and gridlines, and series fills, lines and
+ * markers.
+ */
+function chart_format_workbook(): Snapshot {
+  const sales = [
+    ["Q1", 12, 18],
+    ["Q2", 27, 22],
+    ["Q3", 35, 30],
+    ["Q4", 41, 26],
+  ] as const;
+  const range = (r0: number, c0: number, r1: number, c1: number) => ({
+    sheet: "sales",
+    start: { row: r0, col: c0 },
+    end: { row: r1, col: c1 },
+  });
+  const anchor = (row: number) => ({
+    row,
+    col: 4,
+    offsetX: 0,
+    offsetY: 0,
+    width: 480,
+    height: 288,
+  });
+  const series = (col: number) => ({
+    nameRange: range(0, col, 0, col),
+    values: range(1, col, 4, col),
+    categories: range(1, 0, 4, 0),
+  });
+  return {
+    schemaVersion: 1,
+    workbook: { activeSheet: "sales" },
+    sheets: [
+      {
+        id: "sales",
+        name: "Sales",
+        order: 0,
+        rowCount: 60,
+        columns: columns(12),
+        cells: [
+          {
+            startRow: 0,
+            startCol: 0,
+            rowCount: sales.length + 1,
+            colCount: 3,
+            cells: [
+              literal(0, 0, "Quarter"),
+              literal(0, 1, "North"),
+              literal(0, 2, "South"),
+              ...sales.flatMap((row, index) =>
+                row.map((value, col) => literal(index + 1, col, value)),
+              ),
+            ],
+          },
+        ],
+        charts: [
+          {
+            id: "columns",
+            kind: "column",
+            title: "Formatted columns",
+            anchor: anchor(0),
+            colors: "colorful3",
+            style: 201,
+            legacyStyle: 2,
+            dataLabels: { value: true, position: "outsideEnd", numberFormat: "0.0" },
+            chartArea: { fill: "#f2f2f2", line: { color: "accent2", width: 0.75, dash: "dash" } },
+            plotArea: { fill: "none" },
+            axes: {
+              x: { majorGridlines: true },
+              y: { min: 0, max: 50, majorUnit: 10, numberFormat: "#,##0", minorGridlines: true },
+            },
+            series: [
+              { ...series(1), fill: "#1f6fd1", line: { color: "#c2410c", width: 1.5 } },
+              series(2),
+            ],
+          },
+          {
+            id: "lines",
+            kind: "line",
+            title: "Formatted lines",
+            anchor: anchor(16),
+            colors: "monochromatic2",
+            dataLabels: { value: true, position: "above" },
+            axes: { y: { majorGridlines: false } },
+            series: [
+              {
+                ...series(1),
+                line: { color: "#c2410c", width: 2.25, dash: "roundDot" },
+                marker: { symbol: "diamond", size: 7 },
+              },
+              {
+                ...series(2),
+                marker: { symbol: "none" },
+                dataLabels: { seriesName: true, position: "right" },
+              },
+            ],
+          },
+          {
+            id: "pie",
+            kind: "pie",
+            title: "Formatted pie",
+            anchor: anchor(32),
+            colors: "monochromatic9",
+            legend: "none",
+            dataLabels: { category: true, percent: true, position: "bestFit" },
+            series: [series(1)],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/**
  * Check fraction-text-formats: the shared number format cases no Excel capture has confirmed.
  * Each row holds a value shown with its code, the code, Excel's
  * `TEXT(value, code)` in brackets, Sheetwrite's text in brackets, and whether
@@ -791,6 +906,7 @@ await export_through_grid("measures-model-pivot.xlsx", measures_workbook(true));
 await export_through_grid("measures-only-model.xlsx", measures_workbook(false));
 await export_through_grid("dashboard-sheetwrite-export.xlsx", dashboard_workbook());
 await export_through_grid("chart-levels-sheetwrite-export.xlsx", chart_levels_workbook());
+await export_through_grid("chart-format-sheetwrite-export.xlsx", chart_format_workbook());
 await export_through_grid(
   "pivot-xlsx-calculations-sheetwrite-export.xlsx",
   pivot_calculations_workbook(),
