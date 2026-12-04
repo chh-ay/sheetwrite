@@ -69,7 +69,7 @@ import {
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogHost, registerTableCommandsHost } from "./grid-dialogs.js";
+import { registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -137,6 +137,7 @@ import {
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import { checkStylePart } from "./style-parts.js";
+import type { TableCommandsHost } from "./table-commands.js";
 import { tableRegion } from "./table-styles.js";
 import {
   beginGridTransactionAdmission,
@@ -1143,10 +1144,17 @@ export class GridImpl implements Grid {
       icons: () => this.config?.icons,
     };
     registerDialogHost(this, this.dialog_host);
-    registerTableCommandsHost(this, () => ({
-      dialogs: this.dialog_host,
-      cells: this.cell_commands(),
-    }));
+    registerTableCommands(this, {
+      resize: (table) =>
+        this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
+          if (!this.lifetime.closed) void resize(this.table_commands_host(), table);
+        }),
+      setRow: (table, part, on) =>
+        this.load_command(import("./table-commands.js"), ({ tableRowCommand: set_row }) => {
+          if (!this.lifetime.closed) set_row(this.table_commands_host(), table, part, on);
+        }),
+      region: (table) => tableRegion(table, this.theme),
+    });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
@@ -3777,9 +3785,13 @@ export class GridImpl implements Grid {
   /** Insert › Table and Format as Table; the command and its dialog load the first time it opens. */
   private create_table(style?: string): void {
     this.load_command(import("./table-commands.js"), ({ createTableCommand: create_table }) => {
-      if (this.lifetime.closed) return;
-      void create_table({ dialogs: this.dialog_host, cells: this.cell_commands() }, style);
+      if (!this.lifetime.closed) void create_table(this.table_commands_host(), style);
     });
+  }
+
+  /** What the commands of `table-commands.ts` use. */
+  private table_commands_host(): TableCommandsHost {
+    return { dialogs: this.dialog_host, cells: this.cell_commands() };
   }
 
   /** What the commands of `cell-commands.ts` use; built on first use. */

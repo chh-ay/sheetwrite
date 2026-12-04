@@ -1,15 +1,14 @@
 // The table commands of the ribbon: Home › Styles › Format as Table and the
-// contextual Table Design tab. They run `table-commands.ts`, which loads on
-// first use, or change the table at the active cell through the public API.
+// contextual Table Design tab. The grid runs `table-commands.ts` and draws the
+// styles (`tableCommandsOf`); the rest changes the table at the active cell
+// through the public API.
 
-import { tableCommandsHostOf } from "../grid-dialogs.js";
+import { type GridTableCommands, tableCommandsOf } from "../grid-dialogs.js";
 import { selectionCell } from "../selection.js";
 import { rangeContains } from "../store/ranges.js";
-import type { TableCommandsHost } from "../table-commands.js";
-import { TABLE_STYLE_FAMILIES, tableRegion } from "../table-styles.js";
 import type { Grid } from "../types/grid.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableStyle } from "../types/table.js";
-import { validateWorkbookTableName } from "../workbook-table.js";
+import { TABLE_STYLE_FAMILIES, validateWorkbookTableName } from "../workbook-table.js";
 import type {
   RibbonCheckSpec,
   RibbonFieldSpec,
@@ -49,22 +48,19 @@ function table_thumbnail(grid: Grid, name: string): HTMLElement {
   const picture = document.createElement("span");
   picture.className = "sheetwrite-table-thumbnail";
   picture.setAttribute("aria-hidden", "true");
-  const region = tableRegion(
-    {
-      id: name,
-      name,
-      range: {
-        sheet: "",
-        start: { row: 0, col: 0 },
-        end: { row: THUMBNAIL_ROWS - 1, col: THUMBNAIL_COLS - 1 },
-      },
-      columns: [],
-      headerRow: true,
-      totalsRow: false,
-      style: { name, showRowStripes: true },
+  const region = tableCommandsOf(grid)?.region({
+    id: name,
+    name,
+    range: {
+      sheet: "",
+      start: { row: 0, col: 0 },
+      end: { row: THUMBNAIL_ROWS - 1, col: THUMBNAIL_COLS - 1 },
     },
-    grid.getTheme(),
-  );
+    columns: [],
+    headerRow: true,
+    totalsRow: false,
+    style: { name, showRowStripes: true },
+  });
   for (let row = 0; row < THUMBNAIL_ROWS; row++) {
     for (let col = 0; col < THUMBNAIL_COLS; col++) {
       const cell = document.createElement("span");
@@ -137,15 +133,14 @@ const table_name: RibbonFieldSpec = {
   },
 };
 
-/** Run a command of `table-commands.ts` on the table at the active cell. */
-async function run_table_command(
+/** Run one of the grid's table commands on the table at the active cell. */
+function run_table_command(
   grid: Grid,
-  command: (host: TableCommandsHost, table: WorkbookTable) => unknown,
-): Promise<void> {
+  command: (commands: GridTableCommands, table: WorkbookTable) => void,
+): void {
   const table = focus_table(grid);
-  const host = tableCommandsHostOf(grid);
-  if (table === null || host === undefined) return;
-  await command(host, table);
+  const commands = tableCommandsOf(grid);
+  if (table !== null && commands !== undefined) command(commands, table);
 }
 
 /** A Table Style Options checkbox over one of the table's style flags. */
@@ -178,11 +173,7 @@ const row_option = (id: string, label: string, part: "header" | "total"): Ribbon
     return part === "header" ? table?.headerRow === true : table?.totalsRow === true;
   },
   apply: (grid, checked) =>
-    run_table_command(grid, async (host, table) => {
-      // The commands load the first time one runs.
-      const { tableRowCommand: table_row_command } = await import("../table-commands.js");
-      table_row_command(host, table, part, checked);
-    }),
+    run_table_command(grid, (commands, table) => commands.setRow(table, part, checked)),
 });
 
 /**
@@ -224,12 +215,7 @@ export const TABLE_DESIGN_TAB: RibbonTabSpec = {
           label: "Resize Table",
           icon: "resizeTable",
           availability: "edit",
-          run: (grid) =>
-            run_table_command(grid, async (host, table) => {
-              const { resizeTableCommand: resize_table_command } =
-                await import("../table-commands.js");
-              await resize_table_command(host, table);
-            }),
+          run: (grid) => run_table_command(grid, (commands, table) => commands.resize(table)),
         },
       ],
     },
