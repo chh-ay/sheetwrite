@@ -670,16 +670,16 @@ export class GridImpl implements Grid {
     typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver((entries) => {
-        for (const { target } of entries) {
-          if (!target.isConnected) continue;
-          const height = target.getBoundingClientRect().height;
-          if (target === this.tab_bar) {
-            if (height !== this.tab_bar_height) this.set_tab_bar_height(height);
-          } else if (height !== this.toolbar_height) {
-            this.set_toolbar_height(height);
+          for (const { target } of entries) {
+            if (!target.isConnected) continue;
+            const height = target.getBoundingClientRect().height;
+            if (target === this.tab_bar) {
+              if (height !== this.tab_bar_height) this.set_tab_bar_height(height);
+            } else if (height !== this.toolbar_height) {
+              this.set_toolbar_height(height);
+            }
           }
-        }
-      });
+        });
   private keyboard_policy: boolean | KeyboardOptions | ((e: KeyboardEvent) => boolean) = true;
   private keymap: Keymap;
   private zoom = 1;
@@ -892,8 +892,8 @@ export class GridImpl implements Grid {
       opts.hyperlinkActivation === undefined
         ? "event-only"
         : opts.hyperlinkActivation === "event-only" ||
-          opts.hyperlinkActivation === "internal-navigation" ||
-          opts.hyperlinkActivation === "disabled"
+            opts.hyperlinkActivation === "internal-navigation" ||
+            opts.hyperlinkActivation === "disabled"
           ? opts.hyperlinkActivation
           : "disabled";
     const workbook = opts.workbook;
@@ -1068,11 +1068,11 @@ export class GridImpl implements Grid {
             isSheetwriteError(error) && error.code !== "datasource-request-failed"
               ? normalizeSheetwriteError(error, "datasource-request-failed", "datasource-request")
               : new SheetwriteError(
-                "datasource-request-failed",
-                "datasource-request",
-                error instanceof Error ? error.message : "Sheetwrite datasource-request failed",
-                { cause: error, context },
-              );
+                  "datasource-request-failed",
+                  "datasource-request",
+                  error instanceof Error ? error.message : "Sheetwrite datasource-request failed",
+                  { cause: error, context },
+                );
           for (const fn of this.listeners["datasource-error"]) {
             fn({ request, error: failure });
           }
@@ -3173,9 +3173,9 @@ export class GridImpl implements Grid {
         const text_height = rotation
           ? turnedTextSize(context, text, rotation, font_size).height
           : layoutTextLines(context, text, Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING))
-            .length *
-          font_size *
-          1.2;
+              .length *
+            font_size *
+            1.2;
         required = Math.max(required, Math.ceil(text_height + 8));
       }
       required_heights[required_index] = required;
@@ -4455,12 +4455,12 @@ export class GridImpl implements Grid {
       z === 1
         ? base
         : {
-          ...base,
-          rowHeight: base.rowHeight * z,
-          headerHeight: base.headerHeight * z,
-          rowHeaderWidth: base.rowHeaderWidth * z,
-          font: scale_font_px(base.font, z),
-        };
+            ...base,
+            rowHeight: base.rowHeight * z,
+            headerHeight: base.headerHeight * z,
+            rowHeaderWidth: base.rowHeaderWidth * z,
+            font: scale_font_px(base.font, z),
+          };
     this.theme = this.with_adaptive_gutter(scaled, this.sheet().rowCount);
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
@@ -5245,7 +5245,7 @@ export class GridImpl implements Grid {
         const span = this.selected_columns();
         this.hideColumns(
           cols ??
-          (span ? Array.from({ length: span.count }, (_, index) => span.first + index) : []),
+            (span ? Array.from({ length: span.count }, (_, index) => span.first + index) : []),
         );
       },
       showColumns: (cols) => this.showColumns(cols),
@@ -5429,8 +5429,8 @@ export class GridImpl implements Grid {
           const cells = engine
             ? engine.captureResolvedCells(this.active_sheet, coordinates)
             : coordinates.map((coordinate) =>
-              this.store.getCell({ sheet: this.active_sheet, ...coordinate }),
-            );
+                this.store.getCell({ sheet: this.active_sheet, ...coordinate }),
+              );
           values = cells.map((cell) => cell.resolved);
         }
 

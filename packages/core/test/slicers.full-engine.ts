@@ -256,3 +256,37 @@ describe("worksheet timelines", () => {
     expect(grid.getPivotResult("report", "by-region")?.cells.at(-1)).toBe(21);
   });
 });
+
+/** Resolves once `ready` holds, checking after each task; fails after a second. */
+async function until(ready: () => boolean): Promise<void> {
+  const deadline = Date.now() + 1_000;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error("the slicer did not draw in time");
+    await Bun.sleep(5);
+  }
+}
+
+describe("a worksheet slicer's buttons", () => {
+  it("keep one item on a click, add one with Ctrl and clear with Clear Filter", async () => {
+    const grid = mount([SEGMENT_SLICER]);
+    const button = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>(".sheetwrite-slicer-item")].find(
+        (candidate) => candidate.textContent === label,
+      );
+    const selected = (label: string) => button(label)?.getAttribute("aria-selected") === "true";
+    await until(() => button("Retail") !== undefined);
+
+    button("Retail")?.click();
+    expect(filters_of(grid)[0]).toEqual([[{ field: SEGMENT, values: ["Retail"] }], []]);
+    await until(() => !selected("Online"));
+
+    // Both items kept is no filter, as Excel shows it.
+    button("Online")?.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true }));
+    expect(filters_of(grid)[0]).toEqual([[], []]);
+
+    button("Online")?.click();
+    await until(() => !selected("Retail"));
+    document.querySelector<HTMLButtonElement>('[aria-label="Clear Filter (Alt+C)"]')?.click();
+    expect(filters_of(grid)[0]).toEqual([[], []]);
+  });
+});

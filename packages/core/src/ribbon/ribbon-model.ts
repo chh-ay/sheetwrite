@@ -174,10 +174,10 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset][] = [
  */
 const turn_text =
   (rotation: CellTextRotation) =>
-    (grid: Grid): void =>
-      grid.actions.setTextRotation(
-        grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
-      );
+  (grid: Grid): void =>
+    grid.actions.setTextRotation(
+      grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
+    );
 
 /** Excel's Home › Alignment › Orientation. */
 const orientation: RibbonMenuSpec = {
@@ -382,14 +382,14 @@ const table: RibbonButtonSpec = {
 /** Inserts a chart of `kind` from the selection; the panel code loads on first use. */
 const insert_chart_of =
   (kind: ChartKind) =>
-    async (grid: Grid): Promise<boolean> =>
-      (await loadPanels(grid)).insertChart(grid, kind);
+  async (grid: Grid): Promise<boolean> =>
+    (await loadPanels(grid)).insertChart(grid, kind);
 
 /** Insert › Charts › PivotChart inserts a chart of `kind` over a dashboard or worksheet pivot. */
 const insert_pivot_chart_of =
   (kind: ChartKind) =>
-    async (grid: Grid): Promise<boolean> =>
-      (await loadPanels(grid)).insertPivotChart(grid, kind);
+  async (grid: Grid): Promise<boolean> =>
+    (await loadPanels(grid)).insertPivotChart(grid, kind);
 
 /** Insert › Dashboard › KPI Card opens the measure picker. */
 const insert_kpi = async (grid: Grid): Promise<void> => (await loadPanels(grid)).openKpiPanel(grid);

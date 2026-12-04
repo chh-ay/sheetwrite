@@ -277,8 +277,7 @@ export class ObjectLayer {
     const entry = key === null ? undefined : this.entries.get(key);
     const next_key = entry ? object_key(entry.object) : null;
     if (next_key !== this.selected_key) {
-      const previous =
-        this.selected_key === null ? undefined : this.entries.get(this.selected_key);
+      const previous = this.selected_key === null ? undefined : this.entries.get(this.selected_key);
       if (previous) show_selected(previous, false);
       this.selected_key = next_key;
       if (entry) show_selected(entry, true);
@@ -688,8 +687,8 @@ export class ObjectLayer {
         DRAG_THRESHOLD,
         was_selected
           ? () => {
-            if (this.entries.get(key) === entry) this.open_menu(entry, x, y);
-          }
+              if (this.entries.get(key) === entry) this.open_menu(entry, x, y);
+            }
           : null,
       );
     }

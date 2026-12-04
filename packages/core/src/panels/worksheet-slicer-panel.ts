@@ -35,7 +35,9 @@ const CASCADE = 24;
 function focus_pivot(grid: Grid): { sheet: string; pivot: PivotDefinition } | null {
   const placed = selectedPivot(grid);
   if (placed === null) return null;
-  const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === placed.range.sheet);
+  const sheet = grid.store
+    .getWorkbook()
+    .sheets.find((candidate) => candidate.id === placed.range.sheet);
   const pivot = sheet?.pivots?.find((candidate) => candidate.id === placed.id);
   return sheet && pivot ? { sheet: sheet.id, pivot } : null;
 }
@@ -50,7 +52,11 @@ function free_name(base: string, taken: Set<string>): string {
 
 /** Whether `field` of `pivot` holds dates, as Excel offers a timeline only for a date field. */
 function is_date_field(grid: Grid, pivot: PivotDefinition, field: number): boolean {
-  const formats = storeEngine(grid.store)?.pivotAxisFormats({ ...pivot, rows: [field], columns: [] });
+  const formats = storeEngine(grid.store)?.pivotAxisFormats({
+    ...pivot,
+    rows: [field],
+    columns: [],
+  });
   return numberFormatDateKind(formats?.rows[0]) === "date";
 }
 
@@ -69,9 +75,11 @@ export function insertSlicerPanel(grid: Grid, kind: SheetSlicer["kind"]): GridPa
       const focus = focus_pivot(grid);
       const status = panelStatus();
       const fields = focus
-        ? storeEngine(grid.store)
-          ?.getPivotFields(focus.sheet, focus.pivot.id)
-          .filter((field) => kind === "slicer" || is_date_field(grid, focus.pivot, field.index)) ?? []
+        ? (storeEngine(grid.store)
+            ?.getPivotFields(focus.sheet, focus.pivot.id)
+            .filter(
+              (field) => kind === "slicer" || is_date_field(grid, focus.pivot, field.index),
+            ) ?? [])
         : [];
       const section = panelSection(focus?.pivot.name ?? title);
       for (const field of fields) {
@@ -127,7 +135,7 @@ export function insertSlicerPanel(grid: Grid, kind: SheetSlicer["kind"]): GridPa
         grid.openPanel(null);
       });
       body.appendChild(form);
-      return () => { };
+      return () => {};
     },
   };
 }
@@ -175,7 +183,7 @@ export function reportConnectionsPanel(grid: Grid, slicer: SheetSlicer): GridPan
         grid.openPanel(null);
       });
       body.appendChild(form);
-      return () => { };
+      return () => {};
     },
   };
 }
@@ -201,7 +209,10 @@ export function slicerSettingsPanel(grid: Grid, slicer: SheetSlicer): GridPanel 
       const header = panelCheckbox("Display header", slicer.showHeader !== false);
       form.append(name.element, caption.element, header.element);
 
-      const descending = panelCheckbox("Descending (Z to A)", slicer.kind === "slicer" && slicer.descending === true);
+      const descending = panelCheckbox(
+        "Descending (Z to A)",
+        slicer.kind === "slicer" && slicer.descending === true,
+      );
       const no_data = NO_DATA_CHOICES.map((choice) => {
         const option = panelCheckbox(
           choice.label,
@@ -236,7 +247,9 @@ export function slicerSettingsPanel(grid: Grid, slicer: SheetSlicer): GridPanel 
         else changed.caption = text;
         if (changed.kind === "slicer") {
           changed.descending = descending.box.checked;
-          const picked = form.querySelector<HTMLInputElement>("input[name=itemsWithNoData]:checked");
+          const picked = form.querySelector<HTMLInputElement>(
+            "input[name=itemsWithNoData]:checked",
+          );
           changed.itemsWithNoData = (picked?.value ?? "dim") as SlicerItemsWithNoData;
         }
         const result = grid.setSlicer(changed, owner.sheet);
@@ -248,7 +261,7 @@ export function slicerSettingsPanel(grid: Grid, slicer: SheetSlicer): GridPanel 
         grid.openPanel(null);
       });
       body.appendChild(form);
-      return () => { };
+      return () => {};
     },
   };
 }

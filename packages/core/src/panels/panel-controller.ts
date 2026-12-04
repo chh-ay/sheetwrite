@@ -50,17 +50,17 @@ import {
 type OpenPanel =
   | { readonly kind: "chart" | "pivot"; readonly sheet: SheetId; readonly id: string }
   | {
-    readonly kind:
-    | "explain"
-    | "names"
-    | "queries"
-    | "links"
-    | "dataModel"
-    | "measures"
-    | "history"
-    | "slicer"
-    | "kpi";
-  };
+      readonly kind:
+        | "explain"
+        | "names"
+        | "queries"
+        | "links"
+        | "dataModel"
+        | "measures"
+        | "history"
+        | "slicer"
+        | "kpi";
+    };
 
 interface PanelState {
   icons: IconOverrides | undefined;
@@ -158,7 +158,9 @@ export function openDataModelPanel(grid: Grid): void {
  * worksheet; Insert › Filters › Timeline: its date fields.
  */
 export function openSlicerPanel(grid: Grid, kind: SheetSlicer["kind"] = "slicer"): void {
-  const panel = isDashboard(grid.store.getWorkbook().sheets.find((sheet) => sheet.id === grid.getActiveSheet()))
+  const panel = isDashboard(
+    grid.store.getWorkbook().sheets.find((sheet) => sheet.id === grid.getActiveSheet()),
+  )
     ? slicerPanel(grid, grid.getActiveSheet())
     : insertSlicerPanel(grid, kind);
   open_slicer_panel(grid, panel);
@@ -491,11 +493,11 @@ export function insertPivot(
     new_sheet === null
       ? grid.setPivot(pivot, anchor.sheet)
       : grid.applyTransaction({
-        patches: [
-          { op: "addSheet", sheet: new_sheet },
-          { op: "setPivot", sheet: new_sheet.id, pivot },
-        ],
-      });
+          patches: [
+            { op: "addSheet", sheet: new_sheet },
+            { op: "setPivot", sheet: new_sheet.id, pivot },
+          ],
+        });
   const message = rejectionMessage(result);
   if (message !== null) return message;
 

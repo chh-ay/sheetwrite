@@ -14,8 +14,8 @@ import { dateToSerial, serialToDate } from "./date-serial.js";
 import { iconNode } from "./icons/resolve.js";
 import { formatNumber } from "./number-format.js";
 import { scalarLabel } from "./panels/pivot-model.js";
-import { slicerPivots, slicerSelection, timelineSelection } from "./slicers.js";
 import { applySlicerStyle } from "./slicer-style.js";
+import { slicerPivots, slicerSelection, timelineSelection } from "./slicers.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
@@ -159,12 +159,16 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
       // Excel dims an item no row has under the other filters; it stays selectable.
       if (!item.hasData) button.dataset.empty = "";
       button.addEventListener("click", (event) =>
-        choose(next_selection(items, kept, item.value, multi_select || event.ctrlKey || event.metaKey)),
+        choose(
+          next_selection(items, kept, item.value, multi_select || event.ctrlKey || event.metaKey),
+        ),
       );
       list.appendChild(button);
     }
     host.replaceChildren(
-      ...(current.showHeader === false ? [] : [header(caption_of(context, current), [multi, clear])]),
+      ...(current.showHeader === false
+        ? []
+        : [header(caption_of(context, current), [multi, clear])]),
       list,
     );
   };
@@ -227,7 +231,11 @@ function month_serial(year: number, month: number): number {
  * The periods of a timeline from the day `first` through the day `last`,
  * whole periods of `level`, as Excel's band shows them.
  */
-export function timelinePeriods(first: number, last: number, level: TimelineLevel): TimelinePeriod[] {
+export function timelinePeriods(
+  first: number,
+  last: number,
+  level: TimelineLevel,
+): TimelinePeriod[] {
   const periods: TimelinePeriod[] = [];
   if (level === "days") {
     for (let day = Math.floor(first); day <= Math.floor(last); day++) {
@@ -237,9 +245,7 @@ export function timelinePeriods(first: number, last: number, level: TimelineLeve
         start: day,
         end: day,
         label: String(date.getUTCDate()),
-        group: starts_month
-          ? `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`
-          : null,
+        group: starts_month ? `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}` : null,
       });
     }
     return periods;
@@ -273,14 +279,19 @@ export function timelinePeriods(first: number, last: number, level: TimelineLeve
 }
 
 /** Excel's selection label: the first and last period of the span, or All Periods. */
-function span_label(span: { start: number; end: number } | undefined, level: TimelineLevel): string {
+function span_label(
+  span: { start: number; end: number } | undefined,
+  level: TimelineLevel,
+): string {
   if (span === undefined) return "All Periods";
   const from = serialToDate(span.start);
   const to = serialToDate(span.end);
   const day = (date: Date) =>
     `${LONG_MONTHS[date.getUTCMonth()]?.slice(0, 3)} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
-  const month = (date: Date) => `${LONG_MONTHS[date.getUTCMonth()]?.slice(0, 3)} ${date.getUTCFullYear()}`;
-  const quarter = (date: Date) => `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
+  const month = (date: Date) =>
+    `${LONG_MONTHS[date.getUTCMonth()]?.slice(0, 3)} ${date.getUTCFullYear()}`;
+  const quarter = (date: Date) =>
+    `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
   const year = (date: Date) => String(date.getUTCFullYear());
   const name = { days: day, months: month, quarters: quarter, years: year }[level];
   const first = name(from);
@@ -325,7 +336,12 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
       const picker = document.createElement("select");
       picker.className = "sheetwrite-timeline-level";
       picker.setAttribute("aria-label", "Time Level");
-      for (const option of LEVELS) picker.add(new Option(option.label, option.value));
+      for (const { value, label } of LEVELS) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        picker.appendChild(option);
+      }
       picker.value = level;
       picker.disabled = context.readOnly();
       picker.addEventListener("change", () =>

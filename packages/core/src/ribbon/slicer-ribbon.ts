@@ -6,9 +6,9 @@ import { selectedSlicerOf } from "../grid-dialogs.js";
 import { loadPanels } from "../panels/panel-loader.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
 import { applySlicerStyle } from "../slicer-style.js";
-import type { ApplyTransactionResult } from "../types/transaction.js";
 import type { Grid } from "../types/grid.js";
 import type { SheetSlicer, Slicer, Timeline } from "../types/slicer.js";
+import type { ApplyTransactionResult } from "../types/transaction.js";
 import type {
   RibbonButtonSpec,
   RibbonCheckSpec,
@@ -42,7 +42,10 @@ export const INSERT_TIMELINE: RibbonButtonSpec = {
 };
 
 /** Save the selected slicer or timeline with `change`; null when none is selected. */
-function save(grid: Grid, change: (slicer: SheetSlicer) => SheetSlicer): ApplyTransactionResult | null {
+function save(
+  grid: Grid,
+  change: (slicer: SheetSlicer) => SheetSlicer,
+): ApplyTransactionResult | null {
   const slicer = selectedSlicerOf(grid);
   return slicer === null ? null : grid.setSlicer(change(slicer));
 }
@@ -77,7 +80,9 @@ function length_field(
     apply: (grid, value) => {
       const pixels = pixels_of(value);
       if (pixels === null) return BAD_NUMBER;
-      return save(grid, (slicer) => write(slicer, pixels))?.status === "rejected" ? BAD_NUMBER : null;
+      return save(grid, (slicer) => write(slicer, pixels))?.status === "rejected"
+        ? BAD_NUMBER
+        : null;
     },
   };
 }
@@ -162,14 +167,24 @@ function style_gallery(id: string, label: string, prefix: string): RibbonGallery
 }
 
 const size_fields = (prefix: string): RibbonFieldSpec[] => [
-  length_field(`${prefix}Height`, "Height", (slicer) => slicer.anchor.height, (slicer, height) => ({
-    ...slicer,
-    anchor: { ...slicer.anchor, height },
-  })),
-  length_field(`${prefix}Width`, "Width", (slicer) => slicer.anchor.width, (slicer, width) => ({
-    ...slicer,
-    anchor: { ...slicer.anchor, width },
-  })),
+  length_field(
+    `${prefix}Height`,
+    "Height",
+    (slicer) => slicer.anchor.height,
+    (slicer, height) => ({
+      ...slicer,
+      anchor: { ...slicer.anchor, height },
+    }),
+  ),
+  length_field(
+    `${prefix}Width`,
+    "Width",
+    (slicer) => slicer.anchor.width,
+    (slicer, width) => ({
+      ...slicer,
+      anchor: { ...slicer.anchor, width },
+    }),
+  ),
 ];
 
 /** A slicer's own field, of the selected one when it is a slicer. */
@@ -247,7 +262,7 @@ export const SLICER_TAB: RibbonTabSpec = {
             "slicerButtonHeight",
             "Height",
             (slicer) => slicer.buttonHeight ?? DEFAULT_BUTTON_HEIGHT,
-            (slicer, buttonHeight) => ({ ...slicer, buttonHeight }),
+            (slicer, height) => ({ ...slicer, buttonHeight: height }),
           ),
         ],
         [
@@ -255,7 +270,7 @@ export const SLICER_TAB: RibbonTabSpec = {
             "slicerButtonWidth",
             "Width",
             (slicer) => slicer.buttonWidth,
-            (slicer, buttonWidth) => ({ ...slicer, buttonWidth }),
+            (slicer, width) => ({ ...slicer, buttonWidth: width }),
           ),
         ],
       ],

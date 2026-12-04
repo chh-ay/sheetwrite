@@ -795,7 +795,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       ],
     ],
     // Multi-Select: a list with two items ticked and one left out.
-    ["multiSelect", ["m3.5 6.5 1.5 1.5 3-3M11 6.5h9.5", "m3.5 12 1.5 1.5 3-3M11 12h9.5", frame(3.5, 16, 4.5, 4.5), "M11 18.25h9.5"]],
+    [
+      "multiSelect",
+      [
+        "m3.5 6.5 1.5 1.5 3-3M11 6.5h9.5",
+        "m3.5 12 1.5 1.5 3-3M11 12h9.5",
+        frame(3.5, 16, 4.5, 4.5),
+        "M11 18.25h9.5",
+      ],
+    ],
     // Report Connections: a slicer wired to the two PivotTables it filters.
     [
       "reportConnections",
