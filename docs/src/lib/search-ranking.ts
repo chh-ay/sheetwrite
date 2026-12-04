@@ -38,10 +38,11 @@ export interface SearchEntry {
 
 /**
  * Pagefind's best pages that are ranked again. A guide titled with the query
- * can follow 30 API pages that name the same word ("charts" puts the Charts
- * guide 31st), so the pool is wider than the list.
+ * can follow dozens of API pages that name the same word ("charts" puts the
+ * Charts guide after the forty-odd chart API pages), so the pool is wider
+ * than the list.
  */
-export const RANKED_PAGES = 40;
+export const RANKED_PAGES = 60;
 /** Pages shown, each with up to three of its sections. */
 const SHOWN_PAGES = 8;
 /** Sections shown under each page. */

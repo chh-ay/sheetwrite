@@ -59,7 +59,10 @@ export function buildXlsxModel(
   for (const { row, cells } of projectedRows(projection, store, context)) {
     const output = new Array<XlsxModelCell | null>(columns.length).fill(null);
     for (const cell of cells) {
-      const value = cell.source.value.kind === "literal" ? cell.source.value.value : null;
+      const source = cell.source.value;
+      // A table model cell is a scalar, so a typed error carries its code's text.
+      const value =
+        source.kind === "literal" ? source.value : source.kind === "error" ? source.error : null;
       const style = cell.source.style;
       if (row === 0) {
         output[cell.col] = { value, ...(style ? { style: structuredClone(style) } : {}) };

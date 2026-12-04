@@ -31,6 +31,27 @@ export async function preloadGridUi(): Promise<void> {
   await Promise.all(GRID_UI_MODULES.map((module) => module.load()));
 }
 
+/**
+ * Whether the sheet tabs are part of the grid's first frame, so the frame
+ * waits for their code when it has not arrived: for a workbook with several
+ * sheets, or `tabs: true`. A single sheet's tabs then load at idle.
+ */
+export function tabsShowAtOnce(sheetCount: number, tabs: boolean | undefined): boolean {
+  return tabs === true || (tabs !== false && sheetCount > 1);
+}
+
+/**
+ * Load the tabs' code with the engine (`initSheetwrite`), in a browser, so a
+ * grid made after it has its tabs in its first frame. The engine takes far
+ * longer; a page whose grids show no tabs fetches a few KB off the critical
+ * path. Settles when the code is here, or when its load failed (reported:
+ * the grid tries again on first use).
+ */
+export async function preloadSheetTabs(): Promise<void> {
+  if (typeof document === "undefined" || sheetTabsModule.loaded) return;
+  await sheetTabsModule.load().catch((error: unknown) => reportError(error));
+}
+
 /** Wait for idle time after paint before an idle preload; at most this long. */
 const IDLE_PRELOAD_TIMEOUT_MS = 2000;
 

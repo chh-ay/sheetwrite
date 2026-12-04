@@ -864,6 +864,9 @@ function pivot_from_xml(
 
   const row_grand_totals = xmlAttribute(table, "rowGrandTotals");
   const col_grand_totals = xmlAttribute(table, "colGrandTotals");
+  // OOXML's defaults: useAutoFormatting off, preserveFormatting on.
+  const autofits = xmlBoolean(xmlAttribute(table, "useAutoFormatting") ?? "0");
+  const preserves = xmlBoolean(xmlAttribute(table, "preserveFormatting") ?? "1");
   const enable_drill = xmlAttribute(table, "enableDrill");
   return {
     pivot: {
@@ -907,6 +910,8 @@ function pivot_from_xml(
         ? { enableShowDetails: false }
         : {}),
       ...style_of(xmlChild(table, "pivotTableStyleInfo")),
+      ...(autofits ? {} : { autofitColumns: false }),
+      ...(preserves ? {} : { preserveFormatting: false }),
     },
     body,
     output,
@@ -1357,6 +1362,7 @@ function new_plan(
   pivot: PivotDefinition,
   source: WriteSource,
   with_fields: boolean,
+  more_items: ReadonlySet<number> = new Set(),
 ): WritePlan {
   // Base fields of Group Selections and of Show Values As list their items too.
   const itemized = new Set([
@@ -1367,6 +1373,7 @@ function new_plan(
     ...pivot.values.flatMap((value) =>
       "field" in value ? (value.showValuesAs?.baseField ?? []) : [],
     ),
+    ...more_items,
   ]);
   return {
     owner,
@@ -1912,7 +1919,7 @@ function pivot_table_xml(
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}" useAutoFormatting="1" itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${tabular ? ' compact="0" compactData="0"' : ""}${pivot.columnTotals === false ? ' rowGrandTotals="0"' : ""}${pivot.rowTotals === false ? ' colGrandTotals="0"' : ""}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the
@@ -2044,6 +2051,17 @@ export interface PivotWrite {
   readonly pivotCacheIds: ReadonlyMap<string, number>;
 }
 
+/** What a save adds to its pivots beyond their definitions. */
+export interface PivotWriteInput {
+  /** The current output of each pivot, written as cells for a pivot kept in metadata. */
+  readonly outputs?: readonly DashboardExport[];
+  /**
+   * More source fields whose items each pivot's cache lists, by pivot ID: the
+   * fields of the slicers connected to it, whose items index the cache's.
+   */
+  readonly itemizedFields?: ReadonlyMap<string, ReadonlySet<number>>;
+}
+
 /**
  * Build the native parts of every writable pivot. Returns undefined without
  * pivots, so a workbook without pivots pays one check per sheet. Each pivot
@@ -2054,7 +2072,7 @@ export function preparePivots(
   ordered: readonly SheetSnapshot[],
   styles: StylesRegistry,
   context: XlsxCodecContext,
-  outputs: readonly DashboardExport[] = [],
+  { outputs = [], itemizedFields: itemized_fields }: PivotWriteInput = {},
 ): PivotWrite | undefined {
   if (!ordered.some((sheet) => (sheet.pivots?.length ?? 0) > 0)) return undefined;
 
@@ -2099,7 +2117,7 @@ export function preparePivots(
         keep_in_metadata(sheet, pivot, blocker ?? "its source is missing");
         continue;
       }
-      plans.push(new_plan(sheet, pivot, source, true));
+      plans.push(new_plan(sheet, pivot, source, true, itemized_fields?.get(pivot.id)));
     }
   }
   scan_sources(plans, context);
