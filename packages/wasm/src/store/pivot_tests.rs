@@ -51,9 +51,10 @@ pub(super) type FirstValueFilter = (usize, u32, f64);
 /// ...colFields, nValues, ...(field, aggregation, name), nFilters,
 /// ...(field, nValues, ...(kind, value)), nSort, ...(axis, field,
 /// descending), flags, nLabelFilters, ...(field, op, kind, value, kind,
-/// value), nValueFilters, ...(field, slot, op, first, second)]`. The source
-/// is a range from A1 whose row 0 holds the field headers; every value field
-/// reads `value_field` without a custom name.
+/// value), nValueFilters, ...(field, slot, op, first, second), calculations,
+/// nDateFilters, ...(field, start, end)]`. The source is a range from A1
+/// whose row 0 holds the field headers; every value field reads
+/// `value_field` without a custom name.
 pub(super) struct PivotPayload<'a> {
     /// Index of the pivot id in the strings sent alongside.
     pub(super) id: u32,
@@ -78,6 +79,8 @@ pub(super) struct PivotPayload<'a> {
     /// The groups, calculated fields, Show Values As and value sorts, as
     /// wire numbers.
     pub(super) calculations: &'a [f64],
+    /// Date filters: `(field, first day, last day)`.
+    pub(super) date_filters: &'a [(usize, f64, f64)],
 }
 
 /// No groups, calculated fields, Show Values As or value sorts.
@@ -101,6 +104,7 @@ impl Default for PivotPayload<'_> {
             label_filters: &[],
             value_filters: &[],
             calculations: &NO_CALCULATIONS,
+            date_filters: &[],
         }
     }
 }
@@ -155,6 +159,10 @@ impl PivotPayload<'_> {
             numbers.extend([field as f64, 0.0, f64::from(op), first, 0.0]);
         }
         numbers.extend(self.calculations);
+        numbers.push(self.date_filters.len() as f64);
+        for &(field, start, end) in self.date_filters {
+            numbers.extend([field as f64, start, end]);
+        }
         numbers
     }
 }
@@ -247,6 +255,72 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
         assert!(small.0 > 0 && small.1 > 0, "{edit}: the pivot updated");
         assert!(small.0 < WORK_FIXTURE_ROWS[0], "{edit}: no rebuild");
         assert_eq!(small, large, "{edit}: work per fixture size");
+    }
+}
+
+/// A slicer or timeline click changes only a pivot's row filters (#1068):
+/// the cache keeps its groups and moves the rows the new filters add or
+/// drop, and the output matches a pivot built with those filters. Row `r`
+/// of the fixture sells `r`, so a date filter on Sales keeps a run of rows.
+#[test]
+fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
+    const ROWS: usize = 60;
+    let all_quarters: [f64; 3] = [0.0, 1.0, 2.0];
+    let two_quarters: [f64; 2] = [0.0, 1.0];
+    // Each case's filters and grand total: quarters 0 and 1 of rows 1 to 60
+    // (two quarter columns), or every quarter of rows 10 to 20.
+    let cases: [(&str, &[(usize, &[f64])], &[(usize, f64, f64)], &str, usize); 2] = [
+        ("keep-list", &[(QUARTER, &two_quarters)], &[], "1220", 3),
+        (
+            "date range",
+            &[(QUARTER, &all_quarters)],
+            &[(SALES, 10.0, 20.0)],
+            "165",
+            4,
+        ),
+    ];
+    for (case, filters, date_filters, total, total_col) in cases {
+        let (mut store, source, output) = fixture(ROWS);
+        let first = PivotPayload {
+            filters: &[(QUARTER, &all_quarters)],
+            ..fixture_pivot(source, ROWS, &[SUM])
+        };
+        assert!(store.set_pivots(output, &first.numbers(), vec!["pivot".into()]));
+        store.recompute(output);
+        let built = store.pivot_aggregate_updates(output, 0);
+
+        let changed = PivotPayload {
+            filters,
+            date_filters,
+            ..fixture_pivot(source, ROWS, &[SUM])
+        };
+        assert!(store.set_pivots(output, &changed.numbers(), vec!["pivot".into()]));
+        store.recompute(output);
+        // A rebuild would restart the count below the first build's.
+        let updates = store.pivot_aggregate_updates(output, 0);
+        assert!(updates > built, "{case}: no rebuild");
+        assert_eq!(
+            shown(&store, output, 4, total_col),
+            total,
+            "{case}: grand total"
+        );
+
+        let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+        let rebuilt = PivotPayload {
+            source: fresh_source,
+            ..changed
+        };
+        assert!(fresh.set_pivots(fresh_output, &rebuilt.numbers(), vec!["pivot".into()]));
+        fresh.recompute(fresh_output);
+        for row in 0..6 {
+            for col in 0..5 {
+                assert_eq!(
+                    shown(&store, output, row, col),
+                    shown(&fresh, fresh_output, row, col),
+                    "{case}: cell ({row}, {col})"
+                );
+            }
+        }
     }
 }
 

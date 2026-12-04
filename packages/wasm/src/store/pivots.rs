@@ -25,8 +25,9 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, LabelFilter, PivotCache, PivotDefinition, PivotFilter, PivotLayout,
-    PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    source_fields, Aggregation, DateFilter, LabelFilter, PivotCache, PivotDefinition, PivotFilter,
+    PivotLayout, PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE,
+    GROUP_FIELD_BASE,
 };
 use crate::pivot_calc::CalculatedField;
 use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
@@ -91,6 +92,7 @@ const GROUP_NUMBERS: usize = 4;
 const CALCULATED_NUMBERS: usize = 2;
 const SHOW_AS_NUMBERS: usize = 5;
 const VALUE_SORT_NUMBERS: usize = 5;
+const DATE_FILTER_NUMBERS: usize = 3;
 
 /// Grouping kinds on the wire.
 const GROUP_DATES: u32 = 0;
@@ -217,12 +219,14 @@ impl Payload<'_> {
         let calculated = self.calculated_fields()?;
         self.show_values_as(&mut values, &rows, &columns)?;
         let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
+        let date_filters = self.date_filters()?;
 
         let definition = PivotDefinition {
             rows,
             columns,
             values,
             filters,
+            date_filters,
             label_filters,
             value_filters,
             row_descending,
@@ -372,6 +376,19 @@ impl Payload<'_> {
                 let op = self.index()?;
                 let operands = [self.filter_value()?, self.filter_value()?];
                 LabelFilter::new(field, op, operands)
+            })
+            .collect()
+    }
+
+    /// Date filters, after the sorts by value: a field and the serials of
+    /// its first and last day.
+    fn date_filters(&mut self) -> Option<Vec<DateFilter>> {
+        let count = self.trailing_count(DATE_FILTER_NUMBERS)?;
+        (0..count)
+            .map(|_| {
+                let field = self.index()? as usize;
+                let (start, end) = (self.number()?, self.number()?);
+                (start <= end).then_some(DateFilter { field, start, end })
             })
             .collect()
     }
@@ -793,13 +810,15 @@ struct Pending {
     headers: bool,
     /// Its output was cut, or a blocker of its attempt changed.
     readmit: bool,
+    /// The definition's row filters changed and its cache has the old ones.
+    refilter: bool,
     /// Changed source data rows, unsorted, possibly repeated.
     rows: Vec<u32>,
 }
 
 impl Pending {
     fn is_empty(&self) -> bool {
-        !self.rebuild && !self.headers && !self.readmit && self.rows.is_empty()
+        !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
     }
 
     /// Marks the work done, keeping the row buffer's capacity for the next
@@ -808,6 +827,7 @@ impl Pending {
         self.rebuild = false;
         self.headers = false;
         self.readmit = false;
+        self.refilter = false;
         self.rows.clear();
     }
 }
@@ -833,6 +853,16 @@ struct Pivot {
 }
 
 impl Pivot {
+    /// Whether `next` changes only the row filters of this pivot, so its
+    /// cache can take them with [`PivotCache::refilter`]. Value filters rank
+    /// every item, so a pivot with them is rebuilt.
+    fn refilters_to(&self, next: &SheetPivot) -> bool {
+        self.saved.source == next.source
+            && self.saved.anchor == next.anchor
+            && next.definition.value_filters.is_empty()
+            && self.saved.definition.same_but_row_filters(&next.definition)
+    }
+
     fn new(saved: SheetPivot) -> Self {
         Self {
             saved,
@@ -1056,6 +1086,16 @@ impl CellStore {
                 .and_then(Option::take);
             match kept {
                 Some(pivot) if pivot.saved == definition => next.push(pivot),
+                // A slicer click: the cache takes the new filters and moves
+                // only the rows they add or drop.
+                Some(mut pivot) if pivot.refilters_to(&definition) => {
+                    pivot.saved = definition;
+                    pivot.pending.refilter = true;
+                    self.sheets[sheet]
+                        .formulas
+                        .mark_cell_dirty(pivot.saved.anchor);
+                    next.push(pivot);
+                }
                 kept => {
                     if let Some(old) = kept.filter(|old| old.saved.anchor != definition.anchor) {
                         self.remove_pivot_output(sheet, old.saved.anchor);
@@ -1716,6 +1756,9 @@ impl CellStore {
             {
                 if pending.headers {
                     cache.update_headers(&source);
+                }
+                if pending.refilter {
+                    cache.refilter(&pivot.saved.definition, &source);
                 }
 
                 pending.rows.sort_unstable();
