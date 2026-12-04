@@ -1,5 +1,8 @@
+import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
+import { conditionalDraw } from "./conditional-draw-slot.js";
+import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
@@ -261,18 +264,49 @@ function with_font_family(font: string, family: string): string {
 }
 
 /**
- * Where a cell's text sits: its own alignment, else Excel's General rule,
- * which centres logical values and right-aligns numbers, dates included,
- * whatever the column type (and every value of a number or currency column).
+ * Text whose first letter is in a right-to-left script. Excel's Context
+ * reading order takes a cell's direction from its first strong character;
+ * digits, spaces and punctuation are weak and skipped.
+ */
+const RIGHT_TO_LEFT_START =
+  /^\P{L}*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}]/u;
+
+/**
+ * The alignment that shows at the same screen side once a frame is mirrored.
+ * The others are laid out by excel-text-layout.ts, which paints in the
+ * cell's own unmirrored space.
+ */
+const MIRRORED_ALIGN: Readonly<Record<CellAlign, CellAlign>> = {
+  left: "right",
+  center: "center",
+  right: "left",
+  fill: "fill",
+  justify: "justify",
+  centerAcrossSelection: "centerAcrossSelection",
+  distributed: "distributed",
+};
+
+/**
+ * The screen side a cell's text sits at: its own alignment, which Excel
+ * keeps on that side of a right-to-left sheet too, else Excel's General
+ * rule. General centres logical values, puts numbers (dates included,
+ * whatever the column type, and every value of a number or currency column)
+ * at the sheet's far side, right or, on a right-to-left sheet, left, and
+ * aligns text by its own direction whatever the sheet's: left-to-right text
+ * left, right-to-left text right.
  */
 export function cellAlign(
   style: Pick<CellStyle, "align">,
   value: CellScalar,
   type: CellFormat | undefined,
+  rightToLeft = false,
 ): CellAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
-  return typeof value === "number" || type === "number" || type === "currency" ? "right" : "left";
+  if (typeof value === "number" || type === "number" || type === "currency") {
+    return rightToLeft ? "left" : "right";
+  }
+  return typeof value === "string" && RIGHT_TO_LEFT_START.test(value) ? "right" : "left";
 }
 
 /**
@@ -535,24 +569,37 @@ function fill_aligned_text(
   w: number,
   cy: number,
   pad: number,
+  mirror_dpr: number,
 ): void {
-  if (align === "right") {
-    ctx.textAlign = "right";
-    ctx.fillText(text, x + w - pad, cy);
-  } else if (align === "center") {
-    ctx.textAlign = "center";
-    ctx.fillText(text, x + w / 2, cy);
-  } else {
-    ctx.textAlign = "left";
-    ctx.fillText(text, x + pad, cy);
+  const side = align === "right" ? "right" : align === "center" ? "center" : "left";
+  const anchor = side === "right" ? x + w - pad : side === "center" ? x + w / 2 : x + pad;
+  if (mirror_dpr === 0) {
+    ctx.textAlign = side;
+    ctx.fillText(text, anchor, cy);
+    return;
   }
+
+  // A frame the screen mirrors draws its text mirrored about the anchor, so
+  // it reads as usual over the same box.
+  ctx.textAlign = side === "right" ? "left" : side === "left" ? "right" : "center";
+  ctx.setTransform(-mirror_dpr, 0, 0, mirror_dpr, 2 * anchor * mirror_dpr, 0);
+  ctx.fillText(text, anchor, cy);
+  ctx.setTransform(mirror_dpr, 0, 0, mirror_dpr, 0, 0);
 }
+
+/** Below the "middle" text origin, in ems: Excel's underline, and its lower accounting underline. */
+const UNDERLINE_EM = 0.4;
+const ACCOUNTING_UNDERLINE_EM = 0.6;
+/** From one line of a double underline to the other, in CSS pixels. */
+const DOUBLE_UNDERLINE_GAP = 2;
 
 /**
  * Draw underline and/or strikethrough for a drawn text run. Called only when the
  * resolved style requests a decoration, so the `measureText` and regex cost stay
  * off the undecorated hot path. Each line is a 1px filled rect spanning the glyph
  * run and reuses the current fill (already set to the text color by the caller).
+ * Excel's accounting underlines sit lower and span the cell's width between its
+ * paddings; the double ones draw two lines.
  */
 function paint_text_decoration(
   ctx: Ctx,
@@ -573,10 +620,16 @@ function paint_text_decoration(
   else if (align === "center") left = x + w / 2 - run_width / 2;
   else left = x + pad;
 
-  paint_decoration_run(ctx, style, left, run_width, cy, font_px);
+  paint_decoration_run(ctx, style, left, run_width, cy, font_px, {
+    left: x + pad,
+    width: w - pad * 2,
+  });
 }
 
-/** Underline and strikethrough of a run `run_width` wide from `left`, on the line at `cy`. */
+/**
+ * Underline and strikethrough of a run `run_width` wide from `left`, on the line
+ * at `cy`. Accounting underlines span the cell's text area, `span`, not the run.
+ */
 function paint_decoration_run(
   ctx: Ctx,
   style: CellStyle,
@@ -584,12 +637,23 @@ function paint_decoration_run(
   run_width: number,
   cy: number,
   font_px: number,
+  span: { left: number; width: number },
 ): void {
   const effective_font_px = font_px || 12;
 
-  if (style.underline) {
+  const underline = style.underline;
+  if (underline) {
+    const accounting = underline === "singleAccounting" || underline === "doubleAccounting";
+    const line_left = accounting ? span.left : left;
+    const line_width = accounting ? span.width : run_width;
     // Just under the baseline, which sits ~0.4em below the "middle" text origin.
-    ctx.fillRect(left, Math.round(cy + effective_font_px * 0.4), run_width, 1);
+    const line_y = Math.round(
+      cy + effective_font_px * (accounting ? ACCOUNTING_UNDERLINE_EM : UNDERLINE_EM),
+    );
+    ctx.fillRect(line_left, line_y, line_width, 1);
+    if (underline === "double" || underline === "doubleAccounting") {
+      ctx.fillRect(line_left, line_y + DOUBLE_UNDERLINE_GAP, line_width, 1);
+    }
   }
 
   if (style.strikethrough) {
@@ -631,6 +695,8 @@ interface PaintState {
   borders: Map<CellBorder, number[]>;
   /** What excel-text-layout.ts needs from this frame; made by the first cell that uses it. */
   textFrame: TextFrame | undefined;
+  /** The device pixel ratio when the screen mirrors this frame (a right-to-left sheet), else 0. */
+  mirrorDpr: number;
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -1058,6 +1124,7 @@ export function paintFrame(
     textSpans: [],
     borders: new Map(),
     textFrame: undefined,
+    mirrorDpr: layout.rightToLeft ? dpr : 0,
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -1253,7 +1320,19 @@ export function paintFrame(
       const w = job_geometry[at + 2]!;
       const h = job_geometry[at + 3]!;
       const fill = style.backgroundColor;
-      if (fill) {
+      const gradient = style.gradientFill;
+      const pattern = style.patternStyle;
+      // A gradient or pattern cell paints its own fill and leaves a non-string
+      // fillStyle, so the next colour is set again.
+      if (gradient) {
+        paintGradientFill(ctx, gradient, x, cell_y, w, h);
+        state.lastFill = "";
+      } else if (
+        pattern &&
+        paintPatternFill(ctx, pattern, style.patternColor ?? theme.fg, fill, x, cell_y, w, h)
+      ) {
+        state.lastFill = "";
+      } else if (fill) {
         if (fill === run_fill && x === run_right && cell_y === run_y && h === run_h) {
           run_right = x + w;
         } else {
@@ -1298,7 +1377,7 @@ export function paintFrame(
     }
   }
   // Over every cell's fill, as Excel draws borders.
-  stroke_borders(ctx, state);
+  stroke_borders(ctx, state, theme.automaticBorder);
 
   // Gridlines are filled one-pixel rectangles, not stroked lines: a long
   // stroked line is not rasterized the same at every offset, so a line copied
@@ -1422,7 +1501,6 @@ export function paintFrame(
     ctx.rect(0, header_height, g, Math.max(0, height - header_height));
     ctx.clip();
     apply_font(ctx, state, theme.font);
-    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     for (let ri = 0; ri < n_rows; ri++) {
@@ -1443,7 +1521,7 @@ export function paintFrame(
         number - 1 >= filtered_rows.start &&
         number - 1 <= filtered_rows.end;
       apply_fill(ctx, state, listed ? theme.selectionBorder : theme.headerFg);
-      ctx.fillText(String(number), g / 2, cy);
+      fill_aligned_text(ctx, String(number), "center", 0, g, cy, 0, state.mirrorDpr);
     }
 
     ctx.restore();
@@ -1576,7 +1654,7 @@ function paint_cell_content(
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  effective: CellStyle,
+  effective: CellStyle & ConditionalPaint,
   x: number,
   y: number,
   w: number,
@@ -1590,17 +1668,39 @@ function paint_cell_content(
 ): void {
   const column = layout.columns[col];
 
+  const zoom = layout.zoom ?? 1;
+  // Data bars and icons: a window style carries them only once this thread
+  // has their drawing (`conditional-draw-slot.ts`). A bar lies over the
+  // fills and under the borders, which are stroked last.
+  const painter =
+    effective.conditionalBar || effective.conditionalIcon ? conditionalDraw.current : undefined;
+  if (effective.conditionalBar && painter) {
+    painter.paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
+  }
+
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
   if (custom?.dom || layout.domRendererColumns?.[col] === 1) return;
   if (custom?.canvas) {
     ctx.save();
     clip_cell(ctx, x, y, w, h);
+    // A host renderer draws its cell as on any sheet: a mirrored frame mirrors the cell back.
+    const mirror = state.mirrorDpr;
+    if (mirror !== 0) ctx.setTransform(-mirror, 0, 0, mirror, (2 * x + w) * mirror, 0);
     custom.canvas(ctx as CanvasRenderingContext2D, { value, x, y, w, h, theme, style: effective });
     ctx.restore();
     return;
   }
 
   if (value === null || value === "") return;
+
+  // An icon set's icon sits at the cell's left; the text keeps the rest.
+  if (effective.conditionalIcon && painter) {
+    painter.paintConditionalIcon(ctx, effective.conditionalIcon, [x, y, h], zoom);
+    const icon_w = painter.iconWidth(h, zoom);
+    x += icon_w;
+    w -= icon_w;
+  }
+  if (effective.hideValue) return;
 
   const effective_font = fontFor(theme, effective, layout.zoom ?? 1, state.fontCache);
   apply_font(ctx, state, effective_font);
@@ -1609,20 +1709,15 @@ function paint_cell_content(
   // Excel paints a number in its format section's color, such as `[Red]`, over the font color.
   const format_color =
     numeric && number_format !== undefined ? numberFormatColor(value, number_format) : undefined;
+  // Automatic text keeps its contrast with the fill: a gradient's first color, else the cell color.
+  const fill_color = effective.gradientFill?.stops[0]?.color ?? effective.backgroundColor;
   apply_fill(
     ctx,
     state,
     format_color ??
       effective.color ??
-      (effective.backgroundColor
-        ? text_on_fill(
-            ctx,
-            state,
-            state.cellTextOnFill,
-            effective.backgroundColor,
-            theme.fg,
-            theme.bg,
-          )
+      (fill_color
+        ? text_on_fill(ctx, state, state.cellTextOnFill, fill_color, theme.fg, theme.bg)
         : theme.fg),
   );
 
@@ -1631,9 +1726,10 @@ function paint_cell_content(
     return;
   }
 
-  const align = cellAlign(effective, value, column?.type);
+  // The frame lays out left to right, so on a mirrored one each side swaps.
+  const screen_align = cellAlign(effective, value, column?.type, layout.rightToLeft);
+  const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
   let text = cellDisplayText(value, number_format, column?.numberLocale);
-  const zoom = layout.zoom ?? 1;
   const font_px =
     effective.fontSize === undefined
       ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
@@ -1652,23 +1748,64 @@ function paint_cell_content(
   ) {
     if (excel_text_layout !== undefined) {
       state.textFrame ??= text_frame(ctx, state, theme, zoom);
-      excel_text_layout.paint(ctx, TEXT_PAINT_KIT, state.textFrame, {
-        style: effective,
-        align,
-        value,
-        text,
-        numberFormat: number_format,
-        numberLocale: column?.numberLocale,
-        x,
-        y,
-        w,
-        h,
-        textRight: text_right,
-        spillX: spill_x,
-        spillW: spill_w,
-        zoom,
-        fontPx: font_px,
-      });
+      const mirror = state.mirrorDpr;
+      if (mirror === 0) {
+        excel_text_layout.paint(ctx, TEXT_PAINT_KIT, state.textFrame, {
+          style: effective,
+          align,
+          value,
+          text,
+          numberFormat: number_format,
+          numberLocale: column?.numberLocale,
+          x,
+          y,
+          w,
+          h,
+          textRight: text_right,
+          spillX: spill_x,
+          spillW: spill_w,
+          zoom,
+          fontPx: font_px,
+        });
+        return;
+      }
+
+      // A mirrored frame mirrors the cell back about its middle, so the
+      // painter lays out the cell as on any sheet. A filter header's text
+      // box, which ends before the button on the layout's right, then
+      // starts after it.
+      const axis = 2 * x + w;
+      const box_x = text_right === undefined ? x : axis - text_right - cellPadding(zoom);
+      const frame = state.textFrame;
+      ctx.save();
+      ctx.setTransform(-mirror, 0, 0, mirror, axis * mirror, 0);
+      excel_text_layout.paint(
+        ctx,
+        TEXT_PAINT_KIT,
+        {
+          ...frame,
+          hideGridlines: (top, bottom, left, right) =>
+            frame.hideGridlines(top, bottom, axis - right, axis - left),
+        },
+        {
+          style: effective,
+          align: screen_align,
+          value,
+          text,
+          numberFormat: number_format,
+          numberLocale: column?.numberLocale,
+          x: box_x,
+          y,
+          w: x + w - box_x,
+          h,
+          textRight: undefined,
+          spillX: axis - spill_x - spill_w,
+          spillW: spill_w,
+          zoom,
+          fontPx: font_px,
+        },
+      );
+      ctx.restore();
       return;
     }
 
@@ -1713,7 +1850,7 @@ function paint_cell_content(
       const cy = first_cy + line * line_height;
       if (cy - line_height / 2 >= y + h) break;
       const line_text = lines[line]!;
-      fill_aligned_text(ctx, line_text, align, text_x, text_w, cy, pad);
+      fill_aligned_text(ctx, line_text, align, text_x, text_w, cy, pad, state.mirrorDpr);
       if (effective.underline || effective.strikethrough) {
         paint_text_decoration(ctx, effective, line_text, align, text_x, text_w, cy, font_px, pad);
       }
@@ -1743,7 +1880,7 @@ function paint_cell_content(
     // A filter header's text clips at its text box, the gap before the button.
     if (text_right !== undefined) text_clip_w = Math.min(text_clip_w, text_right - text_clip_x);
     clip_cell(ctx, text_clip_x, y, text_clip_w, h);
-    fill_aligned_text(ctx, text, align, text_x, text_w, cy, pad);
+    fill_aligned_text(ctx, text, align, text_x, text_w, cy, pad, state.mirrorDpr);
     // Record where the run spills past its cell, so no gridline is drawn
     // through it. A run too short to leave its cell is not measured.
     const may_spill = text_clip_x < x || text_clip_x + text_clip_w > x + w;
@@ -1869,7 +2006,9 @@ const TEXT_PAINT_KIT: TextPaintKit = {
   layoutLines: (ctx, text, width, max_lines) =>
     layout_text_lines_into(ctx, text, width, max_lines, []),
   blockTop: text_block_top,
-  fillAligned: fill_aligned_text,
+  // The painter draws in a cell's unmirrored space (see paint_cell_content).
+  fillAligned: (ctx, text, align, x, w, cy, pad) =>
+    fill_aligned_text(ctx, text, align, x, w, cy, pad, 0),
   decorate: paint_text_decoration,
   decorateRun: paint_decoration_run,
 };
@@ -1929,6 +2068,10 @@ function queue_borders(
   queue_line(state, b.bottom ?? b.all, x, y + h, x + w, y + h);
   queue_line(state, b.left ?? b.all, x, y, x, y + h);
   queue_line(state, b.right ?? b.all, x + w, y, x + w, y + h);
+  // Excel's diagonals run corner to corner in their one line.
+  const diagonal = b.diagonal;
+  if (diagonal?.down) queue_line(state, diagonal, x, y, x + w, y + h);
+  if (diagonal?.up) queue_line(state, diagonal, x, y + h, x + w, y);
 }
 
 function queue_line(
@@ -1949,17 +2092,17 @@ function queue_line(
  * Stroke the frame's queued border lines: one path per kind of line, by
  * colour, width and dash, however many style objects describe that kind.
  */
-function stroke_borders(ctx: Ctx, state: PaintState): void {
+function stroke_borders(ctx: Ctx, state: PaintState, automatic: string): void {
   if (state.borders.size === 0) return;
   const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
   for (const [side, lines] of state.borders) {
-    const key = `${side.color ?? "#000000"} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const key = `${side.color ?? automatic} ${side.width ?? 1} ${side.style ?? "solid"}`;
     const kind = kinds.get(key);
     if (kind === undefined) kinds.set(key, { side, runs: [lines] });
     else kind.runs.push(lines);
   }
   for (const { side, runs } of kinds.values()) {
-    ctx.strokeStyle = side.color ?? "#000000";
+    ctx.strokeStyle = side.color ?? automatic;
     ctx.lineWidth = side.width ?? 1;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
@@ -2045,10 +2188,12 @@ function paint_header(
           : theme.headerFg),
     );
 
-    const align = header_style?.align ?? "center";
+    const screen_align = header_style?.align ?? "center";
+    const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
     ctx.save();
     clip_cell(ctx, x, 0, w, h);
-    fill_aligned_text(ctx, column.header, align, x, w, cy, cellPadding(layout.zoom ?? 1));
+    const pad = cellPadding(layout.zoom ?? 1);
+    fill_aligned_text(ctx, column.header, align, x, w, cy, pad, state.mirrorDpr);
     ctx.restore();
   }
 

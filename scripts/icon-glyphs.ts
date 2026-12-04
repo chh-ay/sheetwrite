@@ -1044,5 +1044,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["selectPivotValues", [tint("M9 9h11v11H9Z"), PIVOT_GRID]],
     ["selectPivotLabels", [tint("M9 4h11v5H9ZM4 9h5v11H4Z"), PIVOT_GRID]],
     ["selectPivotEntire", [tint("M4 4h16v16H4Z"), PIVOT_GRID]],
+    // Sheet Right-to-Left: Freeze's dotted sheet with column A, tinted, at
+    // the right edge, and the columns running on to the left.
+    [
+      "sheetRightToLeft",
+      [
+        guide("M3 3h18v18H3Z"),
+        tint("M15.5 3H21v18h-5.5Z"),
+        "M15.5 3v18",
+        "M12.5 12h-7m2.5-2.5L5.5 12 8 14.5",
+      ],
+    ],
   ],
 ];

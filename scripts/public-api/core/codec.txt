@@ -23,7 +23,7 @@ variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
   8192
 
 variable MAX_CONDITIONAL_FORMAT_RULES
-  32
+  65536
 
 variable MAX_EXTERNAL_SHEET_AREA
   5000000
@@ -171,11 +171,19 @@ function chartPaletteStyle
 function colToA1
   (col: number): string
 
+function conditionalPredicateProblem
+  (value: Fields): string
+    | undefined
+
 function dateToSerial
   (date: Date): number
 
 function formatNumber
   (value: number | string, format?: string, locale?: string): string
+
+function iconSetSize
+  (name: unknown): number
+    | undefined
 
 function isCellFontFamily
   (value: string): boolean
@@ -195,11 +203,25 @@ function isSafeExternalHyperlink
 function isSheetwriteError
   (value: unknown): value is SheetwriteErrorEnvelope
 
+function isVisualPredicate
+  (when: ConditionalFormatPredicate): when is Extract<ConditionalFormatPredicate, {
+    kind: "colorScale"
+      | "dataBar"
+      | "iconSet";
+  }>
+
 function labelToCol
   (label: string): number
 
+function mapPredicateFormulas
+  (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
+
 function pivotValueNumberFormat
   (value: PivotValueField): string
+    | undefined
+
+function predicateFormula
+  (when: ConditionalFormatPredicate, row: number, col: number): string
     | undefined
 
 function rangeA1

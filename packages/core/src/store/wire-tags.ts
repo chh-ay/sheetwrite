@@ -46,9 +46,32 @@ export const CONDITIONAL_EQUAL_STRING = 3 as const;
 export const CONDITIONAL_EQUAL_EMPTY = 4 as const;
 export const CONDITIONAL_CONTAINS = 5 as const;
 export const CONDITIONAL_FORMULA = 6 as const;
+export const CONDITIONAL_TOP = 7 as const;
+export const CONDITIONAL_AVERAGE = 8 as const;
+export const CONDITIONAL_DUPLICATES = 9 as const;
+/** A colour scale, data bar or icon set; its thresholds travel separately. */
+export const CONDITIONAL_SCALE = 10 as const;
 /** Rule flag bits read by `set_conditional_rules` in packages/wasm/src/window.rs. */
 export const CONDITIONAL_MATCH_CASE = 1 as const;
 export const CONDITIONAL_STOP_IF_TRUE = 2 as const;
+export const CONDITIONAL_PERCENT = 4 as const;
+/** Bottom for a top rule, below for an average rule. */
+export const CONDITIONAL_LOW = 8 as const;
+export const CONDITIONAL_OR_EQUAL = 16 as const;
+export const CONDITIONAL_UNIQUE = 32 as const;
+/** Threshold kinds read by `set_conditional_rules`, by `ConditionalThreshold` type. */
+export const CONDITIONAL_THRESHOLD_KINDS = {
+  min: 0,
+  max: 1,
+  autoMin: 2,
+  autoMax: 3,
+  number: 4,
+  percent: 5,
+  percentile: 6,
+  formula: 7,
+} as const;
 /** JS-only result bits of `syncConditionalRules`; they have no Rust counterpart. */
 export const CONDITIONAL_HAS_RULES = 1 as const;
 export const CONDITIONAL_RULES_UPDATED = 2 as const;
+/** A rule draws a colour scale, data bar or icon set, so windows return thresholds. */
+export const CONDITIONAL_HAS_SCALES = 4 as const;

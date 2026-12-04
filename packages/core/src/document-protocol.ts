@@ -22,6 +22,7 @@ import {
   validSheetCharts,
 } from "./chart-definition.js";
 import {
+  conditionalPredicateProblem,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
@@ -1420,7 +1421,8 @@ function validate_conditional_predicate(
       );
     }
   } else {
-    invalid(errors, `${path}.kind`, "Conditional format predicate kind is invalid");
+    const problem = conditionalPredicateProblem(predicate);
+    if (problem !== undefined) invalid(errors, path, problem);
   }
 }
 
