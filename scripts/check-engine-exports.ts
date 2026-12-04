@@ -35,6 +35,7 @@ const ENGINE_CONTRACTS: Readonly<Record<string, string>> = {
   "packages/core/src/store/wasm-contract.ts:RecomputingCellStore": "CellStore",
   "packages/core/src/store/wasm-contract.ts:PivotOutputCells": "PivotOutput",
   "packages/core/src/store/wasm-contract.ts:PivotFieldList": "PivotFields",
+  "packages/core/src/store/wasm-contract.ts:PivotCellPathBuffers": "PivotCellPath",
   "packages/core/src/external-link.ts:ExternalLinkEngine": "CellStore",
 };
 
