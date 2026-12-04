@@ -196,7 +196,7 @@ PivotTables it connects to, Excel's Report Connections, which must share a
 data source ([Use slicers to filter data](https://support.microsoft.com/en-us/excel/get-started/use-slicers-to-filter-data)).
 They sit over the cells of a worksheet like charts, in `sheet.slicers`:
 
-```ts
+```ts prelude="core" partial="requires a full-engine grid with the PivotTables sales and sales-by-month" title="A Region slicer over two PivotTables"
 grid.setSlicer({
   kind: "slicer",
   id: "region-slicer",
