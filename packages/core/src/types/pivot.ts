@@ -303,6 +303,19 @@ export interface PivotDefinition {
   /** Default `"compact"`. */
   layout?: PivotLayout;
   /**
+   * Excel's "Autofit column widths on update" (PivotTable Options; OOXML
+   * `useAutoFormatting`): after a change to the pivot through the UI, or a
+   * Refresh, its output columns fit their contents. Default `true`.
+   */
+  autofitColumns?: boolean;
+  /**
+   * Excel's "Preserve cell formatting on update" (PivotTable Options; OOXML
+   * `preserveFormatting`). With `false`, a change to the pivot through the UI,
+   * or a Refresh, clears the cell formatting of the cells its output covered.
+   * Default `true`.
+   */
+  preserveFormatting?: boolean;
+  /**
    * Excel's PivotTable Options › Data › Enable show details (OOXML
    * `enableDrill`): whether a double-click on a value, or Show Details,
    * lists the source rows behind it on a new sheet. Default `true`.

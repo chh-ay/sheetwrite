@@ -120,7 +120,7 @@ const only_pivot = (grid: Grid, id: string): PivotDefinition => {
 };
 
 describe("pivot definitions in snapshots", () => {
-  it("round-trips forward cross-sheet, table and invalid sources through a store snapshot", () => {
+  it("round-trips forward cross-sheet, table and invalid sources and update options through a store snapshot", () => {
     const invalid = range_pivot({
       id: "p-invalid",
       anchor: { row: 15, col: 0 },
@@ -128,6 +128,8 @@ describe("pivot definitions in snapshots", () => {
         range: { sheet: "gone", start: { row: 0, col: 0 }, end: { row: 3, col: 9 } },
         invalid: true,
       },
+      autofitColumns: false,
+      preserveFormatting: false,
     });
     const input = snapshot([range_pivot(), table_pivot(), invalid]);
 

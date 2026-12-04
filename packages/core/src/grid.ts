@@ -86,8 +86,10 @@ import {
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
+  preloadSheetTabs,
   schedulePreload,
   sheetTabsModule,
+  tabsShowAtOnce,
 } from "./lazy-ui.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
@@ -103,6 +105,8 @@ import {
   showPivotFields,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import { registerPivotDialogs } from "./pivot-dialog-host.js";
+import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
@@ -492,6 +496,9 @@ let addons: AddonRegistry | undefined;
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+  // The sheet tabs' code loads alongside the engine, and is here before a grid
+  // paints its first frame; the engine takes far longer.
+  const tabs = preloadSheetTabs();
   try {
     await loadEngine(options.source, options.engine);
   } catch (error) {
@@ -503,6 +510,7 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
     addons = registry.addonRegistry;
     await addons.install(options.addons);
   }
+  await tabs;
 }
 
 /**
@@ -568,6 +576,9 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
  * worker renderer when its worker has started, which can take seconds.
  */
 const first_frame_waiters = new WeakMap<Grid, Array<() => void>>();
+
+/** On the host while tabs that show with the first frame load; grid.css hides the grid meanwhile. */
+const TABS_LOADING_CLASS = "sheetwrite-tabs-loading";
 
 /**
  * Calls `callback` once `grid` has painted its first frame, at once when it
@@ -727,6 +738,14 @@ export class GridImpl implements Grid {
   private readonly action_feedback: ActionFeedback;
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
+  /** The renderer has drawn the grid's first frame. */
+  private is_first_frame_drawn = false;
+  /**
+   * Tabs that show with the first frame hold it back while their code loads
+   * (see `render_tabs`): the host keeps its skeleton, or stays blank, until
+   * the frame and the tabs show together.
+   */
+  private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
   private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
@@ -824,6 +843,8 @@ export class GridImpl implements Grid {
   /** The running auto-fit job; a new job or an edit closes it. */
   private readonly auto_fits = new ScopeSlot(this.lifetime);
   private measure_context: CanvasRenderingContext2D | null = null;
+  /** Text widths a pivot's autofit measured, by font and text; its labels repeat from edit to edit. */
+  private readonly fit_text_widths = new Map<string, number>();
   private imports: ScopeSlot | null = null;
   private document_operations: ScopeSlot | null = null;
   private readonly has_datasource: boolean;
@@ -1215,6 +1236,43 @@ export class GridImpl implements Grid {
         const { tableRegion: table_region } = await import("./table-styles.js");
         return (table) => table_region(table, this.theme);
       },
+    });
+    registerPivotFitHost(this, {
+      joinToken: () => this.document.historyJoin,
+      fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
+    });
+    // The pivot dialogs load as the grid's own chunk, as Format Cells does.
+    registerPivotDialogs(this, {
+      valueFieldSettings: (sheet, id, index) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openValueFieldSettings: open }) => {
+            if (!this.lifetime.closed) void open(this, sheet, id, index);
+          },
+        ),
+      options: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      changeDataSource: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openChangeDataSource: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      move: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openMovePivot: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      clearFilters: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ clearPivotFilters: clear }) => {
+          if (!this.lifetime.closed) void clear(this, sheet, id);
+        }),
+      recommended: (of, insert) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openRecommendedPivots: open }) => {
+            if (!this.lifetime.closed) void open(this, of, insert);
+          },
+        ),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
@@ -2067,6 +2125,8 @@ export class GridImpl implements Grid {
    * fade the skeleton off the host.
    */
   private first_frame_painted(): void {
+    this.is_first_frame_drawn = true;
+    if (this.is_first_frame_held) return;
     const waiters = first_frame_waiters.get(this);
     if (!waiters) return;
 
@@ -2074,6 +2134,14 @@ export class GridImpl implements Grid {
     const skeleton = this.skeleton;
     if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
     for (const waiter of waiters) waiter();
+  }
+
+  /** Show the first frame that tabs still loading held back, now that they are here or failed. */
+  private release_first_frame(): void {
+    if (!this.is_first_frame_held) return;
+    this.is_first_frame_held = false;
+    this.host.classList.remove(TABS_LOADING_CLASS);
+    if (this.is_first_frame_drawn) this.first_frame_painted();
   }
 
   private remove_skeleton(): void {
@@ -2187,18 +2255,29 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Show the sheets in the tab bar. The tabs' code loads at once for a
-   * workbook with several sheets or tabs the host asked for, else at idle.
+   * Show the sheets in the tab bar. Tabs that show with the grid (several
+   * sheets, or `tabs: true`) are part of its first frame: until their code
+   * arrives, that frame is held back. A single sheet's tabs load at idle.
    */
   private render_tabs(): void {
     if (this.sheet_tabs) {
       this.sheet_tabs.update(this.store.getWorkbook().sheets, this.active_sheet);
-    } else if (
-      this.tab_bar &&
-      (this.config?.tabs === true || this.store.getWorkbook().sheets.length > 1)
-    ) {
-      this.load_lazy_ui(sheetTabsModule);
+      return;
     }
+    if (!this.tab_bar) return;
+    if (!tabsShowAtOnce(this.store.getWorkbook().sheets.length, this.config?.tabs)) return;
+    if (!this.is_first_frame_drawn && !this.is_first_frame_held) {
+      this.is_first_frame_held = true;
+      this.host.classList.add(TABS_LOADING_CLASS);
+      this.lifetime.add(() => this.host.classList.remove(TABS_LOADING_CLASS));
+    }
+    sheetTabsModule.load().then(
+      () => this.mount_lazy_ui(),
+      (error: unknown) => {
+        this.release_first_frame();
+        reportError(error);
+      },
+    );
   }
 
   /** Load `module` at once, then build the grid UI it holds. */
@@ -2245,6 +2324,7 @@ export class GridImpl implements Grid {
       this.mount_tabs(tabs.SheetTabs);
       this.sync_tab_bar_theme();
       this.render_tabs();
+      this.release_first_frame();
     }
   }
 
@@ -3196,6 +3276,50 @@ export class GridImpl implements Grid {
         widths[target_offset + column_index] = width;
       }
     }
+  }
+
+  /**
+   * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
+   * columns to the pivot: one bulk read of the range, measured by
+   * `fitted_widths`, and one commit that joins the undo step `join` names
+   * when it still may (see `DocumentController.commit`).
+   */
+  private fit_columns_to(range: Range, join: object | null, fitted_widths: FitWidths): void {
+    if (this.read_only || range.sheet !== this.active_sheet) return;
+    const context = this.measurement_context();
+    if (!context) return;
+    const sheet = this.sheet();
+    const targets: number[] = [];
+    for (let col = range.start.col; col <= Math.min(range.end.col, sheet.columns.length - 1); col++)
+      targets.push(col);
+    const rows = { start: range.start.row, end: Math.min(range.end.row + 1, sheet.rowCount) };
+    if (targets.length === 0 || rows.end <= rows.start) return;
+
+    const view = this.with_store_resource_operation("auto-fit", () =>
+      this.store.getVisibleWindow(range.sheet, rows, targets),
+    );
+    const widths = fitted_widths(
+      view,
+      targets.map((col) => sheet.columns[col]!),
+      {
+        context,
+        fontOf: (style) => fontFor(this.base_theme, style),
+        padding: CELL_TEXT_HORIZONTAL_PADDING,
+        cache: this.fit_text_widths,
+      },
+    );
+    const patches: DocumentOp[] = [];
+    for (let index = 0; index < targets.length; index++) {
+      const col = targets[index]!;
+      const width = Math.max(1, Math.ceil(widths[index]!));
+      if (sheet.columns[col]!.width !== width) {
+        patches.push({ op: "setColumn", sheet: range.sheet, col, patch: { width } });
+      }
+    }
+    if (patches.length === 0) return;
+    this.with_store_resource_operation("auto-fit", () =>
+      this.document.commit(patches, "structure", undefined, [], join),
+    );
   }
 
   autoFitRows(range?: Range): void {

@@ -106,7 +106,7 @@ function formats(grid: Grid): (string | undefined)[][] {
   );
 }
 
-it("paints a value field's number format on its value cells only, as Excel does, and sets it from the field list in one undo step", async () => {
+it("paints a value field's number format on its value cells only, as Excel does, and sets it through Value Field Settings › Number Format in one undo step with the widths it fits", async () => {
   const grid = mount();
   // Header row and labels keep General; the COUNT column has no format.
   expect(formats(grid)).toEqual([
@@ -115,6 +115,8 @@ it("paints a value field's number format on its value cells only, as Excel does,
     [undefined, "$#,##0", undefined],
     [undefined, "$#,##0", undefined],
   ]);
+  const widths = () => grid.store.getWorkbook().sheets[0]!.columns.map((column) => column.width);
+  const widths_before = widths();
 
   const press = (target: Element | null | undefined) => {
     if (target == null) throw new Error("missing control");
@@ -133,24 +135,35 @@ it("paints a value field's number format on its value cells only, as Excel does,
     );
   };
 
-  // Cancel closes the settings and gives focus back to the field's menu button.
-  open_settings();
-  const buttons = [...(panel()?.querySelectorAll("button") ?? [])];
-  press(buttons.find((button) => button.textContent === "Cancel"));
-  expect(document.activeElement?.getAttribute("aria-label")).toBe(
-    "Count Numbers of Amount in Values actions",
-  );
+  /** The open dialog titled `title`, once its chunk has loaded. */
+  const dialog = async (title: string): Promise<HTMLElement> => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const found = [...document.querySelectorAll<HTMLElement>("dialog")].find(
+        (candidate) => candidate.querySelector("h2")?.textContent === title,
+      );
+      if (found !== undefined) return found;
+      await Bun.sleep(5);
+    }
+    throw new Error(`no ${title} dialog`);
+  };
+  const button_in = (element: HTMLElement, label: string) =>
+    [...element.querySelectorAll("button")].find((button) => button.textContent === label);
 
+  // Cancel changes nothing.
   open_settings();
-  const category = [...(panel()?.querySelectorAll("label") ?? [])]
-    .find((label) => label.textContent?.startsWith("Number Format"))
-    ?.querySelector<HTMLButtonElement>("[role=combobox]");
-  if (category == null) throw new Error("no Number Format control");
-  category.value = "0.00%";
-  category.dispatchEvent(new Event("change", { bubbles: true }));
-  panel()
-    ?.querySelector("form.sheetwrite-pivot-settings")
-    ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  press(button_in(await dialog("Value Field Settings"), "Cancel"));
+  expect(grid.getPivots("data")[0]?.values[1]).toEqual({ field: 1, aggregation: "COUNT" });
+
+  // Number Format opens Format Cells on its Number tab; OK there returns to
+  // Value Field Settings, whose OK commits.
+  open_settings();
+  press(button_in(await dialog("Value Field Settings"), "Number Format"));
+  const format_cells = await dialog("Format Cells");
+  press(format_cells.querySelector('[role="option"][data-value="Percentage"]'));
+  press(button_in(format_cells, "OK"));
+  press(button_in(await dialog("Value Field Settings"), "OK"));
+  // The dialog resolves its result before it commits.
+  await Bun.sleep(0);
 
   expect(grid.getPivots("data")[0]?.values[1]).toEqual({
     field: 1,
@@ -159,8 +172,11 @@ it("paints a value field's number format on its value cells only, as Excel does,
   });
   expect(formats(grid)[1]).toEqual([undefined, "$#,##0", "0.00%"]);
 
+  expect(widths()).not.toEqual(widths_before);
+
   grid.undo();
   expect(grid.getPivots("data")[0]?.values[1]).toEqual({ field: 1, aggregation: "COUNT" });
+  expect(widths()).toEqual(widths_before);
 });
 
 /**

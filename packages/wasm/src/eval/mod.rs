@@ -2403,7 +2403,10 @@ impl CellStore {
         }
 
         if func == Func::SumProduct {
-            if let Some(result) = self.sum_product_range_family(args, sheet, depth + 1) {
+            if let Some(result) = self
+                .sum_product_range_family(args, sheet, depth + 1)
+                .or_else(|| self.sum_product_streamed_family(args, sheet, pass, depth + 1))
+            {
                 return result;
             }
         }
@@ -2663,7 +2666,7 @@ impl CellStore {
             ranges.push(range_from_ast(arg, self.name_scope(sheet))?);
         }
         for range in ranges {
-            if let Err(error) = self.fold_range(range, &mut fold, false, pass, depth) {
+            if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {
                 return Some(Value::Error(error));
             }
         }

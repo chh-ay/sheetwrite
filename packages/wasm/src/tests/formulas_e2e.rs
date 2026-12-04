@@ -44,20 +44,30 @@ fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources()
 }
 
 #[test]
-fn whole_columns_at_excels_row_limit_evaluate_and_larger_ranges_return_num() {
+fn whole_sheet_aggregates_read_every_row_and_only_copied_ranges_return_num() {
     let rows = crate::calc::SHEET_ROWS as usize;
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(6, rows);
+    let sheet = store.add_sheet(7, rows);
     store.set_number(sheet, 0, 0, 1.0, 0);
     store.set_number(sheet, rows - 1, 0, 2.0, 0);
-    store.set_formula(sheet, 0, 5, "=SUM(A:A)", 0);
-    store.set_formula(sheet, 1, 5, "=SUM(A:D)", 0);
-    store.set_formula(sheet, 2, 5, "=SUM(A:E)", 0);
-    store.recompute(sheet);
-
-    assert_close(number(&store, sheet, 0, 5), 3.0);
-    assert_close(number(&store, sheet, 1, 5), 3.0);
-    assert_eq!(string(&store, sheet, 2, 5).as_deref(), Some("#NUM!"));
+    store.set_string(sheet, 0, 1, "x", 0);
+    store.set_number(sheet, 4, 4, 3.0, 0);
+    // A:E on a full-height sheet is 5,242,880 cells. Excel has no range-size
+    // error; only a function that copies its values (MEDIAN) is bounded. One
+    // row per read path: the range fold (SUM, COUNT, AVERAGE, MIN, MAX),
+    // criteria with and without a value range, and SUMPRODUCT.
+    assert_formulas(
+        &mut store,
+        sheet,
+        6,
+        &[
+            ("=SUM(A:E,1)", "7"),
+            ("=COUNTIF(A:E,\">0\")", "3"),
+            ("=AVERAGEIFS(A:E,A:E,\">1\")", "2.5"),
+            ("=SUMPRODUCT(A:E)", "6"),
+            ("=MEDIAN(A:E)", "#NUM!"),
+        ],
+    );
 }
 
 #[test]

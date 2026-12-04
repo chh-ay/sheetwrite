@@ -26,6 +26,11 @@ const WARMUP_SAMPLES = 2;
 
 /** Scattered local edits: 10,000 cells spread over the whole sheet. */
 const EDIT_CELLS = 10_000;
+/**
+ * Isolated local edits: 1,000 cells, each column's 5,000 rows apart, so each
+ * edit is alone in its 4,096-row dirty block.
+ */
+const ISOLATED_EDIT_CELLS = 1_000;
 /** Eviction: 4-row pages through a cache that holds 512 of them. */
 const EVICTION_CHUNK_ROWS = 4;
 const EVICTION_PAGES = 8192;
@@ -35,7 +40,13 @@ const RANGE_ROWS = 100_000;
 const RANGE_DIRTY_CELLS = 1_000;
 const LOAD_PAGE_ROWS = 4096;
 
-export const PAGED_STORAGE_CASES = ["edit", "acknowledge", "eviction", "range-read"] as const;
+export const PAGED_STORAGE_CASES = [
+  "edit",
+  "isolated-edit",
+  "acknowledge",
+  "eviction",
+  "range-read",
+] as const;
 export type PagedStorageCase = (typeof PAGED_STORAGE_CASES)[number];
 
 export interface PagedStorageCaseResult {
@@ -120,15 +131,15 @@ interface Sample {
   readonly retainedBytes: number;
 }
 
-async function edit_sample(): Promise<Sample> {
+async function edit_sample(cells: number): Promise<Sample> {
   const store = paged_store(CHUNK_ROWS, CACHE_BYTES);
-  const patches = scattered_edits(EDIT_CELLS, ROWS, 1);
+  const patches = scattered_edits(cells, ROWS, 1);
 
   const started = now();
   apply_all(store, patches);
   const ms = now() - started;
 
-  if (store.getPagedStats("s1").dirtyCells !== EDIT_CELLS) throw new Error("edits were not kept");
+  if (store.getPagedStats("s1").dirtyCells !== cells) throw new Error("edits were not kept");
   const bytes = await retained_bytes(store);
   store.dispose();
   return { ms, retainedBytes: bytes };
@@ -214,7 +225,8 @@ async function range_read_sample(): Promise<Sample> {
 }
 
 const SAMPLERS: Readonly<Record<PagedStorageCase, () => Promise<Sample>>> = {
-  edit: edit_sample,
+  edit: () => edit_sample(EDIT_CELLS),
+  "isolated-edit": () => edit_sample(ISOLATED_EDIT_CELLS),
   acknowledge: acknowledge_sample,
   eviction: eviction_sample,
   "range-read": range_read_sample,

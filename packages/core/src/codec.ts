@@ -10,6 +10,8 @@
 
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { isCellFontFamily, isCellIndent } from "./cell-style-fields.js";
+export { CHART_PALETTES } from "./chart-definition.js";
+export { type ChartPaletteColor, chartPaletteColor, chartPaletteStyle } from "./chart-palette.js";
 export {
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
