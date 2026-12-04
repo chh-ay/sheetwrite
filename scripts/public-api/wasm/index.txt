@@ -93,6 +93,9 @@ class CellStore
     persistedCellData: (sheet: number) => Float64Array;
     pinReadWindow: (sheet: number, start_row: number, end_row: number, rows: Uint32Array | number[], cols: Uint32Array | number[]) => void;
     pinViewportBands: (sheet: number, bands: Uint32Array | number[]) => void;
+    pivotCellPath: (sheet: number, index: number, row: number, col: number) => PivotCellPath;
+    pivotDetailRows: (sheet: number, index: number, row: number, col: number) => Uint32Array;
+    pivotExpandButtons: (sheet: number, index: number, start: number, end: number) => Uint32Array;
     pivotExtents: (sheet: number) => Uint32Array;
     pivotFields: (sheet: number, index: number) => PivotFields;
     pivotOutput: (sheet: number, index: number) => PivotOutput;
@@ -228,6 +231,7 @@ interface InitOutput
     readonly __wbg_cellstore_free: (a: number, b: number) => void;
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
+    readonly __wbg_pivotcellpath_free: (a: number, b: number) => void;
     readonly __wbg_pivotfields_free: (a: number, b: number) => void;
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
@@ -323,6 +327,11 @@ interface InitOutput
       number];
     readonly cellstore_pinReadWindow: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly cellstore_pinViewportBands: (a: number, b: number, c: number, d: number) => void;
+    readonly cellstore_pivotCellPath: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_pivotDetailRows: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
+    readonly cellstore_pivotExpandButtons: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
     readonly cellstore_pivotExtents: (a: number, b: number) => [number,
       number];
     readonly cellstore_pivotFields: (a: number, b: number, c: number) => number;
@@ -443,6 +452,14 @@ interface InitOutput
       number];
     readonly moveFormulaCells: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
+    readonly pivotcellpath_takeInfo: (a: number) => [number,
+      number];
+    readonly pivotcellpath_takeKinds: (a: number) => [number,
+      number];
+    readonly pivotcellpath_takeNumbers: (a: number) => [number,
+      number];
+    readonly pivotcellpath_takeTexts: (a: number) => [number,
+      number];
     readonly pivotfields_takeDateGroups: (a: number) => [number,
       number];
     readonly pivotfields_takeNames: (a: number) => [number,
@@ -511,6 +528,15 @@ interface InitOutput
     readonly __externref_table_alloc: () => number;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
+  }
+
+class PivotCellPath
+  class PivotCellPath {
+    free: () => void;
+    takeInfo: () => Uint32Array;
+    takeKinds: () => Uint8Array;
+    takeNumbers: () => Float64Array;
+    takeTexts: () => string[]
   }
 
 class PivotFields
