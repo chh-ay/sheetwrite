@@ -349,6 +349,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M14.5 3.5h6v6M20.5 3.5l-5 5",
       ],
     ],
+    // Number Format…: a value cell holding ".00", the format it sets.
+    [
+      "pivotNumberFormat",
+      [
+        frame(3, 6, 18, 12),
+        bold("M8 15.5h.01"),
+        "M12.5 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5ZM17 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5Z",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [
@@ -512,6 +521,8 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // a chevron, and a funnel beside it once the column is filtered, as in Excel.
     ["filterArrow", ["m7.5 10 4.5 4.5 4.5-4.5"]],
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
+    // Hide Selected Items: the funnel with a minus, the items it takes out.
+    ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -902,6 +913,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         tint("M3.5 4H9v8H3.5Z"),
         "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
         "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
+      ],
+    ],
+    // Move "Field": the field's chip, as Remove draws it, with an arrow up and down.
+    [
+      "pivotMoveField",
+      [
+        tint(frame(3, 9, 11, 6)),
+        frame(3, 9, 11, 6),
+        "M6 12h5",
+        "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
       ],
     ],
   ],
