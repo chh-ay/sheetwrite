@@ -110,11 +110,15 @@ for (const path of selected.filter((file) => file.endsWith(".js"))) {
   if ((await readFile(path, "utf8")).includes(CHART_DRAWING_MARKER)) chartDrawingChunks.push(path);
 }
 if (chartDrawingChunks.length !== 1) {
-  throw new Error(`Expected one lazy Next.js chart drawing chunk, got ${chartDrawingChunks.length}`);
+  throw new Error(
+    `Expected one lazy Next.js chart drawing chunk, got ${chartDrawingChunks.length}`,
+  );
 }
 const chartDrawingUrl = relative(nextRoot, chartDrawingChunks[0]).replaceAll("\\", "/");
 if (chartsInitialUrls.has(chartDrawingUrl)) {
-  throw new Error(`The chart drawing code is in the charts page's initial chunk ${chartDrawingUrl}`);
+  throw new Error(
+    `The chart drawing code is in the charts page's initial chunk ${chartDrawingUrl}`,
+  );
 }
 
 await assertIconSheetEmitted({

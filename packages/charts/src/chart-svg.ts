@@ -1361,7 +1361,7 @@ function draw_pie(context: DrawContext, box: Box): void {
  *
  * @example
  * ```ts
- * import { renderChartSvg, type ChartView } from "@sheetwrite/charts";
+ * import { renderChartSvg, type ChartView } from "@sheetwrite/charts/svg";
  *
  * function showChart(host: HTMLElement, view: ChartView) {
  *   host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));

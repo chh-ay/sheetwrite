@@ -10,7 +10,7 @@ import { createChartViewCache } from "./view-cache.js";
  *
  * @example
  * ```ts
- * import { createChartRenderer } from "@sheetwrite/charts";
+ * import { createChartRenderer } from "@sheetwrite/charts/svg";
  * import type { ChartRef, Store } from "@sheetwrite/core";
  *
  * function showChart(store: Store, host: HTMLElement, chart: ChartRef) {

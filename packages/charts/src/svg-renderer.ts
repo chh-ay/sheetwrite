@@ -11,9 +11,9 @@ import type { ChartViewCache } from "./view-cache.js";
  *
  * This module is the chart drawing code the charts add-on loads lazily. It
  * shares no module of this package with the add-on's eager code (the add-on
- * passes its view cache in), so every bundler keeps it out of the page's
- * initial chunks: Rolldown, for one, puts a module that both sides import
- * into the same chunk as the lazy code.
+ * passes its view cache in), and the root entry does not re-export it, so a
+ * bundler has no module in common to place it beside in the page's initial
+ * chunks.
  */
 export function createSvgChartRenderer(views: ChartViewCache): ChartRenderer {
   const mounted = new Set<MountedChart>();

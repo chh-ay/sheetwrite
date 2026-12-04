@@ -67,7 +67,7 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/charts": {
-      "entry": ["src/index.ts", "test/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/svg.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/formula-assist": {
