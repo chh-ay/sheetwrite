@@ -294,6 +294,20 @@
   gap: var(--sheetwrite-space-4);
 }
 
+/* Three rows (Table Style Options' checkboxes) stack like a flow group's
+   small controls, so the group keeps the ribbon's height and its label. */
+.sheetwrite-ribbon-group
+  > .sheetwrite-ribbon-group-body[data-layout="rows"]:has(> .sheetwrite-ribbon-row:nth-child(3)) {
+  justify-content: start;
+  gap: 0;
+}
+
+.sheetwrite-ribbon-group
+  > .sheetwrite-ribbon-group-body[data-layout="rows"]:has(> .sheetwrite-ribbon-row:nth-child(3))
+  > .sheetwrite-ribbon-row {
+  height: var(--sheetwrite-control-height);
+}
+
 .sheetwrite-ribbon-row {
   display: flex;
   align-items: center;

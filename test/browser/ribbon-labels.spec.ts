@@ -109,6 +109,16 @@ function label_problems_on_every_tab(page: Page): Promise<string[]> {
         if (arrow != null && arrow !== button && has_text(arrow)) continue;
         found.push(`${where} shows an icon without its label`);
       }
+      // A group's caption and a checkbox's label are cut the same way.
+      for (const label of ribbon.querySelectorAll(
+        ".sheetwrite-ribbon-group-label, .sheetwrite-ribbon-check",
+      )) {
+        if (!shown(label) || hidden(label, label)) continue;
+        const clipped = cut(label);
+        if (clipped !== undefined) {
+          found.push(`${tab.textContent ?? ""}: label "${clipped.trim()}" is cut`);
+        }
+      }
       // Every shown line of text and every chevron, with the button, caption
       // or tab it belongs to.
       const lines: { owner: Element; text: string; box: DOMRect }[] = [];
