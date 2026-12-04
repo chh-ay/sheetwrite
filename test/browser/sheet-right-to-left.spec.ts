@@ -148,6 +148,12 @@ test("Sheet Right-to-Left puts column A at the right, and clicks, arrows, the fi
   });
   await go_to(page, "U1:U2");
   await expect.poll(() => active_cell(page)).toEqual({ row: 0, col: 20 });
+  // The drag below needs rows 2 to 5 on screen: bring the grid's top into the window.
+  await page
+    .locator(".sheetwrite-scroller")
+    .first()
+    .evaluate((scroller) => scroller.scrollIntoView({ block: "start" }));
+  await nextFrames(page);
   const u2 = await cell_middle(page, 1, 20);
   // The handle moves with the next overlay frame.
   const fill_handle = page.locator(".sheetwrite-fill-handle").first();
