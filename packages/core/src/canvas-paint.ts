@@ -1672,19 +1672,31 @@ function queue_line(
   else lines.push(x0, y0, x1, y1);
 }
 
-/** Stroke the frame's queued border lines: one path per kind of line. */
+/**
+ * Stroke the frame's queued border lines: one path per kind of line, by
+ * colour, width and dash, however many style objects describe that kind.
+ */
 function stroke_borders(ctx: Ctx, state: PaintState): void {
   if (state.borders.size === 0) return;
+  const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
   for (const [side, lines] of state.borders) {
+    const key = `${side.color ?? "#000000"} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const kind = kinds.get(key);
+    if (kind === undefined) kinds.set(key, { side, runs: [lines] });
+    else kind.runs.push(lines);
+  }
+  for (const { side, runs } of kinds.values()) {
     ctx.strokeStyle = side.color ?? "#000000";
     ctx.lineWidth = side.width ?? 1;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
     else ctx.setLineDash(SOLID_DASH);
     ctx.beginPath();
-    for (let index = 0; index < lines.length; index += 4) {
-      ctx.moveTo(lines[index]!, lines[index + 1]!);
-      ctx.lineTo(lines[index + 2]!, lines[index + 3]!);
+    for (const lines of runs) {
+      for (let index = 0; index < lines.length; index += 4) {
+        ctx.moveTo(lines[index]!, lines[index + 1]!);
+        ctx.lineTo(lines[index + 2]!, lines[index + 3]!);
+      }
     }
     ctx.stroke();
   }

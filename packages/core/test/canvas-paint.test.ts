@@ -538,9 +538,10 @@ it("strokes each kind of border line once a frame, whatever the cell count", () 
   const layout = make_layout(text_columns([100, 100, 100, 100]));
   const thin = { color: "#1f4e79", width: 1 };
   const thick = { color: "#c00000", width: 3 };
+  // Style 3's border is another object of the same kind as style 1's.
   const view = make_view(
-    Uint32Array.from([1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1]),
-    [{}, { border: { all: thin } }, { border: { all: thick } }],
+    Uint32Array.from([1, 3, 2, 1, 1, 3, 2, 1, 1, 3, 2, 1]),
+    [{}, { border: { all: thin } }, { border: { all: thick } }, { border: { all: { ...thin } } }],
     [0, 1, 2, 3],
   );
   const ctx = render(view, layout, UNIFORM_VIEWPORT);
