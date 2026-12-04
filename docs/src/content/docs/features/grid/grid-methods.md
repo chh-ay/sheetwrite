@@ -132,6 +132,7 @@ interface Grid {
   setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
   removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
   selectChart(id: string | null, sheet?: SheetId): void;
+  getSelectedChart(): ChartRef | null;
   exportCsv(filename: string): void;
   exportXlsx(filename: string): Promise<void>;
   importWorkbook(

@@ -1,0 +1,186 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+
+import { createGrid, initSheetwrite } from "../src/grid.js";
+import { openChartElements } from "../src/panels/chart-elements.js";
+import { type ChartFormatElement, formatChartPanel } from "../src/panels/format-chart-panel.js";
+import { installCanvasTestStubs } from "../src/testing.js";
+import type { ChartDefinition, Grid } from "../src/types.js";
+
+let restore: () => void;
+const grids: Grid[] = [];
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
+beforeEach(() => {
+  restore = installCanvasTestStubs();
+});
+afterEach(() => {
+  for (const grid of grids.splice(0)) grid.destroy();
+  document.body.replaceChildren();
+  restore();
+});
+
+const REF = { sheet: "s", id: "c" };
+
+function chart(kind: ChartDefinition["kind"]): ChartDefinition {
+  return {
+    id: "c",
+    kind,
+    anchor: { row: 0, col: 3, offsetX: 0, offsetY: 0, width: 400, height: 300 },
+    series: [
+      {
+        name: "Sales",
+        values: { sheet: "s", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
+      },
+    ],
+  };
+}
+
+/** A grid with chart `c` of `kind` on sheet `s`. */
+function grid_with(kind: ChartDefinition["kind"]): Grid {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const grid = createGrid(host, {
+    workbook: {
+      activeSheet: "s",
+      sheets: [
+        {
+          id: "s",
+          name: "Sales",
+          rowCount: 10,
+          columns: Array.from({ length: 8 }, (_, index) => ({
+            key: `c${index}`,
+            header: "",
+            width: 80,
+            type: "number" as const,
+          })),
+          charts: [chart(kind)],
+        },
+      ],
+    },
+  });
+  grids.push(grid);
+  return grid;
+}
+
+const read = (grid: Grid) => grid.getCharts("s")[0];
+
+/** The Format pane of chart `c` on `element`, rendered into the page; picks go to `picked`. */
+function pane(grid: Grid, element: ChartFormatElement, picked: ChartFormatElement[] = []) {
+  const body = document.createElement("div");
+  document.body.appendChild(body);
+  formatChartPanel(grid, REF, element, (next) => picked.push(next)).render(body);
+  const control = (key: string) => {
+    const found = body.querySelector<HTMLInputElement>(`[data-focus-key="${key}"]`);
+    if (found === null) throw new Error(`no control ${key}`);
+    return found;
+  };
+  return {
+    body,
+    choose(key: string, value: string) {
+      const target = control(key);
+      target.value = value;
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    type(key: string, text: string) {
+      const target = control(key);
+      target.value = text;
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    },
+    check(key: string, on: boolean) {
+      const target = control(key);
+      target.checked = on;
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    error: (key: string) =>
+      control(key).closest(".sheetwrite-panel-field")?.querySelector(".sheetwrite-panel-error")
+        ?.textContent ?? "",
+  };
+}
+
+describe("Format pane", () => {
+  it("formats the chart area's fill and border, each change one step", () => {
+    const grid = grid_with("column");
+    const format = pane(grid, "chartArea");
+
+    format.choose("fill", "none");
+    expect(read(grid)?.chartArea).toEqual({ fill: "none" });
+    format.choose("line", "solid");
+    expect(read(grid)?.chartArea).toEqual({ fill: "none", line: { color: "accent1" } });
+
+    const solid = pane(grid, "chartArea");
+    solid.type("line-width", "1.5");
+    solid.choose("dash", "dash");
+    expect(read(grid)?.chartArea?.line).toEqual({ color: "accent1", width: 1.5, dash: "dash" });
+    grid.undo();
+    expect(read(grid)?.chartArea?.line).toEqual({ color: "accent1", width: 1.5 });
+  });
+
+  it("sets the value axis's bounds, gridlines and number format, and refuses a minimum over the maximum", () => {
+    const grid = grid_with("column");
+    const format = pane(grid, "y");
+
+    format.type("axis-max", "50");
+    format.type("axis-major", "10");
+    format.check("gridlines-minor", true);
+    format.check("gridlines-major", false);
+    format.type("number-format", "0.0");
+    expect(read(grid)?.axes?.y).toEqual({
+      max: 50,
+      majorUnit: 10,
+      minorGridlines: true,
+      majorGridlines: false,
+      numberFormat: "0.0",
+    });
+
+    format.type("axis-min", "60");
+    expect(format.error("axis-min")).not.toBe("");
+    expect(read(grid)?.axes?.y?.min).toBeUndefined();
+  });
+
+  it("formats a line series's line, marker and data labels, and picks another element", () => {
+    const grid = grid_with("line");
+    const picked: ChartFormatElement[] = [];
+    const format = pane(grid, "series-0", picked);
+
+    format.choose("marker-type", "diamond");
+    format.type("marker-size", "7");
+    format.check("label-value", true);
+    format.choose("label-position", "above");
+    expect(read(grid)?.series[0]).toMatchObject({
+      marker: { symbol: "diamond", size: 7 },
+      dataLabels: { value: true, position: "above" },
+    });
+
+    format.choose("format-element", "plotArea");
+    expect(picked).toEqual(["plotArea"]);
+  });
+});
+
+describe("Chart Elements", () => {
+  it("shows and hides elements, and Escape closes the flyout", () => {
+    const grid = grid_with("pie");
+    const anchor = document.createElement("button");
+    document.body.appendChild(anchor);
+    let more = 0;
+    openChartElements(grid, REF, anchor, () => (more += 1));
+    const flyout = document.querySelector(".sheetwrite-chart-elements");
+    const labels = [...(flyout?.querySelectorAll("label") ?? [])].map((row) => row.textContent);
+    // A pie has no axes, so Excel offers no axis titles or gridlines.
+    expect(labels).toEqual(["Chart Title", "Data Labels", "Legend"]);
+
+    const box = flyout?.querySelectorAll("input")[1];
+    if (!box) throw new Error("no Data Labels box");
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(read(grid)?.dataLabels).toEqual({ category: true, percent: true });
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.querySelector(".sheetwrite-chart-elements")).toBe(null);
+
+    openChartElements(grid, REF, anchor, () => (more += 1));
+    document.querySelector<HTMLButtonElement>(".sheetwrite-chart-elements button")?.click();
+    expect(more).toBe(1);
+  });
+});

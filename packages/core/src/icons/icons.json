@@ -545,6 +545,30 @@
       "column": 4,
       "row": 10
     },
+    "chartAddElement": {
+      "column": 5,
+      "row": 10
+    },
+    "chartQuickLayout": {
+      "column": 6,
+      "row": 10
+    },
+    "chartChangeColors": {
+      "column": 7,
+      "row": 10
+    },
+    "chartStyles": {
+      "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
+      "row": 10
+    },
     "importXlsx": {
       "column": 0,
       "row": 11

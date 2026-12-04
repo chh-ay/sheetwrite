@@ -159,8 +159,14 @@ class XlsxResourceError
 function cellA1
   (row: number, col: number): string
 
+function chartCssColor
+  (color: string): string
+
 function chartPaletteColor
   (palette: ChartColors, index: number): ChartPaletteColor
+
+function chartPaletteCss
+  (palette: ChartColors | undefined, index: number): string
 
 function chartPaletteStyle
   (palette: ChartColors): {

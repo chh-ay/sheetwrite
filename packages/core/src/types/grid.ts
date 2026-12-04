@@ -1872,6 +1872,8 @@ export interface Grid {
    * sheet first. Emits `chart-select`.
    */
   selectChart(id: string | null, sheet?: SheetId): void;
+  /** The selected chart object on the active sheet, or `null` when none is selected. */
+  getSelectedChart(): ChartRef | null;
   /**
    * Show `panel` on the grid's right edge and shrink the cells to make room;
    * `null` closes the open panel. One panel shows at a time: opening a panel

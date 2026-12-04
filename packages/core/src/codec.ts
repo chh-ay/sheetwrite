@@ -16,7 +16,13 @@ export {
   sanitizeGradientFill,
 } from "./cell-style-fields.js";
 export { CHART_PALETTES } from "./chart-definition.js";
-export { type ChartPaletteColor, chartPaletteColor, chartPaletteStyle } from "./chart-palette.js";
+export {
+  chartCssColor,
+  type ChartPaletteColor,
+  chartPaletteColor,
+  chartPaletteCss,
+  chartPaletteStyle,
+} from "./chart-palette.js";
 export {
   conditionalPredicateProblem,
   iconSetSize,
