@@ -426,12 +426,14 @@ export type PivotDestination =
   | { readonly kind: "dashboard"; readonly table: string };
 
 /**
- * Insert › PivotTable: a pivot with no fields over the data `choice` names
- * (by default Excel's Table/Range box: the current region around a single
- * selected cell, or the table that holds the selection) at `destination`, in
- * one undo step: a new sheet and its pivot are one transaction, so a rejected
- * pivot leaves no sheet behind. The pivot's anchor is selected and the field
- * list opens. Returns an error message for the form, or null.
+ * Insert › PivotTable: a pivot over the data `choice` names (by default
+ * Excel's Table/Range box: the current region around a single selected
+ * cell, or the table that holds the selection) at `destination`, in one undo
+ * step: a new sheet and its pivot are one transaction, so a rejected pivot
+ * leaves no sheet behind. It has no fields, or the `fields` Recommended
+ * PivotTables chose, whose output then fits its columns. The pivot's anchor
+ * is selected and the field list opens. Returns an error message for the
+ * form, or null.
  */
 export function insertPivot(
   grid: Grid,
@@ -440,6 +442,7 @@ export function insertPivot(
     data: { kind: "range", text: pivotSourceText(grid) },
     addToDataModel: false,
   },
+  fields?: Pick<PivotDefinition, "rows" | "columns" | "values">,
 ): string | null {
   if (destination.kind === "dashboard") return insert_dashboard_pivot(grid, destination.table);
   if (choice.data.kind === "range" && choice.data.text.trim() === "") return NO_SELECTION;
@@ -473,6 +476,7 @@ export function insertPivot(
     rows: [],
     columns: [],
     values: [],
+    ...fields,
   };
   const result =
     new_sheet === null
@@ -488,6 +492,7 @@ export function insertPivot(
 
   if (grid.getActiveSheet() !== anchor.sheet) grid.setActiveSheet(anchor.sheet);
   grid.setSelection({ kind: "cell", addr: anchor });
+  if (fields !== undefined) refreshPivot(grid, anchor.sheet, pivot);
   openPivotPanel(grid, anchor.sheet, pivot.id);
   return null;
 }
