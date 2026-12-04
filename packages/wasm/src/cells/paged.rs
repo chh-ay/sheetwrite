@@ -493,46 +493,19 @@ const _: () = assert!(
     "DirtySlot changed size: measure, then update this number"
 );
 
-/// The edits of one dirty block, as its band bits, its dirty row offsets in
-/// order and their slot ids, over the slot array. A block that holds one edit
-/// views it as a block of one row, so a read takes the same steps for both.
+/// A dirty block with row lists and the slot array it indexes.
 #[derive(Clone, Copy)]
 pub(crate) struct DirtyView<'a> {
-    bands: u64,
-    offsets: &'a [u16],
-    ids: &'a [u32],
+    block: &'a DirtyBlock,
     slots: &'a [DirtySlot],
 }
 
 impl<'a> DirtyView<'a> {
-    fn rows(block: &'a DirtyBlock, slots: &'a [DirtySlot]) -> Self {
-        Self {
-            bands: block.bands,
-            offsets: &block.offsets,
-            ids: &block.slots,
-            slots,
-        }
-    }
-
-    /// The only edit of a block, which is slot 0 of a one-slot array.
-    fn single(slot: &'a DirtySlot) -> Self {
-        Self {
-            bands: DirtyBlock::band_bit(usize::from(slot.offset)),
-            offsets: std::slice::from_ref(&slot.offset),
-            ids: &[0],
-            slots: std::slice::from_ref(slot),
-        }
-    }
-
     /// The edit at `offset` rows into the block.
     #[inline]
     pub(super) fn get(&self, offset: usize) -> Option<&'a DirtySlot> {
-        if self.bands & DirtyBlock::band_bit(offset) == 0 {
-            return None;
-        }
-
-        let at = self.offsets.binary_search(&(offset as u16)).ok()?;
-        Some(&self.slots[self.ids[at] as usize])
+        let slots = self.slots;
+        self.block.slot(offset).map(|id| &slots[id as usize])
     }
 }
 
@@ -554,8 +527,17 @@ struct RevisionSlots {
 /// What a borrowed run reads around one cell. Each part is bounded by its own
 /// block: `*_first_row` is the block's first row in the column.
 pub(super) struct RunView<'a> {
-    pub(super) clean: Option<&'a CleanPage>,
-    pub(super) clean_first_row: usize,
+    /// Source rows from `source_first_row`: the clean page's, or a lone
+    /// edit's when the run is that edit's row. Empty, with no loaded bits,
+    /// without a clean page.
+    pub(super) kinds: &'a [u8],
+    pub(super) payloads: &'a [u64],
+    pub(super) styles: &'a [u32],
+    pub(super) loaded: Option<&'a [u64]>,
+    pub(super) source_first_row: usize,
+    /// The edits of a dirty block with row lists. A block that holds one
+    /// edit has none: the run that starts before the edit ends there, and the
+    /// edit's row is a run of its own that reads it as its source.
     pub(super) dirty: Option<DirtyView<'a>>,
     pub(super) dirty_first_row: usize,
     pub(super) calculated: &'a [u64],
@@ -563,6 +545,9 @@ pub(super) struct RunView<'a> {
     /// The first row after every part's block.
     pub(super) end_row: usize,
 }
+
+/// The loaded bit of a run that reads one lone edit.
+static LONE_EDIT_LOADED: [u64; 1] = [1];
 
 pub(super) struct PagedStorage {
     pub(super) chunk_rows: usize,
@@ -1000,19 +985,13 @@ impl PagedStorage {
             .min(dirty_first_row + DIRTY_BLOCK_ROWS)
             .min(calculated_first_row + self.calculated_rows());
 
-        RunView {
-            clean: (clean != NONE).then(|| &self.clean[clean as usize]),
-            clean_first_row,
-            dirty: match dirty {
-                NONE => None,
-                entry if entry & SINGLE != 0 => {
-                    Some(DirtyView::single(&self.slots[(entry & !SINGLE) as usize]))
-                }
-                block => Some(DirtyView::rows(
-                    &self.dirty_blocks[block as usize],
-                    &self.slots,
-                )),
-            },
+        let mut view = RunView {
+            kinds: &[],
+            payloads: &[],
+            styles: &[],
+            loaded: None,
+            source_first_row: clean_first_row,
+            dirty: None,
             dirty_first_row,
             calculated: match calculated {
                 NONE => &[],
@@ -1020,7 +999,40 @@ impl PagedStorage {
             },
             calculated_first_row,
             end_row,
+        };
+        if clean != NONE {
+            let page = &self.clean[clean as usize];
+            view.kinds = &page.kind;
+            view.payloads = &page.payload;
+            view.styles = &page.style;
+            view.loaded = Some(&page.loaded);
         }
+
+        match dirty {
+            NONE => {}
+            entry if entry & SINGLE != 0 => {
+                let edit = &self.slots[(entry & !SINGLE) as usize];
+                let edit_row = dirty_first_row + usize::from(edit.offset);
+                if row == edit_row {
+                    view.kinds = std::slice::from_ref(&edit.kind);
+                    view.payloads = std::slice::from_ref(&edit.payload);
+                    view.styles = std::slice::from_ref(&edit.style);
+                    view.loaded = Some(&LONE_EDIT_LOADED);
+                    view.source_first_row = row;
+                    view.end_row = row + 1;
+                } else if row < edit_row {
+                    view.end_row = end_row.min(edit_row);
+                }
+            }
+            block => {
+                view.dirty = Some(DirtyView {
+                    block: &self.dirty_blocks[block as usize],
+                    slots: &self.slots,
+                });
+            }
+        }
+
+        view
     }
 
     fn write_clean(&mut self, row: usize, col: usize, kind: u8, payload: u64, style: u32) {
