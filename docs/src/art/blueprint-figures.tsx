@@ -506,7 +506,7 @@ export function EngineFamiliesFigure(): JSX.Element {
       source={{
         title: "Primary module",
         code: ["@sheetwrite/wasm"],
-        lines: ["Storage, recalculation,", "standard functions"],
+        lines: ["Storage and standard functions"],
       }}
       text={{
         title: "One engine, loaded by family",

@@ -96,8 +96,8 @@ they cannot check:
   `as` to hide a missing check.
 - **Keep TypeScript in step with the engine.** When you add or change a
   Rust/WASM export, update its TypeScript callers in the same change. Check
-  `packages/core/src/store/wasm-contract.ts` and every call site of the
-  capability, not only the one you were working on. Where a bulk or packed
+  every call site of the capability, not only the one you were working on;
+  core reads the engine's generated declarations. Where a bulk or packed
   export exists, use it instead of calling a per-cell or per-row export in a
   loop, and move callers of a superseded export to its replacement. Keep a
   scalar loop only where the bulk call would change behaviour (validation,
