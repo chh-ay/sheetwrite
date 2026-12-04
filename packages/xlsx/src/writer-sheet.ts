@@ -616,7 +616,7 @@ function append_sheet_relationships(
     const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet.name, context, styles, query_table?.fieldIds),
+      xml: tableXml(table, native_id, sheet, context, styles, query_table?.fieldIds),
       ...(query_table
         ? {
             queryTable: {

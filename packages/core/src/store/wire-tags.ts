@@ -10,6 +10,25 @@ export const KIND_BOOL = 3 as const;
 export const KIND_ERROR = 4 as const;
 export const KIND_FORMULA = 8 as const;
 
+/**
+ * Error sentinels by engine `FormulaError` slot (`FormulaError::slot` in
+ * packages/wasm/src/types.rs). A `KIND_ERROR` cell's number is its slot;
+ * `pivotStatus` sends slot + 1.
+ */
+export const ERROR_SENTINELS: readonly string[] = [
+  "#CYCLE!",
+  "#DIV/0!",
+  "#REF!",
+  "#NUM!",
+  "#VALUE!",
+  "#NAME?",
+  "#N/A",
+  "#SPILL!",
+  "#CALC!",
+  "#LOADING!",
+  "#NULL!",
+];
+
 export const NO_STRING = 0xffffffff as const;
 
 /** Missing row or column result of a spill-anchor lookup. */
