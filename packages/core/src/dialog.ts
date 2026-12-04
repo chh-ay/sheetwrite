@@ -6,7 +6,7 @@
  */
 
 import { dialogRadios } from "./dialog-fields.js";
-import { iconNode } from "./icons/resolve.js";
+import { dialogHeader } from "./dialog-header.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -103,24 +103,7 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
     if (event.target === element) event.preventDefault();
   });
 
-  const header = document.createElement("div");
-  header.className = "sheetwrite-dialog-header";
-  const title = document.createElement("h2");
-  title.id = `${id}-title`;
-  title.className = "sheetwrite-dialog-title";
-  title.textContent = options.title;
-  const close_button = document.createElement("button");
-  close_button.type = "button";
-  close_button.className = "sheetwrite-dialog-close sheetwrite-icon-button";
-  close_button.dataset.variant = "ghost";
-  close_button.title = "Close";
-  close_button.setAttribute("aria-label", `Close ${options.title}`);
-  const glyph = document.createElement("span");
-  glyph.className = "sheetwrite-icon-slot";
-  glyph.setAttribute("aria-hidden", "true");
-  glyph.append(iconNode("close", grid.icons()));
-  close_button.append(glyph);
-  header.append(title, close_button);
+  const { header, close: close_button } = dialogHeader(options.title, `${id}-title`, grid.icons());
 
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-body";

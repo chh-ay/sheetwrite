@@ -18,6 +18,11 @@ export interface Theme {
   fg: string;
   /** CSS color used for cell grid lines. */
   gridLine: string;
+  /**
+   * CSS color of a cell border with no color of its own: Excel's Automatic,
+   * black on a light sheet and light on a dark one.
+   */
+  automaticBorder: string;
   /** CSS color painted behind column and row headers. */
   headerBg: string;
   /** CSS color used for column letters and row numbers. */

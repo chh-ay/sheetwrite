@@ -746,6 +746,33 @@ interface CompactRangeHistory
     dispose(): void;
   }
 
+interface ConditionalColorPoint
+  export interface ConditionalColorPoint {
+    color: string;
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
+  }
+
+type ConditionalDatePeriod
+  export type ConditionalDatePeriod =
+    | "yesterday"
+    | "today"
+    | "tomorrow"
+    | "last7Days"
+    | "lastWeek"
+    | "thisWeek"
+    | "nextWeek"
+    | "lastMonth"
+    | "thisMonth"
+    | "nextMonth";
+
 type ConditionalFormatPredicate
   export type ConditionalFormatPredicate =
     | {
@@ -768,6 +795,93 @@ type ConditionalFormatPredicate
     | {
     kind: "formula";
     source: string
+  }
+    | {
+    kind: "compare";
+    operator: "between"
+      | "notBetween";
+    min: ConditionalOperand;
+    max: ConditionalOperand;
+  }
+    | {
+    kind: "compare";
+    operator:
+      | "equal"
+      | "notEqual"
+      | "greaterThan"
+      | "lessThan"
+      | "greaterThanOrEqual"
+      | "lessThanOrEqual";
+    value: ConditionalOperand;
+  }
+    | {
+    kind: "text";
+    operator: "notContains"
+      | "beginsWith"
+      | "endsWith";
+    text: string
+  }
+    | {
+    kind: "noBlanks"
+  }
+    | {
+    kind: "errors"
+  }
+    | {
+    kind: "noErrors"
+  }
+    | {
+    kind: "date";
+    period: ConditionalDatePeriod
+  }
+    | {
+    kind: "top";
+    rank: number;
+    percent?: boolean;
+    bottom?: boolean
+  }
+    | {
+    kind: "average";
+    below?: boolean;
+    orEqual?: boolean;
+    stdDev?: number
+  }
+    | {
+    kind: "duplicates"
+  }
+    | {
+    kind: "unique"
+  }
+    | {
+    kind: "colorScale";
+    points: ConditionalColorPoint[]
+  }
+    | {
+    kind: "dataBar";
+    min: ConditionalThreshold;
+    max: ConditionalThreshold;
+    color: string;
+    gradient?: boolean;
+    borderColor?: string;
+    negativeColor?: string;
+    negativeBorderColor?: string;
+    axisColor?: string;
+    axisPosition?: "automatic"
+      | "middle"
+      | "none";
+    direction?: "leftToRight"
+      | "rightToLeft";
+    minLength?: number;
+    maxLength?: number;
+    showValue?: boolean;
+  }
+    | {
+    kind: "iconSet";
+    icons: ConditionalIconSetName;
+    thresholds: ConditionalIconThreshold[];
+    reverse?: boolean;
+    showValue?: boolean;
+    customIcons?: (ConditionalIcon | null)[];
   };
 
 interface ConditionalFormatRule
@@ -776,6 +890,67 @@ interface ConditionalFormatRule
     when: ConditionalFormatPredicate;
     style: CellStyle;
     stopIfTrue?: boolean;
+  }
+
+interface ConditionalIcon
+  export interface ConditionalIcon {
+    set: ConditionalIconSetName;
+    index: number;
+  }
+
+type ConditionalIconSetName
+  export type ConditionalIconSetName =
+    | "3Arrows"
+    | "3ArrowsGray"
+    | "3Flags"
+    | "3TrafficLights1"
+    | "3TrafficLights2"
+    | "3Signs"
+    | "3Symbols"
+    | "3Symbols2"
+    | "3Stars"
+    | "3Triangles"
+    | "4Arrows"
+    | "4ArrowsGray"
+    | "4RedToBlack"
+    | "4Rating"
+    | "4TrafficLights"
+    | "5Arrows"
+    | "5ArrowsGray"
+    | "5Rating"
+    | "5Quarters"
+    | "5Boxes";
+
+interface ConditionalIconThreshold
+  export interface ConditionalIconThreshold {
+    operator?: ">="
+      | ">";
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
+  }
+
+type ConditionalOperand
+  export type ConditionalOperand = number
+    | string;
+
+interface ConditionalThreshold
+  export interface ConditionalThreshold {
+    type: "min"
+      | "max"
+      | "autoMin"
+      | "autoMax"
+      | "number"
+      | "percent"
+      | "percentile"
+      | "formula";
+    value?: ConditionalOperand;
   }
 
 type ContextMenuActionName
@@ -2293,7 +2468,7 @@ variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
   8192
 
 variable MAX_CONDITIONAL_FORMAT_RULES
-  32
+  65536
 
 variable MAX_EXTERNAL_SHEET_AREA
   5000000
@@ -4254,6 +4429,7 @@ interface Theme
     bg: string;
     fg: string;
     gridLine: string;
+    automaticBorder: string;
     headerBg: string;
     headerFg: string;
     accent: string;
