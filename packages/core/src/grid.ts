@@ -80,6 +80,7 @@ import {
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
+  preloadSheetTabs,
   schedulePreload,
   sheetTabsModule,
   tabsShowAtOnce,
@@ -478,6 +479,8 @@ let addons: AddonRegistry | undefined;
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+  // The sheet tabs' code loads with the engine, so they are in a grid's first frame.
+  preloadSheetTabs();
   try {
     await loadEngine(options.source, options.engine);
   } catch (error) {

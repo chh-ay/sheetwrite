@@ -2,4 +2,4 @@
 "@sheetwrite/core": patch
 ---
 
-A workbook with several sheets, or `tabs: true`, shows its sheet tabs in the grid's first frame again. Their code now starts loading with the engine when the page shows the grid's loading skeleton or uses a framework adapter, and the grid's first frame waits for it, so the cells never appear without their tabs. A single sheet's tabs still load once the page is idle. The spreadsheet shell's tabs now load the same way, which takes about 7 KB brotli off the shell's first load.
+Sheet tabs are in the grid's first frame again. `initSheetwrite` starts loading their code alongside the engine, which takes far longer, so the tabs are ready when the grid paints. If their code is still loading, a grid with several sheets or `tabs: true` holds its first frame until they arrive, so its cells never show without their tabs; a single sheet's tabs then follow at idle. The spreadsheet shell's tabs now load the same way and always show, as in Excel, which takes about 7 KB brotli off the shell's first load.

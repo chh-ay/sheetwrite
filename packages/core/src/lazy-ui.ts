@@ -65,24 +65,21 @@ export async function preloadGridUi(): Promise<void> {
 }
 
 /**
- * Whether the sheet tabs show with the grid's first frame: for a workbook with
- * several sheets, or `tabs: true`. A single sheet's tabs load at idle.
+ * Whether the sheet tabs are part of the grid's first frame, so the frame
+ * waits for their code when it has not arrived: for a workbook with several
+ * sheets, or `tabs: true`. A single sheet's tabs then load at idle.
  */
 export function tabsShowAtOnce(sheetCount: number, tabs: boolean | undefined): boolean {
   return tabs === true || (tabs !== false && sheetCount > 1);
 }
 
 /**
- * Start loading the tabs' code before the grid exists, in parallel with the
- * engine, when they will show with its first frame (see `tabsShowAtOnce`).
- * The skeleton and the framework adapters call it with the grid's options.
+ * Start loading the tabs' code with the engine (`initSheetwrite`), in a
+ * browser. The engine takes far longer, so the tabs are in the grid's first
+ * frame; a page whose grids show no tabs fetches a few KB off the critical path.
  */
-export function preloadSheetTabs(options: {
-  readonly workbook?: { readonly sheets: readonly unknown[] };
-  readonly config?: { readonly tabs?: boolean };
-}): void {
-  const sheet_count = options.workbook?.sheets.length ?? 0;
-  if (sheetTabsModule.loaded || !tabsShowAtOnce(sheet_count, options.config?.tabs)) return;
+export function preloadSheetTabs(): void {
+  if (typeof document === "undefined" || sheetTabsModule.loaded) return;
   sheetTabsModule.load().catch((error: unknown) => reportError(error));
 }
 

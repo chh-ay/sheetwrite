@@ -7,7 +7,7 @@
 import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
-import { schedulePreload, sheetTabsModule, tabsShowAtOnce } from "../lazy-ui.js";
+import { sheetTabsModule } from "../lazy-ui.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
 import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
@@ -236,14 +236,12 @@ export function createSpreadsheetShell(
     lifetime.close();
     throw error;
   }
-  // Tabs that show with the shell (several sheets, or `tabs: true`) are part
-  // of its first frame: their code starts loading now, ahead of the
-  // toolbar's, and shell.css keeps the shell hidden until they are up.
+  // The shell always shows its tabs, as Excel does, even for one sheet:
+  // `initSheetwrite` started their code with the engine. Should it still be
+  // loading, shell.css keeps the shell hidden until the tabs are up, so its
+  // cells never show without them.
   let is_first_frame_held = false;
-  if (
-    !sheetTabsModule.loaded &&
-    tabsShowAtOnce(grid.store.getWorkbook().sheets.length, options.grid.config?.tabs)
-  ) {
+  if (!sheetTabsModule.loaded && options.grid.config?.tabs !== false) {
     is_first_frame_held = true;
     root.classList.add(SHELL_TABS_LOADING_CLASS);
     // `load_tabs` below waits on this same load and reports its failure.
@@ -286,8 +284,6 @@ export function createSpreadsheetShell(
   formula_bar.setReadOnly(read_only);
 
   let tabs_enabled = options.grid.config?.tabs !== false;
-  /** `tabs: true`: the host asked for tabs, so they load at once. */
-  let is_tabs_asked = options.grid.config?.tabs === true;
   let tab_host: HTMLDivElement | null = null;
   let tabs: SheetTabs | null = null;
   lifetime.add(() => tabs?.destroy());
@@ -308,11 +304,7 @@ export function createSpreadsheetShell(
   const tabs_resized =
     typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule_measure);
   lifetime.add(() => tabs_resized?.disconnect());
-  /**
-   * The tabs load on first use, as the grid's do (lazy-ui.ts): at once for a
-   * workbook with several sheets or tabs the host asked for, else at idle.
-   * Until then the strip stays empty at its height (shell.css).
-   */
+  /** Mount the tabs once their code is here; until then the strip keeps its height (shell.css). */
   const load_tabs = (): void => {
     sheetTabsModule.load().then(
       () => {
@@ -336,8 +328,7 @@ export function createSpreadsheetShell(
     }
     const tab_code = sheetTabsModule.loaded;
     if (!tab_code) {
-      const sheet_count = grid.store.getWorkbook().sheets.length;
-      if (sheet_count > 1 || is_tabs_asked) load_tabs();
+      load_tabs();
       return;
     }
     const tab_actions = sheetTabActions(grid, () => tabs);
@@ -368,7 +359,6 @@ export function createSpreadsheetShell(
     schedule_measure();
   };
   refresh_tabs();
-  schedulePreload(root, lifetime.signal, load_tabs);
 
   const status = createSelectionStatus(bottom_row, grid);
   lifetime.add(() => status.destroy());
@@ -432,7 +422,6 @@ export function createSpreadsheetShell(
 
     setGridConfig(config: GridConfig | undefined) {
       tabs_enabled = config?.tabs !== false;
-      is_tabs_asked = config?.tabs === true;
       controller.setConfig(shell_grid_config(config));
       refresh_tabs();
     },
