@@ -37,6 +37,12 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `cargo deny` for the licenses, bans and sources of every dependency
   (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
   the versions CI uses.
+- **CI caches compilations.** The CI jobs that run Cargo route it through
+  [mbx](https://mr-boxington.jdx.dev/), which restores a crate's compiled
+  output when its inputs match, and the canonical build keeps `wasm-opt`
+  results by input hash. Pushes to `develop` save both caches; pull requests
+  only restore them. `bun scripts/install-tools.ts mbx` installs the version CI
+  uses.
 
 The existing Type Checks & Generated Docs job checks engine exports. Every
 exported Rust function and method names its JavaScript binding with an
