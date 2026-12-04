@@ -184,9 +184,56 @@ A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
 shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
-A change to the filters alone updates the pivot in place: only the source
-rows the new filters add or drop move, unless they are more than a quarter of
-the rows, when building the pivot again costs less.
+A change to the filters alone tests them once per source row. When few rows
+change, only those rows move; when moving them would cost more than grouping
+the rows left, the pivot is grouped again from that pass.
+
+## Slicers and timelines
+
+A slicer shows the items of one field as buttons; a timeline shows the dates
+of a date field as a band of years, quarters, months or days. Each filters the
+PivotTables it connects to, Excel's Report Connections, which must share a
+data source ([Use slicers to filter data](https://support.microsoft.com/en-us/excel/get-started/use-slicers-to-filter-data)).
+They sit over the cells of a worksheet like charts, in `sheet.slicers`:
+
+```ts
+grid.setSlicer({
+  kind: "slicer",
+  id: "region-slicer",
+  name: "Region",
+  anchor: { row: 1, col: 8, offsetX: 0, offsetY: 0, width: 180, height: 240 },
+  pivots: ["sales", "sales-by-month"],
+  field: 0,
+});
+grid.setSlicerSelection("region-slicer", ["East", "West"]);
+```
+
+A slicer keeps no selection of its own. Its selection is the keep-list of its
+field in `filters` of each PivotTable it filters, and a timeline's is the date
+range of its field in their `dateFilters`, as an Excel slicer cache follows the
+fields of its PivotTables. So a slicer shows a filter set from the
+PivotTable's dropdown, and `setSlicerSelection` sets the filter on every
+connected PivotTable in one undo step: the items to keep, the first and last
+day for a timeline, or `null` for Clear Filter. Removing a slicer leaves the
+filter on its PivotTables; a PivotTable that Report Connections disconnects
+loses it.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `"slicer"` or `"timeline"`. |
+| `id`, `name` | Unique in the workbook among slicers and timelines. `name` is Excel's slicer or timeline Name. |
+| `caption`, `showHeader` | Excel's Caption and Display header. Without a caption, the header shows the field name. |
+| `anchor` | Where it sits, as a chart's anchor. Row and column edits move it as they move a chart. |
+| `pivots` | The PivotTables it filters, by ID, on any sheet. IDs of removed PivotTables are ignored. |
+| `field` | The source field it lists. |
+| `columns`, `buttonHeight`, `buttonWidth` | A slicer's columns of buttons and their size in CSS pixels. |
+| `descending`, `itemsWithNoData` | A slicer's item order and how it shows items that no row has under the other filters: `"dim"` (the default), `"hide"` or `"show"`. |
+| `level`, `showSelectionLabel`, `showTimeLevel`, `showScrollbar` | A timeline's periods (`"years"`, `"quarters"`, `"months"`, the default, or `"days"`) and what it shows. |
+| `style` | Excel's style name, such as `SlicerStyleLight1` or `TimeSlicerStyleDark2`. |
+
+The operations are `{ op: "setSlicer", sheet, slicer }` and
+`{ op: "removeSlicer", sheet, id }`. They synchronize, undo and restore from
+version history like other document operations.
 
 ## Styles
 
