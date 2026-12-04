@@ -273,3 +273,27 @@ test.describe(() => {
     await expect(page.getByTestId("lifecycle")).toHaveAttribute("data-phase", "live");
   });
 });
+
+test("a right-click while the context menu's code loads opens the menu once it arrives @portability", async ({
+  page,
+}) => {
+  // The grid preloads the menu after its first paint; hold that load back.
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(/\/context-menu[.-][^/]*\.js$/, async (route) => {
+    requested.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  await open(page);
+  await requested.promise;
+
+  const scroller = await page.locator(`${GRID} .sheetwrite-scroller`).boundingBox();
+  if (!scroller) throw new Error("Missing grid scroller");
+  await page.mouse.click(scroller.x + 160, scroller.y + 80, { button: "right" });
+  const menu = page.locator(`${GRID} .sheetwrite-context-menu`);
+  await expect(menu).toHaveCount(0);
+
+  release.resolve();
+  await expect(menu.getByRole("menuitem", { name: /^Copy value/ })).toBeVisible();
+});
