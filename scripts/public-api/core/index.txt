@@ -1919,6 +1919,7 @@ interface GridActions
     autoSum(): void;
     find(): void;
     freezePanes(): void;
+    toggleSplit(): void;
     clearFormat(): void;
     merge(options?: {
       ask?: boolean
@@ -2355,7 +2356,8 @@ variable ICON_NAMES
     "selectPivotValues",
     "selectPivotLabels",
     "selectPivotEntire",
-    "sheetRightToLeft"]
+    "sheetRightToLeft",
+    "split"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -4518,6 +4520,7 @@ type ToolbarActionName
     | "showHideNote"
     | "showAllNotes"
     | "sheetRightToLeft"
+    | "split"
     | "undo"
     | "redo"
     | "separator";
