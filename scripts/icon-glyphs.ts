@@ -340,6 +340,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["nextNote", [...NARROW_NOTE, "M16.5 12h5m-2.5-2.5 2.5 2.5-2.5 2.5"]],
     ["showHideNote", [tint("M3 14h7v6H3Z"), "M3 14h7v6H3Z", "m10 14 2-2", ...small_note(12, 3)]],
     ["showAllNotes", [...small_note(3, 3), ...small_note(12, 12)]],
+    // Open Hyperlink: Link's chain, smaller, with Edit Links' arrow out of it.
+    [
+      "openHyperlink",
+      [
+        "M7.9 16.1a2.8 2.8 0 0 0 3.96.24l2.1-2.1a2.8 2.8 0 0 0-3.96-3.96l-1.19 1.19",
+        "M10.7 13.3a2.8 2.8 0 0 0-3.96-.24l-2.1 2.1a2.8 2.8 0 0 0 3.96 3.96l1.19-1.19",
+        "M14.5 3.5h6v6M20.5 3.5l-5 5",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [

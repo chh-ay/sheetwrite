@@ -1319,6 +1319,7 @@ export class GridImpl implements Grid {
           return false;
         }
       },
+      canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
       undo: () => this.undo(),
       redo: () => this.redo(),
@@ -1437,6 +1438,7 @@ export class GridImpl implements Grid {
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
       focusGrid: () => this.host.focus(),
+      icons: () => this.config?.icons,
       onSelect: (chart) => {
         for (const fn of this.listeners["chart-select"]) fn(chart);
       },
