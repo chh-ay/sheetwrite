@@ -8,7 +8,7 @@ import {
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
 import { cellEditText, parseCellEntry } from "./cell-input.js";
-import { ContextMenu } from "./context-menu.js";
+import { type ClientBox, ContextMenu } from "./context-menu.js";
 import { CustomEditorController } from "./custom-editor.js";
 import { isDashboard } from "./dashboard.js";
 import { dateToSerial } from "./date-serial.js";
@@ -355,7 +355,10 @@ export class InteractionSessions {
             theme,
             this.deps.grid.actions,
             this.deps.grid,
-            this.deps.canActivateHyperlinks,
+            {
+              canOpenHyperlinks: this.deps.canActivateHyperlinks,
+              fill: (down) => this.fill_from_edge(down),
+            },
           );
   }
 
@@ -373,11 +376,21 @@ export class InteractionSessions {
   private readonly on_context_menu = (e: MouseEvent): void => {
     if (!this.context_menu) return;
     e.preventDefault();
-    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY);
+    // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
+    const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
+    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY, is_touch);
   };
 
-  /** The cell menu at a point, over the selection when it holds `cell`, else over `cell` alone. */
-  private open_cell_menu(cell: CellRef | null, client_x: number, client_y: number): void {
+  /**
+   * The cell menu at a point, over the selection when it holds `cell`, else
+   * over `cell` alone. On touch (`as_bar`) it is the action bar by the selection.
+   */
+  private open_cell_menu(
+    cell: CellRef | null,
+    client_x: number,
+    client_y: number,
+    as_bar: boolean,
+  ): void {
     if (!this.context_menu) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
     const selection = this.deps.selection();
@@ -386,7 +399,45 @@ export class InteractionSessions {
       this.deps.emitSelection();
       this.deps.scheduleRender();
     }
-    this.context_menu.open({ cell: address, clientX: client_x, clientY: client_y });
+    const context = { cell: address, clientX: client_x, clientY: client_y };
+    if (as_bar) this.context_menu.openBar(context, this.selection_box(client_x, client_y));
+    else this.context_menu.open(context);
+  }
+
+  /**
+   * The selection's box in window coordinates, cut to the cells on screen,
+   * for the touch action bar to sit by; the point alone without a selection.
+   */
+  private selection_box(client_x: number, client_y: number): ClientBox {
+    const viewport = this.deps.viewportEl.getBoundingClientRect();
+    const content_top = this.deps.contentTop();
+    const scroll_left = this.deps.scroller.scrollLeft;
+    // Starts as the point, which a selection's first rectangle replaces.
+    let box = { left: client_x, top: client_y, right: client_x, bottom: client_y };
+    let is_empty = true;
+    this.deps.selection().forEachRect((rect) => {
+      const first = this.deps.screenRect(rect.r0, rect.c0, content_top, scroll_left);
+      const last = this.deps.screenRect(rect.r1, rect.c1, content_top, scroll_left);
+      const left = viewport.left + first.x;
+      const top = viewport.top + first.y;
+      const right = viewport.left + last.x + last.w;
+      const bottom = viewport.top + last.y + last.h;
+      box = is_empty
+        ? { left, top, right, bottom }
+        : {
+            left: Math.min(box.left, left),
+            top: Math.min(box.top, top),
+            right: Math.max(box.right, right),
+            bottom: Math.max(box.bottom, bottom),
+          };
+      is_empty = false;
+    });
+    return {
+      left: Math.max(box.left, viewport.left),
+      top: Math.max(box.top, viewport.top),
+      right: Math.min(box.right, viewport.right),
+      bottom: Math.min(box.bottom, viewport.bottom),
+    };
   }
 
   reconcile(change: "view" | "sheet" | "structure" | "read-only" | "value"): void {
@@ -1463,7 +1514,7 @@ export class InteractionSessions {
   /**
    * Note a finger's press on `cell` for the tap menu. True when it is a tap
    * on the active cell, which keeps the selection, a range included, and
-   * opens the cell menu over it once the tap ends, as a right-click does.
+   * opens the action bar by it once the tap ends.
    */
   private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
     const focus = this.deps.selection().focusCell;
@@ -1475,7 +1526,7 @@ export class InteractionSessions {
     }
     const { clientX: x, clientY: y } = e;
     this.tap_menu.press(e, TAP_SLOP, () => {
-      if (!this.isEditing) this.open_cell_menu(cell, x, y);
+      if (!this.isEditing) this.open_cell_menu(cell, x, y, true);
     });
     return true;
   }

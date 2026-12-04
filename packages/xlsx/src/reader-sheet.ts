@@ -1,6 +1,7 @@
 import type { SheetSnapshot } from "@sheetwrite/core";
 import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core/codec";
 
+import { parseCellReference } from "./cell-reference.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
 import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
@@ -158,6 +159,16 @@ export async function parseSheet(
   const frozen_cols = Number.isInteger(x_split) && x_split > 0 ? x_split : 0;
   assertResource(context, "maxRowsPerSheet", frozen_rows);
   assertResource(context, "maxColumnsPerSheet", frozen_cols);
+  // The saved active cell: the selection of the pane that is active (the
+  // only one without frozen panes), as Excel reads it.
+  const active_pane = (pane && xmlAttribute(pane, "activePane")) ?? "topLeft";
+  const selections = view ? xmlChildren(view, "selection") : [];
+  const selection =
+    selections.find(
+      (candidate) => (xmlAttribute(candidate, "pane") ?? "topLeft") === active_pane,
+    ) ?? selections[0];
+  const active_reference = selection ? xmlAttribute(selection, "activeCell") : undefined;
+  const active_cell = active_reference ? parseCellReference(active_reference) : undefined;
   // Excel's Tab Color, as an ARGB `rgb`; theme and indexed colors are not read.
   const sheet_properties = xmlChild(root, "sheetPr");
   const tab_color_element = sheet_properties ? xmlChild(sheet_properties, "tabColor") : undefined;
@@ -302,6 +313,7 @@ export async function parseSheet(
     rowGroups: row_groups,
     ...(frozen_rows > 0 ? { frozenRows: frozen_rows } : {}),
     ...(frozen_cols > 0 ? { frozenCols: frozen_cols } : {}),
+    ...(active_cell ? { activeCell: active_cell } : {}),
     ...(tab_color ? { tabColor: tab_color } : {}),
     validations,
     conditionalFormats: conditional_formats,

@@ -29,6 +29,7 @@ env:
   RUST_VERSION: "1.99.0"
   WASM_TARGET: "wasm32-unknown-unknown"
   MBX_GC_MAX_TOTAL_SIZE: "4GiB"
+  MBX_LEARNED_INCREMENTAL: "0"
 
 jobs:
   build:
