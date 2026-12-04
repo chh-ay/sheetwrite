@@ -576,10 +576,18 @@ function pivot_calculations_workbook(): Snapshot {
     [46721, "West", 4],
   ];
   const group = core.PIVOT_GROUP_FIELD_BASE;
-  const pivot = (id: string, name: string, row: number, col: number, rest: Partial<Pivot>): Pivot => ({
+  const pivot = (
+    id: string,
+    name: string,
+    row: number,
+    col: number,
+    rest: Partial<Pivot>,
+  ): Pivot => ({
     id,
     name,
-    source: { range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: sales.length, col: 2 } } },
+    source: {
+      range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: sales.length, col: 2 } },
+    },
     anchor: { row, col },
     rows: [1],
     columns: [],
@@ -645,7 +653,11 @@ function pivot_calculations_workbook(): Snapshot {
                 field: 2,
                 aggregation: "SUM",
                 name: "Difference from West",
-                showValuesAs: { calculation: "differenceFrom", baseField: 1, baseItem: { item: "West" } },
+                showValuesAs: {
+                  calculation: "differenceFrom",
+                  baseField: 1,
+                  baseItem: { item: "West" },
+                },
               },
               {
                 field: 2,
@@ -671,13 +683,19 @@ function pivot_calculations_workbook(): Snapshot {
             calculatedFields: [{ name: "Double units", formula: "=Units * 2" }],
             values: [
               { field: 2, aggregation: "SUM" },
-              { field: core.PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM", name: "Sum of Double units" },
+              {
+                field: core.PIVOT_CALCULATED_FIELD_BASE,
+                aggregation: "SUM",
+                name: "Sum of Double units",
+              },
             ],
           }),
           pivot("sorted", "Sorted by value", 46, 0, {
             columns: [group],
             groups: [{ field: 0, dates: { by: "years" } }],
-            sort: [{ axis: "rows", field: 1, descending: true, byValue: { value: 0, column: [2027] } }],
+            sort: [
+              { axis: "rows", field: 1, descending: true, byValue: { value: 0, column: [2027] } },
+            ],
           }),
           pivot("dates", "Dates and months", 46, 7, {
             rows: [group, 0],
