@@ -480,6 +480,15 @@ function plan_dashboard_in_place(
     plan,
   );
 
+  // Slicers name pivots, which the pivot ops above have put back.
+  keyed_objects(
+    current.slicers ?? [],
+    historical.slicers ?? [],
+    (slicer_id) => ({ op: "removeSlicer", sheet: id, id: slicer_id }),
+    (slicer) => ({ op: "setSlicer", sheet: id, slicer }),
+    plan,
+  );
+
   keyed_objects(
     current.dashboard?.items ?? [],
     historical.dashboard?.items ?? [],

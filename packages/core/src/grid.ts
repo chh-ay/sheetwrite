@@ -139,6 +139,7 @@ import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
+import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
@@ -227,6 +228,7 @@ import type {
 } from "./types/grid.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
+import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 import type { WorkbookTable } from "./types/table.js";
 import type {
@@ -4845,6 +4847,34 @@ export class GridImpl implements Grid {
     return this.document.commit([{ op: "removeChart", sheet: owner, id }], "api");
   }
 
+  getSlicers(sheet: SheetId = this.active_sheet): readonly SheetSlicer[] {
+    return structuredClone(this.sheet_by_id(sheet)?.slicers ?? []);
+  }
+
+  setSlicer(slicer: SheetSlicer, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
+    return this.document.commit(
+      [{ op: "setSlicer", sheet, slicer: structuredClone(slicer) }],
+      "api",
+    );
+  }
+
+  removeSlicer(id: string): ApplyTransactionResult {
+    const owner =
+      workbookSlicers(this.store.getWorkbook().sheets).find(({ slicer }) => slicer.id === id)
+        ?.sheet ?? this.active_sheet;
+    return this.document.commit([{ op: "removeSlicer", sheet: owner, id }], "api");
+  }
+
+  setSlicerSelection(
+    id: string,
+    selection: readonly CellScalar[] | { start: number; end: number } | null,
+  ): ApplyTransactionResult {
+    const sheets = this.store.getWorkbook().sheets;
+    const slicer = workbookSlicers(sheets).find((entry) => entry.slicer.id === id)?.slicer;
+    const ops = slicer ? slicerSelectionOps(sheets, slicer, selection ?? undefined) : [];
+    return this.document.commit(ops, "api");
+  }
+
   selectChart(id: string | null, sheet: SheetId = this.active_sheet): void {
     if (id !== null && sheet !== this.active_sheet) this.setActiveSheet(sheet);
     // Charts on other sheets are never selected, so there is nothing to deselect there.
@@ -6258,6 +6288,8 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeProtectedRange":
     case "setChart":
     case "removeChart":
+    case "setSlicer":
+    case "removeSlicer":
       return true;
     default:
       return false;

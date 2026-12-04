@@ -184,6 +184,56 @@ A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
 shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
+A change to the filters alone tests them once per source row. When few rows
+change, only those rows move; when moving them would cost more than grouping
+the rows left, the pivot is grouped again from that pass.
+
+## Slicers and timelines
+
+A slicer shows the items of one field as buttons; a timeline shows the dates
+of a date field as a band of years, quarters, months or days. Each filters the
+PivotTables it connects to, Excel's Report Connections, which must share a
+data source ([Use slicers to filter data](https://support.microsoft.com/en-us/excel/get-started/use-slicers-to-filter-data)).
+They sit over the cells of a worksheet like charts, in `sheet.slicers`:
+
+```ts
+grid.setSlicer({
+  kind: "slicer",
+  id: "region-slicer",
+  name: "Region",
+  anchor: { row: 1, col: 8, offsetX: 0, offsetY: 0, width: 180, height: 240 },
+  pivots: ["sales", "sales-by-month"],
+  field: 0,
+});
+grid.setSlicerSelection("region-slicer", ["East", "West"]);
+```
+
+A slicer keeps no selection of its own. Its selection is the keep-list of its
+field in `filters` of each PivotTable it filters, and a timeline's is the date
+range of its field in their `dateFilters`, as an Excel slicer cache follows the
+fields of its PivotTables. So a slicer shows a filter set from the
+PivotTable's dropdown, and `setSlicerSelection` sets the filter on every
+connected PivotTable in one undo step: the items to keep, the first and last
+day for a timeline, or `null` for Clear Filter. Removing a slicer leaves the
+filter on its PivotTables; a PivotTable that Report Connections disconnects
+loses it.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `"slicer"` or `"timeline"`. |
+| `id`, `name` | Unique in the workbook among slicers and timelines. `name` is Excel's slicer or timeline Name. |
+| `caption`, `showHeader` | Excel's Caption and Display header. Without a caption, the header shows the field name. |
+| `anchor` | Where it sits, as a chart's anchor. Row and column edits move it as they move a chart. |
+| `pivots` | The PivotTables it filters, by ID, on any sheet. IDs of removed PivotTables are ignored. |
+| `field` | The source field it lists. |
+| `columns`, `buttonHeight`, `buttonWidth` | A slicer's columns of buttons and their size in CSS pixels. |
+| `descending`, `itemsWithNoData` | A slicer's item order and how it shows items that no row has under the other filters: `"dim"` (the default), `"hide"` or `"show"`. |
+| `level`, `showSelectionLabel`, `showTimeLevel`, `showScrollbar` | A timeline's periods (`"years"`, `"quarters"`, `"months"`, the default, or `"days"`) and what it shows. |
+| `style` | Excel's style name, such as `SlicerStyleLight1` or `TimeSlicerStyleDark2`. |
+
+The operations are `{ op: "setSlicer", sheet, slicer }` and
+`{ op: "removeSlicer", sheet, id }`. They synchronize, undo and restore from
+version history like other document operations.
 
 ## Right-click, double-click and type in a pivot
 
@@ -286,6 +336,7 @@ grid.removePivot("sales-by-region");
 | `values` | Aggregated fields: `SUM`, `COUNT`, `AVERAGE`, `MIN`, `MAX`, `COUNTA` or `DISTINCTCOUNT`. These use the `PIVOTBY` semantics. `SUM` and `AVERAGE` round the exact sum one time. `PIVOTBY` rounds after each value, so the results can be different. A pivot with a model source can also show a measure: `{ measure: id }`. A value's `name` replaces its "Sum of Field" caption; as in Excel, a name equal to a source field's name is refused with "PivotTable field name already exists." |
 | `filters` | Keep-lists: a source row contributes only if its value is in the list. |
 | `labelFilters` | Excel's Label Filters on row and column fields: `{ field, op, value, to? }`, where `op` is `eq`, `neq`, `beginsWith`, `notBeginsWith`, `endsWith`, `notEndsWith`, `contains`, `notContains`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`. |
+| `dateFilters` | Excel's Date Filters › Between, as a timeline sets it, on any source field: `{ field, start, end }`, where `start` and `end` are the date serials of the first and last day kept. A row's time of day does not matter; text and blanks never pass. |
 | `valueFilters` | Excel's Value Filters on row and column fields: `{ field, valueField, op, value, to? }` with `op` `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`, or Top 10: `{ field, valueField, top: "top" \| "bottom", count, by: "items" \| "percent" \| "sum" }`. `valueField` is an index into `values`. |
 | `sort` | The label order of axis fields. Fields without a key sort ascending. |
 | `rowTotals` | The grand-total row at the bottom. Default `true`. |

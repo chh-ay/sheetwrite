@@ -104,7 +104,8 @@ function sanitize_chart_range(value: unknown): ChartRange | null {
   return value === "#REF!" ? value : sanitizeRange(value);
 }
 
-function sanitize_anchor(value: unknown): ChartAnchor | null {
+/** A copy of a valid chart, slicer or timeline anchor; null for anything else. */
+export function sanitizeChartAnchor(value: unknown): ChartAnchor | null {
   const anchor = dataProperties(value, ANCHOR_KEYS);
   if (
     !anchor ||
@@ -219,7 +220,7 @@ export function sanitizeChartDefinition(value: unknown): ChartDefinition | null 
       return null;
     }
 
-    const anchor = sanitize_anchor(chart.anchor);
+    const anchor = sanitizeChartAnchor(chart.anchor);
     const axes = chart.axes === undefined ? undefined : sanitize_axes(chart.axes);
     // Value positions only mean something for a chart over a pivot.
     const pivot_values =
@@ -431,12 +432,22 @@ function rebase_span(start: number, end: number, edit: ChartAxisEdit): [number, 
   return remapSpan(low, high, (index) => moveIndex(index, edit.from, edit.count, edit.to));
 }
 
-function rebase_anchor_index(index: number, edit: ChartAxisEdit): number {
-  if (edit.kind === "insert") return index >= edit.at ? index + edit.count : index;
-  if (edit.kind === "move") return moveIndex(index, edit.from, edit.count, edit.to);
-  if (index < edit.at) return index;
-  if (index >= edit.at + edit.count) return index - edit.count;
-  return Math.max(0, Math.min(edit.at, edit.remaining - 1));
+/**
+ * `anchor` after one row or column edit of its own sheet: an anchor cell
+ * that was deleted pins to the first surviving index at the deletion
+ * position. An unchanged anchor keeps its identity.
+ */
+export function rebaseChartAnchor(anchor: ChartAnchor, edit: ChartAxisEdit): ChartAnchor {
+  const rows = edit.axis === "row";
+  const index = rows ? anchor.row : anchor.col;
+  let mapped: number;
+  if (edit.kind === "insert") mapped = index >= edit.at ? index + edit.count : index;
+  else if (edit.kind === "move") mapped = moveIndex(index, edit.from, edit.count, edit.to);
+  else if (index < edit.at) mapped = index;
+  else if (index >= edit.at + edit.count) mapped = index - edit.count;
+  else mapped = Math.max(0, Math.min(edit.at, edit.remaining - 1));
+  if (mapped === index) return anchor;
+  return rows ? { ...anchor, row: mapped } : { ...anchor, col: mapped };
 }
 
 /**
@@ -474,14 +485,8 @@ export function rebaseChartAxis(
   });
   if (owner !== edit.sheet) return rebased;
 
-  const index = rows ? chart.anchor.row : chart.anchor.col;
-  const mapped = rebase_anchor_index(index, edit);
-  if (mapped === index) return rebased;
-
-  return {
-    ...rebased,
-    anchor: rows ? { ...chart.anchor, row: mapped } : { ...chart.anchor, col: mapped },
-  };
+  const anchor = rebaseChartAnchor(chart.anchor, edit);
+  return anchor === chart.anchor ? rebased : { ...rebased, anchor };
 }
 
 /** Rewrite every source on a removed sheet to `#REF!`. */

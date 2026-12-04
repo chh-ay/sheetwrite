@@ -428,9 +428,9 @@ export function pivotGroupBaseFields(pivot: PivotDefinition): number[] {
 export type PushScalar = (value: CellScalar) => void;
 
 /**
- * Appends the groups, calculated fields, Show Values As and sorts by value
- * of `pivot` to the `setPivots` wire numbers, after the value filters;
- * twin of the engine's `Payload::groups` and the readers after it. The
+ * Appends the groups, calculated fields, Show Values As, sorts by value and
+ * date filters of `pivot` to the `setPivots` wire numbers, after the value
+ * filters; twin of the engine's `Payload::groups` and the readers after it. The
  * `last` pivot of a payload without any ends after its value filters, which
  * the engine reads as none, so a one-pivot payload without them is the one
  * engines before these calculations read.
@@ -446,7 +446,13 @@ export function encodePivotCalculations(
   const calculated = pivot.calculatedFields ?? [];
   const shows = pivot.values.some((value) => !("measure" in value) && value.showValuesAs);
   const by_value = (pivot.sort ?? []).filter((sort) => sort.byValue !== undefined);
-  const none = groups.length === 0 && calculated.length === 0 && !shows && by_value.length === 0;
+  const dates = pivot.dateFilters ?? [];
+  const none =
+    groups.length === 0 &&
+    calculated.length === 0 &&
+    !shows &&
+    by_value.length === 0 &&
+    dates.length === 0;
   if (last && none) return;
   numbers.push(groups.length);
   for (const group of groups) {
@@ -498,6 +504,9 @@ export function encodePivotCalculations(
     );
     for (const item of column) push_scalar(item);
   }
+
+  numbers.push(dates.length);
+  for (const filter of dates) numbers.push(filter.field, filter.start, filter.end);
 }
 
 /** A grouping's bounds: a given flag (0 for Excel's Auto) and a number each. */
