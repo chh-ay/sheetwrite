@@ -49,7 +49,6 @@ type OpenPanel =
         | "names"
         | "queries"
         | "links"
-        | "sort"
         | "dataModel"
         | "measures"
         | "history"
@@ -161,18 +160,6 @@ export function openKpiPanel(grid: Grid): void {
   const open: OpenPanel = { kind: "kpi" };
   const panel = kpiPanel(grid, grid.getActiveSheet());
   grid.openPanel({ ...panel, render: (body) => track_open(state, open, panel.render(body)) });
-}
-
-/** Data › Custom Sort: the Sort panel for the selection or the current region. */
-export function openSortPanel(grid: Grid): void {
-  // A dynamic import, so bundlers emit the Sort panel as its own chunk that
-  // loads on first open instead of with every grid.
-  open_lazy_panel(
-    grid,
-    { kind: "sort" },
-    "Sort",
-    async () => (await import("./sort-panel.js")).sortPanel,
-  );
 }
 
 /** Data › Queries & Connections, or Get Data with the new-query form open. */

@@ -17,11 +17,11 @@ env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.12.1"
   NPM_VERSION: "11.19.1"
-  RUST_VERSION: "1.99.0"
+  RUST_VERSION: "1.100.1"
   WASM_TARGET: "wasm32-unknown-unknown"
-  WASM_PACK_VERSION: "0.15.0"
-  CARGO_AUDIT_VERSION: "0.22.2"
-  CARGO_LLVM_COV_VERSION: "0.8.7"
+  WASM_PACK_VERSION: "0.15.1"
+  CARGO_AUDIT_VERSION: "0.23.0"
+  CARGO_LLVM_COV_VERSION: "0.9.3"
   # Pull requests restore caches but never save them: a pull request's cache can only be
   # restored by that same pull request, so saving there fills the 10 GB budget and evicts
   # the develop caches every branch shares.

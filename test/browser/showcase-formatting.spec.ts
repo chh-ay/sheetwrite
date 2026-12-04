@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
-import { expect, fitsViewport, test } from "./fixtures.js";
+import { expect, fitsViewport, nextFrames, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 declare global {
   interface Window {
@@ -79,4 +80,105 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   }
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await fitsViewport(page)).toBe(true);
+});
+
+// A sideways scroll shifts the last frame and paints only the strip it
+// exposed, grown past the seam where the shift cut border strokes in half.
+// What it leaves on the canvas must be what a full repaint paints.
+test("a sideways scroll over bordered cells paints what a full repaint paints", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto("/showcases/formatting/");
+  await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteFormattingGrid;
+    if (!grid) throw new Error("Formatting grid missing");
+    const sheet = grid.store.getWorkbook().sheets[0];
+    if (!sheet) throw new Error("Formatting sheet missing");
+    const last_col = sheet.columns.length - 1;
+    // Columns wider than the host, so the sheet scrolls sideways, and a number
+    // in every cell, so no text spills and every sideways scroll shifts.
+    const rows = Array.from({ length: sheet.rowCount }, (_, row) => row);
+    grid.applyTransaction({
+      patches: [
+        ...sheet.columns.map((_, col) => ({
+          op: "setColumn" as const,
+          sheet: sheet.id,
+          col,
+          patch: { width: col % 2 === 0 ? 157 : 131 },
+        })),
+        ...rows.flatMap((row) =>
+          sheet.columns.map((_, col) => ({
+            op: "set" as const,
+            addr: { sheet: sheet.id, row, col },
+            value: { kind: "literal" as const, value: row * 10 + col },
+          })),
+        ),
+      ],
+    });
+    const range = (start_col: number, end_col: number) => ({
+      sheet: sheet.id,
+      start: { row: 0, col: start_col },
+      end: { row: sheet.rowCount - 1, col: end_col },
+    });
+    // Excel's All Borders, then thick right edges over fills: a right edge is
+    // drawn by the cell left of it alone, so a half of it the shift cut off
+    // stays missing unless the strip grows past the seam.
+    grid.styleRange(range(0, last_col), { border: { all: { color: "#1f4e79", width: 1 } } });
+    grid.styleRange(range(1, last_col), {
+      backgroundColor: "#fde9d9",
+      border: { right: { color: "#c00000", width: 3 } },
+    });
+    grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 0, col: 0 } });
+    // Frozen panes never shift; the budget's header row and labels are frozen.
+    grid.setFrozen(0, 0);
+  });
+  const canvas = page.locator(".sw-showcase__demo canvas").first();
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("Grid canvas missing");
+  // The wheel scrolls what is under the pointer: a point of the grid's first rows.
+  await page.mouse.move(box.x + box.width / 2, box.y + 60);
+  await nextFrames(page);
+  const before = await canvas.screenshot();
+  // Setting the theme repaints the whole canvas: no blit reuses the last frame.
+  const repainted = async () => {
+    await page.evaluate(() => {
+      const grid = window.__sheetwriteFormattingGrid;
+      if (!grid) throw new Error("Formatting grid missing");
+      grid.replaceTheme(grid.getTheme());
+    });
+    await nextFrames(page);
+    return canvas.screenshot();
+  };
+  // Steps of 3 px move the seam across every column edge on the way, right
+  // and then back left.
+  for (const step of [3, -3]) {
+    for (let count = 0; count < 50; count++) {
+      await page.mouse.wheel(step, 0);
+      await nextFrames(page);
+    }
+    const shifted = await canvas.screenshot();
+    // The first pass moved the view; the second brings it back.
+    if (step > 0) expect(shifted.equals(before)).toBe(false);
+    expect((await repainted()).equals(shifted), `after steps of ${step} px`).toBe(true);
+  }
+});
+
+test("Download .xlsx writes the edited styles and the conditional rule for Excel", async ({
+  page,
+}) => {
+  await page.goto("/showcases/formatting/");
+  await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await page.getByRole("button", { name: "Bold, fill and outline B3:C3", exact: true }).click();
+  await pick(page, "Font", "Georgia");
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-formatting.xlsx");
+  const styles = parts.get("xl/styles.xml") ?? "";
+  expect(styles).toContain('<name val="Georgia"/>');
+  expect(styles).toContain('rgb="FFDDF2E7"');
+  expect(parts.get("xl/worksheets/sheet1.xml")).toContain(
+    '<cfRule type="cellIs" dxfId="0" priority="1" operator="lessThan"><formula>0</formula>',
+  );
 });
