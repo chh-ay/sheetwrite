@@ -1162,15 +1162,17 @@ export class StoreWindowReader {
       if (cell_masks.every((mask) => mask === 0)) continue;
 
       const base = style_ids[cell]!;
-      const valued = has_scales ? contributions(cell_masks, numbers[cell] ?? 0) : undefined;
-      const key = valued
-        ? `${base}|${JSON.stringify(valued)}`
-        : words === 1
+      const value = numbers[cell] ?? 0;
+      // A scale's part depends on the value, so it joins the key; the parts
+      // are worked out once per key, not per cell.
+      const masks_key =
+        words === 1
           ? base * 0x1_0000_0000 + (cell_masks[0] ?? 0)
           : `${base}|${cell_masks.join(",")}`;
+      const key = has_scales ? `${masks_key}|${value}` : masks_key;
       let merged_id = merged_ids.get(key);
       if (merged_id === undefined) {
-        const parts = valued ?? contributions(cell_masks, 0);
+        const parts = contributions(cell_masks, value);
         let merged = styles[base] ?? {};
         for (let part = parts.length - 1; part >= 0; part--) merged = { ...merged, ...parts[part] };
         merged_id = styles.length;
