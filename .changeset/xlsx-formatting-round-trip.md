@@ -11,4 +11,4 @@ XLSX files keep Excel's formatting and sheet views that import used to drop with
 - **Sheet views.** `Sheet.zoom`, `Sheet.rightToLeft` and `Sheet.split` keep each sheet's zoom, Sheet Right-to-Left and split panes. They are view state, saved with the sheet as `activeCell` is.
 - **Print areas and titles.** `_xlnm.Print_Area` and `_xlnm.Print_Titles` import as the sheet-scoped names `Print_Area` and `Print_Titles`, as Excel's Name Manager lists them, and export as Excel's names again.
 
-The grid does not draw the new formats and views yet.
+Snapshots and the document protocol carry the new fields, so a host can read and set them.
