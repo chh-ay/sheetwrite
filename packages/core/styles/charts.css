@@ -277,12 +277,19 @@
   font-weight: 600;
 }
 
-/* The band of periods: a year above the first month of each year. */
+/* The band of periods, as Excel draws it: evenly sized tiles with each
+   period's label centred under its tile, the year above the first period
+   of each year, and a horizontal scroll when the periods do not fit. A
+   period is never narrower than its label. */
 .sheetwrite-timeline-band {
   display: grid;
   flex: 1;
-  grid-auto-columns: minmax(var(--sheetwrite-target), 1fr);
+  grid-auto-columns: minmax(
+    max(var(--sheetwrite-target), calc(var(--sheetwrite-space-8) * 2)),
+    1fr
+  );
   grid-auto-flow: column;
+  column-gap: var(--sheetwrite-space-1);
   align-items: end;
   overflow-x: auto;
   overflow-y: hidden;
@@ -295,14 +302,29 @@
 
 .sheetwrite-timeline-period {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--sheetwrite-space-1);
   min-height: var(--sheetwrite-target);
+  padding: 0;
   border: none;
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   background: none;
   color: var(--sheetwrite-color-muted);
   font: inherit;
   font-size: var(--sheetwrite-text-xs);
+  text-align: center;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* The period's tile, above its label. */
+.sheetwrite-timeline-period::after {
+  content: "";
+  order: -1;
+  block-size: var(--sheetwrite-space-4);
+  border-radius: var(--sheetwrite-radius-sm);
+  background: var(--sheetwrite-color-line);
 }
 
 .sheetwrite-timeline-period[data-group]::before {
@@ -315,8 +337,11 @@
 }
 
 .sheetwrite-timeline-period[aria-selected="true"] {
+  color: var(--sheetwrite-color-ink);
+}
+
+.sheetwrite-timeline-period[aria-selected="true"]::after {
   background: var(--sheetwrite-slicer-on);
-  color: var(--sheetwrite-slicer-on-ink);
 }
 
 /* Excel's PivotChart field buttons: axis fields at the bottom left, legend

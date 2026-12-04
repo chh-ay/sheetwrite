@@ -227,6 +227,7 @@ const columns_field: RibbonFieldSpec = {
  */
 export const SLICER_TAB: RibbonTabSpec = {
   label: "Slicer",
+  keyTip: "JS",
   contextual: (grid) => selectedSlicerOf(grid)?.kind === "slicer",
   reduceOrder: ["slicerSize", "slicerButtons", "slicerStyles", "slicerProperties"],
   groups: [
@@ -311,6 +312,7 @@ const show_option = (
  */
 export const TIMELINE_TAB: RibbonTabSpec = {
   label: "Timeline",
+  keyTip: "JL",
   contextual: (grid) => selectedSlicerOf(grid)?.kind === "timeline",
   reduceOrder: ["timelineSize", "timelineShow", "timelineStyles", "timelineProperties"],
   groups: [

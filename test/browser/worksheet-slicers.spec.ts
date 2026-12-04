@@ -15,31 +15,28 @@ declare global {
 
 const SUMMARY = "summary";
 
-/** Opens the Summary sheet and places a Region slicer over its pivot beside the chart. */
+/** Opens the Summary sheet and brings its Region slicer into view with the name box. */
 async function region_slicer(page: Page): Promise<void> {
   await page.goto("/showcases/analysis/");
   await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
     timeout: 30_000,
   });
   await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
-  await page.evaluate((sheet) => {
-    const grid = window.__sheetwriteAnalysisGrid;
-    const pivot = grid?.getPivots(sheet)[0];
-    const field = pivot?.columns[0];
-    if (!grid || !pivot || field === undefined) throw new Error("the Summary pivot is missing");
-    grid.setSlicer(
-      {
-        kind: "slicer",
-        id: "region",
-        name: "Region",
-        anchor: { row: 1, col: 1, offsetX: 0, offsetY: 0, width: 180, height: 240 },
-        pivots: [pivot.id],
-        field,
-      },
-      sheet,
-    );
-  }, SUMMARY);
+  const anchor = await page.evaluate(
+    (sheet) =>
+      window.__sheetwriteAnalysisGrid?.getSlicers(sheet).find((slicer) => slicer.kind === "slicer")
+        ?.anchor,
+    SUMMARY,
+  );
+  if (!anchor) throw new Error("the Summary sheet has no slicer");
+  // Selecting the slicer's anchor cell scrolls its top into view.
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill(`${String.fromCharCode(65 + anchor.col)}${anchor.row + 1}`);
+  await name_box.press("Enter");
 }
+
+// The showcase places the slicer right of its chart, which needs a desktop width.
+test.use({ viewport: { width: 1440, height: 900 } });
 
 test("filters the pivot from a slicer button, adds an item with Ctrl+click and clears the filter", async ({
   page,
@@ -61,7 +58,8 @@ test("filters the pivot from a slicer button, adds an item with Ctrl+click and c
   await expect.poll(kept).toBe(2);
   await expect(items.nth(1)).toHaveAttribute("aria-selected", "true");
 
-  await page.getByRole("button", { name: "Clear Filter" }).click();
+  // The timeline beside it has its own Clear Filter.
+  await page.locator(".sheetwrite-slicer").getByRole("button", { name: "Clear Filter" }).click();
   await expect.poll(kept).toBeUndefined();
 });
 
