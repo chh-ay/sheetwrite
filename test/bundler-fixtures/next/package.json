@@ -5,6 +5,7 @@
     "build": "npm ci --ignore-scripts --no-audit --no-fund && npm run bundle && node check.mjs"
   },
   "dependencies": {
+    "@sheetwrite/charts": "file:../.packed/sheetwrite-charts.tgz",
     "@sheetwrite/core": "file:../.packed/sheetwrite-core.tgz",
     "@sheetwrite/react": "file:../.packed/sheetwrite-react.tgz",
     "@sheetwrite/wasm": "file:../.packed/sheetwrite-wasm.tgz",
