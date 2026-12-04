@@ -4,7 +4,7 @@
  */
 
 import { colorButton } from "./color-palette.js";
-import { dialogRadios } from "./dialog-fields.js";
+import { dialogField, dialogRadios } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import type { CellGradientFill } from "./types/cell.js";
 
@@ -211,7 +211,11 @@ export function fillEffectsDialog(
   const colors = document.createElement("div");
   colors.className = "sheetwrite-dialog-columns";
   colors.append(...color_buttons.map((button) => button.element));
-  body.append(colors, styles.group, variant_slot, sample);
+  // Excel's layout: the colors, then Shading styles beside Variants, then the Sample.
+  const shading = document.createElement("div");
+  shading.className = "sheetwrite-dialog-columns";
+  shading.append(styles.group, variant_slot);
+  body.append(colors, shading, dialogField("Sample", sample));
   refresh();
 
   // The nested dialog closes with Format Cells, not in its place, and gives focus back to it.
