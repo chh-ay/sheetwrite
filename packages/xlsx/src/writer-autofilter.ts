@@ -111,21 +111,37 @@ function filter_xml(
   }
 }
 
+/**
+ * The `filterColumn` of `filter` on sheet column `col` of an AutoFilter whose
+ * header row and first column are `area.start` and last row `area.end.row`.
+ * `attributes` are further attributes of the element, already escaped.
+ */
+export function filterColumnXml(
+  sheet: SheetSnapshot,
+  col: number,
+  filter: ColumnFilter,
+  area: {
+    readonly start: { readonly row: number; readonly col: number };
+    readonly end: { readonly row: number };
+  },
+  attributes = "",
+): string {
+  // Only a value list names numbers by their text, so only it reads cells.
+  const formats =
+    filter.kind === "values"
+      ? cell_formats(sheet, col, { start: area.start.row + 1, end: area.end.row })
+      : new Map<number, string | undefined>();
+  const xml = filter_xml(filter, formats, sheet.columns[col]);
+  return `<filterColumn colId="${col - area.start.col}"${attributes}>${xml}</filterColumn>`;
+}
+
 /** The sheet's `<autoFilter>`, with a `filterColumn` for each filter inside its range. */
 export function autoFilterXml(sheet: SheetSnapshot, autoFilter: AutoFilter): string {
   const { start, end } = autoFilter.range;
   const columns = (sheet.filters ?? [])
     .filter(([col]) => col >= start.col && col <= end.col)
     .sort(([left], [right]) => left - right)
-    .map(([col, filter]) => {
-      // Only a value list names numbers by their text, so only it reads cells.
-      const formats =
-        filter.kind === "values"
-          ? cell_formats(sheet, col, { start: start.row + 1, end: end.row })
-          : new Map<number, string | undefined>();
-      const xml = filter_xml(filter, formats, sheet.columns[col]);
-      return `<filterColumn colId="${col - start.col}">${xml}</filterColumn>`;
-    });
+    .map(([col, filter]) => filterColumnXml(sheet, col, filter, autoFilter.range));
   const ref = `${cellA1(start.row, start.col)}:${cellA1(end.row, end.col)}`;
   return columns.length > 0
     ? `<autoFilter ref="${ref}">${columns.join("")}</autoFilter>`
