@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import {
   type ChartDefinition,
   type ChartKind,
+  type ChartLabelPosition,
+  type ChartSeries,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -35,6 +37,62 @@ const KINDS: ChartKind[] = ["column", "bar", "line", "area", "pie", "doughnut", 
 const DRAWING = "xl/drawings/sheetwrite-drawing1.xml";
 const drawing_count = (bytes: Uint8Array) =>
   partText(bytes, "xl/worksheets/sheet1.xml").match(/<drawing\b/g)?.length ?? 0;
+/** A label position each kind takes; doughnut and area charts take none. */
+const LABEL_POSITIONS: Partial<Record<ChartKind, ChartLabelPosition>> = {
+  column: "insideEnd",
+  bar: "outsideEnd",
+  line: "above",
+  pie: "bestFit",
+  scatter: "right",
+};
+
+/** Every format a chart of `kind` can hold, with palettes that alternate by chart. */
+function chart_format(kind: ChartKind, index: number): Partial<ChartDefinition> {
+  const round = kind === "pie" || kind === "doughnut";
+  const position = LABEL_POSITIONS[kind];
+  const category = { majorGridlines: true, numberFormat: "@" };
+  const value = {
+    min: 0,
+    max: 10,
+    majorUnit: 2.5,
+    numberFormat: "0.0",
+    majorGridlines: false,
+    minorGridlines: true,
+  };
+  return {
+    colors: index % 2 === 0 ? "monochromatic9" : "colorful3",
+    // Office's chart style IDs, kept as they are whatever they draw.
+    style: 201 + index,
+    legacyStyle: index + 1,
+    chartArea: { fill: "#fafafa", line: { color: "accent2", width: 0.75, dash: "dash" } },
+    plotArea: { fill: "none" },
+    dataLabels: {
+      value: true,
+      ...(round ? { percent: true } : {}),
+      ...(position === undefined ? {} : { position }),
+      numberFormat: "0.0",
+    },
+    ...(round
+      ? {}
+      : {
+          axes: {
+            xTitle: "Quarter",
+            yTitle: "Revenue",
+            ...(kind === "bar" ? { x: value, y: category } : { x: category, y: value }),
+          },
+        }),
+  };
+}
+
+/** The format of a chart's first series. */
+function series_format(kind: ChartKind): Partial<ChartSeries> {
+  const line = kind === "line" || kind === "scatter";
+  return {
+    ...(line ? { marker: { symbol: "diamond", size: 7 } } : { fill: "#1f6fd1" }),
+    line: { color: "#c2410c", width: 2.25, dash: "roundDot" },
+    dataLabels: { category: true, seriesName: true },
+  };
+}
 
 function authored(): WorkbookSnapshot {
   return book([
@@ -53,9 +111,7 @@ function authored(): WorkbookSnapshot {
           id: `chart-${kind}`,
           kind,
           title: `${kind} & sales`,
-          ...(kind === "pie" || kind === "doughnut"
-            ? {}
-            : { axes: { xTitle: "Quarter", yTitle: "Revenue" } }),
+          ...chart_format(kind, index),
           legend: "bottom",
           anchor: { row: index, col: 4, offsetX: 2, offsetY: 3, width: 420, height: 280 },
           series: [
@@ -63,6 +119,7 @@ function authored(): WorkbookSnapshot {
               nameRange: range("data", 0, 0),
               values: range("data", 1, 1, 2, 1),
               categories: range("data", 1, 0, 2, 0),
+              ...series_format(kind),
             },
             { name: "Other", values: range("data", 1, 2, 2, 2) },
           ],
@@ -90,14 +147,19 @@ function portable(snapshot: WorkbookSnapshot, sheet_name: string): unknown {
 }
 
 describe("native XLSX charts", () => {
-  it("round trips all seven kinds, ranges, titles, axes, legends and anchors from DrawingML alone", async () => {
+  it("round trips all seven kinds, ranges, titles, axes, legends, formats and anchors from DrawingML alone", async () => {
     const snapshot = authored();
     const bytes = await toXlsxWorkbook(snapshot);
     const restored = await fromXlsxWorkbook(withoutSidecar(bytes));
 
     expect(portable(restored, "O'Brien sales")).toEqual(portable(snapshot, "O'Brien sales"));
     expect(packageProblems(bytes)).toEqual([]);
-    expect(partNames(bytes).filter((part) => /^xl\/charts\/[^/]+\.xml$/.test(part))).toHaveLength(
+    const parts = partNames(bytes);
+    expect(parts.filter((part) => /^xl\/charts\/[^/]*chart[^/]*\.xml$/.test(part))).toHaveLength(
+      KINDS.length,
+    );
+    // Each chart has a palette, so each has a Chart Colors part.
+    expect(parts.filter((part) => /^xl\/charts\/[^/]*colors[^/]*\.xml$/.test(part))).toHaveLength(
       KINDS.length,
     );
     expect(drawing_count(bytes)).toBe(1);

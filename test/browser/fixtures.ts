@@ -45,6 +45,14 @@ export function nextFrames(page: Page): Promise<unknown> {
   });
 }
 
+/**
+ * The key that moves focus to the next control. WebKit on macOS, as Safari by
+ * default, tabs only to text fields and lists; Option+Tab reaches buttons too.
+ */
+export function tabKey(browser_name: string): "Tab" | "Alt+Tab" {
+  return browser_name === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+}
+
 /** Layout rounds boxes to device pixels, so a measured edge or length can be off by this much. */
 export const BOX_ROUNDING_PX = 1;
 

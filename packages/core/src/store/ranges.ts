@@ -1,8 +1,7 @@
-import type { Column } from "../types/cell.js";
+import type { Column, ColumnFilter } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type {
   AutoFilter,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   ProtectedRange,
@@ -338,12 +337,13 @@ export function validSortAndFilters(
   for (const [col, filter] of filters) {
     if (!integerAt(col) || col >= sheet.columns.length || filtered.has(col)) return false;
     filtered.add(col);
-    if (!valid_column_filter(filter)) return false;
+    if (!validColumnFilter(filter)) return false;
   }
   return true;
 }
 
-function valid_column_filter(filter: ColumnFilter): boolean {
+/** Whether `filter` is a column filter Sheetwrite can apply. */
+export function validColumnFilter(filter: ColumnFilter): boolean {
   switch (filter.kind) {
     case "values":
       return Array.isArray(filter.values);

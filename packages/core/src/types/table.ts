@@ -1,4 +1,4 @@
-import type { CellStyle } from "./cell.js";
+import type { CellStyle, ColumnFilter } from "./cell.js";
 import type { Range } from "./coordinates.js";
 
 /** Stable identity for a workbook table. Names may change; IDs never do. */
@@ -50,6 +50,12 @@ export interface WorkbookTableColumn {
   totalsRowFormula?: WorkbookTableXmlElement;
   /** Rule Excel fills into new rows; existing data cells remain authoritative. */
   calculatedColumnFormula?: WorkbookTableXmlElement;
+  /**
+   * The column's AutoFilter filter, as a worksheet AutoFilter's column
+   * filter. It hides the table's data rows it doesn't keep while the table
+   * has an `autoFilter` and a header row; without them it is dropped.
+   */
+  filter?: ColumnFilter;
 }
 
 /** Bounded native subset of ECMA-376 table style information. */
@@ -96,7 +102,12 @@ export interface WorkbookTable {
   totalsRow: boolean;
   /** How the table looks in Excel and in the grid. */
   style?: WorkbookTableStyle;
-  /** Persisted Excel filter rules; not applied to rows by the Sheetwrite engine. */
+  /**
+   * The table's AutoFilter: present while the header row shows filter
+   * buttons. Its children are the Excel filter rules Sheetwrite keeps but
+   * doesn't apply, such as colour or top 10 filters; the filters it applies
+   * are the columns' `filter`.
+   */
   autoFilter?: WorkbookTableXmlElement;
   /** Persisted Excel sort state; not applied to rows by the Sheetwrite engine. */
   sortState?: WorkbookTableXmlElement;
