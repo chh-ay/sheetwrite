@@ -6,9 +6,11 @@
 //! `range_from_ast` resolves it and every range consumer accepts it. Unions
 //! and 3-D references have several areas: the aggregate functions read them
 //! area by area here, INDEX picks one area of a union, AREAS counts areas, and
-//! every other position gives `#VALUE!`, as a union does in Excel.
+//! every other position gives `#VALUE!`, as a union does in Excel. A defined
+//! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
-use crate::calc::{Ast, Func, SheetSpanRef};
+use crate::calc::{Ast, Func, NameId, SheetSpanRef};
+use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
@@ -20,6 +22,30 @@ use super::{current_formula_origin, placed_range, EvalPass};
 /// One range of a multi-area reference and the depth to read it at, or the
 /// error of a part that can't be read.
 pub(super) type AreaRange = Result<(CellRange, usize), FormulaError>;
+
+/// The area that INDEX reads.
+pub(super) enum IndexArea<'a> {
+    /// A reference, resolved for the cell being evaluated.
+    Range(CellRange),
+    /// An expression that is no reference, such as an array.
+    Expression(&'a Ast),
+}
+
+/// Whether the functions that read a union or a 3-D reference read `arg`
+/// area by area: it is one, or a name whose formula is a union.
+#[inline]
+pub(super) fn has_areas(arg: &Ast, names: NameScope<'_>) -> bool {
+    if let Ast::DefinedName(id, _) = arg {
+        return is_union_name(*id, names);
+    }
+    matches!(arg, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_))
+}
+
+/// Whether the name `id` holds a union of areas for the formula's sheet.
+#[inline]
+fn is_union_name(id: NameId, names: NameScope<'_>) -> bool {
+    names.facts(id).has(NameFacts::UNION)
+}
 
 /// The functions that Excel lets read a 3-D reference.
 fn accepts_sheet_span(func: Func) -> bool {
@@ -189,6 +215,11 @@ impl CellStore {
                 }
                 Ok(count)
             }
+            Ast::DefinedName(id, _) if is_union_name(*id, self.name_scope(sheet)) => self
+                .name_scope(sheet)
+                .read(*id)
+                .with_formula(|formula| self.area_count(formula, sheet, pass, depth + 1))
+                .unwrap_or(Err(FormulaError::Value)),
             Ast::Func(Func::Intersect, operands, _) => {
                 intersection_range(operands, self.name_scope(sheet)).map(|_| 1)
             }
@@ -306,7 +337,7 @@ impl CellStore {
                 ranges
             }
             Ast::SheetSpan(span) if accepts_sheet_span(func) => self.sheet_span_ranges(span, depth),
-            // A resolvable intersection never reaches here: it is one range.
+            Ast::DefinedName(id, _) => self.name_area_ranges(func, *id, sheet, depth),
             Ast::Func(Func::Intersect, operands, _) => {
                 vec![Err(intersection_range(operands, self.name_scope(sheet))
                     .err()
@@ -319,7 +350,6 @@ impl CellStore {
             | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
-            | Ast::DefinedName(..)
             | Ast::UnresolvedStructured(_)
             | Ast::Structured(_)
             | Ast::Cell(..)
@@ -344,6 +374,23 @@ impl CellStore {
                 vec![Err(FormulaError::Value)]
             }
         }
+    }
+
+    /// The ranges of the union that the name `id` holds, as
+    /// [`Self::area_ranges`] reads them, for the cell being evaluated. A name
+    /// that holds no formula ends the list with its error.
+    #[cold]
+    #[inline(never)]
+    fn name_area_ranges(
+        &self,
+        func: Func,
+        id: NameId,
+        sheet: usize,
+        depth: usize,
+    ) -> Vec<AreaRange> {
+        let read = self.name_scope(sheet).read(id);
+        read.with_formula(|formula| self.area_ranges(func, formula, sheet, depth + 1))
+            .unwrap_or_else(|| vec![Err(read.error().unwrap_or(FormulaError::Value))])
     }
 
     /// The range of a 3-D reference on each of its sheets, each with the
@@ -379,7 +426,8 @@ impl CellStore {
     }
 
     /// The area that INDEX reads: area `area_num` (from 1, default 1) of a
-    /// union, or the reference itself, which has only area 1.
+    /// union or of a name that holds one, or the reference itself, which
+    /// has only area 1.
     pub(super) fn index_area<'a>(
         &self,
         reference: &'a Ast,
@@ -387,14 +435,33 @@ impl CellStore {
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
-    ) -> Result<&'a Ast, FormulaError> {
+    ) -> Result<IndexArea<'a>, FormulaError> {
         let index = match area_num {
             None | Some(Ast::Missing) => 0,
             Some(area_ast) => positive_index(&self.eval_ast(area_ast, sheet, pass, depth + 1))?,
         };
-        match reference {
-            Ast::Func(Func::Union, areas, _) => areas.get(index).ok_or(FormulaError::Ref),
-            _ if index == 0 => Ok(reference),
+        self.area_at(reference, index, sheet, depth)
+    }
+
+    /// Area `index` (from 0) of `reference`, as [`Self::index_area`] reads it.
+    fn area_at<'a>(
+        &self,
+        reference: &'a Ast,
+        index: usize,
+        sheet: usize,
+        depth: usize,
+    ) -> Result<IndexArea<'a>, FormulaError> {
+        if depth > FORMULA_RECURSION_LIMIT {
+            return Err(FormulaError::Num);
+        }
+
+        let names = self.name_scope(sheet);
+        let area = match reference {
+            Ast::Func(Func::Union, areas, _) => areas.get(index).ok_or(FormulaError::Ref)?,
+            Ast::DefinedName(id, _) if is_union_name(*id, names) => {
+                return self.name_area_at(*id, index, sheet, depth);
+            }
+            _ if index == 0 => reference,
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
@@ -421,9 +488,33 @@ impl CellStore {
             | Ast::Percent(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
-            | Ast::Array { .. } => Err(FormulaError::Ref),
+            | Ast::Array { .. } => return Err(FormulaError::Ref),
             #[cfg(feature = "analysis")]
-            Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => Err(FormulaError::Ref),
-        }
+            Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
+                return Err(FormulaError::Ref)
+            }
+        };
+        Ok(range_from_ast(area, names).map_or(IndexArea::Expression(area), IndexArea::Range))
+    }
+
+    /// Area `index` of the union that the name `id` holds, resolved for the
+    /// cell being evaluated. An area that is no reference is `#VALUE!`.
+    #[cold]
+    #[inline(never)]
+    fn name_area_at(
+        &self,
+        id: NameId,
+        index: usize,
+        sheet: usize,
+        depth: usize,
+    ) -> Result<IndexArea<'static>, FormulaError> {
+        let read = self.name_scope(sheet).read(id);
+        read.with_formula(
+            |formula| match self.area_at(formula, index, sheet, depth + 1)? {
+                IndexArea::Range(range) => Ok(IndexArea::Range(range)),
+                IndexArea::Expression(_) => Err(FormulaError::Value),
+            },
+        )
+        .unwrap_or(Err(FormulaError::Value))
     }
 }
