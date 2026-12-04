@@ -19,6 +19,11 @@ export const SHOWCASE_ISLANDS = {
     source: "src/showcases/hub/HubFilter.tsx",
     load: () => import("./hub/HubFilter.js").then(({ HubFilter }) => with_props(HubFilter)),
   },
+  "showcase-excel-download": {
+    source: "src/showcases/ui/ExcelDownload.tsx",
+    load: () =>
+      import("./ui/ExcelDownload.js").then(({ ExcelDownload }) => with_props(ExcelDownload)),
+  },
   "showcase-spreadsheet": {
     source: "src/showcases/spreadsheet/SpreadsheetStage.tsx",
     load: () =>

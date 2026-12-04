@@ -129,6 +129,10 @@ describe("saved query refresh", () => {
 
     expect(cells(grid, [0, 0], [0, 1], [0, 2])).toEqual(["Region", "Total", "Day"]);
     expect(cells(grid, [1, 0], [1, 1], [1, 2])).toEqual(["North", 5, 45293]);
+    // A loaded date shows in the short date, as Excel's `m/d/yyyy` in US English.
+    expect(grid.store.getCell({ sheet: "data", row: 1, col: 2 }).style.numberFormat).toBe(
+      "m/d/yyyy",
+    );
     expect(grid.store.getFormula({ sheet: "data", row: 2, col: 1 })).toBe("=#VALUE!");
     expect(cells(grid, [3, 2], [0, 5])).toEqual([1, 12]);
     expect(table_range(grid)).toEqual({
