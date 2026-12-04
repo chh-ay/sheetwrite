@@ -228,18 +228,19 @@ type SharedStats = Rc<RangeStats>;
 type CachedStats = (u64, SharedStats);
 
 impl CondRule {
-    /// What the rule reads from its whole range. It is kept until the
-    /// sheet's cells take a new revision ([`crate::cells::CellStorage::revision`]),
-    /// which every call that can change a value does, so windows read while
-    /// nothing changes (scrolling) share one read and an edit is never
-    /// missed. A scale with a formula threshold reads other cells too, so
-    /// it reads again for each window.
+    /// What the rule reads from its whole range; none for a rule that reads
+    /// only its own cell. It is kept until the sheet's cells take a new
+    /// revision ([`crate::cells::CellStorage::revision`]), which every call
+    /// that can change a value does, so windows read while nothing changes
+    /// (scrolling) share one read and an edit is never missed. A scale with
+    /// a formula threshold reads other cells too, so it reads again for each
+    /// window.
     fn range_stats(
         &self,
         store: &CellStore,
         sheet: usize,
         results: &mut FormulaResults,
-    ) -> SharedStats {
+    ) -> Option<SharedStats> {
         let revision = store.sheets.get(sheet).map(|data| data.cells.revision());
         let cached = self
             .stats
@@ -247,10 +248,10 @@ impl CondRule {
             .as_ref()
             .filter(|(at, _)| Some(*at) == revision)
             .map(|(_, stats)| Rc::clone(stats));
-        if let Some(stats) = cached {
-            return stats;
+        if cached.is_some() {
+            return cached;
         }
-        let stats = Rc::new(RangeStats::read(store, sheet, self, results));
+        let stats = Rc::new(RangeStats::read(store, sheet, self, results)?);
         let reads_only_its_range = if let CondPred::Scale(points) = &self.pred {
             points.iter().all(|point| point.formula.is_none())
         } else {
@@ -259,7 +260,7 @@ impl CondRule {
         if let (Some(read_at), true) = (revision, reads_only_its_range) {
             *self.stats.borrow_mut() = Some((read_at, Rc::clone(&stats)));
         }
-        stats
+        Some(stats)
     }
 }
 
@@ -967,7 +968,7 @@ struct WindowRules<'a> {
     store: &'a CellStore,
     sheet: usize,
     cells: &'a WindowCells,
-    rules: Vec<(&'a CondRule, SharedStats)>,
+    rules: Vec<(&'a CondRule, Option<SharedStats>)>,
     results: FormulaResults,
     /// The current row's result of each rule that holds alike across it.
     row_holds: Vec<Option<bool>>,
@@ -1011,10 +1012,15 @@ impl<'a> WindowRules<'a> {
                     }
                 }
                 CondPred::Top { .. } | CondPred::Average { .. } => {
-                    kind == KIND_NUMBER && stats.number_holds(cells.number(dst))
+                    kind == KIND_NUMBER
+                        && stats
+                            .as_deref()
+                            .is_some_and(|stats| stats.number_holds(cells.number(dst)))
                 }
                 CondPred::Duplicate { unique } => {
-                    let count = stats.count_at(cells, dst, &store.strings);
+                    let count = stats
+                        .as_deref()
+                        .map_or(0, |stats| stats.count_at(cells, dst, &store.strings));
                     if *unique {
                         count == 1
                     } else {
@@ -1055,7 +1061,7 @@ impl<'a> WindowRules<'a> {
     fn into_values(self) -> Vec<f64> {
         let mut values = Vec::new();
         for (_, stats) in self.rules {
-            if let RangeStats::Thresholds(thresholds) = &*stats {
+            if let Some(RangeStats::Thresholds(thresholds)) = stats.as_deref() {
                 values.extend_from_slice(thresholds);
             }
         }
@@ -1063,10 +1069,8 @@ impl<'a> WindowRules<'a> {
     }
 }
 
-/// What a rule reads from its whole range for one window.
+/// What a rule that reads its whole range read from it.
 enum RangeStats {
-    /// The rule tests only its own cell.
-    Cell,
     /// A Top/Bottom or Average rule: numbers past `bound` hold (below it
     /// with `low`), and the bound itself with `or_equal`.
     Bound {
@@ -1081,13 +1085,15 @@ enum RangeStats {
 }
 
 impl RangeStats {
+    /// What `rule` reads from its range; none for a rule that tests only
+    /// its own cell.
     fn read(
         store: &CellStore,
         sheet: usize,
         rule: &CondRule,
         results: &mut FormulaResults,
-    ) -> Self {
-        match &rule.pred {
+    ) -> Option<Self> {
+        Some(match &rule.pred {
             CondPred::Top {
                 rank,
                 percent,
@@ -1121,8 +1127,8 @@ impl RangeStats {
             | CondPred::EqStr(_)
             | CondPred::EqEmpty
             | CondPred::Contains { .. }
-            | CondPred::Formula(_) => Self::Cell,
-        }
+            | CondPred::Formula(_) => return None,
+        })
     }
 
     /// Whether `number` passes a Top/Bottom or Average bound.
@@ -1140,7 +1146,7 @@ impl RangeStats {
                 };
                 past || (*or_equal && number == *bound)
             }
-            Self::Cell | Self::Counts(_) | Self::Thresholds(_) => false,
+            Self::Counts(_) | Self::Thresholds(_) => false,
         }
     }
 
@@ -1148,7 +1154,7 @@ impl RangeStats {
     fn count_at(&self, cells: &WindowCells, dst: usize, strings: &StringStorage) -> u32 {
         match self {
             Self::Counts(counts) => counts.of(cells, dst, strings),
-            Self::Cell | Self::Bound { .. } | Self::Thresholds(_) => 0,
+            Self::Bound { .. } | Self::Thresholds(_) => 0,
         }
     }
 }
