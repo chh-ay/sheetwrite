@@ -166,6 +166,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     exports: [
       "PivotAggregation",
       "PivotCalculatedField",
+      "PivotDateFilter",
       "PivotDateGroupBy",
       "PivotDefinition",
       "PivotFieldGroup",
@@ -248,6 +249,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ReadonlyChartDefinition",
     ],
   },
+  slicer: {
+    source: "packages/core/src/types/slicer.ts",
+    dependencies: ["chart"],
+    exports: ["SheetSlicer", "Slicer", "SlicerItemsWithNoData", "Timeline", "TimelineLevel"],
+  },
   document: {
     source: "packages/core/src/types/document.ts",
     dependencies: [
@@ -259,6 +265,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "external-link",
       "pivot",
       "query",
+      "slicer",
       "table",
     ],
     exports: [
@@ -415,6 +422,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "document",
       "pivot",
       "render",
+      "slicer",
       "store",
       "transaction",
     ],
