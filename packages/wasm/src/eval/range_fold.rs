@@ -7,7 +7,7 @@ use super::areas::has_areas;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
-use super::{ast_produces_array, literal_cell_value, EvalPass, Shapes};
+use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage};
@@ -70,7 +70,7 @@ impl CellStore {
                 .all(|arg| super::matrix::range_from_ast(arg, names).is_some())
             || !args
                 .iter()
-                .all(|arg| sum_scalar_or_range(arg, names, pass.shapes(names)).is_some())
+                .all(|arg| sum_scalar_or_range(arg, names, || pass.shapes(names)).is_some())
         {
             return None;
         }
@@ -78,7 +78,7 @@ impl CellStore {
         let mut fold = ReductionFold::new(Func::Sum)?;
         let mut deferred = None;
         for arg in args {
-            let result = match sum_scalar_or_range(arg, names, pass.shapes(names))? {
+            let result = match sum_scalar_or_range(arg, names, || pass.shapes(names))? {
                 SumArg::Range(range) => self
                     .fold_range(range, &mut fold, true, pass, depth)
                     .map(|_| ()),
@@ -312,22 +312,27 @@ enum SumArg {
 /// The accumulator's reading of `arg`, its defined names read through
 /// `names`, or `None` for arguments the mixed path leaves to it: arrays,
 /// unions and names that hold one, sheet spans, intersections and missing
-/// arguments.
-fn sum_scalar_or_range(arg: &Ast, names: NameScope<'_>, shapes: Shapes<'_>) -> Option<SumArg> {
+/// arguments. `shapes` is built only for a node whose shape is decided when
+/// asked ([`produces_array_with`]).
+fn sum_scalar_or_range<'s>(
+    arg: &Ast,
+    names: NameScope<'_>,
+    shapes: impl Fn() -> Shapes<'s>,
+) -> Option<SumArg> {
     match arg {
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(_) => {
             super::matrix::range_from_ast(arg, names).map(SumArg::Range)
         }
         Ast::DefinedName(id, _) => match names.range_family(*id) {
             Some(range) => Some(SumArg::Range(range)),
-            None if ast_produces_array(arg, shapes) || has_areas(arg, names) => None,
+            None if produces_array_with(arg, &shapes) || has_areas(arg, names) => None,
             None => Some(SumArg::Scalar { reference: false }),
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {
             reference: treats_cell_as_reference(Func::Sum),
         }),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
-        _ if ast_produces_array(arg, shapes) => None,
+        _ if produces_array_with(arg, &shapes) => None,
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
