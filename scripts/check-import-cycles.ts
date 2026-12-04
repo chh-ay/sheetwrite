@@ -299,6 +299,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ValidationErrorStyle",
       "ValidationPolicy",
       "Workbook",
+      "WorkbookFont",
       "WorkbookSnapshot",
       "XlsxSourceDependency",
       "XlsxSourceGraph",

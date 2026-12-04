@@ -221,6 +221,17 @@ export function shortDateOf(locale: string | undefined): ShortDate {
   return found;
 }
 
+/**
+ * The number format of a short date in `locale`, with a four-digit year, as
+ * a date typed into a General cell gets it: `m/d/yyyy` in US English, which
+ * is also the default, and `dd.mm.yyyy` in de-DE.
+ *
+ * @param locale - BCP 47 locale, such as a column's `numberLocale`.
+ */
+export function shortDateFormat(locale?: string): string {
+  return shortDateOf(locale).code;
+}
+
 /** The date `day` of `month` in the current year, shown as `d-mmm`, or null. */
 function day_of_this_year(month: number, day: number): GeneralNumber | null {
   const serial = componentsToSerial(new Date().getFullYear(), month, day, 0, 0, 0);
@@ -381,18 +392,6 @@ export function parseGeneralNumber(text: string, locale?: string): GeneralNumber
     };
   }
   return null;
-}
-
-/**
- * Whether a number format shows a date (day or year parts), only a time, or
- * neither (`#`, `0` and `?` show numbers).
- */
-export function numberFormatDateKind(format: string | undefined): "date" | "time" | null {
-  if (format === undefined) return null;
-  const visible = format.replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
-  if (/[#0?]/.test(visible)) return null;
-  if (/[dy]/i.test(visible)) return "date";
-  return /[hs]/i.test(visible) || /\[[hms]+\]/i.test(format) ? "time" : null;
 }
 
 /** Three lowercase letters as one number: `jan` and `Jan` give the same key. */

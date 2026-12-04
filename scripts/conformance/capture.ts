@@ -1,11 +1,17 @@
-import { mkdir, open, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { canonicalJson, isNonemptyString, isObject, sha256Bytes } from "./normalize.js";
+import { canonicalJson, isNonemptyString, isObject, sha256, sha256Bytes } from "./normalize.js";
 import { scanSecrets, validateResult } from "./schema.js";
-import type { CaptureArtifact, ConformanceCorpus, ConformanceObservation } from "./types.js";
+import type {
+  CaptureArtifact,
+  ConformanceCase,
+  ConformanceCorpus,
+  ConformanceObservation,
+} from "./types.js";
 
 const MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
+/** Reviewed captures: committing a capture here publishes its results with the test set. */
 const CAPTURE_DIRECTORY = "scripts/conformance/captures";
 
 async function read_bounded_file(path: string, limit: number): Promise<Uint8Array> {
@@ -145,6 +151,95 @@ export async function persistCapture(artifact: CaptureArtifact): Promise<string>
   }
   await writeFile(path, bytes, { flag: "wx" });
   return `${path} sha256=${sha256Bytes(bytes)}`;
+}
+
+/**
+ * What a producer ran for a check: its formula, cells and calculation. A
+ * captured result is bound to this, so a check that changes after the capture
+ * drops the stale result instead of claiming it.
+ */
+export function checkSha256(entry: ConformanceCase): string {
+  return sha256({
+    formula: entry.formula ?? null,
+    target: entry.target ?? null,
+    inputs: entry.inputs ?? [],
+    numberFormat: entry.numberFormat ?? null,
+    calculation: entry.calculation ?? null,
+  });
+}
+
+/** Write `artifact` to `directory` under the SHA-256 of its bytes, the name the test set reads. */
+export async function recordCapture(
+  artifact: CaptureArtifact,
+  directory = CAPTURE_DIRECTORY,
+): Promise<string> {
+  const bytes = new TextEncoder().encode(`${canonicalJson(artifact)}\n`);
+  if (bytes.byteLength > MAX_CAPTURE_BYTES) {
+    throw new RangeError(`Conformance capture exceeds ${MAX_CAPTURE_BYTES} bytes`);
+  }
+  const path = resolve(directory, `${sha256Bytes(bytes)}.json`);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path, bytes);
+  return path;
+}
+
+async function capture_names(directory: string): Promise<string[]> {
+  try {
+    return (await readdir(directory)).filter((name) => name.endsWith(".json")).sort();
+  } catch (error) {
+    // A checkout with no reviewed capture has no directory.
+    if (isObject(error) && error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+/**
+ * The test set with the results of every capture in `directory` attached as
+ * reviewed observations. A capture is named by the SHA-256 of its bytes, and
+ * an observation attaches only while its `checkSha256` matches its check.
+ */
+export async function withRecordedObservations(
+  corpus: ConformanceCorpus,
+  directory = CAPTURE_DIRECTORY,
+): Promise<ConformanceCorpus> {
+  const by_id = new Map(corpus.cases.map((entry) => [entry.id, entry]));
+  const recorded = new Map<string, ConformanceObservation[]>();
+  for (const name of await capture_names(directory)) {
+    const path = resolve(directory, name);
+    const bytes = await read_bounded_file(path, MAX_CAPTURE_BYTES);
+    const hash = sha256Bytes(bytes);
+    if (name !== `${hash}.json`) {
+      throw new Error(`${path}: a capture is named by the SHA-256 of its bytes, ${hash}.json`);
+    }
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const issues = validate_capture_artifact(value, path);
+    if (issues.length > 0) throw new Error(issues.join("\n"));
+
+    const artifact = value as CaptureArtifact;
+    for (const { caseId: case_id, checkSha256: bound_to, result } of artifact.observations) {
+      const entry = by_id.get(case_id);
+      if (entry === undefined || bound_to !== checkSha256(entry)) continue;
+      const observations = recorded.get(case_id) ?? [];
+      observations.push({
+        producer: artifact.producer,
+        producerVersion: artifact.producerVersion,
+        capturedAt: artifact.capturedAt,
+        status: "reviewed",
+        result,
+        artifactSha256: hash,
+      });
+      recorded.set(case_id, observations);
+    }
+  }
+  return {
+    ...corpus,
+    cases: corpus.cases.map((entry) => {
+      const observations = recorded.get(entry.id);
+      return observations
+        ? { ...entry, observations: [...entry.observations, ...observations] }
+        : entry;
+    }),
+  };
 }
 
 export async function readBoundedResponse(
