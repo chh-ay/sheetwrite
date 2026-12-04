@@ -75,7 +75,7 @@ use crate::types::{
 
 use areas::has_areas;
 use array::dynamic_recompute_within_limit;
-pub(crate) use array::{ast_produces_array, call_shape, node_shape, Shapes};
+pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
@@ -1964,27 +1964,11 @@ impl CellStore {
         }
 
         match ast {
+            // LAMBDA parameters and values, and REGEX patterns, take one call
+            // out of line, so the full engine's `eval_ast` is the default's.
             #[cfg(feature = "analysis")]
-            Ast::Parameter { depth, index, .. } => {
-                analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
-            }
-            #[cfg(feature = "analysis")]
-            Ast::RegexPattern(pattern) => Value::text(pattern.text()),
-            // A LAMBDA is not a value until it is called.
-            #[cfg(feature = "analysis")]
-            Ast::Lambda(_) => Value::Error(FormulaError::Calc),
-            #[cfg(feature = "analysis")]
-            Ast::UnknownFunc(call) if call.name == analysis::lambda::CALL => {
-                let crate::calc::UnknownCall { args, .. } = &**call;
-
-                analysis::lambda::evaluate(
-                    self,
-                    analysis::lambda::Invocation::Call,
-                    args,
-                    sheet,
-                    pass,
-                    depth + 1,
-                )
+            Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
+                self.eval_analysis_node_family(ast, pass)
             }
             Ast::Num(n) => Value::number(*n),
             Ast::Str(text) => Value::Text(std::rc::Rc::clone(text)),
@@ -2038,14 +2022,7 @@ impl CellStore {
             Ast::LetName { slot, .. } => self.eval_let_name_family(*slot, sheet, pass, depth),
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
             #[cfg(feature = "host-functions")]
-            Ast::UnknownFunc(call) => {
-                let crate::calc::UnknownCall {
-                    name,
-                    args: arguments,
-                } = &**call;
-
-                self.eval_custom_function(name, arguments, sheet, pass, depth + 1)
-            }
+            Ast::UnknownFunc(call) => self.eval_unknown_call_family(call, sheet, pass, depth),
             // With host functions the arm above takes every unknown call, so
             // the `UnknownFunc` pattern here is unreachable in that build. One
             // arm serves both builds, so the default engine compiles the same code.
@@ -2133,6 +2110,55 @@ impl CellStore {
             }
             Ast::Func(func, args, _) => self.eval_func(*func, args, sheet, pass, depth + 1),
         }
+    }
+
+    /// The value of a LAMBDA parameter, a LAMBDA (not a value until it is
+    /// called) or a REGEX pattern. Out of line, so the full engine's
+    /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func`].
+    #[cfg(feature = "analysis")]
+    #[inline(never)]
+    #[allow(
+        clippy::wildcard_enum_match_arm,
+        reason = "`eval_ast` sends only LAMBDA parameters, LAMBDAs and REGEX patterns here"
+    )]
+    fn eval_analysis_node_family(&self, ast: &Ast, pass: &EvalPass<'_>) -> EvalResult {
+        match ast {
+            Ast::Parameter { depth, index, .. } => {
+                analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
+            }
+            Ast::RegexPattern(pattern) => Value::text(pattern.text()),
+            _ => Value::Error(FormulaError::Calc),
+        }
+    }
+
+    /// A call of a name that is no built-in: a LAMBDA called on its value
+    /// (`LAMBDA(x,x)(1)`, or a name holding one) on the full engine, else a
+    /// host function. Out of line; see [`Self::eval_func`].
+    #[cfg(feature = "host-functions")]
+    #[inline(never)]
+    fn eval_unknown_call_family(
+        &self,
+        call: &crate::calc::UnknownCall,
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> EvalResult {
+        let crate::calc::UnknownCall {
+            name,
+            args: arguments,
+        } = call;
+        #[cfg(feature = "analysis")]
+        if name == analysis::lambda::CALL {
+            return analysis::lambda::evaluate(
+                self,
+                analysis::lambda::Invocation::Call,
+                arguments,
+                sheet,
+                pass,
+                depth + 1,
+            );
+        }
+        self.eval_custom_function(name, arguments, sheet, pass, depth + 1)
     }
 
     /// The value of a defined name for a formula on `sheet`. A formula read
@@ -2235,25 +2261,8 @@ impl CellStore {
 
         #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
-            if !analysis::resident(id) {
-                return Value::Error(FormulaError::Loading);
-            }
-            let family = analysis::family(id);
-            if let Some(hooks) = &family.array {
-                if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
-                    return match (hooks.evaluate)(self, id, args, sheet, pass, depth).and_then(
-                        |matrix| {
-                            matrix.validate_bytes()?;
-                            Ok(matrix)
-                        },
-                    ) {
-                        Ok(matrix) => matrix.into_first(),
-                        Err(error) => Value::Error(error),
-                    };
-                }
-            }
-            if let Some(evaluate) = family.evaluate_ast {
-                return evaluate(self, id, args, sheet, pass, depth);
+            if let Some(result) = self.eval_analysis_call_family(id, args, sheet, pass, depth) {
+                return result;
             }
         }
 
@@ -2436,29 +2445,6 @@ impl CellStore {
             return result;
         }
 
-        #[cfg(feature = "analysis")]
-        if let Func::Analysis(id) = func {
-            let result = match id {
-                analysis::SUMSQ_ID => {
-                    analysis::math::streamed_sum_squares(self, args, sheet, pass, depth + 1)
-                }
-                analysis::SUMX2MY2_ID | analysis::SUMX2PY2_ID | analysis::SUMXMY2_ID => {
-                    analysis::math::streamed_paired_squares(
-                        self,
-                        analysis::math::Function::of(id),
-                        args,
-                        sheet,
-                        pass,
-                        depth + 1,
-                    )
-                }
-                _ => None,
-            };
-            if let Some(handled) = result {
-                return handled;
-            }
-        }
-
         let mut values = FuncAccumulator::for_func(func);
         let counts_errors = values.counts_errors();
         for arg in args {
@@ -2492,7 +2478,7 @@ impl CellStore {
                     Ok(shape) => shape,
                     Err(error) => return Value::Error(error),
                 }
-            } else if ast_produces_array(arg, pass.shapes(self.name_scope(sheet))) {
+            } else if produces_array_with(arg, || pass.shapes(self.name_scope(sheet))) {
                 match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
                     Some(Ok(matrix)) => {
                         if let Err(error) = matrix.validate_copies(2) {
@@ -2515,8 +2501,8 @@ impl CellStore {
                         if let (Value::Error(error), false) = (&value, counts_errors) {
                             return Value::Error(*error);
                         }
-                        let pushed = if treats_cell_as_reference(func)
-                            && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                        let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                            && treats_cell_as_reference(func)
                         {
                             values.push_range(value)
                         } else {
@@ -2533,8 +2519,8 @@ impl CellStore {
                 if let (Value::Error(error), false) = (&value, counts_errors) {
                     return Value::Error(*error);
                 }
-                let pushed = if treats_cell_as_reference(func)
-                    && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                    && treats_cell_as_reference(func)
                 {
                     values.push_range(value)
                 } else {
@@ -2553,6 +2539,64 @@ impl CellStore {
         }
 
         apply_func_inline(func, &values)
+    }
+
+    /// An analysis function's call when its family evaluates it: `#LOADING!`
+    /// while the family is not resident, an array call through the family's
+    /// array hooks, a call its family evaluates from the arguments' trees,
+    /// and the sums of squares streamed from their ranges. `None` leaves the
+    /// call to the argument collection of [`Self::eval_func`]. Out of line,
+    /// so a built-in call pays one comparison for the analysis functions.
+    #[cfg(feature = "analysis")]
+    #[inline(never)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "forwards the arguments of `eval_func` unchanged"
+    )]
+    fn eval_analysis_call_family(
+        &self,
+        id: u16,
+        args: &[Ast],
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<EvalResult> {
+        if !analysis::resident(id) {
+            return Some(Value::Error(FormulaError::Loading));
+        }
+        let family = analysis::family(id);
+        if let Some(hooks) = &family.array {
+            if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
+                return Some(
+                    match (hooks.evaluate)(self, id, args, sheet, pass, depth).and_then(|matrix| {
+                        matrix.validate_bytes()?;
+                        Ok(matrix)
+                    }) {
+                        Ok(matrix) => matrix.into_first(),
+                        Err(error) => Value::Error(error),
+                    },
+                );
+            }
+        }
+        if let Some(evaluate) = family.evaluate_ast {
+            return Some(evaluate(self, id, args, sheet, pass, depth));
+        }
+        match id {
+            analysis::SUMSQ_ID => {
+                analysis::math::streamed_sum_squares(self, args, sheet, pass, depth + 1)
+            }
+            analysis::SUMX2MY2_ID | analysis::SUMX2PY2_ID | analysis::SUMXMY2_ID => {
+                analysis::math::streamed_paired_squares(
+                    self,
+                    analysis::math::Function::of(id),
+                    args,
+                    sheet,
+                    pass,
+                    depth + 1,
+                )
+            }
+            _ => None,
+        }
     }
 
     /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in `eval_func`.

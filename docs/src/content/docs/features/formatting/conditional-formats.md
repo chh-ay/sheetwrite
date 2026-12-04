@@ -200,6 +200,25 @@ grid.setConditionalFormats([
 
 `showValue: false` on a data bar or icon set hides the number and leaves the bar or icon.
 
+## Home › Conditional Formatting
+
+The ribbon's **Home › Styles › Conditional Formatting** menu has Excel's submenus ([Use conditional formatting to highlight information in Excel](https://support.microsoft.com/en-US/Excel/use-conditional-formatting-to-highlight-information-in-excel)). A new rule covers the selected areas, in selection order, and goes first in the list, as Excel puts a new rule at the top of Manage Rules. Each command is one undo step.
+
+| Submenu | Commands |
+| --- | --- |
+| Highlight Cells Rules | Greater Than…, Less Than…, Between…, Equal To…, Text that Contains…, A Date Occurring…, Duplicate Values… |
+| Top/Bottom Rules | Top 10 Items…, Top 10%…, Bottom 10 Items…, Bottom 10%…, Above Average…, Below Average… |
+| Data Bars | Six colours, each with a gradient or a solid fill: bars from the lowest to the highest number (`autoMin`, `autoMax`). A gradient bar has a border in its colour. |
+| Color Scales | Excel's twelve scales: three colours at the lowest number, the 50th percentile and the highest, or two colours at the lowest and the highest. |
+| Icon Sets | Excel's twenty sets, Directional, Shapes, Indicators and Ratings, with bands at equal percents (33 and 67 for three icons). |
+| Clear Rules | Clear Rules from Selected Cells takes the selection out of every rule; a rule that keeps cells on both sides keeps them as one rule over several areas. Clear Rules from Entire Sheet removes every rule of the sheet. |
+
+The commands with **…** open Excel's small dialog: the value, two values for Between, a rank for Top/Bottom, a date period or Duplicate/Unique, and **with** one of Excel's formats (Light Red Fill with Dark Red Text, the default, Yellow Fill with Dark Yellow Text, Green Fill with Dark Green Text, Light Red Fill, Red Text, Red Border). A typed value is read as Excel reads it: a number, a formula when it starts with `=`, else text. Relative references in a typed formula are read from the active cell, and the rule stores them for its top-left cell. OK keeps the dialog open, with a message, while a box is empty or a rank is not a whole number from 1 to 1,000 (100 for a percent).
+
+Excel previews a rule on the sheet while its dialog is open; Sheetwrite applies it on OK.
+
+On a desktop, a submenu opens beside its row on a click, a hover or Right, and Left goes back to the row. On a phone or touch screen, it opens in its menu's place, with Back first. **Alt, H, L** opens the menu with its KeyTips, Excel's letters.
+
 ## Order and precedence
 
 Sheetwrite checks rules in array order.
@@ -230,6 +249,8 @@ Export writes each rule as a native conditional-format record, in array order as
 | `formula` | `expression` (without the leading `=`) |
 
 Import reads the same rule types back, in priority order, joining each x14 extension to the rule it extends. A data bar without one is an Excel 2007 bar: 10 % to 90 % of the cell, with no axis. An `expression` rule of the form `ISNUMBER(FIND("text", …))` imports as a case-sensitive `contains`.
+
+Rule formulas (a `formula` source, formula operands and formula thresholds) use the file's spelling in the file and the editor's spelling in Sheetwrite, as cell formulas do: import reads `_xlfn.XOR(A1>1,B1>1)` as `=XOR(A1>1,B1>1)`, and export writes the prefix back ([Issue: An _xlfn. prefix is displayed in front of a formula](https://support.microsoft.com/en-us/office/issue-an-xlfn-prefix-is-displayed-in-front-of-a-formula-882f1ef7-68fb-4fcd-8d54-9fbb77fd5025)). Only the spelling changes: relative references stay written for the top-left cell of the rule's first area, in both directions, as in the file.
 
 Vertical alignment in a differential style maps as described in [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#vertical-alignment-in-xlsx-and-libreoffice).
 

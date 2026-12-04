@@ -4,12 +4,14 @@ import { OffsetIndex, ScaledScroll } from "./fenwick.js";
 import type { SheetwriteStore } from "./store.js";
 import { visibleColumns } from "./store/ranges.js";
 import type { Range, SheetId } from "./types/coordinates.js";
-import type { Sheet } from "./types/document.js";
+import type { Sheet, SheetSplit } from "./types/document.js";
 import type { Theme } from "./types/render.js";
 import { computeColumnWindow, computeWindow } from "./virtualization.js";
 
 interface GeometryLayoutOptions {
   sheet: () => Sheet;
+  /** The active sheet's split as the grid shows it now, which can differ from the loaded one. */
+  split: () => SheetSplit | null;
   activeSheet: () => SheetId;
   loadable: SheetwriteStore | null;
   theme: () => Theme;
@@ -17,14 +19,63 @@ interface GeometryLayoutOptions {
   maxElementHeight: () => number;
 }
 
+/** The width of Excel's split bar between split panes, in CSS pixels. */
+export const SPLIT_BAR_SIZE = 6;
+
+/**
+ * One axis of the sheet's panes. Frozen rows or columns are a leading (top or
+ * left) pane that never scrolls; Excel's Split makes a leading pane that
+ * scrolls on its own, with a split bar between it and the trailing pane.
+ * Extents are screen pixels from the cells' edge; scrolls are content offsets.
+ * An axis with one pane has `lead` 0, and every pane paints with
+ * `screen = cells' edge + content offset - paint scroll`.
+ */
+export interface PaneAxis {
+  /** Extent of the leading pane; 0 without one. */
+  lead: number;
+  /** Where the trailing pane starts: `lead`, plus the split bar of a split. */
+  start: number;
+  /** The leading pane scrolls on its own: a split, not frozen panes. */
+  split: boolean;
+  /** The leading pane's paint scroll: 0 for frozen panes. */
+  leadScroll: number;
+  /**
+   * How far past the scroller's offset the trailing pane's edge shows:
+   * frozen panes' extent, as the scrolled body starts below them; 0 for a
+   * split, whose trailing pane can scroll back to the first row.
+   */
+  shift: number;
+}
+
+/** The trailing pane's paint scroll on `axis` when the scroller is at content offset `scroll`. */
+export function trailingScroll(axis: PaneAxis, scroll: number): number {
+  return scroll + axis.shift - axis.start;
+}
+
+/**
+ * A split's own view: its top and left panes' scrolls, as content offsets,
+ * and whether its active pane is the top one and the left one. A sheet keeps
+ * it while another shows.
+ */
+export interface SplitView {
+  top: number;
+  left: number;
+  leadRowActive: boolean;
+  leadColumnActive: boolean;
+}
+
 export interface GeometryPaintWindow {
+  /** The trailing pane's rows, and its columns as positions among the visible ones. */
   rows: { start: number; end: number };
   columns: { start: number; end: number };
-  frozenRows: number;
-  frozenColumns: number;
-  frozenHeight: number;
-  frozenWidth: number;
+  /** The leading panes' rows and column positions; empty on an axis with one pane. */
+  leadRows: { start: number; end: number };
+  leadColumns: { start: number; end: number };
+  rowPanes: PaneAxis;
+  columnPanes: PaneAxis;
 }
+
+const NO_PANE = { start: 0, end: 0 } as const;
 
 function assert_geometry_dimensions(row_count: number, column_count: number): void {
   // Snapshot row ceilings govern admission, not growth of an already-admitted sheet.
@@ -59,6 +110,27 @@ export class GeometryLayoutController {
   private preview_width = 0;
   /** View row whose height a resize drag previews, or -1. */
   private preview_row = -1;
+  /**
+   * The active sheet's split view. The split bars' chunk scrolls its panes
+   * and activates them, and bumps `paneVersion`, so overlays repaint.
+   */
+  splitView: SplitView = { top: 0, left: 0, leadRowActive: false, leadColumnActive: false };
+  paneVersion = 0;
+  /** Reused by `rowPanes` and `columnPanes`, which run on every paint and pointer move. */
+  private readonly row_axis: PaneAxis = {
+    lead: 0,
+    start: 0,
+    split: false,
+    leadScroll: 0,
+    shift: 0,
+  };
+  private readonly column_axis: PaneAxis = {
+    lead: 0,
+    start: 0,
+    split: false,
+    leadScroll: 0,
+    shift: 0,
+  };
 
   previewColumnWidth(column: number, width: number): void {
     this.preview_column = column;
@@ -250,13 +322,81 @@ export class GeometryLayoutController {
     return this.rightToLeft ? -dx : dx;
   }
 
+  /** The split the sheet shows: none while it has frozen panes, which take its place, as in Excel. */
+  split(): SheetSplit | null {
+    const split = this.options.split();
+    if (split === null || this.frozenRowCount() > 0 || this.frozenColumnCount() > 0) return null;
+    return split;
+  }
+
+  /** The panes along the rows: frozen rows, or a split's top pane. */
+  rowPanes(): PaneAxis {
+    const header = this.options.theme().headerHeight;
+    const y = this.split()?.y ?? 0;
+    return y > header
+      ? split_axis(this.row_axis, y - header, this.splitView.top)
+      : frozen_axis(this.row_axis, this.frozenHeight());
+  }
+
+  /** The panes along the columns: frozen columns, or a split's left pane. */
+  columnPanes(): PaneAxis {
+    const gutter = this.options.theme().rowHeaderWidth;
+    const x = this.split()?.x ?? 0;
+    return x > gutter
+      ? split_axis(this.column_axis, x - gutter, this.splitView.left)
+      : frozen_axis(this.column_axis, this.frozenWidth());
+  }
+
+  /**
+   * Whether view row `row` places in the top pane where it needs one place,
+   * such as the editor, the fill handle, a chart or a filter button: a frozen
+   * row always. A split's panes can both show a row; it places in the active
+   * pane, as in Excel, unless only the other pane shows it. `contentTop` is
+   * the scroller's content offset.
+   */
+  rowInLead(row: number, contentTop: number): boolean {
+    const axis = this.rowPanes();
+    if (axis.lead <= 0) return false;
+    if (!axis.split) return row < this.frozenRowCount();
+    const top = this.row_index.offsetOf(row);
+    return places_in_lead(
+      this.splitView.leadRowActive,
+      axis,
+      top,
+      top + this.row_index.heightOf(row),
+      contentTop,
+    );
+  }
+
+  /** Whether `column` places in the left pane; see {@link rowInLead}. */
+  columnInLead(column: number, scrollLeft: number): boolean {
+    const axis = this.columnPanes();
+    if (axis.lead <= 0) return false;
+    if (!axis.split) return column < this.firstBodyColumn();
+    return places_in_lead(
+      this.splitView.leadColumnActive,
+      axis,
+      this.column_index.leftOf(column),
+      this.column_index.leftOf(column + 1),
+      scrollLeft,
+    );
+  }
+
+  /** The screen top of view row `row`, in the pane it places in (see {@link rowInLead}). */
   screenRowTop(row: number, contentTop: number): number {
-    const scroll = row < this.frozenRowCount() ? 0 : contentTop;
+    const axis = this.rowPanes();
+    const scroll = this.rowInLead(row, contentTop)
+      ? axis.leadScroll
+      : trailingScroll(axis, contentTop);
     return this.options.theme().headerHeight + this.row_index.offsetOf(row) - scroll;
   }
 
+  /** The screen left of `column`, in the pane it places in. */
   screenColumnLeft(column: number, scrollLeft: number): number {
-    const scroll = column < this.firstBodyColumn() ? 0 : scrollLeft;
+    const axis = this.columnPanes();
+    const scroll = this.columnInLead(column, scrollLeft)
+      ? axis.leadScroll
+      : trailingScroll(axis, scrollLeft);
     return this.options.theme().rowHeaderWidth + this.column_index.leftOf(column) - scroll;
   }
 
@@ -278,10 +418,22 @@ export class GeometryLayoutController {
     };
   }
 
+  /** The content offset under viewport `screenY`, in the pane it falls in; a split bar counts as the trailing pane's edge. */
   pointerContentY(screenY: number, scrollTop: number): number {
-    const body_y = Math.max(0, screenY - this.options.theme().headerHeight);
-    const in_frozen_band = this.frozenRowCount() > 0 && body_y < this.frozenHeight();
-    return in_frozen_band ? body_y : body_y + this.scroll_scale.toContent(scrollTop);
+    return pane_content(
+      this.rowPanes(),
+      Math.max(0, screenY - this.options.theme().headerHeight),
+      this.scroll_scale.toContent(scrollTop),
+    );
+  }
+
+  /** The content offset under viewport `screenX`; see {@link pointerContentY}. */
+  pointerContentX(screenX: number, scrollLeft: number): number {
+    return pane_content(
+      this.columnPanes(),
+      screenX - this.options.theme().rowHeaderWidth,
+      scrollLeft,
+    );
   }
 
   paintWindow(
@@ -291,17 +443,14 @@ export class GeometryLayoutController {
     cellViewportWidth: number,
     overscan: number,
   ): GeometryPaintWindow {
+    const row_panes = this.rowPanes();
     const frozen_rows = this.frozenRowCount();
-    const frozen_columns = this.frozenColumnCount();
-    const frozen_height = this.frozenHeight();
-    const frozen_width = this.frozenWidth();
     const raw_rows = computeWindow(
       this.row_index,
-      contentTop + frozen_height,
-      Math.max(0, bodyHeight - frozen_height),
+      contentTop + row_panes.shift,
+      Math.max(0, bodyHeight - row_panes.start),
       overscan,
     );
-    const columns = this.columnWindow(scrollLeft, cellViewportWidth, overscan);
     return {
       rows:
         frozen_rows > 0
@@ -310,12 +459,38 @@ export class GeometryLayoutController {
               end: Math.max(raw_rows.end, frozen_rows),
             }
           : raw_rows,
-      columns,
-      frozenRows: frozen_rows,
-      frozenColumns: frozen_columns,
-      frozenHeight: frozen_height,
-      frozenWidth: frozen_width,
+      columns: this.columnWindow(scrollLeft, cellViewportWidth, overscan),
+      leadRows: this.leadRowWindow(bodyHeight, overscan),
+      leadColumns: this.leadColumnWindow(cellViewportWidth, overscan),
+      rowPanes: row_panes,
+      columnPanes: this.columnPanes(),
     };
+  }
+
+  /** The top pane's rows: the frozen ones, or the rows a split's top pane shows. */
+  leadRowWindow(bodyHeight: number, overscan: number): { start: number; end: number } {
+    const axis = this.rowPanes();
+    if (axis.lead <= 0) return NO_PANE;
+    if (!axis.split) return { start: 0, end: this.frozenRowCount() };
+    return computeWindow(
+      this.row_index,
+      axis.leadScroll,
+      Math.min(axis.lead, Math.max(0, bodyHeight)),
+      overscan,
+    );
+  }
+
+  /** The left pane's column positions; see {@link leadRowWindow}. */
+  leadColumnWindow(cellViewportWidth: number, overscan: number): { start: number; end: number } {
+    const axis = this.columnPanes();
+    if (axis.lead <= 0) return NO_PANE;
+    if (!axis.split) return { start: 0, end: this.frozenColumnCount() };
+    return computeColumnWindow(
+      this.column_index,
+      axis.leadScroll,
+      Math.min(axis.lead, Math.max(0, cellViewportWidth)),
+      overscan,
+    );
   }
 
   columnWindow(
@@ -323,12 +498,12 @@ export class GeometryLayoutController {
     cellViewportWidth: number,
     overscan: number,
   ): { start: number; end: number } {
+    const axis = this.columnPanes();
     const frozen_columns = this.frozenColumnCount();
-    const frozen_width = this.frozenWidth();
     const raw_columns = computeColumnWindow(
       this.column_index,
-      scrollLeft + frozen_width,
-      Math.max(0, cellViewportWidth - frozen_width),
+      scrollLeft + axis.shift,
+      Math.max(0, cellViewportWidth - axis.start),
       overscan,
     );
     return frozen_columns > 0
@@ -355,10 +530,11 @@ export class GeometryLayoutController {
     );
   }
 
+  /** The first row and column the trailing pane shows: the scrolled body's top-left cell. */
   viewportAnchor(contentTop: number, scrollLeft: number): { row: number; col: number } {
     return {
-      row: this.row_index.rowAtOffset(contentTop + this.frozenHeight()).row,
-      col: this.column_index.columnAtX(scrollLeft + this.frozenWidth()),
+      row: this.row_index.rowAtOffset(contentTop + this.rowPanes().shift).row,
+      col: this.column_index.columnAtX(scrollLeft + this.columnPanes().shift),
     };
   }
 
@@ -390,10 +566,12 @@ export class GeometryLayoutController {
     return { rowTops: this.row_tops_view, rowHeights: this.row_heights_view };
   }
 
-  frozenRowGeometry(count: number): {
+  /** Row geometry for the top pane's `window` of rows, like {@link rowGeometry} in its own arrays. */
+  leadRowGeometry(window: { start: number; end: number }): {
     rowTops: Float64Array;
     rowHeights: Float64Array;
   } | null {
+    const count = window.end - window.start;
     if (count <= 0 || (this.preview_row === -1 && !this.options.sheet().rowHeights?.size)) {
       return null;
     }
@@ -412,9 +590,9 @@ export class GeometryLayoutController {
         { cause: error },
       );
     }
-    let top = 0;
+    let top = this.row_index.offsetOf(window.start);
     for (let index = 0; index < count; index++) {
-      const height = this.row_index.heightOf(index);
+      const height = this.row_index.heightOf(window.start + index);
       row_tops[index] = top;
       row_heights[index] = height;
       top += height;
@@ -493,23 +671,25 @@ export class GeometryLayoutController {
     const theme = this.options.theme();
     const total_width = this.column_index.totalWidth;
     const total_height = this.row_index.totalHeight;
-    const frozen_width = this.frozenWidth();
-    const frozen_height = this.frozenHeight();
+    const columns = this.columnPanes();
+    const rows = this.rowPanes();
     // Where the scrolling body starts when the last column or row ends at the
     // scroller's edge, and the boundary at or past it a scroll into view uses.
-    const last_left = total_width - Math.max(0, clientWidth - theme.rowHeaderWidth - frozen_width);
-    const last_top = total_height - Math.max(0, clientHeight - theme.headerHeight - frozen_height);
+    const last_left = total_width - Math.max(0, clientWidth - theme.rowHeaderWidth - columns.start);
+    const last_top = total_height - Math.max(0, clientHeight - theme.headerHeight - rows.start);
     const width_room =
-      last_left > frozen_width ? Math.max(0, this.columnStartFrom(last_left) - last_left) : 0;
+      last_left > columns.shift ? Math.max(0, this.columnStartFrom(last_left) - last_left) : 0;
     const height_room =
-      last_top > frozen_height ? Math.max(0, this.rowStartFrom(last_top) - last_top) : 0;
+      last_top > rows.shift ? Math.max(0, this.rowStartFrom(last_top) - last_top) : 0;
+    // A split's trailing pane starts past the top or left pane but scrolls back
+    // to the first row or column, so the scroller is longer by that much.
     this.scroll_scale.update(
-      total_height + theme.headerHeight + height_room,
+      total_height + theme.headerHeight + height_room + rows.start - rows.shift,
       viewportHeight,
       this.options.maxElementHeight(),
     );
     return {
-      width: total_width + theme.rowHeaderWidth + width_room,
+      width: total_width + theme.rowHeaderWidth + width_room + columns.start - columns.shift,
       height: this.scroll_scale.sizerHeight,
     };
   }
@@ -586,4 +766,51 @@ function build_column_index(
     widths[index] = (sheet.columns[column]?.width ?? 0) * zoom;
   }
   return new ColumnIndex(column_indices, widths);
+}
+
+function split_axis(axis: PaneAxis, lead: number, lead_scroll: number): PaneAxis {
+  axis.lead = lead;
+  axis.start = lead + SPLIT_BAR_SIZE;
+  axis.split = true;
+  axis.leadScroll = lead_scroll;
+  axis.shift = 0;
+  return axis;
+}
+
+function frozen_axis(axis: PaneAxis, extent: number): PaneAxis {
+  axis.lead = extent;
+  axis.start = extent;
+  axis.split = false;
+  axis.leadScroll = 0;
+  axis.shift = extent;
+  return axis;
+}
+
+/**
+ * Whether a run from content offset `start` to `end` places in a split's
+ * leading pane on `axis`: in the active pane while it shows there or in
+ * neither, else where it shows. The trailing pane's far edge is not known
+ * here, so it counts as showing every run past its near edge, `scroll`.
+ */
+function places_in_lead(
+  is_lead_active: boolean,
+  axis: PaneAxis,
+  start: number,
+  end: number,
+  scroll: number,
+): boolean {
+  const lead_shows = end > axis.leadScroll && start < axis.leadScroll + axis.lead;
+  const trailing_shows = end > scroll + axis.shift;
+  return is_lead_active ? lead_shows || !trailing_shows : lead_shows && !trailing_shows;
+}
+
+/**
+ * The content offset at `offset` past the cells' edge: in the leading pane,
+ * or else the trailing one, where a split bar counts as its edge. Without a
+ * leading pane, an offset before the edge maps before the scrolled content.
+ */
+function pane_content(axis: PaneAxis, offset: number, scroll: number): number {
+  if (axis.lead > 0 && offset < axis.lead) return offset + axis.leadScroll;
+  const trailing = axis.split ? Math.max(offset, axis.start) : offset;
+  return trailing - axis.start + scroll + axis.shift;
 }

@@ -343,6 +343,20 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     expect(areas(sheetAt(reimported).conditionalFormats)).toEqual(areas());
   });
 
+  it("reads rule formulas in editor spelling and writes them in file spelling, as Excel shows and saves them", async () => {
+    const xml =
+      '<conditionalFormatting sqref="A1:A2"><cfRule type="expression" priority="1"><formula>_xlfn.XOR(A1&gt;1,B1&gt;1)</formula></cfRule><cfRule type="cellIs" priority="2" operator="greaterThan"><formula>_xlfn.IFNA($B$1,0)</formula></cfRule></conditionalFormatting>';
+    const imported = await backend.fromXlsxWorkbook(authored_vector({ worksheetExtra: xml }));
+    const [expression, comparison] = sheetAt(imported).conditionalFormats ?? [];
+    // References stay written for A1, the rule's top-left, as in the file.
+    expect(expression?.when).toEqual({ kind: "formula", source: "=XOR(A1>1,B1>1)" });
+    expect(comparison?.when).toMatchObject({ kind: "compare", value: "=IFNA($B$1,0)" });
+
+    const exported = partText(await backend.toXlsxWorkbook(imported), "xl/worksheets/sheet1.xml");
+    expect(exported).toContain("<formula>_xlfn.XOR(A1&gt;1,B1&gt;1)</formula>");
+    expect(exported).toContain("<formula>_xlfn.IFNA($B$1,0)</formula>");
+  });
+
   it("drops malformed, unsafe, and over-budget conditional rules independently", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const rules = [
