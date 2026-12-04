@@ -500,6 +500,36 @@ export function withoutQuery(
   return next.length > 0 ? next : undefined;
 }
 
+/**
+ * `queries` with each query after the queries it joins, and otherwise in
+ * their order: an order in which `setQuery` can add them one at a time. A
+ * valid list has no join cycle; queries of one would stay last, in order.
+ */
+export function queriesInJoinOrder(queries: readonly SavedQuery[]): SavedQuery[] {
+  const ordered: SavedQuery[] = [];
+  const placed = new Set<string>();
+  let pending: readonly SavedQuery[] = queries;
+  while (pending.length > 0) {
+    const waiting: SavedQuery[] = [];
+    for (const query of pending) {
+      if (query_dependencies(query).every((input) => placed.has(input))) {
+        ordered.push(query);
+        placed.add(query.id);
+      } else {
+        waiting.push(query);
+      }
+    }
+
+    if (waiting.length === pending.length) {
+      ordered.push(...waiting);
+      break;
+    }
+    pending = waiting;
+  }
+
+  return ordered;
+}
+
 export function findQuery(
   queries: readonly SavedQuery[] | undefined,
   id: string,

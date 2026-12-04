@@ -2,12 +2,14 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   blitScroll,
+  cellAlign,
   filterButtonHitRect,
   filterButtonRect,
   filterTextRight,
   fontFor,
   getMergeIndexResourceStatsForTest,
   layoutTextLines,
+  type PaintDamage,
   paintFrame,
   resetMergeIndexResourceStatsForTest,
   sidewaysBlitSafe,
@@ -161,7 +163,7 @@ function render(
   layout: RenderLayout,
   viewport: Viewport,
   theme: Theme = make_theme(),
-  damage?: { x: number; y: number; w: number; h: number },
+  damage?: PaintDamage,
 ): RecordingCtx {
   const ctx = make_recording_ctx();
   const canvas = ctx as unknown as CanvasRenderingContext2D;
@@ -261,6 +263,10 @@ it("lets a per-cell style override the column cellStyle", () => {
   const ctx = render(view, layout, UNIFORM_VIEWPORT);
   expect(ctx.fillRects.find((r) => r.y === HEADER_HEIGHT)?.fillStyle).toBe("#0000ff");
   expect(ctx.fillRects.filter((r) => r.fillStyle === "#ff0000").length).toBe(2);
+});
+
+it("right-aligns a date under General alignment, as Excel does with every number", () => {
+  expect(cellAlign({}, 46023, "date")).toBe("right");
 });
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
@@ -434,49 +440,138 @@ it.each([
     "blits an exact device-pixel shift",
     { scrollTop: 100 },
     { scrollTop: 103 },
-    { x: 0, y: 297, w: 400, h: 3 },
+    { x: 0, y: 297, w: 400, h: 3, seam: "top" },
   ],
   [
     "blits a scroll right, leaving the exposed columns",
     { scrollLeft: 100 },
     { scrollLeft: 130 },
-    { x: 370, y: 0, w: 30, h: 300 },
+    { x: 370, y: 0, w: 30, h: 300, seam: "left" },
   ],
   [
     "blits a scroll left, leaving the exposed columns",
     { scrollLeft: 130 },
     { scrollLeft: 100 },
-    { x: 0, y: 0, w: 30, h: 300 },
+    { x: 0, y: 0, w: 30, h: 300, seam: "right" },
   ],
-])("%s", (_, prev, next, damage) => {
+] as const)("%s", (_, prev, next, damage) => {
   const blit = run_blit(prev, next);
   expect(blit.damage).toEqual(damage);
   expect(blit.draws).toHaveLength(damage ? 1 : 0);
 });
 
-it("repaints a sideways scroll in full when text can spill or a border shows", () => {
-  const layout = make_layout(text_columns([100, 100, 100]));
+it("repaints a sideways scroll in full when text can spill, and shifts borders", () => {
   const dense = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
-  expect(sidewaysBlitSafe(dense, layout)).toBe(true);
+  expect(sidewaysBlitSafe(dense)).toBe(true);
   // Text beside an empty cell spills only as far as the painted window
   // reaches, so shifted pixels need not match the next full repaint.
   const values = Array.from(dense.values);
   values[4] = null;
-  expect(sidewaysBlitSafe({ ...dense, values }, layout)).toBe(false);
+  expect(sidewaysBlitSafe({ ...dense, values })).toBe(false);
   // Not beside it when the empty cell's column is not the next one.
-  expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values }, layout)).toBe(true);
+  expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values })).toBe(true);
+  // Borders shift with their cells; the strip grows past its seam instead.
   const bordered = make_view(
     new Uint32Array(9).fill(1),
     [{}, { border: { all: { color: "#000000" } } }],
     [0, 1, 2],
   );
-  expect(sidewaysBlitSafe(bordered, layout)).toBe(false);
+  expect(sidewaysBlitSafe(bordered)).toBe(true);
 
   const sideways = run_blit({ scrollLeft: 100 }, { scrollLeft: 130 }, false);
   expect(sideways.damage).toBeUndefined();
   expect(sideways.draws).toHaveLength(0);
   const vertical = run_blit({ scrollTop: 100 }, { scrollTop: 103 }, false);
   expect(vertical.draws).toHaveLength(1);
+});
+
+// A border on the seam was half clipped at the canvas or gutter edge in the
+// frame the blit copied, so a bordered frame repaints the strip from the
+// nearest cell edge that no stroke on the seam reaches.
+it.each([
+  // Columns A to D span [0, 100), [100, 200), [200, 300) and [300, 400).
+  ["scroll right, seam on a column edge", { x: 300, w: 100, seam: "left" }, [202, 198]],
+  ["scroll right, seam inside a column", { x: 350, w: 50, seam: "left" }, [302, 98]],
+  ["scroll right, seam 1 px past an edge", { x: 301, w: 99, seam: "left" }, [202, 198]],
+  ["scroll left, seam on a column edge", { x: 0, w: 100, seam: "right" }, [0, 198]],
+  ["scroll left, no edge far enough", { x: 0, w: 399, seam: "right" }, [0, 400]],
+] as const)("grows a bordered sideways strip: %s", (_, at, [x, w]) => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const strip = { ...at, y: 0, h: 300 };
+  const bordered = make_view(
+    new Uint32Array(12).fill(1),
+    [{}, { border: { all: { color: "#000000" } } }],
+    [0, 1, 2, 3],
+  );
+  expect(render(bordered, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
+    x,
+    y: 0,
+    w,
+    h: 300,
+  });
+  // Without a border nothing straddles the seam, and the strip stays as it is.
+  const plain = make_view(new Uint32Array(12), [{}], [0, 1, 2, 3]);
+  expect(render(plain, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
+    x: at.x,
+    y: 0,
+    w: at.w,
+    h: 300,
+  });
+});
+
+it.each([
+  // Below the 20 px header, rows 1 to 3 span [20, 44), [44, 68) and [68, 92).
+  ["scroll down, seam on a row edge", { y: 68, h: 232, seam: "top" }, [46, 254]],
+  ["scroll up, seam on a row edge", { y: 20, h: 24, seam: "bottom" }, [20, 46]],
+] as const)("grows a bordered vertical strip: %s", (_, at, [y, h]) => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const strip = { ...at, x: 0, w: 400 };
+  const bordered = make_view(
+    new Uint32Array(12).fill(1),
+    [{}, { border: { all: { color: "#000000" } } }],
+    [0, 1, 2, 3],
+  );
+  expect(render(bordered, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
+    x: 0,
+    y,
+    w: 400,
+    h,
+  });
+});
+
+it("strokes each kind of border line once a frame, whatever the cell count", () => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const thin = { color: "#1f4e79", width: 1 };
+  const thick = { color: "#c00000", width: 3 };
+  // Style 3's border is another object of the same kind as style 1's.
+  const view = make_view(
+    Uint32Array.from([1, 3, 2, 1, 1, 3, 2, 1, 1, 3, 2, 1]),
+    [{}, { border: { all: thin } }, { border: { all: thick } }, { border: { all: { ...thin } } }],
+    [0, 1, 2, 3],
+  );
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  const strokes = ctx.strokes.filter((stroke) => [thin.color, thick.color].includes(stroke.style));
+  expect(strokes.map((stroke) => [stroke.style, stroke.segments.length])).toEqual([
+    [thin.color, 9 * 4],
+    [thick.color, 3 * 4],
+  ]);
+});
+
+it("fills a run of equal fills side by side as one rectangle, under the text of its cells", () => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const band = "#d9e1f2";
+  // Row 1 fills A:D, row 2 fills A:B and D, row 3 has no fill.
+  const view = make_view(
+    Uint32Array.from([1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0]),
+    [{}, { backgroundColor: band }],
+    [0, 1, 2, 3],
+  );
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  expect(ctx.fillRects.filter((rect) => rect.fillStyle === band)).toEqual([
+    { x: 0, y: HEADER_HEIGHT, w: 400, h: ROW_HEIGHT, fillStyle: band },
+    { x: 0, y: HEADER_HEIGHT + ROW_HEIGHT, w: 200, h: ROW_HEIGHT, fillStyle: band },
+    { x: 300, y: HEADER_HEIGHT + ROW_HEIGHT, w: 100, h: ROW_HEIGHT, fillStyle: band },
+  ]);
 });
 
 it("paints only the cells and header labels inside a sideways strip", () => {

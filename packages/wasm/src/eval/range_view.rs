@@ -358,7 +358,7 @@ impl<'a> RangeView<'a> {
                         .eval_at(self.sheet, row, col, pass, self.depth + 1)
                     {
                         Value::Number(number) => sink.number(number),
-                        Value::Error(error) => return Err(error),
+                        Value::Error(error) => sink.error(error)?,
                         Value::Text(_) | Value::Bool(_) => sink.other(),
                         Value::Blank => {}
                     },
@@ -480,6 +480,12 @@ pub(super) trait CellSink {
 
     /// A cell holding text or a logical value.
     fn other(&mut self);
+
+    /// A cell holding an error: the result, unless the sink counts errors
+    /// (SUBTOTAL's COUNT skips them and its COUNTA counts them).
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        Err(error)
+    }
 }
 
 /// Which rows of an array's base a row step keeps, in output order. FILTER,

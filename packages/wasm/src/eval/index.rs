@@ -13,9 +13,10 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
+use super::areas::IndexArea;
 use super::array::static_integer;
 use super::lookup::integer_arg;
-use super::matrix::{optional_ast, range_from_ast, EvalMatrix};
+use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView, ValueRows};
 use super::EvalPass;
 
@@ -77,9 +78,8 @@ impl CellStore {
         if !(MIN_ARGS..=MAX_ARGS).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
-        let area = self.index_area(&args[0], args.get(AREA_ARG), sheet, pass, depth + 1)?;
-        let matrix = match range_from_ast(area, self.name_scope(sheet)) {
-            Some(range) => {
+        let matrix = match self.index_area(&args[0], args.get(AREA_ARG), sheet, pass, depth + 1)? {
+            IndexArea::Range(range) => {
                 let view = RangeView::new(self, range, depth + 1)?;
                 if index_selects_whole_axis(args) {
                     ArrayView::Rows(ValueRows::matrix(view.materialize(pass)?))
@@ -87,12 +87,9 @@ impl CellStore {
                     ArrayView::Range(view)
                 }
             }
-            None => ArrayView::Rows(ValueRows::matrix(self.eval_matrix_arg(
-                area,
-                sheet,
-                pass,
-                depth + 1,
-            )?)),
+            IndexArea::Expression(area) => ArrayView::Rows(ValueRows::matrix(
+                self.eval_matrix_arg(area, sheet, pass, depth + 1)?,
+            )),
         };
         let (rows, cols) = matrix.shape();
         let first = position(&self.eval_ast(&args[ROW_ARG], sheet, pass, depth + 1))?;

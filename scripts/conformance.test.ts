@@ -1,14 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { createCodecContext } from "../packages/xlsx/src/resources.js";
 import { writeZip } from "../packages/xlsx/src/zip.js";
 import {
   type ConformanceCorpus,
   type ConformanceManifest,
+  type ConformanceResult,
   canonicalJson,
+  checkSha256,
   compareResults,
   compatibilityCheckSummary,
   excelDifferences,
@@ -18,6 +20,7 @@ import {
   readExcelWorkbook,
   readFormulaInventory,
   runOffline,
+  recordCapture,
   runSheetwriteCase,
   sha256,
   sha256Bytes,
@@ -49,12 +52,14 @@ interface ExcelCell {
 
 /**
  * `written` as Excel saves it after calculating: each listed check's cell
- * holds its cached result, and the document properties name Excel.
+ * holds its cached result, and the document properties name Excel and, unless
+ * `modified` is null, the save time.
  */
 async function save_as_excel(
   written: Uint8Array,
   corpus: ConformanceCorpus,
   cached: ReadonlyMap<string, ExcelCell>,
+  modified: string | null = "2026-12-01T10:00:00Z",
 ): Promise<Uint8Array> {
   const pkg = new XlsxPackage(written);
   const parts = new Map(pkg.paths.map((path) => [path, pkg.text(path) ?? ""]));
@@ -85,13 +90,30 @@ async function save_as_excel(
   );
   parts.set(
     "docProps/core.xml",
-    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/"><dcterms:modified>2026-12-01T10:00:00Z</dcterms:modified></cp:coreProperties>',
+    `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/">${modified === null ? "" : `<dcterms:modified>${modified}</dcterms:modified>`}</cp:coreProperties>`,
   );
   const encoder = new TextEncoder();
   return writeZip(
     [...parts].map(([name, text]) => ({ name, data: encoder.encode(text) })),
     createCodecContext("export"),
   );
+}
+
+/** ZIP central directory header signature (APPNOTE.TXT 4.3.12). */
+const ZIP_CENTRAL_HEADER = 0x02014b50;
+
+/** `bytes` with every ZIP entry's time set to 2026-12-01 10:00:00, as DOS date and time fields. */
+function with_entry_times(bytes: Uint8Array): Uint8Array {
+  const copy = bytes.slice();
+  const view = new DataView(copy.buffer);
+  const dos_date = ((2026 - 1980) << 9) | (12 << 5) | 1;
+  const dos_time = 10 << 11;
+  for (let offset = 0; offset + 4 <= copy.byteLength; offset++) {
+    if (view.getUint32(offset, true) !== ZIP_CENTRAL_HEADER) continue;
+    view.setUint16(offset + 12, dos_time, true);
+    view.setUint16(offset + 14, dos_date, true);
+  }
+  return copy;
 }
 
 function expect_issue(issues: readonly string[], text: string): void {
@@ -215,10 +237,9 @@ describe("neutral conformance corpus", () => {
       const verified = await verifyCaptureArtifacts(corpus, directory);
       expect(verified.issues).toEqual([]);
       const verified_issues = validate_corpus_checked(corpus, verified.verified);
-      expect(verified_issues).not.toContainEqual(
-        expect.stringContaining("no verified immutable capture binding"),
-      );
-      expect_issue(verified_issues, "deterministic generator output drift");
+      // Reviewed observations bound to a capture are evidence beside the
+      // generated checks, not a change to them.
+      expect(verified_issues).toEqual([]);
 
       // Different bytes stored under the bound hash name are not verified.
       const tampered = new TextEncoder().encode(
@@ -278,10 +299,10 @@ describe("neutral conformance corpus", () => {
     );
 
     const denominator_drift = structuredClone(CHECKED_MANIFEST);
-    Object.assign(denominator_drift.minimums, { formula: 1999 });
+    Object.assign(denominator_drift.minimums, { formula: 4999 });
     Object.assign(denominator_drift.counts, { mutation: 249 });
     const denominator_issues = validate_corpus_checked(corpus, NO_ARTIFACTS, denominator_drift);
-    expect_issue(denominator_issues, "required denominator is 2000");
+    expect_issue(denominator_issues, "required denominator is 5000");
     expect_issue(denominator_issues, "counts.mutation: denominator drift");
   });
 });
@@ -400,14 +421,16 @@ describe("captures and the offline run", () => {
       producerVersion: "Microsoft Excel 16.0300",
       capturedAt: "2026-12-01T10:00:00.000Z",
     });
+    const bound = (id: string, result: ConformanceResult) => {
+      const entry = corpus.cases.find((candidate) => candidate.id === id);
+      if (entry === undefined) throw new Error(`No check ${id}`);
+      return { caseId: id, result, checkSha256: checkSha256(entry) };
+    };
     expect(artifact.observations).toEqual([
-      { caseId: "canary.arithmetic.1-plus-1", result: { type: "number", value: 2 } },
-      {
-        caseId: "canary.date.serial-60",
-        result: { type: "number", value: 60, displayedText: "1900-02-29" },
-      },
-      { caseId: "canary.lookup.not-found", result: { type: "error", error: "#N/A" } },
-      { caseId: "formula.function.info.normal.1", result: { type: "boolean", value: false } },
+      bound("canary.arithmetic.1-plus-1", { type: "number", value: 2 }),
+      bound("canary.date.serial-60", { type: "number", value: 60, displayedText: "1900-02-29" }),
+      bound("canary.lookup.not-found", { type: "error", error: "#N/A" }),
+      bound("formula.function.info.normal.1", { type: "boolean", value: false }),
     ]);
     expect([stale, missing]).toEqual([[], []]);
     const differences = await excelDifferences(corpus, artifact);
@@ -422,10 +445,70 @@ describe("captures and the offline run", () => {
     );
     expect(readExcelWorkbook(changed, saved).stale).toEqual(["canary.arithmetic.1-plus-1"]);
 
+    // Without the document's save time, the newest ZIP entry time stands in, and says so.
+    const undated = await save_as_excel(written, corpus, excel_cached, null);
+    expect(() => readExcelWorkbook(corpus, undated)).toThrow("records no save time");
+    const zip_dated = readExcelWorkbook(corpus, with_entry_times(undated));
+    expect(zip_dated.artifact.capturedAt).toBe("2026-12-01T10:00:00.000Z");
+    expect(zip_dated.saveTimeNote).toContain("ZIP entries");
+
     const uncalculated = new Map(excel_cached);
     uncalculated.delete("canary.lookup.not-found");
     const saved_early = await save_as_excel(written, corpus, uncalculated);
     expect(() => readExcelWorkbook(corpus, saved_early)).toThrow("before Excel calculated");
+  });
+
+  it("publishes the results of committed captures while their checks are unchanged", async () => {
+    const check = (id: string) => {
+      const entry = CORPUS.cases.find((candidate) => candidate.id === id);
+      if (entry === undefined) throw new Error(`No check ${id}`);
+      return entry;
+    };
+    const matching = check("canary.if.lazy-error-branch");
+    const differing = check("canary.arithmetic.1-plus-1");
+    const changed = check("canary.lookup.not-found");
+    const artifact = {
+      protocol: 1 as const,
+      producer: "excel-desktop" as const,
+      producerVersion: "Microsoft Excel 16.0300",
+      capturedAt: "2026-12-01T10:00:00.000Z",
+      observations: [
+        { caseId: matching.id, result: matching.expected, checkSha256: checkSha256(matching) },
+        {
+          caseId: differing.id,
+          result: { type: "number" as const, value: 3 },
+          checkSha256: checkSha256(differing),
+        },
+        { caseId: changed.id, result: changed.expected, checkSha256: "0".repeat(64) },
+      ],
+    };
+    const directory = await mkdtemp(join(tmpdir(), "sheetwrite-captures-"));
+    try {
+      const path = await recordCapture(artifact, directory);
+      const published = await loadCorpus(undefined, { captures: directory });
+      const observations = (id: string) =>
+        published.cases.find((entry) => entry.id === id)?.observations;
+      expect(observations(matching.id)).toEqual([
+        {
+          producer: "excel-desktop",
+          producerVersion: artifact.producerVersion,
+          capturedAt: artifact.capturedAt,
+          status: "reviewed",
+          result: matching.expected,
+          artifactSha256: basename(path, ".json"),
+        },
+      ]);
+      expect(observations(changed.id)).toEqual([]);
+
+      const result = await runOffline(published, { captures: directory });
+      expect(result.reviewed).toBe(2);
+      expect(result.differences).toEqual([
+        `${differing.id} excel-desktop: value: expected 2, received 3`,
+      ]);
+      expect(result.status).toBe("blocked");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("rejects an array result whose matrix does not match its shape", () => {

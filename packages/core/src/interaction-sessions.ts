@@ -8,8 +8,8 @@ import {
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
 import { cellEditText, parseCellEntry } from "./cell-input.js";
-import { ContextMenu } from "./context-menu.js";
-import { CustomEditorController } from "./custom-editor.js";
+import type { ClientBox, ContextMenu } from "./context-menu.js";
+import type { CustomEditorController } from "./custom-editor.js";
 import { isDashboard } from "./dashboard.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogHost } from "./dialog.js";
@@ -25,6 +25,12 @@ import { type AutoFillChoice, FillController, type FillTip } from "./fill-contro
 import { focusOutside } from "./focus-exit.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
+import {
+  contextMenuModule,
+  customEditorModule,
+  type LazyModule,
+  validationEditorModule,
+} from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
@@ -34,6 +40,7 @@ import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
+import { TapMenu } from "./tap-menu.js";
 import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
@@ -51,7 +58,7 @@ import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 import type { ValidationCellFormat } from "./validation-alert.js";
-import { ValidationEditor } from "./validation-editor.js";
+import type { ValidationEditor } from "./validation-editor.js";
 import {
   failingValidationRule,
   hasListDropdown,
@@ -65,6 +72,8 @@ const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 /** The formats Excel gives a date or time entered with Ctrl+; or Ctrl+Shift+; (en-US). */
 const SHORT_DATE_FORMAT = "m/d/yyyy";
 const SHORT_TIME_FORMAT = "h:mm AM/PM";
+/** Finger travel, in CSS pixels, that still makes a tap rather than a scroll. */
+const TAP_SLOP = 10;
 const MODIFIER_KEYS: Readonly<Record<string, true>> = {
   Shift: true,
   Control: true,
@@ -211,6 +220,8 @@ interface InteractionDependencies {
   scrollToCell: (addr: CellAddress) => void;
   /** Ctrl/Meta-click host-safe hyperlink activation. */
   activateHyperlink: (addr: CellAddress) => boolean;
+  /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
+  canActivateHyperlinks: boolean;
   scheduleRender: () => void;
   undo: () => void;
   redo: () => void;
@@ -237,9 +248,18 @@ interface InteractionDependencies {
 export class InteractionSessions {
   private readonly deps: InteractionDependencies;
   private readonly editor: EditController;
-  private readonly validation_editor: ValidationEditor;
-  private readonly custom_editor: CustomEditorController;
+  /** The list dropdown and the custom-editor host, made on first use once their code is here. */
+  private validation_editor: ValidationEditor | null = null;
+  private custom_editor: CustomEditorController | null = null;
+  /** The host's menu settings, or null when it turned menus off. */
+  private menu_settings: { readonly config: GridConfig } | null = null;
+  /** The context menu, made at its first opening once its code is here. */
   private context_menu: ContextMenu | null = null;
+  /**
+   * Counts menu requests and the input that cancels one, so a menu whose code
+   * is still loading opens only when nothing has happened since it was asked for.
+   */
+  private menu_request = 0;
   /** Corners of the reference the editor last picked by pointer or arrow key. */
   private point_anchor: CellRef | null = null;
   private point_end: CellRef | null = null;
@@ -281,6 +301,8 @@ export class InteractionSessions {
   private active_pointer_id: number | null = null;
   /** Whether the active drag is a finger's, which the scroller's native pan must not take. */
   private is_touch_drag = false;
+  /** On touch, a tap on the active cell opens the cell menu. */
+  private readonly tap_menu = new TapMenu();
 
   constructor(deps: InteractionDependencies) {
     this.deps = deps;
@@ -294,8 +316,6 @@ export class InteractionSessions {
       },
       deps.host,
     );
-    this.validation_editor = new ValidationEditor(deps.viewportEl);
-    this.custom_editor = new CustomEditorController(deps.viewportEl);
     this.fills = new FillController({
       store: deps.store,
       loadable: deps.loadable,
@@ -331,24 +351,17 @@ export class InteractionSessions {
     const editor = this.active_editor;
     let mode: CellMode = "ready";
     if (editor === this.editor) mode = this.editor.mode;
-    else if (editor === this.custom_editor) mode = "edit";
+    else if (editor !== null && editor === this.custom_editor) mode = "edit";
     if (mode === this.mode) return;
     this.mode = mode;
     for (const listener of this.deps.editListeners["cell-mode"]) listener({ mode });
   }
 
-  configureMenu(config: GridConfig | undefined, theme: Theme): void {
+  configureMenu(config: GridConfig | undefined): void {
     this.context_menu?.destroy();
-    this.context_menu =
-      config?.contextMenu === false
-        ? null
-        : new ContextMenu(
-            this.deps.host,
-            config ?? {},
-            theme,
-            this.deps.grid.actions,
-            this.deps.grid,
-          );
+    this.context_menu = null;
+    this.menu_request++;
+    this.menu_settings = config?.contextMenu === false ? null : { config: config ?? {} };
   }
 
   /**
@@ -356,16 +369,31 @@ export class InteractionSessions {
    * an object, not a cell. Returns false when the host turned menus off.
    */
   openMenu(items: readonly ContextMenuItem[], clientX: number, clientY: number): boolean {
-    if (!this.context_menu) return false;
+    if (!this.menu_settings) return false;
 
-    this.context_menu.open({ cell: null, clientX, clientY }, items);
+    this.show_menu((menu) => menu.open({ cell: null, clientX, clientY }, items));
     return true;
   }
 
   private readonly on_context_menu = (e: MouseEvent): void => {
-    if (!this.context_menu) return;
+    if (!this.menu_settings) return;
     e.preventDefault();
-    const cell = this.cellAtPointer(e.clientX, e.clientY);
+    // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
+    const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
+    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY, is_touch);
+  };
+
+  /**
+   * The cell menu at a point, over the selection when it holds `cell`, else
+   * over `cell` alone. On touch (`as_bar`) it is the action bar by the selection.
+   */
+  private open_cell_menu(
+    cell: CellRef | null,
+    client_x: number,
+    client_y: number,
+    as_bar: boolean,
+  ): void {
+    if (!this.menu_settings) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
     const selection = this.deps.selection();
     if (cell && !selection.contains(cell.row, cell.col)) {
@@ -373,8 +401,92 @@ export class InteractionSessions {
       this.deps.emitSelection();
       this.deps.scheduleRender();
     }
-    this.context_menu.open({ cell: address, clientX: e.clientX, clientY: e.clientY });
-  };
+    const context = { cell: address, clientX: client_x, clientY: client_y };
+    this.show_menu((menu) => {
+      if (as_bar) menu.openBar(context, this.selection_box(client_x, client_y));
+      else menu.open(context);
+    });
+  }
+
+  /**
+   * The selection's box in window coordinates, cut to the cells on screen,
+   * for the touch action bar to sit by; the point alone without a selection.
+   */
+  private selection_box(client_x: number, client_y: number): ClientBox {
+    const viewport = this.deps.viewportEl.getBoundingClientRect();
+    const content_top = this.deps.contentTop();
+    const scroll_left = this.deps.scroller.scrollLeft;
+    // Starts as the point, which a selection's first rectangle replaces.
+    let box = { left: client_x, top: client_y, right: client_x, bottom: client_y };
+    let is_empty = true;
+    this.deps.selection().forEachRect((rect) => {
+      const first = this.deps.screenRect(rect.r0, rect.c0, content_top, scroll_left);
+      const last = this.deps.screenRect(rect.r1, rect.c1, content_top, scroll_left);
+      const left = viewport.left + first.x;
+      const top = viewport.top + first.y;
+      const right = viewport.left + last.x + last.w;
+      const bottom = viewport.top + last.y + last.h;
+      box = is_empty
+        ? { left, top, right, bottom }
+        : {
+            left: Math.min(box.left, left),
+            top: Math.min(box.top, top),
+            right: Math.max(box.right, right),
+            bottom: Math.max(box.bottom, bottom),
+          };
+      is_empty = false;
+    });
+    return {
+      left: Math.max(box.left, viewport.left),
+      top: Math.max(box.top, viewport.top),
+      right: Math.min(box.right, viewport.right),
+      bottom: Math.min(box.bottom, viewport.bottom),
+    };
+  }
+
+  /**
+   * Open the context menu with `open`. Before its first opening the menu's
+   * code may still be loading: it then opens when the code arrives, unless a
+   * press, a key or another menu came first.
+   */
+  private show_menu(open: (menu: ContextMenu) => void): void {
+    const request = ++this.menu_request;
+    const menu = this.loaded_menu();
+    if (menu) {
+      open(menu);
+      return;
+    }
+    if (!this.menu_settings) return;
+    contextMenuModule.load().then(
+      () => {
+        const loaded = request === this.menu_request ? this.loaded_menu() : null;
+        if (loaded) open(loaded);
+      },
+      (error: unknown) => reportError(error),
+    );
+  }
+
+  /** The context menu, made on first use; null while its code loads or with menus off. */
+  private loaded_menu(): ContextMenu | null {
+    const settings = this.menu_settings;
+    const module = contextMenuModule.loaded;
+    if (!settings || !module) return null;
+
+    // Made on first use, perhaps after a theme switch: it seeds the grid's
+    // widget theme, so it takes the grid's current one.
+    this.context_menu ??= new module.ContextMenu(
+      this.deps.host,
+      settings.config,
+      this.deps.dialogs.theme(),
+      this.deps.grid.actions,
+      this.deps.grid,
+      {
+        canOpenHyperlinks: this.deps.canActivateHyperlinks,
+        fill: (down) => this.fill_from_edge(down),
+      },
+    );
+    return this.context_menu;
+  }
 
   reconcile(change: "view" | "sheet" | "structure" | "read-only" | "value"): void {
     if (change !== "value") this.cancel_pointer();
@@ -393,11 +505,12 @@ export class InteractionSessions {
       this.cancel_editor();
       return;
     }
-    if (this.active_editor === this.custom_editor) {
+    const custom = this.custom_editor;
+    if (custom !== null && this.active_editor === custom) {
       const cell = this.deps.store.getCell(address);
       const formula =
         this.deps.loadable?.getFormula(address) ?? this.deps.store.getFormula(address);
-      this.custom_editor.update({
+      custom.update({
         viewAddress: { sheet: address.sheet, row: view_row, col: address.col },
         column,
         value: cell.resolved,
@@ -422,10 +535,12 @@ export class InteractionSessions {
     if (row === null) return;
     const rect = this.deps.screenRect(row, address.col, contentTop, scrollLeft);
     const editor = this.active_editor;
-    if (editor instanceof CustomEditorController) {
+    if (editor === null) return;
+    if (editor === this.editor) editor.position(this.text_box(row, address.col, rect));
+    else if (editor === this.custom_editor) {
       editor.position({ x: rect.x, y: rect.y, width: rect.w, height: rect.h });
-    } else {
-      editor?.position(editor === this.editor ? this.text_box(row, address.col, rect) : rect);
+    } else if (editor === this.validation_editor || editor === this.pick_list) {
+      editor.position(rect);
     }
   }
 
@@ -642,9 +757,9 @@ export class InteractionSessions {
             )
           : { value: input };
       const value = parsed.value;
-      // An entry keeps the cell's formatting, as in Excel; a `set` without a
-      // style would clear it. A General entry gives an unformatted cell the
-      // format that shows it as typed.
+      // An entry keeps the cell's formatting, as in Excel. A General entry
+      // gives an unformatted cell the format that shows it as typed, so the
+      // entry names its style.
       const patches: DocumentOp[] =
         navigate === "stay"
           ? this.selection_fill(address, view_row, value, parsed.numberFormat)
@@ -851,6 +966,28 @@ export class InteractionSessions {
       );
     const origin = this.deps.viewOrigin();
 
+    const validation_rule = sheet.validationRules?.find(
+      (rule) =>
+        rangeContains(rule.range, data_addr) &&
+        (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
+    );
+    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
+    // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
+    // double-click edit the text, as in Excel. A checkbox opens on any edit.
+    const condition = validation_rule?.condition;
+    const opens_list =
+      validation_rule !== undefined &&
+      (condition?.kind === "list" ? list !== undefined : initial === undefined);
+    // The custom-editor host and the list dropdown load on first use; an
+    // edit that needs one starts once its code is here.
+    let lazy_editor: LazyModule<unknown> | null = null;
+    if (custom) lazy_editor = focus ? customEditorModule : null;
+    else if (opens_list) lazy_editor = validationEditorModule;
+    if (lazy_editor && !lazy_editor.loaded) {
+      this.start_edit_when_loaded(lazy_editor, row, col, request);
+      return;
+    }
+
     this.cancel_pointer();
     this.deps.onEditStart();
     this.cancel_editor();
@@ -884,21 +1021,16 @@ export class InteractionSessions {
     // replace or invalidate this request, but cannot reopen its stale target.
     if (generation !== this.generation || this.deps.readOnly()) return;
 
-    const validation_rule = sheet.validationRules?.find(
-      (rule) =>
-        rangeContains(rule.range, data_addr) &&
-        (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
-    );
-
-    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
     if (custom) {
       // A custom editor owns its own input; another surface cannot type its draft.
       if (!focus) {
         this.editing_address = null;
         return;
       }
-      this.active_editor = this.custom_editor;
-      this.custom_editor.begin({
+      const custom_editor = (this.custom_editor ??=
+        new (customEditorModule.loadedOrThrow().CustomEditorController)(this.deps.viewportEl));
+      this.active_editor = custom_editor;
+      custom_editor.begin({
         editor: custom,
         grid: this.deps.grid,
         address: data_addr,
@@ -918,15 +1050,11 @@ export class InteractionSessions {
       return;
     }
 
-    // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
-    // double-click edit the text, as in Excel. A checkbox opens on any edit.
-    const condition = validation_rule?.condition;
-    if (
-      validation_rule &&
-      (condition?.kind === "list" ? list !== undefined : initial === undefined)
-    ) {
-      this.active_editor = this.validation_editor;
-      this.validation_editor.begin({
+    if (validation_rule && opens_list) {
+      const validation_editor = (this.validation_editor ??=
+        new (validationEditorModule.loadedOrThrow().ValidationEditor)(this.deps.viewportEl));
+      this.active_editor = validation_editor;
+      validation_editor.begin({
         row: edit_cell.row,
         col: edit_cell.col,
         rule: validation_rule,
@@ -988,6 +1116,30 @@ export class InteractionSessions {
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
+  }
+
+  /**
+   * Start an edit whose editor's code is still loading once it arrives. A key
+   * that starts another edit, or a move to another cell, meanwhile wins.
+   */
+  private start_edit_when_loaded(
+    lazy_editor: LazyModule<unknown>,
+    row: number,
+    col: number,
+    request: EditRequest,
+  ): void {
+    const generation = this.generation;
+    const focus = this.deps.selection().focusCell;
+    lazy_editor.load().then(
+      () => {
+        const now = this.deps.selection().focusCell;
+        if (generation !== this.generation || now?.row !== focus?.row || now?.col !== focus?.col) {
+          return;
+        }
+        this.start_edit(row, col, request);
+      },
+      (error: unknown) => reportError(error),
+    );
   }
 
   /**
@@ -1179,7 +1331,7 @@ export class InteractionSessions {
 
   /** The cells of the last fill-handle fill, whose Auto Fill Options button shows with menus on. */
   get autoFillTarget(): SelRect | null {
-    return this.context_menu && !this.fill_target ? this.fills.optionsTarget : null;
+    return this.menu_settings && !this.fill_target ? this.fills.optionsTarget : null;
   }
 
   /**
@@ -1236,10 +1388,11 @@ export class InteractionSessions {
 
   destroy(): void {
     this.cancel_pointer();
+    this.tap_menu.cancel();
     this.cancel_editor();
     this.editor.destroy();
-    this.validation_editor.destroy();
-    this.custom_editor.destroy();
+    this.validation_editor?.destroy();
+    this.custom_editor?.destroy();
     this.pick_list?.destroy();
     this.context_menu?.destroy();
     this.deps.scroller.removeEventListener("contextmenu", this.on_context_menu);
@@ -1251,6 +1404,8 @@ export class InteractionSessions {
   }
 
   private readonly on_pointer_down = (e: PointerEvent): void => {
+    // A press cancels a menu whose code is still loading.
+    this.menu_request++;
     if (this.active_pointer_id !== null) return;
     // Primary button only. Touch contacts always report button 0; a pen barrel
     // button (non-zero) must not select, so the guard covers mouse AND pen.
@@ -1358,7 +1513,8 @@ export class InteractionSessions {
     const list_cell = this.active_editor === this.editor ? null : this.list_button_cell_at(px, py);
     if (list_cell) {
       e.preventDefault();
-      if (this.active_editor === this.validation_editor) this.cancel_editor();
+      const list_editor = this.validation_editor;
+      if (list_editor !== null && this.active_editor === list_editor) this.cancel_editor();
       else this.openList(list_cell.row, list_cell.col);
       return;
     }
@@ -1426,6 +1582,7 @@ export class InteractionSessions {
     // listeners. Only a drag starting on the current multi-cell selection's
     // border extends the selection under touch.
     if (is_touch && !e.shiftKey && !this.touch_extend_hit(e)) {
+      if (this.press_for_tap_menu(e, cell, additive)) return;
       selection.selectCell(cell.row, cell.col, additive);
       this.deps.emitSelection();
       this.deps.scheduleRender();
@@ -1447,6 +1604,26 @@ export class InteractionSessions {
     };
     this.attach_drag(e, move, () => this.detach_drag());
   };
+
+  /**
+   * Note a finger's press on `cell` for the tap menu. True when it is a tap
+   * on the active cell, which keeps the selection, a range included, and
+   * opens the action bar by it once the tap ends.
+   */
+  private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
+    const focus = this.deps.selection().focusCell;
+    const is_tap_again =
+      !additive && this.menu_settings !== null && focus?.row === cell.row && focus.col === cell.col;
+    if (!is_tap_again) {
+      this.tap_menu.press(e, TAP_SLOP, null);
+      return false;
+    }
+    const { clientX: x, clientY: y } = e;
+    this.tap_menu.press(e, TAP_SLOP, () => {
+      if (!this.isEditing) this.open_cell_menu(cell, x, y, true);
+    });
+    return true;
+  }
 
   /**
    * Touch extend-drag hit: the contact lands within a narrow band (±6px)
@@ -1737,6 +1914,8 @@ export class InteractionSessions {
   }
 
   private readonly on_key_down = (e: KeyboardEvent): void => {
+    // A key cancels a menu whose code is still loading.
+    this.menu_request++;
     // The inline editor keeps its keys and forwards host shortcuts itself.
     if (this.isEditing) return;
     // Keys typed into an editable widget inside the host (find bar, custom

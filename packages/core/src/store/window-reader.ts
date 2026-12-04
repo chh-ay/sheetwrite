@@ -2,6 +2,7 @@ import type { SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import { cellErrorCode } from "../cell-error.js";
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../conditional-format.js";
+import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import {
   type PivotAxisFormats,
   type PivotLabelLayout,
@@ -939,7 +940,7 @@ export class StoreWindowReader {
       const shown = window_data_rows(window, record.row, last[0]);
       if (shown === null) return;
 
-      const formats = pivot.values.map((value) => value.numberFormat);
+      const formats = pivot.values.map(pivotValueNumberFormat);
       const first_col = record.col + record.labelCols;
       if (formats.some(Boolean)) {
         overlay_rect(

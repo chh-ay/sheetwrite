@@ -90,13 +90,14 @@ test("the full engine computes the dashboard and every panel follows one edit", 
   expect(failing).toEqual([]);
 
   // The monthly panel shows the story: its best month falls in the Q4 peak.
+  // Months are date serials, as in Excel: days since 1899-12-30.
   const monthly = panel("monthly");
   const months = await read_block(page, monthly.row, monthly.col, LEDGER_MONTHS, 2);
   const [best_month] = [...months].sort((a, b) => Number(b[1]) - Number(a[1]));
   const peak_months = PEAK_MONTHS_OF_YEAR.map(
-    (month) => `${LEDGER_YEAR}-${String(month + 1).padStart(2, "0")}`,
+    (month) => (Date.UTC(LEDGER_YEAR, month, 1) - Date.UTC(1899, 11, 30)) / 86_400_000,
   );
-  expect(peak_months).toContain(String(best_month?.[0]));
+  expect(peak_months).toContain(Number(best_month?.[0]));
 
   // The APAC promotion is one transaction; GROUPBY and the A11# spill reference follow it.
   const top = panel("top");

@@ -39,6 +39,7 @@ interface CompatibilityTestSet {
   unsupported: number;
   reviewedResults: number;
   excelRecordedChecks: number;
+  excelDifferences: number;
   knownDifferences: number;
   checksum: string;
 }
@@ -103,15 +104,22 @@ test("a link to #<lab> opens that lab; the evidence vault reports the served che
   await expect(figure).toContainText(
     `${test_set.excelRecordedChecks.toLocaleString("en-US")} recorded from Excel`,
   );
+  await expect(figure).toContainText(
+    `${test_set.excelDifferences.toLocaleString("en-US")} differ from Excel`,
+  );
   if (test_set.knownDifferences === 0) await expect(figure).not.toContainText("known difference");
   for (const count of [test_set.formulaTests, test_set.editSequenceTests, test_set.workbookTests]) {
     await expect(vault_panel.locator(".sw-vault-kinds")).toContainText(
       count.toLocaleString("en-US"),
     );
   }
-  await expect(vault_panel).toContainText(
-    `${test_set.unsupported.toLocaleString("en-US")} checks don't apply`,
-  );
+  // The vault lists checks that don't apply only when there are some.
+  if (test_set.unsupported === 0) await expect(vault_panel).not.toContainText("don't apply");
+  else {
+    await expect(vault_panel).toContainText(
+      `${test_set.unsupported.toLocaleString("en-US")} checks don't apply`,
+    );
+  }
   if (test_set.reviewedResults === 0) {
     await expect(vault_panel).toContainText("No results from Excel, Google Sheets and LibreOffice");
   }
