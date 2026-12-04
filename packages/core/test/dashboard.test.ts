@@ -8,12 +8,12 @@ import {
   type Grid,
   initSheetwrite,
   type PivotDefinition,
-  rebaseDocumentOperations,
   SheetwriteStore,
   toXlsxWorkbook,
   validateWorkbookSnapshot,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 import { keepXlsxSlots } from "./fixtures.js";

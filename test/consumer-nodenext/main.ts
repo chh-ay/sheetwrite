@@ -26,10 +26,10 @@ import {
   fromXlsxTable,
   initSheetwrite,
   MemoryPersistenceAdapter,
-  SyncCoordinator,
   toXlsxTable,
 } from "@sheetwrite/core";
 import { createGridController } from "@sheetwrite/core/adapter";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 import * as Xlsx from "@sheetwrite/xlsx";
 import * as Charts from "@sheetwrite/charts";
 import * as FormulaAssist from "@sheetwrite/formula-assist";

@@ -92,4 +92,4 @@ sync.destroy();
 - [Grid methods](/docs/features/grid/grid-methods/#lifecycle)
 - [Persistence](/docs/features/data/persistence/)
 - [Error handling](/docs/concepts/error-handling/)
-- Generated [`GridEvents`](/docs/api/core/grid-events/), [`ChangeEvent`](/docs/api/core/change-event/) and [`SyncCoordinatorEvent`](/docs/api/core/sync-coordinator-event/) contracts
+- Generated [`GridEvents`](/docs/api/core/grid-events/), [`ChangeEvent`](/docs/api/core/change-event/) and [`SyncCoordinatorEvent`](/docs/api/core-sync/sync-coordinator-event/) contracts

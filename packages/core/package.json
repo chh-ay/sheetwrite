@@ -65,6 +65,10 @@
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"
     },
+    "./sync": {
+      "types": "./dist/sync-entry.d.ts",
+      "default": "./dist/sync-entry.js"
+    },
     "./worker": {
       "types": "./dist/worker.d.ts",
       "default": "./dist/worker.js"
