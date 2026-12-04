@@ -128,6 +128,8 @@ export class DocumentController {
     operations: readonly DocumentOp[],
     options: RemoteOperationOptions = {},
   ): ApplyTransactionResult {
+    // A local commit after this one never joins the undo step before it.
+    this.history.seal();
     const atomic = isAtomicBatch(operations);
     const limits = atomic
       ? atomicBatchLimits(this.transaction_resource_limits)
@@ -199,12 +201,18 @@ export class DocumentController {
    * Commit `input` as one undoable transaction. `trailingInverse` runs at the
    * end of this transaction's undo, after every captured inverse: history
    * restore uses it to put back sources that an inverse insert alone cannot.
+   * `join`, the {@link historyJoin} taken right after the commit before it,
+   * records this one in that commit's undo step instead of a step of its
+   * own; anything between the two makes it a step of its own (see
+   * `UndoManager.push`). Grid-internal: it is not reachable from
+   * `applyTransaction`.
    */
   commit(
     input: DocumentOp[],
     reason: CommitReason,
     admitted?: AdmittedTransactionResources,
     trailingInverse: readonly DocumentOp[] = [],
+    join?: object | null,
   ): ApplyTransactionResult {
     const atomic = isAtomicBatch(input);
     const limits = atomic
@@ -319,7 +327,7 @@ export class DocumentController {
 
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
     this.rebase_history_for(recorded);
-    this.history.push(inverse, recorded, historyStepName(reason, applied));
+    this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
     return outcome;
   }
@@ -331,6 +339,11 @@ export class DocumentController {
   /** See `UndoManager.lastUndo`. */
   get lastUndo(): object | null {
     return this.history.lastUndo;
+  }
+
+  /** The token a following commit passes as `join`; see `UndoManager.joinToken`. */
+  get historyJoin(): object | null {
+    return this.history.joinToken;
   }
 
   get canRedo(): boolean {
@@ -534,6 +547,7 @@ export class DocumentController {
   }
 
   private rollback_replay(action: HistoryAction): void {
+    this.history.seal();
     const preparation = new TransactionPreparation();
     try {
       const patches = materializeHistoryAction(action, preparation);

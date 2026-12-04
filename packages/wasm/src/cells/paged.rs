@@ -6,6 +6,7 @@
 //!   the only state the byte budget evicts.
 //! - Dirty blocks of [`DIRTY_BLOCK_ROWS`] rows hold the unacknowledged edits:
 //!   per-band dirty bits and the dirty rows in order, each naming a flat slot.
+//!   A block with one edit keeps no rows: the directory names its slot.
 //!   Revision lists name the slots each write owns.
 //! - Calculated blocks of at most 1,024 rows, and no more than a chunk, hold
 //!   paged formula results.
@@ -52,6 +53,12 @@ pub(super) const DIRTY_BLOCK_ROWS: usize = 1 << DIRTY_BLOCK_SHIFT;
 /// log2 of the rows per dirty band: a block has one bit per band in a
 /// `u64`, so 64 bands.
 const DIRTY_BAND_SHIFT: u32 = DIRTY_BLOCK_SHIFT - u64::BITS.trailing_zeros();
+
+/// Marks a block that holds one edit. In the dirty directory, the entry is
+/// [`SINGLE`] and the edit's slot id; in that slot, `block` is [`SINGLE`]
+/// and the id of its [`SingleBlock`]. Slot ids stay below it: 2^31 slots of
+/// 32 bytes would take 64 GiB, so a tagged entry is never [`NONE`].
+const SINGLE: u32 = 1 << 31;
 
 /// log2 of the most rows a calculated block holds: 8 KiB of results.
 const MAX_CALCULATED_BLOCK_SHIFT: u32 = 10;
@@ -444,13 +451,34 @@ impl DirtyBlock {
     }
 }
 
+/// Where a dirty block that holds one edit sits. The edit's slot stands in
+/// the directory, so the block keeps no rows: an isolated edit costs this,
+/// its slot and its revision entry.
+#[derive(Clone, Copy)]
+struct SingleBlock {
+    col: u32,
+    block: u32,
+}
+
+// One per isolated unacknowledged edit of a paged sheet.
+const _: () = assert!(
+    std::mem::size_of::<SingleBlock>() == 8,
+    "SingleBlock changed size: measure, then update this number"
+);
+
+const FREE_SINGLE_BLOCK: SingleBlock = SingleBlock {
+    col: FREE_ENTRY,
+    block: 0,
+};
+
 /// One unacknowledged edit and the revision that owns it.
 #[derive(Clone, Copy)]
 pub(crate) struct DirtySlot {
     pub(super) payload: u64,
     revision: u64,
     pub(super) style: u32,
-    /// The dirty block holding the edit.
+    /// The dirty block holding the edit: a [`DirtyBlock`] id, or [`SINGLE`]
+    /// and a [`SingleBlock`] id.
     block: u32,
     /// Position of this slot in its revision's slot list.
     revision_index: u32,
@@ -465,7 +493,7 @@ const _: () = assert!(
     "DirtySlot changed size: measure, then update this number"
 );
 
-/// A dirty block and the slot array it indexes.
+/// A dirty block with row lists and the slot array it indexes.
 #[derive(Clone, Copy)]
 pub(crate) struct DirtyView<'a> {
     block: &'a DirtyBlock,
@@ -499,8 +527,17 @@ struct RevisionSlots {
 /// What a borrowed run reads around one cell. Each part is bounded by its own
 /// block: `*_first_row` is the block's first row in the column.
 pub(super) struct RunView<'a> {
-    pub(super) clean: Option<&'a CleanPage>,
-    pub(super) clean_first_row: usize,
+    /// Source rows from `source_first_row`: the clean page's, or a lone
+    /// edit's when the run is that edit's row. Empty, with no loaded bits,
+    /// without a clean page.
+    pub(super) kinds: &'a [u8],
+    pub(super) payloads: &'a [u64],
+    pub(super) styles: &'a [u32],
+    pub(super) loaded: Option<&'a [u64]>,
+    pub(super) source_first_row: usize,
+    /// The edits of a dirty block with row lists. A block that holds one
+    /// edit has none: the run that starts before the edit ends there, and the
+    /// edit's row is a run of its own that reads it as its source.
     pub(super) dirty: Option<DirtyView<'a>>,
     pub(super) dirty_first_row: usize,
     pub(super) calculated: &'a [u64],
@@ -508,6 +545,9 @@ pub(super) struct RunView<'a> {
     /// The first row after every part's block.
     pub(super) end_row: usize,
 }
+
+/// The loaded bit of a run that reads one lone edit.
+static LONE_EDIT_LOADED: [u64; 1] = [1];
 
 pub(super) struct PagedStorage {
     pub(super) chunk_rows: usize,
@@ -524,6 +564,8 @@ pub(super) struct PagedStorage {
     dirty: Directory,
     dirty_blocks: Vec<DirtyBlock>,
     free_dirty_blocks: Vec<u32>,
+    single_blocks: Vec<SingleBlock>,
+    free_single_blocks: Vec<u32>,
     slots: Vec<DirtySlot>,
     free_slots: Vec<u32>,
     /// Sorted by revision.
@@ -583,6 +625,8 @@ impl PagedStorage {
             dirty: Directory::default(),
             dirty_blocks: Vec::new(),
             free_dirty_blocks: Vec::new(),
+            single_blocks: Vec::new(),
+            free_single_blocks: Vec::new(),
             slots: Vec::new(),
             free_slots: Vec::new(),
             revisions: Vec::new(),
@@ -696,9 +740,15 @@ impl PagedStorage {
 
     /// The (row, col) of a dirty slot.
     fn slot_cell(&self, slot: &DirtySlot) -> (usize, usize) {
-        let block = &self.dirty_blocks[slot.block as usize];
-        let row = ((block.block as usize) << DIRTY_BLOCK_SHIFT) + usize::from(slot.offset);
-        (row, block.col as usize)
+        let (col, block) = if slot.block & SINGLE == 0 {
+            let block = &self.dirty_blocks[slot.block as usize];
+            (block.col, block.block)
+        } else {
+            let single = self.single_blocks[(slot.block & !SINGLE) as usize];
+            (single.col, single.block)
+        };
+        let row = ((block as usize) << DIRTY_BLOCK_SHIFT) + usize::from(slot.offset);
+        (row, col as usize)
     }
 
     pub(super) fn chunk_bytes(&self) -> usize {
@@ -859,12 +909,15 @@ impl PagedStorage {
 
     #[inline]
     fn dirty_slot(&self, row: usize, col: usize) -> Option<u32> {
-        let block = self.dirty_block_id(row, col);
-        if block == NONE {
-            return None;
+        let offset = row & (DIRTY_BLOCK_ROWS - 1);
+        match self.dirty_block_id(row, col) {
+            NONE => None,
+            entry if entry & SINGLE != 0 => {
+                let slot = entry & !SINGLE;
+                (usize::from(self.slots[slot as usize].offset) == offset).then_some(slot)
+            }
+            block => self.dirty_blocks[block as usize].slot(offset),
         }
-
-        self.dirty_blocks[block as usize].slot(row & (DIRTY_BLOCK_ROWS - 1))
     }
 
     pub(super) fn is_dirty(&self, row: usize, col: usize) -> bool {
@@ -932,13 +985,13 @@ impl PagedStorage {
             .min(dirty_first_row + DIRTY_BLOCK_ROWS)
             .min(calculated_first_row + self.calculated_rows());
 
-        RunView {
-            clean: (clean != NONE).then(|| &self.clean[clean as usize]),
-            clean_first_row,
-            dirty: (dirty != NONE).then(|| DirtyView {
-                block: &self.dirty_blocks[dirty as usize],
-                slots: &self.slots,
-            }),
+        let mut view = RunView {
+            kinds: &[],
+            payloads: &[],
+            styles: &[],
+            loaded: None,
+            source_first_row: clean_first_row,
+            dirty: None,
             dirty_first_row,
             calculated: match calculated {
                 NONE => &[],
@@ -946,7 +999,40 @@ impl PagedStorage {
             },
             calculated_first_row,
             end_row,
+        };
+        if clean != NONE {
+            let page = &self.clean[clean as usize];
+            view.kinds = &page.kind;
+            view.payloads = &page.payload;
+            view.styles = &page.style;
+            view.loaded = Some(&page.loaded);
         }
+
+        match dirty {
+            NONE => {}
+            entry if entry & SINGLE != 0 => {
+                let edit = &self.slots[(entry & !SINGLE) as usize];
+                let edit_row = dirty_first_row + usize::from(edit.offset);
+                if row == edit_row {
+                    view.kinds = std::slice::from_ref(&edit.kind);
+                    view.payloads = std::slice::from_ref(&edit.payload);
+                    view.styles = std::slice::from_ref(&edit.style);
+                    view.loaded = Some(&LONE_EDIT_LOADED);
+                    view.source_first_row = row;
+                    view.end_row = row + 1;
+                } else if row < edit_row {
+                    view.end_row = end_row.min(edit_row);
+                }
+            }
+            block => {
+                view.dirty = Some(DirtyView {
+                    block: &self.dirty_blocks[block as usize],
+                    slots: &self.slots,
+                });
+            }
+        }
+
+        view
     }
 
     fn write_clean(&mut self, row: usize, col: usize, kind: u8, payload: u64, style: u32) {
@@ -1149,23 +1235,72 @@ impl PagedStorage {
         }
     }
 
-    /// The dirty block holding (`row`, `col`), allocating it when absent.
+    /// Files `slot`, a new edit at (`row`, `col`), in its dirty block. A
+    /// block's first edit goes in the directory alone; its second gives the
+    /// block row lists.
     #[inline(always)]
-    fn dirty_block_or_insert(&mut self, row: usize, col: usize) -> u32 {
-        let existing = self.dirty_block_id(row, col);
-        if existing != NONE {
-            return existing;
-        }
-
+    fn insert_dirty(&mut self, row: usize, col: usize, slot: u32) {
         let index = row >> DIRTY_BLOCK_SHIFT;
-        let block = DirtyBlock::new(col as u32, index as u32);
+        let offset = row & (DIRTY_BLOCK_ROWS - 1);
+        let block = match self.dirty.get(col, index) {
+            NONE => {
+                self.dirty.set(col, index, SINGLE | slot);
+                let single = SingleBlock {
+                    col: col as u32,
+                    block: index as u32,
+                };
+                let id = allocate(
+                    &mut self.single_blocks,
+                    &mut self.free_single_blocks,
+                    single,
+                );
+                SINGLE | id
+            }
+            entry if entry & SINGLE != 0 => self.add_block_rows(entry & !SINGLE),
+            block => block,
+        };
+
+        let cell = &mut self.slots[slot as usize];
+        cell.block = block;
+        cell.offset = offset as u16;
+        if block & SINGLE == 0 {
+            self.dirty_blocks[block as usize].insert(offset, slot);
+        }
+    }
+
+    /// Gives the block whose only edit is `first` row lists, before it takes
+    /// a second edit, and returns its [`DirtyBlock`] id. Once per block, so
+    /// out of line.
+    #[cold]
+    #[inline(never)]
+    fn add_block_rows(&mut self, first: u32) -> u32 {
+        let cell = self.slots[first as usize];
+        let SingleBlock { col, block: index } = self.free_single_block(cell.block);
+        let mut block = DirtyBlock::new(col, index);
+        block.insert(usize::from(cell.offset), first);
         let id = allocate(&mut self.dirty_blocks, &mut self.free_dirty_blocks, block);
-        self.dirty.set(col, index, id);
+        self.dirty.set(col as usize, index as usize, id);
+        self.slots[first as usize].block = id;
         id
     }
 
-    /// Frees a dirty block that holds no edit.
+    /// Puts the [`SingleBlock`] a slot's tagged `block` names on the free
+    /// list and returns where it was.
+    fn free_single_block(&mut self, block: u32) -> SingleBlock {
+        let id = block & !SINGLE;
+        self.free_single_blocks.push(id);
+        std::mem::replace(&mut self.single_blocks[id as usize], FREE_SINGLE_BLOCK)
+    }
+
+    /// Frees a dirty block that holds no edit. A slot's `block` naming a
+    /// [`SingleBlock`] is freed always: its caller has removed the only edit.
     fn release_dirty_block(&mut self, id: u32) {
+        if id & SINGLE != 0 {
+            let single = self.free_single_block(id);
+            self.dirty.clear(single.col as usize, single.block as usize);
+            return;
+        }
+
         let block = &mut self.dirty_blocks[id as usize];
         if !block.slots.is_empty() {
             return;
@@ -1220,27 +1355,24 @@ impl PagedStorage {
             return false;
         }
 
-        let block = self.dirty_block_or_insert(row, col);
-        let offset = row & (DIRTY_BLOCK_ROWS - 1);
         let cell = DirtySlot {
             payload,
             revision,
             style,
-            block,
+            block: NONE,
             revision_index: 0,
-            offset: offset as u16,
+            offset: 0,
             kind,
         };
         let slot = allocate(&mut self.slots, &mut self.free_slots, cell);
 
         let Some(revision_index) = self.reserve_revision_slot(revision, slot) else {
             self.free_slot(slot);
-            self.release_dirty_block(block);
             return false;
         };
 
         self.slots[slot as usize].revision_index = revision_index;
-        self.dirty_blocks[block as usize].insert(offset, slot);
+        self.insert_dirty(row, col, slot);
         true
     }
 
@@ -1297,7 +1429,9 @@ impl PagedStorage {
 
         let cell = self.slots[slot as usize];
         self.remove_revision_slot(cell.revision, cell.revision_index);
-        self.dirty_blocks[cell.block as usize].remove(usize::from(cell.offset));
+        if cell.block & SINGLE == 0 {
+            self.dirty_blocks[cell.block as usize].remove(usize::from(cell.offset));
+        }
         self.release_dirty_block(cell.block);
         self.free_slot(slot);
         self.write_clean(row, col, cell.kind, cell.payload, cell.style);
@@ -1325,7 +1459,7 @@ impl PagedStorage {
         touched.sort_unstable();
         touched.dedup();
 
-        for &block in &touched {
+        for &block in touched.iter().filter(|&&block| block & SINGLE == 0) {
             let slots = &self.slots;
             self.dirty_blocks[block as usize]
                 .retain(|slot| slots[slot as usize].revision != FREE_SLOT);
@@ -1726,8 +1860,8 @@ impl PagedStorage {
     }
 
     /// Bytes the dirty overlay holds for live edits: slots, the rows of dirty
-    /// blocks, and revision lists. Counted from lengths so the figure is the
-    /// same after a transfer.
+    /// blocks, the blocks that hold one edit, and revision lists. Counted
+    /// from lengths so the figure is the same after a transfer.
     pub(super) fn dirty_byte_len(&self) -> usize {
         let blocks = self
             .dirty_blocks
@@ -1746,8 +1880,10 @@ impl PagedStorage {
                 std::mem::size_of::<RevisionSlots>() + list.slots.len() * std::mem::size_of::<u32>()
             })
             .sum::<usize>();
+        let singles = (self.single_blocks.len() - self.free_single_blocks.len())
+            * std::mem::size_of::<SingleBlock>();
 
-        blocks + revisions + self.dirty_cells() * std::mem::size_of::<DirtySlot>()
+        blocks + singles + revisions + self.dirty_cells() * std::mem::size_of::<DirtySlot>()
     }
 
     pub(super) fn loaded_cells(&self) -> usize {
@@ -1816,6 +1952,11 @@ impl PagedStorage {
         dirty.add_vec::<u32>(
             self.free_dirty_blocks.len(),
             self.free_dirty_blocks.capacity(),
+        );
+        dirty.add_vec::<SingleBlock>(self.single_blocks.len(), self.single_blocks.capacity());
+        dirty.add_vec::<u32>(
+            self.free_single_blocks.len(),
+            self.free_single_blocks.capacity(),
         );
         dirty.add_vec::<RevisionSlots>(self.revisions.len(), self.revisions.capacity());
         for list in &self.revisions {
@@ -1896,6 +2037,12 @@ impl PagedStorage {
             out.ints(&block.slots);
         }
         out.ints(&self.free_dirty_blocks);
+        out.usize(self.single_blocks.len());
+        for single in &self.single_blocks {
+            out.u32(single.col);
+            out.u32(single.block);
+        }
+        out.ints(&self.free_single_blocks);
 
         out.usize(self.slots.len());
         for slot in &self.slots {
@@ -2022,6 +2169,13 @@ impl PagedStorage {
             paged.dirty_blocks.push(block);
         }
         paged.free_dirty_blocks = input.ints()?;
+        for _ in 0..input.count()? {
+            paged.single_blocks.push(SingleBlock {
+                col: input.u32()?,
+                block: input.u32()?,
+            });
+        }
+        paged.free_single_blocks = input.ints()?;
 
         for _ in 0..input.count()? {
             let payload = input.u64()?;
@@ -2085,7 +2239,9 @@ impl PagedStorage {
 
 #[cfg(test)]
 mod tests {
-    use super::{Directory, DirtyRowWrite, PagedStorage, DIRTY_BLOCK_ROWS, NONE};
+    use super::{
+        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedStorage, DIRTY_BLOCK_ROWS, NONE,
+    };
     use crate::tests::support::xorshift as next_random;
     use crate::transfer::{Reader, Writer};
     use crate::types::{KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
@@ -2204,6 +2360,23 @@ mod tests {
         assert_eq!(storage.read(1, 0), (KIND_NUMBER, 10, 0, true, false));
         assert_eq!(storage.read(0, 0), (KIND_EMPTY, 0, 0, false, false));
         assert_eq!(storage.dirty_byte_len(), 0);
+    }
+
+    /// An edit far from every other one has its block to itself. That block
+    /// holds no row lists, so the edit costs less than a slot and a dirty
+    /// block of its own.
+    #[test]
+    fn isolated_edits_cost_less_than_a_dirty_block_each() {
+        const EDITS: usize = 100;
+        let mut storage = PagedStorage::new(ROWS, 0, EDITS).unwrap();
+        for edit in 0..EDITS {
+            let row = edit * 2 * DIRTY_BLOCK_ROWS;
+            assert!(storage.write(row, edit % 2, KIND_NUMBER, edit as u64, 0, Some(1)));
+        }
+
+        let block_each =
+            EDITS * (std::mem::size_of::<DirtyBlock>() + std::mem::size_of::<DirtySlot>());
+        assert!(storage.dirty_byte_len() < block_each);
     }
 
     #[test]

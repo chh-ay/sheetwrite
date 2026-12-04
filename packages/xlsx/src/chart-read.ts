@@ -11,6 +11,17 @@ import type {
 import { labelToCol, sheetNameKey } from "@sheetwrite/core/codec";
 
 import {
+  CHART_COLORS_CONTENT,
+  CHART_COLORS_REL,
+  CHART_STYLE_CONTENT,
+  CHART_STYLE_REL,
+  readAxis,
+  readChartColors,
+  readChartLabels,
+  readSeriesFormat,
+  readShape,
+} from "./chart-format-xml.js";
+import {
   CHART_NAMESPACES,
   DEFAULT_COLUMN_PIXELS,
   DEFAULT_ROW_PIXELS,
@@ -51,6 +62,10 @@ const LEGEND_POSITIONS = { t: "top", r: "right", b: "bottom", l: "left" } as con
 const DEFAULT_LEGEND = "right";
 /** The bar groupings the chart model draws; stacked charts stay preserved. */
 const MODELLED_GROUPINGS: Readonly<Record<string, true>> = { standard: true, clustered: true };
+/** `c14:style` names `c:style` plus this. */
+const LEGACY_STYLE_OFFSET = 100;
+/** ECMA-376's `c:style` runs from 1 to 48. */
+const MAX_LEGACY_STYLE = 48;
 
 export interface ChartReadResult {
   /** Chart and drawing parts owned by `Sheet.charts`, so preservation skips them. */
@@ -142,10 +157,11 @@ function is_position_literal(element: XmlElement | undefined): boolean {
 
 function read_series(
   entry: XmlElement,
-  kind: ChartKind,
+  index: number,
+  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels">,
   snapshot: WorkbookSnapshot,
 ): ChartSeries | undefined {
-  const scatter = kind === "scatter";
+  const scatter = chart.kind === "scatter";
   const values = source_range(xmlChild(entry, scatter ? "yVal" : "val"), snapshot);
   const categories_node = xmlChild(entry, scatter ? "xVal" : "cat");
   const categories =
@@ -162,6 +178,7 @@ function read_series(
     ...(categories === undefined ? {} : { categories }),
     ...(name_range === undefined ? {} : { nameRange: name_range }),
     ...(name === undefined ? {} : { name }),
+    ...readSeriesFormat(entry, chart, index),
   };
 }
 
@@ -188,10 +205,11 @@ function chart_kind(plot: XmlElement): ChartKind | undefined {
 }
 
 /**
- * Axis titles by axis role, and Excel's Multi-level Category Labels setting
- * of the category axis. The plot lists the category (or scatter X) axis
- * first. A bar chart draws that axis on the left, where the renderer draws
- * `yTitle`. Producers disagree on `c:axPos` for bar charts, so it is not read.
+ * Axis titles and formats by axis role, and Excel's Multi-level Category
+ * Labels setting of the category axis. The plot lists the category (or
+ * scatter X) axis first. A bar chart draws that axis on the left, where the
+ * renderer draws `yTitle` and `y`. Producers disagree on `c:axPos` for bar
+ * charts, so it is not read.
  */
 function read_axes(
   plot_area: XmlElement,
@@ -209,21 +227,28 @@ function read_axes(
 
   const [first, second] = xmlChildren(plot, "axId");
   const category_axis = axis_of(first);
-  const category_title = chart_text(category_axis && xmlChild(category_axis, "title"));
   const value_axis = axis_of(second);
-  const value_title = chart_text(value_axis && xmlChild(value_axis, "title"));
-  const x_title = kind === "bar" ? value_title : category_title;
-  const y_title = kind === "bar" ? category_title : value_title;
+  const category = {
+    title: chart_text(category_axis && xmlChild(category_axis, "title")),
+    format: readAxis(category_axis, false),
+  };
+  const value = {
+    title: chart_text(value_axis && xmlChild(value_axis, "title")),
+    format: readAxis(value_axis, true),
+  };
+  const [x, y] = kind === "bar" ? [value, category] : [category, value];
   // A CT_Boolean without `val` is true.
   const flat = category_axis && xmlChild(category_axis, "noMultiLvlLbl");
   const flat_labels =
     flat !== undefined && ["1", "true", undefined].includes(xmlAttribute(flat, "val"));
-  if (x_title === undefined && y_title === undefined && !flat_labels) return undefined;
-  return {
-    ...(x_title === undefined ? {} : { xTitle: x_title }),
-    ...(y_title === undefined ? {} : { yTitle: y_title }),
+  const axes = {
+    ...(x.title === undefined ? {} : { xTitle: x.title }),
+    ...(y.title === undefined ? {} : { yTitle: y.title }),
     ...(flat_labels ? { multiLevelLabels: false } : {}),
+    ...(x.format === undefined ? {} : { x: x.format }),
+    ...(y.format === undefined ? {} : { y: y.format }),
   };
+  return Object.keys(axes).length === 0 ? undefined : axes;
 }
 
 /**
@@ -239,6 +264,7 @@ function read_definition(
   id: string,
   snapshot: WorkbookSnapshot,
   pivot: Pick<ChartDefinition, "pivot" | "pivotValues"> | undefined,
+  styles: Pick<ChartDefinition, "colors" | "style">,
 ): ChartDefinition | undefined {
   const chart = xmlChild(root, "chart");
   const plot_area = chart && xmlChild(chart, "plotArea");
@@ -251,12 +277,23 @@ function read_definition(
   const kind = plots.length === 1 && plot ? chart_kind(plot) : undefined;
   if (!plot || !kind) return undefined;
 
+  const data_labels = readChartLabels(plot);
+  const legacy_style = read_legacy_style(root);
+  const format = {
+    kind,
+    ...styles,
+    ...(legacy_style === undefined ? {} : { legacyStyle: legacy_style }),
+    ...(data_labels === undefined ? {} : { dataLabels: data_labels }),
+  };
   const series: ChartSeries[] = [];
-  for (const entry of pivot?.pivot === undefined ? xmlChildren(plot, "ser") : []) {
-    const read = read_series(entry, kind, snapshot);
+  const entries = pivot?.pivot === undefined ? xmlChildren(plot, "ser") : [];
+  for (const [index, entry] of entries.entries()) {
+    const read = read_series(entry, index, format, snapshot);
     if (!read) return undefined;
     series.push(read);
   }
+  const chart_area = readShape(xmlChild(root, "spPr"));
+  const plot_shape = readShape(xmlChild(plot_area, "spPr"));
 
   const title = chart_text(xmlChild(chart, "title"));
   const legend_node = xmlChild(chart, "legend");
@@ -267,12 +304,14 @@ function read_definition(
   const axes = read_axes(plot_area, plot, kind);
   return {
     id,
-    kind,
     anchor,
     series,
     legend,
+    ...format,
     ...(title === undefined ? {} : { title }),
     ...(axes ? { axes } : {}),
+    ...(chart_area ? { chartArea: chart_area } : {}),
+    ...(plot_shape ? { plotArea: plot_shape } : {}),
     ...(pivot?.pivot === undefined ? {} : { pivot: pivot.pivot }),
     ...(pivot?.pivotValues === undefined ? {} : { pivotValues: [...pivot.pivotValues] }),
   };
@@ -431,6 +470,60 @@ function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): 
   }
 }
 
+/**
+ * The chart's `c:style`. Excel writes it in markup compatibility as
+ * `c14:style`, 100 more, with `c:style` as the fallback; both name one style.
+ */
+function read_legacy_style(root: XmlElement): number | undefined {
+  const alternate = xmlChild(root, "AlternateContent");
+  const element =
+    xmlChild(root, "style") ?? (alternate ? descendants(alternate, "style")[0] : undefined);
+  const value = Number(element && xmlAttribute(element, "val"));
+  const style = value > LEGACY_STYLE_OFFSET ? value - LEGACY_STYLE_OFFSET : value;
+  return Number.isInteger(style) && style >= 1 && style <= MAX_LEGACY_STYLE ? style : undefined;
+}
+
+/** The root of the part of `chart_part` related as `type`, when it has the content type `content`. */
+async function related_root(
+  package_file: OpcPackage,
+  chart_part: string,
+  [type, content]: readonly [string, string],
+  context: XlsxCodecContext,
+): Promise<XmlElement | undefined> {
+  const part = package_file
+    .relationships(chart_part)
+    .find((entry) => !entry.external && entry.type === type)?.target;
+  // The content type also tells that the part exists.
+  if (part === undefined || package_file.contentType(part) !== content) return undefined;
+  return parseXml(await package_file.readBytes(part), part, context);
+}
+
+/** The palette of the chart's Chart Colors part and the ID of its Chart Style part. */
+async function read_styles(
+  package_file: OpcPackage,
+  chart_part: string,
+  context: XlsxCodecContext,
+): Promise<Pick<ChartDefinition, "colors" | "style">> {
+  const palette = await related_root(
+    package_file,
+    chart_part,
+    [CHART_COLORS_REL, CHART_COLORS_CONTENT],
+    context,
+  );
+  const style = await related_root(
+    package_file,
+    chart_part,
+    [CHART_STYLE_REL, CHART_STYLE_CONTENT],
+    context,
+  );
+  const colors = palette && readChartColors(palette);
+  const id = Number(style && xmlAttribute(style, "id"));
+  return {
+    ...(colors === undefined ? {} : { colors }),
+    ...(Number.isInteger(id) && id >= 0 ? { style: id } : {}),
+  };
+}
+
 interface DrawingReader {
   readonly packageFile: OpcPackage;
   readonly input: ChartReadInput;
@@ -477,7 +570,14 @@ async function read_drawing(
       const id = authored?.id ?? `xlsx-chart-${sheet_number}-${charts.length + 1}`;
       const candidate =
         anchor && xmlRootMatches(chart_root, "chartSpace", CHART_NAMESPACES)
-          ? read_definition(chart_root, anchor, id, input.snapshot, authored)
+          ? read_definition(
+              chart_root,
+              anchor,
+              id,
+              input.snapshot,
+              authored,
+              await read_styles(package_file, relationship.target, context),
+            )
           : undefined;
       if (candidate && authored) reconcile_authored(candidate, authored);
       const admitted = admit_chart(candidate, sheet, charts, input, context);

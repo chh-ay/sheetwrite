@@ -1,4 +1,5 @@
 import type {
+  ChartAxis,
   ChartDefinition,
   ChartRange,
   ChartSeriesView,
@@ -9,6 +10,20 @@ import type {
 import { colToA1 } from "@sheetwrite/core/codec";
 
 import { locatePoints, type PivotCells, type PointCells } from "./chart-cells.js";
+import {
+  axisNumberFormatXml,
+  CHART_COLORS_CONTENT,
+  CHART_COLORS_REL,
+  CHART_STYLE_CONTENT,
+  CHART_STYLE_REL,
+  chartColorsXml,
+  chartStyleXml,
+  gridlinesXml,
+  labelsXml,
+  scalingXml,
+  seriesFormatXml,
+  shapeXml,
+} from "./chart-format-xml.js";
 import {
   CHART_CONTENT,
   CHART_NS,
@@ -220,6 +235,7 @@ function pivot_series_xml(
   for (const [index, series] of view.series.entries()) {
     xml.append(`<c:ser><c:idx val="${index}"/><c:order val="${index}"/>`);
     xml.append(`<c:tx><c:v>${chart_text(series.name)}</c:v></c:tx>`);
+    xml.append(seriesFormatXml(chart, undefined, index, series.values.length));
     if (scatter) xml.append(position_literal(series.values.length));
     else xml.append(pivot_categories_xml(series, link, snapshot));
     xml.append(pivot_values_xml(scatter ? "yVal" : "val", series, index, link, snapshot));
@@ -250,6 +266,7 @@ function series_xml(chart: ChartDefinition, snapshot: WorkbookSnapshot, xml: Xml
       xml.append(reference_xml("tx", series.nameRange, snapshot, "strRef"));
     else if (series.name !== undefined)
       xml.append(`<c:tx><c:v>${chart_text(series.name)}</c:v></c:tx>`);
+    xml.append(seriesFormatXml(chart, series, index, point_count(series.values)));
 
     if (series.categories !== undefined) {
       const tag = scatter ? "xVal" : "cat";
@@ -263,19 +280,35 @@ function series_xml(chart: ChartDefinition, snapshot: WorkbookSnapshot, xml: Xml
   }
 }
 
-function axis_xml(
-  tag: "catAx" | "valAx",
-  id: number,
-  cross_axis: number,
-  position: string,
-  title: string | undefined,
-  flat_labels = false,
-): string {
+interface AxisXml {
+  readonly tag: "catAx" | "valAx";
+  readonly id: number;
+  readonly crossAxis: number;
+  readonly position: string;
+  readonly title: string | undefined;
+  /** Whether the axis plots values, so it has major gridlines by default. */
+  readonly value: boolean;
+  readonly format: ChartAxis | undefined;
+  readonly flatLabels?: boolean;
+}
+
+function axis_xml({
+  tag,
+  id,
+  crossAxis: cross_axis,
+  position,
+  title,
+  value,
+  format,
+  flatLabels: flat_labels,
+}: AxisXml): string {
   // Excel's Format Axis › Multi-level Category Labels, cleared.
   const flat = flat_labels ? '<c:noMultiLvlLbl val="1"/>' : "";
   const category_fields = `<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${flat}`;
-  const tail = tag === "catAx" ? category_fields : '<c:crossBetween val="between"/>';
-  return `<c:${tag}><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${position}"/>${rich_title(title)}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
+  const major_unit =
+    format?.majorUnit === undefined ? "" : `<c:majorUnit val="${format.majorUnit}"/>`;
+  const tail = tag === "catAx" ? category_fields : `<c:crossBetween val="between"/>${major_unit}`;
+  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="0"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
 }
 
 /**
@@ -300,6 +333,7 @@ function chart_xml(
   xml.append(
     `<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${DRAWINGML_NS}" xmlns:r="${RELATIONSHIPS_NS}">`,
   );
+  if (chart.legacyStyle !== undefined) xml.append(`<c:style val="${chart.legacyStyle}"/>`);
   if (link?.pivotTable !== undefined) {
     const name = chart_text(`[]${sheet.name}!${link.pivotTable}`);
     xml.append(`<c:pivotSource><c:name>${name}</c:name><c:fmtId val="0"/></c:pivotSource>`);
@@ -321,6 +355,7 @@ function chart_xml(
   xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
   if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
   else series_xml(chart, snapshot, xml);
+  xml.append(labelsXml(chart.dataLabels, chart.kind));
   if (chart.kind === "doughnut")
     xml.append(`<c:firstSliceAng val="0"/><c:holeSize val="${DOUGHNUT_HOLE_PERCENT}"/>`);
   if (!circular) xml.append(`<c:axId val="${CATEGORY_AXIS_ID}"/><c:axId val="${VALUE_AXIS_ID}"/>`);
@@ -329,31 +364,41 @@ function chart_xml(
   // The renderer draws `xTitle` under the plot; a bar chart has its category axis at the left.
   if (!circular) {
     const horizontal_bar = chart.kind === "bar";
-    const category_title = horizontal_bar ? chart.axes?.yTitle : chart.axes?.xTitle;
-    const value_title = horizontal_bar ? chart.axes?.xTitle : chart.axes?.yTitle;
-    const category_tag = chart.kind === "scatter" ? "valAx" : "catAx";
+    const axes = chart.axes;
     xml.append(
-      axis_xml(
-        category_tag,
-        CATEGORY_AXIS_ID,
-        VALUE_AXIS_ID,
-        horizontal_bar ? "l" : "b",
-        category_title,
-        chart.axes?.multiLevelLabels === false,
-      ),
+      axis_xml({
+        tag: chart.kind === "scatter" ? "valAx" : "catAx",
+        id: CATEGORY_AXIS_ID,
+        crossAxis: VALUE_AXIS_ID,
+        position: horizontal_bar ? "l" : "b",
+        title: horizontal_bar ? axes?.yTitle : axes?.xTitle,
+        value: false,
+        format: horizontal_bar ? axes?.y : axes?.x,
+        flatLabels: axes?.multiLevelLabels === false,
+      }),
     );
     xml.append(
-      axis_xml("valAx", VALUE_AXIS_ID, CATEGORY_AXIS_ID, horizontal_bar ? "b" : "l", value_title),
+      axis_xml({
+        tag: "valAx",
+        id: VALUE_AXIS_ID,
+        crossAxis: CATEGORY_AXIS_ID,
+        position: horizontal_bar ? "b" : "l",
+        title: horizontal_bar ? axes?.xTitle : axes?.yTitle,
+        value: true,
+        format: horizontal_bar ? axes?.x : axes?.y,
+      }),
     );
   }
-  xml.append("</c:plotArea>");
+  xml.append(`${shapeXml(chart.plotArea)}</c:plotArea>`);
 
   if (chart.legend !== "none") {
     xml.append(
       `<c:legend><c:legendPos val="${LEGEND_CODES[chart.legend ?? "right"]}"/><c:overlay val="0"/></c:legend>`,
     );
   }
-  xml.append('<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>');
+  xml.append(
+    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${shapeXml(chart.chartArea)}</c:chartSpace>`,
+  );
   return xml.finish();
 }
 
@@ -394,6 +439,27 @@ export function writeCharts(
       data: chart_xml(chart, sheet, snapshot, context, pivotCharts?.get(chart.id)),
     });
     overrides.push({ part, contentType: CHART_CONTENT });
+    // Office's Chart Colors and Chart Style parts name the palette and the
+    // Chart Styles entry, so Excel and the import keep them.
+    const styles: Array<[stem: string, xml: string, type: string, content: string]> = [];
+    if (chart.colors !== undefined) {
+      styles.push(["colors", chartColorsXml(chart.colors), CHART_COLORS_REL, CHART_COLORS_CONTENT]);
+    }
+    if (chart.style !== undefined) {
+      styles.push(["style", chartStyleXml(chart.style), CHART_STYLE_REL, CHART_STYLE_CONTENT]);
+    }
+    const relationships = styles.map(([stem, xml, type, content], position) => {
+      const name = freePartName(
+        `xl/charts/sheetwrite-${stem}${sheetNumber}-${index + 1}`,
+        keptParts,
+      );
+      parts.push({ name, data: new TextEncoder().encode(xml) });
+      overrides.push({ part: name, contentType: content });
+      return { id: `rId${position + 1}`, type, target: `/${name}` };
+    });
+    if (relationships.length > 0) {
+      parts.push({ name: relationshipsPart(part), data: relationshipsXml(relationships, context) });
+    }
     charts.push({
       target: `/${part}`,
       anchorXml: (object_id, relationship_id) => anchor_xml(chart, object_id, relationship_id),
