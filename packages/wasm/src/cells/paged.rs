@@ -493,26 +493,46 @@ const _: () = assert!(
     "DirtySlot changed size: measure, then update this number"
 );
 
-/// The edits of one dirty block.
+/// The edits of one dirty block, as its band bits, its dirty row offsets in
+/// order and their slot ids, over the slot array. A block that holds one edit
+/// views it as a block of one row, so a read takes the same steps for both.
 #[derive(Clone, Copy)]
-pub(crate) enum DirtyView<'a> {
-    /// A block with row lists and the slot array it indexes.
-    Rows {
-        block: &'a DirtyBlock,
-        slots: &'a [DirtySlot],
-    },
-    /// A block's only edit.
-    Single(&'a DirtySlot),
+pub(crate) struct DirtyView<'a> {
+    bands: u64,
+    offsets: &'a [u16],
+    ids: &'a [u32],
+    slots: &'a [DirtySlot],
 }
 
 impl<'a> DirtyView<'a> {
+    fn rows(block: &'a DirtyBlock, slots: &'a [DirtySlot]) -> Self {
+        Self {
+            bands: block.bands,
+            offsets: &block.offsets,
+            ids: &block.slots,
+            slots,
+        }
+    }
+
+    /// The only edit of a block, which is slot 0 of a one-slot array.
+    fn single(slot: &'a DirtySlot) -> Self {
+        Self {
+            bands: DirtyBlock::band_bit(usize::from(slot.offset)),
+            offsets: std::slice::from_ref(&slot.offset),
+            ids: &[0],
+            slots: std::slice::from_ref(slot),
+        }
+    }
+
     /// The edit at `offset` rows into the block.
     #[inline]
     pub(super) fn get(&self, offset: usize) -> Option<&'a DirtySlot> {
-        match *self {
-            Self::Rows { block, slots } => block.slot(offset).map(|id| &slots[id as usize]),
-            Self::Single(slot) => (usize::from(slot.offset) == offset).then_some(slot),
+        if self.bands & DirtyBlock::band_bit(offset) == 0 {
+            return None;
         }
+
+        let at = self.offsets.binary_search(&(offset as u16)).ok()?;
+        Some(&self.slots[self.ids[at] as usize])
     }
 }
 
@@ -986,12 +1006,12 @@ impl PagedStorage {
             dirty: match dirty {
                 NONE => None,
                 entry if entry & SINGLE != 0 => {
-                    Some(DirtyView::Single(&self.slots[(entry & !SINGLE) as usize]))
+                    Some(DirtyView::single(&self.slots[(entry & !SINGLE) as usize]))
                 }
-                block => Some(DirtyView::Rows {
-                    block: &self.dirty_blocks[block as usize],
-                    slots: &self.slots,
-                }),
+                block => Some(DirtyView::rows(
+                    &self.dirty_blocks[block as usize],
+                    &self.slots,
+                )),
             },
             dirty_first_row,
             calculated: match calculated {
