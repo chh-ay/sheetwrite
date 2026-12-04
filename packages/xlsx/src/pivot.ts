@@ -89,6 +89,11 @@ const AGGREGATION_BY_SUBTOTAL: ReadonlyMap<string, PivotAggregation> = new Map([
   ["average", "AVERAGE"],
   ["min", "MIN"],
   ["max", "MAX"],
+  ["product", "PRODUCT"],
+  ["stdDev", "STDEV"],
+  ["stdDevp", "STDEVP"],
+  ["var", "VAR"],
+  ["varp", "VARP"],
 ]);
 const SUBTOTAL_BY_AGGREGATION: ReadonlyMap<PivotAggregation, string> = new Map(
   [...AGGREGATION_BY_SUBTOTAL].map(([subtotal, aggregation]) => [aggregation, subtotal]),

@@ -196,7 +196,7 @@
     "@sheetwrite/core#.#PersistenceCommitResponse": "2f4043b1ba51",
     "@sheetwrite/core#.#PersistenceError": "02a24732410e",
     "@sheetwrite/core#.#PersistenceErrorCode": "e9f77558e12a",
-    "@sheetwrite/core#.#PivotAggregation": "b99e258cf0ae",
+    "@sheetwrite/core#.#PivotAggregation": "8788781df202",
     "@sheetwrite/core#.#PivotCalculatedField": "dce3ecb6f877",
     "@sheetwrite/core#.#PivotCollapsed": "8ecdbdb1c45b",
     "@sheetwrite/core#.#PivotDateGroupBy": "fe466b02df81",

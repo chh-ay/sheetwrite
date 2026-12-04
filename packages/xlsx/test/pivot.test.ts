@@ -311,6 +311,12 @@ describe("XLSX pivot tables", () => {
       { layout: "outline" },
     ],
     [
+      "the Product summary",
+      'baseItem="0"/>',
+      'baseItem="0" subtotal="product"/>',
+      { values: [{ field: 1, aggregation: "PRODUCT", name: "Summe von Field2" }] },
+    ],
+    [
       "an empty-cell caption",
       "<pivotTableDefinition ",
       '<pivotTableDefinition missingCaption="-" ',
@@ -326,7 +332,6 @@ describe("XLSX pivot tables", () => {
   });
 
   it.each([
-    ["a product summary", 'baseItem="0"/>', 'baseItem="0" subtotal="product"/>'],
     ["values shown as a share", 'baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'],
     [
       "Show All Items",
