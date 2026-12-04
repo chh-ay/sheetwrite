@@ -974,7 +974,12 @@ impl<'a> WindowRules<'a> {
                     }
                 }
                 CondPred::Scale(_) => kind == KIND_NUMBER,
-                predicate => cond_pred_matches(
+                predicate @ (CondPred::GtNum(_)
+                | CondPred::LtNum(_)
+                | CondPred::EqNum(_)
+                | CondPred::EqStr(_)
+                | CondPred::EqEmpty
+                | CondPred::Contains { .. }) => cond_pred_matches(
                     predicate,
                     kind,
                     cells.number(dst),
