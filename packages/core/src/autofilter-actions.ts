@@ -8,9 +8,8 @@ import { formatNumber } from "./number-format.js";
 import { autoFilterBody, type FilterScope, filterScopeAt, lowerBound } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { tableColumnFilterPatch } from "./store/view-patches.js";
-import type { CellScalar, Column } from "./types/cell.js";
-import type { DocumentOp, Sheet } from "./types/document.js";
+import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
+import type { Sheet } from "./types/document.js";
 import type { Grid, IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 
@@ -32,8 +31,12 @@ export interface AutoFilterHost {
   readonly adopt: (dispose: () => void) => void;
   /** Tell the user `message` in an alert dialog, as when Excel refuses a sort. */
   readonly alert: (title: string, message: string) => void;
-  /** Commit `op` as one undo step. */
-  readonly commit: (op: DocumentOp) => void;
+  /** Set or clear `col`'s filter in the table `tableId`, else in the worksheet AutoFilter. */
+  readonly setColumnFilter: (
+    tableId: string | undefined,
+    col: number,
+    filter: ColumnFilter | null,
+  ) => void;
 }
 
 /** Most values a dropdown lists, as Excel's list shows at most 10,000. */
@@ -170,17 +173,7 @@ function auto_filter_request(
       const result = grid.sortRange(current, [{ col, ascending }], { hasHeader: true });
       if (result.status === "rejected") host.alert("Sort", result.issues[0]?.message ?? "");
     },
-    apply: (filter) => {
-      const table = scope.table;
-      if (!table) {
-        grid.setColumnFilter(col, filter);
-        return;
-      }
-      // The table as it is now, should an edit have changed it while the dropdown was open.
-      const current = host.sheet().tables?.find((candidate) => candidate.id === table.id);
-      const patch = current && tableColumnFilterPatch(current, col, filter);
-      if (patch) host.commit(patch);
-    },
+    apply: (filter) => host.setColumnFilter(scope.table?.id, col, filter),
     closed: () => host.host.focus({ preventScroll: true }),
   };
 }

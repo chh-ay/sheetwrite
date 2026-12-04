@@ -10,6 +10,7 @@ import {
   clearFilters,
   filterBySelection,
   reapplyFilter,
+  setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
@@ -3928,6 +3929,8 @@ export class GridImpl implements Grid {
       },
       selectedRange: () => this.selected_sort_range(),
       commit: (op) => this.document.commit([op], "structure"),
+      setColumnFilter: (table_id, col, filter) =>
+        setColumnFilterIn(this.auto_filter(), table_id, col, filter),
       feedback: (message) => this.action_feedback.show(message),
       anchor: (row, col) => {
         const view_row = this.to_view_row(row);

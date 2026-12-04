@@ -7,6 +7,7 @@ import { currentRegion } from "./sort-target.js";
 import { EMPTY_TABLE_AUTO_FILTER, tableHidesRows } from "./store/autofilter.js";
 import { rangeContains } from "./store/ranges.js";
 import { clearTableFiltersPatch, tableColumnFilterPatch } from "./store/view-patches.js";
+import type { ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
@@ -68,15 +69,28 @@ export function clearFilters(host: AutoFilterCommandsHost): void {
   host.commit({ op: "setSheetMeta", sheet: sheet.id, patch: { filters: [] } });
 }
 
-/** Clear Filter: remove the filter of `col` in the table at the focus cell, else in the worksheet. */
-export function clearColumnFilter(host: AutoFilterCommandsHost, col: number): void {
-  const table = focus_table(host);
-  if (!table) {
-    host.grid.setColumnFilter(col, null);
+/**
+ * Set or clear `col`'s filter in the table `tableId` as it is now (an edit
+ * may have changed it while a dropdown was open), else in the worksheet.
+ */
+export function setColumnFilterIn(
+  host: AutoFilterCommandsHost,
+  tableId: string | undefined,
+  col: number,
+  filter: ColumnFilter | null,
+): void {
+  if (tableId === undefined) {
+    host.grid.setColumnFilter(col, filter);
     return;
   }
-  const patch = tableColumnFilterPatch(table, col, null);
+  const table = host.sheet().tables?.find((candidate) => candidate.id === tableId);
+  const patch = table && tableColumnFilterPatch(table, col, filter);
   if (patch) host.commit(patch);
+}
+
+/** Clear Filter: remove the filter of `col` in the table at the focus cell, else in the worksheet. */
+export function clearColumnFilter(host: AutoFilterCommandsHost, col: number): void {
+  setColumnFilterIn(host, focus_table(host)?.id, col, null);
 }
 
 /**

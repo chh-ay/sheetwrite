@@ -134,8 +134,8 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
     alert: (_title, message) => {
       throw new Error(message);
     },
-    commit: () => {
-      throw new Error("a pivot dropdown commits through the grid");
+    setColumnFilter: () => {
+      throw new Error("a pivot dropdown filters through the grid");
     },
   };
   return { grid, host };
