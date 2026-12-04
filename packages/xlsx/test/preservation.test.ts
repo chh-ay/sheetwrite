@@ -93,15 +93,12 @@ async function edited_store(
   return store;
 }
 
-/**
- * The pivot sample with values shown as "% difference from", whose base item
- * no pivot definition the import reads can hold.
- */
-const OPAQUE_PIVOT_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (% difference)";
+/** The pivot sample with Show All Items on its row fields, which no pivot definition can hold. */
+const OPAQUE_PIVOT_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (show all items)";
 /** The chart sample drawn in 3-D, which no chart definition can hold. */
 const OPAQUE_CHART_SAMPLE = "preserve-WithChart.xlsx (3-D line)";
 /** The opaque pivot sample with a slicer over the PivotTable of Tabelle3, whose Excel sheet number is 4. */
-const PIVOT_SLICER_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (% difference, slicer)";
+const PIVOT_SLICER_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (show all items, slicer)";
 /** The pivot sample whose table Tabelle1 is a query table over its Access connection. */
 const QUERY_TABLE_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (query table)";
 const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
@@ -172,11 +169,14 @@ async function load(file: string): Promise<Uint8Array> {
     });
   }
   if (file !== OPAQUE_PIVOT_SAMPLE) return checked_fixture(file);
-  const difference = (xml: string) =>
-    xml.replace('baseItem="0"/>', 'baseItem="0" showDataAs="percentDiff"/>');
+  const show_all = (xml: string) =>
+    xml.replace(
+      '<pivotField axis="axisRow" showAll="0">',
+      '<pivotField axis="axisRow" showAll="1">',
+    );
   return editParts(await checked_fixture("preserve-ExcelPivotTableSample.xlsx"), {
-    "xl/pivotTables/pivotTable1.xml": difference,
-    "xl/pivotTables/pivotTable2.xml": difference,
+    "xl/pivotTables/pivotTable1.xml": show_all,
+    "xl/pivotTables/pivotTable2.xml": show_all,
   });
 }
 

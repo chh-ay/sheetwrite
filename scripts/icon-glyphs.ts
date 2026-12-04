@@ -78,6 +78,12 @@ function small_note(x: number, y: number): GlyphPart[] {
     `M${x + 2.5} ${y + 3.5}h4`,
   ];
 }
+/** A PivotTable's output: the square of PivotTable's glyph, its header row and label column. */
+const PIVOT_GRID = "M4 4h16v16H4ZM4 9h16M9 4v16";
+/** The same output, small in the top-left corner, beside a gear or a cross. */
+const PIVOT_SMALL_GRID = "M3 3h10v10H3ZM3 6.5h10M6.5 3v10";
+/** The hole of the small gear at (17, 17). */
+const GEAR_HOLE = "M18.3 17a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 0 1 2.6 0Z";
 
 /** A rectangle with the sheet's 1.5-unit corner radius, as most frames use. */
 function frame(x: number, y: number, width: number, height: number): string {
@@ -92,12 +98,15 @@ function tab(x: number, width: number, bottom: number): string {
   return `M${x} 5v${bottom - 6.5}a1.5 1.5 0 0 0 1.5 1.5h${width - 3}a1.5 1.5 0 0 0 1.5-1.5V5`;
 }
 
-/** A gear centred in the cell: `teeth` flat teeth from the `root` radius out to `outer`. */
-function gear(teeth: number, outer: number, root: number): string {
+/**
+ * A gear: `teeth` flat teeth from the `root` radius out to `outer`, centred
+ * in the cell or at (`cx`, `cy`) beside another mark.
+ */
+function gear(teeth: number, outer: number, root: number, cx = 12, cy = 12): string {
   const step = 360 / teeth;
   const point = (radius: number, degrees: number): string => {
     const angle = (degrees * Math.PI) / 180;
-    return `${+(12 + radius * Math.sin(angle)).toFixed(1)} ${+(12 - radius * Math.cos(angle)).toFixed(1)}`;
+    return `${+(cx + radius * Math.sin(angle)).toFixed(1)} ${+(cy - radius * Math.cos(angle)).toFixed(1)}`;
   };
   const corners: string[] = [];
   for (let tooth = 0; tooth < teeth; tooth++) {
@@ -386,6 +395,15 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M14.5 3.5h6v6M20.5 3.5l-5 5",
       ],
     ],
+    // Number Format…: a value cell holding ".00", the format it sets.
+    [
+      "pivotNumberFormat",
+      [
+        frame(3, 6, 18, 12),
+        bold("M8 15.5h.01"),
+        "M12.5 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5ZM17 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5Z",
+      ],
+    ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
   [
@@ -549,6 +567,8 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // a chevron, and a funnel beside it once the column is filtered, as in Excel.
     ["filterArrow", ["m7.5 10 4.5 4.5 4.5-4.5"]],
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
+    // Hide Selected Items: the funnel with a minus, the items it takes out.
+    ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -630,6 +650,35 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M3 7.5h12M9 3v12",
         "m15.5 15.5 5 5m0-4v4h-4",
       ],
+    ],
+    // Show Details: the pivot's grid, and an arrow from it down to the
+    // source rows it lists on a new sheet.
+    [
+      "pivotShowDetails",
+      [
+        tint("M3 6.5V4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v2Z"),
+        frame(3, 3, 10, 9),
+        "M3 6.5h10M7 6.5V12",
+        "M8 12v6.5h3.5m-2-2 2 2-2 2",
+        "M14.5 14.5h6.5M14.5 18.5h6.5",
+      ],
+    ],
+    // Field Settings and Value Field Settings: a field list's chip over two
+    // sliders, the settings it opens.
+    [
+      "pivotFieldSettings",
+      [
+        tint(frame(3, 4, 18, 6)),
+        frame(3, 4, 18, 6),
+        "M6 7h7",
+        "M3 15.5h18M3 19.5h18",
+        bold("M8 15.5h.01M16 19.5h.01"),
+      ],
+    ],
+    // Remove "Field": the field's chip with Delete's cross.
+    [
+      "pivotRemoveField",
+      [tint(frame(3, 9, 11, 6)), frame(3, 9, 11, 6), "M6 12h5", "m16.5 9.5 5 5m0-5-5 5"],
     ],
   ],
   // Formulas: functions, names and formula help.
@@ -743,6 +792,17 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m6 8.5 2 2 3.5-3.5",
         "M21 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z",
         "m15 19.5 5-5",
+      ],
+    ],
+    // PivotTable Analyze › Refresh: Refresh All's arrow alone.
+    ["refreshPivot", ["M12 19a7 7 0 0 1-7-7 7 7 0 0 1 13.06-3.5", "M18 4.5v4h-4"]],
+    // Change Data Source: a data source and the swap that changes it.
+    [
+      "changeDataSource",
+      [
+        "M3 6c0-1.4 2.5-2.5 5.5-2.5S14 4.6 14 6s-2.5 2.5-5.5 2.5S3 7.4 3 6Z",
+        "M3 6v12c0 1.4 2.5 2.5 5.5 2.5S14 19.4 14 18V6M3 12c0 1.4 2.5 2.5 5.5 2.5S14 13.4 14 12",
+        "M16 9h5.5m-2-2 2 2-2 2M21.5 16H16m2-2-2 2 2 2",
       ],
     ],
   ],
@@ -900,11 +960,54 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between
-  // them dotted.
+  // them dotted. Then PivotTable Analyze and Design, continued (the chart
+  // and pivot row is full): the pivot is PivotTable's square with its header
+  // row and label column. Grand Totals tints the totals it shows; Subtotals
+  // draws two groups, their items indented and each subtotal bold where it
+  // goes; Report Layout draws the label columns.
   [
     [
       "pasteVisibleRows",
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
+    ],
+    // Options: the pivot beside Settings' gear.
+    ["pivotTableOptions", [PIVOT_SMALL_GRID, gear(6, 4.3, 3.1, 17, 17), GEAR_HOLE]],
+    // Clear All: the pivot dotted, with Delete's cross.
+    ["clearPivot", [guide(PIVOT_SMALL_GRID), "m16 16 5 5m0-5-5 5"]],
+    // Move PivotTable: the old place dotted, the pivot in its new place.
+    [
+      "movePivot",
+      [guide("M3 3h10v10H3Z"), tint("M11 11h10v3.5H11Z"), "M11 11h10v10H11ZM11 14.5h10"],
+    ],
+    // Field List: the pane beside the sheet, with its fields.
+    ["pivotFieldList", [frame(3, 3, 18, 18), "M13 3v18", "M15.5 7.5h3M15.5 11h3M15.5 14.5h3"]],
+    ["pivotSubtotalsOff", ["M4 5h16M8 9.5h12M4 14h16M8 18.5h12"]],
+    ["pivotSubtotalsTop", [bold("M4 5h16M4 14h16"), "M8 9.5h12M8 18.5h12"]],
+    ["pivotSubtotalsBottom", ["M8 5h12M8 14h12", bold("M4 9.5h16M4 18.5h16")]],
+    ["pivotGrandTotalsOff", [PIVOT_GRID, guide("M4 15.5h16M15.5 4v16")]],
+    [
+      "pivotGrandTotalsOn",
+      [tint("M4 15.5h16V20H4ZM15.5 4H20v11.5h-4.5Z"), PIVOT_GRID, "M4 15.5h16M15.5 4v16"],
+    ],
+    ["pivotGrandTotalsRows", [tint("M15.5 4H20v16h-4.5Z"), PIVOT_GRID, "M15.5 4v16"]],
+    ["pivotGrandTotalsColumns", [tint("M4 15.5h16V20H4Z"), PIVOT_GRID, "M4 15.5h16"]],
+    // Compact form: one label column, inner items indented; tabular: one column per field.
+    ["pivotCompactForm", ["M4 4h16v16H4ZM12 4v16", "M6 7.5h4M7.5 11h3M7.5 14.5h3"]],
+    ["pivotTabularForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M10.5 14.5h2"]],
+    // PivotTable Styles: Format as Table's roller over a small pivot.
+    [
+      "pivotStyles",
+      [
+        tint("M3 10h11v3.5H3ZM3 13.5h3.5V21H3Z"),
+        "M3 10h11v11H3ZM3 13.5h11M6.5 10v11",
+        frame(12, 3, 9, 4),
+        "M21 5h.5V9H17v2",
+      ],
+    ],
+    // Recommended PivotTables: the pivot with a star, the pick made for you.
+    [
+      "recommendedPivots",
+      [PIVOT_SMALL_GRID, "M17 12.5l1.3 2.7 3 .4-2.2 2 .6 2.9-2.7-1.5-2.7 1.5.6-2.9-2.2-2 3-.4Z"],
     ],
   ],
   // Find and Replace: the bar's buttons. Previous and Next are the arrows the
@@ -957,5 +1060,20 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
       ],
     ],
+    // Move "Field": the field's chip, as Remove draws it, with an arrow up and down.
+    [
+      "pivotMoveField",
+      [
+        tint(frame(3, 9, 11, 6)),
+        frame(3, 9, 11, 6),
+        "M6 12h5",
+        "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    // PivotTable Analyze › Select: the pivot with the part each option selects tinted.
+    ["selectPivotLabelsValues", [tint("M4 9h16v11H4Z"), PIVOT_GRID]],
+    ["selectPivotValues", [tint("M9 9h11v11H9Z"), PIVOT_GRID]],
+    ["selectPivotLabels", [tint("M9 4h11v5H9ZM4 9h5v11H4Z"), PIVOT_GRID]],
+    ["selectPivotEntire", [tint("M4 4h16v16H4Z"), PIVOT_GRID]],
   ],
 ];

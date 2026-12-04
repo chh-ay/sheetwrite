@@ -12,6 +12,8 @@ import {
   measureMaxElementHeight,
 } from "../src/grid.js";
 import { releaseEngineMemory } from "../src/index.js";
+import { fittedWidths } from "../src/panels/pivot-fit-widths.js";
+import { pivotFitHostOf } from "../src/pivot-fit.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { registerGridTransactionAdmission } from "../src/transaction-admission.js";
@@ -397,6 +399,49 @@ describe("Grid transaction resource ingress", () => {
         (_, row) => grid.store.getCell({ sheet: "s1", row, col }).resolved,
       );
       expect(values).toEqual(expected);
+      grid.destroy();
+    },
+  );
+
+  it.each([
+    { remoteBetween: false, valueAfterUndo: 0.5 },
+    { remoteBetween: true, valueAfterUndo: 999 },
+  ])(
+    "fits columns into the undo step of the edit before them, unless a remote operation came between (remote: $remoteBetween)",
+    ({ remoteBetween: remote_between, valueAfterUndo: value_after_undo }) => {
+      const grid = new GridImpl(mountHost(), {
+        workbook: makeWorkbook(6),
+        data: makeColumnarData(6),
+      });
+      const host = pivotFitHostOf(grid);
+      if (host === undefined) throw new Error("no pivot fit host");
+      const width = () => grid.store.getWorkbook().sheets[0]!.columns[1]!.width;
+      const before = width();
+      const edit = {
+        op: "set",
+        addr: { sheet: "s1", row: 0, col: 1 },
+        value: { kind: "literal", value: 999 },
+      } as const;
+      expect(grid.applyTransaction({ patches: [edit] }).status).toBe("applied");
+      const join = host.joinToken();
+      if (remote_between) {
+        const remote = {
+          op: "set",
+          addr: { sheet: "s1", row: 5, col: 2 },
+          value: { kind: "literal", value: 7 },
+        } as const;
+        expect(grid.applyRemoteOperations([remote]).status).toBe("applied");
+      }
+      host.fitColumns(
+        { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 5, col: 1 } },
+        join,
+        fittedWidths,
+      );
+      expect(width()).not.toBe(before);
+
+      grid.undo();
+      expect(width()).toBe(before);
+      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).resolved).toBe(value_after_undo);
       grid.destroy();
     },
   );

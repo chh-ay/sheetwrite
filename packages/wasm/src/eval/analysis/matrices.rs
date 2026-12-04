@@ -5,6 +5,7 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
+use super::super::array::ast_produces_array;
 use super::super::matrix::{
     EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
@@ -41,8 +42,15 @@ impl Context<'_, '_> {
         )
     }
 
-    /// Reads a matrix whose cells must all be numbers.
+    /// Reads a matrix whose cells must all be numbers. A single value is a
+    /// 1×1 matrix, as Excel reads `MDETERM(5)`.
     fn numbers(&mut self, ast: &Ast) -> Result<(usize, usize, Vec<f64>), FormulaError> {
+        if !ast_produces_array(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
+            let value = self
+                .store
+                .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
+            return Ok((1, 1, vec![matrix_number(&value)?]));
+        }
         let matrix = self
             .store
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
@@ -51,13 +59,18 @@ impl Context<'_, '_> {
             .try_reserve_exact(matrix.values.len())
             .map_err(|_| FormulaError::Num)?;
         for value in &matrix.values {
-            numbers.push(match value {
-                Value::Number(number) => *number,
-                Value::Error(error) => return Err(*error),
-                Value::Text(_) | Value::Bool(_) | Value::Blank => return Err(FormulaError::Value),
-            });
+            numbers.push(matrix_number(value)?);
         }
         Ok((matrix.rows, matrix.cols, numbers))
+    }
+}
+
+/// A matrix cell as a number: text, logical values and blanks are `#VALUE!`.
+const fn matrix_number(value: &Value) -> Result<f64, FormulaError> {
+    match value {
+        Value::Number(number) => Ok(*number),
+        Value::Error(error) => Err(*error),
+        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
     }
 }
 

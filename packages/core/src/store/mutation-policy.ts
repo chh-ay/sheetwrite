@@ -596,8 +596,13 @@ export class StoreMutationPolicy {
     const { block, range: source_range } =
       patch.op === "restoreBlock" ? restoreBlockFacts(patch) : patch;
     const range = patch.op === "restoreBlock" ? source_range : normalizedRange(source_range);
-    const formula_offsets = new Set((block.formulas ?? []).map(([offset]) => offset));
-    const ref_offsets = new Set((block.refs ?? []).map(([offset]) => offset));
+    // Only literals are validated, as for `set` and `setRange`: formulas,
+    // references and typed errors are not.
+    const source_offsets = new Set(
+      [...(block.formulas ?? []), ...(block.refs ?? []), ...(block.errors ?? [])].map(
+        ([offset]) => offset,
+      ),
+    );
     for (const rule of rules) {
       if (rule.policy === "allow" || rule.range.sheet !== range.sheet) continue;
       const rule_range = normalizedRange(rule.range);
@@ -611,7 +616,7 @@ export class StoreMutationPolicy {
         const row_offset = (row - range.start.row) * block.colCount;
         for (let col = col_start; col <= col_end; col++) {
           const offset = row_offset + col - range.start.col;
-          if (formula_offsets.has(offset) || ref_offsets.has(offset)) continue;
+          if (source_offsets.has(offset)) continue;
           const scalar = block.values[offset] ?? null;
           const addr = { sheet: range.sheet, row, col };
           if (validationAccepts(rule, scalar, addr, this.reads?.())) continue;
