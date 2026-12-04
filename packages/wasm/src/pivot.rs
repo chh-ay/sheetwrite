@@ -60,6 +60,11 @@ const IN_PLACE_VALUES: usize = 8;
 /// and rolls the levels up once. On 100,000 rows with three row fields and
 /// one column field, a move cost about 1.5 times a build's row.
 const MOVE_COST: usize = 2;
+/// A cache whose filters keep fewer than one source row in this many is
+/// built again rather than refiltered: the refilter pass tests every source
+/// row, and on 100,000 rows a build of the tenth a slicer click keeps cost
+/// less than that pass and the build after it.
+const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
 /// Between the aggregation and the field in a value field's caption.
 const CAPTION_JOIN: &str = " of ";
 /// Group 0 of each axis is the grand total.
@@ -290,94 +295,6 @@ impl DateFilter {
         // A date serial counts days, so the day after `end` starts one later.
         matches!(value, Value::Number(number) if *number >= self.start && *number < self.end + 1.0)
     }
-}
-
-/// How a field's filter changes between two definitions.
-#[derive(Clone, Copy, PartialEq)]
-enum FilterChange {
-    Same,
-    /// The new filter keeps a subset of the rows.
-    Narrows,
-    /// The new filter keeps a superset of the rows.
-    Widens,
-    /// Neither keeps a subset of the other's rows.
-    Moves,
-}
-
-impl FilterChange {
-    /// The change from the rows `old` keeps to those `new` keeps, where
-    /// `within(a, b)` tells whether `a` keeps a subset of what `b` keeps.
-    fn of<T>(old: Option<&T>, new: Option<&T>, within: impl Fn(&T, &T) -> bool) -> Self {
-        match (old, new) {
-            (None, None) => Self::Same,
-            (None, Some(_)) => Self::Narrows,
-            (Some(_), None) => Self::Widens,
-            (Some(old), Some(new)) => match (within(new, old), within(old, new)) {
-                (true, true) => Self::Same,
-                (true, false) => Self::Narrows,
-                (false, true) => Self::Widens,
-                (false, false) => Self::Moves,
-            },
-        }
-    }
-}
-
-/// Whether the row filters of `new` keep a subset or a superset of the rows
-/// those of `old` keep, field by field in one direction: then few rows move
-/// for a small change, such as ticking one more slicer item. Label filters
-/// must be equal.
-fn filters_nest(old: &PivotDefinition, new: &PivotDefinition) -> bool {
-    if old.label_filters != new.label_filters {
-        return false;
-    }
-    let keeps_within = |inner: &PivotFilter, outer: &PivotFilter| {
-        inner.keep.iter().all(|value| {
-            outer
-                .keep
-                .iter()
-                .any(|kept| compare_group_values(kept, value).is_eq())
-        })
-    };
-    let days_within = |inner: &DateFilter, outer: &DateFilter| {
-        inner.start >= outer.start && inner.end <= outer.end
-    };
-    fn keep_list(definition: &PivotDefinition, field: usize) -> Option<&PivotFilter> {
-        definition
-            .filters
-            .iter()
-            .find(|filter| filter.field == field)
-    }
-    fn date_range(definition: &PivotDefinition, field: usize) -> Option<&DateFilter> {
-        definition
-            .date_filters
-            .iter()
-            .find(|filter| filter.field == field)
-    }
-    let keep_fields = old
-        .filters
-        .iter()
-        .chain(&new.filters)
-        .map(|filter| filter.field);
-    let date_fields = old
-        .date_filters
-        .iter()
-        .chain(&new.date_filters)
-        .map(|filter| filter.field);
-    let changes = keep_fields
-        .map(|field| FilterChange::of(keep_list(old, field), keep_list(new, field), keeps_within))
-        .chain(date_fields.map(|field| {
-            FilterChange::of(date_range(old, field), date_range(new, field), days_within)
-        }));
-    let (mut narrows, mut widens) = (false, false);
-    for change in changes {
-        match change {
-            FilterChange::Same => {}
-            FilterChange::Narrows => narrows = true,
-            FilterChange::Widens => widens = true,
-            FilterChange::Moves => return false,
-        }
-    }
-    !(narrows && widens)
 }
 
 /// The caption Excel shows for a blank item, which label filters match.
@@ -2857,14 +2774,14 @@ impl PivotCache {
 
     /// Takes the row filters of `next` (keep-lists, date ranges and label
     /// filters, grouped fields numbered as saved) in one pass over the
-    /// source rows, when they keep a subset or a superset of the rows the
-    /// cache's filters keep: ticking one more item of a multi-select slicer
-    /// moves only that item's rows. When a move would still cost more than
-    /// grouping the rows left, the cache is built again from that pass
-    /// without testing the filters a second time. The rest of `next` must
-    /// equal the cache's definition, and neither has value filters. Returns
-    /// `false` when the filters do not nest, as when a click keeps one item
-    /// instead of another and most kept rows change, or when the build
+    /// source rows. When few rows change, only they leave or enter their
+    /// groups: ticking one more item of a multi-select slicer moves that
+    /// item's rows. When a move would cost more than grouping the rows left,
+    /// the cache is built again from that pass without testing the filters
+    /// a second time. The rest of `next` must equal the cache's definition,
+    /// and neither has value filters. Returns `false` when the cache groups
+    /// so few rows that a build from scratch costs less than the pass, as
+    /// when a click keeps one item instead of another, or when the build
     /// fails; the caller then builds the cache from scratch.
     pub(crate) fn refilter(&mut self, next: &PivotDefinition, source: &impl PivotSource) -> bool {
         if next
@@ -2873,10 +2790,11 @@ impl PivotCache {
         {
             return false;
         }
-        let resolved = next.with_grouped_fields(self.source_width);
-        if !filters_nest(&self.definition, &resolved) {
+        let grouped_rows = self.row_axis.groups[ROOT as usize].rows as usize;
+        if grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len() {
             return false;
         }
+        let resolved = next.with_grouped_fields(self.source_width);
         self.definition.filters.clone_from(&resolved.filters);
         self.definition
             .date_filters
