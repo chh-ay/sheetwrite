@@ -25,8 +25,9 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, LabelFilter, PivotCache, PivotDefinition, PivotFilter, PivotLayout,
-    PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    source_fields, Aggregation, Collapsed, ItemName, LabelFilter, LevelOptions, OutputOptions,
+    PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue, ValueFilter,
+    ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::pivot_calc::CalculatedField;
 use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
@@ -63,7 +64,7 @@ const INVALID_SOURCE_PADDING: usize = 4;
 
 /// Numbers per pivot in a `pivotStatus` record; twin of
 /// `PIVOT_STATUS_STRIDE` in `packages/core/src/store/pivot-status.ts`.
-pub(super) const STATUS_STRIDE: usize = 7;
+pub(super) const STATUS_STRIDE: usize = 8;
 
 const FILTER_NULL: u32 = 0;
 const FILTER_NUMBER: u32 = 1;
@@ -75,8 +76,11 @@ const SORT_COLUMNS: u32 = 1;
 
 const FLAG_ROW_TOTALS: u32 = 1;
 const FLAG_COLUMN_TOTALS: u32 = 1 << 1;
-const FLAG_SUBTOTALS: u32 = 1 << 2;
-const FLAG_TABULAR: u32 = 1 << 3;
+
+/// Bits of the output options' flags.
+const OUTPUT_VALUES_ON_ROWS: u32 = 1;
+const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
+const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 
 /// Numbers per item in the wire format, used to bound counts before
 /// allocating for them.
@@ -102,8 +106,12 @@ const BASE_ITEM_NONE: u32 = 0;
 const BASE_ITEM_VALUE: u32 = 1;
 const BASE_ITEM_PREVIOUS: u32 = 2;
 const BASE_ITEM_NEXT: u32 = 3;
+const FIELD_NAME_NUMBERS: usize = 2;
+const ITEM_NAME_NUMBERS: usize = 4;
+const COLLAPSED_NUMBERS: usize = 3;
 
-/// The wire value of a value field without a custom name.
+/// The wire value of a value field without a custom name, and of any other
+/// absent text.
 const NO_NAME: f64 = -1.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -217,6 +225,7 @@ impl Payload<'_> {
         let calculated = self.calculated_fields()?;
         self.show_values_as(&mut values, &rows, &columns)?;
         let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
+        let options = self.output_options(rows.len(), columns.len())?;
 
         let definition = PivotDefinition {
             rows,
@@ -229,8 +238,7 @@ impl Payload<'_> {
             column_descending,
             row_totals: flags & FLAG_ROW_TOTALS != 0,
             column_totals: flags & FLAG_COLUMN_TOTALS != 0,
-            subtotals: flags & FLAG_SUBTOTALS != 0,
-            tabular: flags & FLAG_TABULAR != 0,
+            options,
             groups,
             calculated,
             value_sorts,
@@ -241,6 +249,97 @@ impl Payload<'_> {
             anchor,
             definition,
         })
+    }
+
+    /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
+    #[allow(
+        clippy::option_option,
+        reason = "the outer `None` is a malformed payload, the inner one an absent text, as `Payload` reads every slot"
+    )]
+    fn optional_text(&mut self) -> Option<Option<String>> {
+        let slot = self.number()?;
+        if slot == NO_NAME {
+            return Some(None);
+        }
+        Some(Some(self.strings.get(as_index(slot)? as usize)?.clone()))
+    }
+
+    /// The report layout and captions: `[flags, valuesPosition, valuesForm,
+    /// emptyText, errorText, rowCaption, columnCaption,
+    /// ...rowLevels, ...columnLevels, nFieldNames, ...(field, name),
+    /// nItemNames, ...(field, kind, payload, name), nCollapsed, ...(field,
+    /// all, nItems, ...(kind, payload))]`, one level per row and column
+    /// field (see [`LevelOptions::from_bits`]).
+    /// A payload that ends before them, as core sends a last pivot with
+    /// Excel's defaults, takes compact form with subtotals at the top.
+    fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
+        if self.at == self.numbers.len() {
+            return Some(OutputOptions::uniform(rows, columns, false, true));
+        }
+        let flags = self.index()?;
+        let values_position = self.index()? as usize;
+        let values_form = LevelOptions::from_bits(self.index()?)?.form;
+        let (empty_text, error_text) = (self.optional_text()?, self.optional_text()?);
+        let (row_caption, column_caption) = (self.optional_text()?, self.optional_text()?);
+        let mut levels = |count: usize| -> Option<Vec<LevelOptions>> {
+            let mut list = Vec::with_capacity(count);
+            for _ in 0..count {
+                list.push(LevelOptions::from_bits(self.index()?)?);
+            }
+            Some(list)
+        };
+        let (row_levels, column_levels) = (levels(rows)?, levels(columns)?);
+        let mut field_names = Vec::new();
+        for _ in 0..self.count(FIELD_NAME_NUMBERS)? {
+            field_names.push((self.index()? as usize, self.text()?));
+        }
+        let item_names = self.item_names()?;
+        let collapsed = self.collapsed()?;
+
+        Some(OutputOptions {
+            row_levels,
+            column_levels,
+            values_on_rows: flags & OUTPUT_VALUES_ON_ROWS != 0,
+            values_position,
+            values_form,
+            field_headers: flags & OUTPUT_FIELD_HEADERS != 0,
+            report_filter_rows: flags & OUTPUT_REPORT_FILTER_ROWS != 0,
+            empty_text,
+            error_text,
+            row_caption,
+            column_caption,
+            field_names,
+            item_names,
+            collapsed,
+        })
+    }
+
+    /// The output options' custom item names: `nItemNames, ...(field, kind,
+    /// payload, name)`.
+    fn item_names(&mut self) -> Option<Vec<ItemName>> {
+        let mut names = Vec::new();
+        for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
+            let field = self.index()? as usize;
+            let item = self.filter_value()?;
+            let name = self.text()?;
+            names.push(ItemName { field, item, name });
+        }
+        Some(names)
+    }
+
+    /// The output options' collapsed items: `nCollapsed, ...(field, all,
+    /// nItems, ...(kind, payload))`.
+    fn collapsed(&mut self) -> Option<Vec<Collapsed>> {
+        let mut collapsed = Vec::new();
+        for _ in 0..self.count(COLLAPSED_NUMBERS)? {
+            let (field, all) = (self.index()? as usize, self.index()? != 0);
+            let mut items = Vec::new();
+            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
+                items.push(self.filter_value()?);
+            }
+            collapsed.push(Collapsed { field, all, items });
+        }
+        Some(collapsed)
     }
 
     fn source(&mut self) -> Option<SourceRef> {
@@ -1079,7 +1178,9 @@ impl CellStore {
 
     /// One record per pivot of `sheet`, in the order sent: `[error (0 ok,
     /// else error slot + 1), rowStart, colStart, rows, cols, headerRows,
-    /// labelCols]`. A pivot with an error covers only its anchor, which
+    /// labelCols, pageRows]`. `headerRows` counts every row above the first
+    /// data row, the `pageRows` report filter rows (and the blank row below
+    /// them) first. A pivot with an error covers only its anchor, which
     /// shows the error, or nothing (0 × 0) when a source value or formula
     /// holds the anchor: that cell belongs to the user.
     #[wasm_bindgen(js_name = pivotStatus)]
@@ -1104,7 +1205,7 @@ impl CellStore {
                                 .source_kind_at(data.cells.idx(row as usize, col as usize))
                                 != KIND_EMPTY);
                     let size = u32::from(!user_anchor);
-                    [error.slot() as u32 + 1, row, col, size, size, 0, 0]
+                    [error.slot() as u32 + 1, row, col, size, size, 0, 0, 0]
                 }
                 (None, Some(layout)) => [
                     0,
@@ -1114,8 +1215,9 @@ impl CellStore {
                     layout.cols as u32,
                     layout.header_rows as u32,
                     layout.label_cols as u32,
+                    layout.page_rows as u32,
                 ],
-                (None, None) => [0, row, col, 0, 0, 0, 0],
+                (None, None) => [0, row, col, 0, 0, 0, 0, 0],
             };
             status.extend(record);
         }
@@ -1189,6 +1291,7 @@ impl CellStore {
             layout.cols,
             layout.header_rows,
             layout.label_cols,
+            layout.page_rows,
         ]
         .map(|count| u32::try_from(count).unwrap_or(u32::MAX));
         let mut cells: Vec<Value> = (0..layout.rows * layout.cols)
@@ -1246,7 +1349,7 @@ pub struct PivotOutput {
     kinds: Vec<u8>,
     numbers: Vec<f64>,
     texts: Vec<String>,
-    layout: [u32; 4],
+    layout: [u32; 5],
 }
 
 /// A summary: the lists hold one entry per output cell.
@@ -1299,7 +1402,8 @@ impl PivotOutput {
         std::mem::take(&mut self.texts)
     }
 
-    /// `[rows, cols, headerRows, labelCols]` of the output; zeros without a layout.
+    /// `[rows, cols, headerRows, labelCols, pageRows]` of the output; zeros
+    /// without a layout.
     #[wasm_bindgen(js_name = layout)]
     #[must_use]
     pub fn layout(&self) -> Vec<u32> {
