@@ -107,9 +107,11 @@ wrote. A miss runs the first other `wasm-opt` on `PATH`, else binaryen
 `BINARYEN_VERSION` from `scripts/workspace-tooling.ts`, the release
 `wasm-pack` 0.15.0 downloads, installed with a checked digest on first use
 (`bun scripts/install-tools.ts wasm-opt` installs it ahead of time). With
-`mbx` on `PATH`, the miss runs under `mbx reserve`, holding up to four cores
-of the same pool as the compilers, so concurrent builds do not run one
-`wasm-opt` thread per core each.
+`mbx` on `PATH`, the miss runs under `mbx reserve` on one core of the same
+pool as the compilers, with one `wasm-opt` thread (`BINARYEN_CORES=1`):
+`wasm-opt` gains little from threads, and a build no longer starts one thread
+per core alongside every other build. The output is the same with any thread
+count.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
