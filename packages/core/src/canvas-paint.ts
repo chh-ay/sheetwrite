@@ -8,6 +8,7 @@ import type {
   CellFormat,
   CellScalar,
   CellStyle,
+  CellTextRotation,
   CellVerticalAlign,
 } from "./types/cell.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
@@ -119,6 +120,9 @@ const FONT_ANGLE_TOKEN_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|grad|rad|turn)$
 
 /** Gap between a top- or bottom-aligned text block and the cell edge, unzoomed. */
 const VERTICAL_TEXT_PAD = 2;
+
+/** A text line's height, in ems of its font size. */
+const LINE_HEIGHT_EM = 1.2;
 
 // Border dash patterns, hoisted so paint_borders allocates no array per cell.
 const SOLID_DASH: number[] = [];
@@ -538,6 +542,18 @@ function paint_text_decoration(
   else if (align === "center") left = x + w / 2 - run_width / 2;
   else left = x + pad;
 
+  paint_decoration_run(ctx, style, left, run_width, cy, font_px);
+}
+
+/** Underline and strikethrough of a run `run_width` wide from `left`, on the line at `cy`. */
+function paint_decoration_run(
+  ctx: Ctx,
+  style: CellStyle,
+  left: number,
+  run_width: number,
+  cy: number,
+  font_px: number,
+): void {
   const effective_font_px = font_px || 12;
 
   if (style.underline) {
@@ -631,12 +647,18 @@ function empty_value(value: CellScalar | undefined): boolean {
  * Whether a frame of `view` can be shifted sideways and still match a full
  * repaint. Text spills only through the empty cells of the painted window, so
  * a text cell beside an empty one may paint differently once the window has
- * moved; and a cell border is a stroke across the cell edge, which a shift can
- * leave a pixel apart from a fresh stroke. Such frames repaint in full.
+ * moved, as may text centered across a selection; and a cell border is a
+ * stroke across the cell edge, which a shift can leave a pixel apart from a
+ * fresh stroke. Such frames repaint in full.
  */
 export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout): boolean {
-  for (const style of view.styles) if (style.border) return false;
-  for (const col of view.cols) if (layout.columns[col]?.cellStyle?.border) return false;
+  for (const style of view.styles) {
+    if (style.border || style.align === "centerAcrossSelection") return false;
+  }
+  for (const col of view.cols) {
+    const style = layout.columns[col]?.cellStyle;
+    if (style?.border || style?.align === "centerAcrossSelection") return false;
+  }
   const n_cols = view.cols.length;
   for (let index = 0; index < view.values.length; index++) {
     const value = view.values[index];
@@ -983,10 +1005,31 @@ export function paintFrame(
       // occupied cells. Compute the contiguous empty run around this cell; the
       // painter chooses the relevant side after resolving alignment. Numbers
       // and custom renderers deliberately keep their own cell bounds, and a
-      // filter header cell keeps its text in its box.
+      // filter header cell keeps its text in its box. Text centered across a
+      // selection, a number too, covers the empty cells to its right that have
+      // that alignment, as in Excel.
       let spill_x = x;
       let spill_right = x + cw;
-      if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
+      if (
+        !merge &&
+        text_right === undefined &&
+        !empty_value(value) &&
+        (style.align ?? layout.columns[col]?.cellStyle?.align) === "centerAcrossSelection"
+      ) {
+        for (let k = cj + 1; k < n_cols; k++) {
+          const next_col = view.cols[k]!;
+          const next = ri * n_cols + k;
+          const next_align =
+            view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
+          if (
+            next_col !== view.cols[k - 1]! + 1 ||
+            !empty_value(view.values[next]) ||
+            next_align !== "centerAcrossSelection"
+          )
+            break;
+          spill_right = col_x[next_col + 1]! - scroll_left + g;
+        }
+      } else if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
         for (let k = cj - 1; k >= 0; k--) {
           const adjacent = view.cols[k]! + 1 === view.cols[k + 1]!;
           const neighbour = view.values[ri * n_cols + k];
@@ -1232,6 +1275,48 @@ function narrow_general(
   return null;
 }
 
+/**
+ * Share of the available width a number's digit-width estimate must pass
+ * before its run is measured: below it, the run surely fits.
+ */
+const OVERFLOW_ESTIMATE_SHARE = 0.8;
+
+/**
+ * A number's text as it fits `available` pixels: as formatted when it fits,
+ * else narrowed as Excel narrows a General number, else `#` marks.
+ */
+function fitted_number_text(
+  ctx: Ctx,
+  state: PaintState,
+  value: number,
+  text: string,
+  format: string | undefined,
+  locale: string | undefined,
+  available: number,
+): string {
+  if (state.measuredFont !== state.lastFont) {
+    state.measuredFont = state.lastFont;
+    state.digitWidth = ctx.measureText("0").width;
+    state.hashWidth = ctx.measureText("#").width || 1;
+  }
+
+  // Most numeric cells are comfortably wider than their formatted value.
+  // Only pay for exact measurement when a cached digit-width estimate says
+  // the run is close enough to the edge to plausibly overflow.
+  const may_overflow = text.length * state.digitWidth > available * OVERFLOW_ESTIMATE_SHARE;
+  if (!may_overflow || ctx.measureText(text).width <= available) return text;
+
+  return (
+    narrow_general(ctx, value, format, locale, available) ??
+    "#".repeat(Math.max(1, Math.floor(available / state.hashWidth)))
+  );
+}
+
+/** How far a style's indent moves its text, in canvas px at `zoom`. */
+function indent_width(style: CellStyle, zoom: number): number {
+  return style.indent ? style.indent * INDENT_STEP * zoom : 0;
+}
+
 function paint_cell(
   ctx: Ctx,
   theme: Theme,
@@ -1321,41 +1406,62 @@ function paint_cell(
 
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
+  const zoom = layout.zoom ?? 1;
+  const font_px =
+    effective.fontSize === undefined
+      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
+      : effective.fontSize * zoom;
+  // A rotation, Shrink to fit, or an alignment other than left, center and
+  // right goes to the Excel alignment painter. The single-line and wrapped
+  // paths below handle every other cell, so this check is all those options
+  // cost them.
+  if (
+    Boolean(effective.textRotation) ||
+    effective.shrinkToFit === true ||
+    (align !== "left" && align !== "right" && align !== "center") ||
+    effective.verticalAlign === "justify" ||
+    effective.verticalAlign === "distributed"
+  ) {
+    paint_aligned_text(ctx, state, theme, {
+      style: effective,
+      align,
+      value,
+      text,
+      numberFormat: number_format,
+      numberLocale: column?.numberLocale,
+      x,
+      y,
+      w,
+      h,
+      textRight: text_right,
+      spillX: spill_x,
+      spillW: spill_w,
+      zoom,
+      fontPx: font_px,
+    });
+    return;
+  }
+
   // A filter header's text pads on the left as usual and ends at its text box.
   // An indent moves left-aligned text right and right-aligned text left.
-  const pad = cellPadding(layout.zoom ?? 1);
-  const indent_px =
-    align === "center" || !effective.indent
-      ? 0
-      : effective.indent * INDENT_STEP * (layout.zoom ?? 1);
+  const pad = cellPadding(zoom);
+  const indent_px = align === "center" ? 0 : indent_width(effective, zoom);
   const text_x = align === "left" ? x + indent_px : x;
   const text_w = (text_right === undefined ? w : text_right + pad - x) - indent_px;
   const available_text_width = Math.max(0, text_w - pad * 2);
   if (numeric) {
-    if (state.measuredFont !== state.lastFont) {
-      state.measuredFont = state.lastFont;
-      state.digitWidth = ctx.measureText("0").width;
-      state.hashWidth = ctx.measureText("#").width || 1;
-    }
-
-    // Most numeric cells are comfortably wider than their formatted value.
-    // Only pay for exact measurement when a cached digit-width estimate says
-    // the run is close enough to the edge to plausibly overflow.
-    const may_overflow = text.length * state.digitWidth > available_text_width * 0.8;
-    const exact_width = may_overflow ? ctx.measureText(text).width : 0;
-    if (exact_width > available_text_width) {
-      text =
-        narrow_general(ctx, value, number_format, column?.numberLocale, available_text_width) ??
-        "#".repeat(Math.max(1, Math.floor(available_text_width / state.hashWidth)));
-    }
+    text = fitted_number_text(
+      ctx,
+      state,
+      value,
+      text,
+      number_format,
+      column?.numberLocale,
+      available_text_width,
+    );
   }
 
-  const font_px =
-    effective.fontSize === undefined
-      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
-      : effective.fontSize * (layout.zoom ?? 1);
-  const zoom = layout.zoom ?? 1;
-  const line_height = font_px * 1.2;
+  const line_height = font_px * LINE_HEIGHT_EM;
 
   ctx.save();
   if (effective.wrap && !numeric) {
@@ -1426,6 +1532,383 @@ function paint_cell(
   }
 
   ctx.restore();
+}
+
+/** A cell's text and the box the Excel alignment painter lays it out in. */
+interface AlignedText {
+  readonly style: CellStyle;
+  /** The resolved alignment: General is already left, center or right. */
+  readonly align: CellAlign;
+  readonly value: CellScalar;
+  /** The text before it is fitted to the cell, a number in its format. */
+  readonly text: string;
+  readonly numberFormat: string | undefined;
+  readonly numberLocale: string | undefined;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  /** Where a filter header's text box ends; undefined for other cells. */
+  readonly textRight: number | undefined;
+  /** The empty cells Center Across Selection may cover: from `spillX`, `spillW` wide. */
+  readonly spillX: number;
+  readonly spillW: number;
+  readonly zoom: number;
+  readonly fontPx: number;
+}
+
+const DEGREES_PER_HALF_TURN = 180;
+/** A line that wrapped ends in the space it broke at; a paragraph's last line does not. */
+const WRAPPED_LINE_END = /\s$/;
+const WHITESPACE_RUN = /\s+/;
+
+/**
+ * Whether a cell's text wraps onto lines: Wrap text, or Justify or
+ * Distributed alignment, which Excel always lays out in lines.
+ */
+export function cellWrapsText(style: CellStyle): boolean {
+  return (
+    style.wrap === true ||
+    style.align === "justify" ||
+    style.align === "distributed" ||
+    style.verticalAlign === "justify" ||
+    style.verticalAlign === "distributed"
+  );
+}
+
+/**
+ * The box rotated or stacked cell text takes at the context's font, which
+ * row and column auto-fit make room for: a run turned by its angle, or the
+ * widest letter by one line per letter.
+ */
+export function turnedTextSize(
+  ctx: Ctx,
+  text: string,
+  rotation: CellTextRotation,
+  font_px: number,
+): { readonly width: number; readonly height: number } {
+  const line_height = font_px * LINE_HEIGHT_EM;
+  if (rotation === "vertical") {
+    let width = 0;
+    let count = 0;
+    for (const letter of text) {
+      width = Math.max(width, ctx.measureText(letter).width);
+      count += 1;
+    }
+    return { width, height: count * line_height };
+  }
+
+  let run = 0;
+  for (const line of text.split("\n")) run = Math.max(run, ctx.measureText(line).width);
+  const radians = (rotation * Math.PI) / DEGREES_PER_HALF_TURN;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  return { width: run * cos + line_height * sin, height: run * sin + line_height * cos };
+}
+
+/**
+ * Paints text with Excel's other alignment options: a rotation or stacked
+ * letters, lines spread by Justify or Distributed, Fill, Center Across
+ * Selection and Shrink to fit. A number never wraps.
+ */
+function paint_aligned_text(ctx: Ctx, state: PaintState, theme: Theme, cell: AlignedText): void {
+  const pad = cellPadding(cell.zoom);
+  const box_w = cell.textRight === undefined ? cell.w : cell.textRight + pad - cell.x;
+  const rotation = cell.style.textRotation;
+  const wraps = typeof cell.value !== "number" && cellWrapsText(cell.style);
+
+  ctx.save();
+  if (rotation === "vertical") paint_stacked_text(ctx, cell, box_w, wraps);
+  else if (rotation) paint_rotated_text(ctx, cell, box_w, wraps, rotation);
+  else if (wraps) paint_spread_lines(ctx, cell, box_w);
+  else paint_aligned_line(ctx, state, theme, cell, box_w);
+  ctx.restore();
+}
+
+/**
+ * The span text lays out in, between `box_x` and `box_x + box_w`: inside the
+ * cell padding, and an indent in from the edge the alignment starts from,
+ * both edges for Distributed.
+ */
+function text_span(
+  cell: AlignedText,
+  box_x: number,
+  box_w: number,
+): { readonly left: number; readonly width: number } {
+  const pad = cellPadding(cell.zoom);
+  const indent = indent_width(cell.style, cell.zoom);
+  const { align } = cell;
+  const left = box_x + pad + (align === "left" || align === "distributed" ? indent : 0);
+  const right = box_x + box_w - pad - (align === "right" || align === "distributed" ? indent : 0);
+  return { left, width: Math.max(0, right - left) };
+}
+
+/** Where a line of each alignment sits when it is not spread or repeated. */
+function line_align(align: CellAlign): "left" | "center" | "right" {
+  if (align === "right") return "right";
+  return align === "center" || align === "centerAcrossSelection" || align === "distributed"
+    ? "center"
+    : "left";
+}
+
+/**
+ * The top of the first of `count` lines and the distance from one line's top
+ * to the next. Vertical Justify puts the first line at the top and the last
+ * at the bottom; Distributed leaves the same space above, between and below
+ * the lines. A block that does not fit starts at the top, as elsewhere.
+ */
+function line_rows(
+  vertical: CellVerticalAlign | undefined,
+  y: number,
+  h: number,
+  count: number,
+  line_height: number,
+  zoom: number,
+): { readonly top: number; readonly step: number } {
+  const block = count * line_height;
+  const free = h - block;
+  if (free > 0 && vertical === "justify" && count > 1) {
+    const pad = Math.min(VERTICAL_TEXT_PAD * zoom, free / 2);
+    return { top: y + pad, step: (h - 2 * pad - line_height) / (count - 1) };
+  }
+
+  if (free > 0 && vertical === "distributed") {
+    const gap = free / (count + 1);
+    return { top: y + gap, step: line_height + gap };
+  }
+
+  const top = text_block_top(vertical === "justify" ? "top" : vertical, y, h, block, zoom);
+  return { top, step: line_height };
+}
+
+/**
+ * Draws the words of `line` from `left` to `left + width`, sharing the space
+ * between them out evenly. Draws nothing and returns false for one word.
+ */
+function fill_spread_line(
+  ctx: Ctx,
+  line: string,
+  left: number,
+  width: number,
+  cy: number,
+): boolean {
+  const words = line.trim().split(WHITESPACE_RUN);
+  if (words.length < 2) return false;
+
+  const widths = words.map((word) => ctx.measureText(word).width);
+  let words_width = 0;
+  for (const word_width of widths) words_width += word_width;
+  const gap = (width - words_width) / (words.length - 1);
+  ctx.textAlign = "left";
+  let word_x = left;
+  for (let index = 0; index < words.length; index++) {
+    ctx.fillText(words[index] ?? "", word_x, cy);
+    word_x += (widths[index] ?? 0) + gap;
+  }
+  return true;
+}
+
+/**
+ * Text in lines: Wrap text, Justify and Distributed. Justify spreads each
+ * line that wrapped to both edges, Distributed every line; vertical Justify
+ * and Distributed space the lines over the cell's height.
+ */
+function paint_spread_lines(ctx: Ctx, cell: AlignedText, box_w: number): void {
+  const { style, align, x, y, h, fontPx: font_px } = cell;
+  clip_cell(ctx, x, y, box_w, h);
+
+  const { left, width } = text_span(cell, x, box_w);
+  const line_height = font_px * LINE_HEIGHT_EM;
+  // As in paint_cell: a block taller than the cell starts at its top, so no
+  // line past the first one below the cell can show.
+  const lines = layout_text_lines_into(ctx, cell.text, width, Math.floor(h / line_height) + 1, []);
+  const rows = line_rows(style.verticalAlign, y, h, lines.length, line_height, cell.zoom);
+  const placed = line_align(align);
+  const decorated = style.underline === true || style.strikethrough === true;
+
+  for (let index = 0; index < lines.length; index++) {
+    const line_top = rows.top + index * rows.step;
+    if (line_top >= y + h) break;
+
+    const line = lines[index] ?? "";
+    const cy = line_top + line_height / 2;
+    const spread =
+      align === "distributed" ||
+      (align === "justify" && index < lines.length - 1 && WRAPPED_LINE_END.test(line));
+    if (spread && fill_spread_line(ctx, line, left, width, cy)) {
+      if (decorated) paint_decoration_run(ctx, style, left, width, cy, font_px);
+      continue;
+    }
+
+    fill_aligned_text(ctx, line, placed, left, width, cy, 0);
+    if (decorated) paint_text_decoration(ctx, style, line, placed, left, width, cy, font_px, 0);
+  }
+}
+
+/**
+ * One line of text. Fill repeats it across the cell; Center Across Selection
+ * centers it over the empty cells to its right that share the alignment;
+ * Shrink to fit draws text wider than the cell in the font size that fits.
+ */
+function paint_aligned_line(
+  ctx: Ctx,
+  state: PaintState,
+  theme: Theme,
+  cell: AlignedText,
+  box_w: number,
+): void {
+  const { style, align, value, x, y, w, h, zoom } = cell;
+  const across = align === "centerAcrossSelection";
+  const box_x = across ? cell.spillX : x;
+  const span_w = across ? cell.spillW : box_w;
+  clip_cell(ctx, box_x, y, span_w, h);
+
+  const { left, width } = text_span(cell, box_x, span_w);
+  let text = cell.text;
+  let font_px = cell.fontPx;
+  const run_width = style.shrinkToFit === true ? ctx.measureText(text).width : 0;
+  if (run_width > width) {
+    // The save in paint_aligned_text restores the font afterwards.
+    font_px = (font_px * width) / run_width;
+    ctx.font = fontFor(theme, { ...style, fontSize: font_px / zoom }, zoom, state.fontCache);
+  } else {
+    if (typeof value === "number") {
+      text = fitted_number_text(
+        ctx,
+        state,
+        value,
+        text,
+        cell.numberFormat,
+        cell.numberLocale,
+        width,
+      );
+    }
+
+    const unit_width = align === "fill" ? ctx.measureText(text).width : 0;
+    if (unit_width > 0) text = text.repeat(Math.max(1, Math.floor(width / unit_width)));
+  }
+
+  const vertical = style.verticalAlign;
+  const line_height = font_px * LINE_HEIGHT_EM;
+  const cy =
+    vertical === undefined || vertical === "middle" || vertical === "distributed"
+      ? y + h / 2
+      : text_block_top(vertical === "justify" ? "top" : vertical, y, h, line_height, zoom) +
+        line_height / 2;
+  const placed = line_align(align);
+  fill_aligned_text(ctx, text, placed, left, width, cy, 0);
+
+  // A centered run that leaves its cell hides the gridlines it crosses, as spilled text does.
+  if (across) {
+    const drawn_width = ctx.measureText(text).width;
+    const run_left = left + (width - drawn_width) / 2;
+    const span_left = Math.max(box_x, run_left);
+    const span_right = Math.min(box_x + span_w, run_left + drawn_width);
+    if (span_left < x || span_right > x + w) {
+      state.textSpans.push({ top: y, bottom: y + h, left: span_left, right: span_right });
+    }
+  }
+
+  if (style.underline || style.strikethrough) {
+    paint_text_decoration(ctx, style, text, placed, left, width, cy, font_px, 0);
+  }
+}
+
+/**
+ * Text at an angle. Its lines are laid out level, then turned about the
+ * middle of the box they turn into, and that box sits in the cell as level
+ * text would: left, right or centered, and at the top, middle or bottom.
+ */
+function paint_rotated_text(
+  ctx: Ctx,
+  cell: AlignedText,
+  box_w: number,
+  wraps: boolean,
+  degrees: number,
+): void {
+  const { style, align, x, y, h, zoom, fontPx: font_px } = cell;
+  clip_cell(ctx, x, y, box_w, h);
+
+  const radians = (degrees * Math.PI) / DEGREES_PER_HALF_TURN;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  const line_height = font_px * LINE_HEIGHT_EM;
+  const { left, width } = text_span(cell, x, box_w);
+  // Wrapped lines break where they would leave the cell: at its height for
+  // steep angles, at its width for shallow ones.
+  const room = sin > cos ? (h - 2 * VERTICAL_TEXT_PAD * zoom) / sin : width / cos;
+  const max_lines = Math.ceil((box_w + h) / line_height) + 1;
+  const lines = wraps
+    ? layout_text_lines_into(ctx, cell.text, Math.max(0, room), max_lines, [])
+    : [cell.text];
+
+  let block_w = 0;
+  for (const line of lines) block_w = Math.max(block_w, ctx.measureText(line).width);
+  const block_h = lines.length * line_height;
+  const turned_w = block_w * cos + block_h * sin;
+  const turned_h = block_w * sin + block_h * cos;
+  const turned_left =
+    align === "left"
+      ? left
+      : align === "right"
+        ? left + width - turned_w
+        : left + (width - turned_w) / 2;
+  const turned_top = text_block_top(style.verticalAlign, y, h, turned_h, zoom);
+  ctx.translate(turned_left + turned_w / 2, turned_top + turned_h / 2);
+  ctx.rotate(-radians);
+
+  const placed = align === "left" || align === "right" ? align : "center";
+  const decorated = style.underline === true || style.strikethrough === true;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? "";
+    const cy = (index + 0.5) * line_height - block_h / 2;
+    fill_aligned_text(ctx, line, placed, -block_w / 2, block_w, cy, 0);
+    if (decorated) {
+      paint_text_decoration(ctx, style, line, placed, -block_w / 2, block_w, cy, font_px, 0);
+    }
+  }
+}
+
+/**
+ * Vertical Text: one letter under the other, each centered in its column.
+ * Wrapped text starts a new column where the cell's height ends.
+ */
+function paint_stacked_text(ctx: Ctx, cell: AlignedText, box_w: number, wraps: boolean): void {
+  const { style, align, text, x, y, h, zoom, fontPx: font_px } = cell;
+  clip_cell(ctx, x, y, box_w, h);
+
+  let letters: string[];
+  if (MAY_HAVE_CLUSTERS.test(text)) {
+    grapheme_segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    letters = Array.from(grapheme_segmenter.segment(text), (part) => part.segment);
+  } else {
+    letters = text.split("");
+  }
+
+  const line_height = font_px * LINE_HEIGHT_EM;
+  const per_column = wraps
+    ? Math.max(1, Math.floor((h - 2 * VERTICAL_TEXT_PAD * zoom) / line_height))
+    : letters.length;
+  let column_w = 0;
+  for (const letter of letters) column_w = Math.max(column_w, ctx.measureText(letter).width);
+  const block_w = Math.ceil(letters.length / per_column) * column_w;
+  const block_h = Math.min(letters.length, per_column) * line_height;
+  const { left, width } = text_span(cell, x, box_w);
+  const block_left =
+    align === "left"
+      ? left
+      : align === "right"
+        ? left + width - block_w
+        : left + (width - block_w) / 2;
+  const top = text_block_top(style.verticalAlign, y, h, block_h, zoom);
+
+  ctx.textAlign = "center";
+  for (let index = 0; index < letters.length; index++) {
+    const cy = top + ((index % per_column) + 0.5) * line_height;
+    if (cy - line_height / 2 >= y + h) continue;
+    const column = Math.floor(index / per_column);
+    ctx.fillText(letters[index] ?? "", block_left + (column + 0.5) * column_w, cy);
+  }
 }
 
 /**

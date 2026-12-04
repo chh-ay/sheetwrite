@@ -757,6 +757,57 @@
   gap: var(--sheetwrite-space-4);
 }
 
+/* Alignment's Orientation, as Excel's: the Vertical Text button with its
+   letters stacked, the dial beside it, and the Degrees box under both. */
+.sheetwrite-format-cells-orientation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sheetwrite-space-3);
+}
+
+.sheetwrite-format-cells-orientation > .sheetwrite-dialog-field {
+  grid-column: 1 / -1;
+}
+
+.sheetwrite-format-cells-stacked {
+  height: auto;
+  min-height: calc(3 * var(--sheetwrite-control-height));
+  padding-block: var(--sheetwrite-space-2);
+  writing-mode: vertical-lr;
+  text-orientation: upright;
+}
+
+/* As tall as the Vertical Text button, its width from the view box. */
+.sheetwrite-format-cells-dial {
+  width: auto;
+  height: calc(3 * var(--sheetwrite-control-height));
+  color: var(--sheetwrite-color-ink);
+  cursor: pointer;
+  touch-action: none;
+  fill: currentColor;
+}
+
+.sheetwrite-format-cells-dial[data-off="true"] {
+  opacity: 0.4;
+}
+
+.sheetwrite-format-cells-dial-arc,
+.sheetwrite-format-cells-dial-pointer > path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.sheetwrite-format-cells-dial-arc {
+  stroke: var(--sheetwrite-color-muted);
+}
+
+.sheetwrite-format-cells-dial-pointer {
+  color: var(--sheetwrite-color-accent);
+  font-size: var(--sheetwrite-text-sm);
+}
+
 /* Font: Excel's Font, Font style and Size lists side by side; on a phone,
    Font over the other two. */
 .sheetwrite-format-cells-font {

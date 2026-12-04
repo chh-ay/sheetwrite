@@ -12,11 +12,13 @@ import {
 } from "./autofilter-commands.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import {
+  cellWrapsText,
   fontFor,
   intersectingMerges,
   layoutTextLines,
   mergeAnchorAt,
   prepareMergeIndex,
+  turnedTextSize,
 } from "./canvas-paint.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
 import {
@@ -26,7 +28,7 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
-import { EMPTY_STYLE } from "./cell-style-fields.js";
+import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
@@ -2941,17 +2943,19 @@ export class GridImpl implements Grid {
         if (!cell) continue;
         const { value, style } = cell;
         const text = cellScalarToText(value);
-        if (!style.wrap && !text.includes("\n")) continue;
+        const rotation = style.textRotation;
+        if (!rotation && !cellWrapsText(style) && !text.includes("\n")) continue;
         const width =
           merge_widths.get(row * sheet.columns.length + col) ?? sheet.columns[col]!.width;
         const font_size = style.fontSize ?? fallback_font_size;
         context.font = fontFor(this.content_theme, style);
-        const line_count = layoutTextLines(
-          context,
-          text,
-          Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING),
-        ).length;
-        required = Math.max(required, Math.ceil(line_count * font_size * 1.2 + 8));
+        const text_height = rotation
+          ? turnedTextSize(context, text, rotation, font_size).height
+          : layoutTextLines(context, text, Math.max(0, width - CELL_TEXT_HORIZONTAL_PADDING))
+              .length *
+            font_size *
+            1.2;
+        required = Math.max(required, Math.ceil(text_height + 8));
       }
       required_heights[required_index] = required;
     }
@@ -2965,6 +2969,8 @@ export class GridImpl implements Grid {
     target_offset: number,
     widths: Float64Array,
   ): void {
+    const fallback_font_size =
+      Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.content_theme.font)?.[1] ?? "") || 12;
     for (let row = view.rows.start; row < view.rows.end; row++) {
       for (let column_index = 0; column_index < columns.length; column_index++) {
         const col = columns[column_index]!;
@@ -2978,8 +2984,14 @@ export class GridImpl implements Grid {
           style.numberFormat ?? column.numberFormat,
           column.numberLocale,
         );
-        for (const line of text.split("\n")) {
-          width = Math.max(width, context.measureText(line).width + CELL_TEXT_HORIZONTAL_PADDING);
+        if (style.textRotation) {
+          const font_size = style.fontSize ?? fallback_font_size;
+          const turned = turnedTextSize(context, text, style.textRotation, font_size);
+          width = Math.max(width, turned.width + CELL_TEXT_HORIZONTAL_PADDING);
+        } else {
+          for (const line of text.split("\n")) {
+            width = Math.max(width, context.measureText(line).width + CELL_TEXT_HORIZONTAL_PADDING);
+          }
         }
         widths[target_offset + column_index] = width;
       }
@@ -3842,9 +3854,9 @@ export class GridImpl implements Grid {
           import("./dialog.js"),
           (dialogs, host) => dialogs.insertDeleteDialog(host, insert, wide).result,
         ),
-      formatCellsDialog: () =>
+      formatCellsDialog: (tab) =>
         this.open_dialog(import("./format-cells.js"), (dialogs, host) =>
-          dialogs.formatSelectionDialog(host, this.style_deps, this.theme.font, (preview) => {
+          dialogs.formatSelectionDialog(host, this.style_deps, this.theme.font, tab, (preview) => {
             this.format_preview = preview;
             this.read_windows.invalidateData();
             this.schedule_render();
@@ -4834,6 +4846,20 @@ export class GridImpl implements Grid {
       },
       setVerticalAlign: (vertical_align) =>
         this.style_actions.applyStyle({ verticalAlign: vertical_align }),
+      stepIndent: (direction) => {
+        const { indent = 0, align } = this.getFocusCellStyle();
+        const next = indent + direction;
+        if (next < 0 || next > MAX_CELL_INDENT) return;
+
+        // Excel's Increase Indent keeps Right and Distributed (Indent) and
+        // makes every other alignment Left (Indent).
+        const keeps_align = direction < 0 || align === "right" || align === "distributed";
+        this.style_actions.applyStyle(
+          keeps_align ? { indent: next || undefined } : { indent: next, align: "left" },
+        );
+      },
+      setTextRotation: (rotation) =>
+        this.style_actions.applyStyle({ textRotation: rotation || undefined }),
       toggleWrap: () => this.style_actions.applyStyle({ wrap: !this.getFocusCellStyle().wrap }),
       setNumberFormat: (code) => this.style_actions.applyStyle({ numberFormat: code ?? undefined }),
       stepDecimals: (direction) => {
