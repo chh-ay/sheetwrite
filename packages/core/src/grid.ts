@@ -1,6 +1,5 @@
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
-import { registerActiveCells, withActiveCells } from "./active-cells.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -50,15 +49,15 @@ import {
 import { DomOverlay } from "./dom-overlay.js";
 import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
-  ENGINE_LOAD_HINT,
   engineFailedError,
   engineGeneration,
   isEngineLoaded as isLoaded,
   loadEngine,
   onEngineFailure,
-  type SheetwriteEngine,
+  type EngineOptions,
   stopEngine,
 } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import {
   isSheetwriteError,
   normalizeSheetwriteError,
@@ -103,6 +102,8 @@ import {
   pivotDoubleClickAt,
   pivotEntryAt,
   pivotReferenceAt,
+  showChartElements,
+  showFormatChart,
   showPivotFields,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
@@ -128,6 +129,7 @@ import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
+import { registerSheetViews, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
@@ -429,6 +431,19 @@ function scale_font_px(font: string, zoom: number): string {
   );
 }
 
+/** `theme` with its row, header and font sizes scaled by `zoom`. */
+function zoomed_theme(theme: Theme, zoom: number): Theme {
+  return zoom === 1
+    ? theme
+    : {
+        ...theme,
+        rowHeight: theme.rowHeight * zoom,
+        headerHeight: theme.headerHeight * zoom,
+        rowHeaderWidth: theme.rowHeaderWidth * zoom,
+        font: scale_font_px(theme.font, zoom),
+      };
+}
+
 /** Default canvas theme used before CSS and explicit theme overrides. */
 export const DEFAULT_THEME: Theme = {
   font: "13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
@@ -467,8 +482,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
  * and the add-ons it installs.
  */
 export interface InitSheetwriteOptions {
-  /** Engine module; defaults to `@sheetwrite/wasm`. Pass `@sheetwrite/formulas` for the full engine. */
-  engine?: SheetwriteEngine;
+  /** Which engine families load with the engine; see {@link EngineOptions}. */
+  engine?: EngineOptions;
   /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
   source?: BufferSource | URL | string | Request | WebAssembly.Module;
   /**
@@ -485,18 +500,19 @@ export interface InitSheetwriteOptions {
 let addons: AddonRegistry | undefined;
 
 /**
- * Load one WASM engine and install add-ons before `createGrid`.
+ * Load the WASM engine and install add-ons before `createGrid`. Every
+ * function and pivot table computes; a family of functions loads when a
+ * formula first needs it, unless `engine.preload` names it.
  *
  * @example
  * ```ts
  * import { chartsAddon } from "@sheetwrite/charts";
  * import { initSheetwrite } from "@sheetwrite/core";
- * import * as formulas from "@sheetwrite/formulas";
  * import { xlsxAddon } from "@sheetwrite/xlsx";
  *
- * await initSheetwrite({ engine: formulas, addons: [chartsAddon(), xlsxAddon()] });
+ * await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
  * ```
- * @see /docs/start/choose-an-engine/
+ * @see /docs/start/engine-families/
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
@@ -630,7 +646,10 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
     throw new SheetwriteError(
       "initialization-required",
       "create-grid",
-      `Sheetwrite: await initSheetwrite() before createGrid(). ${ENGINE_LOAD_HINT}`,
+      errorMessage(
+        "grid-engine-initialization-required",
+        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
+      ),
     );
   }
 
@@ -702,7 +721,10 @@ export class GridImpl implements Grid {
         });
   private keyboard_policy: boolean | KeyboardOptions | ((e: KeyboardEvent) => boolean) = true;
   private keymap: Keymap;
+  /** The active sheet's zoom: its saved `Sheet.zoom` until zoomed here. */
   private zoom = 1;
+  /** Each sheet's zoom once it was zoomed in this grid; saves write it. */
+  private readonly sheet_zooms = new Map<SheetId, number>();
   private base_theme: Theme;
   /**
    * `base_theme` with the workbook default font as its font: what cells,
@@ -905,7 +927,7 @@ export class GridImpl implements Grid {
         throw new SheetwriteError(
           "invalid-argument",
           "create-grid",
-          `Sheetwrite: add-on "${name}" is not installed.`,
+          errorMessage("addon-not-installed", `Sheetwrite: add-on "${name}" is not installed.`),
           { context: { addon: name } },
         );
       }
@@ -965,8 +987,9 @@ export class GridImpl implements Grid {
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
+    this.zoom = this.saved_zoom(this.active_sheet);
     this.theme = this.with_adaptive_gutter(
-      this.content_theme,
+      zoomed_theme(this.content_theme, this.zoom),
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
 
@@ -1100,7 +1123,12 @@ export class GridImpl implements Grid {
               : new SheetwriteError(
                   "datasource-request-failed",
                   "datasource-request",
-                  error instanceof Error ? error.message : "Sheetwrite datasource-request failed",
+                  error instanceof Error
+                    ? errorMessage("datasource-request-error", `${error.message}`)
+                    : errorMessage(
+                        "datasource-request-failed-unknown",
+                        "Sheetwrite datasource-request failed",
+                      ),
                   { cause: error, context },
                 );
           for (const fn of this.listeners["datasource-error"]) {
@@ -1285,8 +1313,8 @@ export class GridImpl implements Grid {
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
     registerVisibleCells(this, () => this.visible_cells());
-    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell; it is view state.
-    registerActiveCells(this, () => this.active_cells());
+    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell and zoom; they are view state.
+    registerSheetViews(this, () => this.saved_views());
 
     this.actions = this.build_actions();
 
@@ -1586,6 +1614,7 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      onElements: (chart, anchor) => showChartElements(this, chart, anchor),
       onContextMenu: (chart, client_x, client_y) =>
         this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
       isHistoryShortcut: (event) => {
@@ -3649,19 +3678,22 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.committedPatches = 0;
   }
 
-  getRuntimeResourceSnapshot(
+  async getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot {
+  ): Promise<RuntimeResourceSnapshot> {
     if (!this.loadable) {
       throw new SheetwriteError(
         "unavailable",
         "resource-diagnostics",
-        "Runtime resource diagnostics require a SheetwriteStore",
+        errorMessage(
+          "resource-diagnostics-need-store",
+          "Runtime resource diagnostics require a SheetwriteStore",
+        ),
       );
     }
-    const store = this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
+    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
     return createRuntimeResourceSnapshot({
       operation,
       phase,
@@ -3681,8 +3713,10 @@ export class GridImpl implements Grid {
     )
       return;
 
-    if (reset) this.sheet_views.clear();
-    else {
+    if (reset) {
+      this.sheet_views.clear();
+      this.sheet_zooms.clear();
+    } else {
       this.sheet_views.set(this.active_sheet, {
         selection: this.getSelection(),
         active: this.getActiveSheetCell(),
@@ -3700,6 +3734,12 @@ export class GridImpl implements Grid {
     this.active_sheet = id;
     this.active_sheet_cache = null;
     const sheet = this.sheet();
+    // Each sheet shows at its own zoom, as in Excel.
+    const zoom = this.saved_zoom(id);
+    if (zoom !== this.zoom) {
+      this.zoom = zoom;
+      this.apply_zoomed_theme();
+    }
     this.displayed_hidden_rows = new Set(sheet.hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(id) ?? false;
 
@@ -3756,15 +3796,27 @@ export class GridImpl implements Grid {
     return { kind: "cell", addr: { sheet: id, row: 0, col: this.first_col() } };
   }
 
-  /** Each shown sheet's active cell, as sheet rows, for a save (see `registerActiveCells`). */
-  private active_cells(): Map<SheetId, { row: number; col: number }> {
-    const cells = new Map<SheetId, { row: number; col: number }>();
+  /** Each shown sheet's active cell (as sheet rows) and zoom, for a save (see `registerSheetViews`). */
+  private saved_views(): Map<
+    SheetId,
+    { activeCell?: { row: number; col: number }; zoom?: number }
+  > {
+    const views = new Map<SheetId, { activeCell?: { row: number; col: number }; zoom?: number }>();
     for (const [id, view] of this.sheet_views) {
-      if (view.active) cells.set(id, { row: view.active.row, col: view.active.col });
+      if (view.active)
+        views.set(id, { activeCell: { row: view.active.row, col: view.active.col } });
     }
     const current = this.getActiveSheetCell();
-    if (current) cells.set(this.active_sheet, { row: current.row, col: current.col });
-    return cells;
+    if (current)
+      views.set(this.active_sheet, { activeCell: { row: current.row, col: current.col } });
+    for (const [id, zoom] of this.sheet_zooms) views.set(id, { ...views.get(id), zoom });
+    return views;
+  }
+
+  /** The zoom `id` shows at: the one it was zoomed to here, else the one it was saved with. */
+  private saved_zoom(id: SheetId): number {
+    const saved = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id)?.zoom;
+    return this.sheet_zooms.get(id) ?? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, saved ?? 1));
   }
 
   getActiveSheet(): SheetId {
@@ -4529,14 +4581,17 @@ export class GridImpl implements Grid {
       throw new SheetwriteError(
         "unavailable",
         "store",
-        "Sheetwrite: the injected Store does not support snapshot export",
+        errorMessage(
+          "store-snapshot-export-unsupported",
+          "Sheetwrite: the injected Store does not support snapshot export",
+        ),
       );
     }
-    // The grid's own view state: the sheet it shows and each sheet's active cell.
+    // The grid's own view state: the sheet it shows and each sheet's active cell and zoom.
     return {
       ...snapshot,
       workbook: { ...snapshot.workbook, activeSheet: this.active_sheet },
-      sheets: withActiveCells(this, snapshot.sheets),
+      sheets: withSheetViews(this, snapshot.sheets),
     };
   }
 
@@ -4597,6 +4652,7 @@ export class GridImpl implements Grid {
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
     if (next === this.zoom) return;
     this.zoom = next;
+    this.sheet_zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
     this.notes?.hideCard();
   }
@@ -4612,19 +4668,10 @@ export class GridImpl implements Grid {
    */
   private apply_zoomed_theme(): void {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    const base = this.content_theme;
-    const z = this.zoom;
-    const scaled =
-      z === 1
-        ? base
-        : {
-            ...base,
-            rowHeight: base.rowHeight * z,
-            headerHeight: base.headerHeight * z,
-            rowHeaderWidth: base.rowHeaderWidth * z,
-            font: scale_font_px(base.font, z),
-          };
-    this.theme = this.with_adaptive_gutter(scaled, this.sheet().rowCount);
+    this.theme = this.with_adaptive_gutter(
+      zoomed_theme(this.content_theme, this.zoom),
+      this.sheet().rowCount,
+    );
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
     this.object_layer?.setTheme(this.theme);
@@ -5030,6 +5077,13 @@ export class GridImpl implements Grid {
     else this.pending_chart = id;
   }
 
+  getSelectedChart(): ChartRef | null {
+    if (this.object_layer) return this.object_layer.selected;
+    return this.pending_chart === null
+      ? null
+      : { sheet: this.active_sheet, id: this.pending_chart };
+  }
+
   /**
    * A chart's right-click menu. Edit chart does what Enter does; a read-only
    * grid can open the chart's panel but not delete the chart.
@@ -5043,6 +5097,13 @@ export class GridImpl implements Grid {
         onClick: () => {
           for (const fn of this.listeners["chart-activate"]) fn(chart);
         },
+      },
+      {
+        id: "formatChartArea",
+        label: "Format Chart Area…",
+        icon: "formatChartArea",
+        visible: () => !this.read_only,
+        onClick: () => showFormatChart(this, chart),
       },
       { action: "separator" },
       {

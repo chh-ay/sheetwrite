@@ -959,6 +959,8 @@ describe("cut and paste", () => {
       when: { kind: "formula" as const, source: "=A1>B1" },
       style: { bold: true },
     };
+    // One rule over A1:A3 in the block and A20:A22 outside it.
+    const split = { ...format, ranges: [range("s1", 19, 0, 21, 0)], style: { italic: true } };
     const rule = (id: string, at: Range, values: number[]): DocumentOp => ({
       op: "setValidationRule",
       sheet: "s1",
@@ -967,7 +969,7 @@ describe("cut and paste", () => {
     h.apply([
       rule("moved", range("s1", 0, 0, 2, 0), [1, 2, 3, 4]),
       rule("replaced", range("s1", 9, 2, 9, 2), [5]),
-      { op: "setSheetMeta", sheet: "s1", patch: { conditionalFormats: [format] } },
+      { op: "setSheetMeta", sheet: "s1", patch: { conditionalFormats: [format, split] } },
     ]);
 
     // A1:B5 lands on C10:D14.
@@ -981,6 +983,11 @@ describe("cut and paste", () => {
     ]);
     expect(moved.conditionalFormats).toEqual([
       { ...format, range: range("s1", 9, 2, 11, 2), when: { kind: "formula", source: "=C10>D10" } },
+      {
+        ...split,
+        range: range("s1", 9, 2, 11, 2),
+        when: { kind: "formula", source: "=C10>D10" },
+      },
     ]);
 
     h.document.undo();
@@ -993,7 +1000,7 @@ describe("cut and paste", () => {
       ["moved", range("s1", 0, 0, 2, 0)],
       ["replaced", range("s1", 9, 2, 9, 2)],
     ]);
-    expect(restored.conditionalFormats).toEqual([format]);
+    expect(restored.conditionalFormats).toEqual([format, split]);
   });
 
   it("does not paste values after a cut, as Excel greys out Paste Special", async () => {
@@ -1188,18 +1195,21 @@ describe("Paste Special", () => {
 
     expect(await h.paste(10, 0)).toBe("done");
     expect(meta().notes?.find((note) => note.addr.row === 10)?.text).toBe("Source");
-    // A10:A12's rule gives up A11, which takes the copied rule.
+    // A10:A12's rule gives up A11, which takes the copied rule, and keeps
+    // A10 and A12 as one rule, as Excel's Applies to becomes A10,A12.
     expect(
-      meta().conditionalFormats?.map((format) => [format.range.start.row, format.range.end.row]),
+      meta().conditionalFormats?.map((format) => [
+        [format.range.start.row, format.range.end.row],
+        format.ranges?.map((area) => [area.start.row, area.end.row]),
+      ]),
     ).toEqual([
-      [0, 0],
-      [9, 9],
-      [11, 11],
-      [10, 10],
+      [[0, 0], undefined],
+      [[9, 9], [[11, 11]]],
+      [[10, 10], undefined],
     ]);
 
     expect(await h.pasteSpecial({ paste: "allMergingConditionalFormats" }, 9, 0)).toBe("done");
-    expect(meta().conditionalFormats?.length).toBe(5);
+    expect(meta().conditionalFormats?.length).toBe(4);
 
     // With `ask`, the dialog chooses; Cancel pastes nothing.
     expect(await h.pasteSpecial({ ask: true }, 15, 0)).toBe("empty");

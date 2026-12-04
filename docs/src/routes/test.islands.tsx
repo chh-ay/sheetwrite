@@ -12,6 +12,7 @@ const FIXTURES: readonly { name: string; control: ActivationControl }[] = [
   { name: "link", control: "link" },
   { name: "checkbox", control: "checkbox" },
   { name: "text", control: "text" },
+  { name: "select", control: "select" },
 ];
 
 /** Interaction islands for test/browser/island-activation.spec.ts; not linked from the site. */

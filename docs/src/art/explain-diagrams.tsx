@@ -109,26 +109,26 @@ export function SortModesDiagram() {
   );
 }
 
-/** Functions: what runs in both engines, and what runs in the full engine only. */
-export function FunctionEnginesDiagram() {
+/** Functions: which run in the primary module, and which load with a family. */
+export function FunctionFamiliesDiagram() {
   return (
     <TileFigure
       columns={2}
-      note="The full engine contains everything in the default engine."
+      note="A formula whose family is still loading shows `#LOADING!`, then calculates."
       text={{
         title: "Where the functions run",
         description:
-          "The full engine, @sheetwrite/formulas, contains everything in the default engine, @sheetwrite/wasm. LOOKUP, TRIMRANGE, the information functions and the new math functions run in both. Engineering, financial, the Excel 2007 statistics names, byte text and GETPIVOTDATA run in the full engine only.",
+          "Every function runs in @sheetwrite/wasm. LOOKUP and the information functions are in its primary module. The engineering and financial functions, the Excel 2007 statistics names, byte text, the new math functions and GETPIVOTDATA are in the engineering, finance, stats, text, math and pivot families, which load the first time a formula calls them.",
       }}
       tiles={[
         {
-          eyebrow: "Both engines",
+          eyebrow: "Primary module",
           title: "@sheetwrite/wasm",
-          lines: ["LOOKUP, TRIMRANGE,", "information, new math"],
+          lines: ["LOOKUP, information"],
         },
         {
-          eyebrow: "Full engine only",
-          title: "@sheetwrite/formulas",
+          eyebrow: "Engine families",
+          title: "On first use",
           lines: ["Engineering, finance, Excel 2007", "statistics, byte text, GETPIVOTDATA"],
           tone: "accent",
         },
@@ -162,31 +162,31 @@ export function VersionsDiagram() {
   );
 }
 
-/** Formulas: either engine package, selected once, then the grid calculates with it. */
+/** Formulas: one engine, its families loading on first use, then the grid calculates. */
 export function EngineApiDiagram() {
   return (
     <MergeFigure
       sources={[
-        { title: "@sheetwrite/wasm", lines: ["The default engine"] },
-        { title: "@sheetwrite/formulas", lines: ["Same engine, full set"] },
+        { title: "@sheetwrite/wasm", lines: ["Primary module"] },
+        { title: "Engine families", lines: ["Load on first use"] },
       ]}
       steps={[
         {
-          title: "Select",
-          code: ["initSheetwrite({ engine })"],
+          title: "Initialize",
+          code: ["initSheetwrite()"],
           lines: ["Once, before the first grid"],
           tone: "accent",
         },
         {
           title: "Create the grid",
           code: ["createGrid(host, { workbook })"],
-          lines: ["Calculates with that engine"],
+          lines: ["Every function calculates"],
         },
       ]}
       text={{
-        title: "Two engines, one API",
+        title: "One engine, loaded by family",
         description:
-          "@sheetwrite/wasm is the default engine; @sheetwrite/formulas is the same engine with the full function set. Pass one to initSheetwrite once, before you create a grid; the grid then calculates with it.",
+          "@sheetwrite/wasm is the one formula engine. initSheetwrite loads its primary module once, before you create a grid; each family of functions loads the first time a formula needs it, and the grid then calculates every function.",
       }}
     />
   );

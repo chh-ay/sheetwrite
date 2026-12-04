@@ -4,7 +4,8 @@
  * building the encoded text.
  */
 
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import { utf8CodePointBytes, utf8CodePointUnits } from "./utf8.js";
 
 /** Keys from the root to a value: numbers index arrays, strings name object fields. */
@@ -593,7 +594,7 @@ export class JsonByteLengthError extends SheetwriteError {
 
   constructor(
     code: "payload-limit" | "invalid-operations",
-    message: string,
+    message: string | SheetwriteErrorMessage,
     readonly actual?: number,
     readonly limit?: number,
   ) {
@@ -616,7 +617,15 @@ export function boundedJsonByteLength(
   if (issue === undefined) return bytes;
 
   if (issue.kind === "limit") {
-    throw new JsonByteLengthError("payload-limit", issue.message, bytes, limit);
+    throw new JsonByteLengthError(
+      "payload-limit",
+      errorMessage("json-payload-limit-exceeded", `Encoded JSON exceeds the ${limit} byte limit`),
+      bytes,
+      limit,
+    );
   }
-  throw new JsonByteLengthError("invalid-operations", issue.message);
+  throw new JsonByteLengthError(
+    "invalid-operations",
+    errorMessage("json-value-invalid", `${issue.message}`),
+  );
 }

@@ -1,5 +1,4 @@
 import { createGrid, type Grid, initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
 import "@sheetwrite/core/styles.css";
 
@@ -453,7 +452,12 @@ function report(next: string, result = ""): void {
 async function start(): Promise<void> {
   const run = SCENARIOS[scenario];
   if (run === undefined) throw new Error(`Unknown scenario: ${scenario}`);
-  await initSheetwrite({ engine: formulas, source: "/formulas.wasm", addons: [chartsAddon()] });
+  // Every family loads up front, so no scenario times a family arriving.
+  await initSheetwrite({
+    engine: { preload: "all" },
+    source: "/engine.wasm",
+    addons: [chartsAddon()],
+  });
   run_button.addEventListener("click", () => {
     run_button.disabled = true;
     set_status("running");

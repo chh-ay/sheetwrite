@@ -3,8 +3,7 @@
 // conditional formats in place of their own; Paste Special's "All merging
 // conditional formats" keeps the target's rules beside the copied ones.
 
-import { shiftA1Refs } from "./a1.js";
-import { mapPredicateFormulas } from "./conditional-format.js";
+import { ruleAreas, ruleOverAreas } from "./conditional-format.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { ConditionalFormatRule } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -21,14 +20,16 @@ export interface CopiedNote {
 }
 
 /**
- * The part of a conditional format's range inside a copied block: first and
- * last row and column as offsets from the block's top-left. A formula rule is
- * re-anchored at the part's own top-left.
+ * The parts of a conditional format's areas inside a copied block, each as
+ * first and last row and column offsets from the block's top-left. Its
+ * formulas are written for the first part's top-left.
  */
 export interface CopiedConditionalFormat {
-  readonly rule: Omit<ConditionalFormatRule, "range">;
-  readonly rows: readonly [number, number];
-  readonly cols: readonly [number, number];
+  readonly rule: Omit<ConditionalFormatRule, "range" | "ranges">;
+  readonly areas: ReadonlyArray<{
+    readonly rows: readonly [number, number];
+    readonly cols: readonly [number, number];
+  }>;
 }
 
 /**
@@ -61,15 +62,8 @@ function bounds_of(range: Range): Bounds {
   };
 }
 
-/** A rule cut down to `part` of its range; its formulas follow its new top-left. */
-function rule_part(rule: ConditionalFormatRule, from: Bounds, part: Bounds, sheet: SheetId) {
-  return {
-    ...rule,
-    when: mapPredicateFormulas(rule.when, (source) =>
-      shiftA1Refs(source, part.r0 - from.r0, part.c0 - from.c0),
-    ),
-    range: { sheet, start: { row: part.r0, col: part.c0 }, end: { row: part.r1, col: part.c1 } },
-  };
+function range_of(sheet: SheetId, part: Bounds): Range {
+  return { sheet, start: { row: part.r0, col: part.c0 }, end: { row: part.r1, col: part.c1 } };
 }
 
 export function copyNotes(sheet: Sheet, block: Range): CopiedNote[] {
@@ -90,24 +84,34 @@ export function copyNotes(sheet: Sheet, block: Range): CopiedNote[] {
 
 export function copyConditionalFormats(sheet: Sheet, block: Range): CopiedConditionalFormat[] {
   const b = bounds_of(block);
-  const parts: CopiedConditionalFormat[] = [];
+  const copied: CopiedConditionalFormat[] = [];
   for (const rule of sheet.conditionalFormats ?? []) {
-    const r = bounds_of(rule.range);
-    const part = {
-      r0: Math.max(r.r0, b.r0),
-      c0: Math.max(r.c0, b.c0),
-      r1: Math.min(r.r1, b.r1),
-      c1: Math.min(r.c1, b.c1),
-    };
-    if (part.r0 > part.r1 || part.c0 > part.c1) continue;
-    const { range: _, ...cut } = rule_part(rule, r, part, block.sheet);
-    parts.push({
-      rule: cut,
-      rows: [part.r0 - b.r0, part.r1 - b.r0],
-      cols: [part.c0 - b.c0, part.c1 - b.c0],
+    const parts: Bounds[] = [];
+    for (const area of ruleAreas(rule)) {
+      const r = bounds_of(area);
+      const part = {
+        r0: Math.max(r.r0, b.r0),
+        c0: Math.max(r.c0, b.c0),
+        r1: Math.min(r.r1, b.r1),
+        c1: Math.min(r.c1, b.c1),
+      };
+      if (part.r0 <= part.r1 && part.c0 <= part.c1) parts.push(part);
+    }
+    if (parts.length === 0) continue;
+    const cut = ruleOverAreas(
+      rule,
+      parts.map((part) => range_of(block.sheet, part)),
+    )!;
+    const { range: _, ranges: __, ...copied_rule } = cut;
+    copied.push({
+      rule: copied_rule,
+      areas: parts.map((part) => ({
+        rows: [part.r0 - b.r0, part.r1 - b.r0],
+        cols: [part.c0 - b.c0, part.c1 - b.c0],
+      })),
     });
   }
-  return parts;
+  return copied;
 }
 
 /**
@@ -178,8 +182,8 @@ export function notePastePatches(
 /**
  * The area's cells take the copied conditional formats. The target's own
  * rules leave the area (a rule that covers part of it keeps the rest of its
- * range, in up to four pieces), unless `merge` keeps them, as Excel's "All
- * merging conditional formats" does.
+ * areas, cut into up to four pieces each), unless `merge` keeps them, as
+ * Excel's "All merging conditional formats" does.
  */
 export function conditionalFormatPastePatches(
   sheet: Sheet,
@@ -197,26 +201,31 @@ export function conditionalFormatPastePatches(
   };
   const rules: ConditionalFormatRule[] = [];
   for (const rule of existing) {
-    if (merge || !rangesIntersect(rule.range, hole)) {
+    const areas = ruleAreas(rule);
+    if (merge || !areas.some((covered) => rangesIntersect(covered, hole))) {
       rules.push(rule);
       continue;
     }
-    // The rest of the range around the hole, as validation rules split.
-    const from = bounds_of(rule.range);
-    for (const piece of subtractRanges(rule.range, [hole])) {
-      rules.push(rule_part(rule, from, bounds_of(piece), area.sheet));
-    }
+    // The rest of each area around the hole, as validation rules split.
+    const kept = ruleOverAreas(
+      rule,
+      areas.flatMap((covered) =>
+        rangesIntersect(covered, hole) ? subtractRanges(covered, [hole]) : [covered],
+      ),
+    );
+    if (kept) rules.push(kept);
   }
   for (const copy of copies_of(block, area)) {
     for (const part of parts) {
-      const at = placed(part.rows, part.cols, area, copy);
+      const placed_areas = part.areas.map((copied) =>
+        range_of(area.sheet, placed(copied.rows, copied.cols, area, copy)),
+      );
+      const [first, ...rest] = placed_areas;
+      if (!first) continue;
       rules.push({
         ...part.rule,
-        range: {
-          sheet: area.sheet,
-          start: { row: at.r0, col: at.c0 },
-          end: { row: at.r1, col: at.c1 },
-        },
+        range: first,
+        ...(rest.length > 0 ? { ranges: rest } : {}),
       });
     }
   }

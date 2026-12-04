@@ -1,6 +1,5 @@
 ---
 "@sheetwrite/wasm": patch
-"@sheetwrite/formulas": patch
 ---
 
 Formulas coerce values as Excel does in more places:

@@ -472,7 +472,7 @@ interface SyncPendingQueueLimits
 
 class SyncProtocolError
   class SyncProtocolError extends SheetwriteError {
-    constructor(code: SyncProtocolErrorCode, message: string, options?: ErrorOptions);
+    constructor(code: SyncProtocolErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
     code: SyncProtocolErrorCode;
     name: "SyncProtocolError"
   }

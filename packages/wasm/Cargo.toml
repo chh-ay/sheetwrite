@@ -14,8 +14,8 @@ name = "sheetwrite_wasm"
 default = ["formula-engine"]
 formula-engine = []
 analysis = ["formula-engine", "host-functions", "dep:regex-lite"]
-# Formulas that call JavaScript functions the host registers. Only the full
-# engine (`@sheetwrite/formulas`, built with `analysis`) carries it.
+# Formulas that call JavaScript functions the host registers. The published
+# engine is built with `analysis`, so it carries them.
 host-functions = ["formula-engine"]
 
 [dependencies]

@@ -1,12 +1,10 @@
 /**
  * Paged storage operations: local edits, their acknowledgement, clean-page
- * eviction and range reads through formulas. One engine per process; each
- * sample uses a fresh store, and setup stays outside the timed interval.
+ * eviction and range reads through formulas. Each sample uses a fresh store,
+ * and setup and the resource snapshot stay outside the timed interval.
  *
- *   bun run src/paged-storage-bench.ts [--engine wasm|formulas] [--samples N] [--output path]
+ *   bun run src/paged-storage-bench.ts [--samples N] [--output path]
  */
-import * as formulas from "@sheetwrite/formulas";
-import * as wasm from "@sheetwrite/wasm";
 
 import { getEngine } from "../../packages/core/src/engine.js";
 import {
@@ -61,7 +59,6 @@ export interface PagedStorageCaseResult {
 }
 
 export interface PagedStorageResult {
-  readonly engine: "wasm" | "formulas";
   readonly samples: number;
   readonly cases: Readonly<Record<PagedStorageCase, PagedStorageCaseResult>>;
 }
@@ -119,8 +116,9 @@ function scattered_edits(count: number, rows: number, value: number): DocumentOp
   }));
 }
 
-function retained_bytes(store: SheetwriteStore): number {
-  return store.getRuntimeResourceSnapshot("edit", "settled").wasm.allocatedCapacityBytes;
+async function retained_bytes(store: SheetwriteStore): Promise<number> {
+  const snapshot = await store.getRuntimeResourceSnapshot("edit", "settled");
+  return snapshot.wasm.allocatedCapacityBytes;
 }
 
 function apply_all(store: SheetwriteStore, patches: DocumentOp[]): void {
@@ -133,7 +131,7 @@ interface Sample {
   readonly retainedBytes: number;
 }
 
-function edit_sample(cells: number): Sample {
+async function edit_sample(cells: number): Promise<Sample> {
   const store = paged_store(CHUNK_ROWS, CACHE_BYTES);
   const patches = scattered_edits(cells, ROWS, 1);
 
@@ -142,12 +140,12 @@ function edit_sample(cells: number): Sample {
   const ms = now() - started;
 
   if (store.getPagedStats("s1").dirtyCells !== cells) throw new Error("edits were not kept");
-  const bytes = retained_bytes(store);
+  const bytes = await retained_bytes(store);
   store.dispose();
   return { ms, retainedBytes: bytes };
 }
 
-function acknowledge_sample(): Sample {
+async function acknowledge_sample(): Promise<Sample> {
   const store = paged_store(CHUNK_ROWS, CACHE_BYTES);
   const patches = scattered_edits(EDIT_CELLS, ROWS, 1);
   apply_all(store, patches);
@@ -157,7 +155,7 @@ function acknowledge_sample(): Sample {
   const ms = now() - started;
 
   if (store.getPagedStats("s1").dirtyCells !== 0) throw new Error("acknowledgement left edits");
-  const bytes = retained_bytes(store);
+  const bytes = await retained_bytes(store);
   store.dispose();
   return { ms, retainedBytes: bytes };
 }
@@ -169,7 +167,7 @@ const eviction_page_bytes =
   EVICTION_CHUNK_ROWS * (1 + Float64Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT) +
   BigUint64Array.BYTES_PER_ELEMENT;
 
-function eviction_sample(): Sample {
+async function eviction_sample(): Promise<Sample> {
   const store = paged_store(EVICTION_CHUNK_ROWS, EVICTION_RETAINED_PAGES * eviction_page_bytes);
   apply_all(store, scattered_edits(EDIT_CELLS, ROWS, 1));
 
@@ -181,7 +179,7 @@ function eviction_sample(): Sample {
   if (stats.chunks !== EVICTION_RETAINED_PAGES) {
     throw new Error(`eviction kept ${stats.chunks} pages`);
   }
-  const bytes = retained_bytes(store);
+  const bytes = await retained_bytes(store);
   store.dispose();
   return { ms, retainedBytes: bytes };
 }
@@ -196,7 +194,7 @@ const RANGE_FORMULAS = [
 ];
 const FORMULA_ROW = RANGE_ROWS + 1;
 
-function range_read_sample(): Sample {
+async function range_read_sample(): Promise<Sample> {
   const store = paged_store(CHUNK_ROWS, CACHE_BYTES);
   load_rows(store, range_pages, LOAD_PAGE_ROWS);
   apply_all(store, scattered_edits(RANGE_DIRTY_CELLS, RANGE_ROWS, 7));
@@ -221,12 +219,12 @@ function range_read_sample(): Sample {
   if (typeof before !== "number" || typeof after !== "number" || after === before) {
     throw new Error("range formulas did not recalculate");
   }
-  const bytes = retained_bytes(store);
+  const bytes = await retained_bytes(store);
   store.dispose();
   return { ms, retainedBytes: bytes };
 }
 
-const SAMPLERS: Readonly<Record<PagedStorageCase, () => Sample>> = {
+const SAMPLERS: Readonly<Record<PagedStorageCase, () => Promise<Sample>>> = {
   edit: () => edit_sample(EDIT_CELLS),
   "isolated-edit": () => edit_sample(ISOLATED_EDIT_CELLS),
   acknowledge: acknowledge_sample,
@@ -234,14 +232,17 @@ const SAMPLERS: Readonly<Record<PagedStorageCase, () => Sample>> = {
   "range-read": range_read_sample,
 };
 
-function measure(sampler: () => Sample, samples: number): PagedStorageCaseResult {
-  for (let warmup = 0; warmup < WARMUP_SAMPLES; warmup++) sampler();
+async function measure(
+  sampler: () => Promise<Sample>,
+  samples: number,
+): Promise<PagedStorageCaseResult> {
+  for (let warmup = 0; warmup < WARMUP_SAMPLES; warmup++) await sampler();
 
   const samples_ms: number[] = [];
   let last: Sample | undefined;
   for (let sample = 0; sample < samples; sample++) {
     Bun.gc(true);
-    last = sampler();
+    last = await sampler();
     samples_ms.push(last.ms);
   }
 
@@ -254,32 +255,25 @@ function measure(sampler: () => Sample, samples: number): PagedStorageCaseResult
   };
 }
 
-export async function runPagedStorageBench(
-  engine: "wasm" | "formulas",
-  samples: number,
-): Promise<PagedStorageResult> {
-  await initSheetwrite({ engine: engine === "formulas" ? formulas : wasm });
+export async function runPagedStorageBench(samples: number): Promise<PagedStorageResult> {
+  await initSheetwrite();
 
-  const cases = Object.fromEntries(
-    PAGED_STORAGE_CASES.map((name) => [name, measure(SAMPLERS[name], samples)]),
-  ) as Record<PagedStorageCase, PagedStorageCaseResult>;
-  return { engine, samples, cases };
+  const cases: Partial<Record<PagedStorageCase, PagedStorageCaseResult>> = {};
+  for (const name of PAGED_STORAGE_CASES) cases[name] = await measure(SAMPLERS[name], samples);
+  return { samples, cases: cases as Record<PagedStorageCase, PagedStorageCaseResult> };
 }
 
 if (import.meta.main) {
-  const engine = optionValue(process.argv, "--engine") ?? "wasm";
-  if (engine !== "wasm" && engine !== "formulas") throw new Error("--engine is wasm or formulas");
-
   const samples = Number(optionValue(process.argv, "--samples") ?? DEFAULT_SAMPLES);
   if (!Number.isInteger(samples) || samples <= 0)
     throw new Error("--samples is a positive integer");
 
-  const result = await runPagedStorageBench(engine, samples);
+  const result = await runPagedStorageBench(samples);
   const output_path = optionValue(process.argv, "--output");
   if (output_path !== undefined)
     await Bun.write(output_path, `${JSON.stringify(result, null, 2)}\n`);
 
-  console.log(`| ${engine} case | median ms | p95 ms | retained MiB |`);
+  console.log("| case | median ms | p95 ms | retained MiB |");
   console.log("|---|---:|---:|---:|");
   for (const name of PAGED_STORAGE_CASES) {
     const { stat, retainedBytes: bytes } = result.cases[name];

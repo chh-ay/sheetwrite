@@ -47,7 +47,7 @@ What should happen.
 What happens instead. Paste errors or output in a code block.
 
 ## Environment
-Sheetwrite packages and versions, engine (`@sheetwrite/wasm` or `@sheetwrite/formulas`), framework, browser or Node, bundler.
+Sheetwrite packages and versions, framework, browser or Node, bundler.
 
 ## Workaround (if any)
 ```

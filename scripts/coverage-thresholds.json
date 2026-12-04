@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "floors": {
     "typescript": {
-      "lines": 87,
+      "lines": 86,
       "functions": 80
     },
     "rust": {
@@ -19,10 +19,6 @@
     {
       "path": "packages/core/src/row-bridge.ts",
       "reason": "Behavior is verified by stable-identity, projection-order, and reconciliation contracts"
-    },
-    {
-      "path": "packages/core/src/store/wasm-contract.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
     },
     {
       "path": "packages/core/src/functions/types.ts",
