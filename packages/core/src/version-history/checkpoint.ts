@@ -48,6 +48,7 @@ const WORKBOOK_FIELDS = {
   namedRanges: true,
   xlsxSource: true,
   calculation: true,
+  defaultFont: true,
   dataModel: true,
   queries: true,
   externalLinks: true,

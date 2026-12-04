@@ -570,6 +570,7 @@ describe("checkpoint content addressing", () => {
           },
         ],
       },
+      { defaultFont: { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 } },
     ];
 
     for (const field of fields) {

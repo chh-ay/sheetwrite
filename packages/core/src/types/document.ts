@@ -239,6 +239,19 @@ export interface CalculationSettings {
   maxChange: number;
 }
 
+/**
+ * The workbook's default font: the font of Excel's Normal cell style. Cells
+ * without their own font family or size use it, on screen and in XLSX files.
+ * A workbook without one paints those cells in `Theme.font` and saves them
+ * as Calibri 11.
+ */
+export interface WorkbookFont {
+  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  fontFamily: string;
+  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  fontSize: number;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -251,6 +264,8 @@ export interface Workbook {
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
+  /** Font of cells without their own family or size; absent means `Theme.font`. */
+  defaultFont?: WorkbookFont;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -820,6 +835,8 @@ export interface WorkbookSnapshot {
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;
+    /** Font of cells without their own family or size; omitted when the workbook has none. */
+    defaultFont?: WorkbookFont;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */

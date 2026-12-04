@@ -2261,6 +2261,30 @@ function validate_calculation_shape(
   }
 }
 
+/** A workbook default font names a family a cell style could name, at a size it can draw. */
+function validate_default_font_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const font = record_at(value, path, errors);
+  if (!font) return;
+
+  const font_family = ownValue(font, "fontFamily");
+  if (typeof font_family !== "string" || !isCellFontFamily(font_family)) {
+    invalid(
+      errors,
+      `${path}.fontFamily`,
+      `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
+    );
+  }
+
+  const font_size = ownValue(font, "fontSize");
+  if (!finite_number(font_size) || font_size <= 0) {
+    invalid(errors, `${path}.fontSize`, "fontSize must be a finite number > 0");
+  }
+}
+
 function validate_named_range_shape(
   entry: unknown,
   path: string,
@@ -3498,6 +3522,11 @@ function validate_json_safe_snapshot(
     const calculation = ownValue(workbook, "calculation");
     if (calculation !== undefined) {
       validate_calculation_shape(calculation, "workbook.calculation", errors);
+    }
+
+    const default_font = ownValue(workbook, "defaultFont");
+    if (default_font !== undefined) {
+      validate_default_font_shape(default_font, "workbook.defaultFont", errors);
     }
 
     const data_model = ownValue(workbook, "dataModel");
