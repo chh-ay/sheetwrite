@@ -284,7 +284,7 @@ interface Grid {
 | Method | Purpose |
 | --- | --- |
 | [`setFrozen(rows, cols?)`](/docs/api/core/grid/#grid-set-frozen) | Pin leading view rows/columns while the body scrolls. |
-| [`setZoom(z)`](/docs/api/core/grid/#grid-set-zoom) / `getZoom()` | Scale grid content between `0.5` and `2` without mutating workbook base sizes. |
+| [`setZoom(z)`](/docs/api/core/grid/#grid-set-zoom) / `getZoom()` | Scale the active sheet's content from `0.1` to `4` (Excel's 10 % to 400 %) without mutating workbook base sizes. Each sheet keeps its own zoom, as in Excel: a sheet opens at its saved `Sheet.zoom`, and `exportSnapshot()` and an XLSX export of the grid save the zoom each sheet was set to. It is view state, so it makes no undo step and no collaborator sees it. |
 | [`setRowHeight(row, h)`](/docs/api/core/grid/#grid-set-row-height) / `setColumnWidth(col, w)` | Set one row height or column width. `row` is a displayed row; the height is saved on its data row, so it stays with the row when the view changes. |
 | [`autoFitRows(range?)`](/docs/api/core/grid/#grid-auto-fit-rows) / `autoFitColumns(cols?)` | Explicit, undoable geometry fitting from bulk reads; auto-fit never runs during paint. |
 | [`setTheme(partial)`](/docs/api/core/grid/#grid-set-theme) | Merge a partial theme and repaint. |
