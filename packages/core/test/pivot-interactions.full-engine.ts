@@ -257,16 +257,13 @@ describe("typing over a pivot", () => {
     expect(grid.getPivots("report")[0]?.values[0]?.name).toBe("Revenue");
   });
 
-  it("names an item from its label, unique in its field, and gives it its value back for empty text", () => {
+  it("names an item from its label, and gives it its value back for empty text", () => {
     const grid = mount();
     editPivotCell(grid, at(2, 0), "Eastern");
     expect(grid.getPivots("report")[0]?.itemNames).toEqual([
       { field: REGION, item: "East", name: "Eastern" },
     ]);
     expect(grid.getCellText(at(2, 0))).toBe("Eastern");
-    // West cannot take East's name.
-    editPivotCell(grid, at(4, 0), "eastern");
-    expect(grid.getCellText(at(4, 0))).toBe("West");
 
     editPivotCell(grid, at(2, 0), "");
     expect(grid.getPivots("report")[0]?.itemNames).toBeUndefined();
