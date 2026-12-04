@@ -226,7 +226,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/sort/",
     routeFile: "docs/src/routes/showcases.sort.tsx",
     responsibility:
-      "Excel's in-place sort of a range by several keys, the Sort panel, and the view-only sort, with formulas that read the sorted cells.",
+      "Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
   },
   {
