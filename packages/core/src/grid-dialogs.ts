@@ -67,7 +67,7 @@ export interface DialogFieldsCode {
 }
 
 /** What they use of Format Cells (`format-cells.ts`), for a rule's format. */
-export interface FormatCellsCode {
+interface FormatCellsCode {
   readonly formatCellsDialog: typeof formatCellsDialog;
 }
 
