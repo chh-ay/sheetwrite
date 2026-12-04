@@ -1488,25 +1488,7 @@ export class InteractionSessions {
     // listeners. Only a drag starting on the current multi-cell selection's
     // border extends the selection under touch.
     if (is_touch && !e.shiftKey && !this.touch_extend_hit(e)) {
-      // A tap on the active cell opens the cell menu over the selection, a
-      // range included, as a right-click does.
-      const focus = selection.focusCell;
-      const is_tap_again =
-        !additive &&
-        this.context_menu !== null &&
-        focus?.row === cell.row &&
-        focus.col === cell.col;
-      const { clientX: x, clientY: y } = e;
-      this.tap_menu.press(
-        e,
-        TAP_SLOP,
-        is_tap_again
-          ? () => {
-              if (!this.isEditing) this.open_cell_menu(cell, x, y, true);
-            }
-          : null,
-      );
-      if (is_tap_again) return;
+      if (this.press_for_tap_menu(e, cell, additive)) return;
       selection.selectCell(cell.row, cell.col, additive);
       this.deps.emitSelection();
       this.deps.scheduleRender();
@@ -1528,6 +1510,29 @@ export class InteractionSessions {
     };
     this.attach_drag(e, move, () => this.detach_drag());
   };
+
+  /**
+   * Note a finger's press on `cell` for the tap menu. True when it is a tap
+   * on the active cell, which keeps the selection, a range included, and
+   * opens the action bar by it once the tap ends.
+   */
+  private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
+    const focus = this.deps.selection().focusCell;
+    const is_tap_again =
+      !additive &&
+      this.context_menu !== null &&
+      focus?.row === cell.row &&
+      focus.col === cell.col;
+    if (!is_tap_again) {
+      this.tap_menu.press(e, TAP_SLOP, null);
+      return false;
+    }
+    const { clientX: x, clientY: y } = e;
+    this.tap_menu.press(e, TAP_SLOP, () => {
+      if (!this.isEditing) this.open_cell_menu(cell, x, y, true);
+    });
+    return true;
+  }
 
   /**
    * Touch extend-drag hit: the contact lands within a narrow band (±6px)

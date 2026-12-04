@@ -10,26 +10,26 @@ const DOUBLE_TAP_MS = 300;
  */
 export class TapMenu {
   private timer: number | undefined;
-  /** When the last tap ended, to tell a double tap's second tap from a tap again. */
-  private last_tap_end = Number.NEGATIVE_INFINITY;
+  /** When the last press began, to tell a double tap's second tap from a tap again. */
+  private last_press = Number.NEGATIVE_INFINITY;
   private stop_watching: (() => void) | null = null;
 
   /**
-   * Follow one touch press to its end. `open` runs once the press ends as a
-   * tap, within `slop` pixels of where it started, that is not the second
-   * tap of a double tap and that no new press follows. A press on something
-   * not selected yet passes null: it only counts toward a double tap.
+   * Note one touch press. `open` runs once the press ends as a tap, within
+   * `slop` pixels of where it started, that is not the second tap of a double
+   * tap and that no new press follows. A press on something not selected yet
+   * passes null: it only counts toward a double tap, and costs no listener.
    */
   press(down: PointerEvent, slop: number, open: (() => void) | null): void {
     this.cancel();
+    const is_second_tap = down.timeStamp - this.last_press < DOUBLE_TAP_MS;
+    this.last_press = down.timeStamp;
+    if (open === null || is_second_tap) return;
     const end = (up: PointerEvent): void => {
       if (up.pointerId !== down.pointerId) return;
       this.cancel();
       const travel = Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY);
-      if (up.type !== "pointerup" || travel > slop) return;
-      const is_second_tap = up.timeStamp - this.last_tap_end < DOUBLE_TAP_MS;
-      this.last_tap_end = up.timeStamp;
-      if (open !== null && !is_second_tap) this.wait_then(open);
+      if (up.type === "pointerup" && travel <= slop) this.wait_then(open);
     };
     document.addEventListener("pointerup", end, true);
     document.addEventListener("pointercancel", end, true);
@@ -41,10 +41,14 @@ export class TapMenu {
 
   /** Drop the press being followed and a menu still waiting to open. */
   cancel(): void {
-    window.clearTimeout(this.timer);
-    this.timer = undefined;
-    this.stop_watching?.();
-    this.stop_watching = null;
+    if (this.timer !== undefined) {
+      window.clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (this.stop_watching !== null) {
+      this.stop_watching();
+      this.stop_watching = null;
+    }
   }
 
   private wait_then(open: () => void): void {
