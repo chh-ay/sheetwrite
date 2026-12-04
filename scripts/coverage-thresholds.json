@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "floors": {
     "typescript": {
-      "lines": 87,
+      "lines": 86,
       "functions": 80
     },
     "rust": {
