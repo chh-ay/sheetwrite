@@ -14,7 +14,7 @@ export function invalidRestoreBlock(cause?: unknown): never {
   throw new SheetwriteError(
     "invalid-operations",
     "transaction",
-    errorMessage("restore-block-invalid"),
+    errorMessage("restore-block-invalid", "Invalid restore block"),
     cause === undefined ? {} : { cause },
   );
 }
@@ -27,7 +27,9 @@ export function restoreBlockLimit(message: SheetwriteErrorMessage): SheetwriteEr
 /** Check that `block` stays within `MAX_RESTORE_BLOCK_CELLS`. */
 export function assertRestoreBlockCells(block: PackedCellBlock): void {
   if (block.rowCount > Math.floor(MAX_RESTORE_BLOCK_CELLS / block.colCount)) {
-    throw restoreBlockLimit(errorMessage("restore-block-cell-limit"));
+    throw restoreBlockLimit(
+      errorMessage("restore-block-cell-limit", "Restore block exceeds the cell limit"),
+    );
   }
 }
 

@@ -2,6 +2,7 @@
 // the store and the history: validation, cloning, structural rebase and the
 // WASM payload encoder. Nothing here touches the engine.
 
+import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import {
   copyPivotCalculations,
   copyShowValues,
@@ -103,7 +104,10 @@ const TOP_CODES: Readonly<
 };
 
 /** Excel's message when a value field's name is a source field's name. */
-export const PIVOT_FIELD_NAME_EXISTS = "PivotTable field name already exists.";
+export const PIVOT_FIELD_NAME_EXISTS = errorMessage(
+  "pivot-field-name-exists",
+  "PivotTable field name already exists.",
+);
 
 /**
  * The index of the first value field whose custom name equals, without case,
@@ -122,6 +126,7 @@ export interface PivotIssue {
   path: string;
   code: "invalid-value" | "missing-reference" | "out-of-bounds" | "resource-limit";
   message: string;
+  messageId?: string;
 }
 
 /** Where checks append issues; a `DocumentValidationError[]` qualifies. */
@@ -146,10 +151,10 @@ export function isPivotScalar(value: unknown): value is CellScalar {
 function issue(
   issues: PivotIssueSink,
   path: string,
-  message: string,
+  message: SheetwriteErrorMessage,
   code: PivotIssue["code"] = "invalid-value",
 ): void {
-  issues.push({ path, code, message });
+  issues.push({ path, code, ...issueMessage(message) });
 }
 
 function bounded_array(
@@ -162,14 +167,18 @@ function bounded_array(
   const value = ownValue(record, key);
   if (value === undefined && !required) return undefined;
   if (!Array.isArray(value)) {
-    issue(issues, `${path}.${key}`, `${key} must be an array`);
+    issue(
+      issues,
+      `${path}.${key}`,
+      errorMessage("pivot-list-not-array", `${key} must be an array`),
+    );
     return undefined;
   }
   if (value.length > MAX_PIVOT_FIELD_ENTRIES) {
     issue(
       issues,
       `${path}.${key}`,
-      `Pivot ${key} limit ${MAX_PIVOT_FIELD_ENTRIES} exceeded`,
+      errorMessage("pivot-list-too-long", `Pivot ${key} limit ${MAX_PIVOT_FIELD_ENTRIES} exceeded`),
       "resource-limit",
     );
     return undefined;
@@ -188,9 +197,17 @@ function validate_field_list(
   const seen = new Set<number>();
   fields.forEach((field, index) => {
     if (!isPivotAxisField(field, groups)) {
-      issue(issues, `${path}.${key}[${index}]`, "Pivot field must be a source or grouped field");
+      issue(
+        issues,
+        `${path}.${key}[${index}]`,
+        errorMessage("pivot-axis-field-invalid", "Pivot field must be a source or grouped field"),
+      );
     } else if (seen.has(field)) {
-      issue(issues, `${path}.${key}[${index}]`, "Pivot field appears twice on one axis");
+      issue(
+        issues,
+        `${path}.${key}[${index}]`,
+        errorMessage("pivot-axis-field-repeated", "Pivot field appears twice on one axis"),
+      );
     } else {
       seen.add(field);
     }
@@ -200,20 +217,31 @@ function validate_field_list(
 
 function validate_source_shape(value: unknown, path: string, issues: PivotIssueSink): void {
   if (!isPlainRecord(value)) {
-    issue(issues, path, "Pivot source must be an object");
+    issue(issues, path, errorMessage("pivot-source-not-object", "Pivot source must be an object"));
     return;
   }
 
   const flag = ownValue(value, "invalid");
   if (flag !== undefined && flag !== true) {
-    issue(issues, `${path}.invalid`, "invalid must be true when present");
+    issue(
+      issues,
+      `${path}.invalid`,
+      errorMessage("pivot-source-invalid-flag", "invalid must be true when present"),
+    );
   }
 
   const range = ownValue(value, "range");
   const table = ownValue(value, "table");
   const model = ownValue(value, "model");
   if ([range, table, model].filter((source) => source !== undefined).length !== 1) {
-    issue(issues, path, "Pivot source needs exactly one of range, table or model");
+    issue(
+      issues,
+      path,
+      errorMessage(
+        "pivot-source-kind-ambiguous",
+        "Pivot source needs exactly one of range, table or model",
+      ),
+    );
     return;
   }
 
@@ -223,12 +251,20 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
       typeof ownValue(model, "table") !== "string" ||
       !ownValue(model, "table")
     ) {
-      issue(issues, `${path}.model`, "model must name a base table");
+      issue(
+        issues,
+        `${path}.model`,
+        errorMessage("pivot-model-table-missing", "model must name a base table"),
+      );
       return;
     }
     const fields = ownValue(model, "fields");
     if (!Array.isArray(fields) || fields.length > MAX_PIVOT_FIELD_ENTRIES) {
-      issue(issues, `${path}.model.fields`, "model fields must be a bounded array");
+      issue(
+        issues,
+        `${path}.model.fields`,
+        errorMessage("pivot-model-fields-invalid", "model fields must be a bounded array"),
+      );
       return;
     }
     for (const [index, field] of fields.entries()) {
@@ -239,7 +275,11 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
         typeof ownValue(field, "column") !== "string" ||
         !ownValue(field, "column")
       ) {
-        issue(issues, `${path}.model.fields[${index}]`, "field must name a table and column");
+        issue(
+          issues,
+          `${path}.model.fields[${index}]`,
+          errorMessage("pivot-model-field-invalid", "field must name a table and column"),
+        );
       }
     }
     return;
@@ -247,7 +287,11 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
 
   if (table !== undefined) {
     if (typeof table !== "string" || table.length === 0) {
-      issue(issues, `${path}.table`, "table must be a non-empty table ID");
+      issue(
+        issues,
+        `${path}.table`,
+        errorMessage("pivot-source-table-invalid", "table must be a non-empty table ID"),
+      );
     }
 
     return;
@@ -255,13 +299,21 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
 
   const range_path = `${path}.range`;
   if (!isPlainRecord(range)) {
-    issue(issues, range_path, "range must be an object");
+    issue(
+      issues,
+      range_path,
+      errorMessage("pivot-source-range-not-object", "range must be an object"),
+    );
     return;
   }
 
   const sheet = ownValue(range, "sheet");
   if (typeof sheet !== "string" || sheet.length === 0) {
-    issue(issues, `${range_path}.sheet`, "sheet must be a non-empty string");
+    issue(
+      issues,
+      `${range_path}.sheet`,
+      errorMessage("pivot-source-sheet-invalid", "sheet must be a non-empty string"),
+    );
   }
 
   const corners: { row: number; col: number }[] = [];
@@ -270,7 +322,14 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
     const row = isPlainRecord(corner) ? ownValue(corner, "row") : undefined;
     const col = isPlainRecord(corner) ? ownValue(corner, "col") : undefined;
     if (!is_index(row) || !is_index(col)) {
-      issue(issues, `${range_path}.${end}`, `${end} must hold non-negative integer row and col`);
+      issue(
+        issues,
+        `${range_path}.${end}`,
+        errorMessage(
+          "pivot-source-corner-invalid",
+          `${end} must hold non-negative integer row and col`,
+        ),
+      );
       return;
     }
 
@@ -280,7 +339,14 @@ function validate_source_shape(value: unknown, path: string, issues: PivotIssueS
   const [start, finish] = corners;
   // The first range row is the header row, so the rectangle must be canonical.
   if (start && finish && (start.row > finish.row || start.col > finish.col)) {
-    issue(issues, range_path, "Pivot source range must run from top-left to bottom-right");
+    issue(
+      issues,
+      range_path,
+      errorMessage(
+        "pivot-source-range-reversed",
+        "Pivot source range must run from top-left to bottom-right",
+      ),
+    );
   }
 }
 
@@ -291,7 +357,11 @@ function validate_value_shape(
   issues: PivotIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
-    issue(issues, path, "Pivot value field must be an object");
+    issue(
+      issues,
+      path,
+      errorMessage("pivot-value-not-object", "Pivot value field must be an object"),
+    );
     return;
   }
   const measure = ownValue(value, "measure");
@@ -300,20 +370,43 @@ function validate_value_shape(
       ownValue(value, "field") !== undefined ||
       ownValue(value, "aggregation") !== undefined ||
       ownValue(value, "showValuesAs") !== undefined;
-    if (!is_bounded_name(measure) || mixed)
-      issue(issues, `${path}.measure`, "Invalid measure value");
+    if (!is_bounded_name(measure) || mixed) {
+      issue(
+        issues,
+        `${path}.measure`,
+        errorMessage("pivot-measure-value-invalid", "Invalid measure value"),
+      );
+    }
   } else {
     if (!isPivotValueField(ownValue(value, "field"), pivot)) {
-      issue(issues, `${path}.field`, "field must be a source, grouped or calculated field");
+      issue(
+        issues,
+        `${path}.field`,
+        errorMessage(
+          "pivot-value-field-invalid",
+          "field must be a source, grouped or calculated field",
+        ),
+      );
     }
     const aggregation = ownValue(value, "aggregation");
     if (typeof aggregation !== "string" || !Object.hasOwn(AGGREGATION_CODES, aggregation)) {
-      issue(issues, `${path}.aggregation`, "Unknown pivot aggregation");
+      issue(
+        issues,
+        `${path}.aggregation`,
+        errorMessage("pivot-aggregation-unknown", "Unknown pivot aggregation"),
+      );
     }
   }
   const name = ownValue(value, "name");
   if (name !== undefined && (typeof name !== "string" || name.length > MAX_PIVOT_NAME_LENGTH)) {
-    issue(issues, `${path}.name`, `name must be a string of at most ${MAX_PIVOT_NAME_LENGTH}`);
+    issue(
+      issues,
+      `${path}.name`,
+      errorMessage(
+        "pivot-value-name-invalid",
+        `name must be a string of at most ${MAX_PIVOT_NAME_LENGTH}`,
+      ),
+    );
   }
   // The same bound as a cell's number format.
   const number_format = ownValue(value, "numberFormat");
@@ -321,7 +414,10 @@ function validate_value_shape(
     issue(
       issues,
       `${path}.numberFormat`,
-      "numberFormat must be a format code of 1 to 255 characters",
+      errorMessage(
+        "pivot-number-format-invalid",
+        "numberFormat must be a format code of 1 to 255 characters",
+      ),
     );
   }
 }
@@ -338,21 +434,37 @@ function validate_filters_shape(pivot: PlainRecord, path: string, issues: PivotI
   bounded_array(pivot, "filters", path, issues, false)?.forEach((entry, index) => {
     const filter_path = `${path}.filters[${index}]`;
     if (!isPlainRecord(entry)) {
-      issue(issues, filter_path, "Pivot filter must be an object");
+      issue(
+        issues,
+        filter_path,
+        errorMessage("pivot-filter-not-object", "Pivot filter must be an object"),
+      );
       return;
     }
 
     const field = ownValue(entry, "field");
     if (!isPivotAxisField(field, pivotGroupCount(pivot))) {
-      issue(issues, `${filter_path}.field`, "field must be a source column index");
+      issue(
+        issues,
+        `${filter_path}.field`,
+        errorMessage("pivot-filter-field-invalid", "field must be a source column index"),
+      );
     } else if (filtered_fields.has(field)) {
-      issue(issues, `${filter_path}.field`, "A field may have only one filter");
+      issue(
+        issues,
+        `${filter_path}.field`,
+        errorMessage("pivot-filter-field-repeated", "A field may have only one filter"),
+      );
     }
     filtered_fields.add(field);
 
     const values = ownValue(entry, "values");
     if (!Array.isArray(values)) {
-      issue(issues, `${filter_path}.values`, "values must be an array");
+      issue(
+        issues,
+        `${filter_path}.values`,
+        errorMessage("pivot-filter-values-not-array", "values must be an array"),
+      );
       return;
     }
     filter_values += values.length;
@@ -360,7 +472,10 @@ function validate_filters_shape(pivot: PlainRecord, path: string, issues: PivotI
       issue(
         issues,
         `${filter_path}.values`,
-        `Pivot filter value limit ${MAX_PIVOT_FILTER_VALUES} exceeded`,
+        errorMessage(
+          "pivot-filter-values-too-many",
+          `Pivot filter value limit ${MAX_PIVOT_FILTER_VALUES} exceeded`,
+        ),
         "resource-limit",
       );
       return;
@@ -370,7 +485,7 @@ function validate_filters_shape(pivot: PlainRecord, path: string, issues: PivotI
         issue(
           issues,
           `${filter_path}.values[${value_index}]`,
-          "Filter value must be a cell scalar",
+          errorMessage("pivot-filter-value-invalid", "Filter value must be a cell scalar"),
         );
       }
     });
@@ -395,24 +510,47 @@ function validate_condition_filters_shape(
   bounded_array(pivot, "labelFilters", path, issues, false)?.forEach((entry, index) => {
     const filter_path = `${path}.labelFilters[${index}]`;
     if (!isPlainRecord(entry)) {
-      issue(issues, filter_path, "Label filter must be an object");
+      issue(
+        issues,
+        filter_path,
+        errorMessage("pivot-label-filter-not-object", "Label filter must be an object"),
+      );
       return;
     }
     const field = ownValue(entry, "field");
     if (!isPivotAxisField(field, pivotGroupCount(pivot)) || labelled.has(field)) {
-      issue(issues, `${filter_path}.field`, "field must be a source column without a label filter");
+      issue(
+        issues,
+        `${filter_path}.field`,
+        errorMessage(
+          "pivot-label-filter-field-invalid",
+          "field must be a source column without a label filter",
+        ),
+      );
     }
     labelled.add(field);
     const op = ownValue(entry, "op");
     if (typeof op !== "string" || !Object.hasOwn(LABEL_OP_CODES, op)) {
-      issue(issues, `${filter_path}.op`, "Unknown label filter operator");
+      issue(
+        issues,
+        `${filter_path}.op`,
+        errorMessage("pivot-label-filter-operator-unknown", "Unknown label filter operator"),
+      );
     }
     if (!is_label_operand(ownValue(entry, "value"))) {
-      issue(issues, `${filter_path}.value`, "value must be text or a finite number");
+      issue(
+        issues,
+        `${filter_path}.value`,
+        errorMessage("pivot-label-filter-value-invalid", "value must be text or a finite number"),
+      );
     }
     const to = ownValue(entry, "to");
     if (op === "between" || op === "notBetween" ? !is_label_operand(to) : to !== undefined) {
-      issue(issues, `${filter_path}.to`, "to must end a between filter, and only it");
+      issue(
+        issues,
+        `${filter_path}.to`,
+        errorMessage("pivot-filter-to-invalid", "to must end a between filter, and only it"),
+      );
     }
   });
 
@@ -420,16 +558,34 @@ function validate_condition_filters_shape(
   bounded_array(pivot, "valueFilters", path, issues, false)?.forEach((entry, index) => {
     const filter_path = `${path}.valueFilters[${index}]`;
     if (!isPlainRecord(entry)) {
-      issue(issues, filter_path, "Value filter must be an object");
+      issue(
+        issues,
+        filter_path,
+        errorMessage("pivot-value-filter-not-object", "Value filter must be an object"),
+      );
       return;
     }
     const field = ownValue(entry, "field");
     if (!isPivotAxisField(field, pivotGroupCount(pivot)) || valued.has(field)) {
-      issue(issues, `${filter_path}.field`, "field must be a source column without a value filter");
+      issue(
+        issues,
+        `${filter_path}.field`,
+        errorMessage(
+          "pivot-value-filter-field-invalid",
+          "field must be a source column without a value filter",
+        ),
+      );
     }
     valued.add(field);
     if (!is_index(ownValue(entry, "valueField"), MAX_PIVOT_FIELD_ENTRIES)) {
-      issue(issues, `${filter_path}.valueField`, "valueField must be a value field index");
+      issue(
+        issues,
+        `${filter_path}.valueField`,
+        errorMessage(
+          "pivot-value-filter-value-field-invalid",
+          "valueField must be a value field index",
+        ),
+      );
     }
     const finite = (key: string): boolean => Number.isFinite(ownValue(entry, key));
     const top = ownValue(entry, "top");
@@ -439,21 +595,46 @@ function validate_condition_filters_shape(
         (top !== "top" && top !== "bottom") ||
         (by !== "items" && by !== "percent" && by !== "sum")
       ) {
-        issue(issues, filter_path, "A Top 10 filter needs top or bottom and items, percent or sum");
+        issue(
+          issues,
+          filter_path,
+          errorMessage(
+            "pivot-top-filter-invalid",
+            "A Top 10 filter needs top or bottom and items, percent or sum",
+          ),
+        );
       }
       if (!finite("count") || (ownValue(entry, "count") as number) < 0) {
-        issue(issues, `${filter_path}.count`, "count must be a non-negative number");
+        issue(
+          issues,
+          `${filter_path}.count`,
+          errorMessage("pivot-top-filter-count-invalid", "count must be a non-negative number"),
+        );
       }
       return;
     }
     const op = ownValue(entry, "op");
     if (typeof op !== "string" || !Object.hasOwn(VALUE_OP_CODES, op)) {
-      issue(issues, `${filter_path}.op`, "Unknown value filter operator");
+      issue(
+        issues,
+        `${filter_path}.op`,
+        errorMessage("pivot-value-filter-operator-unknown", "Unknown value filter operator"),
+      );
     }
-    if (!finite("value")) issue(issues, `${filter_path}.value`, "value must be a finite number");
+    if (!finite("value")) {
+      issue(
+        issues,
+        `${filter_path}.value`,
+        errorMessage("pivot-value-filter-value-invalid", "value must be a finite number"),
+      );
+    }
     const range = op === "between" || op === "notBetween";
     if (range ? !finite("to") : ownValue(entry, "to") !== undefined) {
-      issue(issues, `${filter_path}.to`, "to must end a between filter, and only it");
+      issue(
+        issues,
+        `${filter_path}.to`,
+        errorMessage("pivot-filter-to-invalid", "to must end a between filter, and only it"),
+      );
     }
   });
 }
@@ -468,19 +649,35 @@ function validate_sort_shape(
   bounded_array(pivot, "sort", path, issues, false)?.forEach((entry, index) => {
     const sort_path = `${path}.sort[${index}]`;
     if (!isPlainRecord(entry)) {
-      issue(issues, sort_path, "Pivot sort must be an object");
+      issue(
+        issues,
+        sort_path,
+        errorMessage("pivot-sort-not-object", "Pivot sort must be an object"),
+      );
       return;
     }
 
     const axis = ownValue(entry, "axis");
     const field = ownValue(entry, "field");
     if (axis !== "rows" && axis !== "columns") {
-      issue(issues, `${sort_path}.axis`, "axis must be rows or columns");
+      issue(
+        issues,
+        `${sort_path}.axis`,
+        errorMessage("pivot-sort-axis-invalid", "axis must be rows or columns"),
+      );
     } else if (!is_index(field) || !grouped[axis].includes(field)) {
-      issue(issues, `${sort_path}.field`, "A sort field must group the sorted axis");
+      issue(
+        issues,
+        `${sort_path}.field`,
+        errorMessage("pivot-sort-field-invalid", "A sort field must group the sorted axis"),
+      );
     }
     if (typeof ownValue(entry, "descending") !== "boolean") {
-      issue(issues, `${sort_path}.descending`, "descending must be a boolean");
+      issue(
+        issues,
+        `${sort_path}.descending`,
+        errorMessage("pivot-sort-descending-invalid", "descending must be a boolean"),
+      );
     }
   });
 }
@@ -488,17 +685,31 @@ function validate_sort_shape(
 /** Shape and resource checks for one untrusted pivot definition. */
 export function validatePivotShape(value: unknown, path: string, issues: PivotIssueSink): void {
   if (!isPlainRecord(value)) {
-    issue(issues, path, "Pivot definition must be an object");
+    issue(issues, path, errorMessage("pivot-not-object", "Pivot definition must be an object"));
     return;
   }
 
   const id = ownValue(value, "id");
   if (typeof id !== "string" || id.length === 0 || id.length > MAX_PIVOT_ID_LENGTH) {
-    issue(issues, `${path}.id`, `id must be a non-empty string of at most ${MAX_PIVOT_ID_LENGTH}`);
+    issue(
+      issues,
+      `${path}.id`,
+      errorMessage(
+        "pivot-id-invalid",
+        `id must be a non-empty string of at most ${MAX_PIVOT_ID_LENGTH}`,
+      ),
+    );
   }
   const name = ownValue(value, "name");
   if (typeof name !== "string" || name.length > MAX_PIVOT_NAME_LENGTH) {
-    issue(issues, `${path}.name`, `name must be a string of at most ${MAX_PIVOT_NAME_LENGTH}`);
+    issue(
+      issues,
+      `${path}.name`,
+      errorMessage(
+        "pivot-name-invalid",
+        `name must be a string of at most ${MAX_PIVOT_NAME_LENGTH}`,
+      ),
+    );
   }
 
   validate_source_shape(ownValue(value, "source"), `${path}.source`, issues);
@@ -509,7 +720,11 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     !is_index(ownValue(anchor, "row")) ||
     !is_index(ownValue(anchor, "col"))
   ) {
-    issue(issues, `${path}.anchor`, "anchor must hold non-negative integer row and col");
+    issue(
+      issues,
+      `${path}.anchor`,
+      errorMessage("pivot-anchor-invalid", "anchor must hold non-negative integer row and col"),
+    );
   }
 
   const rows = validate_field_list(value, "rows", path, issues);
@@ -517,7 +732,11 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
   const row_fields = new Set(rows);
   columns.forEach((field, index) => {
     if (row_fields.has(field)) {
-      issue(issues, `${path}.columns[${index}]`, "A field may group rows or columns, not both");
+      issue(
+        issues,
+        `${path}.columns[${index}]`,
+        errorMessage("pivot-field-on-both-axes", "A field may group rows or columns, not both"),
+      );
     }
   });
 
@@ -542,12 +761,20 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
   ]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
-      issue(issues, `${path}.${key}`, `${key} must be a boolean`);
+      issue(
+        issues,
+        `${path}.${key}`,
+        errorMessage("pivot-flag-not-boolean", `${key} must be a boolean`),
+      );
     }
   }
   const layout = ownValue(value, "layout");
   if (layout !== undefined && layout !== "compact" && layout !== "tabular") {
-    issue(issues, `${path}.layout`, "layout must be compact or tabular");
+    issue(
+      issues,
+      `${path}.layout`,
+      errorMessage("pivot-layout-invalid", "layout must be compact or tabular"),
+    );
   }
   const style = ownValue(value, "style");
   if (style !== undefined) validate_style_shape(style, `${path}.style`, issues);
@@ -561,7 +788,7 @@ const PIVOT_STYLE_OPTIONS = ["rowHeaders", "columnHeaders", "bandedRows", "bande
 
 function validate_style_shape(value: unknown, path: string, issues: PivotIssueSink): void {
   if (!isPlainRecord(value)) {
-    issue(issues, path, "style must be an object");
+    issue(issues, path, errorMessage("pivot-style-not-object", "style must be an object"));
     return;
   }
   const name = ownValue(value, "name");
@@ -572,13 +799,20 @@ function validate_style_shape(value: unknown, path: string, issues: PivotIssueSi
     issue(
       issues,
       `${path}.name`,
-      `name must be a non-empty string of at most ${MAX_PIVOT_NAME_LENGTH}`,
+      errorMessage(
+        "pivot-style-name-invalid",
+        `name must be a non-empty string of at most ${MAX_PIVOT_NAME_LENGTH}`,
+      ),
     );
   }
   for (const key of PIVOT_STYLE_OPTIONS) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
-      issue(issues, `${path}.${key}`, `${key} must be a boolean`);
+      issue(
+        issues,
+        `${path}.${key}`,
+        errorMessage("pivot-flag-not-boolean", `${key} must be a boolean`),
+      );
     }
   }
 }
@@ -599,32 +833,57 @@ export function isPivotShape(
 
 function validate_saved_output(value: unknown, path: string, issues: PivotIssueSink): void {
   if (!isPlainRecord(value)) {
-    issue(issues, path, "savedOutput must be an object");
+    issue(
+      issues,
+      path,
+      errorMessage("pivot-saved-output-not-object", "savedOutput must be an object"),
+    );
     return;
   }
   const rows = ownValue(value, "rows");
   const cols = ownValue(value, "cols");
   if (!is_index(rows) || !is_index(cols) || rows === 0 || cols === 0) {
-    issue(issues, path, "savedOutput must hold positive integer rows and cols");
+    issue(
+      issues,
+      path,
+      errorMessage(
+        "pivot-saved-output-size-invalid",
+        "savedOutput must hold positive integer rows and cols",
+      ),
+    );
     return;
   }
   if (rows * cols > MAX_PIVOT_OUTPUT_CELLS) {
     issue(
       issues,
       path,
-      `Pivot saved output limit ${MAX_PIVOT_OUTPUT_CELLS} cells exceeded`,
+      errorMessage(
+        "pivot-saved-output-too-large",
+        `Pivot saved output limit ${MAX_PIVOT_OUTPUT_CELLS} cells exceeded`,
+      ),
       "resource-limit",
     );
     return;
   }
   const cells = ownValue(value, "cells");
   if (!Array.isArray(cells) || cells.length !== rows * cols) {
-    issue(issues, `${path}.cells`, "cells must be an array of rows * cols values");
+    issue(
+      issues,
+      `${path}.cells`,
+      errorMessage(
+        "pivot-saved-output-cells-invalid",
+        "cells must be an array of rows * cols values",
+      ),
+    );
     return;
   }
   const invalid_cell = cells.findIndex((cell) => !isPivotScalar(cell));
   if (invalid_cell >= 0) {
-    issue(issues, `${path}.cells[${invalid_cell}]`, "Saved output cell must be a cell scalar");
+    issue(
+      issues,
+      `${path}.cells[${invalid_cell}]`,
+      errorMessage("pivot-saved-output-cell-invalid", "Saved output cell must be a cell scalar"),
+    );
   }
 }
 
@@ -664,7 +923,11 @@ export function validatePivotReferences(
   issues: PivotIssueSink,
 ): void {
   if (!("model" in pivot.source) && pivot.values.some((value) => "measure" in value)) {
-    issue(issues, `${path}.values`, "Measures need a model source");
+    issue(
+      issues,
+      `${path}.values`,
+      errorMessage("pivot-measures-need-model", "Measures need a model source"),
+    );
   }
 
   // Deleting every row keeps an anchor at row 0, so an empty sheet still owns it.
@@ -672,7 +935,12 @@ export function validatePivotReferences(
     pivot.anchor.row >= Math.max(ownerSize.rows, 1) ||
     pivot.anchor.col >= Math.max(ownerSize.cols, 1)
   ) {
-    issue(issues, `${path}.anchor`, "Pivot anchor lies outside its sheet", "out-of-bounds");
+    issue(
+      issues,
+      `${path}.anchor`,
+      errorMessage("pivot-anchor-outside-sheet", "Pivot anchor lies outside its sheet"),
+      "out-of-bounds",
+    );
   }
 
   const saved = pivot.savedOutput;
@@ -684,7 +952,7 @@ export function validatePivotReferences(
     issue(
       issues,
       `${path}.savedOutput`,
-      "Pivot saved output lies outside its sheet",
+      errorMessage("pivot-saved-output-outside-sheet", "Pivot saved output lies outside its sheet"),
       "out-of-bounds",
     );
   }
@@ -699,14 +967,19 @@ export function validatePivotReferences(
       issue(
         issues,
         `${path}.source.range.sheet`,
-        "Pivot source sheet does not exist",
+        errorMessage("pivot-source-sheet-missing", "Pivot source sheet does not exist"),
         "missing-reference",
       );
       return;
     }
 
     if (range.end.row >= size.rows || range.end.col >= size.cols) {
-      issue(issues, `${path}.source.range`, "Pivot source lies outside its sheet", "out-of-bounds");
+      issue(
+        issues,
+        `${path}.source.range`,
+        errorMessage("pivot-source-outside-sheet", "Pivot source lies outside its sheet"),
+        "out-of-bounds",
+      );
       return;
     }
 
@@ -719,7 +992,7 @@ export function validatePivotReferences(
       issue(
         issues,
         `${path}.source.table`,
-        "Pivot source table does not exist",
+        errorMessage("pivot-source-table-missing", "Pivot source table does not exist"),
         "missing-reference",
       );
       return;
@@ -729,10 +1002,22 @@ export function validatePivotReferences(
   }
 
   if (highest_field(pivot) >= width) {
-    issue(issues, path, "Pivot field index lies outside its source", "out-of-bounds");
+    issue(
+      issues,
+      path,
+      errorMessage("pivot-field-outside-source", "Pivot field index lies outside its source"),
+      "out-of-bounds",
+    );
   }
   if (!pivotDerivedFieldsExist(pivot)) {
-    issue(issues, path, "Pivot names a grouped or calculated field it does not define");
+    issue(
+      issues,
+      path,
+      errorMessage(
+        "pivot-derived-field-undefined",
+        "Pivot names a grouped or calculated field it does not define",
+      ),
+    );
   }
 }
 

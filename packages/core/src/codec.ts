@@ -25,7 +25,6 @@ export {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
-export type { SheetwriteMessageId } from "./error-messages.js";
 export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";

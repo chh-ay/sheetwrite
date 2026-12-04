@@ -426,12 +426,10 @@ const SNIPPET_COMPILER_OPTIONS = {
     "@sheetwrite/core": ["../packages/core/dist/index.d.ts"],
     "@sheetwrite/formula-assist": ["../packages/formula-assist/dist/index.d.ts"],
     // Subpaths whose `exports` target differs from the file name; the wildcard below
-    // would resolve `history` to the internal undo module, `sync` to the coordinator
-    // and `error-messages` to the message texts.
+    // would resolve `history` to the internal undo module and `sync` to the coordinator.
     "@sheetwrite/core/history": ["../packages/core/dist/history-archive.d.ts"],
     "@sheetwrite/core/browser": ["../packages/core/dist/indexeddb.d.ts"],
     "@sheetwrite/core/browser/history": ["../packages/core/dist/history-indexeddb.d.ts"],
-    "@sheetwrite/core/error-messages": ["../packages/core/dist/error-messages-addon.d.ts"],
     "@sheetwrite/core/sync": ["../packages/core/dist/sync-entry.d.ts"],
     "@sheetwrite/core/*": ["../packages/core/dist/*"],
     "@sheetwrite/queries": ["../packages/queries/dist/index.d.ts"],

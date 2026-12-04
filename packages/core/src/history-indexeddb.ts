@@ -47,7 +47,10 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
   request.onerror = () =>
     reject(
       request.error ??
-        new HistoryError("transaction", errorMessage("history-indexeddb-request-failed")),
+        new HistoryError(
+          "transaction",
+          errorMessage("history-indexeddb-request-failed", "IndexedDB history request failed"),
+        ),
     );
 
   return promise;
@@ -56,9 +59,16 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 /** A browser can report exhausted quota from a request or from the transaction abort. */
 function storage_failure(failure: unknown): unknown {
   if (failure instanceof DOMException && failure.name === "QuotaExceededError") {
-    return new HistoryError("capacity", errorMessage("history-indexeddb-storage-quota-exhausted"), {
-      cause: failure,
-    });
+    return new HistoryError(
+      "capacity",
+      errorMessage(
+        "history-indexeddb-storage-quota-exhausted",
+        "IndexedDB history storage quota is exhausted",
+      ),
+      {
+        cause: failure,
+      },
+    );
   }
 
   return failure;
@@ -102,13 +112,22 @@ function open_database(
   };
 
   request.onblocked = () =>
-    fail(new HistoryError("blocked", errorMessage("history-indexeddb-open-blocked")));
+    fail(
+      new HistoryError(
+        "blocked",
+        errorMessage("history-indexeddb-open-blocked", "IndexedDB history open is blocked"),
+      ),
+    );
 
   request.onerror = () =>
     fail(
-      new HistoryError("transaction", errorMessage("history-unable-open-indexeddb"), {
-        cause: request.error,
-      }),
+      new HistoryError(
+        "transaction",
+        errorMessage("history-unable-open-indexeddb", "Unable to open IndexedDB history"),
+        {
+          cause: request.error,
+        },
+      ),
     );
 
   request.onsuccess = () => {
@@ -146,12 +165,18 @@ function check_index_metadata(
   kind: HistoryStoredRecord["kind"],
 ): HistoryRecordMetadata {
   if (!object(value)) {
-    throw new HistoryError("integrity", errorMessage("history-invalid-record-index"));
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-record-index", "Invalid history record index"),
+    );
   }
 
   const { id, encodedBytes: encoded_bytes, decodedBytes: decoded_bytes } = value;
   if (!validId(id) || value.kind !== kind || !integer(encoded_bytes) || !integer(decoded_bytes)) {
-    throw new HistoryError("integrity", errorMessage("history-invalid-record-index"));
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-record-index", "Invalid history record index"),
+    );
   }
 
   return { id, kind, encodedBytes: encoded_bytes, decodedBytes: decoded_bytes };
@@ -184,7 +209,10 @@ export class IndexedDbHistoryStorage extends AtomicHistoryStorage {
     if (!factory) {
       throw new HistoryError(
         "unavailable",
-        errorMessage("history-indexeddb-storage-not-available"),
+        errorMessage(
+          "history-indexeddb-storage-not-available",
+          "IndexedDB history storage is not available",
+        ),
       );
     }
 
@@ -199,14 +227,26 @@ export class IndexedDbHistoryStorage extends AtomicHistoryStorage {
     transaction.onabort = () => {
       failure ??=
         transaction.error ??
-        new HistoryError("transaction", errorMessage("history-indexeddb-transaction-aborted"));
+        new HistoryError(
+          "transaction",
+          errorMessage(
+            "history-indexeddb-transaction-aborted",
+            "IndexedDB history transaction aborted",
+          ),
+        );
       completion.resolve();
     };
 
     transaction.onerror = () => {
       failure ??=
         transaction.error ??
-        new HistoryError("transaction", errorMessage("history-indexeddb-transaction-failed"));
+        new HistoryError(
+          "transaction",
+          errorMessage(
+            "history-indexeddb-transaction-failed",
+            "IndexedDB history transaction failed",
+          ),
+        );
     };
 
     const abort = () => {

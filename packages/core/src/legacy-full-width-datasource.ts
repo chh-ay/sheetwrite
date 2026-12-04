@@ -23,17 +23,32 @@ export function legacyFullWidthDataSource(loadRows: LegacyRowLoader): DataSource
       const pending = loadRows(request);
       return Promise.resolve(pending).then((page): DataSourcePage => {
         if (!page || !Number.isSafeInteger(page.start) || !Array.isArray(page.rows)) {
-          throw datasourceFailure(errorMessage("legacy-datasource-page-invalid"));
+          throw datasourceFailure(
+            errorMessage(
+              "legacy-datasource-page-invalid",
+              "Legacy datasource page must contain a safe start and rows array",
+            ),
+          );
         }
         const declared_keys = request.columns.flatMap((band) => [...band.keys]);
         const declared = new Set(declared_keys);
         const rows = page.rows.map((row) => {
           if (row === null || typeof row !== "object" || Array.isArray(row)) {
-            throw datasourceFailure(errorMessage("legacy-datasource-row-not-object"));
+            throw datasourceFailure(
+              errorMessage(
+                "legacy-datasource-row-not-object",
+                "Legacy datasource rows must be keyed objects",
+              ),
+            );
           }
           for (const key of Reflect.ownKeys(row)) {
             if (typeof key !== "string" || !declared.has(key)) {
-              throw datasourceFailure(errorMessage("legacy-datasource-row-key-undeclared"));
+              throw datasourceFailure(
+                errorMessage(
+                  "legacy-datasource-row-key-undeclared",
+                  "Legacy datasource row contains an undeclared key",
+                ),
+              );
             }
           }
           const normalized: RowData = Object.create(null) as RowData;

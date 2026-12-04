@@ -43,7 +43,7 @@ export class CanvasRenderer implements Renderer {
       throw new SheetwriteError(
         "unavailable",
         "create-grid",
-        errorMessage("canvas-context-unavailable"),
+        errorMessage("canvas-context-unavailable", "Sheetwrite: 2D canvas context is unavailable"),
       );
     }
     this.canvas = canvas;

@@ -175,7 +175,10 @@ export function resolveHyperlinkTarget(
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
-      errorMessage("hyperlink-target-unsafe"),
+      errorMessage(
+        "hyperlink-target-unsafe",
+        "Sheetwrite: hyperlink target is malformed or unsafe",
+      ),
     );
   }
   if (sanitized.kind === "external") {
@@ -187,7 +190,10 @@ export function resolveHyperlinkTarget(
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
-      errorMessage("hyperlink-internal-target-unavailable"),
+      errorMessage(
+        "hyperlink-internal-target-unavailable",
+        "Sheetwrite: internal hyperlink target is unavailable",
+      ),
       { context: { targetSheet: range.sheet } },
     );
   }

@@ -2,13 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { SHEETWRITE_ERROR_MESSAGES, type SheetwriteMessageId } from "../src/error-messages.js";
-import * as error_tables from "../src/error-messages/index.js";
-import { ERROR_REFERENCE_URL, errorMessage } from "../src/error-text.js";
+import { collectErrorMessages, MESSAGE_SOURCE_ROOTS } from "../../../scripts/error-message-ids.js";
+import { errorMessage } from "../src/error-text.js";
 import { isSheetwriteError, SheetwriteError } from "../src/errors.js";
 
 const REPOSITORY_ROOT = join(import.meta.dir, "../../..");
-const PACKAGE_SOURCES = ["packages/core/src", "packages/xlsx/src", "packages/queries/src"];
 /** `new` of one of Sheetwrite's error classes, such as `PersistenceError`; not `Error` itself. */
 const ERROR_CONSTRUCTION = /\bnew\s+((?:[A-Z][A-Za-z]*)?[A-Z][a-z]+Error)\s*\(/g;
 const PLAIN_ERROR_CLASSES = new Set([
@@ -21,7 +19,12 @@ const PLAIN_ERROR_CLASSES = new Set([
 const QUOTES = new Set(['"', "'", "`"]);
 const OPENING = new Set(["(", "[", "{"]);
 const CLOSING = new Set([")", "]", "}"]);
-const PLACEHOLDER = /\{(\w+)\}/g;
+/**
+ * A one-word string literal: a code, an operation or a limit key, such as
+ * `"invalid-argument"` or `"maxSheets"`. Message text has spaces.
+ */
+const CODE_LITERAL = /^["'][A-Za-z0-9-]*["']$/;
+const MESSAGE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function source_files(directory: string): string[] {
   return readdirSync(directory, { recursive: true, encoding: "utf8" })
@@ -63,12 +66,6 @@ function after_group(source: string, start: number): number {
 }
 
 /**
- * A one-word string literal: a code, an operation or a limit key, such as
- * `"invalid-argument"` or `"maxSheets"`. Message text has spaces.
- */
-const CODE_LITERAL = /^["'][A-Za-z0-9-]*["']$/;
-
-/**
  * Whether a top-level argument of the call that opens at `open` is message
  * text: a template literal, or a string literal that is not a code.
  */
@@ -90,10 +87,10 @@ function passes_text(source: string, open: number): boolean {
   return false;
 }
 
-/** `new XError(…)` calls in Sheetwrite's sources that pass a message as text. */
+/** `new XError(…)` calls in Sheetwrite's sources that pass a message as bare text. */
 function text_message_sites(): string[] {
   const sites: string[] = [];
-  for (const root of PACKAGE_SOURCES) {
+  for (const root of MESSAGE_SOURCE_ROOTS) {
     for (const path of source_files(join(REPOSITORY_ROOT, root))) {
       const source = readFileSync(path, "utf8");
       for (const match of source.matchAll(ERROR_CONSTRUCTION)) {
@@ -109,49 +106,35 @@ function text_message_sites(): string[] {
 }
 
 describe("error message ids", () => {
-  it("are unique across the message tables", () => {
-    const tables = Object.values(error_tables);
-    const listed = tables.flatMap((table) => Object.keys(table));
-    expect(listed.length).toBe(new Set(listed).size);
-    expect(Object.keys(SHEETWRITE_ERROR_MESSAGES).sort()).toEqual(listed.sort());
+  const { sites, malformed } = collectErrorMessages(REPOSITORY_ROOT);
+
+  it("pass each id and text as literals", () => {
+    expect(malformed).toEqual([]);
+    expect(sites.length).toBeGreaterThan(0);
   });
 
   it("are lowercase words joined by hyphens", () => {
-    for (const id of Object.keys(SHEETWRITE_ERROR_MESSAGES)) {
-      expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    expect(sites.filter((site) => !MESSAGE_ID.test(site.id)).map((site) => site.location)).toEqual(
+      [],
+    );
+  });
+
+  it("name one text each, whatever the sites interpolate", () => {
+    const shape = (text: string) => text.replaceAll(/\{[^{}]*\}/g, "{}");
+    const text_by_id = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const site of sites) {
+      const known = text_by_id.get(site.id);
+      if (known !== undefined && known !== shape(site.text)) {
+        clashes.push(`${site.id} at ${site.location}`);
+      }
+      text_by_id.set(site.id, shape(site.text));
     }
+    expect(clashes).toEqual([]);
   });
 
   it("replace every message text that Sheetwrite's error classes are built with", () => {
     expect(text_message_sites()).toEqual([]);
-  });
-});
-
-describe("errorMessage", () => {
-  it("fills an installed text's parameters", () => {
-    const message = errorMessage("addon-listed-twice", { addon: "pivots" });
-    expect(message).toEqual({
-      id: "addon-listed-twice",
-      text: 'Sheetwrite: add-on "pivots" is listed more than once.',
-    });
-  });
-
-  it("gives the id, its parameters and the reference link when no text is installed", () => {
-    const id = "not-an-installed-id" as SheetwriteMessageId;
-    expect(errorMessage(id, { addon: "pivots" }).text).toBe(
-      `Sheetwrite error not-an-installed-id {"addon":"pivots"}: ${ERROR_REFERENCE_URL}#not-an-installed-id`,
-    );
-    expect(errorMessage(id).text).toBe(
-      `Sheetwrite error not-an-installed-id: ${ERROR_REFERENCE_URL}#not-an-installed-id`,
-    );
-  });
-
-  it("names every parameter its text uses", () => {
-    for (const [id, text] of Object.entries(SHEETWRITE_ERROR_MESSAGES)) {
-      const names = [...text.matchAll(PLACEHOLDER)].map((match) => match[1]);
-      const params = Object.fromEntries(names.map((name) => [name, "x"]));
-      expect(errorMessage(id as SheetwriteMessageId, params).text).not.toMatch(PLACEHOLDER);
-    }
   });
 });
 
@@ -160,7 +143,7 @@ describe("SheetwriteError message ids", () => {
     const written = new SheetwriteError(
       "invalid-argument",
       "initialize",
-      errorMessage("addon-listed-twice", { addon: "pivots" }),
+      errorMessage("addon-listed-twice", 'Sheetwrite: add-on "pivots" is listed more than once.'),
     );
     expect(written.messageId).toBe("addon-listed-twice");
     expect(written.message).toBe('Sheetwrite: add-on "pivots" is listed more than once.');

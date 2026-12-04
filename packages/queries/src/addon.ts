@@ -94,7 +94,10 @@ export function querySessionOf(grid: Grid): Promise<QuerySession> {
     new SheetwriteError(
       "optional-backend-unavailable",
       "query",
-      errorMessage("query-session-missing"),
+      errorMessage(
+        "query-session-missing",
+        "Sheetwrite: this grid has no query session. Install queriesAddon({ fetchSource }) through initSheetwrite before creating the grid.",
+      ),
       { context: { backend: "queries" }, retryable: false },
     ),
   );

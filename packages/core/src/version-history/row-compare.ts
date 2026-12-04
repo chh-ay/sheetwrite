@@ -53,7 +53,10 @@ export async function loadRowComparer(source?: HistoryDiffRequest["kernel"]): Pr
         if (!loaded) {
           throw new HistoryError(
             "integrity",
-            errorMessage("history-diff-kernel-rejected-rebuilt-window"),
+            errorMessage(
+              "history-diff-kernel-rejected-rebuilt-window",
+              "The diff kernel rejected a rebuilt window",
+            ),
           );
         }
 

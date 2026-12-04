@@ -410,7 +410,7 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     },
     {
       path: join(contentRoot, "reference/errors.md"),
-      content: renderErrorReference(),
+      content: renderErrorReference(repositoryRoot),
     },
     {
       path: join(contentRoot, "reference/compatibility-results.md"),

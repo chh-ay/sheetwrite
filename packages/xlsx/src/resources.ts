@@ -64,12 +64,15 @@ function positive_limit(
     throw new SheetwriteError(
       "xlsx-invalid-options",
       XLSX_OPERATION[operation],
-      errorMessage(
-        integer_only
-          ? "xlsx-resource-limit-not-positive-integer"
-          : "xlsx-resource-limit-not-positive",
-        { resource: name },
-      ),
+      integer_only
+        ? errorMessage(
+            "xlsx-resource-limit-not-positive-integer",
+            `Sheetwrite: XLSX ${name} must be a positive integer`,
+          )
+        : errorMessage(
+            "xlsx-resource-limit-not-positive",
+            `Sheetwrite: XLSX ${name} must be positive`,
+          ),
       { context: { format: "xlsx", resource: name } },
     );
   }
@@ -89,7 +92,10 @@ export function createCodecContext(
         throw new SheetwriteError(
           "xlsx-invalid-options",
           XLSX_OPERATION[operation],
-          errorMessage("xlsx-resource-limit-unknown", { resource }),
+          errorMessage(
+            "xlsx-resource-limit-unknown",
+            `Sheetwrite: unknown XLSX resource limit ${resource}`,
+          ),
           { context: { format: "xlsx", resource } },
         );
       }
@@ -161,8 +167,8 @@ export function xlsxFailure(
     operation === "import" ? "xlsx-import-failed" : "export-failed",
     XLSX_OPERATION[operation],
     error instanceof Error
-      ? errorMessage("xlsx-relayed-failure", { reason: boundedErrorText(error.message) })
-      : errorMessage("xlsx-operation-failed", { operation }),
+      ? errorMessage("xlsx-relayed-failure", `${boundedErrorText(error.message)}`)
+      : errorMessage("xlsx-operation-failed", `Sheetwrite XLSX ${operation} failed`),
     { cause: error, context: { format: "xlsx", backend } },
   );
 }

@@ -1,3 +1,4 @@
+import { errorMessage, issueMessage } from "./error-text.js";
 import { isPlainRecord, ownValue } from "./plain-data.js";
 import type {
   ExternalLink,
@@ -38,7 +39,9 @@ function link_sheet(book: string, sheet: string): string {
 
 /** Where checks append issues; a `DocumentValidationError[]` qualifies. */
 export interface ExternalLinkIssueSink {
-  push(...issues: { path: string; code: "invalid-value"; message: string }[]): number;
+  push(
+    ...issues: { path: string; code: "invalid-value"; message: string; messageId?: string }[]
+  ): number;
 }
 
 function is_name(value: unknown): value is string {
@@ -84,7 +87,13 @@ export function validateExternalLinksShape(
         valid_names(ownValue(link, "names"))
       );
     });
-  if (!valid) issues.push({ path, code: "invalid-value", message: "invalid external links" });
+  if (!valid) {
+    issues.push({
+      path,
+      code: "invalid-value",
+      ...issueMessage(errorMessage("external-links-invalid", "invalid external links")),
+    });
+  }
 }
 
 /** An absent list, or at most `MAX_EXTERNAL_NAMES` names that each have a name, a reference and an optional sheet. */

@@ -106,7 +106,10 @@ async function release(): Promise<EngineMemoryReleaseReport> {
     // instance as well as from the replacement; only a stop is safe.
     if (isEngineTrap(cause)) throw stopEngine(cause, owner);
 
-    const message = errorMessage("engine-memory-release-failed");
+    const message = errorMessage(
+      "engine-memory-release-failed",
+      "Sheetwrite: engine memory release preparation failed; live stores are unchanged",
+    );
 
     // The copy allocates as much as every live store holds; that is the expected
     // failure. History migration wraps it, so look through the causes.

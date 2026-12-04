@@ -643,13 +643,21 @@ export class IncompleteDataError extends SheetwriteError {
 
   /** Creates the error for a query on `sheet`, which has unloaded cells. */
   constructor(sheet: SheetId, capability: Extract<QueryCapability, { status: "incomplete" }>) {
-    super("incomplete-data", "query", errorMessage("store-datasource-cells-unloaded", { sheet }), {
-      context: {
-        sheet,
-        loadedCells: capability.loadedCells,
-        totalCells: capability.totalCells,
+    super(
+      "incomplete-data",
+      "query",
+      errorMessage(
+        "store-datasource-cells-unloaded",
+        `Sheetwrite: ${sheet} has unloaded datasource cells`,
+      ),
+      {
+        context: {
+          sheet,
+          loadedCells: capability.loadedCells,
+          totalCells: capability.totalCells,
+        },
       },
-    });
+    );
     this.capability = capability;
   }
 }
@@ -666,14 +674,29 @@ export interface StoreDataEngineEffects {
    * target gone or out of bounds, or nothing to change) is not a refusal: a
    * remote operation racing a structural edit lands that way on every peer.
    */
-  readonly refused?: { readonly operationIndex: number; readonly message: string };
+  readonly refused?: {
+    readonly operationIndex: number;
+    readonly message: SheetwriteErrorMessage;
+  };
 }
 
 /** Refusal messages, in Excel's words where Excel has one. */
-const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
-const REFUSED_MERGE = "We can't do that to a merged cell.";
-const REFUSED_ENGINE = "The engine refused this operation.";
-const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
+const REFUSED_OWNED = errorMessage(
+  "operation-moves-part-of-table",
+  "This operation would move part of a table or PivotTable.",
+);
+const REFUSED_MERGE = errorMessage(
+  "operation-on-merged-cell",
+  "We can't do that to a merged cell.",
+);
+const REFUSED_ENGINE = errorMessage(
+  "engine-refused-operation",
+  "The engine refused this operation.",
+);
+const REFUSED_TABLE_FILTER = errorMessage(
+  "sheet-filter-overlaps-table",
+  "A table has its own AutoFilter; the sheet's can't overlap it.",
+);
 
 function literal_of(value: CellScalar): CellValue {
   return { kind: "literal", value };
@@ -708,7 +731,7 @@ export class StoreDataEngine {
   private readonly sheet_ids_by_handle: SheetId[] = [];
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
-  private refusal: string | null = null;
+  private refusal: SheetwriteErrorMessage | null = null;
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
   private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
@@ -777,7 +800,13 @@ export class StoreDataEngine {
     storageLimits: Readonly<StorageLimits> = DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   ) {
     if (!isLoaded()) {
-      throw store_failure("initialization-required", errorMessage("store-initialization-required"));
+      throw store_failure(
+        "initialization-required",
+        errorMessage(
+          "store-initialization-required",
+          "Sheetwrite: await initSheetwrite() before constructing SheetwriteStore. Calling load() from @sheetwrite/wasm or @sheetwrite/formulas does not initialize core.",
+        ),
+      );
     }
 
     if (
@@ -787,12 +816,21 @@ export class StoreDataEngine {
     ) {
       throw store_failure(
         "invalid-argument",
-        errorMessage("store-reference-simulation-limit-invalid"),
+        errorMessage(
+          "store-reference-simulation-limit-invalid",
+          "Sheetwrite: referenceSimulationLimit must be a positive safe integer",
+        ),
       );
     }
 
     if (data && options.storage === "paged") {
-      throw store_failure("invalid-argument", errorMessage("store-columnar-needs-dense"));
+      throw store_failure(
+        "invalid-argument",
+        errorMessage(
+          "store-columnar-needs-dense",
+          "Sheetwrite: ColumnarData requires dense storage",
+        ),
+      );
     }
 
     // The store checked the tables already, in `assertWorkbookAllocationLimits`.
@@ -843,7 +881,7 @@ export class StoreDataEngine {
         if (!this.wasm.setSheetName(handle, sheet.id, sheet.name)) {
           throw store_failure(
             "invalid-snapshot",
-            errorMessage("store-sheet-name-invalid", { name: sheet.name }),
+            errorMessage("store-sheet-name-invalid", `invalid sheet name: ${sheet.name}`),
             {
               sheet: sheet.id,
             },
@@ -864,7 +902,10 @@ export class StoreDataEngine {
 
       // Before any formula is loaded, so formulas find the links they read.
       if (!installExternalLinks(this.wasm, workbook.externalLinks ?? [])) {
-        throw store_failure("invalid-snapshot", errorMessage("store-external-links-invalid"));
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage("store-external-links-invalid", "invalid external link values"),
+        );
       }
 
       // Before any formula is loaded, so SUBTOTAL computes once with the saved hidden rows.
@@ -874,7 +915,7 @@ export class StoreDataEngine {
           if (!this.sync_table(table)) {
             throw store_failure(
               "invalid-snapshot",
-              errorMessage("store-table-invalid", { table: table.id }),
+              errorMessage("store-table-invalid", `invalid workbook table: ${table.id}`),
               {
                 table: table.id,
               },
@@ -887,7 +928,7 @@ export class StoreDataEngine {
         if (!this.sync_named_range(named_range)) {
           throw store_failure(
             "invalid-snapshot",
-            errorMessage("store-named-range-invalid", { name: named_range.name }),
+            errorMessage("store-named-range-invalid", `invalid named range: ${named_range.name}`),
             {
               name: named_range.name,
             },
@@ -901,7 +942,10 @@ export class StoreDataEngine {
         ((model?.relationships?.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) &&
         !this.sync_relationships(model)
       ) {
-        throw store_failure("invalid-snapshot", errorMessage("store-data-model-invalid"));
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage("store-data-model-invalid", "invalid data model"),
+        );
       }
 
       this.load_pivots();
@@ -912,7 +956,10 @@ export class StoreDataEngine {
       if (calculation === undefined) delete workbook.calculation;
       else if (this.sync_calculation(calculation)) workbook.calculation = calculation;
       else
-        throw store_failure("invalid-snapshot", errorMessage("store-calculation-settings-invalid"));
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage("store-calculation-settings-invalid", "invalid calculation settings"),
+        );
 
       if (data) {
         this.withResourceOperation("ingest", () => this.load_columnar(workbook.activeSheet, data));
@@ -1075,7 +1122,10 @@ export class StoreDataEngine {
     if (!this.wasm.setSpillBlockers(this.sheets.handleOf(sheet.id), Uint32Array.from(bounds))) {
       throw store_failure(
         "resource-limit",
-        errorMessage("store-spill-blocker-limit", { sheet: sheet.id }),
+        errorMessage(
+          "store-spill-blocker-limit",
+          `spill blocker resource limit exceeded for sheet: ${sheet.id}`,
+        ),
         { sheet: sheet.id },
       );
     }
@@ -1100,7 +1150,10 @@ export class StoreDataEngine {
           const reason = issues[0]?.message ?? "Pivot IDs must be unique within the limit";
           throw store_failure(
             "invalid-snapshot",
-            errorMessage("store-pivot-invalid", { sheet: sheet.id, index, reason }),
+            errorMessage(
+              "store-pivot-invalid",
+              `invalid pivot ${sheet.id}.pivots[${index}]: ${reason}`,
+            ),
             {
               sheet: sheet.id,
               pivotIndex: index,
@@ -1154,7 +1207,10 @@ export class StoreDataEngine {
       if (!wasm.setSavedPivots(handle, layout, kinds, numbers, text, text_lengths)) {
         throw store_failure(
           "resource-limit",
-          errorMessage("store-saved-pivot-rejected", { sheet: sheet.id }),
+          errorMessage(
+            "store-saved-pivot-rejected",
+            `saved pivot payload rejected for sheet: ${sheet.id}`,
+          ),
           {
             sheet: sheet.id,
           },
@@ -1176,7 +1232,10 @@ export class StoreDataEngine {
     if (!wasm.setPivots(this.sheets.handleOf(sheet.id), payload.numbers, payload.strings)) {
       throw store_failure(
         "resource-limit",
-        errorMessage("store-pivot-payload-rejected", { sheet: sheet.id }),
+        errorMessage(
+          "store-pivot-payload-rejected",
+          `pivot payload rejected for sheet: ${sheet.id}`,
+        ),
         {
           sheet: sheet.id,
         },
@@ -2254,7 +2313,10 @@ export class StoreDataEngine {
   recomputeVolatile(now: Date): void {
     const milliseconds = now.getTime();
     if (!Number.isFinite(milliseconds)) {
-      throw store_failure("invalid-argument", errorMessage("store-volatile-date-invalid"));
+      throw store_failure(
+        "invalid-argument",
+        errorMessage("store-volatile-date-invalid", "invalid volatile recalculation date"),
+      );
     }
     // A list source may hold a volatile formula.
     this.validation_reads_cache?.invalidate();
@@ -2578,7 +2640,10 @@ export class StoreDataEngine {
 
     const additions = columns.slice(meta.columns.length);
     if (!this.wasm.insertCols(this.sheets.handleOf(sheet), meta.columns.length, additions.length)) {
-      throw store_failure("resource-limit", errorMessage("store-columns-over-capacity"));
+      throw store_failure(
+        "resource-limit",
+        errorMessage("store-columns-over-capacity", "the engine cannot hold the added columns"),
+      );
     }
     meta.columns.push(...additions);
   }
@@ -4767,7 +4832,7 @@ export class StoreDataEngine {
   }
 
   /** Refuse the operation being applied: see {@link StoreDataEngineEffects.refused}. */
-  private refuse(message: string): false {
+  private refuse(message: SheetwriteErrorMessage): false {
     this.refusal = message;
     return false;
   }
@@ -5420,7 +5485,12 @@ export class StoreDataEngine {
     const row_count = Math.min(rows.length, Math.max(0, meta.rowCount - start));
     if (row_count === 0) return;
     if (!Number.isSafeInteger(start) || start < 0) {
-      throw datasourceFailure(errorMessage("store-datasource-page-row-start-invalid"));
+      throw datasourceFailure(
+        errorMessage(
+          "store-datasource-page-row-start-invalid",
+          "datasource page contains an invalid row start",
+        ),
+      );
     }
 
     let previous_end = -1;
@@ -5435,13 +5505,23 @@ export class StoreDataEngine {
         band.end > meta.columns.length ||
         band.keys.length !== band.end - band.start
       ) {
-        throw datasourceFailure(errorMessage("store-datasource-page-column-bounds-invalid"));
+        throw datasourceFailure(
+          errorMessage(
+            "store-datasource-page-column-bounds-invalid",
+            "datasource page contains invalid column bounds",
+          ),
+        );
       }
 
       for (let offset = 0; offset < band.keys.length; offset++) {
         const key = band.keys[offset]!;
         if (meta.columns[band.start + offset]?.key !== key || declared_keys.has(key)) {
-          throw datasourceFailure(errorMessage("store-datasource-page-column-keys-invalid"));
+          throw datasourceFailure(
+            errorMessage(
+              "store-datasource-page-column-keys-invalid",
+              "datasource page contains invalid column keys",
+            ),
+          );
         }
 
         declared_keys.add(key);
@@ -5454,13 +5534,23 @@ export class StoreDataEngine {
       const row = rows[row_offset]!;
       for (const key of declared_keys) {
         if (!Object.hasOwn(row, key)) {
-          throw datasourceFailure(errorMessage("store-datasource-page-cells-missing"));
+          throw datasourceFailure(
+            errorMessage(
+              "store-datasource-page-cells-missing",
+              "datasource page omits declared cell data",
+            ),
+          );
         }
       }
 
       for (const key of Object.keys(row)) {
         if (!declared_keys.has(key))
-          throw datasourceFailure(errorMessage("store-datasource-page-cells-undeclared"));
+          throw datasourceFailure(
+            errorMessage(
+              "store-datasource-page-cells-undeclared",
+              "datasource page contains undeclared cell data",
+            ),
+          );
       }
     }
 

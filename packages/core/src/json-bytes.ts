@@ -619,13 +619,13 @@ export function boundedJsonByteLength(
   if (issue.kind === "limit") {
     throw new JsonByteLengthError(
       "payload-limit",
-      errorMessage("json-payload-limit-exceeded", { limit }),
+      errorMessage("json-payload-limit-exceeded", `Encoded JSON exceeds the ${limit} byte limit`),
       bytes,
       limit,
     );
   }
   throw new JsonByteLengthError(
     "invalid-operations",
-    errorMessage("json-value-invalid", { reason: issue.message }),
+    errorMessage("json-value-invalid", `${issue.message}`),
   );
 }

@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, and get English error messages in production with errorMessagesAddon().
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync, and the chart drawing imports to @sheetwrite/charts/svg.
 ---
 
 Each section lists what changed in 0.8.0 and what replaces it. "Before" code
@@ -88,33 +88,10 @@ export function showChart(host: HTMLElement, view: ChartView) {
 }
 ```
 
-## Error messages carry ids; production browser builds leave out the English text
+## Errors and issues carry stable message ids
 
-Every error Sheetwrite writes has a stable `messageId`, such as
-`"addon-listed-twice"`, beside its `code`. The [errors
-reference](/docs/reference/errors/) lists every id with its English text.
-
-The English texts load where the bundler resolves the `development` export
-condition (Vite, webpack and Next do in development), and always in Node and
-Bun. A production browser build leaves them out, and an error's `message`
-reads `Sheetwrite error <id> <parameters>: <link to the id>`.
-
-| 0.7 | 0.8.0 |
-| --- | --- |
-| `error.message` is English text everywhere | English in development, Node and Bun; the id, parameters and a link in a production browser build |
-| | `error.messageId` names the message; `toJSON()` includes it |
-
-Code that branches on `error.code` needs no change. Code that shows or
-matches `error.message` in a production browser build should use `code`, or
-install `errorMessagesAddon()` to get the English text back. Errors thrown
-before `initSheetwrite` installs the add-on keep the id form.
-
-```ts compile title="Install the English error messages in production"
-import { initSheetwrite } from "@sheetwrite/core";
-import { errorMessagesAddon } from "@sheetwrite/core/error-messages";
-
-await initSheetwrite({ addons: [errorMessagesAddon()] });
-```
-
-`SheetwriteError` and its subclasses still accept a text message, so an
-adapter that throws `new PersistenceError("not-found", "…")` needs no change.
+Errors (`SheetwriteError`), validation issues (`DocumentValidationError`) and
+mutation issues (`MutationIssue`) that Sheetwrite writes now carry a
+`messageId`, such as `"addon-listed-twice"`, that names the exact failure. The
+[errors reference](/docs/reference/errors/) lists every id. This is additive:
+`code` and the English `message` are unchanged.

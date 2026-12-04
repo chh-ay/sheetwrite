@@ -122,7 +122,7 @@ export class PresenceCoordinator {
       throw new SheetwriteError(
         "invalid-argument",
         "presence",
-        errorMessage("collaboration-presence-actor-id-required"),
+        errorMessage("collaboration-presence-actor-id-required", "Presence actor ID is required"),
       );
     }
     this.now = options.now ?? Date.now;

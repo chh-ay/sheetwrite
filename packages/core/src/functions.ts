@@ -44,7 +44,10 @@ const registries = new WeakMap<StoreDataEngine, HostFunctionRegistry>();
 function engine_of(store: Store): StoreDataEngine {
   const engine = storeEngine(store);
   if (engine === null) {
-    throw invalidFunction(errorMessage("host-functions-need-store"), "");
+    throw invalidFunction(
+      errorMessage("host-functions-need-store", "Host functions need a SheetwriteStore"),
+      "",
+    );
   }
 
   return engine;

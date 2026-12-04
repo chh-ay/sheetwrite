@@ -61,7 +61,10 @@ export class AddonRegistry {
         throw new SheetwriteError(
           "invalid-argument",
           "initialize",
-          errorMessage("addon-listed-twice", { addon: addon.name }),
+          errorMessage(
+            "addon-listed-twice",
+            `Sheetwrite: add-on "${addon.name}" is listed more than once.`,
+          ),
           { context: { addon: addon.name }, retryable: false },
         );
       }

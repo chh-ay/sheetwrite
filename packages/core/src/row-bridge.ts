@@ -488,7 +488,10 @@ export class RowBridge<
       throw new SheetwriteError(
         "invalid-argument",
         "row-bridge",
-        errorMessage("row-bridge-max-recent-transactions-invalid"),
+        errorMessage(
+          "row-bridge-max-recent-transactions-invalid",
+          "Sheetwrite: maxRecentTransactions must be a positive safe integer",
+        ),
       );
     }
 
@@ -499,7 +502,10 @@ export class RowBridge<
       throw new SheetwriteError(
         "invalid-argument",
         "row-bridge",
-        errorMessage("row-bridge-column-keys-duplicate"),
+        errorMessage(
+          "row-bridge-column-keys-duplicate",
+          "Sheetwrite: row bridge columns must have unique semantic keys",
+        ),
       );
     }
 
@@ -511,7 +517,10 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          errorMessage("row-bridge-row-id-invalid", { index }),
+          errorMessage(
+            "row-bridge-row-id-invalid",
+            `Sheetwrite: getRowId must return a stable string or number at row ${index}`,
+          ),
         );
       }
 
@@ -519,7 +528,10 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          errorMessage("row-bridge-row-id-duplicate", { id: String(id) }),
+          errorMessage(
+            "row-bridge-row-id-duplicate",
+            `Sheetwrite: duplicate row ID "${String(id)}"`,
+          ),
         );
       row_id_set.add(id);
       row_ids.push(id);
@@ -1087,7 +1099,10 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          errorMessage("row-bridge-created-row-id-invalid"),
+          errorMessage(
+            "row-bridge-created-row-id-invalid",
+            "Sheetwrite: createRowId must return a stable string or number",
+          ),
         );
       }
 
@@ -1095,7 +1110,10 @@ export class RowBridge<
         throw new SheetwriteError(
           "invalid-argument",
           "row-bridge",
-          errorMessage("row-bridge-inserted-row-id-duplicate", { id: String(id) }),
+          errorMessage(
+            "row-bridge-inserted-row-id-duplicate",
+            `Sheetwrite: duplicate inserted row ID "${String(id)}"`,
+          ),
         );
       }
 

@@ -96,7 +96,10 @@ function assert_replacement_allowed(host: DocumentReplacementHost): void {
     throw new SheetwriteError(
       "unavailable",
       "xlsx-import",
-      errorMessage("replace-needs-editable-grid"),
+      errorMessage(
+        "replace-needs-editable-grid",
+        "Disconnect collaboration before import; import needs an editable grid-owned document without a datasource.",
+      ),
     );
   }
 }

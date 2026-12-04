@@ -160,7 +160,13 @@ export interface DiffInput {
 export function diffPageSize(request: HistoryDiffRequest): number {
   const size = request.maxEntries ?? MAX_HISTORY_DIFF_ENTRIES;
   if (!Number.isInteger(size) || size < 1 || size > MAX_HISTORY_DIFF_ENTRIES) {
-    throw new HistoryError("invalid-scope", errorMessage("history-diff-page-holds-1-1000-changes"));
+    throw new HistoryError(
+      "invalid-scope",
+      errorMessage(
+        "history-diff-page-holds-1-1000-changes",
+        "A diff page holds 1 to 1,000 changes",
+      ),
+    );
   }
 
   return size;
@@ -169,7 +175,13 @@ export function diffPageSize(request: HistoryDiffRequest): number {
 function engine_of(store: SheetwriteStore): StoreDataEngine {
   const engine = storeEngine(store);
   if (!engine) {
-    throw new HistoryError("integrity", errorMessage("history-rebuilt-version-no-document-engine"));
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-rebuilt-version-no-document-engine",
+        "A rebuilt version has no document engine",
+      ),
+    );
   }
 
   return engine;
@@ -569,7 +581,10 @@ export function transferOf(
     end: { row: row + rows - 1, col: col + cols - 1 },
   });
   if (!bytes) {
-    throw new HistoryError("integrity", errorMessage("history-rebuilt-version-not-read"));
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-rebuilt-version-not-read", "A rebuilt version could not be read"),
+    );
   }
 
   return bytes;
@@ -588,7 +603,10 @@ function start_at(cursor: HistoryDiffCursor | undefined, sheets: number): Histor
   if (!valid) {
     throw new HistoryError(
       "invalid-scope",
-      errorMessage("history-diff-cursor-not-belong-versions"),
+      errorMessage(
+        "history-diff-cursor-not-belong-versions",
+        "The diff cursor does not belong to these versions",
+      ),
     );
   }
 
@@ -631,7 +649,10 @@ function scan(
       if (!kernel.loadAfter(transferOf(after, sheet.id, row0, 0, rows, cols))) {
         throw new HistoryError(
           "integrity",
-          errorMessage("history-diff-kernel-rejected-rebuilt-window"),
+          errorMessage(
+            "history-diff-kernel-rejected-rebuilt-window",
+            "The diff kernel rejected a rebuilt window",
+          ),
         );
       }
 
@@ -660,7 +681,10 @@ function scan(
         ) {
           throw new HistoryError(
             "integrity",
-            errorMessage("history-diff-kernel-rejected-rebuilt-window"),
+            errorMessage(
+              "history-diff-kernel-rejected-rebuilt-window",
+              "The diff kernel rejected a rebuilt window",
+            ),
           );
         }
 

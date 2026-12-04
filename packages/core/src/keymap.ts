@@ -151,7 +151,10 @@ export function parseShortcut(shortcut: KeyShortcut): ParsedShortcut {
     const seen = new Set<string>();
     for (const modifier of parts) {
       if (seen.has(modifier))
-        invalid_shortcut(shortcut, errorMessage("shortcut-modifier-repeated", { modifier }));
+        invalid_shortcut(
+          shortcut,
+          errorMessage("shortcut-modifier-repeated", `Repeated shortcut modifier: ${modifier}.`),
+        );
       seen.add(modifier);
       switch (modifier) {
         case "Mod":
@@ -175,12 +178,21 @@ export function parseShortcut(shortcut: KeyShortcut): ParsedShortcut {
           break;
 
         default:
-          invalid_shortcut(shortcut, errorMessage("shortcut-modifier-unknown", { modifier }));
+          invalid_shortcut(
+            shortcut,
+            errorMessage("shortcut-modifier-unknown", `Unknown shortcut modifier: ${modifier}.`),
+          );
       }
     }
 
     if (parts.length === 0 || ["Mod", "Ctrl", "Meta", "Shift", "Alt"].includes(key)) {
-      invalid_shortcut(shortcut, errorMessage("shortcut-compact-invalid"));
+      invalid_shortcut(
+        shortcut,
+        errorMessage(
+          "shortcut-compact-invalid",
+          "A compact shortcut must contain modifiers followed by one key.",
+        ),
+      );
     }
   } else {
     key = shortcut.key;
@@ -192,7 +204,13 @@ export function parseShortcut(shortcut: KeyShortcut): ParsedShortcut {
   }
 
   if (key.length === 0 || (key !== " " && key.trim() !== key)) {
-    invalid_shortcut(shortcut, errorMessage("shortcut-key-invalid"));
+    invalid_shortcut(
+      shortcut,
+      errorMessage(
+        "shortcut-key-invalid",
+        "A shortcut must contain one non-empty key without surrounding spaces.",
+      ),
+    );
   }
 
   const mac = isMac();
@@ -338,11 +356,10 @@ function register_binding(
       throw new SheetwriteError(
         "shortcut-conflict",
         "keyboard-configure",
-        errorMessage("shortcut-bound-twice", {
-          shortcut: formatShortcut(shortcut),
-          previous,
-          command,
-        }),
+        errorMessage(
+          "shortcut-bound-twice",
+          `Shortcut ${formatShortcut(shortcut)} is bound to both ${previous} and ${command}.`,
+        ),
         {
           context: { shortcut: formatShortcut(shortcut), commands: [previous, command] },
         },

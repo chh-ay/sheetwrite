@@ -28,7 +28,7 @@ import {
   validateRelationshipShape,
 } from "./data-model.js";
 import { isStoredName } from "./defined-name.js";
-import { errorMessage } from "./error-text.js";
+import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -182,7 +182,10 @@ export function resolveTransactionResourceLimits(
       throw new SheetwriteError(
         "invalid-limits",
         "transaction",
-        errorMessage("transaction-limit-invalid", { resource }),
+        errorMessage(
+          "transaction-limit-invalid",
+          `Transaction resource limit ${resource} must be a non-negative safe integer`,
+        ),
         { context: { resource } },
       );
     }
@@ -209,7 +212,10 @@ export function validateTransactionResources(
     throw new SheetwriteError(
       "invalid-operations",
       "transaction",
-      errorMessage("transaction-operations-not-array"),
+      errorMessage(
+        "transaction-operations-not-array",
+        "Transaction patches must be an array of DocumentOps",
+      ),
     );
   }
 
@@ -222,7 +228,12 @@ export function validateTransactionResources(
         resource: "operations",
         actual: operations.length,
         max: limits.maxOperations,
-        message: `Transaction operation count ${operations.length} exceeds maximum ${limits.maxOperations}`,
+        ...issueMessage(
+          errorMessage(
+            "transaction-operation-count-exceeded",
+            `Transaction operation count ${operations.length} exceeds maximum ${limits.maxOperations}`,
+          ),
+        ),
       },
     };
   }
@@ -246,7 +257,12 @@ export function validateTransactionResources(
           resource: "encoded-bytes",
           actual,
           max: limits.maxEncodedBytes,
-          message: `Transaction encoded operation payload exceeds maximum ${limits.maxEncodedBytes} bytes (${actual} bytes observed)`,
+          ...issueMessage(
+            errorMessage(
+              "transaction-encoded-bytes-exceeded",
+              `Transaction encoded operation payload exceeds maximum ${limits.maxEncodedBytes} bytes (${actual} bytes observed)`,
+            ),
+          ),
         },
       };
     }
@@ -257,10 +273,17 @@ export function validateTransactionResources(
         kind: "invalid-operation",
         severity: "error",
         operationIndex: 0,
-        message:
+        ...issueMessage(
           error instanceof Error
-            ? `Transaction operations must be JSON-safe: ${error.message}`
-            : "Transaction operations must be JSON-safe",
+            ? errorMessage(
+                "transaction-operations-not-json-safe-detail",
+                `Transaction operations must be JSON-safe: ${error.message}`,
+              )
+            : errorMessage(
+                "transaction-operations-not-json-safe",
+                "Transaction operations must be JSON-safe",
+              ),
+        ),
       },
     };
   }
@@ -500,8 +523,14 @@ export class SnapshotResourceError extends SheetwriteError {
       "resource-limit",
       "snapshot-allocate",
       actual > limit
-        ? errorMessage("snapshot-limit-exceeded", { resource, limit, actual })
-        : errorMessage("snapshot-allocation-failed", { resource, limit, actual }),
+        ? errorMessage(
+            "snapshot-limit-exceeded",
+            `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+          )
+        : errorMessage(
+            "snapshot-allocation-failed",
+            `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+          ),
       { cause: options?.cause, context: { resource, limit, actual } },
     );
   }
@@ -523,6 +552,11 @@ export interface DocumentValidationError {
     | "resource-limit";
   /** A readable explanation of the problem. */
   message: string;
+  /**
+   * Stable id of the message, such as `"cell-value-kind-invalid"`, finer than
+   * `code`; the errors reference lists every id.
+   */
+  messageId?: string;
 }
 
 /** Success or structured errors returned by document validation. */
@@ -549,8 +583,10 @@ export class SnapshotValidationError extends SheetwriteError {
       "invalid-snapshot",
       "snapshot-validate",
       errors[0] === undefined
-        ? errorMessage("snapshot-invalid")
-        : errorMessage("snapshot-issue", { reason: errors[0].message }),
+        ? errorMessage("snapshot-invalid", "Invalid workbook snapshot")
+        : errors[0].messageId !== undefined
+          ? { id: errors[0].messageId, text: errors[0].message }
+          : errorMessage("snapshot-issue", `${errors[0].message}`),
       {
         cause: options?.cause,
         context: {
@@ -639,7 +675,12 @@ function find_json_safety_issue(
     ? {
         path,
         code: "resource-limit",
-        message: `Snapshot maxSerializedBytes limit ${max_bytes} exceeded`,
+        ...issueMessage(
+          errorMessage(
+            "snapshot-max-serialized-bytes-exceeded",
+            `Snapshot maxSerializedBytes limit ${max_bytes} exceeded`,
+          ),
+        ),
       }
     : { path, code: "non-serializable", message: issue.message };
 }
@@ -653,7 +694,12 @@ function resource_validation_error(
   return {
     path,
     code: "resource-limit",
-    message: `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+    ...issueMessage(
+      errorMessage(
+        "snapshot-limit-exceeded",
+        `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+      ),
+    ),
   };
 }
 
@@ -665,7 +711,9 @@ function resolve_snapshot_validation_options(
     return {
       path: "options.storage",
       code: "invalid-value",
-      message: "Snapshot storage must be dense or paged",
+      ...issueMessage(
+        errorMessage("snapshot-storage-invalid", "Snapshot storage must be dense or paged"),
+      ),
     };
   }
   // The defaults are within the engine's ceilings already.
@@ -679,7 +727,12 @@ function resolve_snapshot_validation_options(
       return {
         path: `options.resourceLimits.${resource}`,
         code: "invalid-value",
-        message: `${resource} must be a non-negative safe integer`,
+        ...issueMessage(
+          errorMessage(
+            "snapshot-resource-limit-option-invalid",
+            `${resource} must be a non-negative safe integer`,
+          ),
+        ),
       };
     }
     overrides[resource] = override;
@@ -838,7 +891,12 @@ function preflight_snapshot_resources(
           return {
             path: `${path}.tables`,
             code: "resource-limit",
-            message: `Workbook table limit ${DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxTables} exceeded by ${table_count}`,
+            ...issueMessage(
+              errorMessage(
+                "snapshot-workbook-table-limit-exceeded",
+                `Workbook table limit ${DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxTables} exceeded by ${table_count}`,
+              ),
+            ),
           };
         }
 
@@ -851,7 +909,12 @@ function preflight_snapshot_resources(
             return {
               path: `${path}.tables[${table_index}].columns`,
               code: "resource-limit",
-              message: `Workbook table column limit ${DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxColumnsPerTable} exceeded by ${columns.length}`,
+              ...issueMessage(
+                errorMessage(
+                  "workbook-table-column-limit-exceeded",
+                  `Workbook table column limit ${DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxColumnsPerTable} exceeded by ${columns.length}`,
+                ),
+              ),
             };
           }
 
@@ -887,10 +950,11 @@ export function assertWorkbookAllocationLimits(
       resolved.path === "options.storage" ? "invalid-argument" : "invalid-limits",
       "snapshot-allocate",
       resolved.path === "options.storage"
-        ? errorMessage("snapshot-storage-invalid")
-        : errorMessage("snapshot-limit-invalid", {
-            resource: resolved.path.slice("options.resourceLimits.".length),
-          }),
+        ? errorMessage("snapshot-storage-invalid", "Snapshot storage must be dense or paged")
+        : errorMessage(
+            "snapshot-limit-invalid",
+            `${resolved.path.slice("options.resourceLimits.".length)} must be a non-negative safe integer`,
+          ),
       { context: { path: resolved.path } },
     );
   }
@@ -1011,10 +1075,10 @@ export function assertWorkbookAllocationLimits(
 function invalid(
   errors: DocumentValidationError[],
   path: string,
-  message: string,
+  message: SheetwriteErrorMessage,
   code: DocumentValidationError["code"] = "invalid-value",
 ): void {
-  errors.push({ path, code, message });
+  errors.push({ path, code, ...issueMessage(message) });
 }
 
 function record_at(
@@ -1023,7 +1087,7 @@ function record_at(
   errors: DocumentValidationError[],
 ): PlainRecord | undefined {
   if (isPlainRecord(value)) return value;
-  invalid(errors, path, `${path} must be an object`);
+  invalid(errors, path, errorMessage("value-not-object", `${path} must be an object`));
   return undefined;
 }
 
@@ -1033,7 +1097,7 @@ function array_at(
   errors: DocumentValidationError[],
 ): unknown[] | undefined {
   if (Array.isArray(value)) return value;
-  invalid(errors, path, `${path} must be an array`);
+  invalid(errors, path, errorMessage("value-not-array", `${path} must be an array`));
   return undefined;
 }
 
@@ -1056,7 +1120,11 @@ function require_string(
 ): string | undefined {
   const value = ownValue(record, key);
   if (typeof value === "string" && (!non_empty || value.length > 0)) return value;
-  invalid(errors, `${path}.${key}`, `${key} must be ${non_empty ? "a non-empty " : "a "}string`);
+  invalid(
+    errors,
+    `${path}.${key}`,
+    errorMessage("field-not-string", `${key} must be ${non_empty ? "a non-empty " : "a "}string`),
+  );
   return undefined;
 }
 
@@ -1075,7 +1143,11 @@ function optional_string(
 ): void {
   const value = read(record, key);
   if (value !== undefined && typeof value !== "string") {
-    invalid(errors, `${path}.${key}`, `${key} must be a string`);
+    invalid(
+      errors,
+      `${path}.${key}`,
+      errorMessage("optional-field-not-string", `${key} must be a string`),
+    );
   }
 }
 
@@ -1088,7 +1160,11 @@ function optional_boolean(
 ): void {
   const value = read(record, key);
   if (value !== undefined && typeof value !== "boolean") {
-    invalid(errors, `${path}.${key}`, `${key} must be a boolean`);
+    invalid(
+      errors,
+      `${path}.${key}`,
+      errorMessage("field-not-boolean", `${key} must be a boolean`),
+    );
   }
 }
 
@@ -1105,7 +1181,10 @@ function require_non_negative_integer(
   invalid(
     errors,
     `${path}.${key}`,
-    `${key} must be a ${positive ? "positive" : "non-negative"} integer`,
+    errorMessage(
+      "field-not-integer",
+      `${key} must be a ${positive ? "positive" : "non-negative"} integer`,
+    ),
     negative_is_out_of_bounds && typeof value === "number" && Number.isInteger(value) && value < 0
       ? "out-of-bounds"
       : "invalid-value",
@@ -1133,11 +1212,22 @@ function validate_cell_border(
   optional_string(border, "color", path, errors, read);
   const width = read(border, "width");
   if (width !== undefined && (!finite_number(width) || width < 0)) {
-    invalid(errors, `${path}.width`, "Border width must be finite and non-negative");
+    invalid(
+      errors,
+      `${path}.width`,
+      errorMessage(
+        "border-width-finite-non-negative",
+        "Border width must be finite and non-negative",
+      ),
+    );
   }
   const style = read(border, "style");
   if (style !== undefined && !["solid", "dashed", "dotted"].includes(String(style))) {
-    invalid(errors, `${path}.style`, "Border style is invalid");
+    invalid(
+      errors,
+      `${path}.style`,
+      errorMessage("border-style-invalid", "Border style is invalid"),
+    );
   }
 }
 
@@ -1159,7 +1249,11 @@ function validate_cell_style(
 
   const font_size = read(style, "fontSize");
   if (font_size !== undefined && (!finite_number(font_size) || font_size < 0)) {
-    invalid(errors, `${path}.fontSize`, "fontSize must be finite and non-negative");
+    invalid(
+      errors,
+      `${path}.fontSize`,
+      errorMessage("fontsize-finite-non-negative", "fontSize must be finite and non-negative"),
+    );
   }
 
   const align = read(style, "align");
@@ -1167,7 +1261,10 @@ function validate_cell_style(
     invalid(
       errors,
       `${path}.align`,
-      "align must be left, center, right, fill, justify, centerAcrossSelection, or distributed",
+      errorMessage(
+        "cell-align-invalid",
+        "align must be left, center, right, fill, justify, centerAcrossSelection, or distributed",
+      ),
     );
   }
 
@@ -1176,13 +1273,23 @@ function validate_cell_style(
     invalid(
       errors,
       `${path}.verticalAlign`,
-      "verticalAlign must be top, middle, bottom, justify, or distributed",
+      errorMessage(
+        "cell-vertical-align-invalid",
+        "verticalAlign must be top, middle, bottom, justify, or distributed",
+      ),
     );
   }
 
   const indent = read(style, "indent");
   if (indent !== undefined && !isCellIndent(indent)) {
-    invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
+    invalid(
+      errors,
+      `${path}.indent`,
+      errorMessage(
+        "indent-integer-from-0",
+        `indent must be an integer from 0 to ${MAX_CELL_INDENT}`,
+      ),
+    );
   }
 
   const text_rotation = read(style, "textRotation");
@@ -1190,7 +1297,10 @@ function validate_cell_style(
     invalid(
       errors,
       `${path}.textRotation`,
-      `textRotation must be an integer from -${MAX_TEXT_ROTATION} to ${MAX_TEXT_ROTATION}, or vertical`,
+      errorMessage(
+        "text-rotation-invalid",
+        `textRotation must be an integer from -${MAX_TEXT_ROTATION} to ${MAX_TEXT_ROTATION}, or vertical`,
+      ),
     );
   }
 
@@ -1202,7 +1312,10 @@ function validate_cell_style(
     invalid(
       errors,
       `${path}.fontFamily`,
-      `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
+      errorMessage(
+        "font-family-invalid",
+        `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
+      ),
     );
   }
 
@@ -1214,7 +1327,10 @@ function validate_cell_style(
     invalid(
       errors,
       `${path}.numberFormat`,
-      `numberFormat must be 1-${MAX_NUMBER_FORMAT_LENGTH} characters without control characters`,
+      errorMessage(
+        "number-format-invalid",
+        `numberFormat must be 1-${MAX_NUMBER_FORMAT_LENGTH} characters without control characters`,
+      ),
     );
   }
 
@@ -1244,7 +1360,11 @@ function validate_cell_shift(
   const shift = ownValue(operation, "shift");
   if (shift === undefined) return;
   if (shift !== true) {
-    invalid(errors, `${path}.shift`, "shift must be true when present");
+    invalid(
+      errors,
+      `${path}.shift`,
+      errorMessage("shift-true-when-present", "shift must be true when present"),
+    );
     return;
   }
   const range = ownValue(operation, "range");
@@ -1259,7 +1379,14 @@ function validate_cell_shift(
     !same_sheet ||
     (first("row") !== ownValue(to, "row") && first("col") !== ownValue(to, "col"))
   ) {
-    invalid(errors, `${path}.shift`, "A shift moves cells along one row or column of their sheet");
+    invalid(
+      errors,
+      `${path}.shift`,
+      errorMessage(
+        "shift-moves-cells-along-row-column-their",
+        "A shift moves cells along one row or column of their sheet",
+      ),
+    );
   }
 }
 
@@ -1313,7 +1440,12 @@ function validate_cell_value_shape(
   const kind = ownValue(cell_value, "kind");
   if (kind === "literal") {
     const literal = ownValue(cell_value, "value");
-    if (!scalar(literal)) invalid(errors, `${path}.value`, "Literal values must be JSON scalars");
+    if (!scalar(literal))
+      invalid(
+        errors,
+        `${path}.value`,
+        errorMessage("literal-values-json-scalars", "Literal values must be JSON scalars"),
+      );
     return;
   }
   if (kind === "formula") {
@@ -1327,11 +1459,25 @@ function validate_cell_value_shape(
   if (kind === "error") {
     const error = ownValue(cell_value, "error");
     if (typeof error !== "string" || cellErrorCode(error) !== error) {
-      invalid(errors, `${path}.error`, "Cell errors must be typed error constants such as #N/A");
+      invalid(
+        errors,
+        `${path}.error`,
+        errorMessage(
+          "cell-error-not-typed",
+          "Cell errors must be typed error constants such as #N/A",
+        ),
+      );
     }
     return;
   }
-  invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, formula, or ref");
+  invalid(
+    errors,
+    `${path}.kind`,
+    errorMessage(
+      "cell-value-kind-invalid",
+      "Cell value kind must be literal, error, formula, or ref",
+    ),
+  );
 }
 
 function validate_column_shape(
@@ -1345,11 +1491,18 @@ function validate_column_shape(
   require_string(column, "header", path, errors);
   const width = ownValue(column, "width");
   if (!finite_number(width) || width < 0) {
-    invalid(errors, `${path}.width`, "Column width must be finite and non-negative");
+    invalid(
+      errors,
+      `${path}.width`,
+      errorMessage(
+        "column-width-finite-non-negative",
+        "Column width must be finite and non-negative",
+      ),
+    );
   }
   const type = ownValue(column, "type");
   if (!COLUMN_TYPES.includes(String(type))) {
-    invalid(errors, `${path}.type`, "Column type is invalid");
+    invalid(errors, `${path}.type`, errorMessage("column-type-invalid", "Column type is invalid"));
   }
   for (const key of ["numberFormat", "numberLocale", "renderer"]) {
     optional_string(column, key, path, errors);
@@ -1372,11 +1525,25 @@ function validate_conditional_predicate(
   const kind = ownValue(predicate, "kind");
   if (kind === "greaterThan" || kind === "lessThan") {
     if (!finite_number(ownValue(predicate, "value"))) {
-      invalid(errors, `${path}.value`, "Conditional comparison value must be finite");
+      invalid(
+        errors,
+        `${path}.value`,
+        errorMessage(
+          "conditional-comparison-value-finite",
+          "Conditional comparison value must be finite",
+        ),
+      );
     }
   } else if (kind === "equal") {
     if (!scalar(ownValue(predicate, "value"))) {
-      invalid(errors, `${path}.value`, "Conditional equality value must be a scalar");
+      invalid(
+        errors,
+        `${path}.value`,
+        errorMessage(
+          "conditional-equality-value-scalar",
+          "Conditional equality value must be a scalar",
+        ),
+      );
     }
   } else if (kind === "contains") {
     require_string(predicate, "text", path, errors);
@@ -1391,12 +1558,22 @@ function validate_conditional_predicate(
       invalid(
         errors,
         `${path}.source`,
-        `Conditional formula source must start with = and contain at most ${MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH} characters`,
+        errorMessage(
+          "conditional-formula-invalid",
+          `Conditional formula source must start with = and contain at most ${MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH} characters`,
+        ),
         "resource-limit",
       );
     }
   } else {
-    invalid(errors, `${path}.kind`, "Conditional format predicate kind is invalid");
+    invalid(
+      errors,
+      `${path}.kind`,
+      errorMessage(
+        "conditional-format-predicate-kind-invalid",
+        "Conditional format predicate kind is invalid",
+      ),
+    );
   }
 }
 
@@ -1414,7 +1591,10 @@ function validate_chart_shape(
     invalid(
       errors,
       `${path}.series`,
-      `Chart series limit ${MAX_CHART_SERIES} exceeded`,
+      errorMessage(
+        "chart-series-limit-exceeded",
+        `Chart series limit ${MAX_CHART_SERIES} exceeded`,
+      ),
       "resource-limit",
     );
     return;
@@ -1424,7 +1604,10 @@ function validate_chart_shape(
     invalid(
       errors,
       path,
-      "Chart must have a valid ID, kind, anchor, bounded text, and series ranges or #REF!",
+      errorMessage(
+        "chart-invalid",
+        "Chart must have a valid ID, kind, anchor, bounded text, and series ranges or #REF!",
+      ),
     );
   }
 }
@@ -1441,7 +1624,10 @@ function validate_hyperlink_shape(
     invalid(
       errors,
       `${path}.id`,
-      "Hyperlink ID must be non-empty, trimmed, control-free, and contain at most 128 characters",
+      errorMessage(
+        "hyperlink-id-invalid",
+        "Hyperlink ID must be non-empty, trimmed, control-free, and contain at most 128 characters",
+      ),
       "resource-limit",
     );
   }
@@ -1456,7 +1642,10 @@ function validate_hyperlink_shape(
     invalid(
       errors,
       `${path}.display`,
-      `Hyperlink display text must contain at most ${MAX_HYPERLINK_DISPLAY_LENGTH} characters`,
+      errorMessage(
+        "hyperlink-display-text-contain-most-characters",
+        `Hyperlink display text must contain at most ${MAX_HYPERLINK_DISPLAY_LENGTH} characters`,
+      ),
       "resource-limit",
     );
   }
@@ -1473,21 +1662,31 @@ function validate_hyperlink_shape(
       invalid(
         errors,
         `${target_path}.url`,
-        "Hyperlink external target must be an absolute HTTPS or mailto URL",
+        errorMessage(
+          "hyperlink-external-target-absolute-https-mailto-url",
+          "Hyperlink external target must be an absolute HTTPS or mailto URL",
+        ),
         "invalid-value",
       );
     }
   } else if (kind === "internal") {
     validate_range_shape(ownValue(target, "range"), `${target_path}.range`, errors);
   } else {
-    invalid(errors, `${target_path}.kind`, "Hyperlink target kind is invalid");
+    invalid(
+      errors,
+      `${target_path}.kind`,
+      errorMessage("hyperlink-target-kind-invalid", "Hyperlink target kind is invalid"),
+    );
   }
 
   if (!isValidCellHyperlink(value)) {
     invalid(
       errors,
       path,
-      "Hyperlink metadata contains an unsafe, unbounded, or unsupported field",
+      errorMessage(
+        "hyperlink-metadata-contains-unsafe-unbounded-unsupported-field",
+        "Hyperlink metadata contains an unsafe, unbounded, or unsupported field",
+      ),
       "invalid-value",
     );
   }
@@ -1525,7 +1724,14 @@ function validate_validation_comparison(
     "lessThanOrEqual",
   ].includes(String(operator));
   if (!interval && !single) {
-    invalid(errors, `${path}.operator`, "Validation comparison operator is invalid");
+    invalid(
+      errors,
+      `${path}.operator`,
+      errorMessage(
+        "validation-comparison-operator-invalid",
+        "Validation comparison operator is invalid",
+      ),
+    );
     return;
   }
 
@@ -1542,8 +1748,14 @@ function validate_validation_comparison(
       errors,
       `${path}.${key}`,
       text_length
-        ? "Text length comparison operands must be non-negative integers or formulas"
-        : "Validation comparison operands must be finite numbers or formulas",
+        ? errorMessage(
+            "text-length-comparison-operands-invalid",
+            "Text length comparison operands must be non-negative integers or formulas",
+          )
+        : errorMessage(
+            "validation-comparison-operands-invalid",
+            "Validation comparison operands must be finite numbers or formulas",
+          ),
     );
     return undefined;
   };
@@ -1552,17 +1764,38 @@ function validate_validation_comparison(
     const min = validate_operand("min");
     const max = validate_operand("max");
     if (ownValue(comparison, "value") !== undefined) {
-      invalid(errors, path, "Interval validation comparisons may not define value");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "interval-validation-comparisons-define-value",
+          "Interval validation comparisons may not define value",
+        ),
+      );
     }
     if (min !== undefined && max !== undefined && min > max) {
-      invalid(errors, path, "Validation comparison minimum may not exceed maximum");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "validation-comparison-minimum-exceed-maximum",
+          "Validation comparison minimum may not exceed maximum",
+        ),
+      );
     }
     return;
   }
 
   validate_operand("value");
   if (ownValue(comparison, "min") !== undefined || ownValue(comparison, "max") !== undefined) {
-    invalid(errors, path, "Single-value validation comparisons may not define min or max");
+    invalid(
+      errors,
+      path,
+      errorMessage(
+        "single-value-validation-comparisons-define-min-max",
+        "Single-value validation comparisons may not define min or max",
+      ),
+    );
   }
 }
 
@@ -1577,7 +1810,14 @@ function validate_validation_condition(
   if (kind === "any") return;
   if (kind === "custom") {
     if (!validation_formula(ownValue(condition, "formula"))) {
-      invalid(errors, `${path}.formula`, "A custom validation needs a formula that starts with =");
+      invalid(
+        errors,
+        `${path}.formula`,
+        errorMessage(
+          "custom-validation-needs-formula-starts",
+          "A custom validation needs a formula that starts with =",
+        ),
+      );
     }
     return;
   }
@@ -1591,19 +1831,33 @@ function validate_validation_condition(
         invalid(
           errors,
           `${path}.source`,
-          "A list source is one formula that starts with =, without values",
+          errorMessage(
+            "list-source-formula-starts-without-values",
+            "A list source is one formula that starts with =, without values",
+          ),
         );
       }
       return;
     }
     const values = array_at(ownValue(condition, "values"), `${path}.values`, errors);
     if (values && values.length === 0) {
-      invalid(errors, `${path}.values`, "List validation needs at least one value");
+      invalid(
+        errors,
+        `${path}.values`,
+        errorMessage(
+          "list-validation-needs-least-value",
+          "List validation needs at least one value",
+        ),
+      );
     }
 
     values?.forEach((entry, index) => {
       if (!scalar(entry)) {
-        invalid(errors, `${path}.values[${index}]`, "List validation values must be scalars");
+        invalid(
+          errors,
+          `${path}.values[${index}]`,
+          errorMessage("list-validation-values-scalars", "List validation values must be scalars"),
+        );
       }
     });
 
@@ -1615,7 +1869,14 @@ function validate_validation_condition(
     const max = ownValue(condition, "max");
     const comparison = ownValue(condition, "comparison");
     if (comparison !== undefined && (min !== undefined || max !== undefined)) {
-      invalid(errors, path, "Validation comparison may not be combined with legacy min or max");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "validation-comparison-combined-legacy-min-max",
+          "Validation comparison may not be combined with legacy min or max",
+        ),
+      );
     }
 
     if (comparison !== undefined) {
@@ -1623,15 +1884,30 @@ function validate_validation_condition(
     }
 
     if (min !== undefined && !finite_number(min)) {
-      invalid(errors, `${path}.min`, "Validation minimum must be finite");
+      invalid(
+        errors,
+        `${path}.min`,
+        errorMessage("validation-minimum-finite", "Validation minimum must be finite"),
+      );
     }
 
     if (max !== undefined && !finite_number(max)) {
-      invalid(errors, `${path}.max`, "Validation maximum must be finite");
+      invalid(
+        errors,
+        `${path}.max`,
+        errorMessage("validation-maximum-finite", "Validation maximum must be finite"),
+      );
     }
 
     if (finite_number(min) && finite_number(max) && min > max) {
-      invalid(errors, path, "Validation minimum may not exceed maximum");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "validation-minimum-exceed-maximum",
+          "Validation minimum may not exceed maximum",
+        ),
+      );
     }
 
     if (kind === "number") optional_boolean(condition, "integer", path, errors);
@@ -1643,7 +1919,14 @@ function validate_validation_condition(
     const max = ownValue(condition, "max");
     const comparison = ownValue(condition, "comparison");
     if (comparison !== undefined && (min !== undefined || max !== undefined)) {
-      invalid(errors, path, "Text length comparison may not be combined with legacy min or max");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "text-length-comparison-combined-legacy-min-max",
+          "Text length comparison may not be combined with legacy min or max",
+        ),
+      );
     }
 
     if (comparison !== undefined) {
@@ -1651,15 +1934,36 @@ function validate_validation_condition(
     }
 
     if (min !== undefined && !non_negative_integer(min)) {
-      invalid(errors, `${path}.min`, "Text length minimum must be a non-negative integer");
+      invalid(
+        errors,
+        `${path}.min`,
+        errorMessage(
+          "text-length-minimum-non-negative-integer",
+          "Text length minimum must be a non-negative integer",
+        ),
+      );
     }
 
     if (max !== undefined && !non_negative_integer(max)) {
-      invalid(errors, `${path}.max`, "Text length maximum must be a non-negative integer");
+      invalid(
+        errors,
+        `${path}.max`,
+        errorMessage(
+          "text-length-maximum-non-negative-integer",
+          "Text length maximum must be a non-negative integer",
+        ),
+      );
     }
 
     if (non_negative_integer(min) && non_negative_integer(max) && min > max) {
-      invalid(errors, path, "Text length minimum may not exceed maximum");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "text-length-minimum-exceed-maximum",
+          "Text length minimum may not exceed maximum",
+        ),
+      );
     }
 
     return;
@@ -1669,14 +1973,22 @@ function validate_validation_condition(
     for (const key of ["checkedValue", "uncheckedValue"]) {
       const entry = ownValue(condition, key);
       if (entry !== undefined && !scalar(entry)) {
-        invalid(errors, `${path}.${key}`, `${key} must be a scalar`);
+        invalid(
+          errors,
+          `${path}.${key}`,
+          errorMessage("field-not-scalar", `${key} must be a scalar`),
+        );
       }
     }
 
     return;
   }
 
-  invalid(errors, `${path}.kind`, "Validation condition kind is invalid");
+  invalid(
+    errors,
+    `${path}.kind`,
+    errorMessage("validation-condition-kind-invalid", "Validation condition kind is invalid"),
+  );
 }
 
 function validate_filter_shape(
@@ -1691,7 +2003,11 @@ function validate_filter_shape(
     const values = array_at(ownValue(filter, "values"), `${path}.values`, errors);
     values?.forEach((entry, index) => {
       if (!scalar(entry))
-        invalid(errors, `${path}.values[${index}]`, "Filter values must be scalars");
+        invalid(
+          errors,
+          `${path}.values[${index}]`,
+          errorMessage("filter-values-scalars", "Filter values must be scalars"),
+        );
     });
   } else if (kind === "contains") {
     require_string(filter, "text", path, errors);
@@ -1699,19 +2015,38 @@ function validate_filter_shape(
   } else if (kind === "compare") {
     const operation = ownValue(filter, "op");
     if (!["gt", "gte", "lt", "lte", "eq", "neq"].includes(String(operation))) {
-      invalid(errors, `${path}.op`, "Filter comparison operation is invalid");
+      invalid(
+        errors,
+        `${path}.op`,
+        errorMessage(
+          "filter-comparison-operation-invalid",
+          "Filter comparison operation is invalid",
+        ),
+      );
     }
     if (!finite_number(ownValue(filter, "value"))) {
-      invalid(errors, `${path}.value`, "Filter comparison value must be finite");
+      invalid(
+        errors,
+        `${path}.value`,
+        errorMessage("filter-comparison-value-finite", "Filter comparison value must be finite"),
+      );
     }
   } else if (kind === "custom") {
     const join = ownValue(filter, "join");
     if (join !== "and" && join !== "or") {
-      invalid(errors, `${path}.join`, "Custom filter join must be and or or");
+      invalid(
+        errors,
+        `${path}.join`,
+        errorMessage("custom-filter-join", "Custom filter join must be and or or"),
+      );
     }
     const conditions = array_at(ownValue(filter, "conditions"), `${path}.conditions`, errors);
     if (conditions && (conditions.length < 1 || conditions.length > 2)) {
-      invalid(errors, `${path}.conditions`, "Custom filters have one or two conditions");
+      invalid(
+        errors,
+        `${path}.conditions`,
+        errorMessage("custom-filters-two-conditions", "Custom filters have one or two conditions"),
+      );
     }
     conditions?.forEach((entry, index) => {
       const condition_path = `${path}.conditions[${index}]`;
@@ -1723,15 +2058,26 @@ function validate_filter_shape(
           value: ownValue(condition, "value"),
         })
       ) {
-        invalid(errors, condition_path, "Filter condition operation or value is invalid");
+        invalid(
+          errors,
+          condition_path,
+          errorMessage(
+            "filter-condition-operation-value-invalid",
+            "Filter condition operation or value is invalid",
+          ),
+        );
       }
     });
   } else if (kind === "dynamic") {
     if (!DYNAMIC_DATE_FILTERS.has(String(ownValue(filter, "type")))) {
-      invalid(errors, `${path}.type`, "Dynamic date filter type is invalid");
+      invalid(
+        errors,
+        `${path}.type`,
+        errorMessage("dynamic-date-filter-type-invalid", "Dynamic date filter type is invalid"),
+      );
     }
   } else if (kind !== "empty" && kind !== "nonEmpty") {
-    invalid(errors, `${path}.kind`, "Filter kind is invalid");
+    invalid(errors, `${path}.kind`, errorMessage("filter-kind-invalid", "Filter kind is invalid"));
   }
 }
 
@@ -1781,13 +2127,24 @@ function validate_workbook_table_column_shape(
         "custom",
       ].includes(totals_function))
   ) {
-    invalid(errors, `${path}.totalsRowFunction`, "Invalid table totals-row function");
+    invalid(
+      errors,
+      `${path}.totalsRowFunction`,
+      errorMessage("invalid-table-totals-row-function", "Invalid table totals-row function"),
+    );
   }
 
   for (const key of ["calculatedColumnFormula", "totalsRowFormula"]) {
     const formula = ownValue(column, key);
     if (formula !== undefined && !validWorkbookTableXmlElement(formula, key)) {
-      invalid(errors, `${path}.${key}`, "Invalid or oversized table formula metadata");
+      invalid(
+        errors,
+        `${path}.${key}`,
+        errorMessage(
+          "invalid-oversized-table-formula-metadata",
+          "Invalid or oversized table formula metadata",
+        ),
+      );
     }
   }
 }
@@ -1819,14 +2176,26 @@ function validate_workbook_table_shape(
   for (const key of ["headerRow", "totalsRow"]) {
     const flag = ownValue(table, key);
     if (flag === undefined && partial) continue;
-    if (typeof flag !== "boolean") invalid(errors, `${path}.${key}`, `${key} must be a boolean`);
+    if (typeof flag !== "boolean")
+      invalid(
+        errors,
+        `${path}.${key}`,
+        errorMessage("field-not-boolean", `${key} must be a boolean`),
+      );
   }
 
   for (const key of ["autoFilter", "sortState"]) {
     const rule = ownValue(table, key);
     if (rule === undefined || (partial && rule === null)) continue;
     if (!validWorkbookTableXmlElement(rule, key)) {
-      invalid(errors, `${path}.${key}`, "Invalid or oversized table rule metadata");
+      invalid(
+        errors,
+        `${path}.${key}`,
+        errorMessage(
+          "invalid-oversized-table-rule-metadata",
+          "Invalid or oversized table rule metadata",
+        ),
+      );
     }
   }
 
@@ -1846,7 +2215,11 @@ function validate_workbook_table_shape(
       }
     }
   } else if (!partial && style_value === null) {
-    invalid(errors, `${path}.style`, "Table style may not be null");
+    invalid(
+      errors,
+      `${path}.style`,
+      errorMessage("table-style-null", "Table style may not be null"),
+    );
   }
 
   const unsupported_value = ownValue(table, "unsupportedFeatures");
@@ -1857,7 +2230,7 @@ function validate_workbook_table_shape(
         invalid(
           errors,
           `${path}.unsupportedFeatures[${index}]`,
-          "Unsupported table feature is invalid",
+          errorMessage("unsupported-table-feature-invalid", "Unsupported table feature is invalid"),
         );
       }
     });
@@ -1888,13 +2261,21 @@ function validate_sheet_shape(
     visibility !== "hidden" &&
     visibility !== "veryHidden"
   ) {
-    invalid(errors, `${path}.visibility`, "Sheet visibility is invalid");
+    invalid(
+      errors,
+      `${path}.visibility`,
+      errorMessage("sheet-visibility-invalid", "Sheet visibility is invalid"),
+    );
   }
 
   const columns = array_at(ownValue(sheet, "columns"), `${path}.columns`, errors);
   // A dashboard has no columns; `validateSheetKindShape` checks it.
   if (columns && columns.length === 0 && ownValue(sheet, "kind") !== "dashboard") {
-    invalid(errors, `${path}.columns`, "A sheet needs at least one column");
+    invalid(
+      errors,
+      `${path}.columns`,
+      errorMessage("sheet-needs-least-column", "A sheet needs at least one column"),
+    );
   }
   columns?.forEach((column, index) => {
     validate_column_shape(column, `${path}.columns[${index}]`, errors);
@@ -1905,7 +2286,11 @@ function validate_sheet_shape(
   for (const key of ["frozenRows", "frozenCols"]) {
     const frozen = ownValue(sheet, key);
     if (frozen !== undefined && !non_negative_integer(frozen)) {
-      invalid(errors, `${path}.${key}`, `${key} must be a non-negative integer`);
+      invalid(
+        errors,
+        `${path}.${key}`,
+        errorMessage("field-not-non-negative-integer", `${key} must be a non-negative integer`),
+      );
     }
   }
 
@@ -1922,17 +2307,32 @@ function validate_sheet_shape(
   row_meta?.forEach((entry, index) => {
     const entry_path = `${path}.rowMeta[${index}]`;
     if (!Array.isArray(entry) || entry.length !== 2) {
-      invalid(errors, entry_path, "Row metadata must be a [row, metadata] tuple");
+      invalid(
+        errors,
+        entry_path,
+        errorMessage("row-metadata-not-tuple", "Row metadata must be a [row, metadata] tuple"),
+      );
       return;
     }
     if (!non_negative_integer(entry[0])) {
-      invalid(errors, `${entry_path}[0]`, "Row metadata index must be a non-negative integer");
+      invalid(
+        errors,
+        `${entry_path}[0]`,
+        errorMessage(
+          "row-metadata-index-non-negative-integer",
+          "Row metadata index must be a non-negative integer",
+        ),
+      );
     }
     const metadata = record_at(entry[1], `${entry_path}[1]`, errors);
     if (!metadata) return;
     const height = ownValue(metadata, "height");
     if (height !== undefined && (!finite_number(height) || height <= 0)) {
-      invalid(errors, `${entry_path}[1].height`, "Row height must be finite and positive");
+      invalid(
+        errors,
+        `${entry_path}[1].height`,
+        errorMessage("row-height-finite-positive", "Row height must be finite and positive"),
+      );
     }
     optional_boolean(metadata, "hidden", `${entry_path}[1]`, errors);
   });
@@ -1946,7 +2346,10 @@ function validate_sheet_shape(
     invalid(
       errors,
       `${path}.hyperlinks`,
-      `Hyperlink limit ${MAX_HYPERLINKS_PER_SHEET} exceeded`,
+      errorMessage(
+        "hyperlink-limit-exceeded",
+        `Hyperlink limit ${MAX_HYPERLINKS_PER_SHEET} exceeded`,
+      ),
       "resource-limit",
     );
   }
@@ -1959,7 +2362,10 @@ function validate_sheet_shape(
     invalid(
       errors,
       `${path}.conditionalFormats`,
-      `Conditional-format rule limit ${MAX_CONDITIONAL_FORMAT_RULES} exceeded`,
+      errorMessage(
+        "conditional-format-rule-limit-exceeded",
+        `Conditional-format rule limit ${MAX_CONDITIONAL_FORMAT_RULES} exceeded`,
+      ),
       "resource-limit",
     );
   }
@@ -1972,7 +2378,10 @@ function validate_sheet_shape(
     invalid(
       errors,
       `${path}.validationRules`,
-      `Data validation rule limit ${MAX_VALIDATION_RULES} exceeded`,
+      errorMessage(
+        "data-validation-rule-limit-exceeded",
+        `Data validation rule limit ${MAX_VALIDATION_RULES} exceeded`,
+      ),
       "resource-limit",
     );
   }
@@ -2003,24 +2412,46 @@ function validate_sheet_shape(
     require_non_negative_integer(sort_key, "col", sort_path, errors);
     const ascending = ownValue(sort_key, "ascending");
     if (typeof ascending !== "boolean") {
-      invalid(errors, `${sort_path}.ascending`, "ascending must be a boolean");
+      invalid(
+        errors,
+        `${sort_path}.ascending`,
+        errorMessage("ascending-boolean", "ascending must be a boolean"),
+      );
     }
   });
 
   const sort_state = ownValue(sheet, "sortState");
   if (sort_state !== undefined && !validWorkbookTableXmlElement(sort_state, "sortState")) {
-    invalid(errors, `${path}.sortState`, "Sort state must be a valid sortState element");
+    invalid(
+      errors,
+      `${path}.sortState`,
+      errorMessage(
+        "sort-state-valid-sortstate-element",
+        "Sort state must be a valid sortState element",
+      ),
+    );
   }
 
   const filters = optional_array(sheet, "filters", path, errors);
   filters?.forEach((entry, index) => {
     const filter_path = `${path}.filters[${index}]`;
     if (!Array.isArray(entry) || entry.length !== 2) {
-      invalid(errors, filter_path, "Filters must be [column, filter] tuples");
+      invalid(
+        errors,
+        filter_path,
+        errorMessage("filters-column-filter-tuples", "Filters must be [column, filter] tuples"),
+      );
       return;
     }
     if (!non_negative_integer(entry[0])) {
-      invalid(errors, `${filter_path}[0]`, "Filter column must be a non-negative integer");
+      invalid(
+        errors,
+        `${filter_path}[0]`,
+        errorMessage(
+          "filter-column-non-negative-integer",
+          "Filter column must be a non-negative integer",
+        ),
+      );
     }
     validate_filter_shape(entry[1], `${filter_path}[1]`, errors);
   });
@@ -2038,7 +2469,11 @@ function validate_sheet_shape(
     require_non_negative_integer(group, "end", group_path, errors);
     const collapsed = ownValue(group, "collapsed");
     if (typeof collapsed !== "boolean") {
-      invalid(errors, `${group_path}.collapsed`, "collapsed must be a boolean");
+      invalid(
+        errors,
+        `${group_path}.collapsed`,
+        errorMessage("collapsed-boolean", "collapsed must be a boolean"),
+      );
     }
   });
 
@@ -2052,7 +2487,7 @@ function validate_sheet_shape(
     invalid(
       errors,
       `${path}.charts`,
-      `Chart limit ${MAX_CHARTS_PER_SHEET} exceeded`,
+      errorMessage("chart-limit-exceeded", `Chart limit ${MAX_CHARTS_PER_SHEET} exceeded`),
       "resource-limit",
     );
   } else {
@@ -2239,17 +2674,28 @@ function validate_validation_rule_shape(
   validate_validation_condition(ownValue(rule, "condition"), `${path}.condition`, errors);
   const policy = ownValue(rule, "policy");
   if (!["reject", "warn", "allow"].includes(String(policy))) {
-    invalid(errors, `${path}.policy`, "Validation policy is invalid");
+    invalid(
+      errors,
+      `${path}.policy`,
+      errorMessage("validation-policy-invalid", "Validation policy is invalid"),
+    );
   }
   const error_style = ownValue(rule, "errorStyle");
   if (error_style !== undefined) {
     if (!["stop", "warning", "information"].includes(String(error_style))) {
-      invalid(errors, `${path}.errorStyle`, "Validation error style is invalid");
+      invalid(
+        errors,
+        `${path}.errorStyle`,
+        errorMessage("validation-error-style-invalid", "Validation error style is invalid"),
+      );
     } else if ((policy === "reject") !== (error_style === "stop") && policy !== "allow") {
       invalid(
         errors,
         `${path}.errorStyle`,
-        "A reject rule's error style is stop; a warn rule's is warning or information",
+        errorMessage(
+          "reject-rule-error-style-invalid",
+          "A reject rule's error style is stop; a warn rule's is warning or information",
+        ),
       );
     }
   }
@@ -2284,7 +2730,11 @@ function validate_calculation_shape(
   if (!calculation) return;
 
   if (typeof ownValue(calculation, "iterate") !== "boolean") {
-    invalid(errors, `${path}.iterate`, "iterate must be a boolean");
+    invalid(
+      errors,
+      `${path}.iterate`,
+      errorMessage("iterate-boolean", "iterate must be a boolean"),
+    );
   }
 
   const max_iterations = ownValue(calculation, "maxIterations");
@@ -2297,13 +2747,20 @@ function validate_calculation_shape(
     invalid(
       errors,
       `${path}.maxIterations`,
-      `maxIterations must be an integer from 1 to ${MAX_ITERATIONS}`,
+      errorMessage(
+        "max-iterations-invalid",
+        `maxIterations must be an integer from 1 to ${MAX_ITERATIONS}`,
+      ),
     );
   }
 
   const max_change = ownValue(calculation, "maxChange");
   if (!finite_number(max_change) || max_change < 0) {
-    invalid(errors, `${path}.maxChange`, "maxChange must be a finite number >= 0");
+    invalid(
+      errors,
+      `${path}.maxChange`,
+      errorMessage("maxchange-finite-number-0", "maxChange must be a finite number >= 0"),
+    );
   }
 }
 
@@ -2321,13 +2778,20 @@ function validate_default_font_shape(
     invalid(
       errors,
       `${path}.fontFamily`,
-      `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
+      errorMessage(
+        "font-family-invalid",
+        `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
+      ),
     );
   }
 
   const font_size = ownValue(font, "fontSize");
   if (!finite_number(font_size) || font_size <= 0) {
-    invalid(errors, `${path}.fontSize`, "fontSize must be a finite number > 0");
+    invalid(
+      errors,
+      `${path}.fontSize`,
+      errorMessage("fontsize-finite-number-0", "fontSize must be a finite number > 0"),
+    );
   }
 }
 
@@ -2342,7 +2806,14 @@ function validate_named_range_shape(
   // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
   // as names are compared.
   if (name !== undefined && (name !== name.normalize("NFC") || !isStoredName(name))) {
-    invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
+    invalid(
+      errors,
+      `${path}.name`,
+      errorMessage(
+        "named-range-name-valid-excel-name",
+        "Named range name must be a valid Excel name",
+      ),
+    );
   }
   optional_string(named_range, "scope", path, errors);
 
@@ -2350,7 +2821,14 @@ function validate_named_range_shape(
   if (formula === undefined) {
     validate_range_shape(ownValue(named_range, "range"), `${path}.range`, errors);
   } else if (ownValue(named_range, "range") !== undefined) {
-    invalid(errors, path, "A defined name has a range or a formula, not both");
+    invalid(
+      errors,
+      path,
+      errorMessage(
+        "defined-name-range-formula-both",
+        "A defined name has a range or a formula, not both",
+      ),
+    );
   } else if (
     typeof formula !== "string" ||
     !formula.startsWith("=") ||
@@ -2359,7 +2837,10 @@ function validate_named_range_shape(
     invalid(
       errors,
       `${path}.formula`,
-      `A defined name's formula must start with = and contain at most ${MAX_NAMED_FORMULA_LENGTH} characters`,
+      errorMessage(
+        "defined-name-formula-invalid",
+        `A defined name's formula must start with = and contain at most ${MAX_NAMED_FORMULA_LENGTH} characters`,
+      ),
       "resource-limit",
     );
   }
@@ -2377,7 +2858,11 @@ function validate_operation_sort_key(
   if (!sort_key) return;
   require_non_negative_integer(sort_key, "col", path, errors);
   if (typeof ownValue(sort_key, "ascending") !== "boolean") {
-    invalid(errors, `${path}.ascending`, "ascending must be a boolean");
+    invalid(
+      errors,
+      `${path}.ascending`,
+      errorMessage("ascending-boolean", "ascending must be a boolean"),
+    );
   }
 }
 
@@ -2387,11 +2872,22 @@ function validate_operation_filter_tuple(
   errors: DocumentValidationError[],
 ): void {
   if (!Array.isArray(entry) || entry.length !== 2) {
-    invalid(errors, path, "Filters must be [column, filter] tuples");
+    invalid(
+      errors,
+      path,
+      errorMessage("filters-column-filter-tuples", "Filters must be [column, filter] tuples"),
+    );
     return;
   }
   if (!non_negative_integer(entry[0])) {
-    invalid(errors, `${path}[0]`, "Filter column must be a non-negative integer");
+    invalid(
+      errors,
+      `${path}[0]`,
+      errorMessage(
+        "filter-column-non-negative-integer",
+        "Filter column must be a non-negative integer",
+      ),
+    );
   }
   validate_filter_shape(entry[1], `${path}[1]`, errors);
 }
@@ -2406,7 +2902,11 @@ function validate_operation_row_group(
   require_non_negative_integer(group, "start", path, errors);
   require_non_negative_integer(group, "end", path, errors);
   if (typeof ownValue(group, "collapsed") !== "boolean") {
-    invalid(errors, `${path}.collapsed`, "collapsed must be a boolean");
+    invalid(
+      errors,
+      `${path}.collapsed`,
+      errorMessage("collapsed-boolean", "collapsed must be a boolean"),
+    );
   }
 }
 
@@ -2423,7 +2923,11 @@ export function validateDocumentOperationShape(
   if (!operation) return errors;
   const kind = ownValue(operation, "op");
   if (typeof kind !== "string") {
-    invalid(errors, `${path}.op`, "Document operation kind is invalid");
+    invalid(
+      errors,
+      `${path}.op`,
+      errorMessage("document-operation-kind-invalid", "Document operation kind is invalid"),
+    );
     return errors;
   }
 
@@ -2458,7 +2962,11 @@ export function validateDocumentOperationShape(
       const values = array_at(ownValue(block, "values"), `${block_path}.values`, errors);
       values?.forEach((entry, index) => {
         if (!scalar(entry)) {
-          invalid(errors, `${block_path}.values[${index}]`, "Block values must be scalars");
+          invalid(
+            errors,
+            `${block_path}.values[${index}]`,
+            errorMessage("block-values-scalars", "Block values must be scalars"),
+          );
         }
       });
 
@@ -2469,9 +2977,20 @@ export function validateDocumentOperationShape(
           ? row_count * col_count
           : undefined;
       if (cell_count === undefined && row_count !== undefined && col_count !== undefined) {
-        invalid(errors, block_path, "Block dimensions exceed safe integer capacity");
+        invalid(
+          errors,
+          block_path,
+          errorMessage(
+            "block-dimensions-exceed-safe-integer-capacity",
+            "Block dimensions exceed safe integer capacity",
+          ),
+        );
       } else if (values && cell_count !== undefined && values.length !== cell_count) {
-        invalid(errors, `${block_path}.values`, "Block values must match its dimensions");
+        invalid(
+          errors,
+          `${block_path}.values`,
+          errorMessage("block-values-match-dimensions", "Block values must match its dimensions"),
+        );
       }
 
       const source_offsets = new Set<number>();
@@ -2481,7 +3000,14 @@ export function validateDocumentOperationShape(
         entries?.forEach((entry, index) => {
           const entry_path = `${block_path}.formulas[${index}]`;
           if (!Array.isArray(entry) || entry.length !== 2) {
-            invalid(errors, entry_path, "Block formulas must be [offset, source] tuples");
+            invalid(
+              errors,
+              entry_path,
+              errorMessage(
+                "block-formulas-offset-source-tuples",
+                "Block formulas must be [offset, source] tuples",
+              ),
+            );
             return;
           }
 
@@ -2489,19 +3015,31 @@ export function validateDocumentOperationShape(
             !non_negative_integer(entry[0]) ||
             (cell_count !== undefined && entry[0] >= cell_count)
           ) {
-            invalid(errors, `${entry_path}[0]`, "Formula offset is outside the block");
+            invalid(
+              errors,
+              `${entry_path}[0]`,
+              errorMessage("formula-offset-outside-block", "Formula offset is outside the block"),
+            );
           }
 
           if (typeof entry[0] === "number") {
             if (source_offsets.has(entry[0])) {
-              invalid(errors, `${entry_path}[0]`, "Block source offsets must be unique");
+              invalid(
+                errors,
+                `${entry_path}[0]`,
+                errorMessage("block-source-offsets-unique", "Block source offsets must be unique"),
+              );
             }
 
             source_offsets.add(entry[0]);
           }
 
           if (typeof entry[1] !== "string") {
-            invalid(errors, `${entry_path}[1]`, "Formula source must be a string");
+            invalid(
+              errors,
+              `${entry_path}[1]`,
+              errorMessage("formula-source-string", "Formula source must be a string"),
+            );
           }
         });
       }
@@ -2512,7 +3050,14 @@ export function validateDocumentOperationShape(
         entries?.forEach((entry, index) => {
           const entry_path = `${block_path}.refs[${index}]`;
           if (!Array.isArray(entry) || entry.length !== 2) {
-            invalid(errors, entry_path, "Block refs must be [offset, address] tuples");
+            invalid(
+              errors,
+              entry_path,
+              errorMessage(
+                "block-refs-offset-address-tuples",
+                "Block refs must be [offset, address] tuples",
+              ),
+            );
             return;
           }
 
@@ -2520,12 +3065,23 @@ export function validateDocumentOperationShape(
             !non_negative_integer(entry[0]) ||
             (cell_count !== undefined && entry[0] >= cell_count)
           ) {
-            invalid(errors, `${entry_path}[0]`, "Reference offset is outside the block");
+            invalid(
+              errors,
+              `${entry_path}[0]`,
+              errorMessage(
+                "reference-offset-outside-block",
+                "Reference offset is outside the block",
+              ),
+            );
           }
 
           if (typeof entry[0] === "number") {
             if (source_offsets.has(entry[0])) {
-              invalid(errors, `${entry_path}[0]`, "Block source offsets must be unique");
+              invalid(
+                errors,
+                `${entry_path}[0]`,
+                errorMessage("block-source-offsets-unique", "Block source offsets must be unique"),
+              );
             }
 
             source_offsets.add(entry[0]);
@@ -2541,7 +3097,14 @@ export function validateDocumentOperationShape(
         entries?.forEach((entry, index) => {
           const entry_path = `${block_path}.errors[${index}]`;
           if (!Array.isArray(entry) || entry.length !== 2) {
-            invalid(errors, entry_path, "Block errors must be [offset, error] tuples");
+            invalid(
+              errors,
+              entry_path,
+              errorMessage(
+                "block-errors-offset-error-tuples",
+                "Block errors must be [offset, error] tuples",
+              ),
+            );
             return;
           }
 
@@ -2549,19 +3112,34 @@ export function validateDocumentOperationShape(
             !non_negative_integer(entry[0]) ||
             (cell_count !== undefined && entry[0] >= cell_count)
           ) {
-            invalid(errors, `${entry_path}[0]`, "Error offset is outside the block");
+            invalid(
+              errors,
+              `${entry_path}[0]`,
+              errorMessage("error-offset-outside-block", "Error offset is outside the block"),
+            );
           }
 
           if (typeof entry[0] === "number") {
             if (source_offsets.has(entry[0])) {
-              invalid(errors, `${entry_path}[0]`, "Block source offsets must be unique");
+              invalid(
+                errors,
+                `${entry_path}[0]`,
+                errorMessage("block-source-offsets-unique", "Block source offsets must be unique"),
+              );
             }
 
             source_offsets.add(entry[0]);
           }
 
           if (typeof entry[1] !== "string" || cellErrorCode(entry[1]) !== entry[1]) {
-            invalid(errors, `${entry_path}[1]`, "Block error must be a typed error constant");
+            invalid(
+              errors,
+              `${entry_path}[1]`,
+              errorMessage(
+                "block-error-typed-error-constant",
+                "Block error must be a typed error constant",
+              ),
+            );
           }
         });
       }
@@ -2579,7 +3157,14 @@ export function validateDocumentOperationShape(
       if (style_ids_value !== undefined) {
         const style_ids = array_at(style_ids_value, `${block_path}.styleIds`, errors);
         if (style_ids && cell_count !== undefined && style_ids.length !== cell_count) {
-          invalid(errors, `${block_path}.styleIds`, "Block style IDs must match its dimensions");
+          invalid(
+            errors,
+            `${block_path}.styleIds`,
+            errorMessage(
+              "block-style-ids-match-dimensions",
+              "Block style IDs must match its dimensions",
+            ),
+          );
         }
 
         style_ids?.forEach((style_id, index) => {
@@ -2587,7 +3172,11 @@ export function validateDocumentOperationShape(
             !non_negative_integer(style_id) ||
             (style_table !== undefined && style_id >= style_table.length)
           ) {
-            invalid(errors, `${block_path}.styleIds[${index}]`, "Block style ID is invalid");
+            invalid(
+              errors,
+              `${block_path}.styleIds[${index}]`,
+              errorMessage("block-style-id-invalid", "Block style ID is invalid"),
+            );
           }
         });
       }
@@ -2601,15 +3190,30 @@ export function validateDocumentOperationShape(
       const decoded_bytes = ownValue(operation, "decodedBytes");
       const data = ownValue(operation, "data");
       if (encoding !== "deflate-json-v1") {
-        invalid(errors, `${path}.encoding`, "Restore block encoding is invalid");
+        invalid(
+          errors,
+          `${path}.encoding`,
+          errorMessage("restore-block-encoding-invalid", "Restore block encoding is invalid"),
+        );
       }
 
       if (typeof decoded_bytes !== "number") {
-        invalid(errors, `${path}.decodedBytes`, "Restore block decoded bytes must be a number");
+        invalid(
+          errors,
+          `${path}.decodedBytes`,
+          errorMessage(
+            "restore-block-decoded-bytes-number",
+            "Restore block decoded bytes must be a number",
+          ),
+        );
       }
 
       if (typeof data !== "string") {
-        invalid(errors, `${path}.data`, "Restore block data must be a string");
+        invalid(
+          errors,
+          `${path}.data`,
+          errorMessage("restore-block-data-string", "Restore block data must be a string"),
+        );
       }
 
       if (errors.length || !is_restore_block_shape(operation)) break;
@@ -2628,11 +3232,13 @@ export function validateDocumentOperationShape(
             prepared.block.colCount !== Math.abs(range.end.col - range.start.col) + 1 ||
             (prepared.block.styleIds !== undefined && prepared.block.styleTable === undefined)
           ) {
-            invalid(errors, path, "Invalid restore block");
+            invalid(errors, path, errorMessage("restore-block-invalid", "Invalid restore block"));
           }
         }
       } catch (error) {
-        invalid(errors, path, error instanceof Error ? error.message : "Invalid restore block");
+        if (error instanceof Error)
+          errors.push({ path, code: "invalid-value", message: error.message });
+        else invalid(errors, path, errorMessage("restore-block-invalid", "Invalid restore block"));
       }
 
       break;
@@ -2654,11 +3260,19 @@ export function validateDocumentOperationShape(
     case "permuteRows":
       validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       if (ownValue(operation, "encoding") !== ROW_ORDER_ENCODING) {
-        invalid(errors, `${path}.encoding`, "Row order encoding is invalid");
+        invalid(
+          errors,
+          `${path}.encoding`,
+          errorMessage("row-order-encoding-invalid", "Row order encoding is invalid"),
+        );
       }
 
       if (typeof ownValue(operation, "order") !== "string") {
-        invalid(errors, `${path}.order`, "Row order must be a string");
+        invalid(
+          errors,
+          `${path}.order`,
+          errorMessage("row-order-string", "Row order must be a string"),
+        );
       }
       break;
 
@@ -2708,18 +3322,33 @@ export function validateDocumentOperationShape(
       if (!patch) break;
       const key = ownValue(patch, "key");
       if (key !== undefined && (typeof key !== "string" || key.length === 0)) {
-        invalid(errors, `${patch_path}.key`, "Column key must be a non-empty string");
+        invalid(
+          errors,
+          `${patch_path}.key`,
+          errorMessage("column-key-non-empty-string", "Column key must be a non-empty string"),
+        );
       }
 
       optional_string(patch, "header", patch_path, errors);
       const width = ownValue(patch, "width");
       if (width !== undefined && (!finite_number(width) || width < 0)) {
-        invalid(errors, `${patch_path}.width`, "Column width must be finite and non-negative");
+        invalid(
+          errors,
+          `${patch_path}.width`,
+          errorMessage(
+            "column-width-finite-non-negative",
+            "Column width must be finite and non-negative",
+          ),
+        );
       }
 
       const type = ownValue(patch, "type");
       if (type !== undefined && !COLUMN_TYPES.includes(String(type))) {
-        invalid(errors, `${patch_path}.type`, "Column type is invalid");
+        invalid(
+          errors,
+          `${patch_path}.type`,
+          errorMessage("column-type-invalid", "Column type is invalid"),
+        );
       }
 
       for (const field of ["numberFormat", "numberLocale", "renderer"]) {
@@ -2747,7 +3376,11 @@ export function validateDocumentOperationShape(
       if (!meta) break;
       const height = ownValue(meta, "height");
       if (height !== undefined && (!finite_number(height) || height <= 0)) {
-        invalid(errors, `${meta_path}.height`, "Row height must be finite and positive");
+        invalid(
+          errors,
+          `${meta_path}.height`,
+          errorMessage("row-height-finite-positive", "Row height must be finite and positive"),
+        );
       }
 
       optional_boolean(meta, "hidden", meta_path, errors);
@@ -2782,7 +3415,11 @@ export function validateDocumentOperationShape(
       validate_operation_sheet_id(operation, path, errors);
       const visibility = ownValue(operation, "visibility");
       if (visibility !== "visible" && visibility !== "hidden" && visibility !== "veryHidden") {
-        invalid(errors, `${path}.visibility`, "Sheet visibility is invalid");
+        invalid(
+          errors,
+          `${path}.visibility`,
+          errorMessage("sheet-visibility-invalid", "Sheet visibility is invalid"),
+        );
       }
 
       break;
@@ -2811,7 +3448,14 @@ export function validateDocumentOperationShape(
       for (const field of ["frozenRows", "frozenCols"]) {
         const count = ownValue(patch, field);
         if (count !== undefined && !non_negative_integer(count)) {
-          invalid(errors, `${patch_path}.${field}`, `${field} must be a non-negative integer`);
+          invalid(
+            errors,
+            `${patch_path}.${field}`,
+            errorMessage(
+              "sheet-patch-field-not-non-negative-integer",
+              `${field} must be a non-negative integer`,
+            ),
+          );
         }
       }
 
@@ -2897,7 +3541,11 @@ export function validateDocumentOperationShape(
       validate_address(ownValue(operation, "addr"), `${path}.addr`, errors);
       const text = ownValue(operation, "text");
       if (text !== null && typeof text !== "string") {
-        invalid(errors, `${path}.text`, "Note text must be a string or null");
+        invalid(
+          errors,
+          `${path}.text`,
+          errorMessage("note-text-string-null", "Note text must be a string or null"),
+        );
       }
       optional_boolean(operation, "visible", path, errors);
 
@@ -2973,7 +3621,14 @@ export function validateDocumentOperationShape(
 
     default: {
       const unsupported: never = operation_kind;
-      invalid(errors, `${path}.op`, `Document operation kind ${String(unsupported)} is invalid`);
+      invalid(
+        errors,
+        `${path}.op`,
+        errorMessage(
+          "document-operation-kind-unsupported",
+          `Document operation kind ${String(unsupported)} is invalid`,
+        ),
+      );
     }
   }
 
@@ -3186,7 +3841,11 @@ const BASE64_PATTERN = /^(?:[A-Za-z\d+/]{4})*(?:[A-Za-z\d+/]{2}==|[A-Za-z\d+/]{3
 /** A sheet's tab color, when present, is `#RRGGBB`. */
 function validate_tab_color(value: unknown, path: string, errors: DocumentValidationError[]): void {
   if (value !== undefined && !(typeof value === "string" && TAB_COLOR.test(value))) {
-    invalid(errors, path, "tabColor must be a #RRGGBB color");
+    invalid(
+      errors,
+      path,
+      errorMessage("tabcolor-rrggbb-color", "tabColor must be a #RRGGBB color"),
+    );
   }
 }
 
@@ -3226,12 +3885,23 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
     (dropped.length > MAX_XLSX_SOURCE_ENTRIES ||
       !dropped.every((part) => safe_xlsx_part_name(part)))
   ) {
-    invalid(errors, `${path}.dropped`, "dropped must list safe part names");
+    invalid(
+      errors,
+      `${path}.dropped`,
+      errorMessage("dropped-list-safe-part-names", "dropped must list safe part names"),
+    );
   }
 
   if (!parts || !graphs) return;
   if (parts.length > MAX_XLSX_SOURCE_ENTRIES || graphs.length > MAX_XLSX_SOURCE_ENTRIES) {
-    invalid(errors, path, `xlsxSource exceeds ${MAX_XLSX_SOURCE_ENTRIES} parts or graphs`);
+    invalid(
+      errors,
+      path,
+      errorMessage(
+        "xlsxsource-exceeds-parts-graphs",
+        `xlsxSource exceeds ${MAX_XLSX_SOURCE_ENTRIES} parts or graphs`,
+      ),
+    );
     return;
   }
 
@@ -3249,7 +3919,11 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
     const data = ownValue(part, "data");
     // OPC part names compare case-insensitively.
     if (!safe_xlsx_part_name(name) || names.has(name.toLowerCase())) {
-      invalid(errors, `${part_path}.name`, "Part name must be a unique safe OPC name");
+      invalid(
+        errors,
+        `${part_path}.name`,
+        errorMessage("part-name-unique-safe-opc-name", "Part name must be a unique safe OPC name"),
+      );
     } else names.add(name.toLowerCase());
 
     if (
@@ -3257,31 +3931,51 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       content_type.length > MAX_XLSX_CONTENT_TYPE_LENGTH ||
       !CONTENT_TYPE_PATTERN.test(content_type)
     ) {
-      invalid(errors, `${part_path}.contentType`, "contentType must be a MIME type");
+      invalid(
+        errors,
+        `${part_path}.contentType`,
+        errorMessage("contenttype-mime-type", "contentType must be a MIME type"),
+      );
     }
 
     if (method !== 0 && method !== 8)
-      invalid(errors, `${part_path}.method`, "method must be 0 or 8");
+      invalid(errors, `${part_path}.method`, errorMessage("method-0-8", "method must be 0 or 8"));
     if (!non_negative_integer(crc32) || crc32 > 0xffffffff) {
-      invalid(errors, `${part_path}.crc32`, "crc32 must be an unsigned 32-bit integer");
+      invalid(
+        errors,
+        `${part_path}.crc32`,
+        errorMessage("crc32-unsigned-32-bit-integer", "crc32 must be an unsigned 32-bit integer"),
+      );
     }
 
     if (!non_negative_integer(size) || size > 0xffffffff) {
-      invalid(errors, `${part_path}.uncompressedSize`, "uncompressedSize must fit ZIP32");
+      invalid(
+        errors,
+        `${part_path}.uncompressedSize`,
+        errorMessage("uncompressedsize-fit-zip32", "uncompressedSize must fit ZIP32"),
+      );
     }
 
     if (typeof data !== "string" || data.length % 4 !== 0) {
-      invalid(errors, `${part_path}.data`, "data must be base64");
+      invalid(errors, `${part_path}.data`, errorMessage("data-base64", "data must be base64"));
       continue;
     }
 
     compressed_bytes += (data.length / 4) * 3;
     if (compressed_bytes > MAX_XLSX_SOURCE_COMPRESSED_BYTES) {
-      invalid(errors, path, "xlsxSource exceeds 256 MiB of compressed data");
+      invalid(
+        errors,
+        path,
+        errorMessage(
+          "xlsxsource-exceeds-256-mib-compressed-data",
+          "xlsxSource exceeds 256 MiB of compressed data",
+        ),
+      );
       return;
     }
 
-    if (!BASE64_PATTERN.test(data)) invalid(errors, `${part_path}.data`, "data must be base64");
+    if (!BASE64_PATTERN.test(data))
+      invalid(errors, `${part_path}.data`, errorMessage("data-base64", "data must be base64"));
   }
 
   for (let index = 0; index < graphs.length; index++) {
@@ -3293,12 +3987,20 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
     const target = ownValue(graph, "target");
     const cache_id = ownValue(graph, "cacheId");
     if (owner !== "root" && owner !== "workbook" && owner !== "sheet") {
-      invalid(errors, `${graph_path}.owner`, "owner must be root, workbook, or sheet");
+      invalid(
+        errors,
+        `${graph_path}.owner`,
+        errorMessage("owner-root-workbook-sheet", "owner must be root, workbook, or sheet"),
+      );
     }
 
     if (owner === "sheet") require_string(graph, "sheetId", graph_path, errors, true);
     else if (ownValue(graph, "sheetId") !== undefined) {
-      invalid(errors, `${graph_path}.sheetId`, "Only sheet-owned graphs name a sheet");
+      invalid(
+        errors,
+        `${graph_path}.sheetId`,
+        errorMessage("sheet-owned-graphs-name-sheet", "Only sheet-owned graphs name a sheet"),
+      );
     }
 
     if (
@@ -3306,17 +4008,32 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       type.length > MAX_XLSX_PART_NAME_LENGTH ||
       !RELATIONSHIP_TYPE_PATTERN.test(type)
     ) {
-      invalid(errors, `${graph_path}.type`, "type must be a relationship type URI");
+      invalid(
+        errors,
+        `${graph_path}.type`,
+        errorMessage("type-relationship-type-uri", "type must be a relationship type URI"),
+      );
     }
 
     if (cache_id !== undefined && (typeof cache_id !== "string" || !/^\d{1,10}$/.test(cache_id))) {
-      invalid(errors, `${graph_path}.cacheId`, "cacheId must be an unsigned integer string");
+      invalid(
+        errors,
+        `${graph_path}.cacheId`,
+        errorMessage(
+          "cacheid-unsigned-integer-string",
+          "cacheId must be an unsigned integer string",
+        ),
+      );
     }
 
     for (const key of ["queries", "externalLink"]) {
       const digest = ownValue(graph, key);
       if (digest !== undefined && (typeof digest !== "string" || !/^[0-9a-f]{16}$/.test(digest))) {
-        invalid(errors, `${graph_path}.${key}`, `${key} must be a 64-bit hex digest`);
+        invalid(
+          errors,
+          `${graph_path}.${key}`,
+          errorMessage("field-not-hex-digest", `${key} must be a 64-bit hex digest`),
+        );
       }
     }
 
@@ -3324,7 +4041,14 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
     const unsupported = ownValue(graph, "unsupportedQueries");
     const kept = unsupported === undefined ? [] : array_at(unsupported, unsupported_path, errors);
     if (kept && kept.length > MAX_UNSUPPORTED_QUERIES) {
-      invalid(errors, unsupported_path, "unsupportedQueries holds too many members");
+      invalid(
+        errors,
+        unsupported_path,
+        errorMessage(
+          "unsupportedqueries-holds-too-many-members",
+          "unsupportedQueries holds too many members",
+        ),
+      );
     }
     kept?.forEach((entry: unknown, entry_index) => {
       const entry_path = `${unsupported_path}[${entry_index}]`;
@@ -3332,10 +4056,18 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       if (!record) return;
       const member = require_string(record, "member", entry_path, errors, true);
       if (member && member.length > MAX_QUERY_MEMBER_LENGTH)
-        invalid(errors, `${entry_path}.member`, "member is too long");
+        invalid(
+          errors,
+          `${entry_path}.member`,
+          errorMessage("member-too-long", "member is too long"),
+        );
       const reason = require_string(record, "reason", entry_path, errors, true);
       if (reason && reason.length > MAX_QUERY_REASON_LENGTH)
-        invalid(errors, `${entry_path}.reason`, "reason is too long");
+        invalid(
+          errors,
+          `${entry_path}.reason`,
+          errorMessage("reason-too-long", "reason is too long"),
+        );
     });
 
     const links_path = `${graph_path}.links`;
@@ -3349,7 +4081,11 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
           ids &&
           (ids.length > MAX_XLSX_SOURCE_ENTRIES || !ids.every((id) => typeof id === "string"))
         ) {
-          invalid(errors, `${links_path}.${key}`, `${key} must list at most 10000 IDs`);
+          invalid(
+            errors,
+            `${links_path}.${key}`,
+            errorMessage("link-list-too-long", `${key} must list at most 10000 IDs`),
+          );
         }
       }
     }
@@ -3362,7 +4098,14 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       !safe_xlsx_part_name(target) ||
       !members.some((name) => name === target)
     ) {
-      invalid(errors, `${graph_path}.parts`, "Graph parts must be retained and include target");
+      invalid(
+        errors,
+        `${graph_path}.parts`,
+        errorMessage(
+          "graph-parts-retained-include-target",
+          "Graph parts must be retained and include target",
+        ),
+      );
     }
 
     const dependencies = array_at(
@@ -3372,7 +4115,11 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
     );
     if (!dependencies) continue;
     if (dependencies.length > MAX_XLSX_SOURCE_ENTRIES) {
-      invalid(errors, `${graph_path}.dependencies`, "Too many graph dependencies");
+      invalid(
+        errors,
+        `${graph_path}.dependencies`,
+        errorMessage("too-many-graph-dependencies", "Too many graph dependencies"),
+      );
       continue;
     }
 
@@ -3384,12 +4131,20 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       require_string(dependency, "name", dependency_path, errors, true);
       const scope = ownValue(dependency, "scope");
       if (scope !== "layout" && scope !== "values") {
-        invalid(errors, `${dependency_path}.scope`, "scope must be layout or values");
+        invalid(
+          errors,
+          `${dependency_path}.scope`,
+          errorMessage("scope-layout-values", "scope must be layout or values"),
+        );
       }
 
       const digest = ownValue(dependency, "digest");
       if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
-        invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
+        invalid(
+          errors,
+          `${dependency_path}.digest`,
+          errorMessage("digest-16-lowercase-hex-digits", "digest must be 16 lowercase hex digits"),
+        );
       }
     }
   }
@@ -3438,7 +4193,7 @@ function validate_block_cells(block: SheetSnapshot["cells"][number], scope: Bloc
       invalid(
         errors,
         `${path}.cells[${cell_index}]`,
-        "Cell offset lies outside its block",
+        errorMessage("cell-offset-lies-outside-block", "Cell offset lies outside its block"),
         "out-of-bounds",
       );
       continue;
@@ -3450,7 +4205,7 @@ function validate_block_cells(block: SheetSnapshot["cells"][number], scope: Bloc
       invalid(
         errors,
         `${path}.cells[${cell_index}]`,
-        "A snapshot cell may appear only once",
+        errorMessage("snapshot-cell-appear-once", "A snapshot cell may appear only once"),
         "duplicate-id",
       );
     }
@@ -3473,12 +4228,25 @@ function validate_block_references(
     const target_sheet = sheet_by_id.get(cell.value.target.sheet);
     const target_path = `${path}.cells[${cell_index}].value.target`;
     if (!target_sheet) {
-      invalid(errors, target_path, "Cell reference sheet must exist", "missing-reference");
+      invalid(
+        errors,
+        target_path,
+        errorMessage("cell-reference-sheet-exist", "Cell reference sheet must exist"),
+        "missing-reference",
+      );
     } else if (
       cell.value.target.row >= target_sheet.rowCount ||
       cell.value.target.col >= target_sheet.columns.length
     ) {
-      invalid(errors, target_path, "Cell reference target lies outside the sheet", "out-of-bounds");
+      invalid(
+        errors,
+        target_path,
+        errorMessage(
+          "cell-reference-target-lies-outside-sheet",
+          "Cell reference target lies outside the sheet",
+        ),
+        "out-of-bounds",
+      );
     }
   }
 }
@@ -3542,7 +4310,9 @@ function validate_snapshot_pivots(
         errors.push({
           path: `${path}.id`,
           code: "duplicate-id",
-          message: "Pivot IDs must be unique in the workbook",
+          ...issueMessage(
+            errorMessage("pivot-ids-not-unique", "Pivot IDs must be unique in the workbook"),
+          ),
         });
       }
       ids.add(pivot.id);
@@ -3550,7 +4320,12 @@ function validate_snapshot_pivots(
         errors.push({
           path,
           code: "resource-limit",
-          message: `Workbook pivot limit ${MAX_PIVOTS_PER_WORKBOOK} exceeded`,
+          ...issueMessage(
+            errorMessage(
+              "workbook-pivot-limit-exceeded",
+              `Workbook pivot limit ${MAX_PIVOTS_PER_WORKBOOK} exceeded`,
+            ),
+          ),
         });
         return;
       }
@@ -3572,19 +4347,26 @@ function validate_json_safe_snapshot(
     invalid(
       errors,
       "schemaVersion",
-      `Unsupported workbook schema version: ${String(schema_version)}`,
+      errorMessage(
+        "unsupported-workbook-schema-version",
+        `Unsupported workbook schema version: ${String(schema_version)}`,
+      ),
       "unsupported-schema",
     );
   }
 
   const document_id = ownValue(candidate, "documentId");
   if (document_id !== undefined && typeof document_id !== "string") {
-    invalid(errors, "documentId", "documentId must be a string");
+    invalid(errors, "documentId", errorMessage("documentid-string", "documentId must be a string"));
   }
 
   const version = ownValue(candidate, "version");
   if (version !== undefined && !non_negative_integer(version)) {
-    invalid(errors, "version", "version must be a non-negative integer");
+    invalid(
+      errors,
+      "version",
+      errorMessage("version-non-negative-integer", "version must be a non-negative integer"),
+    );
   }
 
   const workbook = record_at(ownValue(candidate, "workbook"), "workbook", errors);
@@ -3624,7 +4406,11 @@ function validate_json_safe_snapshot(
 
   const sheets = array_at(ownValue(candidate, "sheets"), "sheets", errors);
   if (sheets && sheets.length === 0) {
-    invalid(errors, "sheets", "At least one sheet is required");
+    invalid(
+      errors,
+      "sheets",
+      errorMessage("least-sheet-required", "At least one sheet is required"),
+    );
   }
 
   // `validate_snapshot` runs the JSON-safety walk over `input` first.
@@ -3646,12 +4432,22 @@ function validate_json_safe_snapshot(
     const sheet = validated.sheets[sheet_index]!;
     const path = `sheets[${sheet_index}]`;
     if (ids.has(sheet.id)) {
-      invalid(errors, `${path}.id`, "Sheet IDs must be unique", "duplicate-id");
+      invalid(
+        errors,
+        `${path}.id`,
+        errorMessage("sheet-ids-unique", "Sheet IDs must be unique"),
+        "duplicate-id",
+      );
     }
 
     ids.add(sheet.id);
     if (orders.has(sheet.order)) {
-      invalid(errors, `${path}.order`, "Sheet order must be unique", "duplicate-id");
+      invalid(
+        errors,
+        `${path}.order`,
+        errorMessage("sheet-order-unique", "Sheet order must be unique"),
+        "duplicate-id",
+      );
     }
 
     orders.add(sheet.order);
@@ -3663,7 +4459,7 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.columns[${column_index}].key`,
-          "Column keys must be unique and stable",
+          errorMessage("column-keys-unique-stable", "Column keys must be unique and stable"),
           "duplicate-id",
         );
       }
@@ -3676,7 +4472,12 @@ function validate_json_safe_snapshot(
       const merge = normalizeMerge(source_merge);
       const merge_path = `${path}.merges[${merge_index}]`;
       if (merge.r1 >= sheet.rowCount || merge.c1 >= sheet.columns.length) {
-        invalid(errors, merge_path, "Merge lies outside the sheet", "out-of-bounds");
+        invalid(
+          errors,
+          merge_path,
+          errorMessage("merge-lies-outside-sheet", "Merge lies outside the sheet"),
+          "out-of-bounds",
+        );
       }
 
       merges.push(merge);
@@ -3688,7 +4489,7 @@ function validate_json_safe_snapshot(
       invalid(
         errors,
         `${path}.merges[${merge_index}]`,
-        "Merged regions may not overlap",
+        errorMessage("merged-regions-overlap", "Merged regions may not overlap"),
         "overlapping-merge",
       );
     }
@@ -3702,7 +4503,12 @@ function validate_json_safe_snapshot(
       const block_path = `${path}.cells[${block_index}]`;
       const block_in_bounds = cell_block_in_sheet(block, sheet);
       if (!block_in_bounds) {
-        invalid(errors, block_path, "Cell block lies outside the sheet", "out-of-bounds");
+        invalid(
+          errors,
+          block_path,
+          errorMessage("cell-block-lies-outside-sheet", "Cell block lies outside the sheet"),
+          "out-of-bounds",
+        );
       }
 
       validate_block_cells(block, {
@@ -3721,14 +4527,14 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.rowMeta[${index}][0]`,
-          "Row metadata lies outside the sheet",
+          errorMessage("row-metadata-lies-outside-sheet", "Row metadata lies outside the sheet"),
           "out-of-bounds",
         );
       } else if (metadata_rows.has(row)) {
         invalid(
           errors,
           `${path}.rowMeta[${index}][0]`,
-          "Row metadata indices must be unique",
+          errorMessage("row-metadata-indices-unique", "Row metadata indices must be unique"),
           "duplicate-id",
         );
       }
@@ -3741,7 +4547,12 @@ function validate_json_safe_snapshot(
       ["frozenCols", sheet.frozenCols, sheet.columns.length],
     ] as const) {
       if (value !== undefined && value > limit) {
-        invalid(errors, `${path}.${field}`, `${field} lies outside the sheet`, "out-of-bounds");
+        invalid(
+          errors,
+          `${path}.${field}`,
+          errorMessage("field-outside-sheet", `${field} lies outside the sheet`),
+          "out-of-bounds",
+        );
       }
     }
 
@@ -3750,7 +4561,7 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.rowGroups[${index}]`,
-          "Row group lies outside the sheet",
+          errorMessage("row-group-lies-outside-sheet", "Row group lies outside the sheet"),
           "out-of-bounds",
         );
       }
@@ -3761,7 +4572,10 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.conditionalFormats[${index}].range`,
-          "Conditional format range lies outside the sheet",
+          errorMessage(
+            "conditional-format-range-lies-outside-sheet",
+            "Conditional format range lies outside the sheet",
+          ),
           "out-of-bounds",
         );
       }
@@ -3774,7 +4588,10 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${hyperlink_path}.id`,
-          "Hyperlink IDs must be unique within a sheet",
+          errorMessage(
+            "hyperlink-ids-unique-within-sheet",
+            "Hyperlink IDs must be unique within a sheet",
+          ),
           "duplicate-id",
         );
       }
@@ -3784,7 +4601,10 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${hyperlink_path}.range`,
-          "Hyperlink source range lies outside its sheet",
+          errorMessage(
+            "hyperlink-source-range-lies-outside-sheet",
+            "Hyperlink source range lies outside its sheet",
+          ),
           "out-of-bounds",
         );
       }
@@ -3796,7 +4616,7 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.validationRules[${index}].id`,
-          "Validation rule IDs must be unique",
+          errorMessage("validation-rule-ids-unique", "Validation rule IDs must be unique"),
           "duplicate-id",
         );
       }
@@ -3806,7 +4626,10 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.validationRules[${index}].range`,
-          "Validation rule range lies outside the sheet",
+          errorMessage(
+            "validation-rule-range-lies-outside-sheet",
+            "Validation rule range lies outside the sheet",
+          ),
           "out-of-bounds",
         );
       }
@@ -3818,7 +4641,7 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.protectedRanges[${index}].id`,
-          "Protected range IDs must be unique",
+          errorMessage("protected-range-ids-unique", "Protected range IDs must be unique"),
           "duplicate-id",
         );
       }
@@ -3828,7 +4651,10 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.protectedRanges[${index}].range`,
-          "Protected range lies outside the sheet",
+          errorMessage(
+            "protected-range-lies-outside-sheet",
+            "Protected range lies outside the sheet",
+          ),
           "out-of-bounds",
         );
       }
@@ -3845,14 +4671,14 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.notes[${index}].addr`,
-          "Note address lies outside the sheet",
+          errorMessage("note-address-lies-outside-sheet", "Note address lies outside the sheet"),
           "out-of-bounds",
         );
       } else if (note_addresses.has(key)) {
         invalid(
           errors,
           `${path}.notes[${index}].addr`,
-          "Note addresses must be unique",
+          errorMessage("note-addresses-unique", "Note addresses must be unique"),
           "duplicate-id",
         );
       }
@@ -3866,14 +4692,14 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.sortKeys[${index}].col`,
-          "Sort column lies outside the sheet",
+          errorMessage("sort-column-lies-outside-sheet", "Sort column lies outside the sheet"),
           "out-of-bounds",
         );
       } else if (sort_columns.has(key.col)) {
         invalid(
           errors,
           `${path}.sortKeys[${index}].col`,
-          "Sort columns must be unique",
+          errorMessage("sort-columns-unique", "Sort columns must be unique"),
           "duplicate-id",
         );
       }
@@ -3888,14 +4714,14 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.filters[${index}][0]`,
-          "Filter column lies outside the sheet",
+          errorMessage("filter-column-lies-outside-sheet", "Filter column lies outside the sheet"),
           "out-of-bounds",
         );
       } else if (filter_columns.has(column)) {
         invalid(
           errors,
           `${path}.filters[${index}][0]`,
-          "Filter columns must be unique",
+          errorMessage("filter-columns-unique", "Filter columns must be unique"),
           "duplicate-id",
         );
       }
@@ -3914,7 +4740,10 @@ function validate_json_safe_snapshot(
       invalid(
         errors,
         `${path}.autoFilter.range`,
-        "AutoFilter range must start at its top-left cell and lie inside its sheet",
+        errorMessage(
+          "auto-filter-range-invalid",
+          "AutoFilter range must start at its top-left cell and lie inside its sheet",
+        ),
         "out-of-bounds",
       );
     }
@@ -3924,7 +4753,10 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           `${path}.tables[${index}]`,
-          "Workbook table must have unique stable IDs/names, canonical in-bounds non-overlapping range, and one unique column identity per range column",
+          errorMessage(
+            "workbook-table-shape-invalid",
+            "Workbook table must have unique stable IDs/names, canonical in-bounds non-overlapping range, and one unique column identity per range column",
+          ),
         );
       } else {
         accepted_tables.push(table);
@@ -3992,7 +4824,12 @@ function validate_json_safe_snapshot(
   }
 
   if (!ids.has(validated.workbook.activeSheet)) {
-    invalid(errors, "workbook.activeSheet", "Active sheet must exist", "missing-reference");
+    invalid(
+      errors,
+      "workbook.activeSheet",
+      errorMessage("active-sheet-exist", "Active sheet must exist"),
+      "missing-reference",
+    );
   }
 
   const sheet_by_id = new Map(validated.sheets.map((sheet) => [sheet.id, sheet]));
@@ -4016,14 +4853,20 @@ function validate_json_safe_snapshot(
         invalid(
           errors,
           target_path,
-          "Internal hyperlink target sheet must exist",
+          errorMessage(
+            "internal-hyperlink-target-sheet-exist",
+            "Internal hyperlink target sheet must exist",
+          ),
           "missing-reference",
         );
       } else if (!range_in_sheet(target, target_sheet)) {
         invalid(
           errors,
           target_path,
-          "Internal hyperlink target lies outside the sheet",
+          errorMessage(
+            "internal-hyperlink-target-lies-outside-sheet",
+            "Internal hyperlink target lies outside the sheet",
+          ),
           "out-of-bounds",
         );
       }
@@ -4034,7 +4877,10 @@ function validate_json_safe_snapshot(
       invalid(
         errors,
         `sheets[${sheet_index}].charts`,
-        "Charts must have unique IDs, an in-sheet anchor, and sources inside existing sheets",
+        errorMessage(
+          "charts-invalid",
+          "Charts must have unique IDs, an in-sheet anchor, and sources inside existing sheets",
+        ),
         "out-of-bounds",
       );
     }
@@ -4052,7 +4898,10 @@ function validate_json_safe_snapshot(
       invalid(
         errors,
         `${named_path}.name`,
-        "Named range name conflicts with a workbook table name",
+        errorMessage(
+          "named-range-name-conflicts-workbook-table-name",
+          "Named range name conflicts with a workbook table name",
+        ),
         "duplicate-id",
       );
     }
@@ -4061,7 +4910,10 @@ function validate_json_safe_snapshot(
       invalid(
         errors,
         `${named_path}.name`,
-        "Named range names must be unique within their scope",
+        errorMessage(
+          "named-range-names-unique-within-their-scope",
+          "Named range names must be unique within their scope",
+        ),
         "duplicate-id",
       );
     }
@@ -4071,7 +4923,7 @@ function validate_json_safe_snapshot(
       invalid(
         errors,
         `${named_path}.scope`,
-        "Named range scope sheet must exist",
+        errorMessage("named-range-scope-sheet-exist", "Named range scope sheet must exist"),
         "missing-reference",
       );
     }
@@ -4080,9 +4932,19 @@ function validate_json_safe_snapshot(
     if (named_range.range === undefined) continue;
     const target_sheet = sheet_by_id.get(named_range.range.sheet);
     if (!target_sheet) {
-      invalid(errors, `${named_path}.range`, "Named range sheet must exist", "missing-reference");
+      invalid(
+        errors,
+        `${named_path}.range`,
+        errorMessage("named-range-sheet-exist", "Named range sheet must exist"),
+        "missing-reference",
+      );
     } else if (!range_in_sheet(named_range.range, target_sheet)) {
-      invalid(errors, `${named_path}.range`, "Named range lies outside the sheet", "out-of-bounds");
+      invalid(
+        errors,
+        `${named_path}.range`,
+        errorMessage("named-range-lies-outside-sheet", "Named range lies outside the sheet"),
+        "out-of-bounds",
+      );
     }
   }
 
@@ -4194,9 +5056,17 @@ function validate_snapshot(
         {
           path: "$",
           code: resource_failure ? "resource-limit" : "invalid-value",
-          message: resource_failure
-            ? "Snapshot inspection exceeded a safe resource limit"
-            : "Snapshot could not be inspected safely",
+          ...issueMessage(
+            resource_failure
+              ? errorMessage(
+                  "snapshot-inspection-resource-limit",
+                  "Snapshot inspection exceeded a safe resource limit",
+                )
+              : errorMessage(
+                  "snapshot-inspection-failed",
+                  "Snapshot could not be inspected safely",
+                ),
+          ),
         },
       ],
     };

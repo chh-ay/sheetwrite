@@ -48,9 +48,20 @@ export type {
  */
 export function previewFormula(store: Store, cell: CellAddress, text: string): FormulaPreview {
   const engine = storeEngine(store);
-  if (engine === null) throw invalid_preview(errorMessage("formula-preview-needs-store"));
+  if (engine === null)
+    throw invalid_preview(
+      errorMessage(
+        "formula-preview-needs-store",
+        "Sheetwrite: previewFormula needs a SheetwriteStore",
+      ),
+    );
   if (!is_cell_index(cell.row) || !is_cell_index(cell.col)) {
-    throw invalid_preview(errorMessage("formula-preview-cell-invalid"));
+    throw invalid_preview(
+      errorMessage(
+        "formula-preview-cell-invalid",
+        "Sheetwrite: previewFormula needs a whole-number row and column from 0",
+      ),
+    );
   }
 
   return engine.previewFormula(cell, text);

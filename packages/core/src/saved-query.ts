@@ -3,6 +3,7 @@
 // references, types, predicate trees) are checked by the Rust query engine
 // when `@sheetwrite/queries` defines or refreshes a query.
 
+import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { SavedQuery, SavedQuerySource } from "./types/query.js";
 
@@ -45,6 +46,7 @@ export interface SavedQueryIssue {
   path: string;
   code: "invalid-value" | "duplicate-id" | "missing-reference" | "resource-limit";
   message: string;
+  messageId?: string;
 }
 
 /** Where checks append issues; a `DocumentValidationError[]` qualifies. */
@@ -60,8 +62,8 @@ function is_index(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function invalid(issues: SavedQueryIssueSink, path: string, message: string): void {
-  issues.push({ path, code: "invalid-value", message });
+function invalid(issues: SavedQueryIssueSink, path: string, message: SheetwriteErrorMessage): void {
+  issues.push({ path, code: "invalid-value", ...issueMessage(message) });
 }
 
 function require_id(
@@ -74,7 +76,10 @@ function require_id(
     invalid(
       issues,
       `${path}.${key}`,
-      `${key} must be a non-empty string of at most ${MAX_ID_LENGTH}`,
+      errorMessage(
+        "saved-query-id-invalid",
+        `${key} must be a non-empty string of at most ${MAX_ID_LENGTH}`,
+      ),
     );
   }
 }
@@ -87,7 +92,11 @@ function optional_boolean(
 ): void {
   const value = ownValue(record, key);
   if (value !== undefined && typeof value !== "boolean") {
-    invalid(issues, `${path}.${key}`, `${key} must be a boolean`);
+    invalid(
+      issues,
+      `${path}.${key}`,
+      errorMessage("saved-query-flag-not-boolean", `${key} must be a boolean`),
+    );
   }
 }
 
@@ -99,21 +108,39 @@ function validate_locator(value: unknown, path: string, issues: SavedQueryIssueS
   if (value === undefined) return;
 
   if (!is_bounded_string(value, MAX_LOCATOR_LENGTH)) {
-    invalid(issues, path, `locator must be a non-empty string of at most ${MAX_LOCATOR_LENGTH}`);
+    invalid(
+      issues,
+      path,
+      errorMessage(
+        "saved-query-locator-invalid",
+        `locator must be a non-empty string of at most ${MAX_LOCATOR_LENGTH}`,
+      ),
+    );
     return;
   }
 
   if (URL.canParse(value)) {
     const url = new URL(value);
     if (url.username !== "" || url.password !== "") {
-      invalid(issues, path, "locator must not contain a user name or password");
+      invalid(
+        issues,
+        path,
+        errorMessage(
+          "saved-query-locator-has-credentials",
+          "locator must not contain a user name or password",
+        ),
+      );
     }
   }
 }
 
 function validate_columns(value: unknown, path: string, issues: SavedQueryIssueSink): void {
   if (!Array.isArray(value) || value.length === 0) {
-    invalid(issues, path, "columns must be a non-empty array");
+    invalid(
+      issues,
+      path,
+      errorMessage("saved-query-columns-not-array", "columns must be a non-empty array"),
+    );
     return;
   }
 
@@ -121,7 +148,12 @@ function validate_columns(value: unknown, path: string, issues: SavedQueryIssueS
     issues.push({
       path,
       code: "resource-limit",
-      message: `Source column limit ${MAX_SOURCE_COLUMNS} exceeded`,
+      ...issueMessage(
+        errorMessage(
+          "saved-query-too-many-columns",
+          `Source column limit ${MAX_SOURCE_COLUMNS} exceeded`,
+        ),
+      ),
     });
     return;
   }
@@ -129,7 +161,11 @@ function validate_columns(value: unknown, path: string, issues: SavedQueryIssueS
   value.forEach((column: unknown, index) => {
     const column_path = `${path}[${index}]`;
     if (!isPlainRecord(column)) {
-      invalid(issues, column_path, "column must be an object");
+      invalid(
+        issues,
+        column_path,
+        errorMessage("saved-query-column-not-object", "column must be an object"),
+      );
       return;
     }
 
@@ -138,20 +174,32 @@ function validate_columns(value: unknown, path: string, issues: SavedQueryIssueS
 
     const type = ownValue(column, "type");
     if (typeof type !== "string" || COLUMN_TYPES[type] !== true) {
-      invalid(issues, `${column_path}.type`, "type must be a query column type");
+      invalid(
+        issues,
+        `${column_path}.type`,
+        errorMessage("saved-query-column-type-invalid", "type must be a query column type"),
+      );
     }
   });
 }
 
 function validate_source_shape(value: unknown, path: string, issues: SavedQueryIssueSink): void {
   if (!isPlainRecord(value)) {
-    invalid(issues, path, "source must be an object");
+    invalid(
+      issues,
+      path,
+      errorMessage("saved-query-source-not-object", "source must be an object"),
+    );
     return;
   }
 
   const kind = ownValue(value, "kind");
   if (typeof kind !== "string" || SOURCE_KINDS[kind] !== true) {
-    invalid(issues, `${path}.kind`, "kind must be csv, json or host");
+    invalid(
+      issues,
+      `${path}.kind`,
+      errorMessage("saved-query-source-kind-invalid", "kind must be csv, json or host"),
+    );
     return;
   }
 
@@ -168,7 +216,14 @@ function validate_source_shape(value: unknown, path: string, issues: SavedQueryI
       delimiter !== undefined &&
       (!is_index(delimiter) || delimiter === 0 || delimiter > MAX_ASCII)
     ) {
-      invalid(issues, `${path}.delimiter`, "delimiter must be an ASCII byte other than NUL");
+      invalid(
+        issues,
+        `${path}.delimiter`,
+        errorMessage(
+          "saved-query-delimiter-invalid",
+          "delimiter must be an ASCII byte other than NUL",
+        ),
+      );
     }
 
     optional_boolean(value, "headers", path, issues);
@@ -183,13 +238,20 @@ function validate_source_shape(value: unknown, path: string, issues: SavedQueryI
       record_path.length > MAX_PATH_LENGTH ||
       !record_path.every((field: unknown) => typeof field === "string"))
   ) {
-    invalid(issues, `${path}.path`, `path must be at most ${MAX_PATH_LENGTH} member names`);
+    invalid(
+      issues,
+      `${path}.path`,
+      errorMessage(
+        "saved-query-record-path-invalid",
+        `path must be at most ${MAX_PATH_LENGTH} member names`,
+      ),
+    );
   }
 }
 
 function validate_steps_shape(value: unknown, path: string, issues: SavedQueryIssueSink): void {
   if (!Array.isArray(value)) {
-    invalid(issues, path, "steps must be an array");
+    invalid(issues, path, errorMessage("saved-query-steps-not-array", "steps must be an array"));
     return;
   }
 
@@ -197,7 +259,9 @@ function validate_steps_shape(value: unknown, path: string, issues: SavedQueryIs
     issues.push({
       path,
       code: "resource-limit",
-      message: `Query step limit ${MAX_STEPS} exceeded`,
+      ...issueMessage(
+        errorMessage("saved-query-too-many-steps", `Query step limit ${MAX_STEPS} exceeded`),
+      ),
     });
     return;
   }
@@ -205,13 +269,21 @@ function validate_steps_shape(value: unknown, path: string, issues: SavedQueryIs
   value.forEach((step: unknown, index) => {
     const step_path = `${path}[${index}]`;
     if (!isPlainRecord(step)) {
-      invalid(issues, step_path, "step must be an object");
+      invalid(
+        issues,
+        step_path,
+        errorMessage("saved-query-step-not-object", "step must be an object"),
+      );
       return;
     }
 
     const kind = ownValue(step, "kind");
     if (typeof kind !== "string" || STEP_KINDS[kind] !== true) {
-      invalid(issues, `${step_path}.kind`, "kind must be a query step kind");
+      invalid(
+        issues,
+        `${step_path}.kind`,
+        errorMessage("saved-query-step-kind-invalid", "kind must be a query step kind"),
+      );
       return;
     }
 
@@ -224,7 +296,11 @@ function validate_output_shape(value: unknown, path: string, issues: SavedQueryI
   if (value === undefined) return;
 
   if (!isPlainRecord(value)) {
-    invalid(issues, path, "output must be an object");
+    invalid(
+      issues,
+      path,
+      errorMessage("saved-query-output-not-object", "output must be an object"),
+    );
     return;
   }
 
@@ -238,7 +314,11 @@ function validate_output_shape(value: unknown, path: string, issues: SavedQueryI
     !is_index(ownValue(anchor, "row")) ||
     !is_index(ownValue(anchor, "col"))
   ) {
-    invalid(issues, `${path}.anchor`, "anchor must be a cell address");
+    invalid(
+      issues,
+      `${path}.anchor`,
+      errorMessage("saved-query-anchor-invalid", "anchor must be a cell address"),
+    );
   }
 }
 
@@ -249,7 +329,7 @@ export function validateSavedQueryShape(
   issues: SavedQueryIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
-    invalid(issues, path, "Query must be an object");
+    invalid(issues, path, errorMessage("saved-query-not-object", "Query must be an object"));
     return;
   }
 
@@ -284,7 +364,9 @@ function validate_query_structure(
     issues.push({
       path,
       code: "resource-limit",
-      message: `Workbook query limit ${MAX_QUERIES} exceeded`,
+      ...issueMessage(
+        errorMessage("too-many-saved-queries", `Workbook query limit ${MAX_QUERIES} exceeded`),
+      ),
     });
     return;
   }
@@ -299,7 +381,9 @@ function validate_query_structure(
       issues.push({
         path: `${item_path}.id`,
         code: "duplicate-id",
-        message: "Query IDs must be unique in the workbook",
+        ...issueMessage(
+          errorMessage("saved-query-id-duplicate", "Query IDs must be unique in the workbook"),
+        ),
       });
     }
     indexes.set(query.id, index);
@@ -309,7 +393,12 @@ function validate_query_structure(
       issues.push({
         path: `${item_path}.name`,
         code: "duplicate-id",
-        message: "Query names must be unique when letter case and Unicode form are ignored",
+        ...issueMessage(
+          errorMessage(
+            "saved-query-name-duplicate",
+            "Query names must be unique when letter case and Unicode form are ignored",
+          ),
+        ),
       });
     }
     names.add(name);
@@ -319,7 +408,12 @@ function validate_query_structure(
         issues.push({
           path: `${item_path}.output.table`,
           code: "duplicate-id",
-          message: "At most one query may own an output table",
+          ...issueMessage(
+            errorMessage(
+              "saved-query-output-table-shared",
+              "At most one query may own an output table",
+            ),
+          ),
         });
       }
       tables.add(query.output.table);
@@ -332,14 +426,20 @@ function validate_query_structure(
         issues.push({
           path: `${path}[${index}].steps`,
           code: "missing-reference",
-          message: "A join must name another saved query",
+          ...issueMessage(
+            errorMessage("saved-query-join-input-missing", "A join must name another saved query"),
+          ),
         });
       }
     }
   });
 
   if (has_dependency_cycle(queries, indexes)) {
-    issues.push({ path, code: "invalid-value", message: "Query joins must not form a cycle" });
+    issues.push({
+      path,
+      code: "invalid-value",
+      ...issueMessage(errorMessage("saved-query-join-cycle", "Query joins must not form a cycle")),
+    });
   }
 }
 
@@ -395,7 +495,7 @@ export function validateSavedQueriesShape(
   issues: SavedQueryIssueSink,
 ): void {
   if (!Array.isArray(value)) {
-    invalid(issues, path, "queries must be an array");
+    invalid(issues, path, errorMessage("saved-queries-not-array", "queries must be an array"));
     return;
   }
 
@@ -403,7 +503,9 @@ export function validateSavedQueriesShape(
     issues.push({
       path,
       code: "resource-limit",
-      message: `Workbook query limit ${MAX_QUERIES} exceeded`,
+      ...issueMessage(
+        errorMessage("too-many-saved-queries", `Workbook query limit ${MAX_QUERIES} exceeded`),
+      ),
     });
     return;
   }
@@ -440,7 +542,11 @@ export function validateQueryRemoval(
   issues: SavedQueryIssueSink,
 ): void {
   if (!findQuery(queries, id)) {
-    issues.push({ path: "id", code: "missing-reference", message: "No saved query has this ID" });
+    issues.push({
+      path: "id",
+      code: "missing-reference",
+      ...issueMessage(errorMessage("saved-query-not-found", "No saved query has this ID")),
+    });
     return;
   }
 

@@ -17,6 +17,7 @@ import {
   validateTransactionResources,
   withAdmittedTransactionResources,
 } from "./document-protocol.js";
+import { errorMessage, issueMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
   type AxisResize,
@@ -1755,7 +1756,12 @@ export class DocumentController {
                 patches.length > limits.maxOperations
                   ? limits.maxOperations
                   : limits.maxEncodedBytes,
-              message: "History restore exceeds the transaction resource limits",
+              ...issueMessage(
+                errorMessage(
+                  "history-restore-too-large",
+                  "History restore exceeds the transaction resource limits",
+                ),
+              ),
             },
           };
 

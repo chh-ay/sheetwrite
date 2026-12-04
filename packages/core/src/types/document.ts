@@ -447,7 +447,11 @@ export type SheetLifecycleIssueCode =
   | "invalid-position"
   | "last-visible-sheet";
 
-/** Structured warning or rejection produced while applying an operation. */
+/**
+ * Structured warning or rejection produced while applying an operation. An
+ * issue Sheetwrite wrote has a `messageId`, a stable id of its message that the
+ * errors reference lists.
+ */
 export type MutationIssue =
   | {
       kind: "validation";
@@ -456,6 +460,7 @@ export type MutationIssue =
       addr: CellAddress;
       value: CellValue;
       message: string;
+      messageId?: string;
       operationIndex: number;
     }
   | {
@@ -465,12 +470,14 @@ export type MutationIssue =
       range: Range;
       operationIndex: number;
       message: string;
+      messageId?: string;
     }
   | {
       kind: "invalid-operation";
       severity: "error";
       operationIndex: number;
       message: string;
+      messageId?: string;
     }
   | {
       kind: "resource-limit";
@@ -503,6 +510,7 @@ export type MutationIssue =
       /** Configured inclusive ceiling for the resource. */
       max: number;
       message: string;
+      messageId?: string;
     }
   | {
       kind: "sheet-lifecycle";
@@ -511,6 +519,7 @@ export type MutationIssue =
       sheet?: SheetId;
       operationIndex: number;
       message: string;
+      messageId?: string;
     }
   /** A local write into cells a pivot table's output owns. */
   | {
@@ -520,6 +529,7 @@ export type MutationIssue =
       range: Range;
       operationIndex: number;
       message: string;
+      messageId?: string;
     };
 
 /** Persistent display and grouping metadata for one document row. */

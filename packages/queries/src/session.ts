@@ -504,9 +504,14 @@ export function createSessionWithEngine(
   const assert_live = (): void => {
     if (!lifetime.signal.aborted) return;
 
-    throw new SheetwriteError("unavailable", "query", errorMessage("query-session-disposed"), {
-      retryable: false,
-    });
+    throw new SheetwriteError(
+      "unavailable",
+      "query",
+      errorMessage("query-session-disposed", "Sheetwrite: this query session was disposed"),
+      {
+        retryable: false,
+      },
+    );
   };
 
   const session: QuerySession = {

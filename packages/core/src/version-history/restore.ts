@@ -196,7 +196,10 @@ export function assertIdle(sync: SyncCoordinator | undefined): void {
   if (!idle) {
     throw new HistoryError(
       "conflict",
-      errorMessage("history-restore-needs-synchronized-document-no-pending-conflicted-edits"),
+      errorMessage(
+        "history-restore-needs-synchronized-document-no-pending-conflicted-edits",
+        "Restore needs a synchronized document with no pending or conflicted edits",
+      ),
     );
   }
 }
@@ -298,7 +301,10 @@ function cell_bands(
     const range = rect_range(sheet, { r0: start, c0: rect.c0, r1: end, c1: rect.c1 });
     const capture = store.captureRangeHistory(range);
     if (!capture) {
-      throw new HistoryError("integrity", errorMessage("history-historical-cells-not-read"));
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-historical-cells-not-read", "Historical cells could not be read"),
+      );
     }
 
     try {
@@ -513,7 +519,10 @@ function plan_sheet_in_place(
   // A sheet keeps its kind for its whole life, so only a removed and re-added sheet can differ.
   if (isDashboard(current) !== isDashboard(historical)) {
     throw invalid_scope(
-      errorMessage("history-restore-sheet-kind-changed", { sheet: current.name }),
+      errorMessage(
+        "history-restore-sheet-kind-changed",
+        `Sheet ${current.name} changed between a worksheet and a dashboard since this version`,
+      ),
     );
   }
   if (isDashboard(current)) {
@@ -704,7 +713,10 @@ function plan_sheet(
   const target = historical.sheets.find((sheet) => sheet.id === sheet_id);
   if (!target) {
     throw invalid_scope(
-      errorMessage("history-restore-sheet-missing-in-version", { sheetId: sheet_id }),
+      errorMessage(
+        "history-restore-sheet-missing-in-version",
+        `Sheet ${sheet_id} did not exist in this version`,
+      ),
     );
   }
 
@@ -713,7 +725,12 @@ function plan_sheet(
     (sheet) => sheet.name.toLowerCase() === target.name.toLowerCase(),
   );
   if (owner && owner.id !== sheet_id) {
-    throw invalid_scope(errorMessage("history-restore-sheet-name-taken", { name: target.name }));
+    throw invalid_scope(
+      errorMessage(
+        "history-restore-sheet-name-taken",
+        `Another sheet is named ${target.name}; rename it before restoring`,
+      ),
+    );
   }
 
   const live = current.sheets.find((sheet) => sheet.id === sheet_id);
@@ -902,13 +919,10 @@ function assert_whole(rect: Rect, objects: ReadonlyArray<{ rect: Rect; label: st
     if (intersects(rect, object.rect) && !contains(rect, object.rect)) {
       const { r0, c0, r1, c1 } = object.rect;
       throw invalid_scope(
-        errorMessage("history-restore-range-cuts-object", {
-          object: object.label,
-          firstRow: r0 + 1,
-          lastRow: r1 + 1,
-          firstColumn: c0 + 1,
-          lastColumn: c1 + 1,
-        }),
+        errorMessage(
+          "history-restore-range-cuts-object",
+          `The range cuts a ${object.label} at rows ${r0 + 1}-${r1 + 1}, columns ${c0 + 1}-${c1 + 1}; widen the range to include it`,
+        ),
       );
     }
   }
@@ -929,14 +943,24 @@ function plan_range(
   const live = current.sheets.find((sheet) => sheet.id === range.sheet);
   const target = historical.sheets.find((sheet) => sheet.id === range.sheet);
   if (!live || !target) {
-    throw invalid_scope(errorMessage("history-ranges-sheet-must-exist-now-in-version"));
+    throw invalid_scope(
+      errorMessage(
+        "history-ranges-sheet-must-exist-now-in-version",
+        "The range's sheet must exist now and in this version",
+      ),
+    );
   }
 
   const rect = range_rect(range);
   const fits = (rows: number, cols: number) =>
     rect.r0 >= 0 && rect.c0 >= 0 && rect.r1 < rows && rect.c1 < cols;
   if (!fits(live.rowCount, live.columns.length) || !fits(target.rowCount, target.columns.length)) {
-    throw invalid_scope(errorMessage("history-range-must-lie-inside-sheet-now-in-version"));
+    throw invalid_scope(
+      errorMessage(
+        "history-range-must-lie-inside-sheet-now-in-version",
+        "The range must lie inside the sheet now and in this version",
+      ),
+    );
   }
 
   const merges = (items: readonly MergeRange[] | undefined) =>

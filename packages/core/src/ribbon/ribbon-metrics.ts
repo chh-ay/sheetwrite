@@ -56,6 +56,9 @@ export function assertRibbonConfig(config: GridConfig["ribbon"]): void {
   throw new SheetwriteError(
     "invalid-argument",
     "create-grid",
-    errorMessage("ribbon-compact-width-invalid"),
+    errorMessage(
+      "ribbon-compact-width-invalid",
+      "Ribbon compactWidth must be a positive finite number",
+    ),
   );
 }

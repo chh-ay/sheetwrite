@@ -59,7 +59,7 @@ function read_entries_once(value: unknown): unknown[] | undefined {
     throw new SheetwriteError(
       "invalid-argument",
       "transaction",
-      errorMessage("set-block-entry-unreadable", { index }),
+      errorMessage("set-block-entry-unreadable", `setBlock array entry ${index} could not be read`),
       { cause: error, context: { index } },
     );
   }

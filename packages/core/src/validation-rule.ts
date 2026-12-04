@@ -6,6 +6,7 @@
  */
 
 import { shiftA1Refs } from "./a1.js";
+import { errorMessage, issueMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import type { FormulaPreviewValue } from "./store/formula-preview-result.js";
 import { normalizedRange, rangeContains } from "./store/ranges.js";
 import type { CellScalar } from "./types/cell.js";
@@ -336,55 +337,94 @@ export function failingValidationRule(
   return broken;
 }
 
-function comparison_message(subject: string, comparison: DataValidationComparison): string {
+function comparison_message(
+  subject: string,
+  comparison: DataValidationComparison,
+): SheetwriteErrorMessage {
   switch (comparison.operator) {
     case "between":
-      return `${subject} must be between ${comparison.min} and ${comparison.max}, inclusive`;
+      return errorMessage(
+        "validation-not-between",
+        `${subject} must be between ${comparison.min} and ${comparison.max}, inclusive`,
+      );
     case "notBetween":
-      return `${subject} must be less than ${comparison.min} or greater than ${comparison.max}`;
+      return errorMessage(
+        "validation-not-outside",
+        `${subject} must be less than ${comparison.min} or greater than ${comparison.max}`,
+      );
     case "equal":
-      return `${subject} must equal ${comparison.value}`;
+      return errorMessage("validation-not-equal", `${subject} must equal ${comparison.value}`);
     case "notEqual":
-      return `${subject} must not equal ${comparison.value}`;
+      return errorMessage("validation-equal", `${subject} must not equal ${comparison.value}`);
     case "greaterThan":
-      return `${subject} must be greater than ${comparison.value}`;
+      return errorMessage(
+        "validation-not-greater",
+        `${subject} must be greater than ${comparison.value}`,
+      );
     case "lessThan":
-      return `${subject} must be less than ${comparison.value}`;
+      return errorMessage(
+        "validation-not-less",
+        `${subject} must be less than ${comparison.value}`,
+      );
     case "greaterThanOrEqual":
-      return `${subject} must be greater than or equal to ${comparison.value}`;
+      return errorMessage(
+        "validation-not-greater-or-equal",
+        `${subject} must be greater than or equal to ${comparison.value}`,
+      );
     case "lessThanOrEqual":
-      return `${subject} must be less than or equal to ${comparison.value}`;
+      return errorMessage(
+        "validation-not-less-or-equal",
+        `${subject} must be less than or equal to ${comparison.value}`,
+      );
   }
 }
 
-/** The `MutationIssue.message` of a value `rule` refuses: its own message, or one built from its condition. */
-export function validationIssueMessage(rule: DataValidationRule): string {
-  if (rule.helpText) return rule.helpText;
-  const condition = rule.condition;
+/**
+ * The `message` and `messageId` of the `MutationIssue` of a value `rule`
+ * refuses: its own message (with no id), or one built from its condition.
+ */
+export function validationIssueMessage(rule: DataValidationRule): {
+  message: string;
+  messageId?: string;
+} {
+  if (rule.helpText) return { message: rule.helpText };
+  return issueMessage(validation_condition_message(rule.condition));
+}
+
+function validation_condition_message(condition: DataValidationCondition): SheetwriteErrorMessage {
   switch (condition.kind) {
     case "any":
-      return "Any value is allowed";
+      return errorMessage("validation-any-value", "Any value is allowed");
     case "list":
-      return "Value must match one of the allowed options";
+      return errorMessage("validation-not-in-list", "Value must match one of the allowed options");
     case "custom":
-      return `Value must make ${condition.formula} true`;
+      return errorMessage(
+        "validation-custom-formula-false",
+        `Value must make ${condition.formula} true`,
+      );
     case "number":
       return condition.comparison
         ? comparison_message("Value", condition.comparison)
-        : "Value must be within the allowed numeric range";
+        : errorMessage(
+            "validation-number-out-of-range",
+            "Value must be within the allowed numeric range",
+          );
     case "date":
       return condition.comparison
         ? comparison_message("Date", condition.comparison)
-        : "Date must be within the allowed range";
+        : errorMessage("validation-date-out-of-range", "Date must be within the allowed range");
     case "time":
       return condition.comparison
         ? comparison_message("Time", condition.comparison)
-        : "Time must be within the allowed range";
+        : errorMessage("validation-time-out-of-range", "Time must be within the allowed range");
     case "textLength":
       return condition.comparison
         ? comparison_message("Text length", condition.comparison)
-        : "Text length is outside the allowed range";
+        : errorMessage(
+            "validation-text-length-out-of-range",
+            "Text length is outside the allowed range",
+          );
     case "checkbox":
-      return "Value must be a valid checkbox state";
+      return errorMessage("validation-checkbox-invalid", "Value must be a valid checkbox state");
   }
 }

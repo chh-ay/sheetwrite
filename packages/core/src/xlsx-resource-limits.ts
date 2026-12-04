@@ -56,7 +56,10 @@ export class XlsxResourceError extends SheetwriteError {
     super(
       "xlsx-resource-limit",
       `xlsx-${operation}`,
-      errorMessage("xlsx-limit-exceeded", { operation, resource, limit, actual }),
+      errorMessage(
+        "xlsx-limit-exceeded",
+        `Sheetwrite: XLSX ${operation} ${resource} limit is ${limit}; observed ${actual}`,
+      ),
       { context: { format: "xlsx", resource, limit, actual } },
     );
   }

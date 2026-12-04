@@ -77,7 +77,10 @@ export class DelimitedTextResourceError extends SheetwriteError {
     super(
       "delimited-text-resource-limit",
       `delimited-${operation}`,
-      errorMessage("delimited-text-limit-exceeded", { operation, resource, limit, actual }),
+      errorMessage(
+        "delimited-text-limit-exceeded",
+        `Sheetwrite: delimited-text ${operation} ${resource} limit is ${limit}; observed ${actual}`,
+      ),
       { context: { format: "delimited-text", resource, limit, actual } },
     );
   }
@@ -100,7 +103,10 @@ export class DelimitedTextOptionsError extends SheetwriteError {
     super(
       "delimited-text-invalid-limit",
       "delimited-options",
-      errorMessage("delimited-text-limit-invalid", { resource }),
+      errorMessage(
+        "delimited-text-limit-invalid",
+        `Sheetwrite: delimited-text ${resource} must be a positive safe integer`,
+      ),
       {
         context: {
           format: "delimited-text",

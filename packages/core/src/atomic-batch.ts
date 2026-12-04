@@ -119,7 +119,10 @@ export function measureOperationBytes(operations: readonly DocumentOp[], limit: 
         const actual = total + separator + (error.actual ?? 0);
         throw new JsonByteLengthError(
           "payload-limit",
-          errorMessage("json-payload-limit-exceeded", { limit }),
+          errorMessage(
+            "json-payload-limit-exceeded",
+            `Encoded JSON exceeds the ${limit} byte limit`,
+          ),
           actual,
           limit,
         );
@@ -131,7 +134,7 @@ export function measureOperationBytes(operations: readonly DocumentOp[], limit: 
   if (total > limit) {
     throw new JsonByteLengthError(
       "payload-limit",
-      errorMessage("json-payload-limit-exceeded", { limit }),
+      errorMessage("json-payload-limit-exceeded", `Encoded JSON exceeds the ${limit} byte limit`),
       total,
       limit,
     );

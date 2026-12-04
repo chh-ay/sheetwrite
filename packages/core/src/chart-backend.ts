@@ -36,7 +36,10 @@ export function openChartViews(store: Store): ChartViewProvider {
     throw new SheetwriteError(
       "optional-backend-unavailable",
       "chart-view",
-      errorMessage("charts-addon-not-installed"),
+      errorMessage(
+        "charts-addon-not-installed",
+        "Sheetwrite: charts add-on not installed. Install @sheetwrite/charts and call initSheetwrite({ addons: [chartsAddon()] }) before calling openChartViews.",
+      ),
       { context: { backend: "charts" }, retryable: false },
     );
   }

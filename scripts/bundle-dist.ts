@@ -26,29 +26,8 @@ import { readJson } from "./script-io.js";
 interface BundledManifest {
   readonly name?: string;
   readonly exports?: unknown;
-  readonly imports?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
-}
-
-/**
- * The package's `#` imports as the bundled build resolves them: each by its
- * `node` target, the condition the bundled files serve along with `bun`.
- */
-function bundled_imports(
-  label: string,
-  package_root: string,
-  imports: BundledManifest["imports"],
-): Record<string, string> {
-  const resolved: Record<string, string> = {};
-  for (const [specifier, conditions] of Object.entries(imports ?? {})) {
-    const target = conditions.node;
-    if (target === undefined || conditions.bun !== target) {
-      throw new Error(`${label} import ${specifier} must give "bun" and "node" one target`);
-    }
-    resolved[specifier] = resolve(package_root, target);
-  }
-  return resolved;
 }
 
 const BUNDLED_DIRECTORY = "bundled";
@@ -164,7 +143,6 @@ export async function bundleBuiltJavaScript(packageRoot: string): Promise<void> 
       }),
     ),
     platform: "neutral",
-    resolve: { alias: bundled_imports(label, packageRoot, manifest.imports) },
     external: (specifier) =>
       specifier.startsWith("node:") ||
       dependencies.some((name) => specifier === name || specifier.startsWith(`${name}/`)),

@@ -50,7 +50,10 @@ export function engineFailedError(cause?: unknown): SheetwriteError {
   return new SheetwriteError(
     "engine-failed",
     "engine",
-    errorMessage("engine-stopped"),
+    errorMessage(
+      "engine-stopped",
+      "Sheetwrite: the engine stopped after an internal failure. Call initSheetwrite() again and recreate the grid from a saved document.",
+    ),
     cause === undefined ? undefined : { cause },
   );
 }
@@ -65,7 +68,10 @@ export function getEngine(): defaultEngine.EngineInstance {
     throw new SheetwriteError(
       "initialization-required",
       "engine",
-      errorMessage("engine-initialization-required"),
+      errorMessage(
+        "engine-initialization-required",
+        "Sheetwrite: await initSheetwrite() first. Calling load() from @sheetwrite/wasm or @sheetwrite/formulas does not initialize core.",
+      ),
     );
   }
 
@@ -168,7 +174,10 @@ export async function loadEngine(
     throw new SheetwriteError(
       "initialization-failed",
       "initialize",
-      errorMessage("engine-selection-fixed"),
+      errorMessage(
+        "engine-selection-fixed",
+        "Sheetwrite: select one engine before initialization; the engine cannot change.",
+      ),
     );
   }
 
@@ -177,7 +186,10 @@ export async function loadEngine(
       throw new SheetwriteError(
         "initialization-failed",
         "initialize",
-        errorMessage("engine-concurrent-source"),
+        errorMessage(
+          "engine-concurrent-source",
+          "Sheetwrite: concurrent load() with a different source while initialization is in flight",
+        ),
       );
     }
 

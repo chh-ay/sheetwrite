@@ -603,7 +603,10 @@ export class StoreViewState {
       throw new SheetwriteError(
         "resource-limit",
         "store",
-        errorMessage("store-packed-row-index-limit", { sheet, limit: ABSENT_VIEW_ROW }),
+        errorMessage(
+          "store-packed-row-index-limit",
+          `sheet ${sheet} exceeds the packed inverse row limit of ${ABSENT_VIEW_ROW}`,
+        ),
         { context: { sheet, limit: ABSENT_VIEW_ROW } },
       );
     }

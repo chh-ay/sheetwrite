@@ -22,7 +22,7 @@ export class QueryError extends SheetwriteError {
     super(
       diagnostic.code === LIMIT_DIAGNOSTIC ? "resource-limit" : "invalid-argument",
       "query",
-      errorMessage("query-failed", { diagnostic: diagnostic.code }),
+      errorMessage("query-failed", `Sheetwrite query: ${diagnostic.code}`),
       {
         context: {
           diagnostic: diagnostic.code,

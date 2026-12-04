@@ -94,7 +94,10 @@ function page_key(row: number, col: number): string {
 function sheet_id(sheet: CheckpointSheet): SheetId {
   const { id } = sheet.fields;
   if (typeof id !== "string") {
-    throw new HistoryError("integrity", errorMessage("history-invalid-sheet-manifest"));
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-sheet-manifest", "Invalid history sheet manifest"),
+    );
   }
 
   return id;
@@ -451,7 +454,13 @@ export function calculatedDetails(
 ): CalculatedDetail[] {
   const engine = storeEngine(sparse);
   if (!engine) {
-    throw new HistoryError("integrity", errorMessage("history-rebuilt-version-no-document-engine"));
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-rebuilt-version-no-document-engine",
+        "A rebuilt version has no document engine",
+      ),
+    );
   }
 
   const { cells } = page;

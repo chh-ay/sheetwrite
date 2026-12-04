@@ -516,10 +516,10 @@ export function assertWorkbookTables(
     throw new SheetwriteError(
       "resource-limit",
       "snapshot-allocate",
-      errorMessage("workbook-table-limit-exceeded", {
-        limit: limits.maxTables,
-        actual: table_count,
-      }),
+      errorMessage(
+        "workbook-table-limit-exceeded",
+        `Sheetwrite: workbook table limit is ${limits.maxTables}; observed ${table_count}`,
+      ),
       { context: { resource: "tables", limit: limits.maxTables, actual: table_count } },
     );
   }
@@ -534,7 +534,10 @@ export function assertWorkbookTables(
         throw new SheetwriteError(
           "invalid-snapshot",
           "snapshot-allocate",
-          errorMessage("workbook-table-invalid", { table: table.id || "<empty>" }),
+          errorMessage(
+            "workbook-table-invalid",
+            `Sheetwrite: invalid or namespace-conflicting workbook table ${table.id || "<empty>"}`,
+          ),
           { context: { tableId: table.id, sheet: sheet.id } },
         );
       }

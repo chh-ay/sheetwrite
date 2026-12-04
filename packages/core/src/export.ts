@@ -62,7 +62,10 @@ function csv_rows(
         throw new SheetwriteError(
           "export-failed",
           "delimited-export",
-          errorMessage("csv-export-view-changed"),
+          errorMessage(
+            "csv-export-view-changed",
+            "Sheetwrite: sheet view changed during CSV export",
+          ),
           {
             context: { sheet: sheet.id },
           },

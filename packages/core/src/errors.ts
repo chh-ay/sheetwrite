@@ -1,6 +1,3 @@
-// English message texts register here when the `development` condition (or
-// Node or Bun) resolves this import; other builds carry ids only.
-import "#error-messages";
 import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 
 export type { SheetwriteErrorMessage } from "./error-text.js";
@@ -135,13 +132,12 @@ export type SheetwriteErrorContext = Readonly<Record<string, SheetwriteErrorCont
 export interface SheetwriteErrorEnvelope {
   /** Error class name, such as `"SheetwriteError"` or `"PersistenceError"`. */
   readonly name: string;
-  /**
-   * Human-readable explanation for logs; branch on `code`, not on this text.
-   * Without the English messages it is the message id, its parameters and a
-   * link to the errors reference.
-   */
+  /** Human-readable explanation for logs; branch on `code`, not on this text. */
   readonly message: string;
-  /** Stable id of a message Sheetwrite wrote, such as `"addon-not-installed"`. */
+  /**
+   * Stable id of a message Sheetwrite wrote, such as `"addon-listed-twice"`,
+   * finer than `code`; the errors reference lists every id.
+   */
   readonly messageId?: string;
   /** Stable failure category to branch on, such as `"resource-limit"`. */
   readonly code: SheetwriteErrorCode;
@@ -414,7 +410,7 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
   /** Whether trying the same call again can succeed; absent when Sheetwrite cannot tell. */
   readonly retryable?: boolean;
   /**
-   * Stable id of the message, such as `"addon-not-installed"`, when Sheetwrite
+   * Stable id of the message, such as `"addon-listed-twice"`, when Sheetwrite
    * wrote it; absent for a message a host passed as text. The errors reference
    * lists every id with its English text.
    */
@@ -518,16 +514,23 @@ export function normalizeSheetwriteError(
   return new SheetwriteError(
     code,
     operation,
-    error instanceof Error ? error.message : errorMessage("operation-failed", { operation }),
+    error instanceof Error
+      ? error.message
+      : errorMessage("operation-failed", `Sheetwrite ${operation} failed`),
     { cause: error, context },
   );
 }
 
 /** The one failure for a sheet ID that no sheet of the workbook has. */
 export function unknownSheetError(sheet: string): SheetwriteError {
-  return new SheetwriteError("not-found", "store", errorMessage("unknown-sheet", { sheet }), {
-    context: { sheet },
-  });
+  return new SheetwriteError(
+    "not-found",
+    "store",
+    errorMessage("unknown-sheet", `Sheetwrite: unknown sheet ${sheet}`),
+    {
+      context: { sheet },
+    },
+  );
 }
 
 /** A datasource page or option that breaks the datasource protocol. */
