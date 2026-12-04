@@ -884,7 +884,10 @@
   grid-column: 1 / -1;
 }
 
+/* Its letters stack, so its width is a line's height: at least a control's,
+   as square icon buttons are, which reaches the 44 px touch size. */
 .sheetwrite-format-cells-stacked {
+  min-width: var(--sheetwrite-control-height);
   height: auto;
   min-height: calc(3 * var(--sheetwrite-control-height));
   padding-block: var(--sheetwrite-space-2);
