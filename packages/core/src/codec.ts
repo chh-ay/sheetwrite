@@ -34,6 +34,7 @@ export {
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
 export { formatNumber } from "./number-format.js";
+export { pivotValueNumberFormat } from "./pivot-calculations.js";
 export { validateSheetName } from "./sheet-name.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";

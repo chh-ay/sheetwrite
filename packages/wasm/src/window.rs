@@ -13,8 +13,8 @@ use crate::query::matches_needle;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER,
-    KIND_STRING, NO_STRING,
+    cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, NO_STRING,
 };
 
 /// Global style id of a cell with no style of its own.
@@ -515,6 +515,7 @@ impl WindowCells {
                     self.write(self.string_ids_start, dst, pool_id.to_le_bytes());
                 }
             }
+            KIND_ERROR => self.set_error(dst, FormulaError::of_payload(payload)),
             KIND_FORMULA => {
                 let key = cell_key(row, col);
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));

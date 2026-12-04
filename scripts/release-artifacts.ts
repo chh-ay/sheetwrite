@@ -572,10 +572,13 @@ function parse_pack_result(output: string, expected_name: string): NpmPackResult
       `Malformed npm pack JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  if (!Array.isArray(parsed) || parsed.length !== 1) {
-    throw new Error("npm pack must return exactly one artifact");
+  // npm 12 keys the report by package name.
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("npm pack must return its report keyed by package name");
   }
-  const result = parsed[0] as Partial<NpmPackResult> | null;
+  const entries = Object.values(parsed);
+  if (entries.length !== 1) throw new Error("npm pack must return exactly one artifact");
+  const result = entries[0] as Partial<NpmPackResult> | null;
   if (
     result === null ||
     typeof result !== "object" ||

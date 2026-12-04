@@ -2,7 +2,7 @@
 //! the source payload slot; paged ones live in calculated pages.
 
 use crate::cells::{encode_num, payload_num, STR_TAG_HI};
-use crate::types::{KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
+use crate::types::{KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 const ERROR_TAG_PREFIX: u64 = 0xFFFB;
 const TEXT_TAG_PREFIX: u64 = STR_TAG_HI >> 16;
@@ -23,7 +23,7 @@ pub(crate) fn encode_cell(kind: u8, payload: u64) -> u64 {
         KIND_NUMBER | KIND_STRING => payload,
         KIND_BOOL => BOOL_TAG | u64::from(payload_num(payload) != 0.0),
         KIND_EMPTY => BLANK_TAG,
-        KIND_FORMULA => ERROR_TAG | payload,
+        KIND_ERROR => ERROR_TAG | payload,
         _ => unreachable!("unsupported calculated scalar kind: {kind}"),
     }
 }
@@ -34,7 +34,7 @@ pub(crate) fn decode_cell(payload: u64) -> (u8, u64) {
         TEXT_TAG_PREFIX => (KIND_STRING, payload),
         BOOL_TAG_PREFIX => (KIND_BOOL, encode_num(f64::from(payload & 1 != 0))),
         BLANK_TAG_PREFIX => (KIND_EMPTY, 0),
-        ERROR_TAG_PREFIX => (KIND_FORMULA, payload & ERROR_SLOT_MASK),
+        ERROR_TAG_PREFIX => (KIND_ERROR, payload & ERROR_SLOT_MASK),
         _ => (KIND_NUMBER, payload),
     }
 }
