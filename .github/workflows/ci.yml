@@ -31,6 +31,9 @@ env:
   # The budget keeps the store, restored bundle included, well inside a hosted
   # runner's free disk.
   MBX_GC_MAX_TOTAL_SIZE: "4GiB"
+  # mbx already skips learned incremental state in CI; release engines must never
+  # compile incrementally, so it is off explicitly (see docs/contributing/rust.md).
+  MBX_LEARNED_INCREMENTAL: "0"
 
 jobs:
   preflight:
