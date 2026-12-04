@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-import { authoredAssertions } from "./formula-evidence.js";
+import { authoredAssertions, DOCUMENTED_EXAMPLES } from "./formula-evidence.js";
 import { sha256 } from "./normalize.js";
 import type {
   ConformanceCase,
@@ -17,8 +17,8 @@ import type {
 /** The corpus path recorded in the manifest; the corpus is generated, not read from it. */
 export const CORPUS_PATH = "test/conformance/corpus.json";
 export const INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
-export const MAX_CORPUS_BYTES = 2 * 1024 * 1024;
-export const REQUIRED_COUNTS = { formula: 2000, mutation: 250, workbook: 100 } as const;
+export const MAX_CORPUS_BYTES = 6 * 1024 * 1024;
+export const REQUIRED_COUNTS = { formula: 5000, mutation: 250, workbook: 100 } as const;
 export const REQUIRED_CATEGORIES: readonly SemanticCategory[] = [
   "normal",
   "empty",
@@ -385,28 +385,112 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     boundary: 'CELL("contents",C1)=0',
     "range-array": 'CELL("row",C1:C2)=1',
   },
+  // Functions probed with Microsoft's examples whose blank, text, zero or
+  // two-cell input differs from their semantics profile.
+  ARRAYTOTEXT: {
+    error: "ISTEXT(ARRAYTOTEXT(1/0,0))",
+  },
+  "BETA.INV": {
+    "range-array": "NOT(ISERROR(INDEX(BETA.INV(C1:C2,8,10,1,3),1)))",
+  },
+  BETAINV: {
+    "range-array": "NOT(ISERROR(INDEX(BETAINV(C1:C2,8,10,1,3),1)))",
+  },
+  BIN2DEC: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2DEC(C1:C2),1)))",
+  },
+  BIN2HEX: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2HEX(C1:C2,4),1)))",
+  },
+  BIN2OCT: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2OCT(C1:C2,3),1)))",
+  },
+  BYCOL: {
+    boundary: "BYCOL(C1,LAMBDA(array,MAX(array)))=0",
+  },
+  BYROW: {
+    boundary: "BYROW(C1,LAMBDA(array,MAX(array)))=0",
+  },
+  CHIINV: {
+    "range-array": "NOT(ISERROR(INDEX(CHIINV(C1:C2,10),1)))",
+  },
+  "CHISQ.INV.RT": {
+    "range-array": "NOT(ISERROR(INDEX(CHISQ.INV.RT(C1:C2,10),1)))",
+  },
+  COMBIN: {
+    "range-array": "AND(ISERROR(INDEX(COMBIN(C1:C2,2),1)),INDEX(COMBIN(C1:C2,2),2)=1)",
+  },
+  EXPAND: {
+    empty: "INDEX(EXPAND(C1,3,3),1,1)=0",
+    mixed: 'INDEX(EXPAND(C1,3,3),1,1)="2"',
+    boundary: "INDEX(EXPAND(C1,3,3),1,1)=0",
+    "range-array": "INDEX(EXPAND(C1:C2,3,3),2,1)=2",
+  },
+  "F.INV.RT": {
+    "range-array": "NOT(ISERROR(INDEX(F.INV.RT(C1:C2,6,4),1)))",
+  },
+  FINV: {
+    "range-array": "NOT(ISERROR(INDEX(FINV(C1:C2,6,4),1)))",
+  },
+  "FORECAST.LINEAR": {
+    empty:
+      "FORECAST.LINEAR(C1,{6,7,9,15,21},{20,28,31,38,40})=FORECAST.LINEAR(0,{6,7,9,15,21},{20,28,31,38,40})",
+    mixed:
+      "FORECAST.LINEAR(C1,{6,7,9,15,21},{20,28,31,38,40})=FORECAST.LINEAR(2,{6,7,9,15,21},{20,28,31,38,40})",
+  },
+  HSTACK: {
+    empty: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    mixed: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)="2"',
+    error: 'ISERROR(INDEX(HSTACK(1/0,{"AA","BB","CC";"DD","EE","FF"}),1,1))',
+    boundary: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+  },
+  ISOMITTED: {
+    error: "ISOMITTED(1/0)=FALSE",
+  },
+  MAP: {
+    boundary: "MAP(C1,LAMBDA(a,IF(a>4,a*a,a)))=0",
+  },
+  MDETERM: {
+    boundary: "MDETERM(C1)=0",
+  },
+  "T.INV.2T": {
+    "range-array": "NOT(ISERROR(INDEX(T.INV.2T(C1:C2,60),1)))",
+  },
+  TINV: {
+    "range-array": "NOT(ISERROR(INDEX(TINV(C1:C2,60),1)))",
+  },
+  VALUETOTEXT: {
+    error: "ISTEXT(VALUETOTEXT(1/0,1))",
+  },
+  VSTACK: {
+    empty: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    mixed: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)="2"',
+    error: 'ISERROR(INDEX(VSTACK(1/0,{"AA","BB","CC";"DD","EE","FF"}),1,1))',
+    boundary: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    "range-array": 'INDEX(VSTACK(C1:C2,{"AA","BB","CC";"DD","EE","FF"}),2,1)=2',
+  },
 };
 
 const DIRECT_ERROR_EXPECTATIONS: Readonly<
   Partial<Record<Exclude<SemanticCategory, "mutation" | "normal">, ReadonlySet<string>>>
 > = {
   empty: new Set(
-    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL VALUE CHAR CODE UNICHAR UNICODE NUMBERVALUE TIMEVALUE WEEKNUM LARGE SMALL RANK.EQ PERCENTILE.INC QUARTILE.INC CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE".split(
+    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL VALUE CHAR CODE UNICHAR UNICODE NUMBERVALUE TIMEVALUE WEEKNUM LARGE SMALL RANK.EQ PERCENTILE.INC QUARTILE.INC CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE ACCRINT ACCRINTM AGGREGATE AMORDEGRC AMORLINC AVEDEV BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV BINOM.DIST.RANGE CHIINV CHISQ.INV.RT CHISQ.TEST CHITEST COMBIN COMBINA CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD COVAR CUMIPMT CUMPRINC DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DISC DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EFFECT F.INV.RT F.TEST FINV FTEST GAMMA GAMMALN GAMMALN.PRECISE GETPIVOTDATA GROUPBY GROWTH HARMEAN IMARGUMENT IMCOT IMCSC IMCSCH IMLN IMLOG10 IMLOG2 INTERCEPT INTRATE KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST MAKEARRAY MDETERM MDURATION MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NOMINAL NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PDURATION PEARSON PERCENTILE PERCENTILE.EXC PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PRICE PRICEDISC PRICEMAT PROB QUARTILE QUARTILE.EXC RANK RANK.AVG RECEIVED REGEXEXTRACT RRI RSQ SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR YIELD YIELDDISC YIELDMAT Z.TEST ZTEST".split(
       " ",
     ),
   ),
   mixed: new Set(
-    "IF AND OR NOT IFS XOR DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH TRANSPOSE TAKE DROP CHOOSECOLS CHOOSEROWS IRR".split(
+    "IF AND OR NOT IFS XOR DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH TRANSPOSE TAKE DROP CHOOSECOLS CHOOSEROWS IRR AMORDEGRC AMORLINC AVEDEV BETA.INV BETAINV BIN2DEC BIN2HEX BIN2OCT BINOM.DIST.RANGE CHIINV CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV F.INV.RT F.TEST FINDB FINV FISHER FTEST GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH HARMEAN INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MDETERM MINVERSE MIRR MMULT MODE MODE.MULT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTILE.EXC PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REGEXEXTRACT RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR Z.TEST ZTEST".split(
       " ",
     ),
   ),
   boundary: new Set(
-    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL FIND SEARCH CHAR UNICHAR TIMEVALUE WEEKNUM RANK.EQ GEOMEAN CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE".split(
+    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL FIND SEARCH CHAR UNICHAR TIMEVALUE WEEKNUM RANK.EQ GEOMEAN CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE ACCRINT ACCRINTM AGGREGATE AMORDEGRC AMORLINC BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV BINOM.DIST.RANGE CHIINV CHISQ.INV.RT CHISQ.TEST CHITEST COMBIN COMBINA CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD COVAR CUMIPMT CUMPRINC DAVERAGE DCOUNT DCOUNTA DGET DISC DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EFFECT F.INV.RT F.TEST FINDB FINV FTEST GAMMA GAMMALN GAMMALN.PRECISE GETPIVOTDATA GROUPBY GROWTH HARMEAN IMARGUMENT IMCOT IMCSC IMCSCH IMLN IMLOG10 IMLOG2 INTERCEPT INTRATE KURT LAMBDA LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST MAKEARRAY MDURATION MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NOMINAL NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PDURATION PEARSON PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PRICE PRICEDISC PRICEMAT PROB QUARTILE.EXC RANK RANK.AVG RECEIVED REGEXEXTRACT RRI RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TTEST VAR VDB XIRR YIELD YIELDDISC YIELDMAT Z.TEST ZTEST".split(
       " ",
     ),
   ),
   "range-array": new Set(
-    "N DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH ADDRESS SEQUENCE IRR".split(
+    "N DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH ADDRESS SEQUENCE IRR AGGREGATE AMORDEGRC AMORLINC BINOM.DIST.RANGE CHISQ.INV CHISQ.TEST CHITEST COMBIN CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV FINDB FISHER GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MAKEARRAY MDETERM MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTRANK.EXC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REDUCE REGEXEXTRACT RSQ SCAN SEARCHB SKEW SKEW.P SLOPE SORTBY STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TEXTSPLIT TREND TTEST VDB XIRR".split(
       " ",
     ),
   ),
@@ -466,8 +550,11 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
     if (!family) throw new Error(`function:${entry.canonical}: missing family ${entry.family}`);
     const source = inventory.sources[family.source];
     if (!source) throw new Error(`function:${entry.canonical}: missing source ${family.source}`);
+    const example = DOCUMENTED_EXAMPLES[entry.canonical];
     const arguments_source =
-      ARGUMENTS_BY_FUNCTION[entry.canonical] ?? ARGUMENTS_BY_SIGNATURE[entry.signature];
+      ARGUMENTS_BY_FUNCTION[entry.canonical] ??
+      example?.arguments ??
+      ARGUMENTS_BY_SIGNATURE[entry.signature];
     if (arguments_source === undefined) {
       throw new Error(
         `function:${entry.canonical}: signature ${entry.signature} has no independent probe`,
@@ -486,23 +573,36 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
     ) {
       throw new Error(`function:${entry.canonical}: incomplete category semantics profile`);
     }
+    const assertions = authoredAssertions(entry.canonical);
     return {
       subject: { kind: "function", name: entry.canonical },
       family: entry.family,
-      source: source_with_checksum({
-        title: source.title,
-        section: family.section,
-        url: source.link,
-        license: SPEC_LICENSE,
-        authorship: "spec-derived",
-      }),
-      assertions: authoredAssertions(entry.canonical),
+      // A function probed with Microsoft's documented example cites that page.
+      source: source_with_checksum(
+        example === undefined
+          ? {
+              title: source.title,
+              section: family.section,
+              url: source.link,
+              license: SPEC_LICENSE,
+              authorship: "spec-derived",
+            }
+          : {
+              title: `Microsoft Support: ${entry.canonical} function`,
+              section: "Example",
+              url: example.url,
+              license: SPEC_LICENSE,
+              authorship: "spec-derived",
+            },
+      ),
+      assertions,
       argumentsSource: arguments_source,
-      inputs: BASE_INPUT_REFERENCE.test(
-        `${arguments_source},${authoredAssertions(entry.canonical).join(",")}`,
-      )
-        ? BASE_INPUTS
-        : [],
+      inputs: [
+        ...(BASE_INPUT_REFERENCE.test(`${arguments_source},${assertions.join(",")}`)
+          ? BASE_INPUTS
+          : []),
+        ...(example?.inputs ?? []),
+      ],
       categoryContract: {
         blank: semantics.coercion.blank,
         text: semantics.coercion.text,
@@ -534,35 +634,34 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
   return [...functions, ...operators];
 }
 
-function replace_first_argument(arguments_source: string, replacement: string): string {
-  if (arguments_source.length === 0) return arguments_source;
+/**
+ * Index of the comma after the first argument, or -1 when there is one
+ * argument. Commas inside text, parentheses and array constants (`{1,2}`)
+ * do not end it.
+ */
+function first_argument_end(arguments_source: string): number {
   let depth = 0;
   let quoted = false;
   for (let index = 0; index < arguments_source.length; index++) {
-    const character = arguments_source[index]!;
+    const character = arguments_source[index];
     if (character === '"') quoted = !quoted;
-    else if (!quoted && character === "(") depth += 1;
-    else if (!quoted && character === ")") depth -= 1;
-    else if (!quoted && depth === 0 && character === ",") {
-      return `${replacement}${arguments_source.slice(index)}`;
-    }
+    else if (quoted) continue;
+    else if (character === "(" || character === "{") depth += 1;
+    else if (character === ")" || character === "}") depth -= 1;
+    else if (depth === 0 && character === ",") return index;
   }
-  return replacement;
+  return -1;
+}
+
+function replace_first_argument(arguments_source: string, replacement: string): string {
+  if (arguments_source.length === 0) return arguments_source;
+  const end = first_argument_end(arguments_source);
+  return end === -1 ? replacement : `${replacement}${arguments_source.slice(end)}`;
 }
 
 function remove_first_argument(arguments_source: string): string {
-  let depth = 0;
-  let quoted = false;
-  for (let index = 0; index < arguments_source.length; index++) {
-    const character = arguments_source[index]!;
-    if (character === '"') quoted = !quoted;
-    else if (!quoted && character === "(") depth += 1;
-    else if (!quoted && character === ")") depth -= 1;
-    else if (!quoted && depth === 0 && character === ",") {
-      return arguments_source.slice(index + 1);
-    }
-  }
-  return "";
+  const end = first_argument_end(arguments_source);
+  return end === -1 ? "" : arguments_source.slice(end + 1);
 }
 
 function operator_category_expression(
@@ -1278,17 +1377,9 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   return { corpus, manifest };
 }
 
-/**
- * The compatibility test set runs through the default engine, so it reads only the
- * functions in the `@sheetwrite/wasm` build. Rust tests in the family files cover the
- * functions that only `@sheetwrite/formulas` has.
- */
+/** The compatibility test set probes every function the inventory lists. */
 export async function readFormulaInventory(path = INVENTORY_PATH): Promise<FormulaInventory> {
-  const inventory = JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
-  return {
-    ...inventory,
-    functions: inventory.functions.filter((entry) => entry.builds.includes("@sheetwrite/wasm")),
-  };
+  return JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
 }
 
 /**

@@ -2116,7 +2116,7 @@ function validate_sheet_shape(
       // so a cell's three path strings are built only to report the errors a
       // path-free pass already found.
       const error_count = errors.length;
-      validate_cell_shape(cell_entry, "", errors);
+      validate_cell_shape(cell_entry, "", errors, valid_styles);
       if (errors.length === error_count) return;
       errors.length = error_count;
       validate_cell_shape(cell_entry, `${block_path}.cells[${cell_index}]`, errors);
@@ -2134,10 +2134,12 @@ function validate_operation_sheet_id(
   require_string(operation, "sheet", path, errors, true);
 }
 
+/** `valid_styles`, when given, holds style objects already accepted; each is checked once. */
 function validate_cell_shape(
   entry: unknown,
   path: string,
   errors: DocumentValidationError[],
+  valid_styles?: Set<unknown>,
 ): void {
   const cell = record_at(entry, path, errors);
   if (!cell) return;
@@ -2145,7 +2147,10 @@ function validate_cell_shape(
   require_non_negative_integer(cell, "colOffset", path, errors);
   validate_cell_value_shape(ownValue(cell, "value"), `${path}.value`, errors);
   const style = ownValue(cell, "style");
-  if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
+  if (style === undefined || valid_styles?.has(style)) return;
+  const error_count = errors.length;
+  validate_cell_style(style, `${path}.style`, errors);
+  if (errors.length === error_count) valid_styles?.add(style);
 }
 
 /**

@@ -398,7 +398,7 @@ describe("pinned external XLSX behavioral vectors", () => {
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
   // https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64
-  it("ports cases 30-31: imports scoped ranges, constant and dynamic names and print areas and titles, and reports the union name it cannot read", async () => {
+  it("ports cases 30-31: imports scoped ranges, constant, dynamic and union names, and print areas and titles", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
@@ -427,14 +427,14 @@ describe("pinned external XLSX behavioral vectors", () => {
       { name: "Print_Titles", scope: sheet2, formula: "=Sheet2!$1:$2" },
       { name: "GlobalValue", formula: "=9.99" },
       { name: "Dynamic", formula: "=OFFSET(Sheet1!$A$1,0,0,2,1)" },
+      { name: "Union", formula: "=Sheet1!$A$1,Sheet1!$A$3" },
     ]);
-    // Excel keeps a union name; Sheetwrite reads a union only in parentheses, so it drops
-    // this one with a warning (#1482).
-    expect(warnings).toEqual([
-      expect.objectContaining({ code: "unsupported-feature", name: "Union" }),
-    ]);
+    expect(warnings).toEqual([]);
+    // Excel writes a union name without parentheses, and so does the export; print
+    // areas and titles go back as Excel's `_xlnm.` names.
     const written = await backend.toXlsxWorkbook(imported);
     const workbook = partText(written, "xl/workbook.xml");
+    expect(workbook).toContain('<definedName name="Union">Sheet1!$A$1,Sheet1!$A$3</definedName>');
     expect(workbook).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">');
     expect(workbook).toContain('<definedName name="_xlnm.Print_Titles" localSheetId="1">');
     const reread = await backend.fromXlsxWorkbook(withoutSidecar(written));

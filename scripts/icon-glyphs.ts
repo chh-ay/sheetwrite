@@ -573,6 +573,27 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M4 9h16M4 14.5h16M12 4v16",
       ],
     ],
+    // Format as Table: a small table under a paint roller, the style it lays on.
+    [
+      "formatAsTable",
+      [
+        tint("M3 14v-2.5A1.5 1.5 0 0 1 4.5 10h8a1.5 1.5 0 0 1 1.5 1.5V14Z"),
+        frame(3, 10, 11, 11),
+        "M3 14h11M3 17.5h11M8.5 10v11",
+        frame(12, 3, 9, 4),
+        "M21 5h.5V9H17v2",
+      ],
+    ],
+    // Resize Table: the table with an arrow out of its corner.
+    [
+      "resizeTable",
+      [
+        tint("M3 7.5V4.5A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5v3Z"),
+        frame(3, 3, 12, 12),
+        "M3 7.5h12M9 3v12",
+        "m15.5 15.5 5 5m0-4v4h-4",
+      ],
+    ],
   ],
   // Formulas: functions, names and formula help.
   [
