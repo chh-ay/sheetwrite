@@ -130,6 +130,7 @@ interface CellBorders
     right?: CellBorder;
     bottom?: CellBorder;
     left?: CellBorder;
+    diagonal?: CellDiagonalBorder;
   }
 
 interface CellChange
@@ -139,6 +140,17 @@ interface CellChange
     newValue: CellValue;
     oldStyle?: CellStyle;
     newStyle?: CellStyle;
+  }
+
+interface CellDiagonalBorder
+  export interface CellDiagonalBorder {
+    up?: boolean;
+    down?: boolean;
+    color?: string;
+    style?: "solid"
+      | "dashed"
+      | "dotted";
+    width?: number;
   }
 
 interface CellEditor
@@ -202,6 +214,24 @@ type CellFormat
     | "date"
     | "currency";
 
+interface CellGradientFill
+  export interface CellGradientFill {
+    type?: "linear"
+      | "path";
+    degree?: number;
+    left?: number;
+    right?: number;
+    top?: number;
+    bottom?: number;
+    stops: CellGradientStop[];
+  }
+
+interface CellGradientStop
+  export interface CellGradientStop {
+    position: number;
+    color: string;
+  }
+
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
@@ -248,6 +278,26 @@ interface CellPaintContext
     style: CellStyle;
   }
 
+type CellPatternStyle
+  export type CellPatternStyle =
+    | "darkGray"
+    | "mediumGray"
+    | "lightGray"
+    | "gray125"
+    | "gray0625"
+    | "darkHorizontal"
+    | "darkVertical"
+    | "darkDown"
+    | "darkUp"
+    | "darkGrid"
+    | "darkTrellis"
+    | "lightHorizontal"
+    | "lightVertical"
+    | "lightDown"
+    | "lightUp"
+    | "lightGrid"
+    | "lightTrellis";
+
 interface CellRef
   export interface CellRef {
     row: number;
@@ -272,12 +322,15 @@ interface CellStyle
   export interface CellStyle {
     bold?: boolean;
     italic?: boolean;
-    underline?: boolean;
+    underline?: boolean | CellUnderline;
     strikethrough?: boolean;
     fontSize?: number;
     fontFamily?: string;
     color?: string;
     backgroundColor?: string;
+    patternStyle?: CellPatternStyle;
+    patternColor?: string;
+    gradientFill?: CellGradientFill;
     align?: CellAlign;
     verticalAlign?: CellVerticalAlign;
     indent?: number;
@@ -291,6 +344,11 @@ interface CellStyle
 type CellTextRotation
   export type CellTextRotation = number
     | "vertical";
+
+type CellUnderline
+  export type CellUnderline = "double"
+    | "singleAccounting"
+    | "doubleAccounting";
 
 type CellValue
   export type CellValue =
@@ -3644,6 +3702,9 @@ interface Sheet
       row: number;
       col: number
     };
+    zoom?: number;
+    rightToLeft?: boolean;
+    split?: SheetSplit;
     tables?: WorkbookTable[];
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
@@ -3710,6 +3771,9 @@ interface SheetSnapshot
       row: number;
       col: number
     };
+    zoom?: number;
+    rightToLeft?: boolean;
+    split?: SheetSplit;
     rowMeta?: Array<[row: number,
       meta: RowMetadata]>;
     merges?: MergeRange[];
@@ -3728,6 +3792,16 @@ interface SheetSnapshot
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
     cells: CellBlock[];
+  }
+
+interface SheetSplit
+  export interface SheetSplit {
+    x: number;
+    y: number;
+    topLeftCell?: {
+      row: number;
+      col: number
+    };
   }
 
 type SheetVisibility
