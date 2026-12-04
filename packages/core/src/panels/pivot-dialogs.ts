@@ -25,7 +25,7 @@ import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, SheetSnapshot } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotAggregation, PivotDefinition, PivotSource } from "../types/pivot.js";
-import { rejectionMessage } from "./panel-dom.js";
+import type { ApplyTransactionResult } from "../types/transaction.js";
 import {
   BAD_FIELD_NAME,
   MAX_PIVOT_NAME,
@@ -94,9 +94,22 @@ function source_line(label: string, value: string): HTMLElement {
   return line;
 }
 
+/**
+ * The reason the grid gave for not applying `result`, or null once it
+ * applied. The dialogs open only on an editable grid, so a refusal is a
+ * protection, a limit or an invalid definition. Kept here, so the panels'
+ * DOM helpers stay in the panel chunk instead of a chunk shared with it.
+ */
+function refusal(result: ApplyTransactionResult): string | null {
+  if (result.status === "applied") return null;
+  return result.status === "rejected" ? (result.issues[0]?.message ?? NOT_APPLIED) : NOT_APPLIED;
+}
+
+const NOT_APPLIED = "The grid did not accept this change.";
+
 /** Commit `next` and report a refusal, as the dialog's commands do. */
 async function commit(context: PivotContext, next: PivotDefinition, title: string): Promise<void> {
-  const message = rejectionMessage(updatePivot(context.grid, context.sheet, next));
+  const message = refusal(updatePivot(context.grid, context.sheet, next));
   if (message !== null) await alertDialog(context.host, { title, message });
 }
 
@@ -502,7 +515,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
     destination = target;
     patches = move_patches(sheet, context.pivot, destination);
   }
-  const message = rejectionMessage(grid.applyTransaction({ patches }));
+  const message = refusal(grid.applyTransaction({ patches }));
   if (message !== null) {
     await alertDialog(context.host, { title: MOVE_PIVOT, message });
     return;
@@ -651,7 +664,7 @@ function preview_table(
 }
 
 /** What OK in Recommended PivotTables inserts: its source and the chosen fields, none for Blank. */
-type RecommendedInsert = (
+export type RecommendedInsert = (
   choice: PivotSourceChoice,
   fields: Pick<PivotDefinition, "rows" | "columns" | "values"> | undefined,
 ) => Promise<string | null>;

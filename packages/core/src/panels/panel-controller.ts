@@ -9,6 +9,7 @@
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
@@ -90,10 +91,8 @@ function state_of(grid: Grid): PanelState {
 const FIELD_LIST: PivotFieldListHooks = {
   open: (grid, sheet, id, placement) => {
     if (placement?.area === "values") {
-      // Excel's Value Field Settings dialog, a chunk of its own.
-      void import("./pivot-dialogs.js").then((dialogs) =>
-        dialogs.openValueFieldSettings(grid, sheet, id, placement.index),
-      );
+      // Excel's Value Field Settings dialog, which the grid loads.
+      pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
       return;
     }
     state_of(grid).fieldListHidden = false;

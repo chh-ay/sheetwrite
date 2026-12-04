@@ -23,6 +23,7 @@ import {
 } from "../panels/pivot-dialog-model.js";
 import { refreshPivot, updatePivot } from "../panels/pivot-update.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
+import { type GridPivotDialogs, pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotRegion } from "../pivot-styles.js";
 import { selectionCell } from "../selection.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -65,17 +66,14 @@ function change_focus_pivot(grid: Grid, change: (pivot: PivotDefinition) => Pivo
   return updatePivot(grid, focus.sheet, change(structuredClone(focus.pivot)));
 }
 
-/**
- * Run `open` on the pivot at the active cell. Each caller imports the pivot
- * dialogs, a chunk of their own, so a grid that never opens one never
- * fetches it.
- */
-async function on_focus_pivot(
+/** The pivot dialog `open` names, on the pivot at the active cell; the grid loads the dialogs. */
+function on_focus_pivot(
   grid: Grid,
-  open: (focus: FocusPivot) => Promise<unknown>,
-): Promise<void> {
+  open: (dialogs: GridPivotDialogs, sheet: SheetId, id: string) => void,
+): void {
   const focus = focus_pivot(grid);
-  if (focus !== null) await open(focus);
+  const dialogs = pivotDialogsOf(grid);
+  if (focus !== null && dialogs !== undefined) open(dialogs, focus.sheet, focus.pivot.id);
 }
 
 const pivot_button = (
@@ -136,14 +134,7 @@ const field_settings = pivot_button("pivotFieldSettings", "Field Settings", (gri
     requestPanel(grid, (panels) => panels.openPivotPanel(grid, target.sheet, target.pivot.id));
     return;
   }
-  return on_focus_pivot(grid, async ({ sheet, pivot }) =>
-    (await import("../panels/pivot-dialogs.js")).openValueFieldSettings(
-      grid,
-      sheet,
-      pivot.id,
-      value,
-    ),
-  );
+  on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.valueFieldSettings(sheet, id, value));
 });
 
 const refresh_focus_pivot = (grid: Grid): void => {
@@ -205,9 +196,7 @@ const clear: RibbonMenuSpec = {
   items: [
     menu_item("Clear All", "clearPivot", (grid) => change_focus_pivot(grid, clearedPivot)),
     menu_item("Clear Filters", "clearFilter", (grid) =>
-      on_focus_pivot(grid, async ({ sheet, pivot }) =>
-        (await import("../panels/pivot-dialogs.js")).clearPivotFilters(grid, sheet, pivot.id),
-      ),
+      on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.clearFilters(sheet, id)),
     ),
   ],
 };
@@ -244,12 +233,10 @@ export const recommendedPivotsButton = (
   pivot_button(
     "recommendedPivots",
     "Recommended PivotTables",
-    async (grid) => {
+    (grid) => {
       const focus = ofFocusPivot ? focus_pivot(grid) : null;
       if (ofFocusPivot && focus === null) return;
-      // A chunk of its own, so a grid that never opens a pivot dialog never fetches it.
-      const dialogs = await import("../panels/pivot-dialogs.js");
-      await dialogs.openRecommendedPivots(grid, focus?.pivot.source, async (choice, fields) =>
+      pivotDialogsOf(grid)?.recommended(focus?.pivot.source, async (choice, fields) =>
         (await loadPanels(grid)).insertPivot(grid, { kind: "new-sheet" }, choice, fields),
       );
     },
@@ -293,9 +280,7 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       controls: [
         pivot_name,
         pivot_button("pivotTableOptions", "Options", (grid) =>
-          on_focus_pivot(grid, async ({ sheet, pivot }) =>
-            (await import("../panels/pivot-dialogs.js")).openPivotOptions(grid, sheet, pivot.id),
-          ),
+          on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.options(sheet, id)),
         ),
       ],
     },
@@ -318,13 +303,7 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
             "changeDataSource",
             "Change Data Source",
             (grid) =>
-              on_focus_pivot(grid, async ({ sheet, pivot }) =>
-                (await import("../panels/pivot-dialogs.js")).openChangeDataSource(
-                  grid,
-                  sheet,
-                  pivot.id,
-                ),
-              ),
+              on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.changeDataSource(sheet, id)),
             { large: true },
           ),
           // A Data Model pivot reads the model's tables; Excel changes its connection instead.
@@ -344,9 +323,7 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
         clear,
         select,
         pivot_button("movePivot", "Move PivotTable", (grid) =>
-          on_focus_pivot(grid, async ({ sheet, pivot }) =>
-            (await import("../panels/pivot-dialogs.js")).openMovePivot(grid, sheet, pivot.id),
-          ),
+          on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.move(sheet, id)),
         ),
       ],
     },

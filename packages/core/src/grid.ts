@@ -88,6 +88,7 @@ import {
   showSortPanel,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import { registerPivotDialogs } from "./pivot-dialog-host.js";
 import { fittedWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
@@ -1186,6 +1187,39 @@ export class GridImpl implements Grid {
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join) => this.fit_columns_to(range, join),
+    });
+    // The pivot dialogs load as the grid's own chunk, as Format Cells does.
+    registerPivotDialogs(this, {
+      valueFieldSettings: (sheet, id, index) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openValueFieldSettings: open }) => {
+            if (!this.lifetime.closed) void open(this, sheet, id, index);
+          },
+        ),
+      options: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      changeDataSource: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openChangeDataSource: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      move: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openMovePivot: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      clearFilters: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ clearPivotFilters: clear }) => {
+          if (!this.lifetime.closed) void clear(this, sheet, id);
+        }),
+      recommended: (of, insert) =>
+        this.load_command(
+          import("./panels/pivot-dialogs.js"),
+          ({ openRecommendedPivots: open }) => {
+            if (!this.lifetime.closed) void open(this, of, insert);
+          },
+        ),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));

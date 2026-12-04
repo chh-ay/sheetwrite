@@ -8,6 +8,7 @@
 // the changes until Update.
 
 import { dropdown } from "../dropdown.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -548,10 +549,8 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
    */
   const open_settings = (placement: PivotPlacement): void => {
     if (placement.area === "values") {
-      // A chunk of its own, so a grid that never opens a pivot dialog never fetches it.
-      void import("./pivot-dialogs.js").then((dialogs) =>
-        dialogs.openValueFieldSettings(grid, sheet, id, placement.index),
-      );
+      // Excel's Value Field Settings dialog, which the grid loads.
+      pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
       return;
     }
     settings = placement;
