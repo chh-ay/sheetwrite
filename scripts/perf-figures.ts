@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { MACHINE_CAPTURE_SUITES } from "../bench/src/machine-capture.js";
+import { suiteOfArtifact } from "../bench/src/suites.js";
 import { inlineIcon } from "../docs/src/icons/inline-icon.js";
 import {
   type PerfFigure,
@@ -132,9 +132,7 @@ interface MachineCaptureManifest {
 
 /** Why `artifact` is missing from a machine capture, when its suite did not complete. */
 export function machineFailure(machine: CaptureMachine, artifact: string): string | undefined {
-  const suite = MACHINE_CAPTURE_SUITES.find((entry) =>
-    (entry.artifacts as readonly string[]).includes(artifact),
-  );
+  const suite = suiteOfArtifact(artifact);
   const failure = machine.manifest?.failed?.find((entry) => entry.suite === suite?.name);
   return failure === undefined
     ? undefined

@@ -9,7 +9,7 @@
  */
 
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
-export { isCellFontFamily } from "./cell-style-fields.js";
+export { isCellFontFamily, isCellIndent } from "./cell-style-fields.js";
 export {
   conditionalPredicateProblem,
   iconSetSize,

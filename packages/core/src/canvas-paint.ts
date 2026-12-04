@@ -26,6 +26,12 @@ const CELL_PAD = 6;
  */
 const WIDEST_GLYPH_EM = 1.25;
 
+/**
+ * One indent level, in unzoomed CSS pixels: Excel moves text about one
+ * character width per level, 9 pixels in its default font at 100 %.
+ */
+const INDENT_STEP = 9;
+
 /** The error value of a cell whose page has not loaded, or of a formula that reads one. */
 export const LOADING_VALUE = "#LOADING!";
 /** The loading placeholder's share of the cell width. */
@@ -1340,8 +1346,14 @@ function paint_cell(
   const align = cellAlign(effective, value, column?.type);
   let text = cellDisplayText(value, number_format, column?.numberLocale);
   // A filter header's text pads on the left as usual and ends at its text box.
+  // An indent moves left-aligned text right and right-aligned text left.
   const pad = cellPadding(layout.zoom ?? 1);
-  const text_w = text_right === undefined ? w : text_right + pad - x;
+  const indent_px =
+    align === "center" || !effective.indent
+      ? 0
+      : effective.indent * INDENT_STEP * (layout.zoom ?? 1);
+  const text_x = align === "left" ? x + indent_px : x;
+  const text_w = (text_right === undefined ? w : text_right + pad - x) - indent_px;
   const available_text_width = Math.max(0, text_w - pad * 2);
   if (numeric) {
     if (state.measuredFont !== state.lastFont) {
@@ -1386,9 +1398,9 @@ function paint_cell(
       const cy = first_cy + line * line_height;
       if (cy - line_height / 2 >= y + h) break;
       const line_text = lines[line]!;
-      fill_aligned_text(ctx, line_text, align, x, text_w, cy, pad);
+      fill_aligned_text(ctx, line_text, align, text_x, text_w, cy, pad);
       if (effective.underline || effective.strikethrough) {
-        paint_text_decoration(ctx, effective, line_text, align, x, text_w, cy, font_px, pad);
+        paint_text_decoration(ctx, effective, line_text, align, text_x, text_w, cy, font_px, pad);
       }
     }
   } else {
@@ -1416,7 +1428,7 @@ function paint_cell(
     // A filter header's text clips at its text box, the gap before the button.
     if (text_right !== undefined) text_clip_w = Math.min(text_clip_w, text_right - text_clip_x);
     clip_cell(ctx, text_clip_x, y, text_clip_w, h);
-    fill_aligned_text(ctx, text, align, x, text_w, cy, pad);
+    fill_aligned_text(ctx, text, align, text_x, text_w, cy, pad);
     // Record where the run spills past its cell, so no gridline is drawn
     // through it. A run too short to leave its cell is not measured.
     const may_spill = text_clip_x < x || text_clip_x + text_clip_w > x + w;
@@ -1427,13 +1439,13 @@ function paint_cell(
           ? x + text_w - pad - run_width
           : align === "center"
             ? x + (text_w - run_width) / 2
-            : x + pad;
+            : text_x + pad;
       const left = Math.max(text_clip_x, run_left);
       const right = Math.min(text_clip_x + text_clip_w, run_left + run_width);
       if (left < x || right > x + w) state.textSpans.push({ top: y, bottom: y + h, left, right });
     }
     if (effective.underline || effective.strikethrough) {
-      paint_text_decoration(ctx, effective, text, align, x, text_w, cy, font_px, pad);
+      paint_text_decoration(ctx, effective, text, align, text_x, text_w, cy, font_px, pad);
     }
   }
 

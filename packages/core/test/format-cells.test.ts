@@ -82,13 +82,13 @@ function press(scope: HTMLElement, name: string): void {
 function control<T extends HTMLElement>(dialog: HTMLElement, label: string, type: new () => T): T {
   for (const wrapper of dialog.querySelectorAll("label")) {
     if (wrapper.firstChild?.textContent !== label && wrapper.textContent !== label) continue;
-    const found = wrapper.querySelector("input, select, output");
+    const found = wrapper.querySelector("input, [role=combobox], output");
     if (found instanceof type) return found;
   }
   throw new Error(`no ${label} control`);
 }
 
-function set_value(element: HTMLInputElement | HTMLSelectElement, value: string): void {
+function set_value(element: HTMLInputElement | HTMLButtonElement, value: string): void {
   element.value = value;
   element.dispatchEvent(new Event("change", { bubbles: true }));
 }
@@ -152,7 +152,7 @@ describe("Format Cells", () => {
     choose(dialog, "Category", "Percentage");
     set_value(control(dialog, "Decimal places", HTMLInputElement), "1");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe("50.0%");
-    set_value(control(dialog, "Horizontal", HTMLSelectElement), "center");
+    set_value(control(dialog, "Horizontal", HTMLButtonElement), "center");
     show_tab(dialog, "Font");
     choose(dialog, "Font style", "bold");
     press(show_tab(dialog, "Border"), "Outline");
@@ -176,6 +176,59 @@ describe("Format Cells", () => {
     grid.actions.undo();
     expect(cell(0, 1).style).toEqual({});
     expect(cell(1, 1).style).toEqual({});
+  });
+
+  // Excel's dialogs: Alt+Down opens a drop-down list, arrow keys move in it and
+  // the first letter of an option selects it (Keyboard shortcuts in Excel,
+  // "Use dialog boxes"):
+  // https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f
+  it("chooses from a drop-down list with the keyboard and typeahead", async () => {
+    const dialog = await open_format_cells();
+    show_tab(dialog, "Alignment");
+    const horizontal = control(dialog, "Horizontal", HTMLButtonElement);
+    const key = (name: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+      const event = new KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      horizontal.dispatchEvent(event);
+      return event;
+    };
+    const active = (): string | null | undefined =>
+      document.getElementById(horizontal.getAttribute("aria-activedescendant") ?? "")?.textContent;
+    horizontal.focus();
+
+    key("ArrowDown", { altKey: true });
+    expect(horizontal.getAttribute("aria-expanded")).toBe("true");
+    const list = document.getElementById(horizontal.getAttribute("aria-controls") ?? "");
+    expect(list?.getAttribute("role")).toBe("listbox");
+    expect(dialog.contains(list)).toBe(true);
+    expect(active()).toBe("General");
+    key("ArrowDown");
+    expect(active()).toBe("Left");
+    key("End");
+    expect(active()).toBe("Right");
+    key("Home");
+    expect(active()).toBe("General");
+    key("c");
+    key("e");
+    expect(active()).toBe("Center");
+    // Escape closes the list only; the dialog stays open.
+    expect(key("Escape").defaultPrevented).toBe(true);
+    expect(horizontal.getAttribute("aria-expanded")).toBe("false");
+    expect(horizontal.value).toBe("general");
+    expect(dialog.open).toBe(true);
+
+    key("r");
+    expect(active()).toBe("Right");
+    key("Enter");
+    expect(horizontal.getAttribute("aria-expanded")).toBe("false");
+    expect(horizontal.value).toBe("right");
+    expect(horizontal.textContent).toBe("Right");
+    await answerDialog(host, "OK");
+    expect(cell(1, 1).style.align).toBe("right");
   });
 
   it("shows a custom code's sample in its section's color, and keeps OK from closing while the code is empty", async () => {

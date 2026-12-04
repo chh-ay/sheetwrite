@@ -13,19 +13,21 @@ import {
   type DocumentOp,
   type Grid,
   type PersistenceCommitResponse,
+  type SyncMutationRecord,
+  type VersionedOperation,
+  type Workbook,
+  type WorkbookSnapshot,
+} from "@sheetwrite/core";
+import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import {
   PresenceCoordinator,
   type PresenceMessage,
   type PresenceTransport,
   rebaseDocumentOperations,
   SyncCoordinator,
   type SyncCoordinatorEvent,
-  type SyncMutationRecord,
   type SyncStateSnapshot,
-  type VersionedOperation,
-  type Workbook,
-  type WorkbookSnapshot,
-} from "@sheetwrite/core";
-import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+} from "@sheetwrite/core/sync";
 
 import { deleteDatabase } from "../lib/delete-database.js";
 import { errorText } from "../lib/errors.js";

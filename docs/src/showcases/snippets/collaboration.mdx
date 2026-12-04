@@ -3,12 +3,12 @@ import "@sheetwrite/core/styles.css";
 import {
   createGridFromSnapshot,
   initSheetwrite,
-  SyncCoordinator,
   type PersistenceAdapter,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 // Your server: an adapter that commits to it, the snapshot it sent, and the
 // stream of commits it broadcasts to every client
