@@ -11,19 +11,10 @@ import { OFFICE_ACCENT_1, type StyledRegion, themeTint } from "./region-styles.j
 import type { CellBorder, CellStyle } from "./types/cell.js";
 import type { Theme } from "./types/render.js";
 import type { WorkbookTable } from "./types/table.js";
-
-/** Excel's default style for a new table. */
-export const DEFAULT_TABLE_STYLE = "TableStyleMedium2";
+import { TABLE_STYLE_FAMILIES } from "./workbook-table.js";
 
 /** The Office theme's accents 1 to 6, as Excel's table styles use them. */
 const ACCENTS = [OFFICE_ACCENT_1, "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"] as const;
-
-/** Style counts per family, as Excel's gallery shows them. */
-export const TABLE_STYLE_FAMILIES = [
-  ["Light", 21],
-  ["Medium", 28],
-  ["Dark", 11],
-] as const;
 
 type Family = (typeof TABLE_STYLE_FAMILIES)[number][0];
 

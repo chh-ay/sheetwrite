@@ -13,10 +13,10 @@ import { formulaNameKey } from "./name-key.js";
 import { parseRangeText } from "./panels/range-text.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import { rangesIntersect } from "./store/ranges.js";
-import { DEFAULT_TABLE_STYLE } from "./table-styles.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { WorkbookTable, WorkbookTableColumn, WorkbookTablePatch } from "./types/table.js";
+import { DEFAULT_TABLE_STYLE } from "./workbook-table.js";
 
 /** What the commands read and change in the grid that runs them. */
 export interface TableCommandsHost {
