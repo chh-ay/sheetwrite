@@ -9,6 +9,7 @@ import {
 import { conditionalFormulas, conditionalPaint } from "../conditional-paint-loader.js";
 import type { ConditionalPaint } from "../conditional-paint.js";
 import { requestPaintModule } from "../lazy-paint.js";
+import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import {
   type PivotAxisFormats,
   type PivotLabelLayout,
@@ -1023,7 +1024,7 @@ export class StoreWindowReader {
       const shown = window_data_rows(window, record.row, last[0]);
       if (shown === null) return;
 
-      const formats = pivot.values.map((value) => value.numberFormat);
+      const formats = pivot.values.map(pivotValueNumberFormat);
       const first_col = record.col + record.labelCols;
       if (formats.some(Boolean)) {
         overlay_rect(

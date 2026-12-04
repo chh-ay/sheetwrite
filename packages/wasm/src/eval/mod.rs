@@ -24,7 +24,7 @@ mod lookup;
 mod lookup_rule_tests;
 mod math;
 mod matrix;
-mod number_format;
+pub(crate) mod number_format;
 #[cfg(test)]
 mod number_format_case_tests;
 #[cfg(test)]

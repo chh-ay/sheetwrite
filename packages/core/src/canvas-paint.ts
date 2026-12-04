@@ -575,6 +575,11 @@ interface PaintState {
   headerTextOnFill: Map<string, string>;
   /** Text that spills across column edges this frame; no gridline is drawn under it. */
   textSpans: TextSpan[];
+  /**
+   * The frame's border lines, as x0, y0, x1, y1 runs per border side; equal
+   * sides share one object, so a frame strokes each kind of line once.
+   */
+  borders: Map<CellBorder, number[]>;
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -618,6 +623,12 @@ export interface PaintDamage {
   y: number;
   w: number;
   h: number;
+  /**
+   * The side of a scroll blit's exposed strip that meets the shifted pixels.
+   * A border on a cell edge at that seam is a stroke the shift cut in half,
+   * so a frame with borders grows the strip past it (`grown_strip`).
+   */
+  seam?: "left" | "right" | "top" | "bottom";
 }
 
 /** Whether `value` is an empty cell, through which text spills. */
@@ -629,12 +640,10 @@ function empty_value(value: CellScalar | undefined): boolean {
  * Whether a frame of `view` can be shifted sideways and still match a full
  * repaint. Text spills only through the empty cells of the painted window, so
  * a text cell beside an empty one may paint differently once the window has
- * moved; and a cell border is a stroke across the cell edge, which a shift can
- * leave a pixel apart from a fresh stroke. Such frames repaint in full.
+ * moved; such frames repaint in full. Borders shift with their cells; the
+ * strip a shift exposes grows past its seam to repaint the strokes on it.
  */
-export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout): boolean {
-  for (const style of view.styles) if (style.border) return false;
-  for (const col of view.cols) if (layout.columns[col]?.cellStyle?.border) return false;
+export function sidewaysBlitSafe(view: VisibleWindowView): boolean {
   const n_cols = view.cols.length;
   for (let index = 0; index < view.values.length; index++) {
     const value = view.values[index];
@@ -738,6 +747,7 @@ function blit_rows(
       y: viewport.height - shift_px / dpr,
       w: viewport.width,
       h: shift_px / dpr,
+      seam: "top",
     };
   }
 
@@ -752,7 +762,7 @@ function blit_rows(
     width_px,
     copy_h,
   );
-  return { x: 0, y: body_top, w: viewport.width, h: shift_px / dpr };
+  return { x: 0, y: body_top, w: viewport.width, h: shift_px / dpr, seam: "bottom" };
 }
 
 /** {@link blitScroll} along the columns: the header and body right of the gutter move. */
@@ -792,6 +802,7 @@ function blit_columns(
       y: 0,
       w: shift_px / dpr,
       h: viewport.height,
+      seam: "left",
     };
   }
 
@@ -806,7 +817,7 @@ function blit_columns(
     copy_w,
     height_px,
   );
-  return { x: gutter, y: 0, w: shift_px / dpr, h: viewport.height };
+  return { x: gutter, y: 0, w: shift_px / dpr, h: viewport.height, seam: "right" };
 }
 
 /** Solid lines on the freeze boundaries, drawn over the pane seams (Sheets-style). */
@@ -835,6 +846,99 @@ export function paintFreezeDivider(
 }
 
 /**
+ * How far a border stroke reaches past the cell edge it is drawn on: half of
+ * the widest border (3 px) and a pixel of anti-aliasing, rounded up.
+ */
+const BORDER_REACH = 2;
+
+/** Whether any cell of `view` draws a border. */
+function frame_has_borders(view: VisibleWindowView, layout: RenderLayout): boolean {
+  for (const style of view.styles) if (style.border) return true;
+  for (const col of view.cols) if (layout.columns[col]?.cellStyle?.border) return true;
+  return false;
+}
+
+/** The frame geometry `grown_strip` places cell edges with. */
+interface StripGeometry {
+  view: VisibleWindowView;
+  col_x: readonly number[];
+  scroll_left: number;
+  scroll_top: number;
+  g: number;
+  header_height: number;
+  row_height: number;
+  row_tops: ArrayLike<number> | undefined;
+  row_heights: ArrayLike<number> | undefined;
+  width: number;
+  height: number;
+}
+
+/**
+ * A scroll blit's strip grown past its seam to a cell edge that no stroke on
+ * the seam reaches, with `BORDER_REACH` to spare on both sides. The shift
+ * copied pixels that the last frame painted with the seam at the canvas or
+ * gutter edge, where a border on it was half clipped; the grown strip
+ * repaints those strokes whole, and every cell it crosses, so it matches a
+ * full repaint. Without such an edge the strip grows to the whole body.
+ */
+function grown_strip(
+  strip: PaintDamage,
+  seam: NonNullable<PaintDamage["seam"]>,
+  geometry: StripGeometry,
+): PaintDamage {
+  const { view, col_x, scroll_left, scroll_top, g, header_height, row_height } = geometry;
+  const edges: number[] = [];
+  if (seam === "left" || seam === "right") {
+    for (const col of view.cols) {
+      edges.push(col_x[col]! - scroll_left + g, col_x[col + 1]! - scroll_left + g);
+    }
+  } else {
+    for (let ri = 0; ri < view.rows.end - view.rows.start; ri++) {
+      const row = view.rows.start + ri;
+      const top =
+        header_height +
+        (geometry.row_tops !== undefined ? geometry.row_tops[ri]! : row * row_height) -
+        scroll_top;
+      edges.push(top, top + (geometry.row_heights?.[ri] ?? row_height));
+    }
+  }
+  switch (seam) {
+    case "left": {
+      let x = g;
+      for (const edge of edges) {
+        if (edge + BORDER_REACH <= strip.x - BORDER_REACH) x = Math.max(x, edge + BORDER_REACH);
+      }
+      return { ...strip, x, w: strip.x + strip.w - x };
+    }
+    case "right": {
+      let right = geometry.width;
+      for (const edge of edges) {
+        if (edge - BORDER_REACH >= strip.x + strip.w + BORDER_REACH) {
+          right = Math.min(right, edge - BORDER_REACH);
+        }
+      }
+      return { ...strip, w: right - strip.x };
+    }
+    case "top": {
+      let y = header_height;
+      for (const edge of edges) {
+        if (edge + BORDER_REACH <= strip.y - BORDER_REACH) y = Math.max(y, edge + BORDER_REACH);
+      }
+      return { ...strip, y, h: strip.y + strip.h - y };
+    }
+    case "bottom": {
+      let bottom = geometry.height;
+      for (const edge of edges) {
+        if (edge - BORDER_REACH >= strip.y + strip.h + BORDER_REACH) {
+          bottom = Math.min(bottom, edge - BORDER_REACH);
+        }
+      }
+      return { ...strip, h: bottom - strip.y };
+    }
+  }
+}
+
+/**
  * Paint one visible window. Shared by the main-thread `CanvasRenderer` and the
  * worker backend. `renderers` is empty in the worker (custom cell renderers are
  * functions and cannot cross the worker boundary).
@@ -852,7 +956,7 @@ export function paintFrame(
   viewport: Viewport,
   dpr: number,
   renderers: ReadonlyMap<string, CellRenderer>,
-  damage?: PaintDamage,
+  blit_damage?: PaintDamage,
   pane?: PaintDamage,
 ): void {
   const {
@@ -869,6 +973,22 @@ export function paintFrame(
   const { rowHeight: row_height, headerHeight: header_height } = theme;
   const col_x = column_edges(layout);
   const g = theme.rowHeaderWidth;
+  const damage =
+    blit_damage?.seam !== undefined && frame_has_borders(view, layout)
+      ? grown_strip(blit_damage, blit_damage.seam, {
+          view,
+          col_x,
+          scroll_left,
+          scroll_top,
+          g,
+          header_height,
+          row_height,
+          row_tops,
+          row_heights,
+          width,
+          height,
+        })
+      : blit_damage;
 
   const state: PaintState = {
     lastFont: "",
@@ -880,6 +1000,7 @@ export function paintFrame(
     cellTextOnFill: new Map(),
     headerTextOnFill: new Map(),
     textSpans: [],
+    borders: new Map(),
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -941,6 +1062,14 @@ export function paintFrame(
     pane ? pane.x + pane.w : width,
   );
 
+  // Each row paints in two passes: the fills of its cells, a run of equal
+  // fills side by side as one rectangle, and then their text. A frame then
+  // switches the fill colour once a run, not twice a cell.
+  const job_value: CellScalar[] = new Array(n_cols);
+  const job_style: CellStyle[] = new Array(n_cols);
+  const job_text_right: (number | undefined)[] = new Array(n_cols);
+  const job_col = new Int32Array(n_cols);
+  const job_geometry = new Float64Array(n_cols * 6);
   ctx.save();
   ctx.beginPath();
   ctx.rect(g, header_height, Math.max(0, width - g), Math.max(0, height - header_height));
@@ -951,6 +1080,7 @@ export function paintFrame(
     const row_h = row_heights !== undefined ? row_heights[ri]! : row_height;
     const y = header_height + row_top - scroll_top;
     if (y + row_h <= paint_top || y >= paint_bottom) continue;
+    let jobs = 0;
     for (let cj = 0; cj < n_cols; cj++) {
       const col = view.cols[cj]!;
       const x = col_x[col]! - scroll_left + g;
@@ -967,7 +1097,6 @@ export function paintFrame(
       const value = view.values[i] ?? null;
       const style_id = view.styleIds[i]!;
       const style = view.styles[style_id] ?? EMPTY_STYLE;
-      const style_key = col * style_stride + style_id;
       // A header cell with a filter button (an AutoFilter's or a pivot
       // field's) lays out its text in a box that ends a gap before the
       // button, for every alignment, as in Excel.
@@ -1004,27 +1133,86 @@ export function paintFrame(
       if (Math.max(x + cw, spill_right) <= paint_left || Math.min(x, spill_x) >= paint_right)
         continue;
 
-      paint_cell(
+      job_value[jobs] = value;
+      job_style[jobs] = effective_style(
+        layout,
+        col,
+        style,
+        col * style_stride + style_id,
+        style_cache,
+      );
+      job_text_right[jobs] = text_right;
+      job_col[jobs] = col;
+      const at = jobs * 6;
+      job_geometry[at] = x;
+      job_geometry[at + 1] = y;
+      job_geometry[at + 2] = cw;
+      job_geometry[at + 3] = ch;
+      job_geometry[at + 4] = spill_x;
+      job_geometry[at + 5] = spill_right - spill_x;
+      jobs++;
+    }
+
+    // The fills, as runs of one colour.
+    let run_fill: string | undefined;
+    let run_x = 0;
+    let run_right = 0;
+    let run_y = 0;
+    let run_h = 0;
+    for (let job = 0; job < jobs; job++) {
+      const style = job_style[job]!;
+      const at = job * 6;
+      const x = job_geometry[at]!;
+      const cell_y = job_geometry[at + 1]!;
+      const w = job_geometry[at + 2]!;
+      const h = job_geometry[at + 3]!;
+      const fill = style.backgroundColor;
+      if (fill) {
+        if (fill === run_fill && x === run_right && cell_y === run_y && h === run_h) {
+          run_right = x + w;
+        } else {
+          if (run_fill !== undefined) {
+            apply_fill(ctx, state, run_fill);
+            ctx.fillRect(run_x, run_y, run_right - run_x, run_h);
+          }
+          run_fill = fill;
+          run_x = x;
+          run_right = x + w;
+          run_y = cell_y;
+          run_h = h;
+        }
+      }
+      queue_borders(state, style, x, cell_y, w, h);
+    }
+    if (run_fill !== undefined) {
+      apply_fill(ctx, state, run_fill);
+      ctx.fillRect(run_x, run_y, run_right - run_x, run_h);
+    }
+
+    // Then their content, over every fill of the row.
+    for (let job = 0; job < jobs; job++) {
+      const at = job * 6;
+      paint_cell_content(
         ctx,
         theme,
         layout,
-        col,
-        value,
-        style,
-        x,
-        y,
-        cw,
-        ch,
-        text_right,
-        spill_x,
-        spill_right - spill_x,
+        job_col[job]!,
+        job_value[job]!,
+        job_style[job]!,
+        job_geometry[at]!,
+        job_geometry[at + 1]!,
+        job_geometry[at + 2]!,
+        job_geometry[at + 3]!,
+        job_text_right[job],
+        job_geometry[at + 4]!,
+        job_geometry[at + 5]!,
         renderers,
         state,
-        style_key,
-        style_cache,
       );
     }
   }
+  // Over every cell's fill, as Excel draws borders.
+  stroke_borders(ctx, state);
 
   // Gridlines are filled one-pixel rectangles, not stroked lines: a long
   // stroked line is not rasterized the same at every offset, so a line copied
@@ -1230,13 +1418,37 @@ function narrow_general(
   return null;
 }
 
-function paint_cell(
+/**
+ * The style a cell paints in: the column's `cellStyle` under the cell's own,
+ * which wins on any shared property. Without a column style there is no
+ * merge (and no allocation); otherwise one merge is kept per (column,
+ * view-local style id) in `style_cache`.
+ */
+function effective_style(
+  layout: RenderLayout,
+  col: number,
+  style: CellStyle,
+  style_key: number,
+  style_cache: Map<number, CellStyle>,
+): CellStyle {
+  const column_style = layout.columns[col]?.cellStyle;
+  if (column_style === undefined) return style;
+  let effective = style_cache.get(style_key);
+  if (effective === undefined) {
+    effective = { ...column_style, ...style };
+    style_cache.set(style_key, effective);
+  }
+  return effective;
+}
+
+/** A cell's content: a custom renderer's drawing, or its text. Its fill and borders are painted already. */
+function paint_cell_content(
   ctx: Ctx,
   theme: Theme,
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  style: CellStyle & ConditionalPaint,
+  effective: CellStyle & ConditionalPaint,
   x: number,
   y: number,
   w: number,
@@ -1247,43 +1459,18 @@ function paint_cell(
   spill_w: number,
   renderers: ReadonlyMap<string, CellRenderer>,
   state: PaintState,
-  style_key: number,
-  style_cache: Map<number, CellStyle>,
 ): void {
   const column = layout.columns[col];
 
-  // The column's `cellStyle` is the base layer and the per-cell style wins on any
-  // shared property. Skip the merge (and its allocation) when no column style
-  // exists; otherwise reuse a merge cached per (column, view-local style id).
-  const column_style = column?.cellStyle;
-  let effective: CellStyle & ConditionalPaint;
-  if (column_style === undefined) {
-    effective = style;
-  } else {
-    const cached = style_cache.get(style_key);
-    if (cached !== undefined) {
-      effective = cached;
-    } else {
-      effective = { ...column_style, ...style };
-      style_cache.set(style_key, effective);
-    }
-  }
-
-  if (effective.backgroundColor) {
-    apply_fill(ctx, state, effective.backgroundColor);
-    ctx.fillRect(x, y, w, h);
-  }
-
   const zoom = layout.zoom ?? 1;
   // Data bars and icons: a window style carries them only once this thread
-  // has their drawing (`conditional-draw-slot.ts`).
+  // has their drawing (`conditional-draw-slot.ts`). A bar lies over the
+  // fills and under the borders, which are stroked last.
   const painter =
     effective.conditionalBar || effective.conditionalIcon ? conditionalDraw.current : undefined;
   if (effective.conditionalBar && painter) {
     painter.paintDataBar(ctx, effective.conditionalBar, [x, y, w, h], { zoom, fade: theme.bg });
   }
-
-  paint_borders(ctx, effective, x, y, w, h);
 
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
   if (custom?.dom || layout.domRendererColumns?.[col] === 1) return;
@@ -1471,8 +1658,9 @@ function paint_loading_placeholder(
   ctx.globalAlpha = 1;
 }
 
-function paint_borders(
-  ctx: Ctx,
+/** Queue the borders of the cell at `x`, `y`, `w`, `h` for `stroke_borders`. */
+function queue_borders(
+  state: PaintState,
   style: CellStyle,
   x: number,
   y: number,
@@ -1481,25 +1669,56 @@ function paint_borders(
 ): void {
   const b = style.border;
   if (!b) return;
-  const sides: Array<[CellBorder | undefined, number, number, number, number]> = [
-    [b.top ?? b.all, x, y, x + w, y],
-    [b.bottom ?? b.all, x, y + h, x + w, y + h],
-    [b.left ?? b.all, x, y, x, y + h],
-    [b.right ?? b.all, x + w, y, x + w, y + h],
-  ];
-  for (const [side, x0, y0, x1, y1] of sides) {
-    if (!side) continue;
+  queue_line(state, b.top ?? b.all, x, y, x + w, y);
+  queue_line(state, b.bottom ?? b.all, x, y + h, x + w, y + h);
+  queue_line(state, b.left ?? b.all, x, y, x, y + h);
+  queue_line(state, b.right ?? b.all, x + w, y, x + w, y + h);
+}
+
+function queue_line(
+  state: PaintState,
+  side: CellBorder | undefined,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): void {
+  if (!side) return;
+  const lines = state.borders.get(side);
+  if (lines === undefined) state.borders.set(side, [x0, y0, x1, y1]);
+  else lines.push(x0, y0, x1, y1);
+}
+
+/**
+ * Stroke the frame's queued border lines: one path per kind of line, by
+ * colour, width and dash, however many style objects describe that kind.
+ */
+function stroke_borders(ctx: Ctx, state: PaintState): void {
+  if (state.borders.size === 0) return;
+  const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
+  for (const [side, lines] of state.borders) {
+    const key = `${side.color ?? "#000000"} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const kind = kinds.get(key);
+    if (kind === undefined) kinds.set(key, { side, runs: [lines] });
+    else kind.runs.push(lines);
+  }
+  for (const { side, runs } of kinds.values()) {
     ctx.strokeStyle = side.color ?? "#000000";
     ctx.lineWidth = side.width ?? 1;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
     else ctx.setLineDash(SOLID_DASH);
     ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
+    for (const lines of runs) {
+      for (let index = 0; index < lines.length; index += 4) {
+        ctx.moveTo(lines[index]!, lines[index + 1]!);
+        ctx.lineTo(lines[index + 2]!, lines[index + 3]!);
+      }
+    }
     ctx.stroke();
   }
   ctx.setLineDash(SOLID_DASH);
+  state.borders.clear();
 }
 
 /** The canvas width, and the band from `left` to `right` that a frame paints. */

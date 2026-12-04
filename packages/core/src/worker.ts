@@ -211,7 +211,7 @@ function paint_view(state: WorkerRuntimeState, view: VisibleWindowView): boolean
   const round = Math.round;
   state.viewport.scrollTop = round(state.viewport.scrollTop * state.dpr) / state.dpr;
   state.viewport.scrollLeft = round(state.viewport.scrollLeft * state.dpr) / state.dpr;
-  const sideways_safe = sidewaysBlitSafe(view, state.layout);
+  const sideways_safe = sidewaysBlitSafe(view);
   const damage = blitScroll(
     state.ctx,
     state.canvas,

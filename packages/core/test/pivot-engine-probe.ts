@@ -71,8 +71,8 @@ try {
     "bulk result includes group sums and bottom total",
   );
   assert.deepEqual(grid.getPivotFields("report", "sales"), [
-    { index: 0, header: "Region", type: "text" },
-    { index: 1, header: "Amount", type: "number" },
+    { index: 0, header: "Region", type: "text", automaticDateGroups: [] },
+    { index: 1, header: "Amount", type: "number", automaticDateGroups: [] },
   ]);
   const saved_pivot = { ...pivot, savedOutput: { rows: 1, cols: 1, cells: [999] } };
   const saved_store = new SheetwriteStore({
