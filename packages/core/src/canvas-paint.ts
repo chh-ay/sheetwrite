@@ -1,3 +1,4 @@
+import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
@@ -509,11 +510,19 @@ function fill_aligned_text(
   }
 }
 
+/** Below the "middle" text origin, in ems: Excel's underline, and its lower accounting underline. */
+const UNDERLINE_EM = 0.4;
+const ACCOUNTING_UNDERLINE_EM = 0.6;
+/** From one line of a double underline to the other, in CSS pixels. */
+const DOUBLE_UNDERLINE_GAP = 2;
+
 /**
  * Draw underline and/or strikethrough for a drawn text run. Called only when the
  * resolved style requests a decoration, so the `measureText` and regex cost stay
  * off the undecorated hot path. Each line is a 1px filled rect spanning the glyph
  * run and reuses the current fill (already set to the text color by the caller).
+ * Excel's accounting underlines sit lower and span the cell's width between its
+ * paddings; the double ones draw two lines.
  */
 function paint_text_decoration(
   ctx: Ctx,
@@ -536,9 +545,19 @@ function paint_text_decoration(
 
   const effective_font_px = font_px || 12;
 
-  if (style.underline) {
+  const underline = style.underline;
+  if (underline) {
+    const accounting = underline === "singleAccounting" || underline === "doubleAccounting";
+    const line_left = accounting ? x + pad : left;
+    const line_width = accounting ? w - pad * 2 : run_width;
     // Just under the baseline, which sits ~0.4em below the "middle" text origin.
-    ctx.fillRect(left, Math.round(cy + effective_font_px * 0.4), run_width, 1);
+    const line_y = Math.round(
+      cy + effective_font_px * (accounting ? ACCOUNTING_UNDERLINE_EM : UNDERLINE_EM),
+    );
+    ctx.fillRect(line_left, line_y, line_width, 1);
+    if (underline === "double" || underline === "doubleAccounting") {
+      ctx.fillRect(line_left, line_y + DOUBLE_UNDERLINE_GAP, line_width, 1);
+    }
   }
 
   if (style.strikethrough) {
@@ -1267,7 +1286,27 @@ function paint_cell(
     }
   }
 
-  if (effective.backgroundColor) {
+  // A gradient or pattern leaves a non-string fillStyle, so the next color is set again.
+  const gradient = effective.gradientFill;
+  const pattern = effective.patternStyle;
+  if (gradient) {
+    paintGradientFill(ctx, gradient, x, y, w, h);
+    state.lastFill = "";
+  } else if (
+    pattern &&
+    paintPatternFill(
+      ctx,
+      pattern,
+      effective.patternColor ?? theme.fg,
+      effective.backgroundColor,
+      x,
+      y,
+      w,
+      h,
+    )
+  ) {
+    state.lastFill = "";
+  } else if (effective.backgroundColor) {
     apply_fill(ctx, state, effective.backgroundColor);
     ctx.fillRect(x, y, w, h);
   }
@@ -1293,20 +1332,15 @@ function paint_cell(
   // Excel paints a number in its format section's color, such as `[Red]`, over the font color.
   const format_color =
     numeric && number_format !== undefined ? numberFormatColor(value, number_format) : undefined;
+  // Automatic text keeps its contrast with the fill: a gradient's first color, else the cell color.
+  const fill_color = gradient?.stops[0]?.color ?? effective.backgroundColor;
   apply_fill(
     ctx,
     state,
     format_color ??
       effective.color ??
-      (effective.backgroundColor
-        ? text_on_fill(
-            ctx,
-            state,
-            state.cellTextOnFill,
-            effective.backgroundColor,
-            theme.fg,
-            theme.bg,
-          )
+      (fill_color
+        ? text_on_fill(ctx, state, state.cellTextOnFill, fill_color, theme.fg, theme.bg)
         : theme.fg),
   );
 
@@ -1469,17 +1503,37 @@ function paint_borders(
   ];
   for (const [side, x0, y0, x1, y1] of sides) {
     if (!side) continue;
-    ctx.strokeStyle = side.color ?? "#000000";
-    ctx.lineWidth = side.width ?? 1;
-    if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
-    else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
-    else ctx.setLineDash(SOLID_DASH);
+    apply_border_line(ctx, side);
     ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
     ctx.stroke();
   }
+
+  const diagonal = b.diagonal;
+  if (diagonal?.up || diagonal?.down) {
+    apply_border_line(ctx, diagonal);
+    ctx.beginPath();
+    if (diagonal.down) {
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + w, y + h);
+    }
+
+    if (diagonal.up) {
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x + w, y);
+    }
+    ctx.stroke();
+  }
   ctx.setLineDash(SOLID_DASH);
+}
+
+function apply_border_line(ctx: Ctx, side: CellBorder): void {
+  ctx.strokeStyle = side.color ?? "#000000";
+  ctx.lineWidth = side.width ?? 1;
+  if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
+  else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
+  else ctx.setLineDash(SOLID_DASH);
 }
 
 /** The canvas width, and the band from `left` to `right` that a frame paints. */
