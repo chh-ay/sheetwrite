@@ -43,6 +43,7 @@ import {
   pivotValueNameClash,
   withoutSavedOutput,
 } from "./pivot.js";
+import { readWalkedFields } from "./plain-data.js";
 import type {
   RuntimeMemoryObservation,
   RuntimeResourceOperation,
@@ -958,7 +959,11 @@ export class SheetwriteStore implements Store {
       limits,
       admitted_resources,
     );
-    const rejected = this.admission_rejection(tx, resource_resolution.result);
+    const rejected = this.admission_rejection(
+      tx,
+      resource_resolution.result,
+      resource_resolution.admitted !== admitted_resources,
+    );
     if (rejected) return rejected;
 
     const options =
@@ -1119,14 +1124,18 @@ export class SheetwriteStore implements Store {
     return this.rollback_document;
   }
 
-  /** Reject a transaction whose payload exceeds its limits or whose operations cannot apply. */
+  /**
+   * Reject a transaction whose payload exceeds its limits or whose operations
+   * cannot apply. `walked` says the resource check just walked the operations.
+   */
   private admission_rejection(
     tx: Transaction,
     resources: TransactionResourceValidationResult,
+    walked: boolean,
   ): ApplyTransactionResult | undefined {
     if (!resources.ok) return { status: "rejected", epoch: this.epoch, issues: [resources.issue] };
 
-    const issue = this.transaction_operation_issue(tx);
+    const issue = this.transaction_operation_issue(tx, walked);
     return issue ? { status: "rejected", epoch: this.epoch, issues: [issue] } : undefined;
   }
 
@@ -1163,7 +1172,7 @@ export class SheetwriteStore implements Store {
         effective_tx.patches,
         limits,
       ).result;
-      const rejected = this.admission_rejection(effective_tx, callback_resources);
+      const rejected = this.admission_rejection(effective_tx, callback_resources, true);
       if (rejected) return rejected;
     }
 
@@ -1288,17 +1297,20 @@ export class SheetwriteStore implements Store {
 
   /**
    * The first operation that is malformed, breaks sheet lifecycle, names a
-   * missing sheet, or grows a sheet past a document limit.
+   * missing sheet, or grows a sheet past a document limit. `walked` says the
+   * JSON-safety walk accepted these operations in this call with no other
+   * code run since, so their shape check reads fields directly.
    */
-  private transaction_operation_issue(tx: Transaction): MutationIssue | undefined {
+  private transaction_operation_issue(tx: Transaction, walked: boolean): MutationIssue | undefined {
     const sheet_lifecycle = createSheetLifecycleState(this.engine.getWorkbook().sheets);
     let growth: SheetGrowth | undefined;
     for (let operation_index = 0; operation_index < tx.patches.length; operation_index++) {
       const operation_path = `transaction.patches[${operation_index}]`;
       const operation = tx.patches[operation_index];
-      const unsafe_error = validateDocumentOperationShape(operation, operation_path).find(
-        (error) => error.code !== "out-of-bounds",
-      );
+      const errors = walked
+        ? readWalkedFields(() => validateDocumentOperationShape(operation, operation_path))
+        : validateDocumentOperationShape(operation, operation_path);
+      const unsafe_error = errors.find((error) => error.code !== "out-of-bounds");
       if (unsafe_error || !operation) {
         return {
           kind: "invalid-operation",

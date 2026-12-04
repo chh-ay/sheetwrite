@@ -482,6 +482,22 @@ describe("workbook document protocol", () => {
     }
   });
 
+  it("never runs a hidden getter on a field it checks", () => {
+    let reads = 0;
+    const snapshot = rich_snapshot();
+    // JSON leaves a non-enumerable field out, so validation treats it as absent.
+    Object.defineProperty(snapshot.sheets[0]!, "zoom", {
+      enumerable: false,
+      get: () => {
+        reads += 1;
+        return 1;
+      },
+    });
+
+    expect(validateWorkbookSnapshot(snapshot).ok).toBe(true);
+    expect(reads).toBe(0);
+  });
+
   it("returns structured errors for invalid identities, bounds, merges, and schemas", () => {
     const future = { ...rich_snapshot(), schemaVersion: 2 };
     const future_result = validateWorkbookSnapshot(future);

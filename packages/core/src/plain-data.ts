@@ -37,13 +37,35 @@ export function isPlainRecord(value: unknown): value is PlainRecord {
   );
 }
 
+/** Calls of `readWalkedFields` in progress. */
+let walked_reads = 0;
+
 /**
  * The own enumerable data value of `record[key]`, or undefined. Getters and
  * inherited fields are not read, so validation never runs caller code.
  */
 export function ownValue(record: PlainRecord, key: string): unknown {
+  // Inside `readWalkedFields`, an own enumerable field is a data property.
+  if (walked_reads > 0) {
+    return Object.prototype.propertyIsEnumerable.call(record, key) ? record[key] : undefined;
+  }
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   return descriptor?.enumerable && "value" in descriptor ? descriptor.value : undefined;
+}
+
+/**
+ * Run `read` with `ownValue` reading own enumerable fields directly. Only for
+ * values the JSON-safety walk accepted in this synchronous call, with no code
+ * outside Sheetwrite run since, and that `read` alone reads: the walk proved
+ * that every own enumerable field of their records is a data property.
+ */
+export function readWalkedFields<T>(read: () => T): T {
+  walked_reads++;
+  try {
+    return read();
+  } finally {
+    walked_reads--;
+  }
 }
 
 /** Own enumerable data properties of a plain object restricted to `allowed`; null otherwise. */

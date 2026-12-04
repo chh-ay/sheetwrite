@@ -53,7 +53,13 @@ import {
   validatePivotReferences,
   validatePivotShape,
 } from "./pivot.js";
-import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
+import {
+  compareCodeUnits,
+  isPlainRecord,
+  ownValue,
+  type PlainRecord,
+  readWalkedFields,
+} from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
 import { DYNAMIC_DATE_FILTERS, validFilterCondition } from "./store/autofilter.js";
@@ -3874,7 +3880,8 @@ function validate_snapshot(
     );
     if (issue) return { ok: false, errors: [issue] };
 
-    return validate_json_safe_snapshot(input, built_by_caller);
+    // The walk above accepted every field this check reads, and no code ran since.
+    return readWalkedFields(() => validate_json_safe_snapshot(input, built_by_caller));
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {
