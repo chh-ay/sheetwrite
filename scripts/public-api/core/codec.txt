@@ -19,6 +19,9 @@ variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
 
+variable MAX_CONDITIONAL_FORMAT_AREAS
+  1024
+
 variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
   8192
 
@@ -226,6 +229,9 @@ function predicateFormula
 
 function rangeA1
   (a: CellRef, b: CellRef): string
+
+function ruleAreas
+  (rule: ConditionalFormatRule): Range[]
 
 function sanitizeGradientFill
   (value: unknown): CellGradientFill
