@@ -507,9 +507,6 @@ const PIVOT_CAPTION_KEYS = [
   "errorText",
   "rowHeaderCaption",
   "columnHeaderCaption",
-  "autofitColumns",
-  "preserveFormatting",
-  "enableShowDetails",
 ] as const;
 const PIVOT_LAYOUT_FLAGS = [
   "repeatLabels",
