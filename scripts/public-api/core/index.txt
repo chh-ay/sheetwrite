@@ -1983,6 +1983,7 @@ interface GridActions
     nextNote(): void;
     showHideNote(): void;
     showAllNotes(): void;
+    sheetRightToLeft(): void;
     pickFromList(): void;
     showPivotFields(): void;
     undo(): void;
@@ -2353,7 +2354,8 @@ variable ICON_NAMES
     "selectPivotLabelsValues",
     "selectPivotValues",
     "selectPivotLabels",
-    "selectPivotEntire"]
+    "selectPivotEntire",
+    "sheetRightToLeft"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -4471,6 +4473,7 @@ type ToolbarActionName
     | "newDashboard"
     | "showHideNote"
     | "showAllNotes"
+    | "sheetRightToLeft"
     | "undo"
     | "redo"
     | "separator";

@@ -90,6 +90,7 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
 | Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart. **Dashboard**: New Dashboard, KPI Card. **Filters**: Slicer. **Links**: link form. **Notes**: note form. |
+| Page Layout | **Sheet Options**: Sheet Right-to-Left. |
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/), which need the full engine. **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
 | Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (Excel's Sort dialog), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
 | Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
@@ -113,7 +114,7 @@ Every control reads the same `getCommandState` contract as host chrome. It disab
 
 These commands show in the full ribbon, the compact ribbon and the toolbar. Their glyphs are on the icon sheet, so `IconOverrides` and replacement sheets can use their names.
 
-The tabs follow Excel's order: **Formulas** goes after Insert, and **Review** goes after Data. When the ribbon is too narrow, groups fold in the order that the "Folds first to last" column of the second table below lists.
+The tabs follow Excel's order: **Page Layout** and then **Formulas** go after Insert, and **Review** goes after Data. When the ribbon is too narrow, groups fold in the order that the "Folds first to last" column of the second table below lists.
 
 | Tab | Group | Command | Glyph | Feature |
 | --- | --- | --- | --- | --- |
@@ -127,6 +128,7 @@ The tabs follow Excel's order: **Formulas** goes after Insert, and **Review** go
 | Insert | Dashboard | New Dashboard | <span class="sheetwrite-icon" data-icon="dashboard" aria-hidden="true"></span> `dashboard` | Dashboards |
 | Insert | Dashboard | KPI Card | <span class="sheetwrite-icon" data-icon="kpiCard" aria-hidden="true"></span> `kpiCard` | Dashboards |
 | Insert | Filters | Slicer | <span class="sheetwrite-icon" data-icon="slicer" aria-hidden="true"></span> `slicer` | Dashboards |
+| Page Layout | Sheet Options | Sheet Right-to-Left | <span class="sheetwrite-icon" data-icon="sheetRightToLeft" aria-hidden="true"></span> `sheetRightToLeft` | [Right-to-left sheets](/docs/features/grid/options-and-presentation/#right-to-left-sheets) |
 | Formulas | Function Library | Insert Function | <span class="sheetwrite-icon" data-icon="insertFunction" aria-hidden="true"></span> `insertFunction` | Custom functions |
 | Formulas | Defined Names | Name Manager | <span class="sheetwrite-icon" data-icon="nameManager" aria-hidden="true"></span> `nameManager` | Named LAMBDAs |
 | Formulas | Defined Names | Define Name | <span class="sheetwrite-icon" data-icon="defineName" aria-hidden="true"></span> `defineName` | Named LAMBDAs |
@@ -156,6 +158,7 @@ The same glyphs show outside the ribbon:
 | Tab | Group order, left to right | Folds first to last |
 | --- | --- | --- |
 | Insert | Rows & Columns, Tables, Charts, Dashboard, Filters, Links, Notes | Notes, Links, Filters, Dashboard, Charts, Tables, Rows & Columns |
+| Page Layout | Sheet Options | Sheet Options |
 | Formulas | Function Library, Defined Names, Formula Auditing | Formula Auditing, Defined Names, Function Library |
 | Data | Get & Transform Data, Queries & Connections, Sort & Filter, Data Tools, Outline, Show/Hide, Export | Export, Show/Hide, Outline, Data Tools, Queries & Connections, Get & Transform Data, Sort & Filter |
 | Review | Notes, Version History | Version History, Notes |
@@ -178,7 +181,7 @@ As the grid narrows, the ribbon shrinks the way Excel does:
 
 Groups fold in Excel order. On Home, Editing folds first, then Cells, Number, Alignment, Clipboard, Font and Undo.
 
-When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab.
+When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab. The selected tab shows its whole name where it can: when it alone does not fit, as **Page Layout** on a phone, the compact ribbon's **Shortcuts** button gives way, and **File › Options › Keyboard Shortcuts** opens the same panel. A tab that still does not fit shows its short name, such as **Table** for **Table Design**, as Excel does on a phone.
 
 Double-click a tab, or use the arrow at the right, to hide the panel and keep only the tab row. The grid takes the space back.
 
