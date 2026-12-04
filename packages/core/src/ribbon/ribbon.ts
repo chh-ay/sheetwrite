@@ -531,9 +531,11 @@ export class Ribbon {
 
   /**
    * Move the tabs that do not fit, last first, into the More tabs menu, so no
-   * tab label is cut off. The selected tab always stays in the row; when it
-   * still doesn't fit alone, it shows its short name (Table for Table Design),
-   * as Excel does on a phone.
+   * tab label is cut off. The selected tab always stays in the row with its
+   * whole name where it can: when it alone does not fit, as Page Layout on a
+   * phone, the Shortcuts gear gives way, since File › Options has the same
+   * command; when it still does not fit, it shows its short name (Table for
+   * Table Design), as Excel does on a phone.
    */
   private fit_tabs(): void {
     const list = this.tab_list;
@@ -552,6 +554,9 @@ export class Ribbon {
     for (let index = this.tabs.length - 1; index >= 0 && overflows(); index -= 1) {
       const tab = this.tabs[index];
       if (tab !== undefined && index !== this.active_tab && !tab.hidden) tab.dataset.overflow = "";
+    }
+    if (this.settings_button !== null && !this.settings_button.hidden && overflows()) {
+      this.settings_button.hidden = true;
     }
     const active = this.tabs[this.active_tab];
     if (active !== undefined && overflows()) name(active, active.dataset.short);

@@ -21,5 +21,6 @@ Check in Microsoft 365 Excel for Windows, en-US, with a new workbook and the win
 8. Select a cell of a table and write down the KeyTip of **Table Design** (Sheetwrite: JT); select a cell of a PivotTable and write down those of **PivotTable Analyze** and **Design** (Sheetwrite: JT and JY).
 9. Narrow the window until Home's Font, Alignment and Number groups each collapse into one button. Press Alt, then H, and write down the KeyTip on each collapsed group's button. Sheetwrite gives a collapsed group Z and the first letter of its name that no earlier group on the tab took: Undo ZU, Clipboard ZC, Font ZF, Alignment ZA, Number ZN, Styles ZS, Cells ZE, Editing ZD, and its More button ZM. Press the Font group's KeyTip and check that the group opens with its commands' KeyTips (Borders B), and that Esc from the Borders menu returns to the open group.
 10. In Excel for Mac 16.89 or later, turn on KeyTips under Excel › Preferences › Accessibility with the Option key, press and release Option, and check that the tabs show the same letters as on Windows.
+11. **Page Layout** (P): write down the KeyTip of Sheet Options › Sheet Right-to-Left. Sheetwrite: SR.
 
 Record each letter that differs from Sheetwrite's.

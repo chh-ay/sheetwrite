@@ -124,8 +124,8 @@ try {
   );
   assert.deepEqual(
     grid.getPivotResult("report", "sales")?.cells,
-    ["Row Labels", "Sum of Amount", null, 0, "East", 15, "West", 20, "Grand Total", 35],
-    "inserted blank rows form a blank group without changing existing aggregates",
+    ["Row Labels", "Sum of Amount", "East", 15, "West", 20, "(blank)", 0, "Grand Total", 35],
+    "inserted blank rows form Excel's (blank) item, listed last, without changing existing aggregates",
   );
   grid.undo();
   assert.deepEqual(grid.getPivots(), [pivot]);

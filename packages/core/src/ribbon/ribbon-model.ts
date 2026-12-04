@@ -985,6 +985,28 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
     ],
   },
   {
+    label: "Page Layout",
+    keyTip: "P",
+    reduceOrder: ["sheetOptions"],
+    groups: [
+      {
+        id: "sheetOptions",
+        label: "Sheet Options",
+        icon: "sheetRightToLeft",
+        layout: "flow",
+        controls: [
+          {
+            ...toggle("Sheet Right-to-Left", "sheetRightToLeft", (grid) =>
+              grid.actions.sheetRightToLeft(),
+            ),
+            large: true,
+            keyTip: "SR",
+          },
+        ],
+      },
+    ],
+  },
+  {
     label: "Formulas",
     keyTip: "M",
     reduceOrder: ["formulaAuditing", "definedNames", "functionLibrary"],

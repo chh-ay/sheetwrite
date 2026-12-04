@@ -6,8 +6,10 @@
  * it, and a bold Grand Total column. The PivotTable Style Options turn the
  * row and column headers off and the bands on
  * (https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80).
- * Compact layout indents each row field one level more than the one before
- * it, Excel's "Indent row labels when in compact form" of one character
+ * Compact form indents each row field one level more than the one before
+ * it in their shared column, Excel's "Indent row labels when in compact
+ * form" (`compactIndent` characters a level, one by default); outline and
+ * tabular fields start a column of their own. Report filter rows stay plain
  * (https://support.microsoft.com/en-us/office/pivottable-options-27c02eb7-27de-4b3f-9677-c48e3fe7637b).
  */
 
@@ -38,6 +40,29 @@ export interface PivotOutputShape {
   readonly cols: number;
   readonly headerRows: number;
   readonly labelCols: number;
+  /** The report filter rows above the header, and the blank row below them. */
+  readonly pageRows: number;
+}
+
+/**
+ * The label column and compact indent level of row field `depth` (from 1):
+ * a field follows a compact field in its column, one level further in.
+ */
+function label_place(pivot: PivotDefinition, depth: number): { column: number; level: number } {
+  const form = (index: number) =>
+    pivot.fields?.find((entry) => entry.field === pivot.rows[index])?.layout ??
+    pivot.layout ??
+    "compact";
+  let column = 0;
+  let level = 0;
+  for (let index = 1; index < depth; index += 1) {
+    if (form(index - 1) === "compact") level += 1;
+    else {
+      column += 1;
+      level = 0;
+    }
+  }
+  return { column, level };
 }
 
 /**
@@ -60,15 +85,16 @@ export function pivotCellPlace(
   let place = 0;
 
   if (data_row < 0) {
-    if (styled && style?.columnHeaders !== false) {
+    if (row >= shape.pageRows && styled && style?.columnHeaders !== false) {
       place |= HEADER;
       if (data_row === -1) place |= HEADER_EDGE;
     }
     return place;
   }
 
-  if (pivot.layout !== "tabular" && col < shape.labelCols && depth !== undefined && depth > 1) {
-    place |= (depth - 1) << INDENT_SHIFT;
+  if (col < shape.labelCols && depth !== undefined && depth > 1) {
+    const { column, level } = label_place(pivot, depth);
+    if (col === column) place |= (level * (pivot.compactIndent ?? 1)) << INDENT_SHIFT;
   }
   if (!styled) return place;
 

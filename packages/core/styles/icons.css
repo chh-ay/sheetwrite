@@ -741,3 +741,7 @@
   --sheetwrite-icon-x: -18;
   --sheetwrite-icon-y: -22.5;
 }
+.sheetwrite-icon[data-icon="sheetRightToLeft"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -22.5;
+}
