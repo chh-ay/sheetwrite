@@ -5,6 +5,7 @@
 // panel chunks carry none of it.
 
 import type { RecommendedInsert } from "./panels/pivot-dialogs.js";
+import type { ShowDetailField } from "./panels/pivot-show-detail.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Grid } from "./types/grid.js";
 import type { PivotSource } from "./types/pivot.js";
@@ -22,6 +23,8 @@ export interface GridPivotDialogs {
   clearFilters(sheet: SheetId, id: string): void;
   /** Recommended PivotTables over `of`, or the data Insert › PivotTable would use; OK runs `insert`. */
   recommended(of: PivotSource | undefined, insert: RecommendedInsert): void;
+  /** Show Detail: the field chosen among `fields`, or null for Cancel. */
+  showDetail(fields: readonly ShowDetailField[]): Promise<number | null>;
 }
 
 const dialogs = new WeakMap<Grid, GridPivotDialogs>();

@@ -52,7 +52,7 @@ pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
 use layout::{page_words, report_filters};
-pub(crate) use layout::{Collapsed, ItemName, LevelOptions, OutputOptions, PivotLayout};
+pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
 
 /// Row and column groups one pivot may hold; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
@@ -681,6 +681,9 @@ impl PivotDefinition {
         }
         for collapsed in &mut options.collapsed {
             renumber(&mut collapsed.field);
+        }
+        for order in &mut options.item_orders {
+            renumber(&mut order.field);
         }
         definition
     }
@@ -1617,6 +1620,10 @@ impl Partial {
 /// direction, or by value on the levels `sort` names.
 struct AxisOrder<'a> {
     descending: &'a [bool],
+    /// The axis's fields, outermost first, which `manual` names.
+    fields: &'a [usize],
+    /// Manual item orders; a level sorted by value ignores its own.
+    manual: &'a [ItemOrder],
     sort: &'a ValueOrder,
 }
 
@@ -1639,6 +1646,16 @@ impl AxisOrder<'_> {
                     .unwrap_or(&Value::Blank)
             };
             return compare_by_value(value(left), value(right), descending).then(labels);
+        }
+        let manual = self
+            .fields
+            .get(level)
+            .and_then(|field| self.manual.iter().find(|order| order.field == *field));
+        if let Some(order) = manual {
+            let rank = order
+                .rank(&left_group.label)
+                .cmp(&order.rank(&right_group.label));
+            return rank.then(labels);
         }
         if self.descending.get(level).copied().unwrap_or(false) {
             labels.reverse()

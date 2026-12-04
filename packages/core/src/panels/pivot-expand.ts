@@ -32,7 +32,10 @@ function is_item_collapsed(pivot: PivotDefinition, field: number, item: CellScal
   return entry.all === true ? !listed : listed;
 }
 
-/** `pivot` with the collapsed entry of `field` replaced by `entry`, or dropped for null. */
+/**
+ * `pivot` with the collapsed entry of `field` replaced by `entry`, or dropped
+ * for null.
+ */
 function with_entry(
   pivot: PivotDefinition,
   field: number,
@@ -107,16 +110,56 @@ export function togglePivotItem(cell: PivotCell): PivotDefinition | null {
 }
 
 /**
+ * The fields Show Detail offers for an item of the innermost field of
+ * `cell`'s axis: every source field on neither axis, by `names`. None for a
+ * pivot without values, where Excel's double-click does nothing.
+ */
+export function showDetailFields(
+  cell: PivotCell,
+  names: readonly string[],
+): { field: number; name: string }[] {
+  const axis = axis_of(cell);
+  const { pivot } = cell;
+  if (!axis || axis.level < axis.fields.length - 1 || pivot.values.length === 0) return [];
+  const placed = new Set([...pivot.rows, ...pivot.columns]);
+  return names.flatMap((name, field) => (placed.has(field) ? [] : [{ field, name }]));
+}
+
+/**
+ * Show Detail's change: `added` becomes the innermost field of `cell`'s
+ * axis, and of the items of the field that was innermost only the one
+ * `cell` labels shows its detail, as Excel expands just that item.
+ */
+export function withShowDetail(cell: PivotCell, added: number): PivotDefinition | null {
+  const axis = axis_of(cell);
+  const item = label_item(cell);
+  const field = axis?.fields[axis.level];
+  if (!axis || field === undefined || item === undefined || cell.field === null) return null;
+  const { pivot } = cell;
+  const on_rows = cell.field.axis === "rows";
+  const rows = pivot.rows.filter((candidate) => candidate !== added);
+  const columns = pivot.columns.filter((candidate) => candidate !== added);
+  const placed: PivotDefinition = {
+    ...pivot,
+    rows: on_rows ? [...rows, added] : rows,
+    columns: on_rows ? columns : [...columns, added],
+  };
+  return with_entry(placed, field, { field, items: [item], all: true });
+}
+
+/**
  * Excel's Expand/Collapse ▸ rows for the item label `cell`: Expand and
  * Collapse the item, Expand and Collapse Entire Field, then Collapse to each
- * outer field and Expand to each field past the next inner one. An innermost
- * field's item has nothing to expand. `name` names a field; `commit` applies
- * one change as one undo step.
+ * outer field and Expand to each field past the next inner one. On an item
+ * of the innermost field, Expand is Show Detail, `showDetail`, which is
+ * undefined when there is no field to add. `name` names a field; `commit`
+ * applies one change as one undo step.
  */
 export function expandCollapseRows(
   cell: PivotCell,
   name: (field: number) => string,
   commit: (next: PivotDefinition) => void,
+  showDetail?: () => void,
 ): ContextMenuItem[] {
   const axis = axis_of(cell);
   const item = label_item(cell);
@@ -131,8 +174,9 @@ export function expandCollapseRows(
       id: "pivotExpand",
       label: "Expand",
       icon: "pivotExpand",
-      disabled: !inner || !collapsed,
-      onClick: () => commit(set_item_collapsed(pivot, field, item, false)),
+      disabled: inner ? !collapsed : showDetail === undefined,
+      onClick: () =>
+        inner ? commit(set_item_collapsed(pivot, field, item, false)) : showDetail?.(),
     },
     {
       id: "pivotCollapse",

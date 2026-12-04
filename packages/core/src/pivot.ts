@@ -574,6 +574,7 @@ function validate_field_settings_shape(
   issues: PivotIssueSink,
 ): void {
   const fields = new Set<unknown>();
+  let ordered = 0;
   bounded_array(pivot, "fields", path, issues, false)?.forEach((entry, index) => {
     const entry_path = `${path}.fields[${index}]`;
     if (!isPlainRecord(entry)) {
@@ -604,6 +605,21 @@ function validate_field_settings_shape(
       if (flag !== undefined && typeof flag !== "boolean") {
         issue(issues, `${entry_path}.${key}`, `${key} must be a boolean`);
       }
+    }
+    const order = ownValue(entry, "itemOrder");
+    if (order === undefined) return;
+    if (!Array.isArray(order) || !order.every(isPivotScalar)) {
+      issue(issues, `${entry_path}.itemOrder`, "itemOrder must be an array of cell values");
+      return;
+    }
+    ordered += order.length;
+    if (ordered > MAX_PIVOT_FILTER_VALUES) {
+      issue(
+        issues,
+        `${entry_path}.itemOrder`,
+        `Item orders may hold at most ${MAX_PIVOT_FILTER_VALUES} values`,
+        "resource-limit",
+      );
     }
   });
 }
@@ -1023,7 +1039,11 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
     clone.style = style;
   }
   for (const key of SCALAR_KEYS) copy_key(clone, pivot, key);
-  if (pivot.fields) clone.fields = pivot.fields.map((settings) => ({ ...settings }));
+  if (pivot.fields) {
+    clone.fields = pivot.fields.map((settings) =>
+      settings.itemOrder ? { ...settings, itemOrder: [...settings.itemOrder] } : { ...settings },
+    );
+  }
   if (pivot.itemNames) clone.itemNames = pivot.itemNames.map((name) => ({ ...name }));
   if (pivot.collapsed) {
     clone.collapsed = pivot.collapsed.map((entry) => {
@@ -1774,7 +1794,7 @@ function level_bits(pivot: PivotDefinition, field: number): number {
  * Whether `pivot`'s report layout, as `push_output_options` encodes it, is
  * the one the engine assumes when a payload ends before it: compact form
  * with subtotals at the top, Σ Values innermost on the columns, field
- * headers and report filter rows, no captions, names or collapsed items.
+ * headers and report filter rows, no captions, names, collapsed items or item orders.
  */
 function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean): boolean {
   const encoded: number[] = [];
@@ -1795,6 +1815,7 @@ function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean):
     0,
     0,
     0,
+    0,
   ];
   return encoded.length === expected.length && encoded.every((value, at) => value === expected[at]);
 }
@@ -1802,8 +1823,8 @@ function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean):
 /**
  * The report layout and captions that follow a pivot's filters: flags, Σ
  * Values' position and form, four optional captions, each row and column
- * field's option bits, then custom field names, item names and collapsed
- * items. See `Payload::output_options` in `pivots.rs`. The compact indent
+ * field's option bits, then custom field names, item names, collapsed
+ * items and manual item orders. See `Payload::output_options` in `pivots.rs`. The compact indent
  * is core's: the grid indents the label cells.
  */
 function push_output_options(
@@ -1854,6 +1875,18 @@ function push_output_options(
   for (const entry of collapsed) {
     const items = entry.items ?? [];
     numbers.push(entry.field, entry.all ? 1 : 0, items.length);
+    for (const item of items) push_scalar(item);
+  }
+
+  // A field's sort replaces its manual order, as sorting does in Excel.
+  const sorted = new Set((pivot.sort ?? []).map((entry) => entry.field));
+  const orders = (pivot.fields ?? []).filter(
+    (settings) => (settings.itemOrder?.length ?? 0) > 0 && !sorted.has(settings.field),
+  );
+  numbers.push(orders.length);
+  for (const settings of orders) {
+    const items = settings.itemOrder ?? [];
+    numbers.push(settings.field, items.length);
     for (const item of items) push_scalar(item);
   }
 }

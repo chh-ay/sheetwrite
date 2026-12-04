@@ -370,6 +370,30 @@ describe("XLSX pivot tables", () => {
     expect(warnings.filter((warning) => warning.part === TABLE_ONE)).toEqual([]);
   });
 
+  // Excel's manual order is the order of a field's items; typing an item's
+  // name over another's label makes one.
+  // https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart
+  it("imports Excel's manual item order and writes it back", async () => {
+    const find = '<item x="0"/><item h="1" x="1"/><item x="2"/>';
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const snapshot = await fromXlsxWorkbook(
+      await edited_sample(find, '<item x="2"/><item h="1" x="1"/><item x="0"/>', [TABLE_ONE]),
+      { onWarning: on_warning },
+    );
+    expect(warnings.filter((warning) => warning.part === TABLE_ONE)).toEqual([]);
+    const pivot = sheetNamed(snapshot, "Tabelle2").pivots?.[0];
+    const order = pivot?.fields?.find((settings) => settings.itemOrder)?.itemOrder ?? [];
+    expect(order).toHaveLength(3);
+    const ascending = [...order].sort((a, b) =>
+      typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)),
+    );
+    expect(order).toEqual(ascending.reverse());
+
+    const reopened = await fromXlsxWorkbook(await toXlsxWorkbook(snapshot));
+    const again = sheetNamed(reopened, "Tabelle2").pivots?.[0];
+    expect(again?.fields?.find((settings) => settings.itemOrder)?.itemOrder).toEqual(order);
+  });
+
   it.each([
     ["a product summary", 'baseItem="0"/>', 'baseItem="0" subtotal="product"/>'],
     [
@@ -381,11 +405,6 @@ describe("XLSX pivot tables", () => {
       "Show All Items by default",
       '<pivotField axis="axisRow" showAll="0">',
       '<pivotField axis="axisRow">',
-    ],
-    [
-      "a manual item order",
-      '<item x="0"/><item h="1" x="1"/><item x="2"/>',
-      '<item x="2"/><item h="1" x="1"/><item x="0"/>',
     ],
   ])(
     "keeps a pivot with %s as an opaque part, with its rendered cells and a warning",

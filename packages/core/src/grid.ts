@@ -1279,6 +1279,10 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, of, insert);
           },
         ),
+      showDetail: async (fields) => {
+        const { chooseShowDetailField: choose } = await import("./panels/pivot-show-detail.js");
+        return this.lifetime.closed ? null : choose(this, fields);
+      },
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
