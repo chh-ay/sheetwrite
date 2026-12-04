@@ -2293,6 +2293,16 @@ fn lookup_and_array_functions_follow_the_microsoft_rules() {
         ("=CHOOSECOLS(Data!D2,1)", "x"),
         ("=CHOOSEROWS(7,1)", "7"),
         ("=TRANSPOSE(1/0)", "#DIV/0!"),
+        // The approximate search of MATCH, VLOOKUP and LOOKUP compares the key
+        // with values of its own type only and skips errors, so the text "2"
+        // finds no number, and `LOOKUP(2,1/(…),…)` finds the last 1. Among
+        // equal values it answers the last one.
+        ("=LOOKUP(\"2\",{-100;60;60},{1;2;3})", "#N/A"),
+        ("=LOOKUP(2,1/({1;0;1}=1),{\"a\";\"b\";\"c\"})", "c"),
+        ("=LOOKUP(9.99E+307,{1;\"x\";5;\"y\"})", "5"),
+        ("=MATCH(\"b\",{1,\"a\",2,\"c\"},1)", "2"),
+        ("=VLOOKUP(\"z\",{1,\"one\";2,\"two\"},2)", "#N/A"),
+        ("=MATCH(1,{1,1,1},1)", "3"),
     ]);
 }
 
@@ -2330,6 +2340,9 @@ fn information_functions() {
         ("=ISODD(-1)", "TRUE"),
         ("=ISEVEN(TRUE)", "#VALUE!"),
         ("=ISNONTEXT(Data!F1)", "TRUE"),
+        // N and T read the top-left cell of a range.
+        ("=N(Data!A1:A3)", "1"),
+        ("=T(Data!D2:D3)", "x"),
         ("=ISNONTEXT(Data!D2)", "FALSE"),
         ("=ISREF(Data!A1:B2)", "TRUE"),
         ("=ISREF(INDIRECT(\"Data!A1\"))", "TRUE"),
@@ -2785,6 +2798,14 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=VLOOKUP({2;3},Data!A1:B3,2,FALSE)", 1, &["20", "30"]),
     ("=LOOKUP({2,3},Data!A1:A3,Data!B1:B3)", 2, &["20", "30"]),
     ("=ADDRESS(Data!A1:A2,2)", 1, &["$B$1", "$B$2"]),
+    (
+        "=HYPERLINK({\"https://a.example\",\"https://b.example\"},\"Docs\")",
+        2,
+        &["Docs", "Docs"],
+    ),
+    // Each element keeps the top-left value of its own sequence.
+    ("=SEQUENCE(Data!A1:A2,2)", 1, &["1", "1"]),
+    ("=SEQUENCE(5,,{1})", 1, &["1", ""]),
     ("=RANDBETWEEN(Data!A1:A2,Data!A1:A2)", 1, &["1", "2"]),
     ("=LET(x,Data!A1:A3,ABS(x-2))", 1, &["1", "0", "1"]),
 ];
