@@ -13,6 +13,7 @@ const THEME: Theme = {
   bg: "#010203",
   fg: "#040506",
   gridLine: "#070809",
+  automaticBorder: "#171819",
   headerBg: "#0a0b0c",
   headerFg: "#0d0e0f",
   accent: "#0f1011",
