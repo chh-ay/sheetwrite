@@ -1,4 +1,5 @@
 //! Columnar cell store for Sheetwrite, resident in WASM linear memory.
+//! (TEMP: measures CI after a one-file Rust change.)
 //!
 //! Layout decisions:
 //! - Values are stored **column-major** (each column is a contiguous run) so
