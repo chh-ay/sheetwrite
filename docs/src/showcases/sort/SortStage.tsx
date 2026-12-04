@@ -75,6 +75,14 @@ export function SortStage(props: SortStageProps) {
           />
           <ShowcaseAction
             disabled={action.disabled()}
+            icon="layers"
+            label="Data › Custom Sort"
+            onClick={() => void action.run("Custom Sort", (current) => current.openCustomSort())}
+            result="Sort by Column B, press Add Level, then by Column C, then Sort"
+            testId="sort-custom"
+          />
+          <ShowcaseAction
+            disabled={action.disabled()}
             icon="function"
             label="Show the Watch sheet"
             onClick={() => void action.run("Watch", (current) => current.toggleWatch())}
