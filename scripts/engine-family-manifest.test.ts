@@ -86,4 +86,16 @@ describe("familyManifest", () => {
       "math\na\nb\n",
     );
   });
+
+  it("reads crate disambiguators of fewer than 16 hex digits", () => {
+    const short_crate = GRAPH.replaceAll(CRATE, "sheetwrite_wasm[123456789abcdef]");
+    expect(familyManifest(short_crate, RULES).families.get("math")).toEqual([
+      MATH_HOOK.replace(CRATE, "sheetwrite_wasm[123456789abcdef]"),
+    ]);
+  });
+
+  it("fails when a family's rules match no function", () => {
+    const rules = { ...RULES, text: { paths: ["eval::analysis::text::"], bit: 6 } };
+    expect(() => familyManifest(GRAPH, rules)).toThrow("text");
+  });
 });

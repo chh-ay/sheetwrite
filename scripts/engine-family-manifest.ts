@@ -41,9 +41,12 @@ const EVALUATOR_HOOK =
   /^eval::analysis::FAMILIES::(\w+)_(?:scalar|ast|array)::(?:evaluate|shape|bound)$/u;
 const CLOSURE_PARENT = /^(.*?)::\{closure#\d+\}/u;
 
-/** A name without crate disambiguators and the engine crate's prefix, as the rules spell it. */
+/**
+ * A name without crate disambiguators and the engine crate's prefix, as the rules spell it.
+ * A disambiguator is up to 16 hex digits: the v0 mangling drops leading zeros.
+ */
 function readable_name(name: string): string {
-  return name.replaceAll(/\[[0-9a-f]{16}\]/gu, "").replaceAll("sheetwrite_wasm::", "");
+  return name.replaceAll(/\[[0-9a-f]{1,16}\]/gu, "").replaceAll("sheetwrite_wasm::", "");
 }
 
 function parse_call_graph(dot: string): CallGraph {
@@ -191,6 +194,10 @@ export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest 
     }
     manifest.families.set(owner, [...(manifest.families.get(owner) ?? []), name]);
   }
+  // A family without functions means its rules matched no name: the engine would wait for a
+  // module that computes nothing.
+  const empty = Object.keys(rules).filter((family) => !manifest.families.has(family));
+  if (empty.length > 0) throw new Error(`no functions match the families ${empty.join(", ")}`);
   return manifest;
 }
 
