@@ -394,18 +394,6 @@ export function parseGeneralNumber(text: string, locale?: string): GeneralNumber
   return null;
 }
 
-/**
- * Whether a number format shows a date (day or year parts), only a time, or
- * neither (`#`, `0` and `?` show numbers).
- */
-export function numberFormatDateKind(format: string | undefined): "date" | "time" | null {
-  if (format === undefined) return null;
-  const visible = format.replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
-  if (/[#0?]/.test(visible)) return null;
-  if (/[dy]/i.test(visible)) return "date";
-  return /[hs]/i.test(visible) || /\[[hms]+\]/i.test(format) ? "time" : null;
-}
-
 /** Three lowercase letters as one number: `jan` and `Jan` give the same key. */
 function letter_key(text: string): number {
   return (
