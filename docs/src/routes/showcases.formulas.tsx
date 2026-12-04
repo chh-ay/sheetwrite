@@ -54,7 +54,7 @@ function FormulasShowcase() {
             <p>
               <code>@sheetwrite/wasm</code> is the default engine. <code>@sheetwrite/formulas</code>{" "}
               is the same engine with the full function set. Select it once, before you create a
-              grid. The function families added in 0.7.0 are on the{" "}
+              grid. More Excel function families are on the{" "}
               <a href="/showcases/functions/">functions showcase</a>.
             </p>
             <ul aria-label="Families on this page" class="sw-fx-families">
@@ -69,7 +69,7 @@ function FormulasShowcase() {
         }}
         eyebrow="Formulas"
         facts={[
-          { label: "Function names", value: functionCount.toLocaleString("en") },
+          { label: "Functions", value: functionCount.toLocaleString("en") },
           { label: "Orders", value: ORDER_ROWS.toLocaleString("en") },
           { label: "Live formulas", value: FORMULA_PANELS.length.toLocaleString("en") },
         ]}

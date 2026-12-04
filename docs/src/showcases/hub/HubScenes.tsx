@@ -806,7 +806,7 @@ const PIVOT_ROWS = [
 
 function FormulasScene() {
   return (
-    <Scene caption={`${functionCount} function names · LAMBDA · spilled ranges`} id="formulas">
+    <Scene caption={`${functionCount} functions · LAMBDA · spilled ranges`} id="formulas">
       <span class="sw-hub-spill">
         <FormulaBar cell="H2">
           <Formula src="=PIVOTBY(region, year, revenue, SUM)" />
