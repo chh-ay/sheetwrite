@@ -252,7 +252,10 @@ export interface GridActions {
   setAlign(align: CellAlign): void;
   /** Set the selection's text color; null returns it to automatic (the theme color). */
   setTextColor(color: string | null): void;
-  /** Set the selection's fill; null removes it (Excel's "No Fill"). */
+  /**
+   * Set the selection's solid fill, in place of any pattern or gradient fill;
+   * null removes them all (Excel's "No Fill").
+   */
   setFillColor(color: string | null): void;
   /** Add a thin border on every side of the selected cells, or remove it when the focus cell has one. */
   toggleBorder(): void;
@@ -536,6 +539,13 @@ export interface GridActions {
    */
   showAllNotes(): void;
   /**
+   * Excel's Page Layout › Sheet Right-to-Left: show the active sheet right
+   * to left, column A at the right edge, or back left to right. Like the
+   * sheet's zoom, it is view state saved with the sheet (`Sheet.rightToLeft`)
+   * and takes no undo step. Its command state is `sheetRightToLeft`.
+   */
+  sheetRightToLeft(): void;
+  /**
    * Open a list of the column's entries under the focus cell, as Alt+Down does.
    * This is Excel's Pick From Drop-down List: the text entries of the column
    * above and below the cell, sorted. Does nothing when there are none, or on a
@@ -584,6 +594,7 @@ export type ToolbarActionName =
   | "newDashboard"
   | "showHideNote"
   | "showAllNotes"
+  | "sheetRightToLeft"
   | "undo"
   | "redo"
   | "separator";

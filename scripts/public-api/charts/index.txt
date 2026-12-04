@@ -29,7 +29,15 @@ interface ChartDefinition
       xTitle?: string;
       yTitle?: string;
       multiLevelLabels?: boolean;
+      x?: ChartAxis;
+      y?: ChartAxis;
     };
+    dataLabels?: ChartDataLabels;
+    colors?: ChartColors;
+    style?: number;
+    legacyStyle?: number;
+    chartArea?: ChartShape;
+    plotArea?: ChartShape;
     legend?: "none"
       | "top"
       | "right"
@@ -75,6 +83,11 @@ interface ChartSeries
     nameRange?: ChartRange;
     values: ChartRange;
     categories?: ChartRange;
+    marker?: ChartMarker;
+    dataLabels?: ChartDataLabels;
+    fill?: ChartColor
+      | "none";
+    line?: ChartLine;
   }
 
 interface ChartSeriesView

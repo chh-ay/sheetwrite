@@ -1,3 +1,4 @@
+import { lazyModule } from "./lazy-module.js";
 import { scheduleFrame } from "./scope.js";
 
 /**
@@ -9,46 +10,12 @@ import { scheduleFrame } from "./scope.js";
  * switch finds its code already there.
  */
 
-/** A module that loads on first use. */
-export interface LazyModule<T> {
-  /** The module once it has arrived; null before. */
-  readonly loaded: T | null;
-  /** Start the load, or join the one under way. A failed load can be retried. */
-  load(): Promise<T>;
-  /** The module, for code that runs only once it has loaded; throws before. */
-  loadedOrThrow(): T;
-}
-
-function lazy_module<T>(import_module: () => Promise<T>): LazyModule<T> {
-  let loaded: T | null = null;
-  let pending: Promise<T> | null = null;
-  return {
-    get loaded() {
-      return loaded;
-    },
-    load: () =>
-      (pending ??= import_module().then(
-        (module) => (loaded = module),
-        (error: unknown) => {
-          // Forget the failed load, so the next use fetches again.
-          pending = null;
-          throw error;
-        },
-      )),
-    loadedOrThrow: () => {
-      if (loaded === null)
-        throw new Error("Sheetwrite: a grid UI module was used before it loaded");
-      return loaded;
-    },
-  };
-}
-
-export const contextMenuModule = lazy_module(() => import("./context-menu.js"));
-export const sheetTabsModule = lazy_module(() => import("./sheet-tabs.js"));
-export const notePopoverModule = lazy_module(() => import("./note-popover.js"));
-export const validationEditorModule = lazy_module(() => import("./validation-editor.js"));
-export const customEditorModule = lazy_module(() => import("./custom-editor.js"));
-export const objectLayerModule = lazy_module(() => import("./object-layer.js"));
+export const contextMenuModule = lazyModule(() => import("./context-menu.js"));
+export const sheetTabsModule = lazyModule(() => import("./sheet-tabs.js"));
+export const notePopoverModule = lazyModule(() => import("./note-popover.js"));
+export const validationEditorModule = lazyModule(() => import("./validation-editor.js"));
+export const customEditorModule = lazyModule(() => import("./custom-editor.js"));
+export const objectLayerModule = lazyModule(() => import("./object-layer.js"));
 
 const GRID_UI_MODULES = [
   contextMenuModule,
