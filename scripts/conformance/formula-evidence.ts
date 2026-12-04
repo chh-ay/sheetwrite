@@ -1,32 +1,142 @@
 /**
  * Two authored assertions per supported function, in name order (a unit test
  * checks it), so pull requests that add different functions add different
- * lines.
+ * lines. The functions in `DOCUMENTED_EXAMPLES` transcribe the examples and
+ * remarks of their Microsoft support page; a comment says where one departs
+ * from the page's own example table.
  */
 export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, string]>> = {
   ABS: ["ABS(-3)=3", "ABS(4)=4"],
+  ACCRINT: [
+    "ABS(ACCRINT(DATE(2008,3,1),DATE(2008,8,31),DATE(2008,5,1),0.1,1000,2,0)-(16.666667))<5E-7",
+    "ABS(ACCRINT(DATE(2008,3,5),DATE(2008,8,31),DATE(2008,5,1),0.1,1000,2,0,FALSE)-(15.555556))<5E-7",
+  ],
+  ACCRINTM: [
+    "ABS(ACCRINTM(DATE(2008,4,1),DATE(2008,6,15),0.1,1000,3)-(20.54794521))<5E-9",
+    "ERROR.TYPE(ACCRINTM(DATE(2008,6,15),DATE(2008,4,1),0.1,1000,3))=6",
+  ],
   ACOS: ["ACOS(1)=0", "ABS(ACOS(-1)-PI())<1E-15"],
   ACOSH: ["ACOSH(1)=0", "ABS(COSH(ACOSH(2))-2)<1E-14"],
   ACOT: ["ABS(ACOT(0)-PI()/2)<1E-15", "ABS(ACOT(1)-PI()/4)<1E-15"],
   ACOTH: ["ABS(COTH(ACOTH(2))-2)<1E-14", "ISERROR(ACOTH(0.5))"],
   ADDRESS: ['ADDRESS(1,2)="$B$1"', 'ADDRESS(3,1)="$A$3"'],
+  AGGREGATE: [
+    "AGGREGATE(4,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34})=96",
+    "AGGREGATE(14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},3)=72",
+  ],
+  AMORDEGRC: [
+    "AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1)=776",
+    "AMORDEGRC(2400,39679,39813,300,1,0.15,1)=776",
+  ],
+  AMORLINC: [
+    "AMORLINC(2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1)=360",
+    "AMORLINC(2400,39679,39813,300,1,0.15,0.15)=360",
+  ],
   AND: ["AND(TRUE,TRUE)=TRUE", "AND(TRUE,FALSE)=FALSE"],
   ARABIC: ['ARABIC("LVII")=57', 'ARABIC("")=0'],
   AREAS: ["AREAS((A1:A2,B1))=2", "AREAS(A1:B2)=1"],
+  ARRAYTOTEXT: [
+    'ARRAYTOTEXT({TRUE,#VALUE!;1234.01234,"Seattle"},0)="TRUE, #VALUE!, 1234.01234, Seattle"',
+    'ARRAYTOTEXT({TRUE,#VALUE!;1234.01234,"Seattle"},1)="{TRUE,#VALUE!;1234.01234,""Seattle""}"',
+  ],
+  // Katakana shown as images on the page (full-width エクセル -> half-width ｴｸｾﾙ).
+  ASC: ['ASC("エクセル")="ｴｸｾﾙ"', 'ASC("EXCEL")="EXCEL"'],
   ASIN: ["ASIN(0)=0", "ABS(ASIN(1)-PI()/2)<1E-15"],
   ASINH: ["ASINH(0)=0", "ABS(SINH(ASINH(2))-2)<1E-14"],
   ATAN: ["ATAN(0)=0", "ABS(ATAN(1)-PI()/4)<1E-15"],
   ATAN2: ["ABS(ATAN2(1,1)-PI()/4)<1E-15", "ISERROR(ATAN2(0,0))"],
   ATANH: ["ATANH(0)=0", "ABS(TANH(ATANH(0.5))-0.5)<1E-15"],
+  AVEDEV: [
+    "ABS(AVEDEV({4,5,6,7,5,4,3})-1.020408)<5E-7",
+    'ABS(AVEDEV({4,5,6,7,5,4,3,"x",TRUE})-1.020408)<5E-7',
+  ],
   AVERAGE: ["AVERAGE(1,2,3)=2", "AVERAGE(-2,2)=0"],
   AVERAGEA: ["AVERAGEA(1,TRUE)=1", 'AVERAGEA(2,"4")=3'],
   AVERAGEIF: ['AVERAGEIF(A1:A3,">0",B1:B3)=2.5', "AVERAGEIF(A1:A3,60,B1:B3)=2.5"],
   AVERAGEIFS: ['AVERAGEIFS(B1:B3,A1:A3,">0")=2.5', "AVERAGEIFS(B1:B3,A1:A3,60)=2.5"],
+  BAHTTEXT: ['BAHTTEXT(1234)="หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน"', "ISTEXT(BAHTTEXT(1234))"],
   BASE: ['BASE(7,2)="111"', 'BASE(15,2,10)="0000001111"'],
+  BESSELI: ["ABS(BESSELI(1.5,1)-0.981666428)<5E-9", "ERROR.TYPE(BESSELI(1.5,-1))=6"],
+  BESSELJ: ["ABS(BESSELJ(1.9,2)-0.329925829)<5E-9", "ERROR.TYPE(BESSELJ(1.9,-1))=6"],
+  BESSELK: ["ABS(BESSELK(1.5,1)-0.277387804)<5E-9", "ERROR.TYPE(BESSELK(1.5,-1))=6"],
+  BESSELY: ["ABS(BESSELY(2.5,1)-0.145918138)<5E-9", "ERROR.TYPE(BESSELY(2.5,-1))=6"],
+  "BETA.DIST": [
+    "ABS(BETA.DIST(2,8,10,TRUE,1,3)-0.6854706)<5E-8",
+    "ABS(BETA.DIST(2,8,10,FALSE,1,3)-1.4837646)<5E-8",
+  ],
+  "BETA.INV": [
+    "ABS(BETA.INV(0.685470581,8,10,1,3)-2)<1E-6",
+    "ERROR.TYPE(BETA.INV(0.685470581,0,10,1,3))=6",
+  ],
+  BETADIST: ["ABS(BETADIST(2,8,10,1,3)-0.6854706)<5E-8", "ERROR.TYPE(BETADIST(4,8,10,1,3))=6"],
+  BETAINV: [
+    "ABS(BETAINV(0.685470581,8,10,1,3)-2)<1E-6",
+    "ERROR.TYPE(BETAINV(0.685470581,0,10,1,3))=6",
+  ],
+  BIN2DEC: ["BIN2DEC(1100100)=100", "BIN2DEC(1111111111)=-1"],
+  BIN2HEX: ['BIN2HEX(11111011,4)="00FB"', 'BIN2HEX(1110)="E"'],
+  BIN2OCT: ['BIN2OCT(1001,3)="011"', 'BIN2OCT(1100100)="144"'],
+  "BINOM.DIST": [
+    "ABS(BINOM.DIST(6,10,0.5,FALSE)-0.2050781)<5E-8",
+    "ERROR.TYPE(BINOM.DIST(11,10,0.5,FALSE))=6",
+  ],
+  "BINOM.DIST.RANGE": [
+    "ABS(BINOM.DIST.RANGE(60,0.75,48)-0.084)<5E-4",
+    "ABS(BINOM.DIST.RANGE(60,0.75,45,50)-0.524)<5E-4",
+  ],
+  "BINOM.INV": ["BINOM.INV(6,0.5,0.75)=4", "ERROR.TYPE(BINOM.INV(6,0.5,1))=6"],
+  BINOMDIST: [
+    "ABS(BINOMDIST(6,10,0.5,FALSE)-0.2050781)<5E-8",
+    "ERROR.TYPE(BINOMDIST(11,10,0.5,FALSE))=6",
+  ],
+  BITAND: ["BITAND(1,5)=1", "BITAND(13,25)=9"],
+  BITLSHIFT: ["BITLSHIFT(4,2)=16", "ERROR.TYPE(BITLSHIFT(4,54))=6"],
+  BITOR: ["BITOR(23,10)=31", "ERROR.TYPE(BITOR(2^48,10))=6"],
+  BITRSHIFT: ["BITRSHIFT(13,2)=3", "ERROR.TYPE(BITRSHIFT(13,54))=6"],
+  BITXOR: ["BITXOR(5,3)=6", "ERROR.TYPE(BITXOR(2^48,3))=6"],
+  // Results from the page screenshot (sample data A1:C2 = 1,2,3;4,5,6).
+  BYCOL: [
+    "AND(BYCOL({1,2,3;4,5,6},LAMBDA(array,MAX(array)))={4,5,6})",
+    "INDEX(BYCOL({1,2,3;4,5,6},LAMBDA(array,MAX(array))),1,3)=6",
+  ],
+  // Results from the page screenshot.
+  BYROW: [
+    "AND(BYROW({1,2,3;4,5,6},LAMBDA(array,MAX(array)))={3;6})",
+    "INDEX(BYROW({1,2,3;4,5,6},LAMBDA(array,MAX(array))),2,1)=6",
+  ],
   CEILING: ["CEILING(7,2)=8", "CEILING(9,4)=12"],
+  "CEILING.MATH": ["CEILING.MATH(24.3,5)=25", "CEILING.MATH(-5.5,2,-1)=-6"],
   "CEILING.PRECISE": ["CEILING.PRECISE(4.3)=5", "CEILING.PRECISE(-4.3,2)=-4"],
   CELL: ['CELL("address",B3)="$B$3"', 'CELL("col",B3)=2'],
   CHAR: ['CHAR(65)="A"', 'CHAR(97)="a"'],
+  CHIDIST: ["ABS(CHIDIST(18.307,10)-0.0500006)<5E-8", "ERROR.TYPE(CHIDIST(-1,10))=6"],
+  CHIINV: ["ABS(CHIINV(0.050001,10)-18.306973)<5E-7", "ERROR.TYPE(CHIINV(0.05,0))=6"],
+  "CHISQ.DIST": [
+    "ABS(CHISQ.DIST(0.5,1,TRUE)-0.52049988)<5E-9",
+    "ABS(CHISQ.DIST(2,3,FALSE)-0.20755375)<5E-9",
+  ],
+  "CHISQ.DIST.RT": [
+    "ABS(CHISQ.DIST.RT(18.307,10)-0.0500006)<5E-8",
+    "ERROR.TYPE(CHISQ.DIST.RT(18.307,0))=6",
+  ],
+  // The page shows 3.283020286, cut rather than rounded; the tolerance is one unit in the last
+  // shown digit.
+  "CHISQ.INV": [
+    "ABS(CHISQ.INV(0.93,1)-3.283020286)<1E-9",
+    "ABS(CHISQ.INV(0.6,2)-1.832581464)<5E-10",
+  ],
+  "CHISQ.INV.RT": [
+    "ABS(CHISQ.INV.RT(0.050001,10)-18.306973)<5E-7",
+    "ERROR.TYPE(CHISQ.INV.RT(1.5,10))=6",
+  ],
+  "CHISQ.TEST": [
+    "ABS(CHISQ.TEST({58,35;11,25;10,23},{45.35,47.65;17.56,18.44;16.09,16.91})-0.0003082)<5E-8",
+    "ISNA(CHISQ.TEST({58,35;11,25;10,23},{45.35,47.65;17.56,18.44}))",
+  ],
+  CHITEST: [
+    "ABS(CHITEST({58,35;11,25;10,23},{45.35,47.65;17.56,18.44;16.09,16.91})-0.0003082)<5E-8",
+    "ISNA(CHITEST({58,35;11,25;10,23},{45.35,47.65;17.56,18.44}))",
+  ],
   CHOOSE: ['CHOOSE(2,"a","b")="b"', "CHOOSE(1,7,8)=7"],
   CHOOSECOLS: ["SUM(CHOOSECOLS(A1:B3,1))=20", "COLUMNS(CHOOSECOLS(A1:B3,2))=1"],
   CHOOSEROWS: ["SUM(CHOOSEROWS(A1:B3,2))=62", "ROWS(CHOOSEROWS(A1:B3,3))=1"],
@@ -34,7 +144,23 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   CODE: ['CODE("A")=65', 'CODE("a")=97'],
   COLUMN: ["COLUMN(B1)=2", "COLUMN(C1)=3"],
   COLUMNS: ["COLUMNS(A1:B2)=2", "COLUMNS(A1:C1)=3"],
+  COMBIN: ["COMBIN(8,2)=28", "ERROR.TYPE(COMBIN(2,8))=6"],
+  COMBINA: ["COMBINA(4,3)=20", "COMBINA(10,3)=220"],
+  COMPLEX: ['COMPLEX(3,4)="3+4i"', 'COMPLEX(3,4,"j")="3+4j"'],
   CONCAT: ['CONCAT("a","b")="ab"', 'CONCAT(1,2)="12"'],
+  CONFIDENCE: [
+    "ABS(CONFIDENCE(0.05,2.5,50)-0.692951912)<5E-10",
+    "ERROR.TYPE(CONFIDENCE(1,2.5,50))=6",
+  ],
+  "CONFIDENCE.NORM": [
+    "ABS(CONFIDENCE.NORM(0.05,2.5,50)-0.692952)<5E-7",
+    "ERROR.TYPE(CONFIDENCE.NORM(1,2.5,50))=6",
+  ],
+  "CONFIDENCE.T": [
+    "ABS(CONFIDENCE.T(0.05,1,50)-0.284196855)<5E-10",
+    "ERROR.TYPE(CONFIDENCE.T(0.05,1,1))=2",
+  ],
+  CONVERT: ['ABS(CONVERT(1,"lbm","kg")-0.4535924)<5E-7', 'CONVERT(68,"F","C")=20'],
   CORREL: [
     "ABS(CORREL(A1:A3,B1:B3)-0.8660254037844386)<0.000000000001",
     "CORREL(B1:B3,B1:B3)>0.999999999999",
@@ -48,53 +174,318 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   COUNTBLANK: ["COUNTBLANK(C5:C6)=2", "COUNTBLANK(B1:B3)=0"],
   COUNTIF: ['COUNTIF(A1:A3,">0")=2', "COUNTIF(A1:A3,60)=2"],
   COUNTIFS: ['COUNTIFS(A1:A3,">0",B1:B3,">1")=2', "COUNTIFS(A1:A3,60,B1:B3,3)=1"],
+  COUPDAYBS: [
+    "COUPDAYBS(DATE(2011,1,25),DATE(2011,11,15),2,1)=71",
+    "ERROR.TYPE(COUPDAYBS(DATE(2011,1,25),DATE(2011,11,15),3,1))=6",
+  ],
+  COUPDAYS: [
+    "COUPDAYS(DATE(2011,1,25),DATE(2011,11,15),2,1)=181",
+    "ERROR.TYPE(COUPDAYS(DATE(2011,1,25),DATE(2011,11,15),3,1))=6",
+  ],
+  COUPDAYSNC: [
+    "COUPDAYSNC(DATE(2011,1,25),DATE(2011,11,15),2,1)=110",
+    "ERROR.TYPE(COUPDAYSNC(DATE(2011,1,25),DATE(2011,11,15),3,1))=6",
+  ],
+  COUPNCD: [
+    "COUPNCD(DATE(2011,1,25),DATE(2011,11,15),2,1)=DATE(2011,5,15)",
+    "ERROR.TYPE(COUPNCD(DATE(2011,1,25),DATE(2011,11,15),3,1))=6",
+  ],
+  COUPNUM: [
+    "COUPNUM(DATE(2007,1,25),DATE(2008,11,15),2,1)=4",
+    "ERROR.TYPE(COUPNUM(DATE(2008,11,15),DATE(2007,1,25),2,1))=6",
+  ],
+  COUPPCD: [
+    "COUPPCD(DATE(2011,1,25),DATE(2011,11,15),2,1)=DATE(2010,11,15)",
+    "ERROR.TYPE(COUPPCD(DATE(2011,1,25),DATE(2011,11,15),3,1))=6",
+  ],
+  COVAR: [
+    "ABS(COVAR({3;2;4;5;6},{9;7;12;15;17})-5.2)<5E-2",
+    "ISNA(COVAR({3;2;4;5;6},{9;7;12;15}))",
+  ],
   "COVARIANCE.P": [
     "ABS(COVARIANCE.P(A1:A3,B1:B3)-160/3)<0.000000000001",
     "ABS(COVARIANCE.P(B1:B3,B1:B3)-2/3)<0.000000000001",
   ],
   "COVARIANCE.S": ["COVARIANCE.S(A1:A3,B1:B3)=80", "COVARIANCE.S(B1:B3,B1:B3)=1"],
+  CRITBINOM: ["CRITBINOM(6,0.5,0.75)=4", "ERROR.TYPE(CRITBINOM(6,0.5,1))=6"],
   CSC: ["ABS(CSC(PI()/2)-1)<1E-15", "ISERROR(CSC(0))"],
   CSCH: ["ABS(CSCH(1)*SINH(1)-1)<1E-15", "ISERROR(CSCH(0))"],
+  CUMIPMT: [
+    "ABS(CUMIPMT(0.09/12,30*12,125000,13,24,0)-(-11135.23213))<5E-6",
+    "ABS(CUMIPMT(0.09/12,30*12,125000,1,1,0)-(-937.5))<1E-9",
+  ],
+  CUMPRINC: [
+    "ABS(CUMPRINC(0.09/12,30*12,125000,13,24,0)-(-934.1071234))<5E-8",
+    "ABS(CUMPRINC(0.09/12,30*12,125000,1,1,0)-(-68.27827118))<5E-9",
+  ],
   DATE: ["YEAR(DATE(2020,1,2))=2020", "DAY(DATE(2020,1,2))=2"],
+  DATEDIF: [
+    'DATEDIF(DATE(2001,1,1),DATE(2003,1,1),"Y")=2',
+    'DATEDIF(DATE(2001,6,1),DATE(2002,8,15),"D")=440',
+  ],
   DATEVALUE: ['YEAR(DATEVALUE("2020-01-02"))=2020', 'DAY(DATEVALUE("2020-01-02"))=2'],
+  DAVERAGE: ['DAVERAGE(E1:I7,"Yield",K1:L2)=12', "DAVERAGE(E1:I7,3,O1:O2)=13"],
   DAY: ["DAY(DATE(2020,1,2))=2", "DAY(DATE(2020,2,29))=29"],
   DAYS: ["DAYS(DATE(2020,1,3),DATE(2020,1,1))=2", "DAYS(DATE(2020,1,1),DATE(2020,1,3))=-2"],
   DAYS360: [
     "DAYS360(DATE(2020,1,1),DATE(2020,2,1))=30",
     "DAYS360(DATE(2020,1,1),DATE(2020,3,1))=60",
   ],
+  DB: [
+    "ABS(DB(1000000,100000,6,1,7)-(186083.33))<5E-3",
+    "ABS(DB(1000000,100000,6,7,7)-(15845.1))<5E-3",
+  ],
+  // Katakana shown as images on the page (half-width ｴｸｾﾙ to full-width エクセル). Second assertion
+  // from the argument text: text with no half-width letters or katakana is not changed.
+  DBCS: ['DBCS("ｴｸｾﾙ")="エクセル"', 'DBCS("エクセル")="エクセル"'],
+  DCOUNT: ['DCOUNT(E1:I7,"Age",K1:M2)=1', "DCOUNT(E1:I7,3,K1:M2)=1"],
+  DCOUNTA: ['DCOUNTA(E1:I7,"Profit",K1:M2)=1', "DCOUNTA(E1:I7,5,K1:M2)=1"],
+  DDB: ["ABS(DDB(2400,300,10*365,1)-(1.32))<5E-3", "ABS(DDB(2400,300,10,2,1.5)-(306))<5E-3"],
+  DEC2BIN: ['DEC2BIN(9,4)="1001"', 'DEC2BIN(-100)="1110011100"'],
+  DEC2HEX: ['DEC2HEX(100,4)="0064"', 'DEC2HEX(-54)="FFFFFFFFCA"'],
+  DEC2OCT: ['DEC2OCT(58,3)="072"', 'DEC2OCT(-100)="7777777634"'],
   DECIMAL: ['DECIMAL("FF",16)=255', 'DECIMAL("111",2)=7'],
   DEGREES: ["DEGREES(PI())=180", "DEGREES(0)=0"],
+  DELTA: ["DELTA(5,4)=0", "DELTA(5,5)=1"],
+  DEVSQ: ["DEVSQ({4,5,8,7,11,4,3})=48", 'DEVSQ({4,5,8,7,11,4,3,"x",TRUE})=48'],
+  DGET: ['DGET(E1:I7,"Yield",K1:M3)=10', 'ERROR.TYPE(DGET(E1:I7,"Yield",O1:O3))=6'],
+  // Doc example result 0.001038 is an erratum (DISC=(1-97.975/100)*365.25/10776≈0.000686 for the
+  // stated dates); assertions use documented #NUM! remarks (pr<=0, settlement>=maturity).
+  DISC: [
+    "ERROR.TYPE(DISC(DATE(2018,7,1),DATE(2048,1,1),0,100,1))=6",
+    "ERROR.TYPE(DISC(DATE(2048,1,1),DATE(2018,7,1),97.975,100,1))=6",
+  ],
+  DMAX: ['DMAX(E1:I7,"Profit",K1:M3)=96', "DMAX(E1:I7,5,K1:M3)=96"],
+  DMIN: ['DMIN(E1:I7,"Profit",K1:M3)=75', "DMIN(E1:I7,5,K1:M3)=75"],
+  // Examples are in a screenshot on the page.
+  DOLLAR: ['DOLLAR(1234.567,2)="$1,234.57"', 'DOLLAR(-1234.567,-2)="($1,200)"'],
+  DOLLARDE: ["DOLLARDE(1.02,16)=1.125", "ABS(DOLLARDE(1.1,32)-1.3125)<5E-5"],
+  DOLLARFR: ["ABS(DOLLARFR(1.125,16)-(1.02))<1E-12", "ABS(DOLLARFR(1.125,32)-(1.04))<1E-12"],
+  DPRODUCT: ['DPRODUCT(E1:I7,"Yield",K1:M3)=800', "DPRODUCT(E1:I7,4,K1:M3)=800"],
   DROP: ["SUM(DROP(A1:B3,1))=125", "ROWS(DROP(A1:B3,1))=2"],
+  DSTDEV: [
+    'ABS(DSTDEV(E1:I7,"Yield",K1:K3)-2.96648)<5E-6',
+    "ABS(DSTDEV(E1:I7,4,K1:K3)-2.96648)<5E-6",
+  ],
+  DSTDEVP: [
+    'ABS(DSTDEVP(E1:I7,"Yield",K1:K3)-2.6532998)<5E-8',
+    "ABS(DSTDEVP(E1:I7,4,K1:K3)-2.6532998)<5E-8",
+  ],
+  DSUM: ['DSUM(E1:I7,"Profit",K1:K2)=225', 'DSUM(E1:I7,"Profit",O1:Q3)=248'],
+  DURATION: [
+    "ABS(DURATION(DATE(2018,7,1),DATE(2048,1,1),0.08,0.09,2,1)-(10.9191453))<5E-8",
+    "ERROR.TYPE(DURATION(DATE(2018,7,1),DATE(2048,1,1),0.08,0.09,3,1))=6",
+  ],
+  DVAR: ['ABS(DVAR(E1:I7,"Yield",K1:K3)-8.8)<1E-9', "ABS(DVAR(E1:I7,4,K1:K3)-8.8)<1E-9"],
+  DVARP: ['ABS(DVARP(E1:I7,"Yield",K1:K3)-7.04)<1E-9', "ABS(DVARP(E1:I7,4,K1:K3)-7.04)<1E-9"],
   EDATE: ["MONTH(EDATE(DATE(2020,1,15),1))=2", "YEAR(EDATE(DATE(2020,1,15),12))=2021"],
+  EFFECT: ["ABS(EFFECT(0.0525,4)-(0.0535427))<5E-8", "ERROR.TYPE(EFFECT(0,4))=6"],
   EOMONTH: ["DAY(EOMONTH(DATE(2020,1,15),0))=31", "MONTH(EOMONTH(DATE(2020,1,15),1))=2"],
+  ERF: ["ABS(ERF(0.745)-0.70792892)<5E-8", "ABS(ERF(1)-0.84270079)<5E-8"],
+  "ERF.PRECISE": ["ABS(ERF.PRECISE(0.745)-0.70792892)<5E-8", "ABS(ERF.PRECISE(1)-0.84270079)<5E-8"],
+  ERFC: ["ABS(ERFC(1)-0.15729921)<5E-8", 'ERROR.TYPE(ERFC("a"))=3'],
+  "ERFC.PRECISE": ["ABS(ERFC.PRECISE(1)-0.15729921)<5E-8", 'ERROR.TYPE(ERFC.PRECISE("a"))=3'],
   "ERROR.TYPE": ["ERROR.TYPE(1/0)=2", "ERROR.TYPE(NA())=7"],
   EVEN: ["EVEN(3)=4", "EVEN(-3)=-4"],
   EXACT: ['EXACT("a","a")=TRUE', 'EXACT("a","A")=FALSE'],
   EXP: ["EXP(0)=1", "ABS(EXP(1)-2.718281828459045)<0.000000000001"],
+  EXPAND: ["ISNA(INDEX(EXPAND({1,2;3,4},3,3),3,3))", 'INDEX(EXPAND(1,3,3,"-"),3,3)="-"'],
+  "EXPON.DIST": [
+    "ABS(EXPON.DIST(0.2,10,TRUE)-0.86466472)<5E-9",
+    "ABS(EXPON.DIST(0.2,10,FALSE)-1.35335283)<5E-9",
+  ],
+  EXPONDIST: [
+    "ABS(EXPONDIST(0.2,10,TRUE)-0.86466472)<5E-9",
+    "ABS(EXPONDIST(0.2,10,FALSE)-1.35335283)<5E-9",
+  ],
+  "F.DIST": [
+    "ABS(F.DIST(15.2069,6,4,TRUE)-0.99)<5E-3",
+    "ABS(F.DIST(15.2069,6,4,FALSE)-0.0012238)<5E-8",
+  ],
+  "F.DIST.RT": ["ABS(F.DIST.RT(15.2068649,6,4)-0.01)<5E-3", "ERROR.TYPE(F.DIST.RT(-1,6,4))=6"],
+  "F.INV": ["ABS(F.INV(0.01,6,4)-0.10930991)<5E-9", "ERROR.TYPE(F.INV(1.5,6,4))=6"],
+  "F.INV.RT": ["ABS(F.INV.RT(0.01,6,4)-15.20686)<5E-6", "ERROR.TYPE(F.INV.RT(0.01,0,4))=6"],
+  "F.TEST": [
+    "ABS(F.TEST({6;7;9;15;21},{20;28;31;38;40})-0.64831785)<5E-9",
+    "ERROR.TYPE(F.TEST({6},{20;28;31;38;40}))=2",
+  ],
+  FACT: ["FACT(5)=120", "ERROR.TYPE(FACT(-1))=6"],
+  FACTDOUBLE: ["FACTDOUBLE(6)=48", "FACTDOUBLE(7)=105"],
   FALSE: ["FALSE()=FALSE", "NOT(FALSE())=TRUE"],
+  FDIST: ["ABS(FDIST(15.20686486,6,4)-0.01)<5E-3", "ERROR.TYPE(FDIST(-1,6,4))=6"],
   FILTER: ["ROWS(FILTER(A1:A3,B1:B3))=3", "SUM(FILTER(A1:A3,B1:B3))=20"],
   FIND: ['FIND("b","abc")=2', 'FIND("A","aA")=2'],
+  // Microsoft retired the FIND, FINDB page; the examples come from its archived copy. They are for
+  // FIND; single-byte en-US text gives FINDB the same result.
+  FINDB: ['FINDB("m","Miriam McGovern")=6', 'FINDB("M","Miriam McGovern",3)=8'],
+  FINV: ["ABS(FINV(0.01,6,4)-15.206865)<5E-7", "ERROR.TYPE(FINV(0.01,0,4))=6"],
+  FISHER: ["ABS(FISHER(0.75)-0.9729551)<5E-8", "ERROR.TYPE(FISHER(1))=6"],
+  FISHERINV: ["ABS(FISHERINV(0.972955)-0.75)<5E-6", 'ERROR.TYPE(FISHERINV("a"))=3'],
+  FIXED: ['FIXED(1234.567,1)="1,234.6"', 'FIXED(-1234.567,-1,TRUE)="-1230"'],
   FLOOR: ["FLOOR(7,2)=6", "FLOOR(9,4)=8"],
+  "FLOOR.MATH": ["FLOOR.MATH(24.3,5)=20", "FLOOR.MATH(-5.5,2,-1)=-4"],
   "FLOOR.PRECISE": ["FLOOR.PRECISE(3.2)=3", "FLOOR.PRECISE(-3.2,1)=-4"],
+  "FORECAST.LINEAR": [
+    "ABS(FORECAST.LINEAR(30,{6,7,9,15,21},{20,28,31,38,40})-10.607253)<5E-7",
+    "ERROR.TYPE(FORECAST.LINEAR(30,{6,7},{5,5}))=2",
+  ],
   FORMULATEXT: ["ISNA(FORMULATEXT(A1))", "ISERROR(FORMULATEXT(1))"],
+  // Example data is shown in an image on the page (scores A2:A10, bins B2:B4, output 1,2,4,2).
+  FREQUENCY: [
+    "AND(FREQUENCY({79;85;78;85;50;81;95;88;97},{70;79;89})={1;2;4;2})",
+    "INDEX(FREQUENCY({79;85;78;85;50;81;95;88;97},{70;79;89}),3)=4",
+  ],
+  FTEST: [
+    "ABS(FTEST({6;7;9;15;21},{20;28;31;38;40})-0.64831785)<5E-9",
+    "ERROR.TYPE(FTEST({6},{20;28;31;38;40}))=2",
+  ],
   FV: ["FV(0,2,-10)=20", "FV(0,3,-5)=15"],
+  FVSCHEDULE: [
+    "ABS(FVSCHEDULE(1,{0.09,0.11,0.1})-(1.3309))<5E-5",
+    'ERROR.TYPE(FVSCHEDULE(1,{0.09,"x"}))=3',
+  ],
+  GAMMA: ["ABS(GAMMA(2.5)-1.329)<5E-4", "ABS(GAMMA(-3.75)-0.268)<5E-4"],
+  "GAMMA.DIST": [
+    "ABS(GAMMA.DIST(10.00001131,9,2,FALSE)-0.032639)<5E-7",
+    "ABS(GAMMA.DIST(10.00001131,9,2,TRUE)-0.068094)<5E-7",
+  ],
+  "GAMMA.INV": [
+    "ABS(GAMMA.INV(0.068094,9,2)-10.0000112)<5E-8",
+    "ERROR.TYPE(GAMMA.INV(0.068094,0,2))=6",
+  ],
+  GAMMADIST: [
+    "ABS(GAMMADIST(10.00001131,9,2,FALSE)-0.032639)<5E-7",
+    "ABS(GAMMADIST(10.00001131,9,2,TRUE)-0.068094)<5E-7",
+  ],
+  GAMMAINV: ["ABS(GAMMAINV(0.068094,9,2)-10.0000112)<5E-8", "ERROR.TYPE(GAMMAINV(0.068094,0,2))=6"],
+  GAMMALN: ["ABS(GAMMALN(4)-1.7917595)<5E-8", "ABS(EXP(GAMMALN(4))-6)<1E-9"],
+  "GAMMALN.PRECISE": ["ABS(GAMMALN.PRECISE(4)-1.7917595)<5E-8", "ERROR.TYPE(GAMMALN.PRECISE(0))=6"],
+  GAUSS: ["ABS(GAUSS(2)-0.47725)<5E-6", "ABS(GAUSS(2)-(NORM.S.DIST(2,TRUE)-0.5))<1E-12"],
   GCD: ["GCD(12,18)=6", "GCD(8,20)=4"],
   GEOMEAN: ["GEOMEAN(1,4)=2", "ABS(GEOMEAN(1,8,64)-8)<0.000000000001"],
+  GESTEP: ["GESTEP(5,4)=1", "GESTEP(-1)=0"],
+  GETPIVOTDATA: [
+    'ERROR.TYPE(GETPIVOTDATA("Sales",A1))=4',
+    'ERROR.TYPE(GETPIVOTDATA("Sales",B1,"Region","South"))=4',
+  ],
+  // Doc examples use a 75-row dataset shown only as screenshots; small inline data applying the
+  // documented semantics (group rows ascending, SUM, default grand total row).
+  GROUPBY: [
+    'INDEX(GROUPBY({"a";"b";"a"},{1;2;3},SUM),1,2)=4',
+    'INDEX(GROUPBY({"a";"b";"a"},{1;2;3},SUM),3,2)=6',
+  ],
+  GROWTH: [
+    "ABS(INDEX(GROWTH({33100;47300;69000;102000;150000;220000},{11;12;13;14;15;16},{17;18}),1)-320197)<0.5",
+    "ABS(INDEX(GROWTH({33100;47300;69000;102000;150000;220000},{11;12;13;14;15;16}),1)-32618)<0.5",
+  ],
+  HARMEAN: ["ABS(HARMEAN({4,5,8,7,11,4,3})-5.028376)<5E-7", "ERROR.TYPE(HARMEAN({4,5,0}))=6"],
+  HEX2BIN: ['HEX2BIN("F",8)="00001111"', 'HEX2BIN("B7")="10110111"'],
+  HEX2DEC: ['HEX2DEC("A5")=165', 'HEX2DEC("FFFFFFFF5B")=-165'],
+  HEX2OCT: ['HEX2OCT("F",3)="017"', 'HEX2OCT("3B4E")="35516"'],
   HLOOKUP: ["HLOOKUP(-100,A1:B3,2,FALSE)=60", "HLOOKUP(1,A1:B3,3,FALSE)=3"],
   HOUR: ["HOUR(TIME(7,30,15))=7", "HOUR(TIME(23,0,0))=23"],
+  HSTACK: [
+    'INDEX(HSTACK({"A","B","C";"D","E","F"},{"AA","BB","CC";"DD","EE","FF"}),2,6)="FF"',
+    'ISNA(INDEX(HSTACK({1,2;3,4;5,6},{"A","B";"C","D"},{"X","Y"}),3,3))',
+  ],
   HYPERLINK: [
     'HYPERLINK("https://example.com","Docs")="Docs"',
     'HYPERLINK("https://example.com")="https://example.com"',
   ],
+  "HYPGEOM.DIST": [
+    "ABS(HYPGEOM.DIST(1,4,8,20,TRUE)-0.4654)<5E-5",
+    "ABS(HYPGEOM.DIST(1,4,8,20,FALSE)-0.3633)<5E-5",
+  ],
+  HYPGEOMDIST: ["ABS(HYPGEOMDIST(1,4,8,20)-0.3633)<5E-5", "ERROR.TYPE(HYPGEOMDIST(1,4,8,0))=6"],
   IF: ["IF(TRUE,2,3)=2", "IF(FALSE,2,3)=3"],
   IFERROR: ["IFERROR(1/0,7)=7", "IFERROR(4,7)=4"],
   IFNA: ["IFNA(NA(),7)=7", "IFNA(4,7)=4"],
   IFS: ["IFS(FALSE,1,TRUE,2)=2", "IFS(TRUE,3,TRUE,4)=3"],
+  IMABS: ['IMABS("5+12i")=13', 'IMABS("5+12i")=SQRT(5^2+12^2)'],
+  IMAGINARY: ['IMAGINARY("3+4i")=4', 'IMAGINARY("0-j")=-1'],
+  IMARGUMENT: [
+    'ABS(IMARGUMENT("3+4i")-0.92729522)<5E-8',
+    'ABS(IMARGUMENT("3+4i")-ATAN(4/3))<1E-12',
+  ],
+  IMCONJUGATE: ['IMCONJUGATE("3+4i")="3-4i"', 'IMAGINARY(IMCONJUGATE("3+4i"))=-4'],
+  IMCOS: [
+    'ABS(IMREAL(IMCOS("1+i"))-0.833730025131149)<5E-15',
+    'ABS(IMAGINARY(IMCOS("1+i"))+0.988897705762865)<5E-15',
+  ],
+  IMCOSH: [
+    'ABS(IMREAL(IMCOSH("4+3i"))+27.0349456030742)<5E-13',
+    'ABS(IMAGINARY(IMCOSH("4+3i"))-3.85115333481178)<5E-14',
+  ],
+  IMCOT: [
+    'ABS(IMREAL(IMCOT("4+3i"))-0.00490118239430447)<5E-15',
+    'ABS(IMAGINARY(IMCOT("4+3i"))+0.999266927805902)<5E-15',
+  ],
+  IMCSC: [
+    'ABS(IMREAL(IMCSC("4+3i"))+0.0754898329158637)<5E-15',
+    'ABS(IMAGINARY(IMCSC("4+3i"))-0.0648774713706355)<5E-15',
+  ],
+  IMCSCH: [
+    'ABS(IMREAL(IMCSCH("4+3i"))+0.036275889628626)<5E-15',
+    'ABS(IMAGINARY(IMCSCH("4+3i"))+0.0051744731840194)<5E-15',
+  ],
+  IMDIV: ['IMDIV("-238+240i","10+24i")="5+12i"', 'IMREAL(IMDIV("-238+240i","10+24i"))=5'],
+  IMEXP: [
+    'ABS(IMREAL(IMEXP("1+i"))-1.46869393991589)<5E-14',
+    'ABS(IMAGINARY(IMEXP("1+i"))-2.28735528717884)<5E-14',
+  ],
+  IMLN: [
+    'ABS(IMREAL(IMLN("3+4i"))-1.6094379124341)<5E-13',
+    'ABS(IMAGINARY(IMLN("3+4i"))-0.927295218001612)<5E-15',
+  ],
+  IMLOG10: [
+    'ABS(IMREAL(IMLOG10("3+4i"))-0.698970004336019)<5E-15',
+    'ABS(IMAGINARY(IMLOG10("3+4i"))-0.402719196273373)<5E-15',
+  ],
+  IMLOG2: [
+    'ABS(IMREAL(IMLOG2("3+4i"))-2.32192809488736)<5E-14',
+    'ABS(IMAGINARY(IMLOG2("3+4i"))-1.33780421245098)<5E-14',
+  ],
+  IMPOWER: ['ABS(IMREAL(IMPOWER("2+3i",3))+46)<1E-12', 'ABS(IMAGINARY(IMPOWER("2+3i",3))-9)<1E-12'],
+  IMPRODUCT: ['IMPRODUCT("3+4i","5-3i")="27+11i"', 'IMPRODUCT("1+2i",30)="30+60i"'],
+  IMREAL: ['IMREAL("6-9i")=6', "IMREAL(COMPLEX(6,-9))=6"],
+  IMSEC: [
+    'ABS(IMREAL(IMSEC("4+3i"))+0.0652940278579471)<5E-15',
+    'ABS(IMAGINARY(IMSEC("4+3i"))+0.0752249603027732)<5E-15',
+  ],
+  IMSECH: [
+    'ABS(IMREAL(IMSECH("4+3i"))+0.0362534969158689)<5E-15',
+    'ABS(IMAGINARY(IMSECH("4+3i"))+0.00516434460775318)<5E-15',
+  ],
+  IMSIN: [
+    'ABS(IMREAL(IMSIN("4+3i"))+7.61923172032141)<5E-14',
+    'ABS(IMAGINARY(IMSIN("4+3i"))+6.548120040911)<5E-12',
+  ],
+  IMSINH: [
+    'ABS(IMREAL(IMSINH("4+3i"))+27.0168132580039)<5E-13',
+    'ABS(IMAGINARY(IMSINH("4+3i"))-3.85373803791938)<5E-14',
+  ],
+  IMSQRT: [
+    'ABS(IMREAL(IMSQRT("1+i"))-1.09868411346781)<5E-14',
+    'ABS(IMAGINARY(IMSQRT("1+i"))-0.455089860562227)<5E-15',
+  ],
+  IMSUB: ['IMSUB("13+4i","5+3i")="8+i"', 'IMAGINARY(IMSUB("13+4i","5+3i"))=1'],
+  IMSUM: ['IMSUM("3+6i","5-2i")="8+4i"', 'IMREAL(IMSUM("3+6i","5-2i"))=8'],
+  IMTAN: [
+    'ABS(IMREAL(IMTAN("4+3i"))-0.00490825806749606)<5E-15',
+    'ABS(IMAGINARY(IMTAN("4+3i"))-1.00070953606723)<5E-14',
+  ],
   INDEX: ["INDEX(A1:B3,2,2)=2", "INDEX(A1:B3,1,1)=-100"],
   INDIRECT: ['INDIRECT("A2")=60', 'SUM(INDIRECT("R1C2:R3C2",FALSE))=6'],
   INFO: ['INFO("recalc")="Automatic"', 'INFO("numfile")>=1'],
   INT: ["INT(2.9)=2", "INT(-1.2)=-2"],
+  INTERCEPT: [
+    "ABS(INTERCEPT({2,3,9,1,8},{6,5,11,7,5})-0.0483871)<5E-8",
+    "ISNA(INTERCEPT({2,3,9,1,8},{6,5,11,7}))",
+  ],
+  INTRATE: [
+    "ABS(INTRATE(DATE(2008,2,15),DATE(2008,5,15),1000000,1014420,2)-(0.05768))<5E-6",
+    "ERROR.TYPE(INTRATE(DATE(2008,2,15),DATE(2008,5,15),0,1014420,2))=6",
+  ],
   IPMT: ["IPMT(0,1,10,1000)=0", "IPMT(0,2,10,1000)=0"],
   IRR: ["ABS(NPV(IRR(A1:A3),A2:A3)+A1)<0.0000001", "IRR(A1:A3)>0"],
   ISBLANK: ["ISBLANK(C5)=TRUE", "ISBLANK(1)=FALSE"],
@@ -108,133 +499,2236 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   ISNUMBER: ["ISNUMBER(2)=TRUE", 'ISNUMBER("2")=FALSE'],
   "ISO.CEILING": ["ISO.CEILING(4.3,-2)=6", "ISO.CEILING(-4.3)=-4"],
   ISODD: ["ISODD(5)", "NOT(ISODD(2.5))"],
+  ISOMITTED: [
+    'LAMBDA(x,y,IF(ISOMITTED(y),"Missing second argument",x+y))(1,)="Missing second argument"',
+    'LAMBDA(x,y,IF(ISOMITTED(y),"Missing second argument",x+y))(1,2)=3',
+  ],
+  ISOWEEKNUM: ["ISOWEEKNUM(DATE(2012,3,9))=10", "ERROR.TYPE(ISOWEEKNUM(-1))=6"],
+  // Excel-variant page (fa58adb6-...) shows its example only as an image; values cited from
+  // Microsoft's SharePoint ISPMT function page.
+  ISPMT: [
+    "ABS(ISPMT(0.1/12,1,3*12,8000000)-(-64814.8))<5E-2",
+    "ABS(ISPMT(0.1,1,3,8000000)-(-533333))<0.5",
+  ],
   ISREF: ["ISREF(A1)", "NOT(ISREF(1))"],
   ISTEXT: ['ISTEXT("x")=TRUE', "ISTEXT(2)=FALSE"],
+  KURT: ["ABS(KURT({3,4,5,2,3,4,5,6,4,7})-(-0.151799637))<5E-10", "ERROR.TYPE(KURT({1,2,3}))=2"],
+  LAMBDA: ["ABS(LAMBDA(temp,(5/9)*(temp-32))(104)-40)<1E-9", "LAMBDA(a,b,SQRT((a^2+b^2)))(3,4)=5"],
   LARGE: ["LARGE(B1:B3,1)=3", "LARGE(B1:B3,2)=2"],
   LCM: ["LCM(4,6)=12", "LCM(5,7)=35"],
   LEFT: ['LEFT("abc",2)="ab"', 'LEFT("xyz",1)="x"'],
+  LEFTB: ['LEFTB("Sale Price",4)="Sale"', 'LEFTB("Sweden")="S"'],
   LEN: ['LEN("abc")=3', 'LEN("")=0'],
+  LENB: ['LENB("Phoenix, AZ")=11', 'LENB("")=0'],
   LET: ["LET(x,2,x+1)=3", "LET(x,2,y,3,x+y)=5"],
+  LINEST: [
+    "AND(ABS(LINEST({1;9;5;7},{0;4;2;3})-{2,1})<1E-9)",
+    "ABS(SUM(LINEST({3100;4500;4400;5400;7500;8100},{1;2;3;4;5;6})*{9,1})-11000)<0.5",
+  ],
   LN: ["LN(1)=0", "ABS(LN(EXP(2))-2)<0.000000000001"],
   LOG: ["LOG(8,2)=3", "LOG(100,10)=2"],
   LOG10: ["LOG10(100)=2", "LOG10(1000)=3"],
+  // Example data is shown in an image on the page.
+  LOGEST: [
+    "ABS(INDEX(LOGEST({33100;47300;69000;102000;150000;220000},{11;12;13;14;15;16},TRUE,FALSE),1)-1.46328)<5E-6",
+    "ABS(INDEX(LOGEST({33100;47300;69000;102000;150000;220000},{11;12;13;14;15;16},TRUE,FALSE),2)-495.305)<5E-4",
+  ],
+  LOGINV: ["ABS(LOGINV(0.039084,3.5,1.2)-4.0000252)<5E-8", "ERROR.TYPE(LOGINV(1,3.5,1.2))=6"],
+  "LOGNORM.DIST": [
+    "ABS(LOGNORM.DIST(4,3.5,1.2,TRUE)-0.0390836)<5E-8",
+    "ABS(LOGNORM.DIST(4,3.5,1.2,FALSE)-0.0176176)<5E-8",
+  ],
+  "LOGNORM.INV": [
+    "ABS(LOGNORM.INV(0.039084,3.5,1.2)-4.0000252)<5E-8",
+    "ERROR.TYPE(LOGNORM.INV(0,3.5,1.2))=6",
+  ],
+  LOGNORMDIST: [
+    "ABS(LOGNORMDIST(4,3.5,1.2)-0.0390836)<5E-8",
+    "ERROR.TYPE(LOGNORMDIST(0,3.5,1.2))=6",
+  ],
   LOOKUP: ["LOOKUP(2.5,{1;2;3},{10;20;30})=20", "ISNA(LOOKUP(0,{1;2;3}))"],
   LOWER: ['LOWER("AbC")="abc"', 'LOWER("X")="x"'],
+  // Results from the page screenshot.
+  MAKEARRAY: [
+    "INDEX(MAKEARRAY(3,3,LAMBDA(r,c,r*c)),3,3)=9",
+    "INDEX(MAKEARRAY(3,3,LAMBDA(r,c,r*c)),2,3)=6",
+  ],
+  // Results from the page screenshot.
+  MAP: [
+    "AND(MAP({1,2,3;4,5,6},LAMBDA(a,IF(a>4,a*a,a)))={1,2,3;4,25,36})",
+    "INDEX(MAP({1,2,3;4,5,6},LAMBDA(a,IF(a>4,a*a,a))),2,3)=36",
+  ],
   MATCH: ["MATCH(60,A1:A3,0)=2", "MATCH(-100,A1:A3,0)=1"],
   MAX: ["MAX(3,-1,2)=3", "MAX(-8,-5)=-5"],
   MAXA: ["MAXA(-1,TRUE)=1", "MAXA(-2,FALSE)=0"],
   MAXIFS: ['MAXIFS(A1:A3,B1:B3,">1")=60', "MAXIFS(B1:B3,A1:A3,60)=3"],
+  MDETERM: [
+    "ABS(MDETERM({1,3,8,5;1,3,6,1;1,1,1,0;7,3,10,2})-88)<1E-9",
+    "ABS(MDETERM({3,6,1;1,1,0;3,10,2})-1)<1E-9",
+  ],
+  MDURATION: [
+    "ABS(MDURATION(DATE(2008,1,1),DATE(2016,1,1),0.08,0.09,2,1)-(5.736))<5E-4",
+    "ERROR.TYPE(MDURATION(DATE(2016,1,1),DATE(2008,1,1),0.08,0.09,2,1))=6",
+  ],
   MEDIAN: ["MEDIAN(1,2,9)=2", "MEDIAN(1,3,5,7)=4"],
   MID: ['MID("abcd",2,2)="bc"', 'MID("abcd",4,1)="d"'],
+  MIDB: ['MIDB("Fluid Flow",1,5)="Fluid"', 'MIDB("Fluid Flow",7,20)="Flow"'],
   MIN: ["MIN(3,-1,2)=-1", "MIN(8,5)=5"],
   MINA: ["MINA(2,TRUE)=1", "MINA(3,FALSE)=0"],
   MINIFS: ['MINIFS(A1:A3,B1:B3,">1")=60', "MINIFS(B1:B3,A1:A3,60)=2"],
   MINUTE: ["MINUTE(TIME(7,30,15))=30", "MINUTE(TIME(1,59,0))=59"],
+  // Example results are shown in screenshots on the page (Example 1 and 2).
+  MINVERSE: [
+    "ABS(INDEX(MINVERSE({4,-1;2,0}),1,2)-0.5)<1E-9",
+    "ABS(INDEX(MINVERSE({1,2,-1;3,4,-1;0,2,0}),3,1)+1.5)<1E-9",
+  ],
+  MIRR: [
+    "ABS(MIRR({-120000,39000,30000,21000,37000,46000},0.1,0.12)-(0.13))<5E-3",
+    "ABS(MIRR({-120000,39000,30000,21000},0.1,0.12)-(-0.05))<5E-3",
+  ],
+  // Example 1 result is a screenshot; second assertion from the documented remark: columns of
+  // array1 != rows of array2 returns #VALUE!.
+  MMULT: ["AND(MMULT({1,3;7,2},{2,0;0,2})={2,6;14,4})", "ERROR.TYPE(MMULT({1,2},{1,2}))=3"],
   MOD: ["MOD(7,3)=1", "MOD(10,4)=2"],
+  MODE: ["MODE({5.6;4;4;3;2;4})=4", "ISNA(MODE({1;2;3}))"],
+  "MODE.MULT": [
+    "AND(MODE.MULT({1;2;3;4;3;2;1;2;3;5;6;1})={1;2;3})",
+    "ROWS(MODE.MULT({1;2;3;4;3;2;1;2;3;5;6;1}))=3",
+  ],
   "MODE.SNGL": ["MODE.SNGL(1,2,2,3)=2", "MODE.SNGL(4,4,5)=4"],
   MONTH: ["MONTH(DATE(2020,2,1))=2", "MONTH(DATE(2020,12,1))=12"],
   MROUND: ["MROUND(10,3)=9", "MROUND(11,3)=12"],
+  MULTINOMIAL: ["MULTINOMIAL(2,3,4)=1260", "ERROR.TYPE(MULTINOMIAL(-1,2))=6"],
+  // Example results are screenshots: MUNIT(3) 3x3 identity, MMULT(...,MUNIT(2))={1,3;5,12} returns
+  // TRUE.
+  MUNIT: ["AND(MMULT({1,3;5,12},MUNIT(2))={1,3;5,12})", "AND(MUNIT(3)={1,0,0;0,1,0;0,0,1})"],
   N: ["N(TRUE)=1", 'N("x")=0'],
   NA: ["ISNA(NA())=TRUE", "ISERROR(NA())=TRUE"],
+  "NEGBINOM.DIST": [
+    "ABS(NEGBINOM.DIST(10,5,0.25,TRUE)-0.3135141)<5E-8",
+    "ABS(NEGBINOM.DIST(10,5,0.25,FALSE)-0.0550487)<5E-8",
+  ],
+  NEGBINOMDIST: [
+    "ABS(NEGBINOMDIST(10,5,0.25)-0.05504866)<5E-9",
+    "ERROR.TYPE(NEGBINOMDIST(10,0,0.25))=6",
+  ],
   NETWORKDAYS: [
     "NETWORKDAYS(DATE(2020,1,1),DATE(2020,1,3))=3",
     "NETWORKDAYS(DATE(2020,1,4),DATE(2020,1,5))=0",
   ],
+  "NETWORKDAYS.INTL": [
+    "NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31))=22",
+    "NETWORKDAYS.INTL(DATE(2006,2,28),DATE(2006,1,31))=-21",
+  ],
+  NOMINAL: ["ABS(NOMINAL(0.053543,4)-(0.05250032))<5E-9", "ERROR.TYPE(NOMINAL(0,4))=6"],
+  "NORM.DIST": [
+    "ABS(NORM.DIST(42,40,1.5,TRUE)-0.9087888)<5E-8",
+    "ABS(NORM.DIST(42,40,1.5,FALSE)-0.10934)<5E-6",
+  ],
+  "NORM.INV": ["ABS(NORM.INV(0.908789,40,1.5)-42.000002)<5E-7", "ERROR.TYPE(NORM.INV(0,40,1.5))=6"],
+  "NORM.S.DIST": [
+    "ABS(NORM.S.DIST(1.333333,TRUE)-0.908788726)<5E-10",
+    "ABS(NORM.S.DIST(1.333333,FALSE)-0.164010148)<5E-10",
+  ],
+  "NORM.S.INV": ["ABS(NORM.S.INV(0.908789)-1.3333347)<5E-8", "ERROR.TYPE(NORM.S.INV(1))=6"],
+  NORMDIST: [
+    "ABS(NORMDIST(42,40,1.5,TRUE)-0.9087888)<5E-8",
+    "ABS(NORMDIST(42,40,1.5,FALSE)-0.10934)<5E-6",
+  ],
+  NORMINV: ["ABS(NORMINV(0.908789,40,1.5)-42.000002)<5E-7", "ERROR.TYPE(NORMINV(0.908789,40,0))=6"],
+  NORMSDIST: ["ABS(NORMSDIST(1.333333)-0.908788726)<5E-10", 'ERROR.TYPE(NORMSDIST("abc"))=3'],
+  NORMSINV: ["ABS(NORMSINV(0.9088)-1.3334)<5E-5", "ERROR.TYPE(NORMSINV(1))=6"],
   NOT: ["NOT(TRUE)=FALSE", "NOT(FALSE)=TRUE"],
   NOW: ["ISNUMBER(NOW())=TRUE", "NOW()>=TODAY()"],
+  NPER: [
+    "ABS(NPER(0.12/12,-100,-1000,10000,1)-(59.6738657))<5E-8",
+    "ABS(NPER(0.12/12,-100,-1000)-(-9.57859404))<5E-9",
+  ],
   NPV: ["NPV(0,10,20)=30", "NPV(0,5,5,5)=15"],
   NUMBERVALUE: ['NUMBERVALUE("1.5",".",",")=1.5', 'NUMBERVALUE("1,5",",",".")=1.5'],
+  OCT2BIN: ['OCT2BIN(3,3)="011"', 'OCT2BIN(7777777000)="1000000000"'],
+  OCT2DEC: ["OCT2DEC(54)=44", "OCT2DEC(7777777533)=-165"],
+  OCT2HEX: ['OCT2HEX(100,4)="0040"', 'OCT2HEX(7777777533)="FFFFFFFF5B"'],
   ODD: ["ODD(2)=3", "ODD(-2)=-3"],
+  ODDFPRICE: [
+    "ABS(ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1)-(113.6))<5E-3",
+    "ERROR.TYPE(ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,5))=6",
+  ],
+  ODDFYIELD: [
+    "ABS(ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0575,84.5,100,2,0)-(0.0772))<5E-5",
+    "ERROR.TYPE(ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0575,0,100,2,0))=6",
+  ],
+  ODDLPRICE: [
+    "ABS(ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,2,0)-(99.88))<5E-3",
+    "ERROR.TYPE(ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),-0.0375,0.0405,100,2,0))=6",
+  ],
+  ODDLYIELD: [
+    "ABS(ODDLYIELD(DATE(2008,4,20),DATE(2008,6,15),DATE(2007,12,24),0.0375,99.875,100,2,0)-(0.04519))<5E-6",
+    "ERROR.TYPE(ODDLYIELD(DATE(2008,4,20),DATE(2008,6,15),DATE(2007,12,24),0.0375,0,100,2,0))=6",
+  ],
   OFFSET: ["OFFSET(A1,1,1)=2", "SUM(OFFSET(A1,0,1,3,1))=6"],
   OR: ["OR(FALSE,TRUE)=TRUE", "OR(FALSE,FALSE)=FALSE"],
+  PDURATION: [
+    "ABS(PDURATION(2.5%,2000,2200)-(3.86))<5E-3",
+    "ABS(PDURATION(0.025/12,1000,1200)-(87.6))<5E-2",
+  ],
+  PEARSON: [
+    "ABS(PEARSON({9,7,5,3,1},{10,6,1,5,3})-0.699379)<5E-7",
+    "ISNA(PEARSON({9,7,5,3,1},{10,6,1,5}))",
+  ],
+  // Example shown in an image (E2:E5 = 1..4, result 1.9). Second assertion from remark: k > 1
+  // returns #NUM!.
+  PERCENTILE: [
+    "ABS(PERCENTILE({1;2;3;4},0.3)-1.9)<5E-2",
+    "ERROR.TYPE(PERCENTILE({1;2;3;4},1.5))=6",
+  ],
+  // page's example is an unreadable image; both assertions come from the documented remark 'If k
+  // <= 0 or k >= 1, returns #NUM!'
+  "PERCENTILE.EXC": [
+    "ERROR.TYPE(PERCENTILE.EXC({1,2,3,4,5},0))=6",
+    "ERROR.TYPE(PERCENTILE.EXC({1,2,3,4,5},1))=6",
+  ],
   "PERCENTILE.INC": ["PERCENTILE.INC(B1:B3,0.5)=2", "PERCENTILE.INC(B1:B3,0)=1"],
+  // Doc screenshot shows 14.41%; second assertion uses the documented definition (sum of subset /
+  // sum of all).
+  PERCENTOF: [
+    "ABS(PERCENTOF({7600;56100},{7600;56100;2100;11100;55900;59600;74800;48300;9700;61400;7000;48500})-0.1441)<5E-5",
+    "ABS(PERCENTOF({7600;56100},{7600;56100;2100;11100;55900;59600;74800;48300;9700;61400;7000;48500})-SUM(7600,56100)/442100)<1E-12",
+  ],
+  PERCENTRANK: [
+    "ABS(PERCENTRANK({13;12;11;8;4;3;2;1;1;1},2)-0.333)<5E-4",
+    "ABS(PERCENTRANK({13;12;11;8;4;3;2;1;1;1},5)-0.583)<5E-4",
+  ],
+  "PERCENTRANK.EXC": [
+    "PERCENTRANK.EXC({1,2,3,6,6,6,7,8,9},7)=0.7",
+    "PERCENTRANK.EXC({1,2,3,6,6,6,7,8,9},5.43,1)=0.3",
+  ],
+  "PERCENTRANK.INC": [
+    "PERCENTRANK.INC({13,12,11,8,4,3,2,1,1,1},2)=0.333",
+    "PERCENTRANK.INC({13,12,11,8,4,3,2,1,1,1},4)=0.555",
+  ],
+  PERMUT: ["PERMUT(100,3)=970200", "PERMUT(3,2)=6"],
+  PERMUTATIONA: ["PERMUTATIONA(3,2)=9", "PERMUTATIONA(2,2)=4"],
+  PHI: ["ABS(PHI(0.75)-0.301137432)<5E-10", 'ERROR.TYPE(PHI("a"))=3'],
   PI: ["PI()>3.14159", "PI()<3.14160"],
+  // Doc examples use a 75-row dataset shown only as screenshots; small inline data applying the
+  // documented semantics (column header row, row/column grand totals).
+  PIVOTBY: [
+    'INDEX(PIVOTBY({"a";"b";"a"},{"x";"x";"y"},{1;2;3},SUM),2,4)=4',
+    'INDEX(PIVOTBY({"a";"b";"a"},{"x";"x";"y"},{1;2;3},SUM),4,4)=6',
+  ],
   PMT: ["PMT(0,2,20)=-10", "PMT(0,3,15)=-5"],
+  POISSON: ["ABS(POISSON(2,5,TRUE)-0.124652)<5E-7", "ABS(POISSON(2,5,FALSE)-0.084224)<5E-7"],
+  "POISSON.DIST": [
+    "ABS(POISSON.DIST(2,5,TRUE)-0.124652)<5E-7",
+    "ABS(POISSON.DIST(2,5,FALSE)-0.084224)<5E-7",
+  ],
   POW: ["POW(2,3)=8", "POW(3,2)=9"],
   POWER: ["POWER(2,3)=8", "POWER(3,2)=9"],
   PPMT: ["PPMT(0,1,10,1000)=-100", "PPMT(0,2,10,1000)=-100"],
+  PRICE: [
+    "ABS(PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,0)-(94.63))<5E-3",
+    "ERROR.TYPE(PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,0,2,0))=6",
+  ],
+  PRICEDISC: [
+    "ABS(PRICEDISC(DATE(2008,2,16),DATE(2008,3,1),0.0525,100,2)-(99.8))<5E-3",
+    "ERROR.TYPE(PRICEDISC(DATE(2008,2,16),DATE(2008,3,1),0,100,2))=6",
+  ],
+  PRICEMAT: [
+    "ABS(PRICEMAT(DATE(2008,2,15),DATE(2008,4,13),DATE(2007,11,11),0.061,0.061,0)-(99.98))<5E-3",
+    "ERROR.TYPE(PRICEMAT(DATE(2008,4,13),DATE(2008,2,15),DATE(2007,11,11),0.061,0.061,0))=6",
+  ],
+  PROB: [
+    "ABS(PROB({0;1;2;3},{0.2;0.3;0.1;0.4},2)-0.1)<5E-2",
+    "ABS(PROB({0;1;2;3},{0.2;0.3;0.1;0.4},1,3)-0.8)<5E-2",
+  ],
   PRODUCT: ["PRODUCT(2,3,4)=24", "PRODUCT(-2,3)=-6"],
   PROPER: ['PROPER("hello world")="Hello World"', 'PROPER("aBc")="Abc"'],
   PV: ["PV(0,2,-10)=20", "PV(0,3,-5)=15"],
+  QUARTILE: [
+    "ABS(QUARTILE({1;2;4;7;8;9;10;12},1)-3.5)<5E-2",
+    "ERROR.TYPE(QUARTILE({1;2;4;7;8;9;10;12},5))=6",
+  ],
+  "QUARTILE.EXC": [
+    "QUARTILE.EXC({6,7,15,36,39,40,41,42,43,47,49},1)=15",
+    "QUARTILE.EXC({6,7,15,36,39,40,41,42,43,47,49},3)=43",
+  ],
   "QUARTILE.INC": ["QUARTILE.INC(B1:B3,2)=2", "QUARTILE.INC(B1:B3,0)=1"],
   QUOTIENT: ["QUOTIENT(7,2)=3", "QUOTIENT(-7,2)=-3"],
   RADIANS: ["ABS(RADIANS(180)-PI())<1E-15", "RADIANS(0)=0"],
   RAND: ["AND(RAND()>=0,RAND()<1)", "RAND()<>RAND()"],
   RANDBETWEEN: ["RANDBETWEEN(3,3)=3", "ISERROR(RANDBETWEEN(5,1))"],
+  RANK: ["RANK(3.5,{7;3.5;3.5;1;2},1)=3", "RANK(7,{7;3.5;3.5;1;2},1)=5"],
+  "RANK.AVG": [
+    "RANK.AVG(94,{89,88,92,101,94,97,95})=4",
+    "RANK.AVG(94,{89,88,92,101,94,97,95},1)=4",
+  ],
   "RANK.EQ": ["RANK.EQ(3,B1:B3)=1", "RANK.EQ(1,B1:B3)=3"],
   RATE: ["ABS(RATE(1,0,-100,110)-0.1)<0.0000001", "RATE(1,0,-100,120)>0"],
+  RECEIVED: [
+    "ABS(RECEIVED(DATE(2008,2,15),DATE(2008,5,15),1000000,0.0575,2)-(1014584.65))<5E-3",
+    "ERROR.TYPE(RECEIVED(DATE(2008,2,15),DATE(2008,5,15),1000000,0,2))=6",
+  ],
+  // Result 91 from the page screenshot; second assertion passes an explicit 0 initial value.
+  REDUCE: [
+    "REDUCE(,{1,2,3;4,5,6},LAMBDA(a,b,a+b^2))=91",
+    "REDUCE(0,{1,2,3;4,5,6},LAMBDA(a,b,a+b^2))=91",
+  ],
+  // Results shown in screenshots on the page.
+  REGEXEXTRACT: [
+    'REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+")="Dylan"',
+    'SUM(--(REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+",1)="Williams"))=1',
+  ],
+  // Results shown in screenshots; second uses the first entry of the doc's phone-number data.
+  REGEXREPLACE: [
+    'REGEXREPLACE("SoniaBrown","([A-Z][a-z]+)([A-Z][a-z]+)","$2, $1")="Brown, Sonia"',
+    'REGEXREPLACE("Sonia Rees(378) 555-4195","[0-9]+-","***-")="Sonia Rees(378) ***-4195"',
+  ],
+  // Results shown in screenshots on the page.
+  REGEXTEST: [
+    'REGEXTEST("alfalfa","a")=TRUE',
+    'REGEXTEST("+1(878) 555-8622","^\\([0-9]{3}\\) [0-9]{3}-[0-9]{4}$")=FALSE',
+  ],
   REPLACE: ['REPLACE("abc",2,1,"x")="axc"', 'REPLACE("abc",1,2,"z")="zc"'],
+  REPLACEB: ['REPLACEB("abcdefghijk",6,5,"*")="abcde*k"', 'REPLACEB("2009",3,2,"10")="2010"'],
   REPT: ['REPT("a",3)="aaa"', 'REPT("xy",2)="xyxy"'],
   RIGHT: ['RIGHT("abc",2)="bc"', 'RIGHT("xyz",1)="z"'],
+  RIGHTB: ['RIGHTB("Sale Price",5)="Price"', 'RIGHTB("Stock Number")="r"'],
   ROMAN: ['ROMAN(499)="CDXCIX"', 'ROMAN(499,4)="ID"'],
   ROUND: ["ROUND(2.34,1)=2.3", "ROUND(2.36,1)=2.4"],
   ROUNDDOWN: ["ROUNDDOWN(2.39,1)=2.3", "ROUNDDOWN(-2.39,1)=-2.3"],
   ROUNDUP: ["ROUNDUP(2.31,1)=2.4", "ROUNDUP(-2.31,1)=-2.4"],
   ROW: ["ROW(A2)=2", "ROW(B3)=3"],
   ROWS: ["ROWS(A1:A3)=3", "ROWS(A1:B2)=2"],
+  RRI: ["ABS(RRI(96,10000,11000)-(0.0009933))<5E-8", "ERROR.TYPE(RRI(0,10000,11000))=6"],
+  RSQ: [
+    "ABS(RSQ({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})-0.05795)<5E-6",
+    "ISNA(RSQ({2,3,9,1,8,7,5},{6,5,11,7,5,4}))",
+  ],
+  // Results from the page screenshots.
+  SCAN: [
+    "AND(SCAN(1,{1,2,3;4,5,6},LAMBDA(a,b,a*b))={1,2,6;24,120,720})",
+    'INDEX(SCAN("",{"a","b","c";"d","e","f"},LAMBDA(a,b,a&b)),2,3)="abcdef"',
+  ],
   SEARCH: ['SEARCH("B","abc")=2', 'SEARCH("a*","abc")=1'],
+  SEARCHB: ['SEARCHB("e","Statements",6)=7', 'SEARCHB("margin","Profit Margin")=8'],
   SEC: ["SEC(0)=1", "ABS(SEC(PI()/3)-2)<1E-14"],
   SECH: ["SECH(0)=1", "ABS(SECH(1)*COSH(1)-1)<1E-15"],
   SECOND: ["SECOND(TIME(7,30,15))=15", "SECOND(TIME(1,0,59))=59"],
   SEQUENCE: ["SUM(SEQUENCE(2,2))=10", "ROWS(SEQUENCE(3,1))=3"],
+  SERIESSUM: [
+    "ABS(SERIESSUM(PI()/4,0,2,{1,-0.5,0.041666667,-0.001388889})-0.707103)<5E-7",
+    'ERROR.TYPE(SERIESSUM("a",0,2,{1,-0.5}))=3',
+  ],
   SHEET: ["SHEET()=1", "SHEET(A1)=1"],
   SHEETS: ["SHEETS()>=1", "SHEETS(A1)=1"],
   SIGN: ["SIGN(-2)=-1", "SIGN(7)=1"],
   SIN: ["SIN(0)=0", "ABS(SIN(PI()/2)-1)<1E-15"],
   SINH: ["SINH(0)=0", "ABS(SINH(1)-(EXP(1)-EXP(-1))/2)<1E-15"],
+  SKEW: ["ABS(SKEW({3,4,5,2,3,4,5,6,4,7})-0.359543)<5E-7", "ERROR.TYPE(SKEW({1,2}))=2"],
+  "SKEW.P": ["ABS(SKEW.P({3,4,5,2,3,4,5,6,4,7})-0.303193)<5E-7", "ERROR.TYPE(SKEW.P({1,2}))=2"],
+  SLN: ["SLN(30000,7500,10)=2250", "SLN(30000,7500,10)*10=30000-7500"],
+  SLOPE: [
+    "ABS(SLOPE({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})-0.305556)<5E-7",
+    "ISNA(SLOPE({2,3,9,1,8,7,5},{6,5,11,7,5,4}))",
+  ],
   SMALL: ["SMALL(B1:B3,1)=1", "SMALL(B1:B3,2)=2"],
   SORT: ["INDEX(SORT(A1:A3),1)=-100", "INDEX(SORT(A1:A3),3)=60"],
+  // Temperature example (screenshot): Month column sorted by High ascending.
+  SORTBY: [
+    'INDEX(SORTBY({"Jan";"Feb";"Mar";"Apr";"May";"Jun";"Jul";"Aug";"Sep";"Oct";"Nov";"Dec"},{45;48;52;58;64;72;72;73;67;59;53;47}),2)="Dec"',
+    'INDEX(SORTBY({"Jan";"Feb";"Mar";"Apr";"May";"Jun";"Jul";"Aug";"Sep";"Oct";"Nov";"Dec"},{45;48;52;58;64;72;72;73;67;59;53;47}),12)="Aug"',
+  ],
   SQRT: ["SQRT(9)=3", "SQRT(16)=4"],
+  SQRTPI: ["ABS(SQRTPI(1)-1.772454)<5E-7", "ABS(SQRTPI(2)-2.506628)<5E-7"],
+  STANDARDIZE: [
+    "ABS(STANDARDIZE(42,40,1.5)-1.33333333)<5E-9",
+    "ERROR.TYPE(STANDARDIZE(42,40,0))=6",
+  ],
+  STDEV: [
+    "ABS(STDEV({1345;1301;1368;1322;1310;1370;1318;1350;1303;1299})-27.46392)<5E-6",
+    "ABS(STDEV(1345,1301,1368,1322,1310,1370,1318,1350,1303,1299)-27.46392)<5E-6",
+  ],
   "STDEV.P": ["ABS(STDEV.P(1,2,3)-SQRT(2/3))<0.000000000001", "STDEV.P(2,2)=0"],
   "STDEV.S": ["STDEV.S(1,2,3)=1", "ABS(STDEV.S(2,4)-SQRT(2))<0.000000000001"],
   STDEVA: ["STDEVA(1,3)=SQRT(2)", "STDEVA(TRUE,3)=SQRT(2)"],
+  STDEVP: [
+    "ABS(STDEVP({1345;1301;1368;1322;1310;1370;1318;1350;1303;1299})-26.05456)<5E-6",
+    "ABS(STDEVP(1345,1301,1368,1322,1310,1370,1318,1350,1303,1299)-26.05456)<5E-6",
+  ],
   STDEVPA: ["STDEVPA(1,3)=1", "STDEVPA(TRUE,3)=1"],
+  STEYX: [
+    "ABS(STEYX({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})-3.305719)<5E-7",
+    "ERROR.TYPE(STEYX({2,3},{6,5}))=2",
+  ],
   SUBSTITUTE: ['SUBSTITUTE("aba","a","x")="xbx"', 'SUBSTITUTE("aaa","a","x",2)="axa"'],
   SUBTOTAL: ["SUBTOTAL(9,B1:B3)=6", "SUBTOTAL(1,B1:B3)=2"],
   SUM: ["SUM(1,2,3)=6", "SUM(-4,9)=5"],
   SUMIF: ['SUMIF(A1:A3,">0",B1:B3)=5', "SUMIF(A1:A3,60,B1:B3)=5"],
   SUMIFS: ['SUMIFS(B1:B3,A1:A3,">0")=5', "SUMIFS(B1:B3,A1:A3,60)=5"],
   SUMPRODUCT: ["SUMPRODUCT(A1:A3,B1:B3)=200", "SUMPRODUCT(B1:B3,B1:B3)=14"],
+  SUMSQ: ["SUMSQ(3,4)=25", 'SUMSQ({3,4,"x",TRUE})=25'],
+  SUMX2MY2: [
+    "SUMX2MY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})=-55",
+    "SUMX2MY2({2;3;9;1;8;7;5},{6;5;11;7;5;4;4})=-55",
+  ],
+  SUMX2PY2: [
+    "SUMX2PY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})=521",
+    "SUMX2PY2({2;3;9;1;8;7;5},{6;5;11;7;5;4;4})=521",
+  ],
+  SUMXMY2: [
+    "SUMXMY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})=79",
+    "SUMXMY2({2;3;9;1;8;7;5},{6;5;11;7;5;4;4})=79",
+  ],
   SWITCH: ["SWITCH(2,1,3,2,4,5)=4", "SWITCH(9,1,3,2,4,5)=5"],
+  SYD: ["ABS(SYD(30000,7500,10,1)-(4090.91))<5E-3", "ABS(SYD(30000,7500,10,10)-(409.09))<5E-3"],
   T: ['T("x")="x"', 'T(2)=""'],
+  "T.DIST": ["ABS(T.DIST(60,1,TRUE)-0.99469533)<5E-9", "ABS(T.DIST(8,3,FALSE)-0.00073691)<5E-9"],
+  "T.DIST.2T": ["ABS(T.DIST.2T(1.959999998,60)-0.054645)<5E-7", "ERROR.TYPE(T.DIST.2T(-1,60))=6"],
+  "T.DIST.RT": [
+    "ABS(T.DIST.RT(1.959999998,60)-0.027322)<5E-7",
+    "ERROR.TYPE(T.DIST.RT(1.959999998,0))=6",
+  ],
+  "T.INV": ["ABS(T.INV(0.75,2)-0.8164966)<5E-8", "ERROR.TYPE(T.INV(0.75,0))=6"],
+  // Second assertion from the remark: probability <= 0 returns #NUM!. The remark's 2.28139 for
+  // T.INV.2T(0.05,10) is a typo for 2.228139.
+  "T.INV.2T": ["ABS(T.INV.2T(0.546449,60)-0.606533)<5E-7", "ERROR.TYPE(T.INV.2T(0,10))=6"],
+  "T.TEST": [
+    "ABS(T.TEST({3;4;5;8;9;1;2;4;5},{6;19;3;2;14;4;5;17;1},2,1)-0.196016)<5E-7",
+    "ERROR.TYPE(T.TEST({3;4;5;8;9;1;2;4;5},{6;19;3;2;14;4;5;17;1},3,1))=6",
+  ],
   TAKE: ["SUM(TAKE(A1:B3,1))=-99", "ROWS(TAKE(A1:B3,2))=2"],
   TAN: ["TAN(0)=0", "ABS(TAN(PI()/4)-1)<1E-15"],
   TANH: ["TANH(0)=0", "ABS(TANH(1)-SINH(1)/COSH(1))<1E-15"],
+  TBILLEQ: [
+    "ABS(TBILLEQ(DATE(2008,3,31),DATE(2008,6,1),0.0914)-(0.09415))<5E-6",
+    "ERROR.TYPE(TBILLEQ(DATE(2008,3,31),DATE(2008,6,1),0))=6",
+  ],
+  TBILLPRICE: [
+    "ABS(TBILLPRICE(DATE(2008,3,31),DATE(2008,6,1),0.09)-(98.45))<5E-3",
+    "ERROR.TYPE(TBILLPRICE(DATE(2008,3,31),DATE(2008,6,1),0))=6",
+  ],
+  TBILLYIELD: [
+    "ABS(TBILLYIELD(DATE(2008,3,31),DATE(2008,6,1),98.45)-(0.0914))<5E-5",
+    "ERROR.TYPE(TBILLYIELD(DATE(2008,3,31),DATE(2008,6,1),0))=6",
+  ],
+  TDIST: [
+    "ABS(TDIST(1.959999998,60,2)-0.05464493)<5E-9",
+    "ABS(TDIST(1.959999998,60,1)-0.027322465)<5E-10",
+  ],
   TEXT: ['TEXT(12,"0")="12"', 'TEXT(7,"0")="7"'],
+  TEXTAFTER: [
+    'TEXTAFTER("Marcus Aurelius"," ",,,1)="Aurelius"',
+    'ISNA(TEXTAFTER("Little Red Riding Hood\'s red hood","basket"))',
+  ],
+  TEXTBEFORE: [
+    'TEXTBEFORE("Marcus Aurelius"," ",,,1)="Marcus"',
+    'TEXTBEFORE("Socrates"," ",,,1)="Socrates"',
+  ],
   TEXTJOIN: ['TEXTJOIN(",",TRUE,"a","b")="a,b"', 'TEXTJOIN("",TRUE,1,2)="12"'],
+  // Example 2 result shown in a screenshot (text values).
+  TEXTSPLIT: [
+    'AND(TEXTSPLIT("1,2,3;4,5,6",",",";")={"1","2","3";"4","5","6"})',
+    'INDEX(TEXTSPLIT("1,2,3;4,5,6",",",";"),2,3)="6"',
+  ],
   TIME: ["TIME(12,0,0)=0.5", "HOUR(TIME(7,30,0))=7"],
   TIMEVALUE: ['TIMEVALUE("12:00")=0.5', 'HOUR(TIMEVALUE("07:30"))=7'],
+  TINV: ["ABS(TINV(0.05464,60)-1.96)<5E-3", "ERROR.TYPE(TINV(0.05464,0))=6"],
+  TOCOL: [
+    'INDEX(TOCOL({"Ben","Peter","Mary","Sam";"John","Hillary","Jenny","James";"Agnes","Harry","Felicity","Joe"}),5)="John"',
+    'INDEX(TOCOL({"Ben","Peter","Mary","Sam";"John","Hillary","Jenny","James";"Agnes","Harry","Felicity","Joe"},0,TRUE),2)="John"',
+  ],
   TODAY: ["ISNUMBER(TODAY())=TRUE", "TODAY()=INT(TODAY())"],
+  TOROW: [
+    'INDEX(TOROW({"Ben","Peter","Mary","Sam";"John","Hillary","Jenny","James";"Agnes","Harry","Felicity","Joe"}),1,5)="John"',
+    'COLUMNS(TOROW({"Ben","Peter","Mary","Sam";"John","Hillary","Jenny","James";"Agnes","Harry","Felicity","Joe"}))=12',
+  ],
   TRANSPOSE: ["SUM(TRANSPOSE(A1:B2))=-37", "ROWS(TRANSPOSE(A1:B2))=2"],
+  // Example shown in an image (months 1-12 revenue, projected months 13-17).
+  TREND: [
+    "ABS(INDEX(TREND({133890;135000;135790;137300;138130;139100;139900;141120;141890;143230;144000;145290},{1;2;3;4;5;6;7;8;9;10;11;12},{13;14;15;16;17}),1)-146172)<0.5",
+    "ABS(INDEX(TREND({133890;135000;135790;137300;138130;139100;139900;141120;141890;143230;144000;145290},{1;2;3;4;5;6;7;8;9;10;11;12},{13;14;15;16;17}),5)-150244)<0.5",
+  ],
   TRIM: ['TRIM(" a  b ")="a b"', 'TRIM(" x ")="x"'],
+  TRIMMEAN: [
+    "ABS(TRIMMEAN({4,5,6,7,2,3,4,5,1,2,3},0.2)-3.778)<5E-4",
+    "ERROR.TYPE(TRIMMEAN({4,5,6,7,2,3,4,5,1,2,3},1.5))=6",
+  ],
   TRIMRANGE: ["ROWS(TRIMRANGE({1;2}))=2", "SUM(TRIMRANGE({1,2;3,4}))=10"],
   TRUE: ["TRUE()=TRUE", "NOT(TRUE())=FALSE"],
   TRUNC: ["TRUNC(2.9)=2", "TRUNC(-1.9)=-1"],
+  TTEST: [
+    "ABS(TTEST({3;4;5;8;9;1;2;4;5},{6;19;3;2;14;4;5;17;1},2,1)-0.19602)<5E-6",
+    "ERROR.TYPE(TTEST({3;4;5;8;9;1;2;4;5},{6;19;3;2;14;4;5;17;1},3,1))=6",
+  ],
   TYPE: ["TYPE(2)=1", 'TYPE("x")=2'],
   UNICHAR: ['UNICHAR(9731)="☃"', 'UNICHAR(65)="A"'],
   UNICODE: ['UNICODE("☃")=9731', 'UNICODE("A")=65'],
   UNIQUE: ["ROWS(UNIQUE(A1:A3))=2", "SUM(UNIQUE(A1:A3))=-40"],
   UPPER: ['UPPER("Abc")="ABC"', 'UPPER("x")="X"'],
   VALUE: ['VALUE("12.5")=12.5', 'VALUE("7")=7'],
+  VALUETOTEXT: ['VALUETOTEXT("Hello",1)="""Hello"""', 'VALUETOTEXT(1234.01234,0)="1234.01234"'],
+  VAR: [
+    "ABS(VAR({1345;1301;1368;1322;1310;1370;1318;1350;1303;1299})-754.2667)<5E-5",
+    "ABS(VAR(1345,1301,1368,1322,1310,1370,1318,1350,1303,1299)-754.2667)<5E-5",
+  ],
   "VAR.P": ["ABS(VAR.P(1,2,3)-2/3)<0.000000000001", "VAR.P(2,2)=0"],
   "VAR.S": ["VAR.S(1,2,3)=1", "VAR.S(2,4)=2"],
   VARA: ["VARA(1,3)=2", "VARA(TRUE,3)=2"],
+  VARP: [
+    "ABS(VARP({1345;1301;1368;1322;1310;1370;1318;1350;1303;1299})-678.84)<5E-3",
+    "ABS(VARP(1345,1301,1368,1322,1310,1370,1318,1350,1303,1299)-678.84)<5E-3",
+  ],
   VARPA: ["VARPA(1,3)=1", "VARPA(TRUE,3)=1"],
+  VDB: [
+    "ABS(VDB(2400,300,10*12,6,18)-(396.31))<5E-3",
+    "ABS(VDB(2400,300,10,0,0.875,1.5)-(315))<5E-3",
+  ],
   VLOOKUP: ["VLOOKUP(-100,A1:B3,2,FALSE)=1", "VLOOKUP(60,A1:B3,2,FALSE)=2"],
+  VSTACK: [
+    'INDEX(VSTACK({"A","B","C";"D","E","F"},{"AA","BB","CC";"DD","EE","FF"}),4,3)="FF"',
+    'INDEX(VSTACK({1,2;3,4;5,6},{"A","B";"C","D"},{"X","Y"}),6,2)="Y"',
+  ],
   WEEKDAY: ["WEEKDAY(DATE(2020,1,5))=1", "WEEKDAY(DATE(2020,1,6))=2"],
   WEEKNUM: ["WEEKNUM(DATE(2020,1,5))=2", "WEEKNUM(DATE(2020,1,1))=1"],
+  WEIBULL: [
+    "ABS(WEIBULL(105,20,100,TRUE)-0.929581)<5E-7",
+    "ABS(WEIBULL(105,20,100,FALSE)-0.035589)<5E-7",
+  ],
+  "WEIBULL.DIST": [
+    "ABS(WEIBULL.DIST(105,20,100,TRUE)-0.929581)<5E-7",
+    "ABS(WEIBULL.DIST(105,20,100,FALSE)-0.035589)<5E-7",
+  ],
   WORKDAY: [
     "DAYS(WORKDAY(DATE(2020,1,3),1),DATE(2020,1,3))=3",
     "DAYS(WORKDAY(DATE(2020,1,6),1),DATE(2020,1,6))=1",
   ],
+  "WORKDAY.INTL": [
+    "WORKDAY.INTL(DATE(2012,1,1),90,11)=41013",
+    "WORKDAY.INTL(DATE(2012,1,1),30,17)=DATE(2012,2,5)",
+  ],
+  WRAPCOLS: [
+    'ISNA(INDEX(WRAPCOLS({"A","B","C","D","E","F","G"},3),3,3))',
+    'INDEX(WRAPCOLS({"A","B","C","D","E","F","G"},3,"x"),3,3)="x"',
+  ],
+  WRAPROWS: [
+    'ISNA(INDEX(WRAPROWS({"A","B","C","D","E","F","G"},3),3,3))',
+    'INDEX(WRAPROWS({"A","B","C","D","E","F","G"},3,"x"),3,2)="x"',
+  ],
+  XIRR: [
+    "ABS(XIRR({-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904},0.1)-(0.373362535))<5E-9",
+    "ERROR.TYPE(XIRR({10000,2750},{39448,39508}))=6",
+  ],
   XLOOKUP: ["XLOOKUP(60,A1:A3,B1:B3)=2", "XLOOKUP(-100,A1:A3,B1:B3)=1"],
   XMATCH: ["XMATCH(60,A1:A3,0)=2", "XMATCH(-100,A1:A3,0)=1"],
+  XNPV: [
+    "ABS(XNPV(0.09,{-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904})-(2086.65))<5E-3",
+    "ERROR.TYPE(XNPV(0.09,{-10000,2750,4250,3250,2750},{39448,39508,39751,39859}))=6",
+  ],
   XOR: ["XOR(TRUE,FALSE)=TRUE", "XOR(TRUE,TRUE)=FALSE"],
   YEAR: ["YEAR(DATE(2020,1,1))=2020", "YEAR(DATE(1999,1,1))=1999"],
   YEARFRAC: [
     "YEARFRAC(DATE(2020,1,1),DATE(2020,7,1))=0.5",
     "YEARFRAC(DATE(2020,1,1),DATE(2021,1,1))=1",
   ],
+  YIELD: [
+    "ABS(YIELD(DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,2,0)-(0.065))<5E-5",
+    "ERROR.TYPE(YIELD(DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,3,0))=6",
+  ],
+  YIELDDISC: [
+    "ABS(YIELDDISC(DATE(2008,2,16),DATE(2008,3,1),99.795,100,2)-(0.052823))<5E-7",
+    "ERROR.TYPE(YIELDDISC(DATE(2008,2,16),DATE(2008,3,1),0,100,2))=6",
+  ],
+  YIELDMAT: [
+    "ABS(YIELDMAT(DATE(2008,3,15),DATE(2008,11,3),DATE(2007,11,8),0.0625,100.0123,0)-(0.060954))<5E-7",
+    "ERROR.TYPE(YIELDMAT(DATE(2008,3,15),DATE(2008,11,3),DATE(2007,11,8),0.0625,0,0))=6",
+  ],
+  "Z.TEST": [
+    "ABS(Z.TEST({3;6;7;8;6;5;4;2;1;9},4)-0.090574)<5E-7",
+    "ABS(Z.TEST({3;6;7;8;6;5;4;2;1;9},6)-0.863043)<5E-7",
+  ],
+  ZTEST: [
+    "ABS(ZTEST({3;6;7;8;6;5;4;2;1;9},4)-0.090574)<5E-7",
+    "ABS(ZTEST({3;6;7;8;6;5;4;2;1;9},6)-0.863043)<5E-7",
+  ],
+};
+
+/**
+ * The Microsoft support page each function's assertions transcribe, with one
+ * typical argument list for the category probes (its first argument is
+ * replaced) and the cells the page's example reads, for the functions probed
+ * with Microsoft's documented examples.
+ */
+export const DOCUMENTED_EXAMPLES: Readonly<
+  Record<
+    string,
+    {
+      readonly url: string;
+      readonly arguments: string;
+      readonly inputs?: readonly { readonly cell: string; readonly value: string | number }[];
+    }
+  >
+> = {
+  ACCRINT: {
+    url: "https://support.microsoft.com/en-us/office/accrint-function-fe45d089-6722-4fb3-9379-e1f911d8dc74",
+    arguments: "DATE(2008,3,1),DATE(2008,8,31),DATE(2008,5,1),0.1,1000,2,0",
+  },
+  ACCRINTM: {
+    url: "https://support.microsoft.com/en-us/office/accrintm-function-f62f01f9-5754-4cc4-805b-0e70199328a7",
+    arguments: "DATE(2008,4,1),DATE(2008,6,15),0.1,1000,3",
+  },
+  AGGREGATE: {
+    url: "https://support.microsoft.com/en-us/office/aggregate-function-43b9278e-6aa7-4f17-92b6-e19993fa26df",
+    arguments: "4,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34}",
+  },
+  AMORDEGRC: {
+    url: "https://support.microsoft.com/en-us/office/amordegrc-function-a14d0ca1-64a4-42eb-9b3d-b0dededf9e51",
+    arguments: "2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1",
+  },
+  AMORLINC: {
+    url: "https://support.microsoft.com/en-us/office/amorlinc-function-7d417b45-f7f5-4dba-a0a5-3451a81079a8",
+    arguments: "2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1",
+  },
+  ARRAYTOTEXT: {
+    url: "https://support.microsoft.com/en-us/office/arraytotext-function-9cdcad46-2fa5-4c6b-ac92-14e7bc862b8b",
+    arguments: '{TRUE,#VALUE!;1234.01234,"Seattle"},0',
+  },
+  ASC: {
+    url: "https://support.microsoft.com/en-us/office/asc-function-ad4b9d2d-446a-4d96-9cc7-e1afeb3d6dc3",
+    arguments: '"エクセル"',
+  },
+  AVEDEV: {
+    url: "https://support.microsoft.com/en-us/office/avedev-function-58fe8d65-2a84-4dc7-8052-f3f87b5c6639",
+    arguments: "{4,5,6,7,5,4,3}",
+  },
+  BAHTTEXT: {
+    url: "https://support.microsoft.com/en-us/office/bahttext-function-5ba4d0b4-abd3-4325-8d22-7a92d59aab9c",
+    arguments: "1234",
+  },
+  BESSELI: {
+    url: "https://support.microsoft.com/en-us/office/besseli-function-8d33855c-9a8d-444b-98e0-852267b1c0df",
+    arguments: "1.5,1",
+  },
+  BESSELJ: {
+    url: "https://support.microsoft.com/en-us/office/besselj-function-839cb181-48de-408b-9d80-bd02982d94f7",
+    arguments: "1.9,2",
+  },
+  BESSELK: {
+    url: "https://support.microsoft.com/en-us/office/besselk-function-606d11bc-06d3-4d53-9ecb-2803e2b90b70",
+    arguments: "1.5,1",
+  },
+  BESSELY: {
+    url: "https://support.microsoft.com/en-us/office/bessely-function-f3a356b3-da89-42c3-8974-2da54d6353a2",
+    arguments: "2.5,1",
+  },
+  "BETA.DIST": {
+    url: "https://support.microsoft.com/en-us/office/beta-dist-function-11188c9c-780a-42c7-ba43-9ecb5a878d31",
+    arguments: "2,8,10,TRUE,1,3",
+  },
+  "BETA.INV": {
+    url: "https://support.microsoft.com/en-us/office/beta-inv-function-e84cb8aa-8df0-4cf6-9892-83a341d252eb",
+    arguments: "0.685470581,8,10,1,3",
+  },
+  BETADIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/betadist-function",
+    arguments: "2,8,10,1,3",
+  },
+  BETAINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/betainv-function",
+    arguments: "0.685470581,8,10,1,3",
+  },
+  BIN2DEC: {
+    url: "https://support.microsoft.com/en-us/office/bin2dec-function-63905b57-b3a0-453d-99f4-647bb519cd6c",
+    arguments: "1100100",
+  },
+  BIN2HEX: {
+    url: "https://support.microsoft.com/en-us/office/bin2hex-function-0375e507-f5e5-4077-9af8-28d84f9f41cc",
+    arguments: "11111011,4",
+  },
+  BIN2OCT: {
+    url: "https://support.microsoft.com/en-us/office/bin2oct-function-0a4e01ba-ac8d-4158-9b29-16c25c4c23fd",
+    arguments: "1001,3",
+  },
+  "BINOM.DIST": {
+    url: "https://support.microsoft.com/en-us/office/binom-dist-function-c5ae37b6-f39c-4be2-94c2-509a1480770c",
+    arguments: "6,10,0.5,FALSE",
+  },
+  "BINOM.DIST.RANGE": {
+    url: "https://support.microsoft.com/en-us/excel/functions/binom-dist-range-function",
+    arguments: "60,0.75,48",
+  },
+  "BINOM.INV": {
+    url: "https://support.microsoft.com/en-us/excel/functions/binom-inv-function",
+    arguments: "6,0.5,0.75",
+  },
+  BINOMDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/binomdist-function",
+    arguments: "6,10,0.5,FALSE",
+  },
+  BITAND: {
+    url: "https://support.microsoft.com/en-us/office/bitand-function-8a2be3d7-91c3-4b48-9517-64548008563a",
+    arguments: "13,25",
+  },
+  BITLSHIFT: {
+    url: "https://support.microsoft.com/en-us/office/bitlshift-function-c55bb27e-cacd-4c7c-b258-d80861a03c9c",
+    arguments: "4,2",
+  },
+  BITOR: {
+    url: "https://support.microsoft.com/en-us/office/bitor-function-f6ead5c8-5b98-4c9e-9053-8ad5234919b2",
+    arguments: "23,10",
+  },
+  BITRSHIFT: {
+    url: "https://support.microsoft.com/en-us/office/bitrshift-function-274d6996-f42c-4743-abdb-4ff95351222c",
+    arguments: "13,2",
+  },
+  BITXOR: {
+    url: "https://support.microsoft.com/en-us/office/bitxor-function-c81306a1-03f9-4e89-85ac-b86c3cba10e4",
+    arguments: "5,3",
+  },
+  BYCOL: {
+    url: "https://support.microsoft.com/en-us/office/bycol-function-58463999-7de5-49ce-8f38-b7f7a2192bfb",
+    arguments: "{1,2,3;4,5,6},LAMBDA(array,MAX(array))",
+  },
+  BYROW: {
+    url: "https://support.microsoft.com/en-us/office/byrow-function-2e04c677-78c8-4e6b-8c10-a4602f2602bb",
+    arguments: "{1,2,3;4,5,6},LAMBDA(array,MAX(array))",
+  },
+  "CEILING.MATH": {
+    url: "https://support.microsoft.com/en-us/office/ceiling-math-function-80f95d2f-b499-4eee-9f16-f795a8e306c8",
+    arguments: "24.3,5",
+  },
+  CHIDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/chidist-function",
+    arguments: "18.307,10",
+  },
+  CHIINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/chiinv-function",
+    arguments: "0.050001,10",
+  },
+  "CHISQ.DIST": {
+    url: "https://support.microsoft.com/en-us/office/chisq-dist-function-8486b05e-5c05-4942-a9ea-f6b341518732",
+    arguments: "0.5,1,TRUE",
+  },
+  "CHISQ.DIST.RT": {
+    url: "https://support.microsoft.com/en-us/office/chisq-dist-rt-function-dc4832e8-ed2b-49ae-8d7c-b28d5804c0f2",
+    arguments: "18.307,10",
+  },
+  "CHISQ.INV": {
+    url: "https://support.microsoft.com/en-us/office/chisq-inv-function-400db556-62b3-472d-80b3-254723e7092f",
+    arguments: "0.93,1",
+  },
+  "CHISQ.INV.RT": {
+    url: "https://support.microsoft.com/en-us/office/chisq-inv-rt-function-435b5ed8-98d5-4da6-823f-293e2cbc94fe",
+    arguments: "0.050001,10",
+  },
+  "CHISQ.TEST": {
+    url: "https://support.microsoft.com/en-us/excel/functions/chisq-test-function",
+    arguments: "{58,35;11,25;10,23},{45.35,47.65;17.56,18.44;16.09,16.91}",
+  },
+  CHITEST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/chitest-function",
+    arguments: "{58,35;11,25;10,23},{45.35,47.65;17.56,18.44;16.09,16.91}",
+  },
+  COMBIN: {
+    url: "https://support.microsoft.com/en-us/office/combin-function-12a3f276-0a21-423a-8de6-06990aaf638a",
+    arguments: "8,2",
+  },
+  COMBINA: {
+    url: "https://support.microsoft.com/en-us/office/combina-function-efb49eaa-4f4c-4cd2-8179-0ddfcf9d035d",
+    arguments: "4,3",
+  },
+  COMPLEX: {
+    url: "https://support.microsoft.com/en-us/office/complex-function-f0b8f3a9-51cc-4d6d-86fb-3a9362fa4128",
+    arguments: "3,4",
+  },
+  CONFIDENCE: {
+    url: "https://support.microsoft.com/en-us/excel/functions/confidence-function",
+    arguments: "0.05,2.5,50",
+  },
+  "CONFIDENCE.NORM": {
+    url: "https://support.microsoft.com/en-us/office/confidence-norm-function-7cec58a6-85bb-488d-91c3-63828d4fbfd4",
+    arguments: "0.05,2.5,50",
+  },
+  "CONFIDENCE.T": {
+    url: "https://support.microsoft.com/en-us/office/confidence-t-function-e8eca395-6c3a-4ba9-9003-79ccc61d3c53",
+    arguments: "0.05,1,50",
+  },
+  CONVERT: {
+    url: "https://support.microsoft.com/en-us/office/convert-function-d785bef1-808e-4aac-bdcd-666c810f9af2",
+    arguments: '68,"F","C"',
+  },
+  COUPDAYBS: {
+    url: "https://support.microsoft.com/en-us/office/coupdaybs-function-eb9a8dfb-2fb2-4c61-8e5d-690b320cf872",
+    arguments: "DATE(2011,1,25),DATE(2011,11,15),2,1",
+  },
+  COUPDAYS: {
+    url: "https://support.microsoft.com/en-us/office/coupdays-function-cc64380b-315b-4e7b-950c-b30b0a76f671",
+    arguments: "DATE(2011,1,25),DATE(2011,11,15),2,1",
+  },
+  COUPDAYSNC: {
+    url: "https://support.microsoft.com/en-us/office/coupdaysnc-function-5ab3f0b2-029f-4a8b-bb65-47d525eea547",
+    arguments: "DATE(2011,1,25),DATE(2011,11,15),2,1",
+  },
+  COUPNCD: {
+    url: "https://support.microsoft.com/en-us/office/coupncd-function-fd962fef-506b-4d9d-8590-16df5393691f",
+    arguments: "DATE(2011,1,25),DATE(2011,11,15),2,1",
+  },
+  COUPNUM: {
+    url: "https://support.microsoft.com/en-us/office/coupnum-function-a90af57b-de53-4969-9c99-dd6139db2522",
+    arguments: "DATE(2007,1,25),DATE(2008,11,15),2,1",
+  },
+  COUPPCD: {
+    url: "https://support.microsoft.com/en-us/office/couppcd-function-2eb50473-6ee9-4052-a206-77a9a385d5b3",
+    arguments: "DATE(2011,1,25),DATE(2011,11,15),2,1",
+  },
+  COVAR: {
+    url: "https://support.microsoft.com/en-us/excel/functions/covar-function",
+    arguments: "{3;2;4;5;6},{9;7;12;15;17}",
+  },
+  CRITBINOM: {
+    url: "https://support.microsoft.com/en-us/excel/functions/critbinom-function",
+    arguments: "6,0.5,0.75",
+  },
+  CUMIPMT: {
+    url: "https://support.microsoft.com/en-us/office/cumipmt-function-61067bb0-9016-427d-b95b-1a752af0e606",
+    arguments: "0.0075,360,125000,13,24,0",
+  },
+  CUMPRINC: {
+    url: "https://support.microsoft.com/en-us/office/cumprinc-function-94a4516d-bd65-41a1-bc16-053a6af4c04d",
+    arguments: "0.0075,360,125000,13,24,0",
+  },
+  DATEDIF: {
+    url: "https://support.microsoft.com/en-us/office/datedif-function-25dba1a4-2812-480b-84dd-8b32a451b35c",
+    arguments: 'DATE(2001,1,1),DATE(2003,1,1),"Y"',
+  },
+  DAVERAGE: {
+    url: "https://support.microsoft.com/en-us/office/daverage-function-a6a2d5ac-4b4b-48cd-a1d8-7b37834e5aee",
+    arguments: 'E1:I7,"Yield",K1:L2',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 76.8 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "O1", value: "Tree" },
+    ],
+  },
+  DB: {
+    url: "https://support.microsoft.com/en-us/office/db-function-354e7d28-5f93-4ff1-8a52-eb4ee549d9d7",
+    arguments: "1000000,100000,6,1,7",
+  },
+  DBCS: {
+    url: "https://support.microsoft.com/en-us/office/dbcs-function-a4025e73-63d2-4958-9423-21a24794c9e5",
+    arguments: '"ｴｸｾﾙ"',
+  },
+  DCOUNT: {
+    url: "https://support.microsoft.com/en-us/office/dcount-function-c1fc7b93-fb0d-4d8d-97db-8d5f076eaeb1",
+    arguments: 'E1:I7,"Age",K1:M2',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: "N/A" },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 12 },
+      { cell: "G7", value: 11 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "M1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "M2", value: "<16" },
+    ],
+  },
+  DCOUNTA: {
+    url: "https://support.microsoft.com/en-us/office/dcounta-function-00232a6d-5a66-4a01-a25b-c1653fda1244",
+    arguments: 'E1:I7,"Profit",K1:M2',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 76.8 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "M1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "M2", value: "<16" },
+    ],
+  },
+  DDB: {
+    url: "https://support.microsoft.com/en-us/office/ddb-function-519a7a37-8772-4c96-85c0-ed2c209717a5",
+    arguments: "2400,300,10,1,2",
+  },
+  DEC2BIN: {
+    url: "https://support.microsoft.com/en-us/office/dec2bin-function-0f63dd0e-5d1a-42d8-b511-5bf5c6d43838",
+    arguments: "9,4",
+  },
+  DEC2HEX: {
+    url: "https://support.microsoft.com/en-us/office/dec2hex-function-6344ee8b-b6b5-4c6a-a672-f64666704619",
+    arguments: "100,4",
+  },
+  DEC2OCT: {
+    url: "https://support.microsoft.com/en-us/office/dec2oct-function-c9d835ca-20b7-40c4-8a9e-d3be351ce00f",
+    arguments: "58,3",
+  },
+  DELTA: {
+    url: "https://support.microsoft.com/en-us/office/delta-function-2f763672-c959-4e07-ac33-fe03220ba432",
+    arguments: "5,4",
+  },
+  DEVSQ: {
+    url: "https://support.microsoft.com/en-us/office/devsq-function-8b739616-8376-4df5-8bd0-cfe0a6caf444",
+    arguments: "{4,5,8,7,11,4,3}",
+  },
+  DGET: {
+    url: "https://support.microsoft.com/en-us/office/dget-function-455568bf-4eef-45f7-90f0-ec250d00892e",
+    arguments: 'E1:I7,"Yield",K1:M3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "M1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "M2", value: "<16" },
+      { cell: "K3", value: "Pear" },
+      { cell: "L3", value: ">12" },
+      { cell: "O1", value: "Tree" },
+      { cell: "O2", value: "=Apple" },
+      { cell: "O3", value: "Pear" },
+    ],
+  },
+  DISC: {
+    url: "https://support.microsoft.com/en-us/office/disc-function-71fce9f3-3f05-4acf-a5a3-eac6ef4daa53",
+    arguments: "DATE(2018,7,1),DATE(2048,1,1),97.975,100,1",
+  },
+  DMAX: {
+    url: "https://support.microsoft.com/en-us/office/dmax-function-f4e8209d-8958-4c3d-a1ee-6351665d41c2",
+    arguments: 'E1:I7,"Profit",K1:M3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "M1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "M2", value: "<16" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  DMIN: {
+    url: "https://support.microsoft.com/en-us/office/dmin-function-4ae6f1d9-1f26-40f1-a783-6dc3680192a3",
+    arguments: 'E1:I7,"Profit",K1:M3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "M1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "M2", value: "<16" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  DOLLAR: {
+    url: "https://support.microsoft.com/en-us/office/dollar-function-59c45133-57ca-4427-b328-0a69f69cc375",
+    arguments: "1234.567,2",
+  },
+  DOLLARDE: {
+    url: "https://support.microsoft.com/en-us/office/dollarde-function-db85aab0-1677-428a-9dfd-a38476693427",
+    arguments: "1.02,16",
+  },
+  DOLLARFR: {
+    url: "https://support.microsoft.com/en-us/office/dollarfr-function-0835d163-3023-4a33-9824-3042c5d4f495",
+    arguments: "1.125,16",
+  },
+  DPRODUCT: {
+    url: "https://support.microsoft.com/en-us/office/dproduct-function-4f96b13e-d49c-47a7-b769-22f6d017cb31",
+    arguments: 'E1:I7,"Yield",K1:M3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "L1", value: "Height" },
+      { cell: "M1", value: "Height" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "L2", value: ">10" },
+      { cell: "M2", value: "<16" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  DSTDEV: {
+    url: "https://support.microsoft.com/en-us/office/dstdev-function-026b8c73-616d-4b5e-b072-241871c4ab96",
+    arguments: 'E1:I7,"Yield",K1:K3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  DSTDEVP: {
+    url: "https://support.microsoft.com/en-us/office/dstdevp-function-04b78995-da03-4813-bbd9-d74fd0f5d94b",
+    arguments: 'E1:I7,"Yield",K1:K3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  DSUM: {
+    url: "https://support.microsoft.com/en-us/office/dsum-function-08f8450e-3bf6-45e2-936f-386056e61a32",
+    arguments: 'E1:I7,"Profit",K1:K2',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "O1", value: "Tree" },
+      { cell: "P1", value: "Height" },
+      { cell: "Q1", value: "Height" },
+      { cell: "O2", value: "=Apple" },
+      { cell: "P2", value: ">10" },
+      { cell: "Q2", value: "<16" },
+      { cell: "O3", value: "=Pear" },
+    ],
+  },
+  DURATION: {
+    url: "https://support.microsoft.com/en-us/office/duration-function-b254ea57-eadc-4602-a86a-c8e369334038",
+    arguments: "DATE(2018,7,1),DATE(2048,1,1),0.08,0.09,2,1",
+  },
+  DVAR: {
+    url: "https://support.microsoft.com/en-us/office/dvar-function-d6747ca9-99c7-48bb-996e-9d7af00f3ed1",
+    arguments: 'E1:I7,"Yield",K1:K3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  DVARP: {
+    url: "https://support.microsoft.com/en-us/office/dvarp-function-eb0ba387-9cb7-45c8-81e9-0394912502fc",
+    arguments: 'E1:I7,"Yield",K1:K3',
+    inputs: [
+      { cell: "E1", value: "Tree" },
+      { cell: "F1", value: "Height" },
+      { cell: "G1", value: "Age" },
+      { cell: "H1", value: "Yield" },
+      { cell: "I1", value: "Profit" },
+      { cell: "E2", value: "Apple" },
+      { cell: "F2", value: 18 },
+      { cell: "G2", value: 20 },
+      { cell: "H2", value: 14 },
+      { cell: "I2", value: 105 },
+      { cell: "E3", value: "Pear" },
+      { cell: "F3", value: 12 },
+      { cell: "G3", value: 12 },
+      { cell: "H3", value: 10 },
+      { cell: "I3", value: 96 },
+      { cell: "E4", value: "Cherry" },
+      { cell: "F4", value: 13 },
+      { cell: "G4", value: 14 },
+      { cell: "H4", value: 9 },
+      { cell: "I4", value: 105 },
+      { cell: "E5", value: "Apple" },
+      { cell: "F5", value: 14 },
+      { cell: "G5", value: 15 },
+      { cell: "H5", value: 10 },
+      { cell: "I5", value: 75 },
+      { cell: "E6", value: "Pear" },
+      { cell: "F6", value: 9 },
+      { cell: "G6", value: 8 },
+      { cell: "H6", value: 8 },
+      { cell: "I6", value: 77 },
+      { cell: "E7", value: "Apple" },
+      { cell: "F7", value: 8 },
+      { cell: "G7", value: 9 },
+      { cell: "H7", value: 6 },
+      { cell: "I7", value: 45 },
+      { cell: "K1", value: "Tree" },
+      { cell: "K2", value: "=Apple" },
+      { cell: "K3", value: "=Pear" },
+    ],
+  },
+  EFFECT: {
+    url: "https://support.microsoft.com/en-us/office/effect-function-910d4e4c-79e2-4009-95e6-507e04f11bc4",
+    arguments: "0.0525,4",
+  },
+  ERF: {
+    url: "https://support.microsoft.com/en-us/office/erf-function-c53c7e7b-5482-4b6c-883e-56df3c9af349",
+    arguments: "0.745",
+  },
+  "ERF.PRECISE": {
+    url: "https://support.microsoft.com/en-us/office/erf-precise-function-9a349593-705c-4278-9a98-e4122831a8e0",
+    arguments: "0.745",
+  },
+  ERFC: {
+    url: "https://support.microsoft.com/en-us/office/erfc-function-736e0318-70ba-4e8b-8d08-461fe68b71b3",
+    arguments: "1",
+  },
+  "ERFC.PRECISE": {
+    url: "https://support.microsoft.com/en-us/office/erfc-precise-function-e90e6bab-f45e-45df-b2ac-cd2eb4d4a273",
+    arguments: "1",
+  },
+  EXPAND: {
+    url: "https://support.microsoft.com/en-us/office/expand-function-7433fba5-4ad1-41da-a904-d5d95808bc38",
+    arguments: "{1,2;3,4},3,3",
+  },
+  "EXPON.DIST": {
+    url: "https://support.microsoft.com/en-us/office/expon-dist-function-4c12ae24-e563-4155-bf3e-8b78b6ae140e",
+    arguments: "0.2,10,TRUE",
+  },
+  EXPONDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/expondist-function",
+    arguments: "0.2,10,TRUE",
+  },
+  "F.DIST": {
+    url: "https://support.microsoft.com/en-us/office/f-dist-function-a887efdc-7c8e-46cb-a74a-f884cd29b25d",
+    arguments: "15.2069,6,4,TRUE",
+  },
+  "F.DIST.RT": {
+    url: "https://support.microsoft.com/en-us/office/f-dist-rt-function-d74cbb00-6017-4ac9-b7d7-6049badc0520",
+    arguments: "15.2068649,6,4",
+  },
+  "F.INV": {
+    url: "https://support.microsoft.com/en-us/office/f-inv-function-0dda0cf9-4ea0-42fd-8c3c-417a1ff30dbe",
+    arguments: "0.01,6,4",
+  },
+  "F.INV.RT": {
+    url: "https://support.microsoft.com/en-us/office/f-inv-rt-function-d371aa8f-b0b1-40ef-9cc2-496f0693ac00",
+    arguments: "0.01,6,4",
+  },
+  "F.TEST": {
+    url: "https://support.microsoft.com/en-us/excel/functions/f-test-function",
+    arguments: "{6;7;9;15;21},{20;28;31;38;40}",
+  },
+  FACT: {
+    url: "https://support.microsoft.com/en-us/office/fact-function-ca8588c2-15f2-41c0-8e8c-c11bd471a4f3",
+    arguments: "5",
+  },
+  FACTDOUBLE: {
+    url: "https://support.microsoft.com/en-us/office/factdouble-function-e67697ac-d214-48eb-b7b7-cce2589ecac8",
+    arguments: "6",
+  },
+  FDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/fdist-function",
+    arguments: "15.20686486,6,4",
+  },
+  FINDB: {
+    url: "https://web.archive.org/web/20241209000000/https://support.microsoft.com/en-us/office/find-findb-functions-c7912941-af2a-4bdf-a553-d0d89b0a0628",
+    arguments: '"m","Miriam McGovern"',
+  },
+  FINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/finv-function",
+    arguments: "0.01,6,4",
+  },
+  FISHER: {
+    url: "https://support.microsoft.com/en-us/office/fisher-function-d656523c-5076-4f95-b87b-7741bf236c69",
+    arguments: "0.75",
+  },
+  FISHERINV: {
+    url: "https://support.microsoft.com/en-us/office/fisherinv-function-62504b39-415a-4284-a285-19c8e82f86bb",
+    arguments: "0.972955",
+  },
+  FIXED: {
+    url: "https://support.microsoft.com/en-us/office/fixed-function-ffd5723c-324c-45e9-8b96-e41be2a8274a",
+    arguments: "1234.567,1",
+  },
+  "FLOOR.MATH": {
+    url: "https://support.microsoft.com/en-us/office/floor-math-function-c302b599-fbdb-4177-ba19-2c2b1249a2f5",
+    arguments: "24.3,5",
+  },
+  "FORECAST.LINEAR": {
+    url: "https://support.microsoft.com/en-us/office/forecast-and-forecast-linear-functions-50ca49c9-7b40-4892-94e4-7ad38bbeda99",
+    arguments: "30,{6,7,9,15,21},{20,28,31,38,40}",
+  },
+  FREQUENCY: {
+    url: "https://support.microsoft.com/en-us/excel/functions/frequency-function",
+    arguments: "{79;85;78;85;50;81;95;88;97},{70;79;89}",
+  },
+  FTEST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/ftest-function",
+    arguments: "{6;7;9;15;21},{20;28;31;38;40}",
+  },
+  FVSCHEDULE: {
+    url: "https://support.microsoft.com/en-us/office/fvschedule-function-bec29522-bd87-4082-bab9-a241f3fb251d",
+    arguments: "1,{0.09,0.11,0.1}",
+  },
+  GAMMA: {
+    url: "https://support.microsoft.com/en-us/office/gamma-function-ce1702b1-cf55-471d-8307-f83be0fc5297",
+    arguments: "2.5",
+  },
+  "GAMMA.DIST": {
+    url: "https://support.microsoft.com/en-us/office/gamma-dist-function-9b6f1538-d11c-4d5f-8966-21f6a2201def",
+    arguments: "10.00001131,9,2,FALSE",
+  },
+  "GAMMA.INV": {
+    url: "https://support.microsoft.com/en-us/office/gamma-inv-function-74991443-c2b0-4be5-aaab-1aa4d71fbb18",
+    arguments: "0.068094,9,2",
+  },
+  GAMMADIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/gammadist-function",
+    arguments: "10.00001131,9,2,FALSE",
+  },
+  GAMMAINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/gammainv-function",
+    arguments: "0.068094,9,2",
+  },
+  GAMMALN: {
+    url: "https://support.microsoft.com/en-us/office/gammaln-function-b838c48b-c65f-484f-9e1d-141c55470eb9",
+    arguments: "4",
+  },
+  "GAMMALN.PRECISE": {
+    url: "https://support.microsoft.com/en-us/excel/functions/gammaln-precise-function",
+    arguments: "4",
+  },
+  GAUSS: {
+    url: "https://support.microsoft.com/en-us/office/gauss-function-069f1b4e-7dee-4d6a-a71f-4b69044a6b33",
+    arguments: "2",
+  },
+  GESTEP: {
+    url: "https://support.microsoft.com/en-us/office/gestep-function-f37e7d2a-41da-4129-be95-640883fca9df",
+    arguments: "5,4",
+  },
+  GETPIVOTDATA: {
+    url: "https://support.microsoft.com/en-us/office/getpivotdata-function-8c083b99-a922-4ca0-af5e-3af55960761f",
+    arguments: '"Sales",A1',
+  },
+  GROUPBY: {
+    url: "https://support.microsoft.com/en-us/office/groupby-function-5e08ae8c-6800-4b72-b623-c41773611505",
+    arguments: '{"a";"b";"a"},{1;2;3},SUM',
+  },
+  GROWTH: {
+    url: "https://support.microsoft.com/en-us/excel/functions/growth-function",
+    arguments: "{33100;47300;69000;102000;150000;220000},{11;12;13;14;15;16},{17;18}",
+  },
+  HARMEAN: {
+    url: "https://support.microsoft.com/en-us/office/harmean-function-5efd9184-fab5-42f9-b1d3-57883a1d3bc6",
+    arguments: "{4,5,8,7,11,4,3}",
+  },
+  HEX2BIN: {
+    url: "https://support.microsoft.com/en-us/office/hex2bin-function-a13aafaa-5737-4920-8424-643e581828c1",
+    arguments: '"F",8',
+  },
+  HEX2DEC: {
+    url: "https://support.microsoft.com/en-us/office/hex2dec-function-8c8c3155-9f37-45a5-a3ee-ee5379ef106e",
+    arguments: '"A5"',
+  },
+  HEX2OCT: {
+    url: "https://support.microsoft.com/en-us/office/hex2oct-function-54d52808-5d19-4bd0-8a63-1096a5d11912",
+    arguments: '"F",3',
+  },
+  HSTACK: {
+    url: "https://support.microsoft.com/en-us/office/hstack-function-98c4ab76-10fe-4b4f-8d5f-af1c125fe8c2",
+    arguments: '{"A","B","C";"D","E","F"},{"AA","BB","CC";"DD","EE","FF"}',
+  },
+  "HYPGEOM.DIST": {
+    url: "https://support.microsoft.com/en-us/excel/functions/hypgeom-dist-function",
+    arguments: "1,4,8,20,TRUE",
+  },
+  HYPGEOMDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/hypgeomdist-function",
+    arguments: "1,4,8,20",
+  },
+  IMABS: {
+    url: "https://support.microsoft.com/en-us/office/imabs-function-b31e73c6-d90c-4062-90bc-8eb351d765a1",
+    arguments: '"5+12i"',
+  },
+  IMAGINARY: {
+    url: "https://support.microsoft.com/en-us/office/imaginary-function-dd5952fd-473d-44d9-95a1-9a17b23e428a",
+    arguments: '"3+4i"',
+  },
+  IMARGUMENT: {
+    url: "https://support.microsoft.com/en-us/office/imargument-function-eed37ec1-23b3-4f59-b9f3-d340358a034a",
+    arguments: '"3+4i"',
+  },
+  IMCONJUGATE: {
+    url: "https://support.microsoft.com/en-us/office/imconjugate-function-2e2fc1ea-f32b-4f9b-9de6-233853bafd42",
+    arguments: '"3+4i"',
+  },
+  IMCOS: {
+    url: "https://support.microsoft.com/en-us/office/imcos-function-dad75277-f592-4a6b-ad6c-be93a808a53c",
+    arguments: '"1+i"',
+  },
+  IMCOSH: {
+    url: "https://support.microsoft.com/en-us/office/imcosh-function-053e4ddb-4122-458b-be9a-457c405e90ff",
+    arguments: '"4+3i"',
+  },
+  IMCOT: {
+    url: "https://support.microsoft.com/en-us/office/imcot-function-dc6a3607-d26a-4d06-8b41-8931da36442c",
+    arguments: '"4+3i"',
+  },
+  IMCSC: {
+    url: "https://support.microsoft.com/en-us/office/imcsc-function-9e158d8f-2ddf-46cd-9b1d-98e29904a323",
+    arguments: '"4+3i"',
+  },
+  IMCSCH: {
+    url: "https://support.microsoft.com/en-us/office/imcsch-function-c0ae4f54-5f09-4fef-8da0-dc33ea2c5ca9",
+    arguments: '"4+3i"',
+  },
+  IMDIV: {
+    url: "https://support.microsoft.com/en-us/office/imdiv-function-a505aff7-af8a-4451-8142-77ec3d74d83f",
+    arguments: '"-238+240i","10+24i"',
+  },
+  IMEXP: {
+    url: "https://support.microsoft.com/en-us/office/imexp-function-c6f8da1f-e024-4c0c-b802-a60e7147a95f",
+    arguments: '"1+i"',
+  },
+  IMLN: {
+    url: "https://support.microsoft.com/en-us/office/imln-function-32b98bcf-8b81-437c-a636-6fb3aad509d8",
+    arguments: '"3+4i"',
+  },
+  IMLOG10: {
+    url: "https://support.microsoft.com/en-us/office/imlog10-function-58200fca-e2a2-4271-8a98-ccd4360213a5",
+    arguments: '"3+4i"',
+  },
+  IMLOG2: {
+    url: "https://support.microsoft.com/en-us/office/imlog2-function-152e13b4-bc79-486c-a243-e6a676878c51",
+    arguments: '"3+4i"',
+  },
+  IMPOWER: {
+    url: "https://support.microsoft.com/en-us/office/impower-function-210fd2f5-f8ff-4c6a-9d60-30e34fbdef39",
+    arguments: '"2+3i",3',
+  },
+  IMPRODUCT: {
+    url: "https://support.microsoft.com/en-us/office/improduct-function-2fb8651a-a4f2-444f-975e-8ba7aab3a5ba",
+    arguments: '"3+4i","5-3i"',
+  },
+  IMREAL: {
+    url: "https://support.microsoft.com/en-us/office/imreal-function-d12bc4c0-25d0-4bb3-a25f-ece1938bf366",
+    arguments: '"6-9i"',
+  },
+  IMSEC: {
+    url: "https://support.microsoft.com/en-us/office/imsec-function-6df11132-4411-4df4-a3dc-1f17372459e0",
+    arguments: '"4+3i"',
+  },
+  IMSECH: {
+    url: "https://support.microsoft.com/en-us/office/imsech-function-f250304f-788b-4505-954e-eb01fa50903b",
+    arguments: '"4+3i"',
+  },
+  IMSIN: {
+    url: "https://support.microsoft.com/en-us/office/imsin-function-1ab02a39-a721-48de-82ef-f52bf37859f6",
+    arguments: '"4+3i"',
+  },
+  IMSINH: {
+    url: "https://support.microsoft.com/en-us/office/imsinh-function-dfb9ec9e-8783-4985-8c42-b028e9e8da3d",
+    arguments: '"4+3i"',
+  },
+  IMSQRT: {
+    url: "https://support.microsoft.com/en-us/office/imsqrt-function-e1753f80-ba11-4664-a10e-e17368396b70",
+    arguments: '"1+i"',
+  },
+  IMSUB: {
+    url: "https://support.microsoft.com/en-us/office/imsub-function-2e404b4d-4935-4e85-9f52-cb08b9a45054",
+    arguments: '"13+4i","5+3i"',
+  },
+  IMSUM: {
+    url: "https://support.microsoft.com/en-us/office/imsum-function-81542999-5f1c-4da6-9ffe-f1d7aaa9457f",
+    arguments: '"3+6i","5-2i"',
+  },
+  IMTAN: {
+    url: "https://support.microsoft.com/en-us/office/imtan-function-8478f45d-610a-43cf-8544-9fc0b553a132",
+    arguments: '"4+3i"',
+  },
+  INTERCEPT: {
+    url: "https://support.microsoft.com/en-us/office/intercept-function-2a9b74e2-9d47-4772-b663-3bca70bf63ef",
+    arguments: "{2,3,9,1,8},{6,5,11,7,5}",
+  },
+  INTRATE: {
+    url: "https://support.microsoft.com/en-us/office/intrate-function-5cb34dde-a221-4cb6-b3eb-0b9e55e1316f",
+    arguments: "DATE(2008,2,15),DATE(2008,5,15),1000000,1014420,2",
+  },
+  ISOMITTED: {
+    url: "https://support.microsoft.com/en-us/office/isomitted-function-831d6fbc-0f07-40c4-9c5b-9c73fd1d60c1",
+    arguments: "1",
+  },
+  ISOWEEKNUM: {
+    url: "https://support.microsoft.com/en-us/office/isoweeknum-function-1c2d0afe-d25b-4ab1-8894-8d0520e90e0e",
+    arguments: "DATE(2012,3,9)",
+  },
+  ISPMT: {
+    url: "https://support.microsoft.com/en-us/office/ispmt-function-c92552fa-24d3-40d4-9563-8a30b5904244",
+    arguments: "0.1,1,3,8000000",
+  },
+  KURT: {
+    url: "https://support.microsoft.com/en-us/office/kurt-function-bc3a265c-5da4-4dcb-b7fd-c237789095ab",
+    arguments: "{3,4,5,2,3,4,5,6,4,7}",
+  },
+  LAMBDA: {
+    url: "https://support.microsoft.com/en-us/office/lambda-function-bd212d27-1cd1-4321-a34a-ccbf254b8b67",
+    arguments: "temp,(5/9)*(temp-32)",
+  },
+  LEFTB: {
+    url: "https://support.microsoft.com/en-us/office/left-leftb-functions-9203d2d2-7960-479b-84c6-1ea52b99640c",
+    arguments: '"Sale Price",4',
+  },
+  LENB: {
+    url: "https://support.microsoft.com/en-us/office/len-lenb-functions-29236f94-cedc-429d-affd-b5e33d2c67cb",
+    arguments: '"Phoenix, AZ"',
+  },
+  LINEST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/linest-function",
+    arguments: "{1;9;5;7},{0;4;2;3}",
+  },
+  LOGEST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/logest-function",
+    arguments: "{33100;47300;69000;102000;150000;220000},{11;12;13;14;15;16},TRUE,FALSE",
+  },
+  LOGINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/loginv-function",
+    arguments: "0.039084,3.5,1.2",
+  },
+  "LOGNORM.DIST": {
+    url: "https://support.microsoft.com/en-us/office/lognorm-dist-function-eb60d00b-48a9-4217-be2b-6074aee6b070",
+    arguments: "4,3.5,1.2,TRUE",
+  },
+  "LOGNORM.INV": {
+    url: "https://support.microsoft.com/en-us/office/lognorm-inv-function-fe79751a-f1f2-4af8-a0a1-e151b2d4f600",
+    arguments: "0.039084,3.5,1.2",
+  },
+  LOGNORMDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/lognormdist-function",
+    arguments: "4,3.5,1.2",
+  },
+  MAKEARRAY: {
+    url: "https://support.microsoft.com/en-us/office/makearray-function-b80da5ad-b338-4149-a523-5b221da09097",
+    arguments: "3,3,LAMBDA(r,c,r*c)",
+  },
+  MAP: {
+    url: "https://support.microsoft.com/en-us/office/map-function-48006093-f97c-47c1-bfcc-749263bb1f01",
+    arguments: "{1,2,3;4,5,6},LAMBDA(a,IF(a>4,a*a,a))",
+  },
+  MDETERM: {
+    url: "https://support.microsoft.com/en-us/office/mdeterm-function-e7bfa857-3834-422b-b871-0ffd03717020",
+    arguments: "{1,3,8,5;1,3,6,1;1,1,1,0;7,3,10,2}",
+  },
+  MDURATION: {
+    url: "https://support.microsoft.com/en-us/office/mduration-function-b3786a69-4f20-469a-94ad-33e5b90a763c",
+    arguments: "DATE(2008,1,1),DATE(2016,1,1),0.08,0.09,2,1",
+  },
+  MIDB: {
+    url: "https://support.microsoft.com/en-us/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028",
+    arguments: '"Fluid Flow",1,5',
+  },
+  MINVERSE: {
+    url: "https://support.microsoft.com/en-us/office/minverse-function-11f55086-adde-4c9f-8eb9-59da2d72efc6",
+    arguments: "{4,-1;2,0}",
+  },
+  MIRR: {
+    url: "https://support.microsoft.com/en-us/office/mirr-function-b020f038-7492-4fb4-93c1-35c345b53524",
+    arguments: "{-120000,39000,30000,21000,37000,46000},0.1,0.12",
+  },
+  MMULT: {
+    url: "https://support.microsoft.com/en-us/office/mmult-function-40593ed7-a3cd-4b6b-b9a3-e4ad3c7245eb",
+    arguments: "{1,3;7,2},{2,0;0,2}",
+  },
+  MODE: {
+    url: "https://support.microsoft.com/en-us/excel/functions/mode-function",
+    arguments: "{5.6;4;4;3;2;4}",
+  },
+  "MODE.MULT": {
+    url: "https://support.microsoft.com/en-us/excel/functions/mode-mult-function",
+    arguments: "{1;2;3;4;3;2;1;2;3;5;6;1}",
+  },
+  MULTINOMIAL: {
+    url: "https://support.microsoft.com/en-us/office/multinomial-function-6fa6373c-6533-41a2-a45e-a56db1db1bf6",
+    arguments: "2,3,4",
+  },
+  MUNIT: {
+    url: "https://support.microsoft.com/en-us/office/munit-function-c9fe916a-dc26-4105-997d-ba22799853a3",
+    arguments: "3",
+  },
+  "NEGBINOM.DIST": {
+    url: "https://support.microsoft.com/en-us/excel/functions/negbinom-dist-function",
+    arguments: "10,5,0.25,TRUE",
+  },
+  NEGBINOMDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/negbinomdist-function",
+    arguments: "10,5,0.25",
+  },
+  "NETWORKDAYS.INTL": {
+    url: "https://support.microsoft.com/en-us/office/networkdays-intl-function-a9b26239-4f20-46a1-9ab8-4e925bfd5e28",
+    arguments: "DATE(2006,1,1),DATE(2006,1,31)",
+  },
+  NOMINAL: {
+    url: "https://support.microsoft.com/en-us/office/nominal-function-7f1ae29b-6b92-435e-b950-ad8b190ddd2b",
+    arguments: "0.053543,4",
+  },
+  "NORM.DIST": {
+    url: "https://support.microsoft.com/en-us/office/norm-dist-function-edb1cc14-a21c-4e53-839d-8082074c9f8d",
+    arguments: "42,40,1.5,TRUE",
+  },
+  "NORM.INV": {
+    url: "https://support.microsoft.com/en-us/office/norm-inv-function-54b30935-fee7-493c-bedb-2278a9db7e13",
+    arguments: "0.908789,40,1.5",
+  },
+  "NORM.S.DIST": {
+    url: "https://support.microsoft.com/en-us/office/norm-s-dist-function-1e787282-3832-4520-a9ae-bd2a8d99ba88",
+    arguments: "1.333333,TRUE",
+  },
+  "NORM.S.INV": {
+    url: "https://support.microsoft.com/en-us/office/norm-s-inv-function-d6d556b4-ab7f-49cd-b526-5a20918452b1",
+    arguments: "0.908789",
+  },
+  NORMDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/normdist-function",
+    arguments: "42,40,1.5,TRUE",
+  },
+  NORMINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/norminv-function",
+    arguments: "0.908789,40,1.5",
+  },
+  NORMSDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/normsdist-function",
+    arguments: "1.333333",
+  },
+  NORMSINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/normsinv-function",
+    arguments: "0.9088",
+  },
+  NPER: {
+    url: "https://support.microsoft.com/en-us/office/nper-function-240535b5-6653-4d2d-bfcf-b6a38151d815",
+    arguments: "0.01,-100,-1000,10000,1",
+  },
+  OCT2BIN: {
+    url: "https://support.microsoft.com/en-us/office/oct2bin-function-55383471-3c56-4d27-9522-1a8ec646c589",
+    arguments: "3,3",
+  },
+  OCT2DEC: {
+    url: "https://support.microsoft.com/en-us/office/oct2dec-function-87606014-cb98-44b2-8dbb-e48f8ced1554",
+    arguments: "54",
+  },
+  OCT2HEX: {
+    url: "https://support.microsoft.com/en-us/office/oct2hex-function-912175b4-d497-41b4-a029-221f051b858f",
+    arguments: "100,4",
+  },
+  ODDFPRICE: {
+    url: "https://support.microsoft.com/en-us/office/oddfprice-function-d7d664a8-34df-4233-8d2b-922bcf6a69e1",
+    arguments:
+      "DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1",
+  },
+  ODDFYIELD: {
+    url: "https://support.microsoft.com/en-us/office/oddfyield-function-66bc8b7b-6501-4c93-9ce3-2fd16220fe37",
+    arguments:
+      "DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0575,84.5,100,2,0",
+  },
+  ODDLPRICE: {
+    url: "https://support.microsoft.com/en-us/office/oddlprice-function-fb657749-d200-4902-afaf-ed5445027fc4",
+    arguments: "DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,2,0",
+  },
+  ODDLYIELD: {
+    url: "https://support.microsoft.com/en-us/office/oddlyield-function-c873d088-cf40-435f-8d41-c8232fee9238",
+    arguments: "DATE(2008,4,20),DATE(2008,6,15),DATE(2007,12,24),0.0375,99.875,100,2,0",
+  },
+  PDURATION: {
+    url: "https://support.microsoft.com/en-us/office/pduration-function-44f33460-5be5-4c90-b857-22308892adaf",
+    arguments: "0.025,2000,2200",
+  },
+  PEARSON: {
+    url: "https://support.microsoft.com/en-us/office/pearson-function-0c3e30fc-e5af-49c4-808a-3ef66e034c18",
+    arguments: "{9,7,5,3,1},{10,6,1,5,3}",
+  },
+  PERCENTILE: {
+    url: "https://support.microsoft.com/en-us/excel/functions/percentile-function",
+    arguments: "{1;2;3;4},0.3",
+  },
+  "PERCENTILE.EXC": {
+    url: "https://support.microsoft.com/en-us/office/percentile-exc-function-bbaa7204-e9e1-4010-85bf-c31dc5dce4ba",
+    arguments: "{1,2,3,4,5},0.5",
+  },
+  PERCENTOF: {
+    url: "https://support.microsoft.com/en-us/office/percentof-function-7c66da0a-ac30-45d0-bfc7-834a8bd7c962",
+    arguments: "{7600;56100},{7600;56100;2100;11100;55900;59600;74800;48300;9700;61400;7000;48500}",
+  },
+  PERCENTRANK: {
+    url: "https://support.microsoft.com/en-us/excel/functions/percentrank-function",
+    arguments: "{13;12;11;8;4;3;2;1;1;1},2",
+  },
+  "PERCENTRANK.EXC": {
+    url: "https://support.microsoft.com/en-us/office/percentrank-exc-function-d8afee96-b7e2-4a2f-8c01-8fcdedaa6314",
+    arguments: "{1,2,3,6,6,6,7,8,9},7",
+  },
+  "PERCENTRANK.INC": {
+    url: "https://support.microsoft.com/en-us/office/percentrank-inc-function-149592c9-00c0-49ba-86c1-c1f45b80463a",
+    arguments: "{13,12,11,8,4,3,2,1,1,1},2",
+  },
+  PERMUT: {
+    url: "https://support.microsoft.com/en-us/office/permut-function-3bd1cb9a-2880-41ab-a197-f246a7a602d3",
+    arguments: "100,3",
+  },
+  PERMUTATIONA: {
+    url: "https://support.microsoft.com/en-us/office/permutationa-function-6c7d7fdc-d657-44e6-aa19-2857b25cae4e",
+    arguments: "3,2",
+  },
+  PHI: {
+    url: "https://support.microsoft.com/en-us/office/phi-function-23e49bc6-a8e8-402d-98d3-9ded87f6295c",
+    arguments: "0.75",
+  },
+  PIVOTBY: {
+    url: "https://support.microsoft.com/en-us/office/pivotby-function-de86516a-90ad-4ced-8522-3a25fac389cf",
+    arguments: '{"a";"b";"a"},{"x";"x";"y"},{1;2;3},SUM',
+  },
+  POISSON: {
+    url: "https://support.microsoft.com/en-us/excel/functions/poisson-function",
+    arguments: "2,5,TRUE",
+  },
+  "POISSON.DIST": {
+    url: "https://support.microsoft.com/en-us/office/poisson-dist-function-8fe148ff-39a2-46cb-abf3-7772695d9636",
+    arguments: "2,5,TRUE",
+  },
+  PRICE: {
+    url: "https://support.microsoft.com/en-us/office/price-function-3ea9deac-8dfa-436f-a7c8-17ea02c21b0a",
+    arguments: "DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,0",
+  },
+  PRICEDISC: {
+    url: "https://support.microsoft.com/en-us/office/pricedisc-function-d06ad7c1-380e-4be7-9fd9-75e3079acfd3",
+    arguments: "DATE(2008,2,16),DATE(2008,3,1),0.0525,100,2",
+  },
+  PRICEMAT: {
+    url: "https://support.microsoft.com/en-us/office/pricemat-function-52c3b4da-bc7e-476a-989f-a95f675cae77",
+    arguments: "DATE(2008,2,15),DATE(2008,4,13),DATE(2007,11,11),0.061,0.061,0",
+  },
+  PROB: {
+    url: "https://support.microsoft.com/en-us/excel/functions/prob-function",
+    arguments: "{0;1;2;3},{0.2;0.3;0.1;0.4},2",
+  },
+  QUARTILE: {
+    url: "https://support.microsoft.com/en-us/excel/functions/quartile-function",
+    arguments: "{1;2;4;7;8;9;10;12},1",
+  },
+  "QUARTILE.EXC": {
+    url: "https://support.microsoft.com/en-us/office/quartile-exc-function-5a355b7a-840b-4a01-b0f1-f538c2864cad",
+    arguments: "{6,7,15,36,39,40,41,42,43,47,49},1",
+  },
+  RANK: {
+    url: "https://support.microsoft.com/en-us/excel/functions/rank-function",
+    arguments: "3.5,{7;3.5;3.5;1;2},1",
+  },
+  "RANK.AVG": {
+    url: "https://support.microsoft.com/en-us/office/rank-avg-function-bd406a6f-eb38-4d73-aa8e-6d1c3c72e83a",
+    arguments: "94,{89,88,92,101,94,97,95}",
+  },
+  RECEIVED: {
+    url: "https://support.microsoft.com/en-us/office/received-function-7a3f8b93-6611-4f81-8576-828312c9b5e5",
+    arguments: "DATE(2008,2,15),DATE(2008,5,15),1000000,0.0575,2",
+  },
+  REDUCE: {
+    url: "https://support.microsoft.com/en-us/office/reduce-function-42e39910-b345-45f3-84b8-0642b568b7cb",
+    arguments: "0,{1,2,3;4,5,6},LAMBDA(a,b,a+b^2)",
+  },
+  REGEXEXTRACT: {
+    url: "https://support.microsoft.com/en-us/office/regexextract-function-4b96c140-9205-4b6e-9fbe-6aa9e783ff57",
+    arguments: '"DylanWilliams","[A-Z][a-z]+"',
+  },
+  REGEXREPLACE: {
+    url: "https://support.microsoft.com/en-us/office/regexreplace-function-9c030bb2-5e47-4efc-bad5-4582d7100897",
+    arguments: '"SoniaBrown","([A-Z][a-z]+)([A-Z][a-z]+)","$2, $1"',
+  },
+  REGEXTEST: {
+    url: "https://support.microsoft.com/en-us/office/regextest-function-7d38200b-5e5c-4196-b4e6-9bff73afbd31",
+    arguments: '"alfalfa","a"',
+  },
+  REPLACEB: {
+    url: "https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a",
+    arguments: '"abcdefghijk",6,5,"*"',
+  },
+  RIGHTB: {
+    url: "https://support.microsoft.com/en-us/office/right-rightb-functions-240267ee-9afa-4639-a02b-f19e1786cf2f",
+    arguments: '"Sale Price",5',
+  },
+  RRI: {
+    url: "https://support.microsoft.com/en-us/office/rri-function-6f5822d8-7ef1-4233-944c-79e8172930f4",
+    arguments: "96,10000,11000",
+  },
+  RSQ: {
+    url: "https://support.microsoft.com/en-us/office/rsq-function-d7161715-250d-4a01-b80d-a8364f2be08f",
+    arguments: "{2,3,9,1,8,7,5},{6,5,11,7,5,4,4}",
+  },
+  SCAN: {
+    url: "https://support.microsoft.com/en-us/office/scan-function-d58dfd11-9969-4439-b2dc-e7062724de29",
+    arguments: "1,{1,2,3;4,5,6},LAMBDA(a,b,a*b)",
+  },
+  SEARCHB: {
+    url: "https://support.microsoft.com/en-us/office/search-searchb-functions-9ab04538-0e55-4719-a72e-b6f54513b495",
+    arguments: '"e","Statements",6',
+  },
+  SERIESSUM: {
+    url: "https://support.microsoft.com/en-us/office/seriessum-function-a3ab25b5-1093-4f5b-b084-96c49087f637",
+    arguments: "PI()/4,0,2,{1,-0.5,0.041666667,-0.001388889}",
+  },
+  SKEW: {
+    url: "https://support.microsoft.com/en-us/office/skew-function-bdf49d86-b1ef-4804-a046-28eaea69c9fa",
+    arguments: "{3,4,5,2,3,4,5,6,4,7}",
+  },
+  "SKEW.P": {
+    url: "https://support.microsoft.com/en-us/office/skew-p-function-76530a5c-99b9-48a1-8392-26632d542fcb",
+    arguments: "{3,4,5,2,3,4,5,6,4,7}",
+  },
+  SLN: {
+    url: "https://support.microsoft.com/en-us/office/sln-function-cdb666e5-c1c6-40a7-806a-e695edc2f1c8",
+    arguments: "30000,7500,10",
+  },
+  SLOPE: {
+    url: "https://support.microsoft.com/en-us/office/slope-function-11fb8f97-3117-4813-98aa-61d7e01276b9",
+    arguments: "{2,3,9,1,8,7,5},{6,5,11,7,5,4,4}",
+  },
+  SORTBY: {
+    url: "https://support.microsoft.com/en-us/office/sortby-function-cd2d7a62-1b93-435c-b561-d6a35134f28f",
+    arguments:
+      '{"Jan";"Feb";"Mar";"Apr";"May";"Jun";"Jul";"Aug";"Sep";"Oct";"Nov";"Dec"},{45;48;52;58;64;72;72;73;67;59;53;47}',
+  },
+  SQRTPI: {
+    url: "https://support.microsoft.com/en-us/office/sqrtpi-function-1fb4e63f-9b51-46d6-ad68-b3e7a8b519b4",
+    arguments: "1",
+  },
+  STANDARDIZE: {
+    url: "https://support.microsoft.com/en-us/office/standardize-function-81d66554-2d54-40ec-ba83-6437108ee775",
+    arguments: "42,40,1.5",
+  },
+  STDEV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/stdev-function",
+    arguments: "{1345;1301;1368;1322;1310;1370;1318;1350;1303;1299}",
+  },
+  STDEVP: {
+    url: "https://support.microsoft.com/en-us/excel/functions/stdevp-function",
+    arguments: "{1345;1301;1368;1322;1310;1370;1318;1350;1303;1299}",
+  },
+  STEYX: {
+    url: "https://support.microsoft.com/en-us/office/steyx-function-6ce74b2c-449d-4a6e-b9ac-f9cef5ba48ab",
+    arguments: "{2,3,9,1,8,7,5},{6,5,11,7,5,4,4}",
+  },
+  SUMSQ: {
+    url: "https://support.microsoft.com/en-us/office/sumsq-function-8d017df7-9671-4bf8-a92d-c01abca5770b",
+    arguments: "3,4",
+  },
+  SUMX2MY2: {
+    url: "https://support.microsoft.com/en-us/office/sumx2my2-function-9e599cc5-5399-48e9-a5e0-e37812dfa3e9",
+    arguments: "{2,3,9,1,8,7,5},{6,5,11,7,5,4,4}",
+  },
+  SUMX2PY2: {
+    url: "https://support.microsoft.com/en-us/office/sumx2py2-function-826b60b4-0aa2-4e5e-81d2-be704d3d786f",
+    arguments: "{2,3,9,1,8,7,5},{6,5,11,7,5,4,4}",
+  },
+  SUMXMY2: {
+    url: "https://support.microsoft.com/en-us/office/sumxmy2-function-9d144ac1-4d79-43de-b524-e2ecee23b299",
+    arguments: "{2,3,9,1,8,7,5},{6,5,11,7,5,4,4}",
+  },
+  SYD: {
+    url: "https://support.microsoft.com/en-us/office/syd-function-069f8106-b60b-4ca2-98e0-2a0f206bdb27",
+    arguments: "30000,7500,10,1",
+  },
+  "T.DIST": {
+    url: "https://support.microsoft.com/en-us/office/t-dist-function-4329459f-ae91-48c2-bba8-1ead1c6c21b2",
+    arguments: "60,1,TRUE",
+  },
+  "T.DIST.2T": {
+    url: "https://support.microsoft.com/en-us/office/t-dist-2t-function-198e9340-e360-4230-bd21-f52f22ff5c28",
+    arguments: "1.959999998,60",
+  },
+  "T.DIST.RT": {
+    url: "https://support.microsoft.com/en-us/office/t-dist-rt-function-20a30020-86f9-4b35-af1f-7ef6ae683eda",
+    arguments: "1.959999998,60",
+  },
+  "T.INV": {
+    url: "https://support.microsoft.com/en-us/office/t-inv-function-2908272b-4e61-4942-9df9-a25fec9b0e2e",
+    arguments: "0.75,2",
+  },
+  "T.INV.2T": {
+    url: "https://support.microsoft.com/en-us/office/t-inv-2t-function-ce72ea19-ec6c-4be7-bed2-b9baf2264f17",
+    arguments: "0.546449,60",
+  },
+  "T.TEST": {
+    url: "https://support.microsoft.com/en-us/excel/functions/t-test-function",
+    arguments: "{3;4;5;8;9;1;2;4;5},{6;19;3;2;14;4;5;17;1},2,1",
+  },
+  TBILLEQ: {
+    url: "https://support.microsoft.com/en-us/office/tbilleq-function-2ab72d90-9b4d-4efe-9fc2-0f81f2c19c8c",
+    arguments: "DATE(2008,3,31),DATE(2008,6,1),0.0914",
+  },
+  TBILLPRICE: {
+    url: "https://support.microsoft.com/en-us/office/tbillprice-function-eacca992-c29d-425a-9eb8-0513fe6035a2",
+    arguments: "DATE(2008,3,31),DATE(2008,6,1),0.09",
+  },
+  TBILLYIELD: {
+    url: "https://support.microsoft.com/en-us/office/tbillyield-function-6d381232-f4b0-4cd5-8e97-45b9c03468ba",
+    arguments: "DATE(2008,3,31),DATE(2008,6,1),98.45",
+  },
+  TDIST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/tdist-function",
+    arguments: "1.959999998,60,2",
+  },
+  TEXTAFTER: {
+    url: "https://support.microsoft.com/en-us/office/textafter-function-c8db2546-5b51-416a-9690-c7e6722e90b4",
+    arguments: '"Marcus Aurelius"," "',
+  },
+  TEXTBEFORE: {
+    url: "https://support.microsoft.com/en-us/office/textbefore-function-d099c28a-dba8-448e-ac6c-f086d0fa1b29",
+    arguments: '"Marcus Aurelius"," "',
+  },
+  TEXTSPLIT: {
+    url: "https://support.microsoft.com/en-us/office/textsplit-function-b1ca414e-4c21-4ca0-b1b7-bdecace8a6e7",
+    arguments: '"1,2,3;4,5,6",",",";"',
+  },
+  TINV: {
+    url: "https://support.microsoft.com/en-us/excel/functions/tinv-function",
+    arguments: "0.05464,60",
+  },
+  TOCOL: {
+    url: "https://support.microsoft.com/en-us/office/tocol-function-22839d9b-0b55-4fc1-b4e6-2761f8f122ed",
+    arguments:
+      '{"Ben","Peter","Mary","Sam";"John","Hillary","Jenny","James";"Agnes","Harry","Felicity","Joe"}',
+  },
+  TOROW: {
+    url: "https://support.microsoft.com/en-us/office/torow-function-b90d0964-a7d9-44b7-816b-ffa5c2fe2289",
+    arguments:
+      '{"Ben","Peter","Mary","Sam";"John","Hillary","Jenny","James";"Agnes","Harry","Felicity","Joe"}',
+  },
+  TREND: {
+    url: "https://support.microsoft.com/en-us/excel/functions/trend-function",
+    arguments:
+      "{133890;135000;135790;137300;138130;139100;139900;141120;141890;143230;144000;145290},{1;2;3;4;5;6;7;8;9;10;11;12},{13;14;15;16;17}",
+  },
+  TRIMMEAN: {
+    url: "https://support.microsoft.com/en-us/office/trimmean-function-d90c9878-a119-4746-88fa-63d988f511d3",
+    arguments: "{4,5,6,7,2,3,4,5,1,2,3},0.2",
+  },
+  TTEST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/ttest-function",
+    arguments: "{3;4;5;8;9;1;2;4;5},{6;19;3;2;14;4;5;17;1},2,1",
+  },
+  VALUETOTEXT: {
+    url: "https://support.microsoft.com/en-us/office/valuetotext-function-5fff61a2-301a-4ab2-9ffa-0a5242a08fea",
+    arguments: '"Hello",1',
+  },
+  VAR: {
+    url: "https://support.microsoft.com/en-us/excel/functions/var-function",
+    arguments: "{1345;1301;1368;1322;1310;1370;1318;1350;1303;1299}",
+  },
+  VARP: {
+    url: "https://support.microsoft.com/en-us/excel/functions/varp-function",
+    arguments: "{1345;1301;1368;1322;1310;1370;1318;1350;1303;1299}",
+  },
+  VDB: {
+    url: "https://support.microsoft.com/en-us/office/vdb-function-dde4e207-f3fa-488d-91d2-66d55e861d73",
+    arguments: "2400,300,10,0,1",
+  },
+  VSTACK: {
+    url: "https://support.microsoft.com/en-us/office/vstack-function-a4b86897-be0f-48fc-adca-fcc10d795a9c",
+    arguments: '{"A","B","C";"D","E","F"},{"AA","BB","CC";"DD","EE","FF"}',
+  },
+  WEIBULL: {
+    url: "https://support.microsoft.com/en-us/excel/functions/weibull-function",
+    arguments: "105,20,100,TRUE",
+  },
+  "WEIBULL.DIST": {
+    url: "https://support.microsoft.com/en-us/office/weibull-dist-function-4e783c39-9325-49be-bbc9-a83ef82b45db",
+    arguments: "105,20,100,TRUE",
+  },
+  "WORKDAY.INTL": {
+    url: "https://support.microsoft.com/en-us/office/workday-intl-function-a378391c-9ba7-4678-8a39-39611a9bf81d",
+    arguments: "DATE(2012,1,1),90,11",
+  },
+  WRAPCOLS: {
+    url: "https://support.microsoft.com/en-us/office/wrapcols-function-d038b05a-57b7-4ee0-be94-ded0792511e2",
+    arguments: '{"A","B","C","D","E","F","G"},3',
+  },
+  WRAPROWS: {
+    url: "https://support.microsoft.com/en-us/office/wraprows-function-796825f3-975a-4cee-9c84-1bbddf60ade0",
+    arguments: '{"A","B","C","D","E","F","G"},3',
+  },
+  XIRR: {
+    url: "https://support.microsoft.com/en-us/office/xirr-function-de1242ec-6477-445b-b11b-a303ad9adc9d",
+    arguments: "{-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904},0.1",
+  },
+  XNPV: {
+    url: "https://support.microsoft.com/en-us/office/xnpv-function-1b42bbf6-370f-4532-a0eb-d67c16b664b7",
+    arguments: "0.09,{-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904}",
+  },
+  YIELD: {
+    url: "https://support.microsoft.com/en-us/office/yield-function-f5f5ca43-c4bd-434f-8bd2-ed3c9727a4fe",
+    arguments: "DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,2,0",
+  },
+  YIELDDISC: {
+    url: "https://support.microsoft.com/en-us/office/yielddisc-function-a9dbdbae-7dae-46de-b995-615faffaaed7",
+    arguments: "DATE(2008,2,16),DATE(2008,3,1),99.795,100,2",
+  },
+  YIELDMAT: {
+    url: "https://support.microsoft.com/en-us/office/yieldmat-function-ba7d1809-0d33-4bcb-96c7-6c56ec62ef6f",
+    arguments: "DATE(2008,3,15),DATE(2008,11,3),DATE(2007,11,8),0.0625,100.0123,0",
+  },
+  "Z.TEST": {
+    url: "https://support.microsoft.com/en-us/excel/functions/z-test-function",
+    arguments: "{3;6;7;8;6;5;4;2;1;9},4",
+  },
+  ZTEST: {
+    url: "https://support.microsoft.com/en-us/excel/functions/ztest-function",
+    arguments: "{3;6;7;8;6;5;4;2;1;9},4",
+  },
 };
 
 export function authoredAssertions(name: string): readonly [string, string] {
