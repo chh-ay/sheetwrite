@@ -73,7 +73,7 @@ export function FunctionsStage(props: FunctionsStageProps) {
           label: "Change C10 in Budget.xlsx",
           field: "C10 in Budget.xlsx",
           placeholder: String(live.snapshot()?.linkedValue ?? ""),
-          submit: "Update values",
+          submit: "Update Values",
           run: (current: FunctionsScenario) => {
             const value = Number(draft());
             if (!Number.isFinite(value)) throw new Error("C10 in Budget.xlsx takes a number");
@@ -137,6 +137,26 @@ export function FunctionsStage(props: FunctionsStageProps) {
               </Button>
             </form>
           </ShowcaseAction>
+          <ShowcaseAction
+            hint={
+              family().id === "links" ? (
+                <>
+                  Or open <b>Data › Edit Links</b> and press <b>Update Values</b>.
+                </>
+              ) : family().id === "lookup" ? (
+                <>
+                  Select a cell of the pivot in K1 to open <b>PivotTable Fields</b>, or right-click
+                  it › <b>Show Field List</b>.
+                </>
+              ) : (
+                <>
+                  On <b>Links</b>, open <b>Data › Edit Links</b>; on <b>Lookup</b>, select the pivot
+                  to open <b>PivotTable Fields</b>.
+                </>
+              )
+            }
+            label="Open Excel's panels"
+          />
         </ShowcaseActions>
       }
       demo={

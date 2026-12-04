@@ -20,8 +20,8 @@ export const ENGINE_LOADER_FILES = [
 const LOADER_SOURCE_DIRECTORY = resolve(import.meta.dir, "../packages/wasm");
 
 /** Copy the loaders owned by `packages/wasm` into another engine package. */
-export async function copyEngineLoaders(packageDirectory: string): Promise<void> {
-  const target = resolve(packageDirectory);
+async function copy_engine_loaders(package_directory: string): Promise<void> {
+  const target = resolve(package_directory);
   if (target === LOADER_SOURCE_DIRECTORY) return;
 
   await Promise.all(
@@ -124,5 +124,5 @@ if (import.meta.main) {
   if (!package_directory) throw new Error("Expected an engine package directory");
 
   await generateWasmFactory(package_directory);
-  await copyEngineLoaders(package_directory);
+  await copy_engine_loaders(package_directory);
 }

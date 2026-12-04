@@ -643,6 +643,7 @@ export function withPowerQuery(
       yield* preserved?.parts?.() ?? [];
       yield* query.parts;
     },
-    queryTable: (table) => query.tables.get(table.id),
+    // A queryTable part kept from the file is written unchanged before a new one.
+    queryTable: (table) => preserved?.queryTable?.(table) ?? query.tables.get(table.id),
   };
 }

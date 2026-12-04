@@ -7,11 +7,19 @@ import type { NamedRangeSnapshot, WorkbookSnapshot } from "./types/document.js";
 
 /** The engine's formula text operations that one XLSX read or write uses. */
 export interface XlsxFormulaEngine {
-  /** Convert formulas between editor and OOXML spelling, in input order. */
-  convert(formulas: string[], direction: "import" | "export"): string[];
   /**
-   * The indices of the editor-spelling `formulas` whose result is an array,
-   * ascending. Each is read without a workbook, so a name never counts.
+   * Convert formulas between editor and OOXML spelling, in input order.
+   * `"import-legacy"` reads cell formulas that the file does not mark as
+   * dynamic arrays, which Excel reads with implicit intersection: they gain
+   * `@` where it applies, as `=A1:A10` reads as `=@A1:A10`.
+   */
+  convert(formulas: string[], direction: "import" | "import-legacy" | "export"): string[];
+  /**
+   * The indices of the editor-spelling `formulas` that Excel must read as
+   * dynamic arrays, ascending: those whose result is an array, and those
+   * that read a range as an array where Excel's legacy evaluation would
+   * intersect it, such as `=SUM(A1:A3*B1:B3)`. Each is read without a
+   * workbook, so a name never counts.
    */
   arrayFormulas(formulas: string[]): Uint32Array;
   /** Whether the engine's lexer reads all of `formula`; `copy` changes nothing in text it cannot read. */
@@ -48,7 +56,7 @@ export function withXlsxFormulaEngine<T>(use: (formulas: XlsxFormulaEngine) => T
       convert: (formulas, direction) =>
         direction === "export"
           ? formulasToXlsx(engine, formulas)
-          : formulasFromXlsx(engine, formulas),
+          : formulasFromXlsx(engine, formulas, direction === "import-legacy"),
       arrayFormulas: (formulas) => arrayFormulaIndices(engine, formulas),
       lexes: (formula) => formulaLexes(engine, formula),
       copy: (formula, row_delta, col_delta) =>

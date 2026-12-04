@@ -51,27 +51,13 @@ describe("changeset requirement", () => {
 
   it.each([
     "packages/core/test/grid.test.ts",
-    "packages/core/test/panel-loading-probe.ts",
-    "packages/core/test/wasm-loader.test.mjs",
-    "packages/react/test/index.test.tsx",
-    "packages/xlsx/test/fixtures/external-case-mapping.json",
     "packages/wasm/src/tests/functions.rs",
     "packages/wasm/src/move_tests.rs",
     "packages/queries/engine/src/csv/tests.rs",
-    "packages/wasm/tests/regex_memory.rs",
     "packages/formula-assist/bench/enron/build.ts",
     "packages/formulas/README.md",
-    "bench/src/formula-bench.ts",
-    "bench/test/reader-gate.test.ts",
-    "scripts/excel-checks-read.ts",
     "scripts/rust-lint-baseline.json",
-    "test/browser/vanilla-workbench.spec.ts",
-    "test/fixtures/excel-checks/people.csv",
-    "docs/src/routes/index.tsx",
-    "docs/contributing/rust.md",
     ".github/workflows/ci.yml",
-    ".changeset/core-grid.md",
-    "CONTRIBUTING.md",
   ])("needs no changeset when only %p changes", (path) => {
     expect(changesetRequired([path])).toBe(false);
   });

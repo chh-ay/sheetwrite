@@ -133,13 +133,13 @@ it("computes a dashboard pivot without cells, equal to the same pivot on a works
   };
 
   expect(cells("dash", "on-dashboard")).toEqual([
-    "Region",
+    "Row Labels",
     "Sum of Amount",
     "East",
     4,
     "West",
     2,
-    "Total",
+    "Grand Total",
     6,
   ]);
   expect(cells("dash", "on-dashboard")).toEqual(cells("data", "on-sheet"));
@@ -166,10 +166,10 @@ it("shows the pivot result as a table in the dashboard view", async () => {
     [...row.children].map((cell) => cell.textContent),
   );
   expect(rows).toEqual([
-    ["Region", "Sum of Amount"],
+    ["Row Labels", "Sum of Amount"],
     ["East", "4"],
     ["West", "2"],
-    ["Total", "6"],
+    ["Grand Total", "6"],
   ]);
 });
 
@@ -338,10 +338,10 @@ async function with_slicer(read_only = false) {
 
 it("filters the dashboard pivot by a slicer as a saved change, and undo clears it", async () => {
   const { grid, press, body } = await with_slicer();
-  expect(body()).toEqual(["East", 4, "West", 2, "Total", 6]);
+  expect(body()).toEqual(["East", 4, "West", 2, "Grand Total", 6]);
 
   press("West");
-  expect(body()).toEqual(["West", 2, "Total", 2]);
+  expect(body()).toEqual(["West", 2, "Grand Total", 2]);
   expect(grid.store.getWorkbook().sheets[1]?.dashboard?.items[1]).toMatchObject({
     selected: ["West"],
   });
@@ -349,7 +349,7 @@ it("filters the dashboard pivot by a slicer as a saved change, and undo clears i
   expect(grid.getPivots("dash")[0]?.filters).toBeUndefined();
 
   grid.undo();
-  expect(body()).toEqual(["East", 4, "West", 2, "Total", 6]);
+  expect(body()).toEqual(["East", 4, "West", 2, "Grand Total", 6]);
 });
 
 it("builds the dashboard once for a slicer choice", async () => {
@@ -370,7 +370,7 @@ it("builds the dashboard once for a slicer choice", async () => {
     (node) => node instanceof Element && node.classList.contains("sheetwrite-dashboard-grid"),
   );
   expect(builds).toHaveLength(1);
-  expect(body()).toEqual(["West", 2, "Total", 2]);
+  expect(body()).toEqual(["West", 2, "Grand Total", 2]);
   // The build in the page is the one that shows the choice.
   expect(builds[0]?.isConnected).toBe(true);
   const west = [...root.querySelectorAll(".sheetwrite-dashboard-slicer-value")].find(
@@ -383,7 +383,7 @@ it("filters only a read-only viewer's own view, without a document change", asyn
   const { grid, press, body } = await with_slicer(true);
 
   press("East");
-  expect(body()).toEqual(["East", 4, "Total", 4]);
+  expect(body()).toEqual(["East", 4, "Grand Total", 4]);
   expect(grid.store.getWorkbook().sheets[1]?.dashboard?.items[1]).not.toHaveProperty("selected");
 });
 
@@ -547,9 +547,9 @@ it("passes each dashboard item's current values to the XLSX export", async () =>
   const items = passed?.find((entry) => entry.sheet === "dash")?.items;
   expect(items?.find((item) => item.id === "sales")?.cells).toEqual([
     ["By region"],
-    ["Region", "Sum of Amount"],
+    ["Row Labels", "Sum of Amount"],
     ["West", 2],
-    ["Total", 2],
+    ["Grand Total", 2],
   ]);
   expect(items?.find((item) => item.id === "region")?.cells).toEqual([["Region"], ["West"]]);
   const chart = items?.find((item) => item.chart !== undefined)?.chart;

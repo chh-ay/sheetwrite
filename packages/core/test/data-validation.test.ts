@@ -206,7 +206,7 @@ describe("Data Validation command", () => {
     grid.actions.dataValidation();
     const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
     expect(dialog.querySelector(".sheetwrite-dialog-title")?.textContent).toBe("Data Validation");
-    const [allow] = [...dialog.querySelectorAll("select")];
+    const [allow] = [...dialog.querySelectorAll<HTMLButtonElement>("[role=combobox]")];
     if (!allow) throw new Error("expected the Allow box");
     allow.value = "list";
     allow.dispatchEvent(new Event("change"));

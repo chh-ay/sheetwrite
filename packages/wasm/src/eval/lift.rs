@@ -29,7 +29,7 @@ const LAST_ARGUMENT_BIT: usize = u8::BITS as usize - 1;
 /// The arguments of a function that take one value: bit `i` for argument
 /// `i`, and the highest bit for that argument and every later one.
 #[derive(Clone, Copy)]
-pub(super) struct ValueArgs(u8);
+pub(crate) struct ValueArgs(u8);
 
 impl ValueArgs {
     /// No argument: the function is never lifted.
@@ -53,7 +53,7 @@ impl ValueArgs {
     }
 
     /// Whether the argument at `index` takes one value.
-    pub(super) const fn takes(self, index: usize) -> bool {
+    pub(crate) const fn takes(self, index: usize) -> bool {
         let bit = if index < LAST_ARGUMENT_BIT {
             index
         } else {
@@ -95,7 +95,7 @@ const LOOKUP_ARGS: ValueArgs = ValueArgs::at(&[0, 2, 3]);
         reason = "the full engine's arm calls a family's declaration through a function pointer, which a const fn cannot"
     )
 )]
-pub(super) fn value_args(func: Func) -> ValueArgs {
+pub(crate) fn value_args(func: Func) -> ValueArgs {
     match func {
         #[cfg(feature = "analysis")]
         Func::Analysis(id) => (super::analysis::family(id).value_args)(id),

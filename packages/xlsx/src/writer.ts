@@ -44,7 +44,7 @@ import {
   type XlsxCodecContext,
 } from "./resources.js";
 import { StylesRegistry } from "./styles.js";
-import { quotedSheet, type SpillOutput } from "./writer-cells.js";
+import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
 import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { writeZip, zipChunks, type ZipPart } from "./zip.js";
@@ -88,22 +88,26 @@ export interface WorkbookWriteHook {
   readonly externalBooks?: readonly string[];
   /**
    * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`;
-   * the writer wraps them in `<pivotCaches>` and `<externalReferences>`.
+   * the writer wraps them in `<pivotCaches>` and `<externalReferences>`, and
+   * writes `extensions`, whole `<ext>` elements, in the workbook `<extLst>`.
    */
   workbookXml?(ids: readonly string[]): {
     pivotCaches?: readonly string[];
     externalReferences?: readonly string[];
+    extensions?: readonly string[];
   };
+  /** Called for every written sheet; `firstTableId` is the part id of its first table. */
   sheet?(
     sheet: SheetSnapshot,
-    part: { sheetNumber: number; name: string },
+    part: { sheetNumber: number; name: string; firstTableId: number },
   ):
     | {
         relationships?: readonly ExtraRelationship[];
         beforeLegacyDrawing?(ids: readonly string[]): string;
+        /** Whole `<ext>` elements for the worksheet `<extLst>`. */
+        extensions?(ids: readonly string[]): readonly string[];
       }
     | undefined;
-  /** Rows are sorted, unique, and consumed only once; used by store-backed table export. */
   cellRows?(sheet: SheetSnapshot): Iterable<{ row: number; cells: readonly AbsoluteCell[] }>;
   /**
    * Add charts to the sheet's kept drawing and return true. A worksheet has at
@@ -294,6 +298,7 @@ function workbook_xml(
   context: XlsxCodecContext,
   pivot_caches: readonly string[],
   external_references: readonly string[],
+  extensions: readonly string[],
 ): Uint8Array {
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -369,6 +374,8 @@ function workbook_xml(
   xml.append(`<calcPr fullCalcOnLoad="1"${iteration_attributes(snapshot)} forceFullCalc="1"/>`);
   // CT_Workbook places `<pivotCaches>` directly after `<calcPr>`.
   if (pivot_caches.length > 0) xml.append(`<pivotCaches>${pivot_caches.join("")}</pivotCaches>`);
+  // CT_Workbook ends with `<extLst>`.
+  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
   xml.append("</workbook>");
   return xml.finish();
 }
@@ -403,6 +410,8 @@ export interface EngineContent {
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
   /** The installed spills of each worksheet, by sheet; Excel keeps their values in the covered cells. */
   readonly spills?: ReadonlyMap<SheetId, readonly SpillOutput[]>;
+  /** The current value of each worksheet formula, by sheet; Excel caches them in `<v>`. */
+  readonly formulaValues?: ReadonlyMap<SheetId, readonly FormulaValue[]>;
 }
 
 /**
@@ -506,6 +515,7 @@ function* write_workbook_parts(
         dashboard?.charts ?? worksheet_pivot_charts(sheet, content, pivots?.nativeIds),
         content.filteredRows?.get(sheet.id),
         content.spills?.get(sheet.id),
+        content.formulaValues?.get(sheet.id),
       );
     }
     const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
@@ -579,7 +589,8 @@ function* write_workbook_parts(
   for (const named of snapshot.workbook.namedRanges ?? []) {
     if (named.range === undefined) links.fileFormula(context.formulas?.get(named.formula) ?? "");
   }
-  const external_references = [...(hook?.workbookXml?.(extra_ids).externalReferences ?? [])];
+  const workbook_extra = hook?.workbookXml?.(extra_ids);
+  const external_references = [...(workbook_extra?.externalReferences ?? [])];
   for (const [index, link] of links.written.entries()) {
     const id = `rId${metadata_number + 2 + extra_ids.length + pivot_ids.length + index}`;
     const name = `externalLinks/sheetwriteLink${index + 1}.xml`;
@@ -594,7 +605,7 @@ function* write_workbook_parts(
     external_references.push(`<externalReference r:id="${id}"/>`);
   }
   const pivot_caches = [
-    ...(hook?.workbookXml?.(extra_ids).pivotCaches ?? []),
+    ...(workbook_extra?.pivotCaches ?? []),
     ...(pivots?.pivotCaches(pivot_ids) ?? []),
   ];
   if (dynamic_arrays) {
@@ -616,6 +627,7 @@ function* write_workbook_parts(
       context,
       pivot_caches,
       external_references,
+      workbook_extra?.extensions ?? [],
     ),
   };
   yield {

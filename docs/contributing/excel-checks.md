@@ -1,6 +1,6 @@
 # Excel checks
 
-Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420), the status bar's totals (#1438) and formula coercion that Microsoft's function pages don't state can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
+Some behavior of Sorting (#353), table relationships (#229), saved queries (#227), number formats (#433, #799), external links (#226), measures (#230), dashboards (#231), multi-level category labels (#501), the series of an inserted chart (#1420), the status bar's totals (#1438), the default PivotTable style (#1462), implicit intersection (`@`) and formula coercion that Microsoft's function pages don't state can only be confirmed in desktop Excel. Sheetwrite wrote every input file below; none of them was saved by Excel. `scripts/excel-check-fixtures.ts` writes the input files of checks 7, 10 to 16 with the full engine, through the same XLSX export a user runs. Run the checks in one sitting with Microsoft 365 Excel for Windows or Mac, en-US locale.
 
 For each check, save the result file under the name given and attach it to the issue in a comment. A test then compares the file with Sheetwrite's result. When a result differs from the expected one, also write down what Excel showed.
 
@@ -28,7 +28,12 @@ For each check, save the result file under the name given and attach it to the i
 | 20 | #1420 | sheet `20 Chart from range` of `excel-checks-0.7.0.xlsx` | `excel-checks-0.7.0-excel.xlsx` |
 | 21 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
 | 22 | #1438 | none; type the values into a new workbook | none; record what Excel shows |
+| 23 | none | `excel-checks-0.7.0.xlsx`, then a new workbook | `cached-values-excel.xlsx` |
+| 24 | #1462 | none; type the values into a new workbook | none; record what Excel shows |
 | 25 | none | sheet `25 Coercion` of `excel-checks-0.7.0.xlsx`, then a new workbook | `excel-checks-0.7.0-excel.xlsx`; record whether Excel refuses each formula of step 2 |
+| 26 | #1480 | none; build it in Excel as the steps say | `slicers-excel.xlsx`, then record what Excel shows for `slicers-sheetwrite.xlsx` |
+| 27 | #1480 | none; build it in Excel as the steps say | `query-table-excel.xlsx`, then record what Excel shows for `query-table-sheetwrite.xlsx` |
+| 28 | none | a workbook you export from Sheetwrite | `implicit-intersection-excel.xlsx` |
 
 ## All checks in one workbook
 
@@ -37,6 +42,19 @@ For each check, save the result file under the name given and attach it to the i
 Open the file in Excel, do the steps, save it as `excel-checks-0.7.0-excel.xlsx` and attach it to the release tracker. `bun scripts/excel-checks-read.ts excel-checks-0.7.0-excel.xlsx` then prints Sheetwrite's answer against Excel's for each check. It also compares the sort state, data model, links, query and charts Excel saved with the ones Sheetwrite writes, and imports the saved file with Sheetwrite where a check says what the import must keep.
 
 The workbook leaves out the steps that need a second file or a reopened workbook: check 8's look at the Power Query editor and its reopen, check 10's update from `Budget.xlsx` (steps 5 to 7), and check 15's PivotChart Refresh. Check 6 needs Excel for Windows.
+
+## The compatibility checks in Excel
+
+The expected values of the compatibility checks, which the Evidence vault on the interoperability showcase counts, come from Sheetwrite's own check generator (`scripts/conformance/generate.ts`), not from Excel. A pass shows that Sheetwrite agrees with the generator's reading of the cited source. This workbook records what Excel answers for the same formulas.
+
+`bun run compatibility:excel:workbook` writes `excel-formula-checks.xlsx` through Sheetwrite's XLSX export. Each formula check that applies has its own sheet, `Case0001` on, with its inputs and its formula in the cells the check names, so a formula such as `ROW(A2)=2` reads the same cells as in Sheetwrite's run. The first sheet, `Checks`, lists each check: its ID, its sheet, its inputs, its formula as text, the expectation the generator wrote, and an "Excel result" formula that reads the check's cell. The file holds no results, and it asks Excel to calculate the whole workbook when it opens. It leaves out the checks that call `SHEET`, because they expect their sheet to be the first one, and the command lists them.
+
+1. Close every other workbook. All open workbooks use the calculation settings of the first one Excel opens ([How Excel determines the current mode of calculation](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/current-mode-of-calculation)), and four checks need this workbook's iterative calculation.
+2. Open `excel-formula-checks.xlsx` in Microsoft 365 Excel for Windows or Mac, en-US locale. If it opens in Protected View, select **Enable Editing**, so that Excel calculates it.
+3. Wait until the status bar no longer shows **Calculating**. Every row of the "Excel result" column then shows a value.
+4. Save it as `excel-formula-checks-excel.xlsx`, in the Excel Workbook format, and attach it to the release tracker.
+
+`bun run compatibility:excel:read excel-formula-checks-excel.xlsx` reads the result Excel saved in each check's cell. It refuses a file that Excel did not save, or saved before calculating. It finds each check by the ID and formula on the `Checks` sheet, so a file written for an older test set still records the checks that did not change, and it lists the others. It prints each check whose Excel result differs from Sheetwrite's result or from the generated expectation, with the three values, and writes Excel's results as an `excel-desktop` capture to `test-results/conformance/`. Excel's text for the date check comes from `TEXT` with the check's number format, because a file holds no displayed text.
 
 ## 1. Sort order (#353)
 
@@ -340,6 +358,26 @@ Microsoft's pages do not say what the status bar shows when a selected cell hold
 
 Record every total the status bar shows after each step.
 
+## 23. Cached formula values and circular references
+
+Excel writes each formula's last result in the file as the cell's cached value, which Protected View, file previews and readers that don't calculate show ([Protected View](https://support.microsoft.com/en-us/office/what-is-protected-view-d6f09ac7-e6b9-4495-8e43-2bbcdbcb6653)). Sheetwrite's export now writes them too. Microsoft's pages say a circular reference shows 0 or the last calculated value ([circular references](https://support.microsoft.com/en-us/office/remove-or-allow-a-circular-reference-8540bd0f-6e97-4483-bcf7-1b49cd50d123)), but not what Excel saves for it. Sheetwrite shows `#CYCLE!` and saves 0, with no error.
+
+1. Download `excel-checks-0.7.0.xlsx` from the release tracker and open it, so Excel opens it in Protected View. Sheetwrite: before **Enable Editing**, every formula cell shows the value it showed in Sheetwrite, not a blank.
+2. In a new workbook, type `=A1+1` in A1 and close the circular-reference warning. Type `=1/0` in B1 and `=1=1` in C1. Save as `cached-values-excel.xlsx`.
+3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Sheetwrite writes `<c r="A1"><f>A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`.
+
+Record what step 1 shows and the three cells Excel wrote in step 3.
+
+## 24. The default PivotTable style (#1462)
+
+Sheetwrite draws every pivot in `PivotStyleLight16` and takes it to be Excel's default for a new PivotTable ([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)). Its fills are Accent 1 Lighter 80 % (`#dae3f3` on white), its lines Accent 1 Lighter 40 % (`#8faadc`), and each compact row field is indented one level. Check in a new workbook:
+
+1. Type `Date`, `Region`, `Units` in A1:C1 and the rows `2025-01-01, East, 1`, `2025-01-01, West, 2` and `2025-02-01, East, 3` under them. Insert a PivotTable of A1:C4 at E1 with Date and Region in Rows and Sum of Units in Values.
+2. On PivotTable Design, hover the highlighted style in the gallery. Sheetwrite: `Light Blue, Pivot Style Light 16`, with Row Headers and Column Headers checked and both Banded options clear.
+3. Write down the fill and border colours of the header row and the Grand Total row, which rows are bold, and the indent of the Region labels (Format Cells › Alignment › Indent). Sheetwrite: header row and Grand Total row filled `#dae3f3`, a `#8faadc` line under the header row and over the Grand Total row; the date rows and Grand Total bold; the Region labels one level in.
+
+Record what Excel shows after each step.
+
 ## 25. Coercion the function pages don't state
 
 Microsoft's pages for VALUE, TEXT, WEEKNUM, LARGE, PERCENTILE.INC, LOOKUP, N and T don't say what these formulas give, and the compatibility checks of `scripts/conformance/generate.ts` assume Sheetwrite's answers. G9 is empty, H9 holds the text `2`, and I9:I10 hold 1 and 2.
@@ -359,3 +397,62 @@ Microsoft's pages for VALUE, TEXT, WEEKNUM, LARGE, PERCENTILE.INC, LOOKUP, N and
 
 Record any row whose "Same?" is FALSE, and what Excel did in step 2.
 
+## 26. Excel slicers and timelines after a Sheetwrite save (#1480)
+
+Microsoft's pages describe [slicers](https://support.microsoft.com/en-us/office/use-slicers-to-filter-data-249f966b-a9d5-4b0f-b31a-12651785d29d) and [timelines](https://support.microsoft.com/en-us/office/create-a-pivottable-timeline-to-filter-dates-d3956083-01be-408c-906d-6b140a5a8e18), but not what Excel does with a file that another application saved again. Sheetwrite keeps them as parts and renumbers the tables and sheets they name ([Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines)). Sheetwrite cannot write a slicer itself, so this check starts in Excel:
+
+1. In a new workbook, type `Region`, `Date` and `Amount` in A1:C1, and in A2:C5 `North`, `1/5/2026`, `10`; `South`, `2/9/2026`, `20`; `North`, `3/14/2026`, `30`; `East`, `4/2/2026`, `40`. Select A1:C5 and select **Insert › Table**.
+2. Select **Table Design › Insert Slicer**, check `Region`, and select North in the slicer.
+3. Select the table and **Insert › PivotTable** on a new worksheet. Put `Region` in Rows and `Amount` in Values. Right-click a value and select **Show Values As › % of Grand Total**: Sheetwrite keeps such a PivotTable as a part, and it drops a slicer over a PivotTable that it writes anew.
+4. Select the PivotTable, select **PivotTable Analyze › Insert Timeline** and check `Date`, then **PivotTable Analyze › Insert Slicer** and check `Region`. Select South in that slicer.
+5. Move Sheet1 after the PivotTable sheet, so Excel's sheet numbers change in the Sheetwrite copy. Save as `slicers-excel.xlsx` and close it.
+6. From the repository root, run `bun run build`, then:
+   ```sh
+   bun -e 'import { readFileSync, writeFileSync } from "node:fs"; import { fromXlsxWorkbook, initSheetwrite, toXlsxWorkbook } from "./packages/core/dist/index.js"; import { xlsxAddon } from "./packages/xlsx/dist/index.js"; await initSheetwrite({ addons: [xlsxAddon()] }); const onWarning = (w) => console.log(w.code, w.message); const [input, output] = process.argv.slice(1); writeFileSync(output, await toXlsxWorkbook(await fromXlsxWorkbook(readFileSync(input), { onWarning }), { onWarning }));' slicers-excel.xlsx slicers-sheetwrite.xlsx
+   ```
+7. Open `slicers-sheetwrite.xlsx` in Excel. Select East in the table's slicer, then select a month in the timeline.
+
+Expected (Sheetwrite's answer):
+
+- Step 6 prints no warning that names a slicer or a timeline.
+- Excel opens the file without a repair message.
+- Both slicers and the timeline are where step 5 left them, with North and South selected; the table shows the North rows only.
+- In step 7, the table shows the East row only, and the PivotTable shows the month the timeline selects.
+
+Record what differs, and attach `slicers-excel.xlsx`.
+
+## 27. A query table after a Sheetwrite save (#1480)
+
+Microsoft's pages say a query table refreshes from its connection ([Refresh an external data connection](https://support.microsoft.com/en-us/office/refresh-an-external-data-connection-in-excel-1524175f-777a-48fc-8fc7-c8514b984440)). Sheetwrite keeps the query table's part and the connections and writes the table as a query table again ([Query tables](/docs/import-export/kept-parts-and-round-trips/#query-tables)); without a Power Query codec, it also keeps the query's M unchanged.
+
+1. Save `test/fixtures/excel-checks/people.csv` from the `develop` branch on your computer. In a new workbook, select **Data › From Text/CSV**, choose it and select **Load**.
+2. Save as `query-table-excel.xlsx` and close it.
+3. Run the command of check 26, step 6, with `query-table-excel.xlsx query-table-sheetwrite.xlsx`.
+4. Open `query-table-sheetwrite.xlsx` in Excel. Change a value in `people.csv`, save it, and select **Data › Refresh All**.
+
+Expected (Sheetwrite's answer):
+
+- Excel opens the file without a repair message.
+- **Data › Queries & Connections** lists `people`, and selecting a cell of the table shows the **Query** tab.
+- In step 4, the table shows the changed value.
+
+Record what differs, and attach `query-table-excel.xlsx`.
+
+## 28. Implicit intersection (`@`)
+
+Microsoft documents where Excel shows `@` in a formula without dynamic-array metadata for ranges, INDEX, OFFSET and user-defined functions ([implicit intersection operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)), and lists the functions that can return ranges or arrays ([Excel functions that return ranges or arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)). It does not say what Excel shows for an array constant or for ROW of a range in such a formula, or what it writes for `@` before a defined name of several cells. Sheetwrite reads a legacy formula as described in [implicit intersection in XLSX files](/docs/features/formulas/operators/#implicit-intersection-in-xlsx-files).
+
+1. In a Sheetwrite grid, type `1` to `5` in A1:A5 and define the name `Prices` for A1:A5.
+2. Type these formulas in column B and export the workbook as XLSX. Sheetwrite writes each one as the third column says.
+
+   | Cell | Formula | Written as | Sheetwrite shows |
+   |---|---|---|---|
+   | B2 | `=@A1:A5` | `<f>A1:A5</f>` | `2` |
+   | B3 | `=@Prices` | `<f>_xlfn.SINGLE(Prices)</f>` | `3` |
+   | B4 | `=@{10,20,30}` | `<f>{10,20,30}</f>` | `10` |
+   | B5 | `=@ROW(C1:C3)` | `<f>ROW(C1:C3)</f>` | `1` |
+   | B6 | `=SUM(A1:A3*A3:A5)` | a dynamic array, `cm="1"` | `26` |
+
+3. Open the file in Excel. Expected: B2 to B5 show the formulas with `@` as Sheetwrite does, and B6 shows `=SUM(A1:A3*A3:A5)` without `@` or braces, with the same values. Record each formula and value that differs.
+4. In Excel, type `=@Prices` in B8 and save as `implicit-intersection-excel.xlsx`. Record the `<f>` of B8 in `xl/worksheets/sheet1.xml`.
+5. Import the saved file in Sheetwrite. Expected: B2 to B6 come back as Excel showed them. If Excel wrote B8 as `<f>Prices</f>`, Sheetwrite reads it as `=Prices`, which spills: the formula text does not tell that `Prices` refers to several cells. Record what Sheetwrite shows for B8.
