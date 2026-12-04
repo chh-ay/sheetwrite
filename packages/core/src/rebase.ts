@@ -1,5 +1,6 @@
 import { remapFormulaA1Refs } from "./a1.js";
 import { chartTouchesSheet } from "./chart-definition.js";
+import { mapPredicateFormulas } from "./conditional-format.js";
 import { boxesOverlap } from "./dashboard.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { decodeRestoreBlock, encodeRestoreBlock } from "./restore-block.js";
@@ -685,12 +686,14 @@ function transform_direct_target(
           if (!mapped && original_sheet === change.sheet)
             return overlapping_structure(operation.op);
           if (mapped) rule.range = mapped;
-          if (original_sheet === change.sheet && rule.when.kind === "formula") {
-            rule.when.source = remapFormulaA1Refs(rule.when.source, change.axis, {
-              kind: "shift",
-              at: change.at,
-              delta: change.kind === "insert" ? change.count : -change.count,
-            });
+          if (original_sheet === change.sheet) {
+            rule.when = mapPredicateFormulas(rule.when, (source) =>
+              remapFormulaA1Refs(source, change.axis, {
+                kind: "shift",
+                at: change.at,
+                delta: change.kind === "insert" ? change.count : -change.count,
+              }),
+            );
           }
         }
       }

@@ -13,8 +13,25 @@ const DESCENDING: f64 = 1.0;
 const NO_NAME: f64 = -1.0;
 const ROW_TOTALS: u32 = 1;
 const COLUMN_TOTALS: u32 = 1 << 1;
+/// Test-only flags, sent as each level's options: subtotals on every
+/// level, and tabular rather than compact form.
 const SUBTOTALS: u32 = 1 << 2;
 const TABULAR: u32 = 1 << 3;
+
+/// Wire bits of one axis level (see `LevelOptions::from_bits`).
+const LEVEL_OUTLINE: u32 = 1;
+const LEVEL_TABULAR: u32 = 2;
+const LEVEL_SUBTOTAL: u32 = 1 << 2;
+const LEVEL_SUBTOTAL_TOP: u32 = 1 << 3;
+const LEVEL_REPEAT_LABELS: u32 = 1 << 4;
+const LEVEL_BLANK_AFTER: u32 = 1 << 5;
+/// Bits of the output options' flags.
+const OUTPUT_VALUES_ON_ROWS: u32 = 1;
+const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
+/// A worksheet pivot's report filter rows.
+const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
+/// A Σ Values position past every field: innermost.
+const VALUES_INNERMOST: usize = u16::MAX as usize;
 
 /// Aggregation codes of a value field.
 pub(super) const SUM: u32 = 0;
@@ -30,6 +47,7 @@ const STATUS_ERROR: usize = 0;
 const STATUS_ANCHOR: std::ops::Range<usize> = 1..3;
 const STATUS_ROWS: usize = 3;
 const STATUS_COLS: usize = 4;
+const STATUS_HEADER_ROWS: usize = 5;
 
 /// The fixture's source fields.
 const REGION: usize = 0;
@@ -52,8 +70,8 @@ pub(super) type FirstValueFilter = (usize, u32, f64);
 /// ...(field, nValues, ...(kind, value)), nSort, ...(axis, field,
 /// descending), flags, nLabelFilters, ...(field, op, kind, value, kind,
 /// value), nValueFilters, ...(field, slot, op, first, second), calculations,
-/// nDateFilters, ...(field, start, end)]`. The source is a range from A1
-/// whose row 0 holds the field headers; every value field reads
+/// nDateFilters, ...(field, start, end), ...output options]`. The source is a
+/// range from A1 whose row 0 holds the field headers; every value field reads
 /// `value_field` without a custom name.
 pub(super) struct PivotPayload<'a> {
     /// Index of the pivot id in the strings sent alongside.
@@ -81,6 +99,12 @@ pub(super) struct PivotPayload<'a> {
     pub(super) calculations: &'a [f64],
     /// Date filters: `(field, first day, last day)`.
     pub(super) date_filters: &'a [DateRange],
+    /// Each row level's option bits; empty takes them from `flags`.
+    pub(super) row_levels: &'a [u32],
+    /// Σ Values on the rows, at this position among the row fields.
+    pub(super) values_on_rows: Option<usize>,
+    /// String slots of the empty-cell and error captions, or `NO_NAME`.
+    pub(super) captions: [f64; 2],
 }
 
 /// A date filter on the wire: `(field, first day, last day)`.
@@ -109,6 +133,9 @@ impl Default for PivotPayload<'_> {
             value_filters: &[],
             calculations: &NO_CALCULATIONS,
             date_filters: &[],
+            row_levels: &[],
+            values_on_rows: None,
+            captions: [NO_NAME; 2],
         }
     }
 }
@@ -150,7 +177,7 @@ impl PivotPayload<'_> {
             numbers.extend([SORT_ROWS, field as f64, DESCENDING]);
         }
 
-        numbers.push(f64::from(self.flags));
+        numbers.push(f64::from(self.flags & (ROW_TOTALS | COLUMN_TOTALS)));
 
         numbers.push(self.label_filters.len() as f64);
         for &(field, op, first, second) in self.label_filters {
@@ -167,8 +194,71 @@ impl PivotPayload<'_> {
         for &(field, start, end) in self.date_filters {
             numbers.extend([field as f64, start, end]);
         }
+        self.push_output_options(&mut numbers);
         numbers
     }
+
+    /// The output options: the levels `flags` or `row_levels` name, the
+    /// captions, and no custom names or collapsed items.
+    fn push_output_options(&self, numbers: &mut Vec<f64>) {
+        let level = level_bits(self.flags);
+        let output_flags = OUTPUT_FIELD_HEADERS
+            | OUTPUT_REPORT_FILTER_ROWS
+            | if self.values_on_rows.is_some() {
+                OUTPUT_VALUES_ON_ROWS
+            } else {
+                0
+            };
+        let position = self.values_on_rows.unwrap_or(VALUES_INNERMOST);
+        numbers.extend([
+            f64::from(output_flags),
+            position as f64,
+            f64::from(level & LEVEL_TABULAR),
+        ]);
+        numbers.extend(self.captions);
+        numbers.extend([NO_NAME, NO_NAME]);
+        if self.row_levels.is_empty() {
+            numbers.extend(self.rows.iter().map(|_| f64::from(level)));
+        } else {
+            numbers.extend(self.row_levels.iter().map(|&bits| f64::from(bits)));
+        }
+        numbers.extend(self.columns.iter().map(|_| f64::from(level)));
+        numbers.extend([0.0, 0.0, 0.0]);
+    }
+}
+
+/// The option bits of every level of a pivot with the test-only `flags`:
+/// compact form with subtotals on top, or tabular form, with or without
+/// subtotals.
+const fn level_bits(flags: u32) -> u32 {
+    let form = if flags & TABULAR != 0 {
+        LEVEL_TABULAR
+    } else {
+        LEVEL_SUBTOTAL_TOP
+    };
+    form | if flags & SUBTOTALS != 0 {
+        LEVEL_SUBTOTAL
+    } else {
+        0
+    }
+}
+
+/// The wire output options of a pivot with `rows` and `columns` fields and
+/// the test-only `flags`, for tests that build the rest of the payload.
+pub(super) fn output_options(rows: usize, columns: usize, flags: u32) -> Vec<f64> {
+    let level = f64::from(level_bits(flags));
+    let mut numbers = vec![
+        f64::from(OUTPUT_FIELD_HEADERS | OUTPUT_REPORT_FILTER_ROWS),
+        f64::from(u16::MAX),
+        f64::from(level_bits(flags) & LEVEL_TABULAR),
+        NO_NAME,
+        NO_NAME,
+        NO_NAME,
+        NO_NAME,
+    ];
+    numbers.extend(std::iter::repeat_n(level, rows + columns));
+    numbers.extend([0.0, 0.0, 0.0]);
+    numbers
 }
 
 /// The fixture pivot: regions down, quarters across and one sales value field
@@ -225,11 +315,27 @@ fn spill_status() -> u32 {
 }
 
 /// The aggregate updates and output cell reads that `edit` costs the fixture
-/// SUM pivot, for each size in [`WORK_FIXTURE_ROWS`].
-fn edit_work(edit: impl Fn(&mut CellStore, usize)) -> [(usize, usize); 2] {
+/// SUM pivot with `value_filters`, for each size in [`WORK_FIXTURE_ROWS`].
+fn edit_work(
+    value_filters: &[FirstValueFilter],
+    edit: impl Fn(&mut CellStore, usize),
+) -> [(usize, usize); 2] {
     WORK_FIXTURE_ROWS.map(|rows| {
         let (mut store, source, output) = fixture(rows);
-        install(&mut store, source, output, rows, &[SUM]);
+        let payload = PivotPayload {
+            value_filters,
+            ..fixture_pivot(source, rows, &[SUM])
+        };
+        assert!(
+            store.set_pivots(output, &payload.numbers(), vec!["pivot".into()]),
+            "the pivot installs"
+        );
+        store.recompute(output);
+        assert_eq!(
+            store.pivot_status(output)[STATUS_ERROR],
+            0,
+            "the pivot computes"
+        );
         let updates = store.pivot_aggregate_updates(output, 0);
         let reads = store.pivot_output_reads(output, 0);
 
@@ -245,10 +351,11 @@ fn edit_work(edit: impl Fn(&mut CellStore, usize)) -> [(usize, usize); 2] {
 
 #[test]
 fn pivot_edit_work_does_not_grow_with_source_rows() {
-    let sales_edit = edit_work(|store, source| store.set_number(source, 6, SALES, 106.0, 0));
+    let sales = |store: &mut CellStore, source| store.set_number(source, 6, SALES, 106.0, 0);
+    let sales_edit = edit_work(&[], sales);
     // Row 1 is the first member, so the label row, of region 1 and quarter 1;
     // both groups keep other rows that must name them without a rebuild.
-    let key_edit = edit_work(|store, source| {
+    let key_edit = edit_work(&[], |store, source| {
         store.set_number(source, 1, REGION, 0.0, 0);
         store.set_number(source, 1, QUARTER, 0.0, 0);
     });
@@ -311,7 +418,16 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         // A rebuild would restart the count below the first build's.
         let updates = store.pivot_aggregate_updates(output, 0);
         assert!(updates > built, "{case}: no rebuild");
-        assert_eq!(shown(&store, output, 4, 4), total, "{case}: grand total");
+        // A keep-list adds report filter rows above the pivot, so find the
+        // grand total row by its label.
+        let total_row = (0..10)
+            .find(|&row| shown(&store, output, row, 0) == "Grand Total")
+            .expect("a grand total row");
+        assert_eq!(
+            shown(&store, output, total_row, 4),
+            total,
+            "{case}: grand total"
+        );
 
         let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
         let rebuilt = PivotPayload {
@@ -320,7 +436,7 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
         };
         assert!(fresh.set_pivots(fresh_output, &rebuilt.numbers(), vec!["pivot".into()]));
         fresh.recompute(fresh_output);
-        for row in 0..6 {
+        for row in 0..8 {
             for col in 0..5 {
                 assert_eq!(
                     shown(&store, output, row, col),
@@ -328,6 +444,38 @@ fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
                     "{case}: cell ({row}, {col})"
                 );
             }
+        }
+    }
+}
+
+/// Clear Filter on a slicer over a field off both axes removes a report
+/// filter: the output matches a pivot built without it.
+#[test]
+fn pivot_report_filter_removal_matches_a_fresh_pivot() {
+    const ROWS: usize = 60;
+    let from_11 = (11..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let (mut store, source, output) = fixture(ROWS);
+    let filtered = PivotPayload {
+        filters: &[(SALES, &from_11)],
+        ..fixture_pivot(source, ROWS, &[SUM])
+    };
+    assert!(store.set_pivots(output, &filtered.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+    let cleared = fixture_pivot(source, ROWS, &[SUM]);
+    assert!(store.set_pivots(output, &cleared.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+
+    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+    let built = fixture_pivot(fresh_source, ROWS, &[SUM]);
+    assert!(fresh.set_pivots(fresh_output, &built.numbers(), vec!["pivot".into()]));
+    fresh.recompute(fresh_output);
+    for row in 0..8 {
+        for col in 0..5 {
+            assert_eq!(
+                shown(&store, output, row, col),
+                shown(&fresh, fresh_output, row, col),
+                "cell ({row}, {col})"
+            );
         }
     }
 }
@@ -786,7 +934,7 @@ fn pivot_status_reports_no_output_when_a_source_cell_blocks_the_anchor() {
     store.recompute(output);
 
     let spill = spill_status();
-    assert_eq!(store.pivot_status(output), [spill, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(store.pivot_status(output), [spill, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(store.get_cell(output, 0, 0).num(), 5.0);
 
     // An empty anchor shows the error itself, so the engine owns that cell.
@@ -794,7 +942,7 @@ fn pivot_status_reports_no_output_when_a_source_cell_blocks_the_anchor() {
     store.set_number(output, 2, 1, 9.0, 0);
     store.recompute(output);
 
-    assert_eq!(store.pivot_status(output), [spill, 0, 0, 1, 1, 0, 0]);
+    assert_eq!(store.pivot_status(output), [spill, 0, 0, 1, 1, 0, 0, 0]);
     assert_eq!(
         store.get_cell(output, 0, 0).string().as_deref(),
         Some("#SPILL!")
@@ -1072,6 +1220,36 @@ fn compact_label(formula: &[Option<String>]) -> Option<String> {
     }
 }
 
+/// The tabular labels Excel shows for a `PIVOTBY` row: an outer key only on
+/// the first row of its block, and "<key> Total" in the key's own column
+/// for its subtotal. `previous` holds the last leaf row's keys.
+fn tabular_labels(
+    formula: &[Option<String>],
+    previous: &mut Vec<Option<String>>,
+) -> Vec<Option<String>> {
+    let mut labels = vec![None; formula.len()];
+    match formula
+        .iter()
+        .position(|cell| cell.as_deref() == Some("Total"))
+    {
+        Some(0) => labels[0] = Some("Total".into()),
+        Some(level) => {
+            let key = formula[level - 1].as_deref().unwrap_or_default();
+            labels[level - 1] = Some(format!("{key} Total"));
+        }
+        None => {
+            for col in 0..formula.len() {
+                let starts_block = previous.get(..=col) != Some(&formula[..=col]);
+                if starts_block || col + 1 == formula.len() {
+                    labels[col].clone_from(&formula[col]);
+                }
+            }
+            *previous = formula.to_vec();
+        }
+    }
+    labels
+}
+
 /// Requires the pivot of `case` to match a fresh build and, when the case
 /// has a `PIVOTBY` function, the formula's grid cell by cell.
 fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
@@ -1098,9 +1276,10 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
     let status = store.pivot_status(output);
     assert_eq!(status[STATUS_ERROR], 0, "{label}, {step}");
 
-    // The pivot's two header rows (captions, column keys) precede its
-    // data rows; PIVOTBY shows one header row.
-    let data_rows = status[STATUS_ROWS] as usize - 2;
+    // The report filter rows and the header rows (captions, column keys)
+    // precede the pivot's data rows; PIVOTBY shows one header row.
+    let header_rows = status[STATUS_HEADER_ROWS] as usize;
+    let data_rows = status[STATUS_ROWS] as usize - header_rows;
     let formula_rows = (1..LEVEL_SHEET_ROWS)
         .take_while(|&row| {
             (0..LEVEL_SHEET_COLS)
@@ -1115,10 +1294,10 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
 
     let pivot_label_cols = if case.tabular { depth } else { 1 };
     let value_cols = LEVEL_SHEET_COLS - depth;
-    // Pivot row 0 holds "Column Labels", row 1 the column keys; PIVOTBY
-    // without field headers shows only the keys.
+    // The last header row holds the column keys; PIVOTBY without field
+    // headers shows only the keys.
     for col in 0..value_cols {
-        let pivot = store.get_cell(output, 1, pivot_label_cols + col);
+        let pivot = store.get_cell(output, header_rows - 1, pivot_label_cols + col);
         let formula = store.get_cell(formula_sheet, 0, depth + col);
         assert_eq!(
             as_pivotby(pivot.string()),
@@ -1128,6 +1307,7 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
         assert_eq!(pivot.num(), formula.num(), "{label}, {step}, header {col}");
     }
 
+    let mut previous = Vec::new();
     for row in 0..data_rows {
         // Compact rows list the grand total last; PIVOTBY with totals
         // on top lists it first.
@@ -1149,17 +1329,17 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
             })
             .collect();
         let pivot_labels: Vec<_> = (0..pivot_label_cols)
-            .map(|col| as_pivotby(store.get_cell(output, row + 2, col).string()))
+            .map(|col| as_pivotby(store.get_cell(output, header_rows + row, col).string()))
             .collect();
         let expected = if case.tabular {
-            formula_labels
+            tabular_labels(&formula_labels, &mut previous)
         } else {
             vec![compact_label(&formula_labels)]
         };
         assert_eq!(pivot_labels, expected, "{label}, {step}, row {row} labels");
 
         for col in 0..value_cols {
-            let pivot = store.get_cell(output, row + 2, pivot_label_cols + col);
+            let pivot = store.get_cell(output, header_rows + row, pivot_label_cols + col);
             let formula = store.get_cell(formula_sheet, formula_row, depth + col);
             assert_eq!(
                 pivot.string(),
@@ -1981,4 +2161,323 @@ fn pivot_shows_values_as_calculates_fields_and_sorts_by_value() {
     let payload = sales_pivot(source, &[SALES_REGION], by_value);
     install_sales(&mut store, output, &payload, &["pivot"]);
     assert_eq!(column(&store, 0)[1..4], ["West", "East", "Grand Total"]);
+}
+
+/// One source row of Excel's report layouts: region, city (blank for
+/// North), sales and year.
+type LayoutRow = (&'static str, &'static str, f64, f64);
+
+const LAYOUT_ROWS: [LayoutRow; 4] = [
+    ("East", "Boston", 10.0, 2023.0),
+    ("East", "NYC", 20.0, 2024.0),
+    ("North", "", 5.0, 2024.0),
+    ("West", "LA", 30.0, 2025.0),
+];
+const LAYOUT_REGION: usize = 0;
+const LAYOUT_CITY: usize = 1;
+const LAYOUT_SALES: usize = 2;
+const LAYOUT_YEAR: usize = 3;
+
+fn layout_store() -> (CellStore, usize, usize) {
+    let mut store = CellStore::new();
+    let source = store.add_sheet(4, LAYOUT_ROWS.len() + 1);
+    let output = store.add_sheet(12, 30);
+    for (col, header) in ["Region", "City", "Sales", "Year"].into_iter().enumerate() {
+        store.set_string(source, 0, col, header, 0);
+    }
+    for (row, (region, city, sales, year)) in LAYOUT_ROWS.into_iter().enumerate() {
+        store.set_string(source, row + 1, LAYOUT_REGION, region, 0);
+        if !city.is_empty() {
+            store.set_string(source, row + 1, LAYOUT_CITY, city, 0);
+        }
+        store.set_number(source, row + 1, LAYOUT_SALES, sales, 0);
+        store.set_number(source, row + 1, LAYOUT_YEAR, year, 0);
+    }
+    store.commit_sources();
+    (store, source, output)
+}
+
+/// A Sum of Sales pivot over [`LAYOUT_ROWS`] grouped by `rows`.
+fn layout_pivot(source: usize, rows: &[usize]) -> PivotPayload<'_> {
+    PivotPayload {
+        source,
+        last_row: LAYOUT_ROWS.len(),
+        last_col: LAYOUT_YEAR,
+        rows,
+        value_field: LAYOUT_SALES,
+        aggregations: &[SUM],
+        ..PivotPayload::default()
+    }
+}
+
+/// Installs `payload` on the empty sheet `output` and returns its output as
+/// text, a blank cell as "".
+fn installed_grid(
+    store: &mut CellStore,
+    output: usize,
+    payload: &PivotPayload<'_>,
+    strings: &[&str],
+) -> Vec<Vec<String>> {
+    assert!(
+        store.set_pivots(output, &[], Vec::new()),
+        "the old pivot goes"
+    );
+    store.recompute(output);
+    let owned = strings.iter().map(|&text| text.to_owned()).collect();
+    assert!(
+        store.set_pivots(output, &payload.numbers(), owned),
+        "the pivot installs"
+    );
+    store.recompute(output);
+
+    let status = store.pivot_status(output);
+    assert_eq!(status[STATUS_ERROR], 0, "the pivot computes");
+    (0..status[STATUS_ROWS] as usize)
+        .map(|row| {
+            (0..status[STATUS_COLS] as usize)
+                .map(|col| {
+                    if store.get_cell(output, row, col).kind() == KIND_EMPTY {
+                        String::new()
+                    } else {
+                        shown(store, output, row, col)
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn grid(rows: &[&[&str]]) -> Vec<Vec<String>> {
+    rows.iter()
+        .map(|row| row.iter().map(|&cell| cell.to_owned()).collect())
+        .collect()
+}
+
+/// An expected output, row by row.
+type Grid = &'static [&'static [&'static str]];
+
+const COMPACT_TOP: u32 = LEVEL_SUBTOTAL | LEVEL_SUBTOTAL_TOP;
+
+/// A report layout case: its name, each row level's option bits, and the output.
+type LayoutCase = (&'static str, u32, Grid);
+
+/// Excel's report layouts over [`LAYOUT_ROWS`].
+const REPORT_LAYOUTS: [LayoutCase; 5] = [
+    (
+        "compact, subtotals at the top",
+        COMPACT_TOP,
+        &[
+            &["Row Labels", "Sum of Sales"],
+            &["East", "30"],
+            &["Boston", "10"],
+            &["NYC", "20"],
+            &["North", "5"],
+            &["(blank)", "5"],
+            &["West", "30"],
+            &["LA", "30"],
+            &["Grand Total", "65"],
+        ],
+    ),
+    (
+        "compact, subtotals at the bottom",
+        LEVEL_SUBTOTAL,
+        &[
+            &["Row Labels", "Sum of Sales"],
+            &["East", ""],
+            &["Boston", "10"],
+            &["NYC", "20"],
+            &["East Total", "30"],
+            &["North", ""],
+            &["(blank)", "5"],
+            &["North Total", "5"],
+            &["West", ""],
+            &["LA", "30"],
+            &["West Total", "30"],
+            &["Grand Total", "65"],
+        ],
+    ),
+    (
+        "outline, subtotals at the top",
+        LEVEL_OUTLINE | COMPACT_TOP,
+        &[
+            &["Region", "City", "Sum of Sales"],
+            &["East", "", "30"],
+            &["", "Boston", "10"],
+            &["", "NYC", "20"],
+            &["North", "", "5"],
+            &["", "(blank)", "5"],
+            &["West", "", "30"],
+            &["", "LA", "30"],
+            &["Grand Total", "", "65"],
+        ],
+    ),
+    (
+        "tabular, repeated labels",
+        LEVEL_TABULAR | LEVEL_SUBTOTAL | LEVEL_REPEAT_LABELS,
+        &[
+            &["Region", "City", "Sum of Sales"],
+            &["East", "Boston", "10"],
+            &["East", "NYC", "20"],
+            &["East Total", "", "30"],
+            &["North", "(blank)", "5"],
+            &["North Total", "", "5"],
+            &["West", "LA", "30"],
+            &["West Total", "", "30"],
+            &["Grand Total", "", "65"],
+        ],
+    ),
+    (
+        "compact, no subtotals, blank rows",
+        LEVEL_BLANK_AFTER,
+        &[
+            &["Row Labels", "Sum of Sales"],
+            &["East", ""],
+            &["Boston", "10"],
+            &["NYC", "20"],
+            &["", ""],
+            &["North", ""],
+            &["(blank)", "5"],
+            &["", ""],
+            &["West", ""],
+            &["LA", "30"],
+            &["", ""],
+            &["Grand Total", "65"],
+        ],
+    ),
+];
+
+/// Excel's report layouts
+/// (<https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80>):
+/// compact form indents inner items under their outer item in one column;
+/// outline form gives each field its own column and each item its own row;
+/// tabular form starts an item's label on its first child's row. Subtotals
+/// show at the top of their group (in the item's own row) or at the bottom
+/// as "<item> Total"; Repeat All Item Labels fills outer labels down; Blank
+/// Rows adds a line after each outer item. An empty item is "(blank)".
+#[test]
+fn pivot_report_layouts_match_excel() {
+    let (mut store, source, output) = layout_store();
+    for (name, level, expected) in REPORT_LAYOUTS {
+        let levels = [level; 2];
+        let payload = PivotPayload {
+            row_levels: &levels,
+            ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+        };
+        let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+        assert_eq!(shown, grid(expected), "{name}");
+    }
+}
+
+/// Σ Values in the Rows area lists each value field under each item, and
+/// the grand totals as "Total <value>"
+/// (<https://support.microsoft.com/en-us/office/pivot-data-in-a-pivottable-or-pivotchart-b8592a65-87ee-44ec-a5c4-56c052206ab1>).
+#[test]
+fn pivot_values_on_rows_list_each_value_under_its_item() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[SUM, COUNT],
+        values_on_rows: Some(1),
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+
+    assert_eq!(
+        shown[1..],
+        grid(&[
+            &["East", ""],
+            &["Sum of Sales", "30"],
+            &["Count of Sales", "2"],
+            &["North", ""],
+            &["Sum of Sales", "5"],
+            &["Count of Sales", "1"],
+            &["West", ""],
+            &["Sum of Sales", "30"],
+            &["Count of Sales", "1"],
+            &["Total Sum of Sales", "65"],
+            &["Total Count of Sales", "4"],
+        ])
+    );
+}
+
+/// A report filter's kept years, its caption and the grand total.
+type PageCase = (&'static [f64], &'static str, &'static str);
+
+/// A field in the Filters area shows as a report filter row above the
+/// report, with "(All)", its one selected item, or "(Multiple Items)", and
+/// a blank row below
+/// (<https://support.microsoft.com/en-us/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ddfafe79fa8f>).
+#[test]
+fn pivot_report_filters_show_their_selection_above_the_report() {
+    let cases: [PageCase; 3] = [
+        (&[2023.0, 2024.0, 2025.0], "(All)", "65"),
+        (&[2024.0], "2024", "25"),
+        (&[2023.0, 2024.0], "(Multiple Items)", "35"),
+    ];
+    let (mut store, source, output) = layout_store();
+    for (keep, caption, total) in cases {
+        let filters = [(LAYOUT_YEAR, keep)];
+        let payload = PivotPayload {
+            filters: &filters,
+            ..layout_pivot(source, &[LAYOUT_REGION])
+        };
+        let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+        assert_eq!(
+            shown[..3],
+            grid(&[
+                &["Year", caption],
+                &["", ""],
+                &["Row Labels", "Sum of Sales"]
+            ])
+        );
+        assert_eq!(
+            shown.last(),
+            Some(&vec!["Grand Total".to_owned(), total.to_owned()])
+        );
+    }
+
+    // A source edit that brings a hidden year in changes "(All)".
+    let filters = [(LAYOUT_YEAR, &[2023.0, 2024.0, 2025.0][..])];
+    let payload = PivotPayload {
+        filters: &filters,
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    store.set_number(source, 4, LAYOUT_YEAR, 2026.0, 0);
+    store.recompute(source);
+    assert_eq!(shown(&store, output, 0, 1), "(Multiple Items)");
+}
+
+/// Excel's pivot table options "For empty cells show" fills a pair without data, and
+/// "For error values show" replaces an error
+/// (<https://support.microsoft.com/en-us/excel/pivottable-options>).
+#[test]
+fn pivot_shows_the_captions_for_empty_cells_and_errors() {
+    let (mut store, source, output) = layout_store();
+    // AVERAGE of a text field has no numbers: #DIV/0! in every pair.
+    let payload = PivotPayload {
+        columns: &[LAYOUT_YEAR],
+        value_field: LAYOUT_CITY,
+        aggregations: &[AVERAGE],
+        captions: [1.0, 2.0],
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "-", "n/a"]);
+
+    // Two header rows; East has 2023 and 2024, North only 2024.
+    assert_eq!(shown[2][..3], ["East", "n/a", "n/a"]);
+    assert_eq!(shown[3][..3], ["North", "-", "n/a"]);
+}
+
+/// An empty pivot table reserves Excel's placeholder box, 18 rows by 3
+/// columns, so the overlap rules cover it
+/// (<https://support.microsoft.com/en-us/excel/get-started/create-a-pivottable-to-analyze-worksheet-data>).
+#[test]
+fn empty_pivot_reserves_the_placeholder_box() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[],
+        ..layout_pivot(source, &[])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+    assert_eq!((shown.len(), shown[0].len()), (18, 3));
 }

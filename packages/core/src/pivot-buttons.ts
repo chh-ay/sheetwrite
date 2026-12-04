@@ -1,7 +1,8 @@
 // Excel's PivotTable field buttons in a pivot's header cells: "Row Labels"
-// and "Column Labels" in a compact layout, each field's caption in a tabular
-// one. The engine lays the captions out (`header_cell` in `pivot.rs`); this
-// finds the same cells. Their dropdown is `pivot-dropdown.ts`.
+// and "Column Labels" in a compact layout, each field's caption in an outline
+// or tabular one, and each report filter's selection. The engine lays the
+// captions out (`header_cell` in `pivot/layout.rs`); this finds the same
+// cells. Their dropdown is `pivot-dropdown.ts`.
 
 import type { PivotStatusRecord } from "./store/pivot-status.js";
 import type { PivotDefinition } from "./types/pivot.js";
@@ -13,7 +14,8 @@ export interface PivotFieldButton {
   /** The header cell, in sheet rows and columns of the pivot's sheet. */
   readonly row: number;
   readonly col: number;
-  readonly axis: "rows" | "columns";
+  /** The report filter rows' buttons are `"filters"`: each lists its field's items. */
+  readonly axis: "rows" | "columns" | "filters";
   /**
    * The source fields the dropdown offers, outermost first: every field of
    * its axis for a compact "Row Labels" or "Column Labels", else its one.
@@ -35,9 +37,12 @@ export function pivotFieldFiltered(pivot: PivotDefinition, field: number): boole
 
 /**
  * The field buttons of each computed pivot: `status(index)` is the engine's
- * record of `pivots[index]`. Row buttons sit in the last header row above
- * the label columns; column buttons in the first header row from the first
- * value column. A pivot that shows an error, or no computed header, has none.
+ * record of `pivots[index]`. Each report filter row has a button on its
+ * selection, Excel's page field dropdown. Row buttons sit in the last header
+ * row above the label columns; column buttons in the first header row below
+ * the report filters, from the first value column. Hidden field headers
+ * hide the row and column buttons, as Excel's Field Headers toggle does. A
+ * pivot that shows an error, or no computed header, has none.
  */
 export function pivotFieldButtons(
   pivots: readonly PivotDefinition[],
@@ -47,9 +52,8 @@ export function pivotFieldButtons(
   for (const [index, pivot] of pivots.entries()) {
     const record = status(index);
     if (!record || record.error !== 0 || record.headerRows === 0) continue;
-    const tabular = pivot.layout === "tabular";
     const button = (
-      axis: "rows" | "columns",
+      axis: PivotFieldButton["axis"],
       row: number,
       col: number,
       fields: readonly number[],
@@ -59,23 +63,34 @@ export function pivotFieldButtons(
       buttons.push({ pivot: pivot.id, row, col, axis, fields, filtered });
     };
 
+    const pages = (pivot.filters ?? []).filter(
+      (filter) => !pivot.rows.includes(filter.field) && !pivot.columns.includes(filter.field),
+    );
+    for (const [page, filter] of pages.entries()) {
+      button("filters", record.row + page, record.col + 1, [filter.field]);
+    }
+    if (pivot.showFieldHeaders === false) continue;
+
+    // Outline and tabular form give each field its own column and caption.
+    const compact = (pivot.layout ?? "compact") === "compact";
     const last_header = record.row + record.headerRows - 1;
     if (pivot.rows.length > 0 && record.labelCols > 0) {
-      if (tabular) {
+      if (compact) {
+        button("rows", last_header, record.col, pivot.rows);
+      } else {
         for (const [level, field] of pivot.rows.entries()) {
           button("rows", last_header, record.col + level, [field]);
         }
-      } else {
-        button("rows", last_header, record.col, pivot.rows);
       }
     }
     const first_value = record.col + record.labelCols;
-    if (tabular) {
+    const caption_row = record.row + record.pageRows;
+    if (!compact) {
       for (const [level, field] of pivot.columns.entries()) {
-        button("columns", record.row, first_value + level, [field]);
+        button("columns", caption_row, first_value + level, [field]);
       }
     } else if (pivot.columns.length > 0) {
-      button("columns", record.row, first_value, pivot.columns);
+      button("columns", caption_row, first_value, pivot.columns);
     }
   }
   return buttons;

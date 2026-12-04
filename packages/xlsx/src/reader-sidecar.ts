@@ -181,7 +181,7 @@ function projected_conditional_style(style: CellStyle): string {
   const projected: CellStyle = {
     ...(style.bold ? { bold: true } : {}),
     ...(style.italic ? { italic: true } : {}),
-    ...(style.underline ? { underline: true } : {}),
+    ...(style.underline ? { underline: style.underline } : {}),
     ...(style.strikethrough ? { strikethrough: true } : {}),
     ...(style.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
     ...(style.color ? { color: `#${color(style.color)}` } : {}),
@@ -210,6 +210,16 @@ function projected_conditional_style(style: CellStyle): string {
   return JSON.stringify(projected);
 }
 
+/** `value` as JSON with each object's keys sorted, so key order does not matter. */
+function sorted_json(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sorted_json).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1));
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${sorted_json(entry)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function conditional_predicate_fingerprint(predicate: ConditionalFormatPredicate): string {
   if (predicate.kind === "contains") {
     return JSON.stringify({
@@ -218,10 +228,7 @@ function conditional_predicate_fingerprint(predicate: ConditionalFormatPredicate
       matchCase: predicate.matchCase === true,
     });
   }
-  if (predicate.kind === "formula") {
-    return JSON.stringify({ kind: predicate.kind, source: predicate.source });
-  }
-  return JSON.stringify({ kind: predicate.kind, value: predicate.value });
+  return sorted_json(predicate);
 }
 
 export function reconcileConditionalFormats(

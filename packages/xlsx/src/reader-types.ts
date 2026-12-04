@@ -5,6 +5,7 @@ import type {
   DataValidationRule,
   MergeRange,
   SheetSnapshot,
+  SheetSplit,
   SnapshotCell,
   WorkbookTable,
   WorkbookTableXmlElement,
@@ -109,6 +110,10 @@ export interface ParsedSheet {
   readonly frozenCols?: number;
   /** The active cell of the sheet view's active pane (`<selection activeCell>`). */
   readonly activeCell?: { row: number; col: number };
+  /** The sheet view's zoom, when it is not 100 %. */
+  readonly zoom?: number;
+  readonly rightToLeft?: boolean;
+  readonly split?: SheetSplit;
   /** The sheet's tab color as `#RRGGBB`. */
   readonly tabColor?: string;
   readonly rowGroups: NonNullable<SheetSnapshot["rowGroups"]>;
@@ -128,7 +133,6 @@ export interface ParsedSheet {
   readonly hasValidationCollection: boolean;
   readonly hasComments: boolean;
   readonly hasHyperlinks: boolean;
-  readonly hasConditionalFormatExtensions: boolean;
 }
 
 export interface WorkbookSheetReference {

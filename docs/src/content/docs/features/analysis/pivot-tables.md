@@ -186,7 +186,9 @@ shows the filter glyph. Each choice changes the pivot's definition, as the
 field list does, so it is one undo step and synchronizes like any other edit.
 A change to the filters alone tests them once per source row. When few rows
 change, only those rows move; when moving them would cost more than grouping
-the rows left, the pivot is grouped again from that pass.
+the rows left, the pivot is grouped again from that pass. A pivot whose
+filters keep fewer than a quarter of its source rows is grouped again from
+the start, which costs less than the pass.
 
 ## Slicers and timelines
 

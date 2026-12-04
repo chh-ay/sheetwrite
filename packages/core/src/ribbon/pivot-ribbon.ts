@@ -262,6 +262,7 @@ const field_list: RibbonButtonSpec = {
 export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
   shortLabel: "PivotTable",
+  keyTip: "JT",
   contextual: (grid) => selectedPivot(grid) !== null,
   reduceOrder: [
     "pivotShow",
@@ -473,6 +474,7 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
         cols: THUMBNAIL_COLS,
         headerRows: 1,
         labelCols: 1,
+        pageRows: 0,
       },
       // Item rows sit one level down; the last row is the Grand Total.
       depthAt: (data_row) => (data_row === last_row - 1 ? 0 : 1),
@@ -532,6 +534,7 @@ const pivot_styles: RibbonGallerySpec = {
 /** Excel's contextual PivotTable Design tab, named "Design" on a narrow ribbon. */
 export const PIVOT_DESIGN_TAB: RibbonTabSpec = {
   label: "Design",
+  keyTip: "JY",
   contextual: (grid) => selectedPivot(grid) !== null,
   reduceOrder: ["pivotStyles", "pivotStyleOptions", "pivotLayout"],
   groups: [
