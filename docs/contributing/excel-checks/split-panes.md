@@ -18,6 +18,7 @@ Microsoft documents where View › Split puts its bars, that Split again removes
 7. Drag the horizontal bar into the column headers. Split at E25 again and drag the vertical bar past the window's right edge.
 8. Split at E25, select **View › Freeze Panes › Freeze Panes**, then select **View › Split**.
 9. Open the workbook with a split in Excel for iPhone or iPad, or Android.
+10. Split at E25, scroll the top-left pane down a few rows, and set the zoom to 200 % with the status bar's slider.
 
 Expected, as Sheetwrite does:
 
@@ -30,5 +31,6 @@ Expected, as Sheetwrite does:
 - Step 7: each bar goes when it leaves the cells.
 - Step 8: Freeze Panes freezes at the split; Split then removes the freeze and splits at the active cell.
 - Step 9: the split shows, but the app has no command to move or remove it.
+- Step 10: the bars stay where they are in the window, and each pane still starts at the cell it started at, now twice as large.
 
-If Excel scrolls the active pane with the wheel instead of the pane under the pointer, freezes at the active cell in step 8, or shows no panes in step 9, write that down. Sheetwrite then follows Excel.
+If Excel scrolls the active pane with the wheel instead of the pane under the pointer, freezes at the active cell in step 8, shows no panes in step 9, or moves the bars or the panes' first cells in step 10, write that down. Sheetwrite then follows Excel.
