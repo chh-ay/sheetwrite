@@ -1883,10 +1883,21 @@ export class OverlayPainter {
       if (cell.x + cell.w <= 0 || cell.y < header) continue;
       const rect = pivotExpandButtonRect(cell, button.indent, this.deps.zoom());
       if (rect.x + rect.w > cell.x + cell.w) continue;
-      const glyph = this.acquire_rect(rect.x, rect.y, rect.w, rect.h, "", "transparent");
+      // The glyph's box spans 16 of its 24 units, so it draws half as large
+      // again around the button for the box to fill it.
+      const size = rect.w * 1.5;
+      const inset = (size - rect.w) / 2;
+      const glyph = this.acquire_rect(
+        rect.x - inset,
+        rect.y - inset,
+        size,
+        size,
+        "",
+        "transparent",
+      );
       glyph.className = "sheetwrite-icon sheetwrite-pivot-expand-button";
       glyph.style.outlineStyle = "none";
-      glyph.style.setProperty("--sheetwrite-icon-size", `${rect.w}px`);
+      glyph.style.setProperty("--sheetwrite-icon-size", `${size}px`);
       glyph.dataset.icon = button.collapsed ? "pivotExpand" : "pivotCollapse";
       checkStylePart(glyph, "icons", "The +/- buttons");
     }
