@@ -128,11 +128,6 @@ export function showDefineName(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid, true));
 }
 
-/** Data › Custom Sort. */
-export function showSortPanel(grid: Grid): void {
-  requestPanel(grid, (controller) => controller.openSortPanel(grid));
-}
-
 /** Output cells of one pivot; an empty or failed pivot covers its anchor. */
 interface OutputRect {
   readonly id: string;
