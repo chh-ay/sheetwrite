@@ -81,23 +81,27 @@ export function pivotAxisFormats(
 
 /** Whether the labels of `pivot` need the engine's row depths: compact rows of several fields share one column. */
 export function pivotNeedsRowDepths(pivot: PivotDefinition): boolean {
-  return pivot.layout !== "tabular" && pivot.rows.length > 1;
+  return (pivot.layout ?? "compact") === "compact" && pivot.rows.length > 1;
 }
 
 /** Where a pivot output keeps its labels. */
 export interface PivotLabelLayout {
+  /** Rows above the first data row, `pageRows` included. */
   readonly headerRows: number;
   readonly labelCols: number;
+  /** The report filter rows and the blank row below them. */
+  readonly pageRows: number;
 }
 
 /**
  * The number format of output cell (`row`, `col`) of `pivot` when it is a
- * label, or undefined. As in Excel, the first header row holds the captions
- * ("Column Labels"), then column labels fill one header row per column
- * field. Tabular rows have one label column per row field; compact rows show
- * every row field in one column, and `row_depth` names the field of data row
- * `n` (0 is the grand total), as `pivotRowDepths` reports it. The captions
- * are text, which no number format changes.
+ * label, or undefined. As in Excel, report filter rows come first, then the
+ * header's caption row ("Column Labels"), then column labels fill one header
+ * row per column field. Outline and tabular rows have one label column per
+ * row field; compact rows show every row field in one column, and
+ * `row_depth` names the field of data row `n` (0 is the grand total), as
+ * `pivotRowDepths` reports it. The captions are text, which no number
+ * format changes.
  */
 export function pivotLabelFormat(
   pivot: PivotDefinition,
@@ -108,10 +112,11 @@ export function pivotLabelFormat(
 ): string | undefined {
   const [row, col] = cell;
   if (row < layout.headerRows) {
-    return col >= layout.labelCols && row > 0 ? formats.columns[row - 1] : undefined;
+    const header_row = row - layout.pageRows;
+    return col >= layout.labelCols && header_row > 0 ? formats.columns[header_row - 1] : undefined;
   }
   if (col >= layout.labelCols) return undefined;
-  if (pivot.layout === "tabular") return formats.rows[col];
+  if ((pivot.layout ?? "compact") !== "compact") return formats.rows[col];
   if (pivot.rows.length === 1) return formats.rows[0];
 
   const depth = row_depth(row - layout.headerRows) ?? 0;

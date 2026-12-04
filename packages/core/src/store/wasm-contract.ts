@@ -60,7 +60,7 @@ export type RecomputingCellStore = Omit<CellStore, "setSavedPivots" | "setHostFu
 export interface PivotOutputCells {
   /** 0 blank, 1 number, 2 text, 3 boolean, 4 error. */
   takeKinds(): Uint8Array;
-  /** `[rows, cols, headerRows, labelCols]` of the output. */
+  /** `[rows, cols, headerRows, labelCols, pageRows]` of the output. */
   layout(): Uint32Array;
   /** Per cell: the number, the boolean as 0 or 1, or the error slot. */
   takeNumbers(): Float64Array;

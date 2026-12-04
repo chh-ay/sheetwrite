@@ -714,6 +714,7 @@ describe("pivot engine boundary on the default engine", () => {
         rows: 0,
         cols: 0,
         headerRows: 0,
+        pageRows: 0,
         labelCols: 0,
         cells: [],
       });

@@ -118,15 +118,20 @@ describe("XLSX pivot tables", () => {
         id: "xlsx-pivot-3-1",
         name: "PivotTable1",
         source: { table: source.tables?.[0]?.id ?? "" },
-        anchor: { row: 2, col: 0 },
+        // Excel's report filter row and the blank row below it come first.
+        anchor: { row: 0, col: 0 },
         rows: [0],
         columns: [],
         values,
         filters: [{ field: 2, values: [NOV_11, NOV_13] }],
         savedOutput: {
-          rows: 4,
+          rows: 6,
           cols: 2,
           cells: [
+            "Field3",
+            "(Mehrere Elemente)",
+            null,
+            null,
             "Zeilenbeschriftungen",
             "Summe von Field2",
             "x",
@@ -297,9 +302,32 @@ describe("XLSX pivot tables", () => {
     ).toHaveLength(2);
   });
 
+  // Excel: https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80
   it.each([
-    ["values shown as a share", 'baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'],
+    [
+      "the outline layout",
+      '<pivotField axis="axisRow" showAll="0">',
+      '<pivotField axis="axisRow" compact="0" showAll="0">',
+      { layout: "outline" },
+    ],
+    [
+      "an empty-cell caption",
+      "<pivotTableDefinition ",
+      '<pivotTableDefinition missingCaption="-" ',
+      { emptyCellText: "-" },
+    ],
+  ] as const)("imports a pivot with %s", async (_feature, find, replace, expected) => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const snapshot = await fromXlsxWorkbook(await edited_sample(find, replace, [TABLE_ONE]), {
+      onWarning: on_warning,
+    });
+    expect(sheetNamed(snapshot, "Tabelle2").pivots?.[0]).toMatchObject(expected);
+    expect(warnings.filter((warning) => warning.part === TABLE_ONE)).toEqual([]);
+  });
+
+  it.each([
     ["a product summary", 'baseItem="0"/>', 'baseItem="0" subtotal="product"/>'],
+    ["values shown as a share", 'baseItem="0"/>', 'baseItem="0" showDataAs="percentOfTotal"/>'],
     [
       "Show All Items",
       '<pivotField axis="axisRow" showAll="0">',
@@ -314,16 +342,6 @@ describe("XLSX pivot tables", () => {
       "a manual item order",
       '<item x="0"/><item h="1" x="1"/><item x="2"/>',
       '<item x="2"/><item h="1" x="1"/><item x="0"/>',
-    ],
-    [
-      "values outside the innermost column field",
-      '<colFields count="1"><field x="2"/></colFields>',
-      '<colFields count="2"><field x="-2"/><field x="2"/></colFields>',
-    ],
-    [
-      "the outline layout",
-      '<pivotField axis="axisRow" showAll="0">',
-      '<pivotField axis="axisRow" compact="0" showAll="0">',
     ],
   ])(
     "keeps a pivot with %s as an opaque part, with its rendered cells and a warning",

@@ -17,6 +17,9 @@
 //!
 //! Group keys, their order and the numbers that aggregates count come from
 //! [`crate::eval::analysis::grouping`], which `GROUPBY` and `PIVOTBY` share.
+//! The output's report layout is in [`layout`].
+
+mod layout;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -45,6 +48,9 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 /// The first field number of calculated fields on the wire: value field
 /// `CALC_FIELD_BASE + c` shows calculated field `c`.
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
+
+use layout::{page_words, report_filters};
+pub(crate) use layout::{Collapsed, ItemName, LevelOptions, OutputOptions, PivotLayout};
 
 /// Row and column groups one pivot may hold; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
@@ -595,8 +601,8 @@ pub(crate) struct PivotDefinition {
     pub(crate) column_descending: Vec<bool>,
     pub(crate) row_totals: bool,
     pub(crate) column_totals: bool,
-    pub(crate) subtotals: bool,
-    pub(crate) tabular: bool,
+    /// Report layout, subtotals and captions.
+    pub(crate) options: OutputOptions,
     /// Grouped fields, numbered from [`GROUP_FIELD_BASE`] in the lists above.
     pub(crate) groups: Vec<FieldGroup>,
     /// Calculated fields, which value fields name by `calculated`.
@@ -664,6 +670,16 @@ impl PivotDefinition {
         for filter in &mut definition.value_filters {
             renumber(&mut filter.field);
         }
+        let options = &mut definition.options;
+        for (field, _) in &mut options.field_names {
+            renumber(field);
+        }
+        for name in &mut options.item_names {
+            renumber(&mut name.field);
+        }
+        for collapsed in &mut options.collapsed {
+            renumber(&mut collapsed.field);
+        }
         definition
     }
 
@@ -688,6 +704,7 @@ impl PivotDefinition {
                 .map(|field| field.name.capacity() + field.formula.capacity())
                 .sum::<usize>()
             + self.value_sorts.capacity() * size_of::<ValueSort>()
+            + self.options.retained_bytes()
     }
 }
 
@@ -1594,43 +1611,6 @@ impl Partial {
     }
 }
 
-/// The output shape of a pivot and the group shown in each data row and
-/// value column.
-pub(crate) struct PivotLayout {
-    pub(crate) rows: usize,
-    pub(crate) cols: usize,
-    pub(crate) header_rows: usize,
-    pub(crate) label_cols: usize,
-    /// Value columns per column group: the value fields, or one blank column
-    /// so a pivot without values still shows its column labels.
-    value_slots: usize,
-    /// The groups in output order: one per data row, and one per run of
-    /// `value_slots` value columns.
-    row_groups: Vec<u32>,
-    col_groups: Vec<u32>,
-    /// Each axis group's index in `row_groups` / `col_groups`, `NO_GROUP`
-    /// when the layout hides it, so a changed pair finds its output cells
-    /// without a scan. Indexed by group id: ids are dense.
-    row_positions: Vec<u32>,
-    col_positions: Vec<u32>,
-    /// Each output slot's value cells shown as its Show Values As
-    /// calculation, by row position then column position; empty for a slot
-    /// that shows its aggregates as they are.
-    shown: Vec<Vec<Value>>,
-}
-
-impl PivotLayout {
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.row_groups.capacity() + self.col_groups.capacity()) * size_of::<u32>()
-            + (self.row_positions.capacity() + self.col_positions.capacity()) * size_of::<u32>()
-            + self
-                .shown
-                .iter()
-                .map(|cells| cells.capacity() * size_of::<Value>())
-                .sum::<usize>()
-    }
-}
-
 /// How an axis orders the items of each level: by key in each level's
 /// direction, or by value on the levels `sort` names.
 struct AxisOrder<'a> {
@@ -1685,15 +1665,6 @@ fn item_label(groups: &[FieldGroup], source_width: usize, field: usize, key: Val
         Some(group) => group.label(&key),
         None => key,
     }
-}
-
-/// The output position of `group` in `positions`, unless the layout hides
-/// it. A group added after the layout was built is hidden too.
-fn shown_position(positions: &[u32], group: u32) -> Option<usize> {
-    positions
-        .get(group as usize)
-        .filter(|&&position| position != NO_GROUP)
-        .map(|&position| position as usize)
 }
 
 /// Whether two names are equal without case. Text that is all ASCII
@@ -1834,6 +1805,15 @@ pub(crate) struct PivotCache {
     aggregated: Vec<Option<u32>>,
     /// Each calculated field's formula, `None` when it does not parse.
     formulas: Vec<Option<ParsedField>>,
+    /// The report filters: filters on fields off both axes, as indices
+    /// into the definition's filters, in page order.
+    pages: Vec<usize>,
+    /// Per report filter, the source rows it leaves out; with none it shows
+    /// "(All)".
+    page_misses: Vec<u32>,
+    /// The report filters each source row fails, as bits, `page_words`
+    /// words per row; empty without report filters.
+    page_bits: Vec<u64>,
     #[cfg(test)]
     pub(crate) aggregate_updates: usize,
     #[cfg(test)]
@@ -1918,17 +1898,43 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
     slot as u32
 }
 
-/// Output position of each axis group, `NO_GROUP` when the layout hides it.
-fn group_positions(groups: &[u32], axis: &Axis) -> Vec<u32> {
-    let mut positions = vec![NO_GROUP; axis.groups.len()];
-    for (position, &group) in groups.iter().enumerate() {
-        positions[group as usize] = position as u32;
-    }
-    positions
+/// For one axis depth: the groups there that the layout shows, by dense id,
+/// and for each leaf group the dense id of its ancestor there (`NO_GROUP`
+/// when hidden or not a leaf).
+struct ShownAncestors {
+    groups: Vec<u32>,
+    leaf_ids: Vec<u32>,
 }
 
-/// Buffers of one counting pass over the base rows, reused across depth
-/// pairs and freed with the pass.
+impl ShownAncestors {
+    fn new(axis: &Axis, depth: u32, shown: impl Fn(u32) -> bool) -> Self {
+        let mut ids = vec![NO_GROUP; axis.groups.len()];
+        let mut groups = Vec::new();
+        for (group, entry) in axis.groups.iter().enumerate() {
+            let group = group as u32;
+            let live = entry.rows > 0 || group == ROOT;
+            if entry.depth == depth && live && shown(group) {
+                ids[group as usize] = groups.len() as u32;
+                groups.push(group);
+            }
+        }
+        let leaf_ids = axis
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(group, entry)| {
+                if entry.depth as usize == axis.width && entry.rows > 0 {
+                    ids[axis.ancestor(group as u32, depth) as usize]
+                } else {
+                    NO_GROUP
+                }
+            })
+            .collect();
+        Self { groups, leaf_ids }
+    }
+}
+
+/// Buffers of one counting pass over the base rows for one pair of depths.
 struct CellScratch {
     /// Start of each cell's rows in `order`; `starts[cell + 1]` first holds
     /// the cell's row count.
@@ -1939,8 +1945,6 @@ struct CellScratch {
     cell_of_row: Vec<u32>,
     /// Base rows grouped by cell.
     order: Vec<u32>,
-    /// The axis depths of the current pass.
-    depths: (u32, u32),
     /// Also visit cells with no base rows, for measures over other tables.
     include_empty: bool,
 }
@@ -1952,7 +1956,6 @@ impl CellScratch {
             next: Vec::with_capacity(cells + 1),
             cell_of_row: vec![NO_GROUP; rows],
             order: vec![0; rows],
-            depths: (0, 0),
             include_empty,
         }
     }
@@ -2237,9 +2240,9 @@ impl PivotCache {
 
     /// Calls `evaluate` for every measure cell of `layout` with the base
     /// rows of that cell's filter context. For each pair of axis depths,
-    /// every leaf group maps to the output position of its ancestor at that
-    /// depth, and one counting pass over the rows lists each cell's rows
-    /// together. Cells with no base rows are visited only with
+    /// every leaf group maps to the dense id of its ancestor at that depth
+    /// that the layout shows, and one counting pass over the rows lists each
+    /// cell's rows together. Cells with no base rows are visited only with
     /// `include_empty`.
     #[inline(never)]
     pub(crate) fn visit_measure_cells(
@@ -2248,57 +2251,54 @@ impl PivotCache {
         include_empty: bool,
         evaluate: &mut dyn FnMut(&MeasureCell<'_>),
     ) {
-        if layout.header_rows == 0 || !self.outputs.iter().any(|value| value.measure.is_some()) {
+        if layout.placeholder || !self.outputs.iter().any(|value| value.measure.is_some()) {
             return;
         }
 
-        // Cell index `row position * width + column position` stays under
-        // the output cell bound, so it fits in `u32`.
-        let width = layout.col_groups.len();
-        let mut scratch = CellScratch::new(
-            layout.row_groups.len() * width,
-            self.row_leaf.len(),
-            include_empty,
-        );
-
         for row_depth in 0..=self.row_axis.width as u32 {
-            let row_cells =
-                self.ancestor_positions(&self.row_axis, row_depth, &layout.row_positions, true);
+            let rows = ShownAncestors::new(&self.row_axis, row_depth, |group| {
+                layout.shows_group(true, group)
+            });
             for col_depth in 0..=self.col_axis.width as u32 {
-                let col_cells = self.ancestor_positions(
-                    &self.col_axis,
-                    col_depth,
-                    &layout.col_positions,
-                    false,
+                let cols = ShownAncestors::new(&self.col_axis, col_depth, |group| {
+                    layout.shows_group(false, group)
+                });
+                // Both id lists hold groups the output shows, so the cell
+                // index stays under the output cell bound and fits in `u32`.
+                let width = cols.groups.len();
+                let mut scratch = CellScratch::new(
+                    rows.groups.len() * width,
+                    self.row_leaf.len(),
+                    include_empty,
                 );
-                scratch.starts.fill(0);
-                scratch.depths = (row_depth, col_depth);
                 for (row, cell) in scratch.cell_of_row.iter_mut().enumerate() {
-                    let row_leaf = self.row_leaf[row];
-                    *cell = NO_GROUP;
-                    if row_leaf == NO_GROUP {
+                    let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
+                    if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
                         continue;
                     }
-                    let position = row_cells[row_leaf as usize];
-                    let col = col_cells[self.col_leaf[row] as usize];
-                    if position != NO_GROUP && col != NO_GROUP {
-                        *cell = position * width as u32 + col;
+                    let (row_id, col_id) = (
+                        rows.leaf_ids[row_leaf as usize],
+                        cols.leaf_ids[col_leaf as usize],
+                    );
+                    if row_id != NO_GROUP && col_id != NO_GROUP {
+                        *cell = row_id * width as u32 + col_id;
                         scratch.starts[*cell as usize + 1] += 1;
                     }
                 }
-                self.visit_cells(layout, &mut scratch, evaluate);
+                self.visit_cells(layout, &mut scratch, (&rows.groups, &cols.groups), evaluate);
             }
         }
     }
 
     /// Places each row under its cell (counts in `starts[cell + 1]`, rows
-    /// stay ascending inside a cell) and evaluates every cell that has rows.
-    /// With `include_empty`, it also evaluates each empty cell whose groups
-    /// are at the current depths and show values.
+    /// stay ascending inside a cell) and evaluates every cell that has rows,
+    /// and with `include_empty` every other one. Cell `c` pairs row group
+    /// `groups.0[c / width]` with column group `groups.1[c % width]`.
     fn visit_cells(
         &self,
         layout: &PivotLayout,
         scratch: &mut CellScratch,
+        groups: (&[u32], &[u32]),
         evaluate: &mut dyn FnMut(&MeasureCell<'_>),
     ) {
         let CellScratch {
@@ -2306,7 +2306,6 @@ impl PivotCache {
             next,
             cell_of_row,
             order,
-            depths,
             include_empty,
         } = scratch;
         for index in 1..starts.len() {
@@ -2320,67 +2319,27 @@ impl PivotCache {
             }
         }
 
-        let width = layout.col_groups.len();
+        let width = groups.1.len();
         for cell in 0..starts.len() - 1 {
             let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
-            let groups = (
-                layout.row_groups[cell / width],
-                layout.col_groups[cell % width],
-            );
-            let shown_here = self.row_axis.groups[groups.0 as usize].depth == depths.0
-                && self.col_axis.groups[groups.1 as usize].depth == depths.1
-                && self.shows_values(groups.0);
-            if rows.is_empty() && !(*include_empty && shown_here) {
+            if rows.is_empty() && !*include_empty {
                 continue;
             }
-            let offset = (layout.header_rows + cell / width) * layout.cols
-                + layout.label_cols
-                + (cell % width) * layout.value_slots;
+            let pair = (groups.0[cell / width], groups.1[cell % width]);
             for (slot, value) in self.outputs.iter().enumerate() {
-                if value.measure.is_some() {
+                if value.measure.is_none() {
+                    continue;
+                }
+                if let Some(offset) = layout.value_offset(pair.0, pair.1, slot) {
                     evaluate(&MeasureCell {
-                        offset: offset + slot,
+                        offset,
                         slot,
                         rows,
-                        groups,
+                        groups: pair,
                     });
                 }
             }
         }
-    }
-
-    /// For each leaf group of `axis`, the output position of its ancestor at
-    /// `depth`; `NO_GROUP` when the layout does not show that ancestor or,
-    /// on the row axis (`rows`), shows it without value cells.
-    fn ancestor_positions(
-        &self,
-        axis: &Axis,
-        depth: u32,
-        positions: &[u32],
-        rows: bool,
-    ) -> Vec<u32> {
-        let mut leaf_positions = vec![NO_GROUP; axis.groups.len()];
-        for (group, leaf_position) in leaf_positions.iter_mut().enumerate() {
-            if axis.groups[group].depth as usize != axis.width {
-                continue;
-            }
-            let ancestor = axis.ancestor(group as u32, depth);
-            if !rows || self.shows_values(ancestor) {
-                *leaf_position = positions
-                    .get(ancestor as usize)
-                    .copied()
-                    .unwrap_or(NO_GROUP);
-            }
-        }
-        leaf_positions
-    }
-
-    /// Whether a row group shows value cells; compact rows without
-    /// subtotals show inner groups as bare labels.
-    fn shows_values(&self, row_group: u32) -> bool {
-        let depth = self.row_axis.groups[row_group as usize].depth as usize;
-        let definition = &self.definition;
-        definition.tabular || definition.subtotals || depth == 0 || depth >= definition.rows.len()
     }
 
     /// Groups and aggregates every source row. Fails with `#REF!` when a
@@ -2431,6 +2390,8 @@ impl PivotCache {
         }
         let mut unfiltered = definition.clone();
         unfiltered.value_filters.clear();
+        // The first build only ranks: it shows no output, so no report filters.
+        unfiltered.options.report_filter_rows = false;
         let left_out =
             Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?
                 .value_filtered_rows(&definition.value_filters);
@@ -2487,6 +2448,9 @@ impl PivotCache {
             source_width,
             aggregated: plan.aggregated,
             formulas: plan.formulas,
+            page_misses: Vec::new(),
+            page_bits: Vec::new(),
+            pages: report_filters(&definition),
             outputs,
             definition,
             #[cfg(test)]
@@ -2494,7 +2458,16 @@ impl PivotCache {
             #[cfg(test)]
             output_reads: std::cell::Cell::new(0),
         };
+        cache.page_misses = vec![0; cache.pages.len()];
+        cache.page_bits = vec![0; rows * page_words(cache.pages.len())];
 
+        // Report filters in their own pass, so the grouping loop is the
+        // same with or without them.
+        if !cache.pages.is_empty() {
+            for row in 0..rows {
+                cache.track_pages(row, source);
+            }
+        }
         for row in 0..rows {
             if cache.enter_row(row, source, false) {
                 cache.apply_row(row, true, false);
@@ -2705,6 +2678,7 @@ impl PivotCache {
         let mut col_orphans = Vec::new();
         for &row in rows {
             let index = row as usize;
+            self.track_pages(index, source);
             let keys_read = match self.update_values(index, source) {
                 RowUpdate::InPlace => continue,
                 RowUpdate::KeysRead => true,
@@ -3055,87 +3029,6 @@ impl PivotCache {
         }
     }
 
-    /// The output shape and order. Fails with `#NUM!` past
-    /// [`MAX_PIVOT_OUTPUT_CELLS`].
-    pub(crate) fn layout(&self) -> Result<PivotLayout, FormulaError> {
-        let definition = &self.definition;
-        let row_width = definition.rows.len();
-        let col_width = definition.columns.len();
-        let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
-        let orders = [
-            AxisOrder {
-                descending: &definition.row_descending,
-                sort: &row_sort,
-            },
-            AxisOrder {
-                descending: &definition.column_descending,
-                sort: &col_sort,
-            },
-        ];
-        let row_groups = self.row_axis.ordered(
-            &orders[0],
-            !definition.tabular || (definition.subtotals && row_width > 1),
-            !definition.tabular,
-            definition.row_totals,
-        );
-        let col_groups = self.col_axis.ordered(
-            &orders[1],
-            definition.subtotals && col_width > 1,
-            false,
-            definition.column_totals,
-        );
-
-        let value_slots = if self.outputs.is_empty() && col_width > 0 {
-            1
-        } else {
-            self.outputs.len()
-        };
-        let label_cols = if definition.tabular {
-            row_width
-        } else {
-            row_width.min(1)
-        };
-        let value_cols = col_groups
-            .len()
-            .checked_mul(value_slots)
-            .ok_or(FormulaError::Num)?;
-        let cols = label_cols + value_cols;
-        // Excel's header: with column fields, a row for their captions
-        // ("Column Labels") above their labels, then a caption row when
-        // several value fields share each column item, or when no label
-        // column holds the one value caption; without them, one row.
-        let caption_row = self.outputs.len() > 1 || label_cols == 0;
-        let header_rows = if col_width == 0 {
-            1
-        } else {
-            1 + col_width + usize::from(caption_row && !self.outputs.is_empty())
-        };
-        let rows = header_rows + row_groups.len();
-        let cells = rows.checked_mul(cols).ok_or(FormulaError::Num)?;
-        if cells > MAX_PIVOT_OUTPUT_CELLS {
-            return Err(FormulaError::Num);
-        }
-
-        let (rows, cols, header_rows) = if cols == 0 {
-            // Nothing to show: one blank cell keeps the anchor visible.
-            (1, 1, 0)
-        } else {
-            (rows, cols, header_rows)
-        };
-        Ok(PivotLayout {
-            rows,
-            cols,
-            header_rows,
-            label_cols,
-            value_slots,
-            row_positions: group_positions(&row_groups, &self.row_axis),
-            col_positions: group_positions(&col_groups, &self.col_axis),
-            shown: self.shown_values(&row_groups, &col_groups, &orders),
-            row_groups,
-            col_groups,
-        })
-    }
-
     /// The sort-by-value order of the row (`on_rows`) or column axis: each
     /// sorted level's direction and the sort value of its groups, the
     /// aggregate of the sort's value field in the other axis's item it
@@ -3259,128 +3152,6 @@ impl PivotCache {
         )
     }
 
-    /// The axis depth of output data row `row` of `layout`, counted below the
-    /// header rows: 0 for the grand total, `n` for a group of the `n`th row
-    /// field. A compact layout shows every row field's labels in one column,
-    /// so this names the field a label belongs to. `None` past the last row.
-    pub(crate) fn row_depth(&self, layout: &PivotLayout, row: usize) -> Option<u32> {
-        let group = *layout.row_groups.get(row)?;
-        self.row_axis
-            .groups
-            .get(group as usize)
-            .map(|entry| entry.depth)
-    }
-
-    /// The value of the output cell at row-major `offset` of `layout`.
-    pub(crate) fn cell(&self, layout: &PivotLayout, offset: usize) -> Value {
-        #[cfg(test)]
-        self.output_reads.set(self.output_reads.get() + 1);
-        if layout.header_rows == 0 {
-            return Value::Blank;
-        }
-
-        let (row, col) = (offset / layout.cols, offset % layout.cols);
-        if row < layout.header_rows {
-            self.header_cell(layout, row, col)
-        } else {
-            self.body_cell(layout, row, col)
-        }
-    }
-
-    /// A header cell, as Excel lays out a pivot's header. With column
-    /// fields, the first row holds the one value field's caption in the
-    /// corner and "Column Labels" (compact) or each column field's name
-    /// (tabular) above the value columns; the column labels follow, one row
-    /// per column field, then the value captions when there is a row for
-    /// them. The last header row holds "Row Labels" (compact) or each row
-    /// field's name (tabular) above the label columns.
-    fn header_cell(&self, layout: &PivotLayout, row: usize, col: usize) -> Value {
-        let definition = &self.definition;
-        let columns = definition.columns.len();
-        if col < layout.label_cols {
-            if row == 0 && col == 0 && columns > 0 && self.outputs.len() == 1 {
-                return Value::text(self.value_caption(0));
-            }
-            if row + 1 != layout.header_rows {
-                return Value::Blank;
-            }
-            if !definition.tabular {
-                return Value::text(ROW_LABELS_CAPTION);
-            }
-            return self.field_caption(definition.rows[col]);
-        }
-
-        let offset = col - layout.label_cols;
-        let position = offset / layout.value_slots;
-        let slot = offset % layout.value_slots;
-        if columns > 0 && row == 0 {
-            if definition.tabular {
-                return definition
-                    .columns
-                    .get(offset)
-                    .map_or(Value::Blank, |&field| self.field_caption(field));
-            }
-            return if offset == 0 {
-                Value::text(COLUMN_LABELS_CAPTION)
-            } else {
-                Value::Blank
-            };
-        }
-        if columns > 0 && row <= columns {
-            return self.path_label(false, layout.col_groups[position], row - 1);
-        }
-
-        if slot < self.outputs.len() {
-            Value::text(self.value_caption(slot))
-        } else {
-            Value::Blank
-        }
-    }
-
-    /// A field's caption in a header cell: its header, or `ColumnN` when blank.
-    fn field_caption(&self, field: usize) -> Value {
-        match &self.headers[field] {
-            Value::Blank => Value::text(field_name(&Value::Blank, field)),
-            header => header.clone(),
-        }
-    }
-
-    /// A data row cell: the row group labels, then one aggregate per value
-    /// column.
-    fn body_cell(&self, layout: &PivotLayout, row: usize, col: usize) -> Value {
-        let definition = &self.definition;
-        let row_group = layout.row_groups[row - layout.header_rows];
-        let group = &self.row_axis.groups[row_group as usize];
-        if col < layout.label_cols {
-            if definition.tabular {
-                return self.path_label(true, row_group, col);
-            }
-
-            return match group.depth {
-                0 => Value::text(GRAND_TOTAL_LABEL),
-                depth => self.shown_label(true, depth as usize - 1, group.label.clone()),
-            };
-        }
-
-        // The `shows_values` rule, checked inline on the group already read.
-        let depth = group.depth as usize;
-        if !definition.tabular
-            && !definition.subtotals
-            && depth > 0
-            && depth < definition.rows.len()
-        {
-            return Value::Blank;
-        }
-
-        let position = (col - layout.label_cols) / layout.value_slots;
-        let slot = (col - layout.label_cols) % layout.value_slots;
-        if let Some(cells) = layout.shown.get(slot).filter(|cells| !cells.is_empty()) {
-            let index = (row - layout.header_rows) * layout.col_groups.len() + position;
-            return cells.get(index).cloned().unwrap_or(Value::Blank);
-        }
-        self.slot_value(slot, (row_group, layout.col_groups[position]))
-    }
-
     /// The caption of value field `slot` in output order: its custom name
     /// (a measure's name), or "Sum of Field".
     fn value_caption(&self, slot: usize) -> String {
@@ -3460,12 +3231,9 @@ impl PivotCache {
             return Err(FormulaError::Ref);
         }
 
-        let row = shown_position(&layout.row_positions, row_group).ok_or(FormulaError::Ref)?;
-        let col = shown_position(&layout.col_positions, col_group).ok_or(FormulaError::Ref)?;
-        let offset = (layout.header_rows + row) * layout.cols
-            + layout.label_cols
-            + col * layout.value_slots
-            + slot;
+        let offset = layout
+            .value_offset(row_group, col_group, slot)
+            .ok_or(FormulaError::Ref)?;
         let value = if self.outputs[slot].measure.is_some() {
             measure_value(offset)
         } else {
@@ -3519,46 +3287,6 @@ impl PivotCache {
         self.relayout = false;
     }
 
-    /// Takes the changes since the last call: `None` when the output needs a
-    /// new layout or `layout` shows only a blank cell, otherwise the
-    /// row-major offsets in `layout` whose values may have changed.
-    pub(crate) fn take_changes(&mut self, layout: &PivotLayout) -> Option<Vec<usize>> {
-        let pairs = std::mem::take(&mut self.changed_pairs);
-        if std::mem::replace(&mut self.relayout, false) || layout.header_rows == 0 {
-            return None;
-        }
-        // A cell shown as Show Values As reads other pairs, and a sort by
-        // value may reorder the items: any change lays the output out again.
-        let reads_other_pairs = !self.definition.value_sorts.is_empty()
-            || self.outputs.iter().any(|value| value.show_as.is_some());
-        if reads_other_pairs && !pairs.is_empty() {
-            return None;
-        }
-
-        // In output order, so the offsets ascend and the dirty list takes
-        // their cells without sorting them.
-        let mut positions: Vec<(u32, u32)> = pairs
-            .into_iter()
-            .filter_map(|(row_group, col_group)| {
-                let row = shown_position(&layout.row_positions, row_group)?;
-                let col = shown_position(&layout.col_positions, col_group)?;
-                Some((row as u32, col as u32))
-            })
-            .collect();
-        positions.sort_unstable();
-        positions.dedup();
-
-        let values = self.outputs.len();
-        let mut offsets = Vec::with_capacity(positions.len() * values);
-        for (row, col) in positions {
-            let start = (layout.header_rows + row as usize) * layout.cols
-                + layout.label_cols
-                + col as usize * layout.value_slots;
-            offsets.extend(start..start + values);
-        }
-        Some(offsets)
-    }
-
     pub(crate) fn retained_bytes(&self) -> usize {
         size_of::<Self>()
             + self.row_axis.retained_bytes()
@@ -3584,6 +3312,9 @@ impl PivotCache {
             + self.keys.capacity() * size_of::<Value>()
             + (self.row_path.capacity() + self.col_path.capacity()) * size_of::<u32>()
             + self.folded.capacity()
+            + self.page_misses.capacity() * size_of::<u32>()
+            + self.page_bits.capacity() * size_of::<u64>()
+            + self.pages.capacity() * size_of::<usize>()
     }
 }
 
@@ -3642,8 +3373,7 @@ mod tests {
             column_descending: vec![false],
             row_totals: true,
             column_totals: true,
-            subtotals: false,
-            tabular: true,
+            options: OutputOptions::uniform(1, 1, true, false),
             groups: Vec::new(),
             calculated: Vec::new(),
             value_sorts: Vec::new(),
