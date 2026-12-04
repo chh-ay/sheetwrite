@@ -1,4 +1,4 @@
-import type { CellValue, MergeRange } from "@sheetwrite/core";
+import { CELL_ERROR_CODES, type CellValue, type MergeRange } from "@sheetwrite/core";
 
 import { parseCellRect } from "./cell-reference.js";
 import { isoDateSerial, MAIN_NAMESPACES } from "./format.js";
@@ -142,6 +142,9 @@ export function literalFromCell(
     return { kind: "literal", value: serial };
   }
   if (type === "e") {
+    // One of the seven error constants is an error value, as in Excel.
+    const error = CELL_ERROR_CODES.find((code) => code === value_text);
+    if (error !== undefined) return { kind: "error", error };
     emitWarning(context, {
       code: "unsupported-cell-value",
       message: "Unbound Excel error was preserved as text",

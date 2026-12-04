@@ -1,6 +1,7 @@
 import { capturedClearCells } from "./clear-capture.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_SHEET_ID } from "./grid-constants.js";
+import { packedCellValue, packedSources } from "./packed-cell.js";
 import { restoreBlockFacts } from "./restore-block.js";
 import { cellRange, movedBlock, movedCellBounds } from "./store/ranges.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
@@ -719,8 +720,7 @@ export class RowBridge<
         operation.op === "restoreBlock" ? restoreBlockFacts(operation) : operation;
       const start_row = Math.min(range.start.row, range.end.row);
       const start_col = Math.min(range.start.col, range.end.col);
-      const formulas = new Map(block.formulas ?? []);
-      const refs = new Map(block.refs ?? []);
+      const sources = packedSources(block);
       for (let offset = 0; offset < block.values.length; offset += 1) {
         const addr = {
           sheet: range.sheet,
@@ -729,17 +729,7 @@ export class RowBridge<
         };
 
         addresses.push(addr);
-
-        const formula = formulas.get(offset);
-        const target = refs.get(offset);
-        values.set(
-          cell_address_key(addr),
-          formula !== undefined
-            ? { kind: "formula", src: formula }
-            : target !== undefined
-              ? { kind: "ref", target }
-              : { kind: "literal", value: block.values[offset] ?? null },
-        );
+        values.set(cell_address_key(addr), packedCellValue(block, sources, offset));
       }
     } else if (operation.op === "clearRange") {
       const captured = capturedClearCells.get(operation);

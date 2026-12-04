@@ -72,6 +72,7 @@ export const ICON_NAMES = [
   "showHideNote",
   "showAllNotes",
   "openHyperlink",
+  "pivotNumberFormat",
   "insert",
   "delete",
   "format",
@@ -98,6 +99,7 @@ export const ICON_NAMES = [
   "reapplyFilter",
   "filterArrow",
   "filterActive",
+  "pivotHideItems",
   "chart",
   "chartColumn",
   "chartBar",
@@ -111,6 +113,9 @@ export const ICON_NAMES = [
   "table",
   "formatAsTable",
   "resizeTable",
+  "pivotShowDetails",
+  "pivotFieldSettings",
+  "pivotRemoveField",
   "insertFunction",
   "defineName",
   "nameManager",
@@ -152,6 +157,7 @@ export const ICON_NAMES = [
   "clearContents",
   "fillDown",
   "fillRight",
+  "pivotMoveField",
 ] as const;
 
 /** The name of one glyph on the command icon sheet; the key of `IconOverrides`. */

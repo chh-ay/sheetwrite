@@ -17,6 +17,7 @@ import { type DialogHost, openDialog } from "./dialog.js";
 import { formulaNameKey } from "./name-key.js";
 import { parseRangeText } from "./panels/range-text.js";
 import { looksLikeHeader } from "./sort-target.js";
+import { EMPTY_TABLE_AUTO_FILTER } from "./store/autofilter.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -202,9 +203,20 @@ function table_operations(
       showRowStripes: true,
       showColumnStripes: false,
     },
-    autoFilter: { name: "autoFilter", attributes: {}, text: "", children: [] },
+    autoFilter: EMPTY_TABLE_AUTO_FILTER,
   };
   operations.push(...writes, { op: "addTable", table });
+  // A worksheet AutoFilter over the table would make a file Excel repairs;
+  // the table's own AutoFilter takes its place, after the table is made, so
+  // undo, which undoes the operations in order, brings it back once the table
+  // is gone.
+  if (sheet.autoFilter && rangesIntersect(sheet.autoFilter.range, range)) {
+    operations.push({
+      op: "setSheetMeta",
+      sheet: sheet.id,
+      patch: { autoFilter: null, filters: [] },
+    });
+  }
   return operations;
 }
 

@@ -67,9 +67,10 @@ describe("pinned external XLSX behavioral vectors", () => {
       },
     );
 
-    expect(valuesOf(imported)).toEqual(
-      [
-        "#N/A",
+    // A cached #N/A is an error value, as in Excel.
+    expect(valuesOf(imported)).toEqual([
+      { kind: "error", error: "#N/A" },
+      ...[
         "6E1000",
         null,
         "Foo",
@@ -79,7 +80,7 @@ describe("pinned external XLSX behavioral vectors", () => {
         "漢字",
         "Hello,\nWorld!",
       ].map(literal),
-    );
+    ]);
     expect(sheetAt(imported).cells[0]?.cells[2]?.style).toEqual({
       bold: true,
       verticalAlign: "bottom",
@@ -90,11 +91,6 @@ describe("pinned external XLSX behavioral vectors", () => {
         part: "xl/sharedStrings.xml",
       }),
       expect.objectContaining({ code: "rich-text" }),
-      expect.objectContaining({
-        code: "unsupported-cell-value",
-        sheet: "Raw1",
-        cell: "A1",
-      }),
       expect.objectContaining({ code: "rich-text", sheet: "Raw1", cell: "E1" }),
     ]);
   });
