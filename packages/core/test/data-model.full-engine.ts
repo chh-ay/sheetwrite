@@ -140,8 +140,8 @@ it("refuses a relationship in the panel while its lookup keys repeat", async () 
     const save = host.querySelector('[data-focus-key="save-relationship"]');
 
     // Orders is the data table and Customers the lookup table; each has one key column.
-    const [data_table, , lookup_table] = host.querySelectorAll<HTMLSelectElement>(
-      ".sheetwrite-panel select",
+    const [data_table, , lookup_table] = host.querySelectorAll<HTMLButtonElement>(
+      ".sheetwrite-panel [role=combobox]",
     );
     if (data_table === undefined || lookup_table === undefined) throw new Error("missing pickers");
     for (const [picker, value] of [

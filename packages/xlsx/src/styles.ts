@@ -1,5 +1,5 @@
 import type { CellBorder, CellStyle, CellVerticalAlign, SheetSnapshot } from "@sheetwrite/core";
-import { isCellFontFamily } from "@sheetwrite/core/codec";
+import { isCellFontFamily, isCellIndent } from "@sheetwrite/core/codec";
 
 import { DRAWINGML_NAMESPACES, MAIN_NAMESPACES, MAIN_NS } from "./format.js";
 import { readerFailure } from "./reader-values.js";
@@ -318,6 +318,7 @@ function canonical_style(style: CellStyle | undefined): CellStyle | undefined {
     ...(style.backgroundColor !== undefined ? { backgroundColor: style.backgroundColor } : {}),
     ...(style.align !== undefined ? { align: style.align } : {}),
     ...(style.verticalAlign !== undefined ? { verticalAlign: style.verticalAlign } : {}),
+    ...(style.indent ? { indent: style.indent } : {}),
     ...(style.wrap !== undefined ? { wrap: style.wrap } : {}),
     ...(ordered_border && Object.keys(ordered_border).length > 0 ? { border: ordered_border } : {}),
   };
@@ -379,7 +380,12 @@ const XLSX_VERTICAL: Readonly<Record<CellVerticalAlign, string>> = {
 };
 
 function has_alignment(style: CellStyle): boolean {
-  return style.align !== undefined || style.verticalAlign !== undefined || style.wrap !== undefined;
+  return (
+    style.align !== undefined ||
+    style.verticalAlign !== undefined ||
+    style.wrap !== undefined ||
+    Boolean(style.indent)
+  );
 }
 
 function alignment_xml(style: CellStyle | undefined, differential = false): string {
@@ -390,7 +396,7 @@ function alignment_xml(style: CellStyle | undefined, differential = false): stri
     : style?.verticalAlign === "bottom"
       ? undefined
       : XLSX_VERTICAL[style?.verticalAlign ?? "middle"];
-  return `<alignment${style?.align ? ` horizontal="${style.align}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}/>`;
+  return `<alignment${style?.align ? ` horizontal="${style.align}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${style?.indent ? ` indent="${style.indent}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}/>`;
 }
 
 /** Alignment fields of a cell or differential style from its `<alignment>` element. */
@@ -407,6 +413,8 @@ function imported_alignment(alignment: XmlElement | undefined, differential = fa
     if (differential) style.verticalAlign = "middle";
     else delete style.verticalAlign;
   }
+  const indent = Number(xmlAttribute(alignment, "indent") ?? 0);
+  if (isCellIndent(indent) && indent > 0) style.indent = indent;
   if (xmlBoolean(xmlAttribute(alignment, "wrapText"))) style.wrap = true;
   return style;
 }

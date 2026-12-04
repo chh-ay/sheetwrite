@@ -37,9 +37,9 @@ import {
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
-  SyncCoordinator,
   type WorkbookSnapshot,
 } from "../../packages/core/src/index.js";
+import { SyncCoordinator } from "../../packages/core/src/sync-entry.js";
 import { PendingRecordQueue } from "../../packages/core/src/sync-queue.js";
 import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
 import type { SyncMutationRecord } from "../../packages/core/src/types/transaction.js";

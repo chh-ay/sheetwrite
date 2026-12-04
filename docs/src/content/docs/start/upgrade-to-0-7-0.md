@@ -129,7 +129,8 @@ await revisions.restore(latest.version, crypto.randomUUID());
 After:
 
 ```ts compile title="List, preview and restore a version"
-import { createGridFromSnapshot, type Grid, type SyncCoordinator } from "@sheetwrite/core";
+import { createGridFromSnapshot, type Grid } from "@sheetwrite/core";
+import type { SyncCoordinator } from "@sheetwrite/core/sync";
 import { HistoryArchive, type HistoryStorageAdapter } from "@sheetwrite/core/history";
 
 export async function restoreLatest(
@@ -166,7 +167,8 @@ restore endpoint. A server that records history attaches a `CommitJournal`, as
 | `rebaseDocumentOperations` copies a local operation only when a remote row or column change rewrites it, so its result can hold your own operation objects. | Treat the result as read-only. Your operations are still never modified. |
 
 ```ts compile title="Record the author of each change"
-import { SyncCoordinator, type Grid, type PersistenceAdapter } from "@sheetwrite/core";
+import type { Grid, PersistenceAdapter } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 export function connect(grid: Grid, adapter: PersistenceAdapter, userId: string) {
   return new SyncCoordinator(grid, adapter, {

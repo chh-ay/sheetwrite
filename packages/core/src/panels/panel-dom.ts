@@ -1,7 +1,7 @@
 // DOM helpers shared by the side panels, and the message a panel shows when
 // the grid rejects a change.
 
-import { selectBox } from "../dialog-fields.js";
+import type { Dropdown } from "../dropdown.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
 const NOT_APPLIED = "The grid did not accept this change.";
@@ -28,7 +28,7 @@ export interface PanelField<T extends HTMLElement> {
   setError(message: string | null): void;
 }
 
-export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
+export function panelField<T extends HTMLInputElement | Dropdown>(
   label: string,
   control: T,
   focusKey: string,
@@ -47,7 +47,7 @@ export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
   error.className = "sheetwrite-panel-error";
   error.id = error_id;
   error.hidden = true;
-  element.append(text, control instanceof HTMLSelectElement ? selectBox(control) : control, error);
+  element.append(text, control, error);
 
   return {
     element,
@@ -64,22 +64,6 @@ export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
       }
     },
   };
-}
-
-/** A `<select>` with `[value, label]` options. */
-export function selectOf(
-  options: readonly (readonly [string, string])[],
-  value: string,
-): HTMLSelectElement {
-  const select = document.createElement("select");
-  for (const [option_value, label] of options) {
-    const option = document.createElement("option");
-    option.value = option_value;
-    option.textContent = label;
-    select.appendChild(option);
-  }
-  select.value = value;
-  return select;
 }
 
 /** What {@link committingInput} returns. */
@@ -156,13 +140,12 @@ export function panelSection(title: string): HTMLElement {
 
 /**
  * Give `control` the shared control primitive its element calls for (button,
- * text area, checkbox or input) and the panel's layout class. A select's
- * primitive is the box around it: place {@link selectBox} of it, as
- * {@link panelField} does.
+ * text area, checkbox or input) and the panel's layout class. A dropdown is
+ * its own primitive already.
  */
 export function panelControl<T extends HTMLElement>(control: T): T {
   control.classList.add("sheetwrite-panel-control");
-  if (control instanceof HTMLSelectElement) return control;
+  if (control.classList.contains("sheetwrite-select")) return control;
   const primitive =
     control instanceof HTMLButtonElement
       ? "sheetwrite-button"

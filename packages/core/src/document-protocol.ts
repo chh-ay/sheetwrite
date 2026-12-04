@@ -1,7 +1,9 @@
 import {
   isCellFontFamily,
+  isCellIndent,
   isCellNumberFormat,
   isCellVerticalAlign,
+  MAX_CELL_INDENT,
   MAX_FONT_FAMILY_LENGTH,
   MAX_NUMBER_FORMAT_LENGTH,
 } from "./cell-style-fields.js";
@@ -1157,6 +1159,11 @@ function validate_cell_style(
   const vertical_align = read(style, "verticalAlign");
   if (vertical_align !== undefined && !isCellVerticalAlign(vertical_align)) {
     invalid(errors, `${path}.verticalAlign`, "verticalAlign must be top, middle, or bottom");
+  }
+
+  const indent = read(style, "indent");
+  if (indent !== undefined && !isCellIndent(indent)) {
+    invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
   }
 
   const font_family = read(style, "fontFamily");
@@ -3229,6 +3236,22 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       if (reason && reason.length > MAX_QUERY_REASON_LENGTH)
         invalid(errors, `${entry_path}.reason`, "reason is too long");
     });
+
+    const links_path = `${graph_path}.links`;
+    const links = ownValue(graph, "links");
+    const link_record = links === undefined ? undefined : record_at(links, links_path, errors);
+    if (link_record) {
+      optional_string(link_record, "table", links_path, errors);
+      for (const key of ["columns", "sheets"]) {
+        const ids = optional_array(link_record, key, links_path, errors);
+        if (
+          ids &&
+          (ids.length > MAX_XLSX_SOURCE_ENTRIES || !ids.every((id) => typeof id === "string"))
+        ) {
+          invalid(errors, `${links_path}.${key}`, `${key} must list at most 10000 IDs`);
+        }
+      }
+    }
 
     const members = array_at(ownValue(graph, "parts"), `${graph_path}.parts`, errors);
     if (

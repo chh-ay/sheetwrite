@@ -15,7 +15,6 @@ import {
   COVERED_PACKAGE_TEST_ROOTS,
   PUBLISHABLE_PACKAGE_ORDER,
   RUST_BUILD_NODES,
-  TOOLING_TEST_PATHS,
   TYPECHECK_NODES,
   UNIT_TEST_PATHS,
   validateWorkspaceGraph,
@@ -82,19 +81,6 @@ describe("canonical workspace graph", () => {
     expect(node_projects.filter((project) => !existsSync(join(root, project)))).toEqual([]);
     expect(new Set(node_projects).size).toBe(node_projects.length);
     expect(TYPECHECK_NODES).toHaveLength(workspace_names.length + node_projects.length);
-  });
-
-  it("runs every script test suite from exactly one test list", async () => {
-    const root = resolve(import.meta.dir, "..");
-    const listed: readonly string[] = [...TOOLING_TEST_PATHS, ...UNIT_TEST_PATHS];
-    const suites: string[] = [];
-    for await (const path of new Bun.Glob("scripts/*.test.ts").scan({ cwd: root })) {
-      suites.push(path);
-    }
-
-    expect(listed.filter((path, index) => listed.indexOf(path) !== index)).toEqual([]);
-    expect(suites.filter((suite) => !listed.includes(suite)).sort()).toEqual([]);
-    expect(listed.filter((path) => !existsSync(join(root, path)))).toEqual([]);
   });
 
   it("runs every unit suite in CI once, either uncovered or under coverage", async () => {

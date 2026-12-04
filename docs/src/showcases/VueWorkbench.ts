@@ -10,7 +10,8 @@ import type {
   Range,
   Selection,
 } from "@sheetwrite/core";
-import { cellA1, MemoryPersistenceAdapter, SyncCoordinator } from "@sheetwrite/core";
+import { cellA1, MemoryPersistenceAdapter } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 import workerUrl from "@sheetwrite/core/worker?worker&url";
 import type { GridReadyEvent } from "@sheetwrite/vue";
 import { SheetwriteGrid } from "@sheetwrite/vue";
