@@ -95,7 +95,11 @@ function round_trip_workbook(): WorkbookSnapshot {
             },
           ],
           protectedRanges: [{ id: "locked-date", range: range("inputs", 0, 0, 1, 0) }],
-          notes: [{ addr: { sheet: "inputs", row: 1, col: 0 }, text: "Imported source date" }],
+          notes: [
+            { addr: { sheet: "inputs", row: 1, col: 0 }, text: "Imported source date" },
+            // Shown with Show/Hide Note: Excel's `<x:Visible/>` carries it.
+            { addr: { sheet: "inputs", row: 2, col: 1 }, text: "Check this rate", visible: true },
+          ],
           sortKeys: [{ col: 1, ascending: false }],
           filters: [[1, { kind: "compare", op: "gte", value: 1 }]],
           cells: [inputs],
@@ -249,6 +253,9 @@ describe("workbook OOXML fidelity", () => {
     }
     expect(partText(first, "xl/styles.xml")).toContain("<dxfs count=");
     expect(partText(first, "xl/comments1.xml")).toContain("Imported source date");
+    expect(partText(first, "xl/drawings/vmlDrawing1.vml")).toContain(
+      "<x:Row>2</x:Row><x:Column>1</x:Column><x:Visible/></x:ClientData>",
+    );
     expect(partText(first, "xl/worksheets/sheet2.xml")).toContain("SUM(Inputs!B1:B2)");
 
     const imported = await fromXlsxWorkbook(first);

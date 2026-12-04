@@ -28,7 +28,7 @@ import "@sheetwrite/svelte/styles.css";
 
 `defaultRows` seeds an uncontrolled grid and is never mutated. Changing its identity intentionally creates a new generation. Use `height` or `fill`; `fill` requires an already-sized ancestor.
 
-`onGridChange` carries the complete transaction. Persist `event.transaction.patches`, not only `event.changes`; use `SyncCoordinator` for acknowledgements, retry, and remote ordering.
+`onGridChange` carries the complete transaction. Persist `event.transaction.patches`, not only `event.changes`; use `SyncCoordinator` from `@sheetwrite/core/sync` for acknowledgements, retry, and remote ordering.
 
 WASM initializes on client mount. Use `fallback` while loading, `onInitializationError` for failures, and `wasmSource` for an explicit source.
 

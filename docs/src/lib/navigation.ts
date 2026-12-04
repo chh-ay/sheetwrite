@@ -163,6 +163,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         href: "/docs/start/upgrade-to-0-7-0/",
         icon: "arrow-up",
       },
+      {
+        label: "Upgrade to 0.8.0",
+        href: "/docs/start/upgrade-to-0-8-0/",
+        icon: "arrow-up",
+        added: RELEASE,
+      },
     ],
   },
   {

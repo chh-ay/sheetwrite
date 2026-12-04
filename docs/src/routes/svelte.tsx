@@ -113,7 +113,7 @@ function SvelteRoute() {
           {
             title: "Who is where, and what waits",
             detail:
-              "Other people's cursors stay on the board. The queue and the server's version show beside it.",
+              "Other people's selections show in their color, with a name flag. The queue and the server's version show beside it.",
           },
           {
             title: "Recovery you can check",

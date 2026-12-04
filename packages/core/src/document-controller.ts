@@ -39,7 +39,7 @@ import {
 } from "./restore-block.js";
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
-import type { SheetwriteStore } from "./store.js";
+import type { CompactRangeHistory } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
 import { movedCellBounds, rangesIntersect } from "./store/ranges.js";
@@ -68,9 +68,19 @@ import type {
   TransactionResourceLimits,
 } from "./types/transaction.js";
 
+/** What {@link DocumentController.captureRollback} captured, by operation. */
+export type RollbackCapture = Map<DocumentOp, Array<DocumentOp | HistoryPart>>;
+
+/** What the controller reads from a full `SheetwriteStore` beyond `Store`. */
+interface LoadableStore {
+  canApplyLocally(patch: DocumentOp): boolean;
+  captureRangeHistory(range: Range): CompactRangeHistory | null;
+  getFormula(addr: CellAddress): string | null;
+}
+
 export interface DocumentControllerOptions {
   store: Store;
-  loadable: SheetwriteStore | null;
+  loadable: LoadableStore | null;
   readOnly: () => boolean;
   epoch: () => number;
   materializeVirtualColumns: (patches: DocumentOp[]) => DocumentOp[];
@@ -363,6 +373,45 @@ export class DocumentController {
 
   destroy(): void {
     this.history.clear();
+  }
+
+  /** The state `patches` change, so that {@link rollBack} can put it back. */
+  captureRollback(patches: readonly DocumentOp[]): RollbackCapture {
+    return this.capture_inverses(patches);
+  }
+
+  /**
+   * Hand `apply` the operations that put back what `applied` changed, last
+   * operation first, then free the capture. The store calls it when the
+   * engine refuses an operation after these applied.
+   */
+  rollBack(
+    captured: RollbackCapture,
+    applied: readonly DocumentOp[],
+    apply: (patches: DocumentOp[]) => void,
+  ): void {
+    const action: HistoryAction = [];
+    const preparation = new TransactionPreparation();
+    try {
+      for (let index = applied.length - 1; index >= 0; index--) {
+        const patch = applied[index];
+        const items = patch && captured.get(patch);
+        if (!items) continue;
+        captured.delete(patch);
+        for (const part of items) {
+          action.push("kind" in part ? part : { kind: "patches", patches: [part] });
+        }
+      }
+      apply(materializeHistoryAction(action, preparation));
+    } finally {
+      preparation.dispose();
+      for (const part of action) if (part.kind === "rangeSnapshot") part.dispose();
+      this.dispose_inverses(captured);
+    }
+  }
+
+  disposeRollback(captured: RollbackCapture): void {
+    this.dispose_inverses(captured);
   }
 
   private store_apply(
@@ -940,12 +989,17 @@ export class DocumentController {
         const previous = this.sheet_by_id(patch.addr.sheet)?.notes?.find(
           (note) => note.addr.row === patch.addr.row && note.addr.col === patch.addr.col,
         );
+        // Undo restores the note's visibility too: a removed note comes back
+        // shown or hidden, and Show/Hide Note undoes.
         return [
-          {
-            op: "setNote",
-            addr: { ...patch.addr },
-            text: previous?.text ?? null,
-          },
+          previous
+            ? {
+                op: "setNote",
+                addr: { ...patch.addr },
+                text: previous.text,
+                visible: previous.visible === true,
+              }
+            : { op: "setNote", addr: { ...patch.addr }, text: null },
         ];
       }
 
@@ -1228,7 +1282,12 @@ export class DocumentController {
       ...blocks.map((block) => this.block_cells(block)),
       ...(sheet?.notes ?? [])
         .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
-        .map((note): DocumentOp => ({ op: "setNote", addr: { ...note.addr }, text: note.text })),
+        .map((note): DocumentOp => ({
+          op: "setNote",
+          addr: { ...note.addr },
+          text: note.text,
+          visible: note.visible === true,
+        })),
       ...(sheet?.hyperlinks ?? [])
         .filter((link) => meets_target(link.range))
         .map((link): DocumentOp => ({

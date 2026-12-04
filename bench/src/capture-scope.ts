@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cpus, release } from "node:os";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { commandOutput, sha256 } from "./harness.js";
 import { machineLabel } from "./machine-label.js";
-import { RELEASE_SUITE_ARTIFACTS } from "./release-capture.js";
+import { RELEASE_SUITE_ARTIFACTS } from "./suites.js";
 
 const GIB_BYTES = 1024 ** 3;
 const CGROUP_ROOT = "/sys/fs/cgroup";
@@ -35,9 +35,7 @@ export async function readCaptureArtifacts(
     if (!(await file.exists())) throw new Error(`${suite} did not write ${name}`);
     artifacts.push({
       file: name,
-      sha256: createHash("sha256")
-        .update(await file.bytes())
-        .digest("hex"),
+      sha256: sha256(await file.bytes()),
       modifiedAtMs: file.lastModified,
     });
   }
@@ -118,14 +116,6 @@ export function matchingCaptureAffinities(
   return Object.fromEntries(candidate_masks);
 }
 
-function command_output(command: readonly string[]): string {
-  const result = Bun.spawnSync([...command], { stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) {
-    throw new Error(`${command.join(" ")} failed: ${result.stderr.toString().trim()}`);
-  }
-  return result.stdout.toString().trim();
-}
-
 function high_events(cgroup: string): number {
   const match = /^high (\d+)$/m.exec(readFileSync(`${CGROUP_ROOT}${cgroup}/memory.events`, "utf8"));
   if (match?.[1] === undefined) throw new Error(`No high counter in ${cgroup}`);
@@ -170,14 +160,7 @@ async function main(): Promise<void> {
   if (scope === undefined || !scope.endsWith(".scope")) {
     throw new Error("Capture must run inside bench-run's systemd scope");
   }
-  const memory_max_proof = command_output([
-    "systemctl",
-    "--user",
-    "show",
-    scope,
-    "-p",
-    "MemoryMax",
-  ]);
+  const memory_max_proof = commandOutput(["systemctl", "--user", "show", scope, "-p", "MemoryMax"]);
   const actual_memory_max_bytes = Number(memory_max_proof.replace(/^MemoryMax=/, ""));
   if (actual_memory_max_bytes !== expected_memory_max_bytes) {
     throw new Error(
@@ -185,7 +168,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const slice = command_output([
+  const slice = commandOutput([
     "systemctl",
     "--user",
     "show",
@@ -195,9 +178,9 @@ async function main(): Promise<void> {
     "--value",
   ]);
   const before_high = high_events(slice);
-  const commit = command_output(["git", "rev-parse", "HEAD"]);
+  const commit = commandOutput(["git", "rev-parse", "HEAD"]);
   const dirty =
-    command_output([
+    commandOutput([
       "git",
       "status",
       "--porcelain",
@@ -207,7 +190,7 @@ async function main(): Promise<void> {
     ]) !== "";
   if (dirty) throw new Error("Capture source tree must be clean");
   const engine_root = values["engine-root"] ?? process.cwd();
-  const engine_commit = command_output([
+  const engine_commit = commandOutput([
     "git",
     "-C",
     engine_root,
@@ -215,7 +198,7 @@ async function main(): Promise<void> {
     `${values["code-ref"]}^{commit}`,
   ]);
   if (
-    command_output([
+    commandOutput([
       "git",
       "-C",
       engine_root,
@@ -229,9 +212,9 @@ async function main(): Promise<void> {
     throw new Error("Capture code differs from its declared engine/core commit");
   }
   const harness_root = values["harness-root"] ?? process.cwd();
-  const harness_commit = command_output(["git", "-C", harness_root, "rev-parse", "HEAD"]);
+  const harness_commit = commandOutput(["git", "-C", harness_root, "rev-parse", "HEAD"]);
   if (
-    command_output([
+    commandOutput([
       "git",
       "-C",
       harness_root,
@@ -247,7 +230,7 @@ async function main(): Promise<void> {
   const harness_patch_sha256 =
     values["harness-patch"] === undefined
       ? undefined
-      : createHash("sha256").update(readFileSync(values["harness-patch"])).digest("hex");
+      : sha256(readFileSync(values["harness-patch"]));
 
   const output = resolve(values.output);
   // The benchmark child inherits this process's CPU mask, so record the mask actually in force.
@@ -267,8 +250,8 @@ async function main(): Promise<void> {
     machine: machineLabel(),
     cpu: cpus()[0]?.model ?? "unknown",
     bun: Bun.version,
-    node: command_output(["node", "--version"]),
-    npm: command_output(["npm", "--version"]),
+    node: commandOutput(["node", "--version"]),
+    npm: commandOutput(["npm", "--version"]),
     bunNodeCompat: process.version,
     kernel: release(),
     cpuSlot: 4,
@@ -283,7 +266,7 @@ async function main(): Promise<void> {
     sliceHighBefore: before_high,
     command: portableCommand(
       positionals,
-      command_output(["git", "-C", harness_root, "rev-parse", "--show-toplevel"]),
+      commandOutput(["git", "-C", harness_root, "rev-parse", "--show-toplevel"]),
     ),
   };
   write_record(output, {

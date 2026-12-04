@@ -125,6 +125,7 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 | Ctrl + Page Down / Ctrl + Page Up | Move to the next / previous visible sheet. Browsers keep these keys for their own tabs, so Ctrl + Alt + Page Down / Page Up, Excel for the web's keys, do the same. |
 | Shift + F11 | Insert an empty sheet before the active one and make it active, as Excel does. |
 | Ctrl/Cmd + Shift + L | Turn the AutoFilter on for the current range, or off. |
+| Ctrl + L / Ctrl + T (Ctrl + T / Cmd + T on a Mac) | Open Create Table over the current region, as Insert › Table does. Chrome, Edge and Firefox keep Ctrl + T and Cmd + T for a new tab, so Ctrl + L, Excel for the web's key, is the one that reaches the grid there; WebKit browsers keep both Ctrl + T and Ctrl + L on Linux. |
 | Ctrl/Cmd + 1 | Open Format Cells: Number, Alignment, Font, Border and Fill. |
 | Ctrl/Cmd + Shift + ~ | Apply the General number format. |
 | Ctrl/Cmd + Shift + ! | Apply the Number format, `#,##0.00`. |

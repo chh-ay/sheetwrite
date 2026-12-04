@@ -8,29 +8,24 @@ import {
 } from "./datasource-prefetch-bench.js";
 import { type FormulaBenchmarkResult } from "./formula-artifact.js";
 import { validateFormulaBenchmark } from "./formula-bench.js";
+import { record } from "./harness.js";
 import { validateInteractionArtifact } from "./interaction-gate.js";
 import { type PagedBenchmarkResult, validatePagedBenchmark } from "./paged-bench.js";
 import { type RangeGateArtifact, validateRangeArtifact } from "./range-gate.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import { renderBenchmarkMarkdown } from "./render-protocol.js";
 import { type ResourceBenchmarkArtifact, validateResourceBenchmark } from "./resource-protocol.js";
+import { BENCH_SUITES } from "./suites.js";
 import { validateXlsxBenchmarkArtifact } from "./xlsx-bench.js";
 
 const BENCH_ROOT = new URL("..", import.meta.url).pathname;
 const ARTIFACT_ROOT = resolve(BENCH_ROOT, "../test-results/performance-gates");
-const GATE_FAMILIES = [
-  "data",
-  "paged",
-  "formula",
-  "range",
-  "resource",
-  "datasource-prefetch",
-  "view-index",
-  "interaction",
-  "render",
-  "xlsx",
-] as const;
-type GateFamily = (typeof GATE_FAMILIES)[number];
+/** The smoke `bench:verify` runs per gate family; the render gate has its own driver. */
+const GATE_SCRIPTS = new Map(
+  BENCH_SUITES.flatMap((suite) =>
+    suite.verify === undefined ? [] : [[suite.name, suite.verify] as const],
+  ),
+);
 
 /** Lines of a smoke's stderr that a missing-artifact error quotes. */
 const STDERR_TAIL_LINES = 40;
@@ -67,7 +62,7 @@ function ending(result: CommandResult): string {
  * The JSON artifact a smoke printed last. Without one, the error says how the
  * smoke ended and quotes the end of its stderr, where the smoke's own error is.
  */
-export function commandArtifact(result: CommandResult, family: GateFamily): unknown {
+export function commandArtifact(result: CommandResult, family: string): unknown {
   const trimmed = result.stdout.trim();
   try {
     return JSON.parse(trimmed) as unknown;
@@ -84,13 +79,6 @@ export function commandArtifact(result: CommandResult, family: GateFamily): unkn
         : `its stderr ends:\n${stderr.split("\n").slice(-STDERR_TAIL_LINES).join("\n")}`;
     throw new Error(`${family} smoke ${ending(result)} without a JSON artifact; ${quoted}`);
   }
-}
-
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
 }
 
 function validate_view_index_artifact(value: unknown): void {
@@ -118,7 +106,7 @@ function validate_view_index_artifact(value: unknown): void {
   }
 }
 
-function validate_family(family: GateFamily, value: unknown): void {
+function validate_family(family: string, value: unknown): void {
   switch (family) {
     case "data":
       validateDataBenchmark(value as DataBenchmarkResult, "smoke");
@@ -156,7 +144,7 @@ function validate_family(family: GateFamily, value: unknown): void {
   }
 }
 
-function write_failure(family: GateFamily, error: unknown): void {
+function write_failure(family: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(`benchmark ${family} failed: ${message}\n`);
   const artifact_path = resolve(ARTIFACT_ROOT, `${family}.json`);
@@ -172,10 +160,7 @@ function write_failure(family: GateFamily, error: unknown): void {
   );
 }
 
-async function verify_command_family(
-  family: Exclude<GateFamily, "render">,
-  script: string,
-): Promise<void> {
+async function verify_command_family(family: string, script: string): Promise<void> {
   const result = await command([
     "bun",
     "run",
@@ -225,9 +210,9 @@ async function verify_render(): Promise<void> {
 
 async function verify_fixture(specification: string): Promise<void> {
   const separator = specification.indexOf(":");
-  const family = specification.slice(0, separator) as GateFamily;
+  const family = specification.slice(0, separator);
   const path = specification.slice(separator + 1);
-  if (!GATE_FAMILIES.includes(family) || path.length === 0) {
+  if ((family !== "render" && !GATE_SCRIPTS.has(family)) || path.length === 0) {
     throw new Error("--fixture must be family:/path/to/result.json");
   }
   const raw = readFileSync(resolve(path), "utf8");
@@ -246,27 +231,17 @@ export async function runVerification(args: readonly string[]): Promise<number> 
   const fixture_index = args.indexOf("--fixture");
   if (fixture_index >= 0) {
     const specification = args[fixture_index + 1] ?? "";
-    const family = specification.slice(0, specification.indexOf(":")) as GateFamily;
+    const family = specification.slice(0, specification.indexOf(":"));
     try {
       await verify_fixture(specification);
       return 0;
     } catch (error) {
-      write_failure(GATE_FAMILIES.includes(family) ? family : "data", error);
+      write_failure(family === "render" || GATE_SCRIPTS.has(family) ? family : "data", error);
       return 1;
     }
   }
 
-  for (const [family, script] of [
-    ["data", "src/data-bench.ts"],
-    ["paged", "src/paged-bench.ts"],
-    ["formula", "src/formula-bench.ts"],
-    ["range", "src/range-bench.ts"],
-    ["resource", "src/resource-bench.ts"],
-    ["datasource-prefetch", "src/datasource-prefetch-bench.ts"],
-    ["view-index", "src/view-index-bench.ts"],
-    ["xlsx", "src/xlsx-bench.ts"],
-    ["interaction", "src/interaction-bench.ts"],
-  ] as const) {
+  for (const [family, script] of GATE_SCRIPTS) {
     try {
       await verify_command_family(family, script);
     } catch (error) {

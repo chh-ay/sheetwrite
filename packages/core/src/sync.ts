@@ -279,7 +279,8 @@ function create_default_mutation_id(): string {
  *
  * @example
  * ```ts
- * import { SyncCoordinator, type Grid, type PersistenceAdapter } from "@sheetwrite/core";
+ * import type { Grid, PersistenceAdapter } from "@sheetwrite/core";
+ * import { SyncCoordinator } from "@sheetwrite/core/sync";
  *
  * async function connect(grid: Grid, adapter: PersistenceAdapter, documentId: string, serverVersion: number) {
  *   const sync = new SyncCoordinator(grid, adapter, { documentId, serverVersion });
@@ -897,7 +898,7 @@ export class SyncCoordinator {
    *
    * @example
    * ```ts
-   * import type { SyncCoordinator } from "@sheetwrite/core";
+   * import type { SyncCoordinator } from "@sheetwrite/core/sync";
    *
    * async function recover(sync: SyncCoordinator) {
    *   const result = await sync.recoverConflict();

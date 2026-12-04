@@ -1,6 +1,17 @@
+import { readFileSync, writeFileSync } from "node:fs";
+
 import { captureExcel } from "./conformance/adapters/excel.js";
 import { captureGoogle } from "./conformance/adapters/google.js";
+import { persistCapture } from "./conformance/capture.js";
 import { loadCorpus } from "./conformance/corpus.js";
+import {
+  EXCEL_WORKBOOK_NAME,
+  excelDifferences,
+  excelWorkbookChecks,
+  readExcelWorkbook,
+  resultText,
+  writeExcelWorkbook,
+} from "./conformance/excel-workbook.js";
 import { sha256 } from "./conformance/normalize.js";
 import { runOffline } from "./conformance/offline.js";
 import { captureLibreOfficeWorkbookRoundtrips } from "./conformance/roundtrip.js";
@@ -20,6 +31,11 @@ export { runSheetwriteCase } from "./conformance/adapters/sheetwrite.js";
 export { verifyCaptureArtifacts } from "./conformance/capture.js";
 export { compareResults, compareReviewedObservation } from "./conformance/compare.js";
 export { loadCorpus } from "./conformance/corpus.js";
+export {
+  excelDifferences,
+  readExcelWorkbook,
+  writeExcelWorkbook,
+} from "./conformance/excel-workbook.js";
 export {
   generateConformanceEvidence,
   generatedConformanceEvidence,
@@ -77,8 +93,72 @@ export function compatibilityCheckSummary(
   return `Compatibility checks passed: tests=${result.checked} reviewed app results=${result.reviewed} unsupported tests=${result.unsupported.length}`;
 }
 
+const print = (line = "") => process.stdout.write(`${line}\n`);
+
+/** Write the workbook of every formula check for Excel to calculate. */
+async function write_excel_workbook(output: string): Promise<void> {
+  const corpus = await loadCorpus();
+  const { cases, positionDependent: position_dependent } = excelWorkbookChecks(corpus);
+  writeFileSync(output || EXCEL_WORKBOOK_NAME, await writeExcelWorkbook(corpus));
+  print(`Wrote ${output || EXCEL_WORKBOOK_NAME}: ${cases.length} formula checks, one sheet each.`);
+  if (position_dependent.length > 0) {
+    print(
+      `Left out ${position_dependent.length} checks whose result depends on their sheet's position: ${position_dependent.map((entry) => entry.id).join(", ")}`,
+    );
+  }
+}
+
+/** Record the results Excel saved and print where they differ from Sheetwrite's. */
+async function read_excel_workbook(saved_path: string | undefined): Promise<void> {
+  if (!saved_path) throw new Error("Usage: bun scripts/conformance.ts excel-read <saved.xlsx>");
+  const corpus = await loadCorpus();
+  const capture = readExcelWorkbook(corpus, readFileSync(saved_path));
+  const { artifact } = capture;
+  print(`${artifact.producerVersion}, saved ${artifact.capturedAt}`);
+  print(`Recorded ${artifact.observations.length} results from Excel.`);
+  if (capture.stale.length > 0) {
+    print(
+      `Not recorded, changed or gone from the test set since the file was written: ${capture.stale.join(", ")}`,
+    );
+  }
+  if (capture.missing.length > 0) {
+    print(
+      `Not in the file, so not recorded: ${capture.missing.map((entry) => entry.id).join(", ")}`,
+    );
+  }
+
+  const differences = await excelDifferences(corpus, artifact);
+  const from_sheetwrite = differences.filter((entry) => entry.fromSheetwrite.length > 0);
+  const from_expectation = differences.filter((entry) => entry.fromExpectation.length > 0);
+  print();
+  print(`Sheetwrite differs from Excel on ${from_sheetwrite.length} checks.`);
+  print(`The generated expectation differs from Excel on ${from_expectation.length} checks.`);
+  for (const { entry, excel, sheetwrite } of differences) {
+    print();
+    print(`${entry.id}  ${entry.formula ?? ""}`);
+    if (entry.inputs?.length) {
+      print(
+        `  Inputs:      ${entry.inputs.map((input) => `${input.cell}=${JSON.stringify(input.value)}`).join(" ")}`,
+      );
+    }
+    print(`  Expectation: ${resultText(entry.expected)}`);
+    print(`  Sheetwrite:  ${resultText(sheetwrite)}`);
+    print(`  Excel:       ${resultText(excel)}`);
+  }
+  print();
+  print(`Capture: ${await persistCapture(artifact)}`);
+}
+
 async function main(): Promise<void> {
   const command = process.argv[2] ?? "validate";
+  if (command === "excel-workbook") {
+    await write_excel_workbook(process.argv[3] ?? "");
+    return;
+  }
+  if (command === "excel-read") {
+    await read_excel_workbook(process.argv[3]);
+    return;
+  }
   if (command === "roundtrip-libreoffice") {
     const artifact = await captureLibreOfficeWorkbookRoundtrips(process.argv[3]);
     console.log(

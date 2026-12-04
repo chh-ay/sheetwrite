@@ -2,9 +2,10 @@
 <script lang="ts">
   import "@sheetwrite/core/styles.css";
   import { onDestroy } from "svelte";
-  import { SyncCoordinator, type Grid } from "@sheetwrite/core";
+  import type { Grid } from "@sheetwrite/core";
   import type { GridReadyEvent } from "@sheetwrite/core/adapter";
   import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+  import { SyncCoordinator } from "@sheetwrite/core/sync";
   import { server } from "./dispatch-server";
 
   let sync: SyncCoordinator | undefined;
