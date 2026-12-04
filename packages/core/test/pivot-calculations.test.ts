@@ -1,8 +1,4 @@
-// Pivot output needs the full engine, and engine selection is process-wide,
-// so `full-engine.test.ts` runs this file apart from the default-engine suites.
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
-
-import * as formulas from "@sheetwrite/formulas";
 
 import {
   createGridFromSnapshot,
@@ -16,7 +12,7 @@ import {
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {
-  await initSheetwrite({ engine: formulas });
+  await initSheetwrite();
 });
 
 let restore: () => void;

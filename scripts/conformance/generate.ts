@@ -1377,30 +1377,9 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   return { corpus, manifest };
 }
 
-/**
- * Evaluators under this directory are the analysis functions: hundreds of
- * statistical, financial, engineering and other functions, each covered by the
- * tests its implementation profile names.
- */
-const ANALYSIS_EVALUATOR_DIRECTORY = "packages/wasm/src/eval/analysis/";
-
-/**
- * The formula inventory the compatibility test set covers: every function
- * except the analysis functions. The set has room for six categories of cases
- * per subject, and the authored assertions in `formula-evidence.ts` exist for
- * these functions; a new function outside the analysis evaluators needs both.
- */
+/** The compatibility test set probes every function the inventory lists. */
 export async function readFormulaInventory(path = INVENTORY_PATH): Promise<FormulaInventory> {
-  const inventory = JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
-  return {
-    ...inventory,
-    functions: inventory.functions.filter(
-      (entry) =>
-        !inventory.implementationProfiles[entry.implementation]?.evaluator.paths.some(
-          (evaluator_path) => evaluator_path.startsWith(ANALYSIS_EVALUATOR_DIRECTORY),
-        ),
-    ),
-  };
+  return JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
 }
 
 /**

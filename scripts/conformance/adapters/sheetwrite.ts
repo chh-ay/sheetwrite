@@ -431,17 +431,15 @@ export async function runSheetwriteCase(entry: ConformanceCase): Promise<Conform
     { SheetwriteStore },
     { DocumentController },
     { shiftA1Refs: shift_a1_refs },
-    formulas,
   ] = await Promise.all([
     import("../../../packages/core/src/grid.js"),
     import("../../../packages/core/src/number-format.js"),
     import("../../../packages/core/src/store.js"),
     import("../../../packages/core/src/document-controller.js"),
     import("../../../packages/core/src/a1.js"),
-    // The test set probes every function, the analysis families included.
-    import("@sheetwrite/formulas"),
   ]);
-  await init_sheetwrite({ engine: formulas });
+  // The test set probes every function; Node loads every engine family with the engine.
+  await init_sheetwrite();
 
   const store = new SheetwriteStore(fixture_workbook());
   try {
