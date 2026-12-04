@@ -96,7 +96,7 @@ class CellStore
     pivotExtents: (sheet: number) => Uint32Array;
     pivotFields: (sheet: number, index: number) => PivotFields;
     pivotOutput: (sheet: number, index: number) => PivotOutput;
-    pivotQuery: (sheet: number, index: number, query: number, first: number, second: number) => PivotOutput;
+    pivotQuery: (sheet: number, index: number, query: number, at: Uint32Array | number[]) => PivotOutput;
     pivotRowDepths: (sheet: number, index: number, start: number, end: number) => Uint32Array;
     pivotStatus: (sheet: number) => Uint32Array;
     poolStrings: (ids: Uint32Array | number[]) => string[];
