@@ -439,9 +439,11 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
-    let is_twelve_hour = (0..code.len()).any(|at| meridiem_len(&code[at..]) > 0);
+    // Comparing the first byte before the whole code keeps these scans cheap.
+    let is_twelve_hour =
+        (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0);
     let fraction_digits = (0..code.len())
-        .find(|&at| code[at..].starts_with(b"s.0"))
+        .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
         .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
