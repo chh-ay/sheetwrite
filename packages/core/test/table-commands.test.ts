@@ -113,15 +113,15 @@ async function create_table_dialog(host: HTMLElement): Promise<HTMLDialogElement
 function record_paint(grid: GridImpl): (row: number, col: number) => CellStyle | undefined {
   let last: Parameters<Renderer["paint"]>[0] | null = null;
   const recorder: Renderer = {
-    mount() { },
-    setLayout() { },
-    setViewport() { },
+    mount() {},
+    setLayout() {},
+    setViewport() {},
     paint(view) {
       last = view;
     },
-    setTheme() { },
-    setRenderers() { },
-    destroy() { },
+    setTheme() {},
+    setRenderers() {},
+    destroy() {},
   };
   expect(Reflect.set(grid, "renderer", recorder)).toBe(true);
   const windows: unknown = Reflect.get(grid, "read_windows");
