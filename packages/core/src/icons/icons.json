@@ -237,6 +237,26 @@
       "column": 9,
       "row": 4
     },
+    "previousNote": {
+      "column": 10,
+      "row": 4
+    },
+    "nextNote": {
+      "column": 11,
+      "row": 4
+    },
+    "showHideNote": {
+      "column": 12,
+      "row": 4
+    },
+    "showAllNotes": {
+      "column": 13,
+      "row": 4
+    },
+    "openHyperlink": {
+      "column": 14,
+      "row": 4
+    },
     "insert": {
       "column": 0,
       "row": 5
@@ -379,6 +399,10 @@
     },
     "pivotChart": {
       "column": 9,
+      "row": 7
+    },
+    "table": {
+      "column": 10,
       "row": 7
     },
     "insertFunction": {
@@ -535,6 +559,14 @@
     },
     "clearContents": {
       "column": 5,
+      "row": 15
+    },
+    "fillDown": {
+      "column": 6,
+      "row": 15
+    },
+    "fillRight": {
+      "column": 7,
       "row": 15
     }
   }

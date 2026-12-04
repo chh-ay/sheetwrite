@@ -18,7 +18,7 @@ import { OperationEvidence } from "./OperationEvidence.js";
 import { RuntimeBoundary } from "./RuntimeBoundary.js";
 import { SecurityLab } from "./SecurityLab.js";
 import { SourceLibrary } from "./SourceLibrary.js";
-import { APPLICABLE, nf, TEST_SET } from "./vault-data.js";
+import { nf, TEST_SET } from "./vault-data.js";
 import { VaultLab } from "./VaultLab.js";
 
 /** The limits the security lab runs beside its hostile files. */
@@ -40,7 +40,8 @@ const LABS: readonly Lab[] = [
     icon: "compare",
     name: "Evidence vault",
     question: "How compatible is it?",
-    figure: () => `${nf(TEST_SET.localPassed)} of ${nf(APPLICABLE)} checks pass`,
+    figure: () =>
+      `${nf(TEST_SET.localPassed)} generated checks pass · ${nf(TEST_SET.excelRecordedChecks)} from Excel`,
     body: () => <VaultLab />,
   },
   {

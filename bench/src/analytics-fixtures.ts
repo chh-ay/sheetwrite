@@ -18,7 +18,7 @@ import type {
 // PivotChart and a pivot over an Orders table.
 
 /** Rows of the chart source; each series reads all of them. */
-export const CHART_ROWS = 20_000;
+const CHART_ROWS = 20_000;
 export const CHART_DATA_SHEET = "data";
 /** The source cell the edit rows change: row 6 of the first series. */
 export const CHART_EDIT = { row: 5, col: 1 } as const;
@@ -208,7 +208,7 @@ function orders_table(rows: number): WorkbookTable {
 }
 
 /** The showcase's order rows (docs/src/showcases/scenarios/dashboards.ts). */
-export function orderRow(index: number): CellScalar[] {
+function order_row(index: number): CellScalar[] {
   const region = REGIONS[(index * 3 + Math.floor(index / 4)) % REGIONS.length] ?? REGIONS[0];
   const channel = CHANNELS[(index * 2 + Math.floor(index / 5)) % CHANNELS.length] ?? CHANNELS[0];
   const product = PRODUCTS[(index * 7) % PRODUCTS.length] ?? PRODUCTS[0];
@@ -233,7 +233,7 @@ function orders_sheet(rows: number): Sheet {
 }
 
 /** The Orders table as columnar data: the header row, then `rows` orders. */
-export function ordersData(rows: number): ColumnarData {
+function orders_data(rows: number): ColumnarData {
   const names = orders_table(rows).columns.map((column) => column.name);
   const columns: ColumnarData["columns"] = {};
   names.forEach((name, col) => {
@@ -242,7 +242,7 @@ export function ordersData(rows: number): ColumnarData {
     columns[`c${col}`] = values;
   });
   for (let index = 0; index < rows; index++) {
-    orderRow(index).forEach((value, col) => {
+    order_row(index).forEach((value, col) => {
       const column = columns[`c${col}`] as CellScalar[];
       column[index + 1] = value;
     });
@@ -259,7 +259,7 @@ export function orderOperations(rows: number): DocumentOp[] {
   });
   const operations = orders_table(rows).columns.map((column, col) => set(0, col, column.name));
   for (let index = 0; index < rows; index++) {
-    orderRow(index).forEach((value, col) => operations.push(set(index + 1, col, value)));
+    order_row(index).forEach((value, col) => operations.push(set(index + 1, col, value)));
   }
   operations.push({
     op: "setRangeStyle",
@@ -281,7 +281,7 @@ function table_pivot(id: string, name: string, row_field: number): PivotDefiniti
     anchor: { row: 0, col: 0 },
     rows: [row_field],
     columns: [],
-    values: [{ field: REVENUE_COL, aggregation: "SUM", name: "Revenue", numberFormat: MONEY }],
+    values: [{ field: REVENUE_COL, aggregation: "SUM", numberFormat: MONEY }],
   };
 }
 
@@ -425,7 +425,7 @@ export function modelWorkbook(rows: number): { workbook: Workbook; data: Columna
     rows: [0],
     columns: [],
     values: [
-      { field: 1, aggregation: "SUM", name: "Revenue", numberFormat: MONEY },
+      { field: 1, aggregation: "SUM", numberFormat: MONEY },
       { measure: "share", numberFormat: "0.0%" },
     ],
   };
@@ -447,6 +447,6 @@ export function modelWorkbook(rows: number): { workbook: Workbook; data: Columna
         },
       ],
     },
-    data: ordersData(rows),
+    data: orders_data(rows),
   };
 }

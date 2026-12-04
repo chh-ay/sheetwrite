@@ -3,7 +3,7 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
-import { fitPopup, type PopupPlacement, popupPosition } from "../menu-surface.js";
+import { fitPopup, type PopupPlacement, popupPosition, showInSurface } from "../menu-surface.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
@@ -14,7 +14,7 @@ const NAVIGABLE =
 
 /** Tab stops inside a dialog surface; of a radio group only the checked radio is one. */
 const DIALOG_TAB_STOPS =
-  'input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled)';
+  'input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
 
 export interface PopupOptions {
   /** ARIA role of the surface: "menu", "listbox", "dialog" or "group". */
@@ -43,19 +43,6 @@ function trigger_moved(popup: OpenPopup): boolean {
   return (
     Math.abs(rect.left - popup.anchor.left) >= 0.5 || Math.abs(rect.top - popup.anchor.top) >= 0.5
   );
-}
-
-/**
- * Scroll only the surface to show an element of a popup, when the surface is
- * taller than its maximum height. `scrollIntoView` and a focus scroll can also
- * scroll the document (WebKit does, even for a fixed surface); that moves the
- * trigger, which closes the popup.
- */
-export function showInSurface(surface: HTMLElement, element: HTMLElement): void {
-  const shown = surface.getBoundingClientRect();
-  const box = element.getBoundingClientRect();
-  if (box.top < shown.top) surface.scrollTop -= shown.top - box.top;
-  else if (box.bottom > shown.bottom) surface.scrollTop += box.bottom - shown.bottom;
 }
 
 /** Focus an element of a popup without a document scroll; see `showInSurface`. */
@@ -111,6 +98,12 @@ export class RibbonPopup {
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
+    // Fixed before it is attached: a surface in the page's flow, even for one
+    // layout, makes the browser's scroll anchoring scroll the page, which
+    // moves the trigger and closes the popup.
+    surface.style.position = "fixed";
+    surface.style.left = "0px";
+    surface.style.top = "0px";
     this.host.appendChild(surface);
     this.stack.push({
       surface,
@@ -172,9 +165,6 @@ export class RibbonPopup {
    * (ribbon.css), and scrolls when it is too tall for either side (`fitPopup`).
    */
   private place(anchor: DOMRect, surface: HTMLElement): void {
-    surface.style.position = "fixed";
-    surface.style.left = "0px";
-    surface.style.top = "0px";
     const origin = fitPopup(surface, anchor, POPUP_PLACEMENT);
     const { left, top } = popupPosition(anchor, origin, POPUP_PLACEMENT);
     surface.style.left = `${left - origin.left}px`;

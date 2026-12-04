@@ -45,6 +45,55 @@
   width: auto;
 }
 
+/* Excel mobile's action bar (src/context-menu.ts `openBar`): on a touch
+   screen the cell menu is one row of commands by the selection, each its
+   glyph over its short label. More's chevron stands in for a glyph. */
+.sheetwrite-context-menu.sheetwrite-context-menu-bar {
+  flex-direction: row;
+  min-width: 0;
+}
+
+.sheetwrite-context-menu-bar > .sheetwrite-row {
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  width: auto;
+  min-width: var(--sheetwrite-control-height);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+}
+
+.sheetwrite-context-menu.sheetwrite-context-menu-bar
+  > .sheetwrite-row
+  > :is(.sheetwrite-icon-slot, .sheetwrite-label, .sheetwrite-chevron) {
+  flex: none;
+  margin: 0;
+}
+
+.sheetwrite-context-menu-bar .sheetwrite-label {
+  font-size: var(--sheetwrite-text-sm);
+}
+
+/* The bar names its commands only; the lists they open show their arrows. */
+.sheetwrite-context-menu-bar .sheetwrite-row-hint,
+.sheetwrite-context-menu-bar
+  > .sheetwrite-row:not([data-context-menu-item="more"])
+  > .sheetwrite-chevron,
+.sheetwrite-context-menu-bar > [data-context-menu-item="more"] > .sheetwrite-icon-slot {
+  display: none;
+}
+
+.sheetwrite-context-menu-bar > [data-context-menu-item="more"] > .sheetwrite-chevron {
+  order: -1;
+}
+
+/* A touch screen has no keys to press, so its menus show no shortcuts. */
+@media (pointer: coarse) {
+  .sheetwrite-context-menu .sheetwrite-row-hint {
+    display: none;
+  }
+}
+
 /* AutoFilter dropdown: the menu of a header's filter button. */
 .sheetwrite-autofilter {
   --sheetwrite-context-menu-ready: 1;
@@ -80,6 +129,19 @@
 
 .sheetwrite-autofilter-search {
   margin-block: var(--sheetwrite-inset);
+}
+
+/* A pivot dropdown's Select field: its caption, then the choice of field. */
+.sheetwrite-autofilter-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-2);
+  margin-block-end: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
+}
+
+.sheetwrite-autofilter-field > .sheetwrite-select {
+  flex: 1 1 auto;
 }
 
 /* The value list draws only the rows in view (src/autofilter-menu.ts). Each

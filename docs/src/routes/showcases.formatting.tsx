@@ -118,7 +118,7 @@ function FormattingShowcase() {
                 filename: "sheetwrite-formatting.xlsx",
                 opens:
                   "Excel shows the budget with its fonts, fills, borders, alignment and number formats, and the negative-variance fill as a conditional format.",
-                check: { number: 27, anchor: "27-the-formatting-showcase-download" },
+                check: "showcase-download-formatting",
               }}
             />
           </>

@@ -7,7 +7,6 @@ import {
   type DocumentOp,
   type Grid,
   initSheetwrite,
-  rebaseDocumentOperations,
   type SavedQuery,
   SheetwriteStore,
   type TableRelationship,
@@ -16,6 +15,7 @@ import {
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {

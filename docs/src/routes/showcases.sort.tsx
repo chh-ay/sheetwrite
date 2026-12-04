@@ -91,7 +91,7 @@ function SortShowcase() {
                 filename: "sheetwrite-sort.xlsx",
                 opens:
                   "Excel shows an in-place sort as rows in their new order, and a view sort as rows in their original order with the view sort saved as the sheet's sort state.",
-                check: { number: 28, anchor: "28-the-sort-showcase-download" },
+                check: "showcase-download-sort",
               }}
             />
           </>

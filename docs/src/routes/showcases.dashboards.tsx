@@ -95,7 +95,7 @@ function DashboardsShowcase() {
                 filename: "sheetwrite-dashboard.xlsx",
                 opens:
                   "Excel shows the dashboard as static values: the pivot, the slicer selections and the KPI values as cells and the PivotChart as a chart, with no slicers.",
-                check: { number: 31, anchor: "31-the-dashboards-showcase-download" },
+                check: "showcase-download-dashboards",
               }}
             />
           </>

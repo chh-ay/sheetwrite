@@ -8,11 +8,11 @@ import { parseDateInput } from "./date-serial.js";
 import {
   dialogCheckbox as checkbox,
   dialogField as field,
-  dialogSelect as select,
   dialogTabs,
   dialogTextBox as text_box,
 } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { dropdown } from "./dropdown.js";
 import { formatNumber } from "./number-format.js";
 import type {
   DataValidationComparison,
@@ -197,10 +197,10 @@ export function dataValidationDialog(
   const tabs = dialogTabs(id, "Data Validation");
 
   const settings_panel = tabs.add("Settings");
-  const allow = select(ALLOW, allow_of(start?.condition));
+  const allow = dropdown(ALLOW, allow_of(start?.condition));
   const blank = checkbox("Ignore blank", start?.allowBlank ?? true);
   const start_comparison = comparison_of(start?.condition);
-  const operator = select(OPERATORS, start_comparison.operator);
+  const operator = dropdown(OPERATORS, start_comparison.operator);
   const start_allow = allow_of(start?.condition);
   const min = text_box(
     "value" in start_comparison ? "" : operand_text(start_comparison.min, start_allow),
@@ -215,7 +215,7 @@ export function dataValidationDialog(
     MAX_MESSAGE,
   );
   const source = text_box(source_text(start?.condition), MAX_MESSAGE);
-  const dropdown = checkbox("In-cell dropdown", start?.inCellDropdown ?? true);
+  const in_cell = checkbox("In-cell dropdown", start?.inCellDropdown ?? true);
   const formula = text_box(
     start?.condition.kind === "custom" ? start.condition.formula : "",
     MAX_MESSAGE,
@@ -247,7 +247,7 @@ export function dataValidationDialog(
     if (min_label) min_label.textContent = labels.min;
     if (max_label) max_label.textContent = labels.max;
     if (value_label) value_label.textContent = labels.value;
-    source_field.hidden = dropdown.wrapper.hidden = kind !== "list";
+    source_field.hidden = in_cell.wrapper.hidden = kind !== "list";
     formula_field.hidden = kind !== "custom";
     blank.wrapper.hidden = kind === "any";
   };
@@ -263,7 +263,7 @@ export function dataValidationDialog(
     bounds_row,
     value_field,
     source_field,
-    dropdown.wrapper,
+    in_cell.wrapper,
     formula_field,
     apply_to_all.wrapper,
   );
@@ -286,7 +286,7 @@ export function dataValidationDialog(
     "Show error alert after invalid data is entered",
     start ? start.policy !== "allow" : true,
   );
-  const style = select(STYLES, start ? validationErrorStyle(start) : "stop");
+  const style = dropdown(STYLES, start ? validationErrorStyle(start) : "stop");
   const error_title = text_box(start?.errorTitle ?? "", MAX_TITLE);
   const error_message = text_box(start?.helpText ?? "", MAX_MESSAGE, true);
   error_panel.append(
@@ -312,7 +312,7 @@ export function dataValidationDialog(
       box.value = "";
     }
     error_message.value = "";
-    dropdown.input.checked = true;
+    in_cell.input.checked = true;
     show_input.input.checked = true;
     show_error.input.checked = true;
     style.value = "stop";
@@ -367,7 +367,7 @@ export function dataValidationDialog(
       condition: built,
       policy,
       ...(blank.input.checked ? {} : { allowBlank: false }),
-      ...(built.kind === "list" && !dropdown.input.checked ? { inCellDropdown: false } : {}),
+      ...(built.kind === "list" && !in_cell.input.checked ? { inCellDropdown: false } : {}),
       // The style the policy implies stays unwritten, as XLSX import leaves it.
       ...(error_style === (policy === "warn" ? "warning" : "stop")
         ? {}

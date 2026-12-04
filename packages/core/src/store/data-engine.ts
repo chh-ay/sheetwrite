@@ -74,6 +74,7 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
+import { type PivotFieldButton, pivotFieldButtons } from "../pivot-buttons.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import {
   applyPivotRewrites,
@@ -214,7 +215,7 @@ import {
   tableSortState,
   tableWithBody,
 } from "./permute-rows.js";
-import { type PivotStatusRecord, pivotStatusAt } from "./pivot-status.js";
+import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import {
   cellRange,
   deleteRemap,
@@ -657,7 +658,21 @@ export interface StoreDataEngineEffects {
   readonly appliedPatches: DocumentOp[];
   readonly changes: ChangeEvent["changes"] | null;
   readonly storageRevision: bigint;
+  /**
+   * The operation the engine refused, if any. A refused operation would break
+   * an invariant (a table, PivotTable or merged cell cut in part), and
+   * the engine stops there: the operations after it do not apply, and the
+   * store rolls back the ones before it. An operation the engine skips (its
+   * target gone or out of bounds, or nothing to change) is not a refusal: a
+   * remote operation racing a structural edit lands that way on every peer.
+   */
+  readonly refused?: { readonly operationIndex: number; readonly message: string };
 }
+
+/** Refusal messages, in Excel's words where Excel has one. */
+const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
+const REFUSED_MERGE = "We can't do that to a merged cell.";
+const REFUSED_ENGINE = "The engine refused this operation.";
 
 function literal_of(value: CellScalar): CellValue {
   return { kind: "literal", value };
@@ -691,6 +706,8 @@ export class StoreDataEngine {
   private readonly styles = new StyleDictionary();
   private readonly sheet_ids_by_handle: SheetId[] = [];
   private readonly view: StoreViewState;
+  /** Set by {@link refuse} while one operation applies. */
+  private refusal: string | null = null;
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
   private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
@@ -1869,6 +1886,17 @@ export class StoreDataEngine {
   }
 
   /**
+   * Excel's field buttons in the headers of the computed pivots on `sheet`;
+   * none on the default engine, which computes no pivots.
+   */
+  pivotFieldButtons(sheet: SheetId): PivotFieldButton[] {
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    if (!pivots?.length || !this.wasm.pivotStatus) return [];
+    const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
+    return pivotFieldButtons(pivots, (index) => pivotStatusAt(status, index));
+  }
+
+  /**
    * Rendered output rectangles of the pivots on `sheet`. The default engine
    * has no `pivotStatus`, so the rectangle comes from the anchor and
    * `savedOutput`, and counts only while the engine shows it: a blocked
@@ -1894,6 +1922,24 @@ export class StoreDataEngine {
       });
     }
     return outputs;
+  }
+
+  /**
+   * The rows and columns `sheet` needs for the output each of its pivots
+   * last tried to place, installed or blocked; zero without pivots or on an
+   * engine without `pivotExtents`.
+   */
+  pivotExtent(sheet: SheetId): { rows: number; cols: number } {
+    const extent = { rows: 0, cols: 0 };
+    if (!this.wasm.pivotExtents) return extent;
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    if (!pivots?.length) return extent;
+    const ends = this.wasm.pivotExtents(this.sheets.handleOf(sheet));
+    for (let offset = 0; offset + 1 < ends.length; offset += 2) {
+      extent.rows = Math.max(extent.rows, ends[offset] ?? 0);
+      extent.cols = Math.max(extent.cols, ends[offset + 1] ?? 0);
+    }
+    return extent;
   }
 
   private saved_pivot_outputs(
@@ -2025,12 +2071,77 @@ export class StoreDataEngine {
   }
 
   /**
+   * Where each computed pivot of `sheet` placed its output, with the axis
+   * depths of its data rows inside sheet rows `rows`: what drawing its
+   * PivotTable style needs. One status call, and one depth read per pivot
+   * those rows cross. Empty on the default engine.
+   */
+  pivotStyleLayouts(sheet: SheetId, rows: { start: number; end: number }): PivotStyleLayout[] {
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    if (!pivots?.length || !this.wasm.pivotStatus) return [];
+
+    const handle = this.sheets.handleOf(sheet);
+    const status = this.wasm.pivotStatus(handle);
+    const layouts: PivotStyleLayout[] = [];
+    for (const [index, pivot] of pivots.entries()) {
+      const record = pivotStatusAt(status, index);
+      if (!record || record.error !== 0 || record.rows === 0) continue;
+
+      const body = record.row + record.headerRows;
+      const first = Math.max(0, rows.start - body);
+      const end = Math.min(record.rows - record.headerRows, rows.end - body);
+      const depths =
+        end > first && this.wasm.pivotRowDepths
+          ? this.wasm.pivotRowDepths(handle, index, first, end)
+          : new Uint32Array(0);
+      layouts.push({
+        pivot,
+        row: record.row,
+        col: record.col,
+        shape: record,
+        depthAt: (data_row) => depths[data_row - first],
+      });
+    }
+    return layouts;
+  }
+
+  /**
    * Whether the loaded engine computes pivots. The full engine does; the
    * default engine only shows saved output. The ribbon needs this before any
    * pivot exists, and `getPivotFields` cannot tell the engines apart without one.
    */
   get computesPivots(): boolean {
     return this.wasm.pivotFields !== undefined;
+  }
+
+  /**
+   * The source field names of `pivot`, which need not be installed: a
+   * range's header cells (`ColumnN` for a blank one), or its table's or
+   * model's column names. Empty for an invalid source.
+   */
+  pivotSourceFieldNames(pivot: PivotDefinition): string[] {
+    const { source } = pivot;
+    if (source.invalid) return [];
+    const columns_of = (id: string): readonly WorkbookTableColumn[] =>
+      this.workbook.sheets.flatMap((sheet) => sheet.tables ?? []).find((table) => table.id === id)
+        ?.columns ?? [];
+    if ("table" in source) return columns_of(source.table).map((column) => column.name);
+    if ("model" in source) {
+      return source.model.fields.map(
+        ({ table, column }) =>
+          columns_of(table).find((candidate) => candidate.id === column)?.name ?? "",
+      );
+    }
+    const { sheet, start, end } = source.range;
+    if (!this.workbook.sheets.some((candidate) => candidate.id === sheet)) return [];
+    const names: string[] = [];
+    for (let col = start.col; col <= end.col; col++) {
+      const header = this.getCell({ sheet, row: start.row, col }).resolved;
+      names.push(
+        header === null || header === "" ? `Column${col - start.col + 1}` : String(header),
+      );
+    }
+    return names;
   }
 
   /** Source fields of one pivot; empty on the default engine or for an unknown pivot. */
@@ -3119,6 +3230,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
+    let refused: StoreDataEngineEffects["refused"];
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
@@ -3128,11 +3240,18 @@ export class StoreDataEngine {
     if (remoteLoad) this.wasm.beginRemoteLoad();
     try {
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
-      for (const patch of patches) {
+      for (let operation_index = 0; operation_index < patches.length; operation_index++) {
+        const patch = patches[operation_index];
+        if (patch === undefined) continue;
         // Planned before the edit, from the same rule the undo inverse uses.
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
-        if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) continue;
+        this.refusal = null;
+        if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
+          if (this.refusal === null) continue;
+          refused = { operationIndex: operation_index, message: this.refusal };
+          break;
+        }
         if (rewrites.length > 0) {
           applyPivotRewrites(this.workbook.sheets, rewrites);
           for (const rewrite of rewrites) this.pivot_sheets_dirty.add(rewrite.owner);
@@ -3167,7 +3286,12 @@ export class StoreDataEngine {
       this.range_mutation_stats.documentOperations += applied_patches.length;
       this.range_mutation_stats.jsPatchObjects += applied_patches.length;
 
-      return { appliedPatches: applied_patches, changes, storageRevision: storage_revision };
+      return {
+        appliedPatches: applied_patches,
+        changes,
+        storageRevision: storage_revision,
+        ...(refused ? { refused } : {}),
+      };
     } finally {
       // Most transactions queue no hidden rows, so the flush and its nested
       // try run only when one did. Run on every edit, they make
@@ -3407,6 +3531,7 @@ export class StoreDataEngine {
           return false;
         }
 
+        // As in Excel, Delete on part of a spill leaves the array as it is.
         if ((patch.contents ?? true) && !this.admits_source_range(bounds)) return false;
         const clear_contents = patch.contents ?? true;
         const clear_style = patch.style ?? true;
@@ -3754,13 +3879,18 @@ export class StoreDataEngine {
         if (patch.text === null || patch.text.length === 0) {
           if (index < 0) return false;
           sheet.notes = [...notes.slice(0, index), ...notes.slice(index + 1)];
-        } else if (index < 0) {
-          sheet.notes = [...notes, { addr: { ...patch.addr }, text: patch.text }];
-        } else {
-          const next = [...notes];
-          next[index] = { addr: { ...patch.addr }, text: patch.text };
-          sheet.notes = next;
+          return true;
         }
+
+        // Left out, `visible` keeps the note's own; only a shown note stores it.
+        const visible = patch.visible ?? notes[index]?.visible === true;
+        const note = {
+          addr: { ...patch.addr },
+          text: patch.text,
+          ...(visible ? { visible: true } : {}),
+        };
+        if (index < 0) sheet.notes = [...notes, note];
+        else sheet.notes = [...notes.slice(0, index), note, ...notes.slice(index + 1)];
 
         return true;
       }
@@ -3768,9 +3898,14 @@ export class StoreDataEngine {
       case "addMerge": {
         const sheet = this.sheets.sheetMeta(patch.sheet);
         const merge = normalizeMerge(patch.merge);
-        if (!validMerge(sheet, merge) || mergeCrossesFreeze(sheet, merge)) return false;
+        if (!validMerge(sheet, merge)) return false;
         const merges = sheet.merges ?? [];
-        if (merges.some((existing) => mergesOverlap(existing, merge))) return false;
+        if (
+          mergeCrossesFreeze(sheet, merge) ||
+          merges.some((existing) => mergesOverlap(existing, merge))
+        ) {
+          return this.refuse(REFUSED_MERGE);
+        }
         sheet.merges = [...merges, merge];
         this.spill_blockers_dirty.add(patch.sheet);
         return true;
@@ -4235,14 +4370,15 @@ export class StoreDataEngine {
     if (patch.from === patch.to) return true;
 
     if (!(sheet.tables ?? []).every((table) => staysWholeAfterMove(table.range, axis, patch))) {
-      return false;
+      return this.refuse(REFUSED_OWNED);
     }
 
     const move_at = moveRemap(patch.from, patch.count, patch.to);
     const merges = sheet.merges
       ?.map((merge) => rebase_merge_axis(merge, axis, move_at))
       .filter((merge): merge is MergeRange => merge !== null);
-    if (merges?.some((merge) => mergeCrossesFreeze(sheet, merge))) return false;
+    if (merges?.some((merge) => mergeCrossesFreeze(sheet, merge)))
+      return this.refuse(REFUSED_MERGE);
 
     const moved = this.capture_moved_items(sheet, axis);
     const span = moved_span_range(sheet, patch, axis);
@@ -4259,7 +4395,7 @@ export class StoreDataEngine {
       axis === "row"
         ? this.wasm.moveRows(handle, patch.from, patch.count, patch.to)
         : this.wasm.moveCols(handle, patch.from, patch.count, patch.to);
-    if (status !== 0) return false;
+    if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
     if (axis === "row") {
       rebase_row_meta(sheet, move_at);
@@ -4416,8 +4552,10 @@ export class StoreDataEngine {
 
     const move = { bounds, targets };
     const merges = permutedMerges(sheet.merges ?? [], move);
-    if (!merges || merges.some((merge) => mergeCrossesFreeze(sheet, merge))) return false;
-    if (!tablesAllowRowMove(sheet.tables ?? [], bounds)) return false;
+    if (!merges || merges.some((merge) => mergeCrossesFreeze(sheet, merge))) {
+      return this.refuse(REFUSED_MERGE);
+    }
+    if (!tablesAllowRowMove(sheet.tables ?? [], bounds)) return this.refuse(REFUSED_OWNED);
 
     const cols = bounds.end.col - bounds.start.col + 1;
     const before_cells =
@@ -4433,7 +4571,7 @@ export class StoreDataEngine {
       cols,
       order,
     );
-    if (status !== 0) return false;
+    if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
     if (sheet.merges) {
       sheet.merges = merges;
@@ -4491,11 +4629,13 @@ export class StoreDataEngine {
         this.block_meets_owned_cells(block.sheet === from.sheet ? from_sheet : to_sheet, block),
       )
     ) {
-      return false;
+      return this.refuse(REFUSED_OWNED);
     }
 
     const merges = movedMerges(from_sheet, to_sheet, move);
-    if (!merges || merges.to.some((merge) => mergeCrossesFreeze(to_sheet, merge))) return false;
+    if (!merges || merges.to.some((merge) => mergeCrossesFreeze(to_sheet, merge))) {
+      return this.refuse(REFUSED_MERGE);
+    }
 
     const rows = from.end.row - from.start.row + 1;
     const cols = from.end.col - from.start.col + 1;
@@ -4523,7 +4663,7 @@ export class StoreDataEngine {
       to.start.col,
       move.shift,
     );
-    if (status !== 0) return false;
+    if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
     if (from_sheet.merges || merges.from.length > 0) from_sheet.merges = merges.from;
     if (to_sheet.merges || merges.to.length > 0) to_sheet.merges = merges.to;
@@ -4534,6 +4674,12 @@ export class StoreDataEngine {
       for (const block of before) this.push_permuted_changes(block.bounds, block.cells, changes);
     }
     return true;
+  }
+
+  /** Refuse the operation being applied: see {@link StoreDataEngineEffects.refused}. */
+  private refuse(message: string): false {
+    this.refusal = message;
+    return false;
   }
 
   /** Whether a table or pivot output meets the block: a cut moves neither in part. */
@@ -4740,6 +4886,7 @@ export class StoreDataEngine {
       columns: snapshot.columns.map((column) => ({ ...column })),
       frozenRows: snapshot.frozenRows,
       frozenCols: snapshot.frozenCols,
+      activeCell: snapshot.activeCell && { ...snapshot.activeCell },
       merges,
       conditionalFormats: snapshot.conditionalFormats?.map((rule) => ({ ...rule })),
       hyperlinks: snapshot.hyperlinks?.map(cloneCellHyperlink),

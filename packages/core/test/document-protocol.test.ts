@@ -628,6 +628,21 @@ describe("workbook document protocol", () => {
       new Set(["invalid-value"]),
     );
 
+    // Excel's rule: no cell reference within XFD1048576 and no R1C1 one, so a
+    // name past column XFD may end in digits. A name Sheetwrite 0.7 kept
+    // (`R`, `RC`, past 255 characters) still loads with its document.
+    const accepts = (name: string): boolean => {
+      const snapshot = rich_snapshot();
+      const range = { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
+      snapshot.workbook.namedRanges = [{ name, range }];
+      return validateWorkbookSnapshot(snapshot).ok;
+    };
+    const valid = ["Sales2026", "Revenue2026", "XFE1", "\\Notes", "Q4.Total", "N".repeat(255)];
+    const from_0_7 = ["R", "c", "RC", "R1C1", "N".repeat(256)];
+    expect([...valid, ...from_0_7].filter((name) => !accepts(name))).toEqual([]);
+    const refused = ["XFD1", "xfd1048576", "A1", "TRUE"];
+    expect(refused.filter(accepts)).toEqual([]);
+
     const missing_scope = rich_snapshot();
     missing_scope.workbook.namedRanges![0]!.scope = "missing";
     const missing_scope_result = validateWorkbookSnapshot(missing_scope);
@@ -669,6 +684,27 @@ describe("workbook document protocol", () => {
           (error) => error.path,
         ),
       ).toEqual([`operation.calculation.${field}`]);
+    }
+  });
+
+  it("accepts a workbook default font a cell style could name and rejects any other", () => {
+    const valid = { fontFamily: "等线", fontSize: (11 * 96) / 72 };
+    expect(validateWorkbookSnapshot(with_workbook({ defaultFont: valid })).ok).toBe(true);
+
+    const invalid: Array<[field: string, value: unknown]> = [
+      ["fontFamily", undefined],
+      ["fontFamily", 'Aptos", serif'],
+      ["fontSize", undefined],
+      ["fontSize", 0],
+      ["fontSize", Number.NaN],
+      ["fontSize", "11pt"],
+    ];
+    for (const [field, value] of invalid) {
+      const snapshot = validateWorkbookSnapshot(
+        with_workbook({ defaultFont: { ...valid, [field]: value } }),
+      );
+      if (snapshot.ok) throw new Error(`defaultFont.${field} = ${String(value)} accepted`);
+      expect(snapshot.errors.map((error) => error.path)).toEqual([`workbook.defaultFont.${field}`]);
     }
   });
 

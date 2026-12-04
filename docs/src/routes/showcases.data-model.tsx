@@ -107,7 +107,7 @@ function DataModelShowcase() {
                 filename: "sheetwrite-data-model.xlsx",
                 opens:
                   "Excel shows the tables, and the pivot's current values as plain cells, without a data model: no relationships, no measure and no PivotTable.",
-                check: { number: 30, anchor: "30-the-data-model-showcase-download" },
+                check: "showcase-download-data-model",
               }}
             />
           </>

@@ -107,7 +107,7 @@ The built-in action names are:
 
 | Clipboard/content | Cells | Rows | Columns | View/export |
 | --- | --- | --- | --- | --- |
-| `cut`, `copy`, `paste`, `pasteValues`, `pasteFormulas`, `pasteFormatting`, `pasteTranspose`, `pasteLink`, `pasteVisibleRows`, `pasteSpecial`, `clearContents`, `pickFromList`, `editNote`, `deleteNote` | `insertCells`, `deleteCells`, `formatCells` | `insertRowAbove`, `insertRowBelow`, `deleteRow`, `hideRow`, `showAllRows`, `autoFitRow` | `insertColumnLeft`, `insertColumnRight`, `deleteColumn`, `hideColumn`, `showAllColumns`, `autoFitColumn`, `sortAscending`, `sortDescending`, `sortViewAscending`, `sortViewDescending` | `clearFilter`, `filterBySelection`, `reapplyFilter`, `merge`, `unmerge`, `pivotFields`, `exportCsv`, `exportXlsx` |
+| `cut`, `copy`, `paste`, `pasteValues`, `pasteFormulas`, `pasteFormatting`, `pasteTranspose`, `pasteLink`, `pasteVisibleRows`, `pasteSpecial`, `clearContents`, `pickFromList`, `editNote`, `deleteNote`, `showHideNote` | `insertCells`, `deleteCells`, `formatCells` | `insertRowAbove`, `insertRowBelow`, `deleteRow`, `hideRow`, `showAllRows`, `autoFitRow` | `insertColumnLeft`, `insertColumnRight`, `deleteColumn`, `hideColumn`, `showAllColumns`, `autoFitColumn`, `sortAscending`, `sortDescending`, `sortViewAscending`, `sortViewDescending` | `clearFilter`, `filterBySelection`, `reapplyFilter`, `merge`, `unmerge`, `pivotFields`, `exportCsv`, `exportXlsx` |
 
 `separator` draws a line between groups.
 
@@ -119,7 +119,10 @@ The default menu has these groups, in this order:
 - A Filter submenu: filter by the selected cell's value, reapply, and clear the column's filter.
 - A Merge submenu, **Format Cells…** and **Pick From Drop-down List…**
 - **Show Field List**, which opens the PivotTable Fields panel, in a pivot table only.
-- **New Note**, or **Edit Note** and **Delete Note** on a cell that has a note.
+- **Open Hyperlink** on an active cell with a link, as in Excel. It emits `hyperlink-activate`, as Ctrl+click on the link does, and is left out when `hyperlinkActivation` is `"disabled"`.
+- **New Note**, or **Edit Note**, **Delete Note** and **Show/Hide Note** on a cell that has a note, as in Excel.
+
+On a touch screen, a tap on the active cell opens the default menu as Excel mobile's action bar: one row of Cut, Copy, Paste, Clear, Fill, Insert, Delete and the note command by the selection, and More for the rest, with no keyboard shortcuts. iOS opens no menu on a long press. A static list or a factory opens as a menu. See [The action bar](/docs/features/grid/touch/#the-action-bar).
 
 `exportCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
 

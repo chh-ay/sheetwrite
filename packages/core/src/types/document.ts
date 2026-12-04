@@ -103,6 +103,14 @@ export interface Sheet {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body (0/undefined = none). */
   frozenCols?: number;
+  /**
+   * The cell that was active when the workbook was saved (Excel's
+   * `<selection activeCell>`), as a sheet row and column. The grid opens the
+   * sheet on it; without it, on the top-left cell. It is view state: moving
+   * the selection never changes it through an operation, and a grid writes
+   * its own active cell only when it saves (`exportSnapshot`, XLSX export).
+   */
+  activeCell?: { row: number; col: number };
   /** Native workbook tables anchored to this stable worksheet identity. */
   tables?: WorkbookTable[];
   /** Charts anchored to this sheet; series sources use stable sheet IDs. */
@@ -239,6 +247,19 @@ export interface CalculationSettings {
   maxChange: number;
 }
 
+/**
+ * The workbook's default font: the font of Excel's Normal cell style. Cells
+ * without their own font family or size use it, on screen and in XLSX files.
+ * A workbook without one paints those cells in `Theme.font` and saves them
+ * as Calibri 11.
+ */
+export interface WorkbookFont {
+  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  fontFamily: string;
+  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  fontSize: number;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -251,6 +272,8 @@ export interface Workbook {
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
+  /** Font of cells without their own family or size; absent means `Theme.font`. */
+  defaultFont?: WorkbookFont;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -446,6 +469,12 @@ export interface CellNote {
   addr: CellAddress;
   /** The note's plain text. */
   text: string;
+  /**
+   * Whether the note stays shown beside its cell (Excel's Show/Hide Note,
+   * saved in XLSX as the note's `<x:Visible/>`). Hidden by default: the note
+   * shows while the pointer rests on its cell.
+   */
+  visible?: boolean;
 }
 
 /** Atomic or partial handling for locally denied operations. */
@@ -657,6 +686,8 @@ export interface SheetSnapshot {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body; absent or 0 means none. */
   frozenCols?: number;
+  /** See `Sheet.activeCell`. */
+  activeCell?: { row: number; col: number };
   /** Height and hidden state of rows that differ from the default, as `[row, metadata]` pairs. */
   rowMeta?: Array<[row: number, meta: RowMetadata]>;
   /** Merged-cell regions; covered cells render and export from the top-left cell. */
@@ -723,6 +754,23 @@ export interface XlsxSourceDependency {
   readonly digest: string;
 }
 
+/**
+ * Workbook objects that a kept part names by the numbers Excel gave them. A
+ * save writes the numbers they have in the new file, and drops the part once
+ * one of them is gone.
+ */
+export interface XlsxSourceLinks {
+  /** `WorkbookTable.id` of the table the part belongs to or filters. */
+  readonly table?: string;
+  /**
+   * Column IDs of `table`, in the order the part names them: the columns a
+   * query table fills, or the column a table slicer lists.
+   */
+  readonly columns?: readonly string[];
+  /** Sheets in the order the part names them, such as those of the PivotTables a slicer filters. */
+  readonly sheets?: readonly SheetId[];
+}
+
 /** One relationship from the package, workbook, or a sheet to a retained part graph. */
 export interface XlsxSourceGraph {
   /** Which part holds the relationship: the package root, the workbook, or a sheet. */
@@ -754,6 +802,8 @@ export interface XlsxSourceGraph {
    * a member that the next XLSX save would drop.
    */
   readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
+  /** Tables, columns and sheets that the kept parts name by Excel's numbers. */
+  readonly links?: XlsxSourceLinks;
   /** Every retained part reached from `target`, including `.rels` parts. */
   readonly parts: readonly string[];
   /** Sheets the graph reads; a change to any of them drops the graph on save. */
@@ -795,6 +845,8 @@ export interface WorkbookSnapshot {
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;
+    /** Font of cells without their own family or size; omitted when the workbook has none. */
+    defaultFont?: WorkbookFont;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */
@@ -881,7 +933,12 @@ export type DocumentOp =
   | { op: "removeHyperlink"; sheet: SheetId; id: string }
   | { op: "setProtectedRange"; sheet: SheetId; protectedRange: ProtectedRange }
   | { op: "removeProtectedRange"; sheet: SheetId; id: string }
-  | { op: "setNote"; addr: CellAddress; text: string | null }
+  /**
+   * Set, replace or (with `null` or empty text) remove a cell's note.
+   * `visible` shows or hides it beside its cell, as Excel's Show/Hide Note
+   * does; left out, the note keeps its visibility, and a new note is hidden.
+   */
+  | { op: "setNote"; addr: CellAddress; text: string | null; visible?: boolean }
   | { op: "setNamedRange"; namedRange: NamedRangeSnapshot }
   | { op: "removeNamedRange"; name: string; scope?: SheetId }
   | { op: "setCalculation"; calculation: CalculationSettings }

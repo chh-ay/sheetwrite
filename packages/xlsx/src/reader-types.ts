@@ -90,6 +90,11 @@ export interface ParsedSheet {
   readonly columnCells: ReadonlyMap<number, ColumnCells>;
   /** Shared formulas, expanded by the engine once every sheet is read. */
   readonly sharedFormulas: readonly SharedFormulaGroup[];
+  /**
+   * The cells whose formulas the file marks as dynamic arrays. Every other
+   * formula is a legacy one, which Excel reads with implicit intersection.
+   */
+  readonly dynamicArrays: readonly SnapshotCell[];
   readonly rowCount: number;
   readonly columnCount: number;
   readonly conditionalFormats: ConditionalFormatRule[];
@@ -102,11 +107,14 @@ export interface ParsedSheet {
   readonly merges: MergeRange[];
   readonly frozenRows?: number;
   readonly frozenCols?: number;
+  /** The active cell of the sheet view's active pane (`<selection activeCell>`). */
+  readonly activeCell?: { row: number; col: number };
   /** The sheet's tab color as `#RRGGBB`. */
   readonly tabColor?: string;
   readonly rowGroups: NonNullable<SheetSnapshot["rowGroups"]>;
   readonly validations: ParsedValidation[];
-  readonly notes: { row: number; col: number; text: string }[];
+  /** `visible`: the note is saved as shown (`<x:Visible/>` in its VML shape). */
+  readonly notes: { row: number; col: number; text: string; visible: boolean }[];
   readonly hyperlinks: ParsedHyperlink[];
   readonly tables: (Omit<WorkbookTable, "range"> & {
     readonly range: Omit<WorkbookTable["range"], "sheet">;

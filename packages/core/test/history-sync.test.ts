@@ -10,12 +10,11 @@ import {
   initSheetwrite,
   MemoryPersistenceAdapter,
   PersistenceError,
-  SyncCoordinator,
-  type SyncCoordinatorEvent,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { IndexedDbPendingCommitStorage } from "../src/indexeddb.js";
+import { SyncCoordinator, type SyncCoordinatorEvent } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 const DOCUMENT = "shared";
@@ -41,13 +40,18 @@ afterAll(() => {
 });
 
 let restore_stubs: () => void;
+/** Each test's coordinators, grids and hosts, released after it so no later file sees them. */
+const live: (() => void)[] = [];
 
 beforeEach(() => {
   restore_stubs = installCanvasTestStubs();
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
 });
 
-afterEach(() => restore_stubs());
+afterEach(() => {
+  for (const release of live.splice(0)) release();
+  restore_stubs();
+});
 
 function snapshot(): WorkbookSnapshot {
   return {
@@ -120,6 +124,11 @@ function client(adapter: MemoryPersistenceAdapter, author_id: string, server_ver
   });
   const events: SyncCoordinatorEvent[] = [];
   sync.on((event) => events.push(event));
+  live.push(() => {
+    sync.destroy();
+    grid.destroy();
+    host.remove();
+  });
 
   return { grid, sync, events };
 }
@@ -176,11 +185,16 @@ describe("authored history through sync", () => {
     offline.destroy();
     offline_grid.destroy();
 
-    const restarted = new SyncCoordinator(createGridFromSnapshot(host, snapshot()), adapter, {
+    const restarted_grid = createGridFromSnapshot(host, snapshot());
+    const restarted = new SyncCoordinator(restarted_grid, adapter, {
       documentId: DOCUMENT,
       serverVersion: 0,
       authorId: "bob",
       pendingStorage: pending_storage,
+    });
+    live.push(() => {
+      restarted.destroy();
+      restarted_grid.destroy();
     });
     await restarted.ready();
     await restarted.flush();

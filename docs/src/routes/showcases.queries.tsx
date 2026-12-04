@@ -105,7 +105,7 @@ function QueriesShowcase() {
                 filename: "sheetwrite-queries.xlsx",
                 opens:
                   "Excel lists the saved queries in Data › Queries & Connections as Power Query queries, with the tables they last loaded; this page's sources come from the host, so a refresh in Excel stops with an error.",
-                check: { number: 29, anchor: "29-the-queries-showcase-download" },
+                check: "showcase-download-queries",
                 powerQuery: true,
               }}
             />

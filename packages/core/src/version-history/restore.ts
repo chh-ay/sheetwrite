@@ -1,5 +1,6 @@
 import { isDashboard } from "../dashboard.js";
 import { DEFAULT_CALCULATION_SETTINGS } from "../document-protocol.js";
+import { queriesInJoinOrder } from "../saved-query.js";
 import type { SheetwriteStore } from "../store.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { SyncCoordinator } from "../sync.js";
@@ -380,10 +381,15 @@ function note_key(note: CellNote): string {
   return `${note.addr.row}:${note.addr.col}`;
 }
 
+/** Whether `other` is `note` with the same text, shown or hidden alike. */
+function same_note(note: CellNote, other: CellNote | undefined): boolean {
+  return other?.text === note.text && (other.visible === true) === (note.visible === true);
+}
+
 /**
  * Note changes inside `rect`. `clear` removes each current note that the
- * version does not have with the same text. `set` writes each historical note
- * that the current notes do not have with the same text.
+ * version does not have with the same text and visibility. `set` writes each
+ * historical note that the current notes do not have alike.
  */
 function note_operations(
   sheet: SheetId,
@@ -396,7 +402,7 @@ function note_operations(
 
   const clear: DocumentOp[] = [];
   for (const note of current.filter(inside)) {
-    if (kept.get(note_key(note))?.text !== note.text) {
+    if (!same_note(note, kept.get(note_key(note)))) {
       clear.push({ op: "setNote", addr: { ...note.addr, sheet }, text: null });
     }
   }
@@ -404,8 +410,13 @@ function note_operations(
   const set: DocumentOp[] = [];
   const current_by_key = new Map(current.filter(inside).map((note) => [note_key(note), note]));
   for (const note of kept.values()) {
-    if (current_by_key.get(note_key(note))?.text !== note.text) {
-      set.push({ op: "setNote", addr: { ...note.addr, sheet }, text: note.text });
+    if (!same_note(note, current_by_key.get(note_key(note)))) {
+      set.push({
+        op: "setNote",
+        addr: { ...note.addr, sheet },
+        text: note.text,
+        visible: note.visible === true,
+      });
     }
   }
 
@@ -724,7 +735,10 @@ function name_key(name: NamedRangeSnapshot | { name: string; scope?: SheetId }):
   return `${name.scope ?? ""}\u0000${name.name.toLowerCase()}`;
 }
 
-/** Restore every sheet, their order, workbook names, relationships and calculation options. */
+/**
+ * Restore every sheet, their order, workbook names, the data model, saved
+ * queries, linked workbook values and calculation options.
+ */
 function plan_workbook(
   current: Workbook,
   historical: WorkbookSnapshot,
@@ -848,6 +862,19 @@ function plan_workbook(
   const links = historical.workbook.externalLinks ?? [];
   if (!same(current.externalLinks ?? [], links)) {
     plan.additions.push({ op: "setExternalLinks", links: structuredClone(links) });
+  }
+
+  // A list that differs is replaced whole, so no query is ever left joining
+  // a missing one or sharing a name: the current queries leave, each before
+  // the queries it joins, then the version's come back after theirs.
+  const queries = historical.workbook.queries ?? [];
+  if (!same(current.queries ?? [], queries)) {
+    for (const query of queriesInJoinOrder(current.queries ?? []).reverse()) {
+      plan.removals.push({ op: "removeQuery", id: query.id });
+    }
+    for (const query of queriesInJoinOrder(queries)) {
+      plan.additions.push({ op: "setQuery", query });
+    }
   }
 
   const calculation = historical.workbook.calculation ?? DEFAULT_CALCULATION_SETTINGS;

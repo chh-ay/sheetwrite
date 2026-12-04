@@ -9,21 +9,17 @@ import { followLiveWorkbook } from "../lib/live-workbook.js";
 import type { XlsxDownload } from "../lib/xlsx-download.js";
 import { Button } from "./Button.js";
 
-/** The Excel check that confirms what Excel shows, in docs/contributing/excel-checks.md. */
-export interface ExcelCheck {
-  readonly number: number;
-  /** The id of the check's heading in that file. */
-  readonly anchor: string;
-}
-
 /** Props of {@link ExcelDownload}, written by the route. */
 export interface ExcelDownloadProps {
   /** The downloaded file's name, such as `sheetwrite-sort.xlsx`. */
   readonly filename: string;
   /** One sentence: what Excel shows when it opens the file, true to the compatibility record. */
   readonly opens: string;
-  /** The check that is pending until a maintainer opens such a file in Excel. */
-  readonly check: ExcelCheck;
+  /**
+   * The slug of the Excel check that confirms the sentence, a file in
+   * docs/contributing/excel-checks; pending until a maintainer runs it in Excel.
+   */
+  readonly check: string;
   /** Write the saved queries as Power Query parts; this loads the queries codec on the first press. */
   readonly powerQuery?: boolean;
 }
@@ -74,9 +70,9 @@ export function ExcelDownload(props: ExcelDownloadProps) {
         </output>
       </div>
       <p data-testid="excel-download-opens">
-        {props.opens} No one has opened it in Excel yet:{" "}
-        <a href={repositorySourceUrl(`docs/contributing/excel-checks.md#${props.check.anchor}`)}>
-          Excel check {props.check.number}
+        {props.opens} No one has opened it in Excel yet: the Excel check{" "}
+        <a href={repositorySourceUrl(`docs/contributing/excel-checks/${props.check}.md`)}>
+          <code>{props.check}</code>
         </a>{" "}
         is pending.
       </p>

@@ -1,3 +1,4 @@
+import { withActiveCells } from "./active-cells.js";
 import { isDashboard } from "./dashboard.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
@@ -12,6 +13,7 @@ import type { SheetSnapshot, Workbook, WorkbookSnapshot } from "./types/document
 import type { Grid } from "./types/grid.js";
 import type { Store } from "./types/store.js";
 import type {
+  XlsxFormulaValueExport,
   XlsxSpillExport,
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
@@ -200,9 +202,12 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
   return {
-    snapshot: switched
-      ? { ...snapshot, workbook: { ...snapshot.workbook, activeSheet: active_sheet } }
-      : snapshot,
+    // And each sheet's active cell, which a grid keeps as view state.
+    snapshot: {
+      ...snapshot,
+      workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
+      sheets: withActiveCells(input, snapshot.sheets),
+    },
     context: { sourceTracked: hasAdmittedXlsxSource(store) },
     store,
   };
@@ -210,9 +215,10 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
 
 /**
  * The export context with what only the store's engine can compute: the
- * rows AutoFilters hide, the spills, the current output of worksheet pivots,
- * the static content of dashboards and the values of charts over pivots. The
- * pivot module loads only for a workbook with a pivot or a dashboard.
+ * rows AutoFilters hide, the spills, the formula values, the current output of
+ * worksheet pivots, the static content of dashboards and the values of charts
+ * over pivots. The pivot module loads only for a workbook with a pivot or a
+ * dashboard.
  */
 async function with_engine_content(
   source: ReturnType<typeof workbook_snapshot_of>,
@@ -223,10 +229,14 @@ async function with_engine_content(
   const filtered_rows = auto_filtered_rows(store, sheets);
   const engine = storeEngine(store);
   const spills = engine ? sheet_spills(engine, sheets) : new Map<SheetId, XlsxSpillExport[]>();
+  const formula_values = engine
+    ? sheet_formula_values(engine, sheets)
+    : new Map<SheetId, XlsxFormulaValueExport[]>();
   const context = {
     ...source.context,
     ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
     ...(spills.size > 0 ? { spills } : {}),
+    ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
   };
   const pivots = sheets.some((sheet) => !isDashboard(sheet) && (sheet.pivots?.length ?? 0) > 0);
   const dashboards = sheets.some(isDashboard);
@@ -287,6 +297,31 @@ function sheet_spills(
     spills.set(sheet.id, entries);
   }
   return spills;
+}
+
+/** Each worksheet's formula and reference values, which Excel files cache in the formula cells. */
+function sheet_formula_values(
+  engine: StoreDataEngine,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, XlsxFormulaValueExport[]> {
+  const values = new Map<SheetId, XlsxFormulaValueExport[]>();
+  for (const sheet of sheets) {
+    if (isDashboard(sheet)) continue;
+    const cells: { row: number; col: number }[] = [];
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind === "literal") continue;
+        cells.push({ row: block.startRow + cell.rowOffset, col: block.startCol + cell.colOffset });
+      }
+    }
+    if (cells.length === 0) continue;
+    const resolved = engine.captureResolvedCells(sheet.id, cells);
+    values.set(
+      sheet.id,
+      cells.map(({ row, col }, index) => ({ row, col, value: resolved[index]?.resolved ?? null })),
+    );
+  }
+  return values;
 }
 
 /**

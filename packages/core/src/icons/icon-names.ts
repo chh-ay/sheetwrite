@@ -60,6 +60,11 @@ export const ICON_NAMES = [
   "exportCsv",
   "exportXlsx",
   "deleteNote",
+  "previousNote",
+  "nextNote",
+  "showHideNote",
+  "showAllNotes",
+  "openHyperlink",
   "insert",
   "delete",
   "format",
@@ -96,6 +101,7 @@ export const ICON_NAMES = [
   "chartScatter",
   "pivotTable",
   "pivotChart",
+  "table",
   "insertFunction",
   "defineName",
   "nameManager",
@@ -135,6 +141,8 @@ export const ICON_NAMES = [
   "freezeFirstColumn",
   "unfreezePanes",
   "clearContents",
+  "fillDown",
+  "fillRight",
 ] as const;
 
 /** The name of one glyph on the command icon sheet; the key of `IconOverrides`. */

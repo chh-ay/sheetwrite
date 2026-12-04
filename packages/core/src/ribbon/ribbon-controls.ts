@@ -5,9 +5,11 @@
 
 import { errorDetail } from "../action-feedback.js";
 import { isDashboard } from "../dashboard.js";
+import { dropdown } from "../dropdown.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import { isKeyboardAction } from "../keymap.js";
+import { showInSurface } from "../menu-surface.js";
 import { selectionCell } from "../selection.js";
 import type { Grid, GridCommandName, GridCommandState, IconOverrides } from "../types/grid.js";
 import {
@@ -23,9 +25,10 @@ import {
   type RibbonMenuSpec,
   type RibbonPlacementSpec,
 } from "./command-spec.js";
+import { pivotInsertForm } from "./pivot-insert-form.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon-colors.js";
 import { steppedZoom, ZOOM_RESET, zoomLabel } from "./ribbon-model.js";
-import { focusInSurface, type RibbonPopup, showInSurface } from "./ribbon-popup.js";
+import { focusInSurface, type RibbonPopup } from "./ribbon-popup.js";
 
 /**
  * Command state lookup: backed by an event's snapshot when one arrived, else
@@ -279,6 +282,8 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
   const face = command_button(spec.label, spec.icon, large, context.icons);
   face.addEventListener("click", () => context.run(spec.id, () => run(context.grid), face));
   const arrow = split_arrow(spec.label);
+  // Large, the label and caret are the arrow half, as in Excel; the face is the icon.
+  if (large) arrow.prepend(buttonLabel(face.querySelector(".sheetwrite-label")?.textContent ?? ""));
   arrow.addEventListener("click", (event) => open(arrow, from_keyboard(event)));
   arrow.addEventListener("keydown", arrow_key_opens(arrow));
   face.addEventListener("keydown", arrow_key_opens(arrow));
@@ -295,7 +300,8 @@ function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonContro
 
 /**
  * The arrow half of a split button: it opens the list of the face's command.
- * An icon button, so the chevron alone sets its width.
+ * An icon button, so the chevron alone sets its width; a large one also shows
+ * the label, which ribbon.css shows instead of the face's.
  */
 function split_arrow(label: string): HTMLButtonElement {
   const arrow = ribbonButton("sheetwrite-ribbon-split-arrow");
@@ -638,16 +644,11 @@ function open_table_picker(
 
   const label = document.createElement("label");
   label.textContent = "Choose the table to analyze";
-  const select = document.createElement("select");
-  for (const table of tables) select.add(new Option(table.name, table.id));
-  // The select primitive: a box around the native select and its chevron.
-  const box = document.createElement("span");
-  box.className = "sheetwrite-select";
-  const chevron = document.createElement("span");
-  chevron.className = "sheetwrite-chevron";
-  chevron.setAttribute("aria-hidden", "true");
-  box.append(select, chevron);
-  label.appendChild(box);
+  const select = dropdown(
+    tables.map((table) => [table.id, table.name] as const),
+    tables[0]?.id ?? "",
+  );
+  label.appendChild(select);
 
   const error = document.createElement("p");
   error.className = "sheetwrite-ribbon-form-error";
@@ -750,7 +751,8 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     save.className = "sheetwrite-button";
     save.dataset.variant = "primary";
     save.textContent = "OK";
-    form.append(choices, location, error, save);
+    const source = pivotInsertForm(context.grid, `${group}-data`);
+    form.append(source.data, choices, location, source.model, error, save);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -762,6 +764,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
         message = await spec.submit(
           context.grid,
           existing.checked ? { kind: "cell", text: field.value } : { kind: "new-sheet" },
+          source.choice(),
         );
       } catch (cause) {
         // A failed panel-chunk load must reach the user, not become an unhandled rejection.

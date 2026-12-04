@@ -140,8 +140,8 @@ it("refuses a relationship in the panel while its lookup keys repeat", async () 
     const save = host.querySelector('[data-focus-key="save-relationship"]');
 
     // Orders is the data table and Customers the lookup table; each has one key column.
-    const [data_table, , lookup_table] = host.querySelectorAll<HTMLSelectElement>(
-      ".sheetwrite-panel select",
+    const [data_table, , lookup_table] = host.querySelectorAll<HTMLButtonElement>(
+      ".sheetwrite-panel [role=combobox]",
     );
     if (data_table === undefined || lookup_table === undefined) throw new Error("missing pickers");
     for (const [picker, value] of [
@@ -427,7 +427,7 @@ it("passes each worksheet pivot's current output, measures included, to the XLSX
     expect(item?.cells).toEqual(rows);
     // The total row holds both values: the Sum and the measure, which doubles it.
     const total = item?.cells.at(-1);
-    expect(total?.[0]).toBe("Total");
+    expect(total?.[0]).toBe("Grand Total");
     expect(total?.[2]).toBe(Number(total?.[1]) * 2);
     expect(item?.numberFormats.at(-1)).toEqual([null, "0.0", null]);
     expect(item?.numberFormats[0]).toEqual([null, null, null]);

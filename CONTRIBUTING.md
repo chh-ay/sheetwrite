@@ -7,8 +7,12 @@ Use Bun 1.4.4, Rust 1.99.0 with `wasm32-unknown-unknown`, Node 26.12.1, and npm 
 ```sh
 rustup toolchain install
 bun install --frozen-lockfile
-bun scripts/install-wasm-pack.ts
+bun scripts/install-tools.ts wasm-pack
 ```
+
+### Fast builds
+
+Engine builds reuse `wasm-opt` output from earlier builds of the same engine on their own. Install [mbx](https://mr-boxington.jdx.dev/) too, so every checkout and worktree restores the Rust crates another one compiled and concurrent builds share one compiler budget: [Fast builds](docs/contributing/rust.md#fast-builds) has the setup for macOS and Linux.
 
 ## Development checks
 
@@ -62,7 +66,7 @@ Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs f
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
 
-Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks.md), with the input files, the steps and the expected results. A pull request that adds such a check adds it there instead of claiming Excel verification.
+Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks/README.md), one file per check, with the input files, the steps and the expected results. A pull request that adds such a check adds a file there instead of claiming Excel verification.
 
 ## Code style
 

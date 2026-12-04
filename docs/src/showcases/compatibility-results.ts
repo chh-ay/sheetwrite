@@ -82,6 +82,14 @@ export interface CompatibilityResults {
     readonly workbookTests: number;
     readonly localPassed: number;
     readonly reviewedResults: number;
+    /**
+     * Checks that apply with a reviewed result recorded from Excel. The
+     * expected values are written by Sheetwrite's check generator, so only
+     * these checks compare Sheetwrite with Excel itself.
+     */
+    readonly excelRecordedChecks: number;
+    /** Of those, the checks whose Excel result differs from the expected value. */
+    readonly excelDifferences: number;
     readonly missingReviewedResults: number;
     readonly unsupported: number;
     /** Why the unsupported checks are not counted: one entry per reason. */
@@ -308,6 +316,10 @@ export function buildCompatibilityResults({
     const representative = all_cases.find((entry) => entry.statusTags.includes(status));
     if (representative) selected_ids.add(representative.id);
   }
+  // Every check a recorded app disagrees with is published, not one example.
+  for (const entry of all_cases) {
+    if (entry.statusTags.includes("regression")) selected_ids.add(entry.id);
+  }
   for (const kind of ["formula", "mutation", "workbook"] as const) {
     const representative = all_cases.find((entry) => entry.kind === kind);
     if (representative) selected_ids.add(representative.id);
@@ -326,6 +338,18 @@ export function buildCompatibilityResults({
   }
   const cases = all_cases.filter((entry) => selected_ids.has(entry.id));
 
+  // The reviewed Excel results of each check that applies and has any.
+  const excel_recorded = all_cases
+    .filter((entry) => !entry.unsupported)
+    .map((entry) =>
+      entry.observations.filter(
+        (observation) =>
+          observation.reviewStatus === "reviewed" &&
+          (observation.testedApp === "excel-desktop" || observation.testedApp === "excel-web"),
+      ),
+    )
+    .filter((observations) => observations.length > 0);
+
   return {
     schemaVersion: 1,
     testSet: {
@@ -339,6 +363,10 @@ export function buildCompatibilityResults({
       workbookTests: manifest.counts.workbook,
       localPassed: offline.checked - offline.unsupported.length,
       reviewedResults: offline.reviewed,
+      excelRecordedChecks: excel_recorded.length,
+      excelDifferences: excel_recorded.filter((observations) =>
+        observations.some((observation) => observation.differences.length > 0),
+      ).length,
       missingReviewedResults: offline.deferred,
       unsupported: offline.unsupported.length,
       unsupportedReasons: unsupported_reasons(corpus.cases),

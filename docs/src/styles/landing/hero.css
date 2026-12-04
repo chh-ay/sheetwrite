@@ -935,6 +935,12 @@
   line-height: 1.4;
 }
 
+/* The compatibility fact's Excel count reads at the figure's contrast. */
+.sw-lp-facts dd strong {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
 .sw-lp-facts > a {
   color: var(--sw-accent-strong);
   font-weight: var(--sw-weight-semibold);

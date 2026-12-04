@@ -10,7 +10,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import { KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { PanePaint, Renderer, Theme, Viewport } from "./types/render.js";
+import type { FilterHeaderSpan, PanePaint, Renderer, Theme, Viewport } from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 
 interface CellCoordinate {
@@ -110,8 +110,8 @@ export interface ReadWindowControllerOptions {
   rowNumbers: (rows: { start: number; end: number }) => Uint32Array | undefined;
   /** The sheet rows whose numbers show a filtered list, or undefined without a filter. */
   filteredRows: () => { start: number; end: number } | undefined;
-  /** The AutoFilter header cells in view, or undefined without an AutoFilter. */
-  filterHeader: () => { row: number; start: number; end: number } | undefined;
+  /** The header cells in view with a filter button, or undefined without one. */
+  filterHeaders: () => readonly FilterHeaderSpan[] | undefined;
   domOverlay: DomOverlay;
   overlayPainter: OverlayPainter;
   ariaMirror: AriaMirror;
@@ -143,6 +143,8 @@ export interface ReadWindowControllerOptions {
   }) => void;
   /** Receives a WASM trap from a frame's engine reads; without it the trap is rethrown. */
   onEngineTrap?: (cause: unknown) => void;
+  /** The table and PivotTable styles drawn under the cells' own (`region-styles.ts`); null for none. */
+  regionStyles?: () => PaintedWindowTransform | null;
   /** A change to each window before it paints, such as the Format Cells preview; null for none. */
   previewWindow?: () => PaintedWindowTransform | null;
 }
@@ -180,6 +182,8 @@ export class ReadWindowController {
   private viewport_moved = true;
   private last_paint_view: VisibleWindowView | null = null;
   private cached_pane_views: VisibleWindowView[] = [];
+  /** The one view the mirror reads without frozen panes, reused across paints. */
+  private readonly mirror_views: VisibleWindowView[] = [];
   private readonly pane_value_pools: CellScalar[][] = [];
   private cached_dom_merge_anchor_views: VisibleWindowView[] = [];
   private readonly dom_merge_anchor_value_pools: CellScalar[][] = [];
@@ -500,8 +504,8 @@ export class ReadWindowController {
     if (row_numbers) viewport.rowNumbers = row_numbers;
     const filtered_rows = this.options.filteredRows();
     if (filtered_rows) viewport.filteredRows = filtered_rows;
-    const filter_header = this.options.filterHeader();
-    if (filter_header) viewport.filterHeader = filter_header;
+    const filter_headers = this.options.filterHeaders();
+    if (filter_headers) viewport.filterHeaders = filter_headers;
 
     this.options.renderer().setViewport(viewport);
 
@@ -603,7 +607,10 @@ export class ReadWindowController {
     if (refresh_data) this.options.ariaMirror.bumpVersion();
     // Inserts, deletes, filters and sheet switches all change the displayed rows.
     this.options.ariaMirror.setRowCount(this.options.store.viewRowCount(active_sheet));
-    this.options.ariaMirror.update(view);
+    // With frozen panes the mirror holds every pane's cells, frozen ones included.
+    this.mirror_views[0] = view;
+    this.mirror_views.length = 1;
+    this.options.ariaMirror.update(use_panes ? this.cached_pane_views : this.mirror_views);
     this.options.overlayPainter.paint(content_top, scroll_left, client_width, client_height);
     this.options.repositionEditor(content_top, scroll_left);
     this.options.emitScroll({
@@ -646,7 +653,7 @@ export class ReadWindowController {
     const frozen_numbers = frozen_rows > 0 ? this.options.rowNumbers(frozen_row_window) : undefined;
     const body_numbers = this.options.rowNumbers(body_rows);
     const filtered_rows = this.options.filteredRows();
-    const filter_header = this.options.filterHeader();
+    const filter_headers = this.options.filterHeaders();
 
     const pane_view = (
       rows: { start: number; end: number },
@@ -677,7 +684,7 @@ export class ReadWindowController {
         rowHeights: frozen_geometry?.rowHeights,
         rowNumbers: frozen_numbers,
         filteredRows: filtered_rows,
-        filterHeader: filter_header,
+        filterHeaders: filter_headers,
       });
     }
 
@@ -691,7 +698,7 @@ export class ReadWindowController {
         rowHeights: frozen_geometry?.rowHeights,
         rowNumbers: frozen_numbers,
         filteredRows: filtered_rows,
-        filterHeader: filter_header,
+        filterHeaders: filter_headers,
       });
     }
 
@@ -705,7 +712,7 @@ export class ReadWindowController {
         rowHeights: body_geometry?.rowHeights,
         rowNumbers: body_numbers,
         filteredRows: filtered_rows,
-        filterHeader: filter_header,
+        filterHeaders: filter_headers,
       });
     }
 
@@ -724,7 +731,7 @@ export class ReadWindowController {
       rowHeights: body_geometry?.rowHeights,
       rowNumbers: body_numbers,
       filteredRows: filtered_rows,
-      filterHeader: filter_header,
+      filterHeaders: filter_headers,
     });
     this.cached_pane_views.length = panes.length;
 
@@ -970,7 +977,8 @@ export class ReadWindowController {
   }
 
   private previewed(view: VisibleWindowView): VisibleWindowView {
-    return this.options.previewWindow?.()?.(view) ?? view;
+    const styled = this.options.regionStyles?.()?.(view) ?? view;
+    return this.options.previewWindow?.()?.(styled) ?? styled;
   }
 
   private retain_pane_view(view: VisibleWindowView, slot: number): VisibleWindowView {

@@ -42,21 +42,23 @@ const DATE_FORMAT = /y{2}|d{1,2}[/.-]|[/.-]d{1,2}|m{3}/i;
 /** Each grid's dropdown, built on its first open. */
 const menus = new WeakMap<AutoFilterHost, AutoFilterMenu>();
 
+/** The grid's one filter dropdown, which AutoFilter and pivot header buttons share. */
+export function filterMenuOf(host: AutoFilterHost): AutoFilterMenu {
+  const menu = menus.get(host);
+  if (menu) return menu;
+  const built = new AutoFilterMenu(host.host, host.theme, host.icons);
+  menus.set(host, built);
+  host.adopt(() => {
+    built.destroy();
+    menus.delete(host);
+  });
+  return built;
+}
+
 /** Open the dropdown of `col`'s header cell, as its button or Alt+Down does. */
 export function openAutoFilterMenu(host: AutoFilterHost, col: number): void {
   const request = auto_filter_request(host, col);
-  if (!request) return;
-  let menu = menus.get(host);
-  if (!menu) {
-    const built = new AutoFilterMenu(host.host, host.theme, host.icons);
-    menus.set(host, built);
-    host.adopt(() => {
-      built.destroy();
-      menus.delete(host);
-    });
-    menu = built;
-  }
-  menu.open(request);
+  if (request) filterMenuOf(host).open(request);
 }
 
 /**
@@ -64,7 +66,7 @@ export function openAutoFilterMenu(host: AutoFilterHost, col: number): void {
  * Excel, the kind of most listed values wins: a number in a date format is a
  * date. A date column is dates; a column with no values goes by its type.
  */
-function auto_filter_column_kind(
+export function filterColumnKind(
   column: Column | undefined,
   values: readonly CellScalar[],
   formats: readonly (string | undefined)[],
@@ -106,7 +108,7 @@ function auto_filter_request(host: AutoFilterHost, col: number): AutoFilterMenuR
     col,
     AUTO_FILTER_VALUE_LIMIT,
   );
-  const kind = auto_filter_column_kind(column, values, formats);
+  const kind = filterColumnKind(column, values, formats);
   // Each listed value shows as its first cell shows it, else in the column's
   // format. Typed condition values take the format of the first listed date.
   const format_of = new Map<CellScalar, string | undefined>();

@@ -95,6 +95,20 @@ transaction containing any denied operation, while `partial` mode filters denied
 operations and reports them in `rejections`. Protection is client UX policy, not
 server authorization. Remote operations intentionally bypass local protection.
 
+A transaction applies all of its operations or none. When an operation would
+break the workbook's structure, by moving part of a table or PivotTable or
+splitting a merged cell, the whole transaction returns `rejected` with an
+`invalid-operation` issue that names the operation's `operationIndex`. The
+document is left as it was: the operations before it are rolled back, no
+`change` event fires, and nothing is added to undo history. This holds for local
+transactions, remote operations, and undo and redo.
+
+An operation with nothing to change is skipped instead: its target no longer
+exists or lies outside the sheet, or it clears part of a spilled array, which
+Excel also leaves as it is. A remote operation that races a structural edit is
+skipped the same way on every client. A transaction whose operations are all
+skipped returns `noop` with reason `out-of-bounds`.
+
 Applied storage transactions emit `change` with `transaction` (the operations
 that committed), `changes` (per-cell before and after values), `commitReason`,
 `source` (`local` or `remote`) and `epoch`. Remote operations still update formulas
