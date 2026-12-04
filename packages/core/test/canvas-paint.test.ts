@@ -551,6 +551,23 @@ it("strokes each kind of border line once a frame, whatever the cell count", () 
   ]);
 });
 
+it("fills a run of equal fills side by side as one rectangle, under the text of its cells", () => {
+  const layout = make_layout(text_columns([100, 100, 100, 100]));
+  const band = "#d9e1f2";
+  // Row 1 fills A:D, row 2 fills A:B and D, row 3 has no fill.
+  const view = make_view(
+    Uint32Array.from([1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0]),
+    [{}, { backgroundColor: band }],
+    [0, 1, 2, 3],
+  );
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  expect(ctx.fillRects.filter((rect) => rect.fillStyle === band)).toEqual([
+    { x: 0, y: HEADER_HEIGHT, w: 400, h: ROW_HEIGHT, fillStyle: band },
+    { x: 0, y: HEADER_HEIGHT + ROW_HEIGHT, w: 200, h: ROW_HEIGHT, fillStyle: band },
+    { x: 300, y: HEADER_HEIGHT + ROW_HEIGHT, w: 100, h: ROW_HEIGHT, fillStyle: band },
+  ]);
+});
+
 it("paints only the cells and header labels inside a sideways strip", () => {
   const layout = make_layout(text_columns([100, 100, 100, 100]));
   const view = make_view(new Uint32Array(12), [{}], [0, 1, 2, 3]);

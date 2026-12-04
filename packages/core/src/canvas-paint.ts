@@ -1064,6 +1064,14 @@ export function paintFrame(
     pane ? pane.x + pane.w : width,
   );
 
+  // Each row paints in two passes: the fills of its cells, a run of equal
+  // fills side by side as one rectangle, and then their text. A frame then
+  // switches the fill colour once a run, not twice a cell.
+  const job_value: CellScalar[] = new Array(n_cols);
+  const job_style: CellStyle[] = new Array(n_cols);
+  const job_text_right: (number | undefined)[] = new Array(n_cols);
+  const job_col = new Int32Array(n_cols);
+  const job_geometry = new Float64Array(n_cols * 6);
   ctx.save();
   ctx.beginPath();
   ctx.rect(g, header_height, Math.max(0, width - g), Math.max(0, height - header_height));
@@ -1074,6 +1082,7 @@ export function paintFrame(
     const row_h = row_heights !== undefined ? row_heights[ri]! : row_height;
     const y = header_height + row_top - scroll_top;
     if (y + row_h <= paint_top || y >= paint_bottom) continue;
+    let jobs = 0;
     for (let cj = 0; cj < n_cols; cj++) {
       const col = view.cols[cj]!;
       const x = col_x[col]! - scroll_left + g;
@@ -1090,7 +1099,6 @@ export function paintFrame(
       const value = view.values[i] ?? null;
       const style_id = view.styleIds[i]!;
       const style = view.styles[style_id] ?? EMPTY_STYLE;
-      const style_key = col * style_stride + style_id;
       // A header cell with a filter button (an AutoFilter's or a pivot
       // field's) lays out its text in a box that ends a gap before the
       // button, for every alignment, as in Excel.
@@ -1127,24 +1135,81 @@ export function paintFrame(
       if (Math.max(x + cw, spill_right) <= paint_left || Math.min(x, spill_x) >= paint_right)
         continue;
 
-      paint_cell(
+      job_value[jobs] = value;
+      job_style[jobs] = effective_style(
+        layout,
+        col,
+        style,
+        col * style_stride + style_id,
+        style_cache,
+      );
+      job_text_right[jobs] = text_right;
+      job_col[jobs] = col;
+      const at = jobs * 6;
+      job_geometry[at] = x;
+      job_geometry[at + 1] = y;
+      job_geometry[at + 2] = cw;
+      job_geometry[at + 3] = ch;
+      job_geometry[at + 4] = spill_x;
+      job_geometry[at + 5] = spill_right - spill_x;
+      jobs++;
+    }
+
+    // The fills, as runs of one colour.
+    let run_fill: string | undefined;
+    let run_x = 0;
+    let run_right = 0;
+    let run_y = 0;
+    let run_h = 0;
+    for (let job = 0; job < jobs; job++) {
+      const style = job_style[job]!;
+      const at = job * 6;
+      const x = job_geometry[at]!;
+      const cell_y = job_geometry[at + 1]!;
+      const w = job_geometry[at + 2]!;
+      const h = job_geometry[at + 3]!;
+      const fill = style.backgroundColor;
+      if (fill) {
+        if (fill === run_fill && x === run_right && cell_y === run_y && h === run_h) {
+          run_right = x + w;
+        } else {
+          if (run_fill !== undefined) {
+            apply_fill(ctx, state, run_fill);
+            ctx.fillRect(run_x, run_y, run_right - run_x, run_h);
+          }
+          run_fill = fill;
+          run_x = x;
+          run_right = x + w;
+          run_y = cell_y;
+          run_h = h;
+        }
+      }
+      queue_borders(state, style, x, cell_y, w, h);
+    }
+    if (run_fill !== undefined) {
+      apply_fill(ctx, state, run_fill);
+      ctx.fillRect(run_x, run_y, run_right - run_x, run_h);
+    }
+
+    // Then their content, over every fill of the row.
+    for (let job = 0; job < jobs; job++) {
+      const at = job * 6;
+      paint_cell_content(
         ctx,
         theme,
         layout,
-        col,
-        value,
-        style,
-        x,
-        y,
-        cw,
-        ch,
-        text_right,
-        spill_x,
-        spill_right - spill_x,
+        job_col[job]!,
+        job_value[job]!,
+        job_style[job]!,
+        job_geometry[at]!,
+        job_geometry[at + 1]!,
+        job_geometry[at + 2]!,
+        job_geometry[at + 3]!,
+        job_text_right[job],
+        job_geometry[at + 4]!,
+        job_geometry[at + 5]!,
         renderers,
         state,
-        style_key,
-        style_cache,
       );
     }
   }
@@ -1355,13 +1420,37 @@ function narrow_general(
   return null;
 }
 
-function paint_cell(
+/**
+ * The style a cell paints in: the column's `cellStyle` under the cell's own,
+ * which wins on any shared property. Without a column style there is no
+ * merge (and no allocation); otherwise one merge is kept per (column,
+ * view-local style id) in `style_cache`.
+ */
+function effective_style(
+  layout: RenderLayout,
+  col: number,
+  style: CellStyle,
+  style_key: number,
+  style_cache: Map<number, CellStyle>,
+): CellStyle {
+  const column_style = layout.columns[col]?.cellStyle;
+  if (column_style === undefined) return style;
+  let effective = style_cache.get(style_key);
+  if (effective === undefined) {
+    effective = { ...column_style, ...style };
+    style_cache.set(style_key, effective);
+  }
+  return effective;
+}
+
+/** A cell's content: a custom renderer's drawing, or its text. Its fill and borders are painted already. */
+function paint_cell_content(
   ctx: Ctx,
   theme: Theme,
   layout: RenderLayout,
   col: number,
   value: CellScalar,
-  style: CellStyle,
+  effective: CellStyle,
   x: number,
   y: number,
   w: number,
@@ -1372,34 +1461,8 @@ function paint_cell(
   spill_w: number,
   renderers: ReadonlyMap<string, CellRenderer>,
   state: PaintState,
-  style_key: number,
-  style_cache: Map<number, CellStyle>,
 ): void {
   const column = layout.columns[col];
-
-  // The column's `cellStyle` is the base layer and the per-cell style wins on any
-  // shared property. Skip the merge (and its allocation) when no column style
-  // exists; otherwise reuse a merge cached per (column, view-local style id).
-  const column_style = column?.cellStyle;
-  let effective: CellStyle;
-  if (column_style === undefined) {
-    effective = style;
-  } else {
-    const cached = style_cache.get(style_key);
-    if (cached !== undefined) {
-      effective = cached;
-    } else {
-      effective = { ...column_style, ...style };
-      style_cache.set(style_key, effective);
-    }
-  }
-
-  if (effective.backgroundColor) {
-    apply_fill(ctx, state, effective.backgroundColor);
-    ctx.fillRect(x, y, w, h);
-  }
-
-  queue_borders(state, effective, x, y, w, h);
 
   const custom = column?.renderer ? renderers.get(column.renderer) : undefined;
   if (custom?.dom || layout.domRendererColumns?.[col] === 1) return;
