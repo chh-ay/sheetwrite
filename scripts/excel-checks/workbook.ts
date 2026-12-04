@@ -30,6 +30,7 @@ import type {
   WorkbookSnapshot,
   WorkbookTable,
 } from "../../packages/core/dist/index.js";
+import type * as Testing from "../../packages/core/dist/testing.js";
 import { detectFillSeries, type FillOptions } from "../../packages/core/src/fill-series.js";
 import {
   type ChartSource,
@@ -48,6 +49,9 @@ export interface Sheetwrite {
 
 const ROOT = resolve(import.meta.dir, "../..");
 const NODE_LOADER = "../../packages/formulas/loader-node.mjs";
+// The XLSX add-on resolves `@sheetwrite/core` to the bundled build under Bun; load the same copy.
+const BUNDLED_CORE: string = "../../packages/core/dist/bundled/index.js";
+const BUNDLED_TESTING: string = "../../packages/core/dist/bundled/testing.js";
 
 export const WORKBOOK_NAME = "excel-checks-0.7.0.xlsx";
 
@@ -55,13 +59,14 @@ export const WORKBOOK_NAME = "excel-checks-0.7.0.xlsx";
 export async function loadSheetwrite(): Promise<Sheetwrite> {
   GlobalRegistrator.register();
   const formulas: typeof Formulas = await import(NODE_LOADER);
-  const core: Core = await import("../../packages/core/dist/index.js");
+  const core = (await import(BUNDLED_CORE)) as Core;
   const { xlsxAddon: xlsx_addon } = await import("../../packages/xlsx/dist/index.js");
   const { loadPowerQueryCodec: load_power_query_codec } =
     await import("../../packages/queries/dist/node.js");
   await core.initSheetwrite({ engine: formulas, addons: [xlsx_addon()] });
-  const { installCanvasTestStubs: install_canvas_test_stubs } =
-    await import("../../packages/core/dist/testing.js");
+  const { installCanvasTestStubs: install_canvas_test_stubs } = (await import(
+    BUNDLED_TESTING
+  )) as typeof Testing;
   install_canvas_test_stubs();
   install_memory_clipboard();
   return { core, powerQuery: await load_power_query_codec() };

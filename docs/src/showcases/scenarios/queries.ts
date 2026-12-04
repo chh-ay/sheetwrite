@@ -70,7 +70,7 @@ const ORDER_FEED: SavedQuery["source"] = {
   sourceId: ORDERS_SOURCE,
   columns: [
     { id: "order", name: "Order", type: "text" },
-    { id: "date", name: "Date", type: "text" },
+    { id: "date", name: "Date", type: "date" },
     { id: "region", name: "Region", type: "text" },
     { id: "status", name: "Status", type: "text" },
     { id: "amount", name: "Amount", type: "number" },

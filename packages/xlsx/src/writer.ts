@@ -477,7 +477,7 @@ function* write_workbook_parts(
   context.externalFormula = (formula) => links.fileFormula(formula);
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
-  const styles = new StylesRegistry(context);
+  const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
   const pivots = preparePivots(snapshot, ordered, styles, context, content.pivotOutputs);
   const metadata_name = metadata_sheet_name(snapshot);
   const overrides: ContentTypeOverride[] = [

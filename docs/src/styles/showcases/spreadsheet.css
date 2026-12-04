@@ -5,9 +5,34 @@
   transition: max-width var(--sw-motion-slow) var(--sw-motion-standard);
 }
 
-.sw-spreadsheet-widths {
+.sw-spreadsheet-choices {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--sw-space-1);
+}
+
+.sw-spreadsheet-choices__caption {
+  min-width: var(--sw-space-16);
+  align-self: center;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+}
+
+/* The theme control: three rows of choices, then the code they make. */
+.sw-spreadsheet-theme {
+  display: grid;
+  gap: var(--sw-space-2);
+}
+
+.sw-spreadsheet-theme__code {
+  margin: 0;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  overflow-x: auto;
+  border-radius: var(--sw-radius-inner);
+  background: var(--sw-surface-2);
+  font-family: var(--sw-font-mono);
+  font-size: var(--sw-text-caption);
+  white-space: pre;
 }
 
 @media (prefers-reduced-motion: reduce) {

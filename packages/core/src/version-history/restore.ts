@@ -1,5 +1,6 @@
 import { isDashboard } from "../dashboard.js";
 import { DEFAULT_CALCULATION_SETTINGS } from "../document-protocol.js";
+import { queriesInJoinOrder } from "../saved-query.js";
 import type { SheetwriteStore } from "../store.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { SyncCoordinator } from "../sync.js";
@@ -734,7 +735,10 @@ function name_key(name: NamedRangeSnapshot | { name: string; scope?: SheetId }):
   return `${name.scope ?? ""}\u0000${name.name.toLowerCase()}`;
 }
 
-/** Restore every sheet, their order, workbook names, relationships and calculation options. */
+/**
+ * Restore every sheet, their order, workbook names, the data model, saved
+ * queries, linked workbook values and calculation options.
+ */
 function plan_workbook(
   current: Workbook,
   historical: WorkbookSnapshot,
@@ -858,6 +862,19 @@ function plan_workbook(
   const links = historical.workbook.externalLinks ?? [];
   if (!same(current.externalLinks ?? [], links)) {
     plan.additions.push({ op: "setExternalLinks", links: structuredClone(links) });
+  }
+
+  // A list that differs is replaced whole, so no query is ever left joining
+  // a missing one or sharing a name: the current queries leave, each before
+  // the queries it joins, then the version's come back after theirs.
+  const queries = historical.workbook.queries ?? [];
+  if (!same(current.queries ?? [], queries)) {
+    for (const query of queriesInJoinOrder(current.queries ?? []).reverse()) {
+      plan.removals.push({ op: "removeQuery", id: query.id });
+    }
+    for (const query of queriesInJoinOrder(queries)) {
+      plan.additions.push({ op: "setQuery", query });
+    }
   }
 
   const calculation = historical.workbook.calculation ?? DEFAULT_CALCULATION_SETTINGS;

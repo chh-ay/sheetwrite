@@ -69,7 +69,7 @@ const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
   collaboration: "Sequencing, reconnects, conflicts, and recovery across two clients.",
   "data-tools": "Filter and organize dispatch orders; exercise validation and protection.",
   spreadsheet:
-    "An Excel-style ribbon, formula bar and sheet tabs around one grid. Narrow it and watch the groups fold.",
+    "An Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Name a range, chart it, and narrow the window.",
   analysis: "A pivot table and a live chart over two years of orders. Edit an order and both move.",
   sort: "Sort the cells in place as Excel does, or only the view, and see which formulas follow.",
   queries: "Saved queries shape a CSV feed into tables. Refresh, change a step, refresh again.",

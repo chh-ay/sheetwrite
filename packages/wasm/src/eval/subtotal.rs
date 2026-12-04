@@ -10,6 +10,7 @@ use crate::types::{
     RANGE_CELL_LIMIT,
 };
 
+use super::areas::has_areas;
 use super::array::ast_produces_array;
 use super::math::{SubtotalCode, SubtotalFold};
 use super::matrix::{argument_range, range_from_ast};
@@ -213,7 +214,7 @@ impl SubtotalReader<'_> {
         if let Some(range) = reference {
             return self.range(range, index > 0, pass, depth + 1);
         }
-        if matches!(arg, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_)) {
+        if has_areas(arg, names) {
             return self.areas(arg, pass, depth + 1);
         }
         self.value(arg, pass, depth)
