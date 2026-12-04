@@ -534,6 +534,17 @@ it("resizes the panel from its handle within a range that follows the grid's wid
   grid.openPanel(notes);
   expect(width()).toEqual(["296px", "296"]);
 
+  // Each panel keeps its own width for the session, whichever opened last.
+  const query_steps = { title: "Query Steps", render: () => () => undefined };
+  grid.openPanel(query_steps);
+  expect(width()).toEqual(["320px", "320"]);
+  press_on_handle("End");
+  grid.openPanel(notes);
+  expect(width()).toEqual(["296px", "296"]);
+  grid.openPanel(query_steps);
+  expect(width()).toEqual(["720px", "720"]);
+  grid.openPanel(notes);
+
   // A 700 px grid keeps 160 px of cells: the handle's range follows it.
   size.width = 700;
   for (const notify of resized) notify();

@@ -29,15 +29,18 @@ const SHIFT_STEPS = 4;
 let panel_serial = 0;
 
 /**
- * The side panel's width. The grid keeps one for its whole life, so a width
- * the user drags or keys to stays for every panel opened later in the
- * session. The range follows the grid: the panel leaves at least 160 px of
- * cells, but never narrows below 280 px. A narrower grid shrinks the panel
- * only while it is narrow; the chosen width comes back when the grid widens.
- * Below 600 px the panel covers the whole grid instead, and cannot be resized.
+ * The side panel's width. The grid keeps one for its whole life, and it
+ * remembers a width for each panel, by title, as Excel does for its task
+ * panes: a width the user drags or keys to stays for that panel when it opens
+ * again later in the session. The range follows the grid: the panel leaves at
+ * least 160 px of cells, but never narrows below 280 px. A narrower grid
+ * shrinks the panel only while it is narrow; the chosen width comes back when
+ * the grid widens. Below 600 px the panel covers the whole grid instead, and
+ * cannot be resized.
  */
 export class PanelWidth {
-  private chosen = DEFAULT_WIDTH;
+  private readonly chosen_by_panel = new Map<string, number>();
+  private panel_title = "";
   private watcher: (() => void) | undefined;
 
   /**
@@ -58,9 +61,15 @@ export class PanelWidth {
     return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, host_width - MIN_CELLS_WIDTH));
   }
 
-  /** The width the panel takes beside the cells in the grid's width now. */
+  /** Take the width remembered for the panel titled `title`; call it before placing the panel. */
+  select(title: string): void {
+    this.panel_title = title;
+  }
+
+  /** The width the open panel takes beside the cells in the grid's width now. */
   get value(): number {
-    return Math.min(Math.max(this.chosen, MIN_WIDTH), this.max);
+    const chosen = this.chosen_by_panel.get(this.panel_title) ?? DEFAULT_WIDTH;
+    return Math.min(Math.max(chosen, MIN_WIDTH), this.max);
   }
 
   /** Whether the panel covers the whole grid, which is too narrow to share. */
@@ -69,9 +78,12 @@ export class PanelWidth {
     return host_width !== 0 && host_width < COVER_BELOW;
   }
 
-  /** Choose `width`, clamped to the range, and put the panel at it. */
+  /** Choose `width` for the open panel, clamped to the range, and put the panel at it. */
   set(width: number): void {
-    this.chosen = Math.min(Math.max(Math.round(width), MIN_WIDTH), this.max);
+    this.chosen_by_panel.set(
+      this.panel_title,
+      Math.min(Math.max(Math.round(width), MIN_WIDTH), this.max),
+    );
     this.apply();
     this.watcher?.();
   }

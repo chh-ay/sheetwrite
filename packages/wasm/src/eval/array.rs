@@ -291,6 +291,16 @@ fn transformed_axis_bound(size: usize, requested: i64, drop: bool) -> Result<usi
     }
 }
 
+/// One value as a 1 × 1 array; an error value is the array's error.
+fn one_value_matrix(value: Value) -> Result<EvalMatrix, FormulaError> {
+    match value {
+        Value::Error(error) => Err(error),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+            Ok(EvalMatrix::new(1, 1, vec![value]))
+        }
+    }
+}
+
 impl CellStore {
     /// The range that the anchor of `A1#` spills into now, or `#REF!` when
     /// the anchor holds no spill.
@@ -439,7 +449,7 @@ impl CellStore {
                     return Some(Err(FormulaError::Value));
                 };
                 Some(
-                    self.matrix_shape(source, formula_sheet, pass)
+                    self.source_shape(source, formula_sheet, pass)
                         .map(|(_, _, cells)| cells),
                 )
             }
@@ -736,6 +746,10 @@ impl CellStore {
         };
         Some(result.and_then(T::computed))
     }
+
+    /// An array function's source as rows. One value, from a cell or a
+    /// scalar expression, is a 1 × 1 array, as Excel reads `TRANSPOSE(A1)`
+    /// or `SORT(5)`.
     fn eval_rows_arg(
         &self,
         ast: &Ast,
@@ -743,12 +757,16 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
-        let Some(rows) = self.eval_rows(ast, sheet, pass, depth + 1) else {
-            return Err(FormulaError::Value);
-        };
-        rows
+        match self.eval_rows(ast, sheet, pass, depth + 1) {
+            Some(rows) => rows,
+            None => {
+                one_value_matrix(self.eval_ast(ast, sheet, pass, depth + 1)).map(ValueRows::matrix)
+            }
+        }
     }
 
+    /// An array function's source as one matrix; one value is a 1 × 1
+    /// array, as in [`Self::eval_rows_arg`].
     fn eval_array_matrix_arg(
         &self,
         ast: &Ast,
@@ -756,10 +774,27 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        if let Some(result) = self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-            result
-        } else {
+        match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
+            Some(result) => result,
+            None => one_value_matrix(self.eval_ast(ast, sheet, pass, depth + 1)),
+        }
+    }
+
+    /// The shape of an array function's source before it is evaluated: one
+    /// value is 1 × 1, as in [`Self::eval_rows_arg`].
+    fn source_shape(
+        &self,
+        ast: &Ast,
+        formula_sheet: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<super::branches::ArrayShape, FormulaError> {
+        match self.matrix_shape(ast, formula_sheet, pass) {
             Err(FormulaError::Value)
+                if !ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) =>
+            {
+                Ok((1, 1, 1))
+            }
+            shape => shape,
         }
     }
 
@@ -846,7 +881,7 @@ impl CellStore {
                 return self.matrix_shape(&expanded, formula_sheet, pass);
             }
             Ast::Func(Func::Filter | Func::Sort | Func::Unique, args, _) => {
-                return self.matrix_shape(
+                return self.source_shape(
                     args.first().ok_or(FormulaError::Value)?,
                     formula_sheet,
                     pass,
@@ -884,7 +919,7 @@ impl CellStore {
                 return Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 1, 0)?));
             }
             Ast::Func(Func::Transpose, args, _) => {
-                let (rows, cols, cells) = self.matrix_shape(
+                let (rows, cols, cells) = self.source_shape(
                     args.first().ok_or(FormulaError::Value)?,
                     formula_sheet,
                     pass,
@@ -898,7 +933,7 @@ impl CellStore {
             ) => return self.branches_shape(ast, formula_sheet, pass),
             Ast::Func(Func::Take | Func::Drop, args, _) => {
                 let source = args.first().ok_or(FormulaError::Value)?;
-                let (rows, cols, _) = self.matrix_shape(source, formula_sheet, pass)?;
+                let (rows, cols, _) = self.source_shape(source, formula_sheet, pass)?;
                 let drop = matches!(ast, Ast::Func(Func::Drop, ..));
                 let output_rows = static_integer(optional_ast(args, 1))
                     .map_or(Ok(rows), |requested| {
@@ -914,7 +949,7 @@ impl CellStore {
             }
             Ast::Func(Func::ChooseCols | Func::ChooseRows, args, _) => {
                 let source = args.first().ok_or(FormulaError::Value)?;
-                let (rows, cols, _) = self.matrix_shape(source, formula_sheet, pass)?;
+                let (rows, cols, _) = self.source_shape(source, formula_sheet, pass)?;
                 if args.len() < 2 {
                     return Err(FormulaError::Value);
                 }
@@ -1025,8 +1060,8 @@ impl CellStore {
         if !(2..=3).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
-        let (array_rows, array_cols, array_cells) = self.matrix_shape(&args[0], sheet, pass)?;
-        let (_, _, include_cells) = self.matrix_shape(&args[1], sheet, pass)?;
+        let (array_rows, array_cols, array_cells) = self.source_shape(&args[0], sheet, pass)?;
+        let (_, _, include_cells) = self.source_shape(&args[1], sheet, pass)?;
         let selected_bound = array_rows.max(array_cols);
         let extra = include_cells
             .checked_mul(size_of::<Value>())
@@ -1104,7 +1139,7 @@ impl CellStore {
         let by_col = self.optional_bool_array_arg(args, 3, false, sheet, pass, depth + 1)?;
         // FILTER and UNIQUE report their range's shape here, an upper bound
         // for the budget checks; the rows they return can be fewer.
-        let (array_rows, array_cols, _) = self.matrix_shape(&args[0], sheet, pass)?;
+        let (array_rows, array_cols, _) = self.source_shape(&args[0], sheet, pass)?;
         let item_bound = if by_col { array_cols } else { array_rows };
         // The sort order and each item's key.
         let extra = item_bound
@@ -1207,7 +1242,7 @@ impl CellStore {
         let by_col = self.optional_bool_array_arg(args, 1, false, sheet, pass, depth + 1)?;
         // As in SORT, the shape of a FILTER argument bounds the budget; the
         // items come from the evaluated array.
-        let (array_rows, array_cols, _) = self.matrix_shape(&args[0], sheet, pass)?;
+        let (array_rows, array_cols, _) = self.source_shape(&args[0], sheet, pass)?;
         let item_bound = if by_col { array_cols } else { array_rows };
         const UNIQUE_ITEM_BYTES: usize = 64;
         let extra = item_bound
@@ -1321,16 +1356,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        // A single cell is a 1 x 1 range.
-        let source = match self.eval_dynamic_array(&args[0], sheet, pass, depth + 1) {
-            Some(result) => result?,
-            None => match self.eval_ast(&args[0], sheet, pass, depth + 1) {
-                Value::Error(error) => return Err(error),
-                value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
-                    EvalMatrix::new(1, 1, vec![value])
-                }
-            },
-        };
+        let source = self.eval_array_matrix_arg(&args[0], sheet, pass, depth + 1)?;
         let trim_rows = self.trim_mode(optional_ast(args, 1), sheet, pass, depth)?;
         let trim_cols = self.trim_mode(optional_ast(args, 2), sheet, pass, depth)?;
         let filled =
