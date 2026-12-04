@@ -1122,6 +1122,7 @@ impl CellStore {
             return PivotFields {
                 names: Vec::new(),
                 types: Vec::new(),
+                date_groups: Vec::new(),
             };
         }
         self.pivot_fields_family(sheet, index)
