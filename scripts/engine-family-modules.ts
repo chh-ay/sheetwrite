@@ -245,9 +245,10 @@ function data_text(bytes: Uint8Array): string {
  */
 export function familyModule(family: Uint8Array, data: FamilyData[]): Uint8Array {
   return in_temporary((directory) => {
-    const [input, checked, text, output] = ["in.wasm", "checked.wasm", "in.wat", "out.wasm"].map(
-      (file) => join(directory, file),
-    );
+    const input = join(directory, "in.wasm");
+    const checked = join(directory, "checked.wasm");
+    const text = join(directory, "in.wat");
+    const output = join(directory, "out.wasm");
     writeFileSync(input, family);
     binaryen("wasm-opt", [input, "--stack-check", "-o", checked, "-g"]);
     binaryen("wasm-dis", [checked, "-o", text]);
