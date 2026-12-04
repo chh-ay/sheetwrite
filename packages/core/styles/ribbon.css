@@ -743,6 +743,34 @@
   user-select: text;
 }
 
+/* A preset's picture in a menu row, in place of the row's icon, as Excel's
+   Data Bars, Color Scales and Icon Sets galleries show them
+   (conditional-format-menu.ts): bars, bands of a scale, or the set's icons.
+   Their colours are the rule's own, so they are set inline. */
+.sheetwrite-ribbon-thumbnail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: var(--sheetwrite-icon-size);
+}
+
+.sheetwrite-ribbon-preset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-hairline);
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
+}
+
+.sheetwrite-ribbon-preset > span {
+  flex: 1;
+  box-sizing: border-box;
+}
+
+.sheetwrite-ribbon-preset[data-kind="iconSet"] {
+  width: auto;
+}
+
 /* Excel's KeyTips (key-tips.ts): a layer fixed at the viewport's origin, on
    the popups' layer and mounted after them, holding one badge per letter. */
 .sheetwrite-key-tips {

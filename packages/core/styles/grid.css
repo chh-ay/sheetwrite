@@ -623,6 +623,21 @@
   flex: 1 1 calc(var(--sheetwrite-width-sm) / 2);
 }
 
+/* Excel's small conditional-format dialogs (conditional-format-dialog.ts):
+   the value, "with" and the format on one line, the format list widest so
+   Excel's longest format name shows whole. */
+.sheetwrite-rule-dialog-row {
+  align-items: center;
+}
+
+.sheetwrite-rule-dialog-row > .sheetwrite-rule-dialog-words {
+  flex: none;
+}
+
+.sheetwrite-rule-dialog-row > :last-child {
+  flex: 2 1 var(--sheetwrite-width-sm);
+}
+
 .sheetwrite-dialog-choices {
   display: grid;
   gap: 0;

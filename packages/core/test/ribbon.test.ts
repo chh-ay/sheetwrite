@@ -8,7 +8,7 @@ import { RibbonPopup } from "../src/ribbon/ribbon-popup.js";
 import { createToolbar } from "../src/shell.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { GridConfig, IconOverrides, Workbook } from "../src/types.js";
+import type { ConditionalFormatRule, GridConfig, IconOverrides, Workbook } from "../src/types.js";
 
 let restore: () => void;
 const grids: GridImpl[] = [];
@@ -752,4 +752,166 @@ it("shows a failed placement command in its form instead of rejecting", async ()
   const error = form.querySelector<HTMLElement>(".sheetwrite-ribbon-form-error");
   expect(error?.hidden).toBe(false);
   expect(error?.textContent).toContain("the panel chunk failed to load");
+});
+
+/** What the Conditional Formatting rows use of a ribbon test grid. */
+interface MenuHarness {
+  readonly host: HTMLElement;
+  readonly grid: GridImpl;
+  readonly control: (label: string) => HTMLButtonElement;
+  readonly press: (target: HTMLElement) => boolean;
+}
+
+/** Home › Conditional Formatting's rows, and the active sheet's rules. */
+function conditional_formatting({ host, grid, control, press }: MenuHarness): {
+  open: () => void;
+  row: (label: string) => HTMLElement;
+  rules: () => readonly ConditionalFormatRule[];
+} {
+  return {
+    open: () => press(control("Conditional Formatting")),
+    row: (label) => {
+      const row = [
+        ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
+      ].find((candidate) => candidate.textContent === label);
+      if (row === undefined) throw new Error(`no menu row "${label}"`);
+      return row;
+    },
+    rules: () =>
+      grid.store.getWorkbook().sheets.find((sheet) => sheet.id === "s1")?.conditionalFormats ?? [],
+  };
+}
+
+const area = (r0: number, c0: number, r1 = r0, c1 = c0) => ({
+  sheet: "s1",
+  start: { row: r0, col: c0 },
+  end: { row: r1, col: c1 },
+});
+
+it("applies Excel's conditional-format presets from submenus, and clears rules from the selected cells", async () => {
+  const harness = await setup();
+  const { host, select, press, key } = harness;
+  const menu = conditional_formatting(harness);
+  select(0, 0, 2);
+  menu.open();
+  const data_bars = menu.row("Data Bars");
+  expect(data_bars.getAttribute("aria-haspopup")).toBe("menu");
+  // ArrowRight opens the submenu beside its row, with focus on its first row.
+  data_bars.focus();
+  key(data_bars, "ArrowRight");
+  expect(data_bars.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.textContent).toBe("Blue Data Bar (Gradient Fill)");
+  // ArrowLeft goes back to the row; the submenu closes.
+  key(document.activeElement as HTMLElement, "ArrowLeft");
+  expect(document.activeElement).toBe(data_bars);
+  expect(data_bars.getAttribute("aria-expanded")).toBe("false");
+
+  press(data_bars);
+  press(menu.row("Blue Data Bar (Gradient Fill)"));
+  expect(host.querySelector(".sheetwrite-ribbon-popup")).toBeNull();
+  expect(menu.rules()).toEqual([
+    {
+      range: area(0, 0, 2, 0),
+      when: {
+        kind: "dataBar",
+        min: { type: "autoMin" },
+        max: { type: "autoMax" },
+        color: "#638EC6",
+        borderColor: "#638EC6",
+      },
+      style: {},
+    },
+  ]);
+
+  // A new rule comes first, as Excel puts it at the top of Manage Rules.
+  menu.open();
+  press(menu.row("Color Scales"));
+  press(menu.row("Green - Yellow - Red Color Scale"));
+  expect(menu.rules().map((rule) => rule.when.kind)).toEqual(["colorScale", "dataBar"]);
+  expect(menu.rules()[0]?.when).toEqual({
+    kind: "colorScale",
+    points: [
+      { type: "min", color: "#F8696B" },
+      { type: "percentile", value: 50, color: "#FFEB84" },
+      { type: "max", color: "#63BE7B" },
+    ],
+  });
+
+  // Clearing A2 leaves each rule over A1 and A3, as one rule.
+  select(1, 0);
+  menu.open();
+  press(menu.row("Clear Rules"));
+  press(menu.row("Clear Rules from Selected Cells"));
+  expect(menu.rules().map((rule) => [rule.range, rule.ranges])).toEqual([
+    [area(0, 0), [area(2, 0)]],
+    [area(0, 0), [area(2, 0)]],
+  ]);
+
+  menu.open();
+  press(menu.row("Clear Rules"));
+  press(menu.row("Clear Rules from Entire Sheet"));
+  expect(menu.rules()).toEqual([]);
+});
+
+it("adds a Highlight Cells rule from Excel's dialog, its typed formula written for the rule's top-left cell", async () => {
+  const harness = await setup();
+  const { host, grid, press } = harness;
+  const menu = conditional_formatting(harness);
+  // A1:A3 with A3 active: Excel reads a typed reference from the active cell.
+  grid.setSelection({
+    kind: "range",
+    range: area(0, 0, 2, 0),
+    active: { sheet: "s1", row: 2, col: 0 },
+  });
+  menu.open();
+  press(menu.row("Highlight Cells Rules"));
+  press(menu.row("Greater Than…"));
+  await import("../src/conditional-format-dialog.js");
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  const dialog = host.querySelector("dialog");
+  if (dialog === null) throw new Error("the Greater Than dialog did not open");
+  expect(dialog.querySelector(".sheetwrite-dialog-title")?.textContent).toBe("Greater Than");
+  const value = dialog.querySelector<HTMLInputElement>("input");
+  if (value === null) throw new Error("no value box");
+  const ok = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK");
+  // An empty box keeps the dialog open with Excel's message.
+  ok?.click();
+  expect(dialog.isConnected).toBe(true);
+  expect(dialog.querySelector(".sheetwrite-dialog-error")?.textContent).toBe("Enter a value.");
+
+  value.value = "=B3";
+  ok?.click();
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  expect(dialog.isConnected).toBe(false);
+  expect(menu.rules()).toEqual([
+    {
+      range: area(0, 0, 2, 0),
+      when: { kind: "compare", operator: "greaterThan", value: "=B1" },
+      style: { backgroundColor: "#FFC7CE", color: "#9C0006" },
+    },
+  ]);
+});
+
+it("drills a submenu in place of its menu, with Back, on a touch screen", async () => {
+  const harness = await setup();
+  const { host, press } = harness;
+  const menu = conditional_formatting(harness);
+  const touch = spyOn(globalThis, "matchMedia").mockImplementation(
+    (query: string) => ({ matches: query.includes("coarse"), media: query }) as MediaQueryList,
+  );
+  try {
+    menu.open();
+    press(menu.row("Top/Bottom Rules"));
+    const popups = [...host.querySelectorAll<HTMLElement>(".sheetwrite-ribbon-popup")];
+    expect(popups.map((popup) => popup.getAttribute("aria-label"))).toEqual([
+      "Conditional Formatting",
+      "Top/Bottom Rules",
+    ]);
+    expect(popups[0]?.style.visibility).toBe("hidden");
+    expect(popups[1]?.querySelector(".sheetwrite-ribbon-back")).not.toBeNull();
+    // Focus skips Back: the next press acts on the list.
+    expect(document.activeElement?.textContent).toBe("Top 10 Items…");
+  } finally {
+    touch.mockRestore();
+  }
 });
