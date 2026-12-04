@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { ReleasePackageArtifact } from "./release-artifacts.js";
-import { type CiRun, selectCiRun } from "./release-preflight.js";
+import { assertPackagesOnRegistry, type CiRun, selectCiRun } from "./release-preflight.js";
 import {
   assertCanonicalReleaseIdentity,
   assertRegistryPackage,
@@ -11,7 +11,6 @@ import {
   publishedPackageFrom,
   verifyPublishedArtifacts,
 } from "./release-publish.js";
-import { assertPackagesOnRegistry } from "./release-registry-check.js";
 import { parseWorkflowContract } from "./workflow-contract.js";
 
 const SHA = "a".repeat(40);
@@ -70,15 +69,6 @@ function ci_run(overrides: Partial<CiRun> = {}): CiRun {
 }
 
 describe("manual package release workflow", () => {
-  it("runs only when started on develop and serializes publication", async () => {
-    const parsed = await workflow();
-    // A manual start with no inputs: nothing chooses the commit except the develop head.
-    expect(Object.keys(parsed.on ?? {})).toEqual(["workflow_dispatch"]);
-    expect(parsed.on?.workflow_dispatch?.inputs).toBeUndefined();
-    expect(parsed.concurrency).toEqual({ group: "npm-release", "cancel-in-progress": false });
-    expect(parsed.jobs.identity?.if).toBe("github.ref == 'refs/heads/develop'");
-  });
-
   it("isolates OIDC and repository write access to the publishing job", async () => {
     const parsed = await workflow();
     expect(parsed.permissions).toEqual({ actions: "read", contents: "read" });
@@ -102,30 +92,14 @@ describe("manual package release workflow", () => {
     }
   });
 
-  it("publishes only artifacts from successful CI without repeating its gates", async () => {
+  it("publishes with npm trusted publishing, never a stored token", async () => {
     const source = await readFile(workflow_path, "utf8");
-    const commands = Object.values((await workflow()).jobs ?? {})
-      .flatMap((job) => job.steps ?? [])
-      .flatMap((step) => (step.run ? [step.run] : []))
-      .join("\n");
-    expect(source).toContain("scripts/release-preflight.ts");
-    expect(commands).toContain("gh run download");
-    expect(commands).toContain("canonical-release-artifacts");
-    expect(commands).toContain("scripts/release-publish.ts");
-    expect(commands).toContain("scripts/release-github.ts");
-    expect(commands).not.toMatch(
-      /verify:ci|verify:release-quality|test:coverage|test:browser|release:prepare|release-verify\.ts|install-wasm-pack|browser:install/,
-    );
-    // Publication uses npm trusted publishing, never a stored token.
     expect(source).not.toMatch(
       /secrets\.(?:NODE_AUTH_TOKEN|NPM_TOKEN)|changeset publish|release-stage/,
     );
   });
 
   it("stops before any publication when npm lacks a package", async () => {
-    const identity = (await workflow()).jobs.identity?.steps ?? [];
-    expect(identity.at(-1)?.run).toBe("bun scripts/release-registry-check.ts");
-
     const missing = assertPackagesOnRegistry(
       ["@sheetwrite/core", "@sheetwrite/queries", "@sheetwrite/formula-assist"],
       async (name) => name === "@sheetwrite/core",

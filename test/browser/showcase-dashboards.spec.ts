@@ -103,3 +103,11 @@ test.describe("on a phone", () => {
     await expect_every_chip_visible(page);
   });
 });
+
+test("the Items fact waits for the dashboard instead of showing 0", async ({ page, request }) => {
+  // Before the island loads, the server-rendered page shows "…", never "0".
+  const html = await (await request.get("/showcases/dashboards/")).text();
+  expect(html).not.toMatch(/>0 items</);
+  await page.goto("/showcases/dashboards/");
+  await expect(page.getByText(/^\d+ items$/)).toBeVisible({ timeout: 30_000 });
+});

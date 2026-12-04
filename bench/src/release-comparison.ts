@@ -6,10 +6,11 @@ import { matchingCaptureAffinities, readCaptureArtifacts } from "./capture-scope
 import { independentMedianDeltaLowerBound } from "./check.js";
 import { CONTROLLED_COMPARISON_POLICY } from "./controlled-baseline.js";
 import { DATA_GATE_PROTOCOL_VERSION, parseEngineBaselineLabel } from "./gate-protocol.js";
+import { commandOutput } from "./harness.js";
 import { INTERACTION_CEILINGS } from "./interaction-gate.js";
 import { sourceTreeDirty } from "./protocol-meta.js";
-import { RELEASE_ARTIFACTS, RELEASE_SUITE_ARTIFACTS } from "./release-capture.js";
 import { summarizeFinite } from "./stats.js";
+import { RELEASE_ARTIFACTS, RELEASE_SUITE_ARTIFACTS } from "./suites.js";
 
 const BENCH_ROOT = resolve(import.meta.dir, "..");
 const REPOSITORY_ROOT = resolve(BENCH_ROOT, "..");
@@ -108,18 +109,6 @@ function finite(value: unknown): value is number {
 
 function median(values: readonly number[]): number {
   return summarizeFinite(values).median;
-}
-
-function git(args: readonly string[]): string {
-  const result = Bun.spawnSync(["git", ...args], {
-    cwd: REPOSITORY_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0)
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
-
-  return result.stdout.toString().trim();
 }
 
 function point_of(value: RecordValue): Point | undefined {
@@ -685,7 +674,7 @@ async function main(): Promise<void> {
       output: { type: "string", default: "results/release-comparison.json" },
     },
   });
-  const generator_commit = git(["rev-parse", "HEAD"]);
+  const generator_commit = commandOutput(["git", "rev-parse", "HEAD"], REPOSITORY_ROOT);
   const dirty = sourceTreeDirty(false);
   const generated_at = new Date().toISOString();
   if (dirty) throw new Error("Comparison source tree must be clean");

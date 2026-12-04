@@ -137,6 +137,28 @@ export interface PivotSort {
 export type PivotLayout = "compact" | "tabular";
 
 /**
+ * A pivot's PivotTable style and its PivotTable Style Options, as Excel's
+ * PivotTable Design tab sets them (OOXML `pivotTableStyleInfo`). Absent
+ * options take Excel's defaults: row and column headers on, bands off.
+ */
+export interface PivotStyle {
+  /**
+   * The style's name, such as `PivotStyleLight16`, Excel's default. A name
+   * from a file is kept and saved again; the grid draws every name in the
+   * default style's look. Absent is Excel's None: the pivot draws plain.
+   */
+  name?: string;
+  /** Special formatting for the row labels: bold subtotal rows. Default `true`. */
+  rowHeaders?: boolean;
+  /** Special formatting for the header rows: the accent fill and bold. Default `true`. */
+  columnHeaders?: boolean;
+  /** Every other data row tinted. Default `false`. */
+  bandedRows?: boolean;
+  /** Every other value column tinted. Default `false`. */
+  bandedColumns?: boolean;
+}
+
+/**
  * Serializable pivot-table definition, owned by the sheet that holds its
  * anchor. The output starts at `anchor` and spills right and down.
  */
@@ -167,6 +189,8 @@ export interface PivotDefinition {
   valueFilters?: PivotValueFilter[];
   /** Label order of grouped fields; each key names a field that groups its axis. */
   sort?: PivotSort[];
+  /** PivotTable style and Style Options. Default: `PivotStyleLight16` with Excel's default options. */
+  style?: PivotStyle;
   /**
    * Grand-total row at the bottom (PIVOTBY `row_total_depth`; OOXML
    * `colGrandTotals`). Default `true`.

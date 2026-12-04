@@ -35,17 +35,16 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - name: Validate successful CI release identity
+      # npm trusted publishing cannot publish the first version of a package,
+      # so the preflight also requires every package on npm: it stops here,
+      # before any publication, instead of partway through the list.
+      - name: Validate successful CI release identity and npm packages
         id: preflight
         env:
           EXPECTED_SHA: ${{ github.sha }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/release-preflight.ts
-      # npm trusted publishing cannot publish the first version of a package.
-      # Stop here, before any publication, instead of partway through the list.
-      - name: Require every package on npm
-        run: bun scripts/release-registry-check.ts
 
   publish:
     needs: identity

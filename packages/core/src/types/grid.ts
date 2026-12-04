@@ -1368,9 +1368,11 @@ export interface Grid {
    * stay on its row. Typing, F2 and Backspace edit it in the spreadsheet
    * shell's formula bar; a grid without a formula bar does nothing on them,
    * as the cell has no place on screen for its editor. A spreadsheet accepts
-   * any column up to Excel's XFD and widens to it, however narrow the grid;
-   * a data grid only its own columns. Returns false, changing nothing, for a
-   * cell outside the sheet.
+   * any column up to Excel's XFD and widens to it, however narrow the grid,
+   * and any row up to Excel's 1,048,576: rows past the sheet's last row are
+   * added as one undoable change, which a read-only grid or the store's row
+   * limit refuses. A data grid accepts only its own rows and columns. Returns
+   * false, changing nothing, for a cell outside the sheet.
    */
   goToCell(addr: CellAddress): boolean;
   /**

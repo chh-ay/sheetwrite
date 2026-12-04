@@ -73,6 +73,11 @@ export interface WorksheetRows {
   readonly cellStyles: CellStyleIndices;
   readonly columnCells: ReadonlyMap<number, ColumnCells>;
   readonly sharedFormulas: readonly SharedFormulaGroup[];
+  /**
+   * The cells whose formulas the file marks as dynamic arrays. Every other
+   * formula is a legacy one, which Excel reads with implicit intersection.
+   */
+  readonly dynamicArrays: readonly SnapshotCell[];
   readonly rowMeta: NonNullable<SheetSnapshot["rowMeta"]>;
   readonly outlineLevels: ReadonlyMap<number, number>;
   readonly collapsedRows: ReadonlySet<number>;
@@ -101,6 +106,7 @@ export async function ingestWorksheetRows(
   const column_cells = new Map<number, ColumnCells>();
   const pending_shared_formulas: PendingSharedFormula[] = [];
   const shared_masters = new Map<string, SharedFormulaMaster>();
+  const dynamic_arrays: SnapshotCell[] = [];
   let inferred_row = 0;
   let max_row = -1;
   let max_col = -1;
@@ -203,17 +209,33 @@ export async function ingestWorksheetRows(
       let value: CellValue | null;
       let shared_formula: string | undefined;
       let own_shared_formula: string | undefined;
+      let dynamic_array = false;
       if (formula_element) {
         const formula_text = decodeXstring(formula_element.text);
         const formula_type = xmlAttribute(formula_element, "t") ?? "normal";
         const cell_metadata = xmlAttribute(cell_element, "cm");
-        const dynamic_array =
-          formula_type === "array" &&
-          cell_metadata !== undefined &&
-          context.dynamicArrayMetadata?.has(cell_metadata) === true;
+        // Excel evaluates an array formula as an array over its `ref`: a
+        // dynamic one (`cm` metadata) spills from its first cell, and a
+        // legacy one (Ctrl+Shift+Enter) fills that range. Both read as a
+        // spill here.
+        dynamic_array = formula_type === "array";
         const spill_area = dynamic_array
           ? parseCellRect(xmlAttribute(formula_element, "ref") ?? "")
           : undefined;
+        const legacy_range =
+          spill_area !== undefined &&
+          (spill_area.r1 > spill_area.r0 || spill_area.c1 > spill_area.c0) &&
+          (cell_metadata === undefined ||
+            context.dynamicArrayMetadata?.has(cell_metadata) !== true);
+        if (legacy_range) {
+          emitWarning(row_context, {
+            code: "unsupported-feature",
+            message:
+              "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
+            sheet: reference.name,
+            cell: address_text,
+          });
+        }
         // Excel writes a spill's area from its formula's cell; another area
         // is not this formula's, and its covered cells keep their values.
         if (spill_area && spill_area.r0 === address.row && spill_area.c0 === address.col) {
@@ -249,11 +271,29 @@ export async function ingestWorksheetRows(
             }
           }
           value = null;
-        } else if (formula_type !== "normal" && !dynamic_array) {
-          // A legacy array formula (Ctrl+Shift+Enter) has no Sheetwrite equivalent.
+        } else if (formula_type === "dataTable") {
+          // A data table (What-If Analysis) has no Sheetwrite equivalent. Its
+          // first cell keeps the value Excel saved, as its other cells do.
           emitWarning(row_context, {
             code: "unsupported-feature",
-            message: `Excel ${formula_type} formula was neutralized because its range semantics are unsupported`,
+            message: "Excel data table was kept as the values it saved, which do not recalculate",
+            sheet: reference.name,
+            cell: address_text,
+          });
+          value = literalFromCell(
+            cell_element,
+            xmlAttribute(cell_element, "t"),
+            sharedStrings,
+            style_record,
+            row_context,
+            reference.name,
+            address_text,
+            date1904,
+          );
+        } else if (formula_type !== "normal" && !dynamic_array) {
+          emitWarning(row_context, {
+            code: "unsupported-feature",
+            message: `Excel ${formula_type} formula was neutralized because its type is unknown`,
             sheet: reference.name,
             cell: address_text,
           });
@@ -316,6 +356,7 @@ export async function ingestWorksheetRows(
           column_cells.set(address.col, column);
         }
         column.styleIndices.add(style_index);
+        if (dynamic_array && value?.kind === "formula") dynamic_arrays.push(cell);
         if (shared_formula) {
           pending_shared_formulas.push({
             cell,
@@ -361,6 +402,7 @@ export async function ingestWorksheetRows(
     cell_styles.clear();
     column_cells.clear();
     pending_shared_formulas.length = 0;
+    dynamic_arrays.length = 0;
     shared_masters.clear();
     return ingestWorksheetRows(
       packageFile,
@@ -385,6 +427,7 @@ export async function ingestWorksheetRows(
     cellStyles: cell_styles,
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
+    dynamicArrays: dynamic_arrays,
     rowMeta: row_meta,
     outlineLevels: outline_levels,
     collapsedRows: collapsed_rows,

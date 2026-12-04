@@ -46,3 +46,42 @@ test("dispatch controls compose a view and report real policy outcomes", async (
   await page.getByRole("button", { name: "Try a new order ID" }).click();
   await expect_probe(page, "order", "saved", "MANAGER-REVIEW");
 });
+
+/** Select a cell from the keyboard: zero-based `row` and `col` from A1. */
+async function go_to(page: Page, row: number, col: number) {
+  const grid = page.getByTestId("data-grid");
+  await grid.focus();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("ArrowUp");
+  for (let step = 0; step < row; step += 1) await page.keyboard.press("ArrowDown");
+  for (let step = 0; step < col; step += 1) await page.keyboard.press("ArrowRight");
+  await expect(grid).toHaveAttribute("aria-activedescendant", new RegExp(`-${row}-${col}$`));
+}
+
+test("Excel's AutoFilter, Data Validation and Warning alert work in the dispatch grid", async ({
+  page,
+}) => {
+  await page.goto("/showcases/data-tools/");
+  await expect(page.getByTestId("data-visible")).toHaveText("4,800 / 4,800 rows visible");
+  const grid = page.getByTestId("data-grid");
+  const ribbon = grid.getByRole("region", { name: "Ribbon" });
+  // Data › Data Validation on Units (E2) shows the rule the page installed.
+  await go_to(page, 1, 4);
+  await ribbon.getByRole("tab", { name: "Data", exact: true }).click();
+  await ribbon.getByRole("button", { name: "Data Validation" }).click();
+  const dialog = page.getByRole("dialog", { name: "Data Validation" });
+  await expect(dialog.getByRole("combobox", { name: "Allow" })).toHaveText("Whole number");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  // Freight above $200 (F2) asks Excel's Warning question; Yes keeps the value.
+  await go_to(page, 1, 5);
+  await page.keyboard.type("350");
+  await page.keyboard.press("Enter");
+  const warning = page.getByRole("alertdialog", { name: "Data Validation" });
+  await expect(warning).toContainText("Freight above $200 needs review.Continue?");
+  await warning.getByRole("button", { name: "Yes" }).click();
+  await expect(warning).toHaveCount(0);
+  // Row 1 is Excel's AutoFilter header: a region filter counts only orders below it.
+  await pick_region(page, "EMEA");
+  await expect(page.getByTestId("data-visible")).toHaveText("1,600 / 4,800 rows visible");
+});

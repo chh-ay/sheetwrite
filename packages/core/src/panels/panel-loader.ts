@@ -11,55 +11,9 @@ import { storeEngine } from "../store/engine-registry.js";
 import type { ChartRef } from "../types/chart.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { ContextMenuItem, Grid, IconOverrides } from "../types/grid.js";
-import type {
-  attachPanels,
-  followChart,
-  insertChart,
-  insertPivot,
-  insertPivotChart,
-  openChartPanel,
-  openDataModelPanel,
-  openEditLinksPanel,
-  openExplainPanel,
-  openHistoryPanel,
-  openKpiPanel,
-  openMeasurePanel,
-  openNamePanel,
-  openPivotPanel,
-  openQueryPanel,
-  openSlicerPanel,
-  openSortPanel,
-  syncPivotPanel,
-  pivotMenu,
-  pivotCellDoubleClick,
-  editPivotCell,
-  pivotDataFormula,
-} from "./panel-controller.js";
 
-interface PanelController {
-  attachPanels: typeof attachPanels;
-  followChart: typeof followChart;
-  insertChart: typeof insertChart;
-  insertPivot: typeof insertPivot;
-  insertPivotChart: typeof insertPivotChart;
-  openChartPanel: typeof openChartPanel;
-  openDataModelPanel: typeof openDataModelPanel;
-  openEditLinksPanel: typeof openEditLinksPanel;
-  openExplainPanel: typeof openExplainPanel;
-  openHistoryPanel: typeof openHistoryPanel;
-  openKpiPanel: typeof openKpiPanel;
-  openMeasurePanel: typeof openMeasurePanel;
-  openNamePanel: typeof openNamePanel;
-  openPivotPanel: typeof openPivotPanel;
-  openQueryPanel: typeof openQueryPanel;
-  openSlicerPanel: typeof openSlicerPanel;
-  openSortPanel: typeof openSortPanel;
-  syncPivotPanel: typeof syncPivotPanel;
-  pivotMenu: typeof pivotMenu;
-  pivotCellDoubleClick: typeof pivotCellDoubleClick;
-  editPivotCell: typeof editPivotCell;
-  pivotDataFormula: typeof pivotDataFormula;
-}
+// An inline type import: knip reads a namespace type import as unused members.
+type PanelController = typeof import("./panel-controller.js");
 
 /** A pivot whose output holds the focus cell. */
 interface PivotHit {

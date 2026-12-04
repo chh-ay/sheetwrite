@@ -66,6 +66,15 @@ The accessibility mirror uses the same virtual window and overscan as the canvas
 
 See [formula functions, exact semantics, errors, and compatibility](/docs/features/formulas/authoring-and-references/) and the [inventory-generated function reference](/docs/reference/formula-functions/).
 
+### Errors that Excel does not have
+
+Two error values are Sheetwrite's own. Excel has neither, so a workbook that shows one shows something else in Excel.
+
+| Error | Sheetwrite shows it when | Excel instead | In an XLSX export |
+| --- | --- | --- | --- |
+| `#CYCLE!` | A formula refers to its own cell, directly or through other formulas, and [iterative calculation](/docs/features/formulas/iterative-calculation/) is off | Warns about the circular reference and shows 0 or the cell's last calculated value ([Remove or allow a circular reference](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel)) | The formula, with 0 as its saved result, as Excel shows it |
+| `#LOADING!` | A formula reads [datasource](/docs/features/data/datasources/) cells that have not loaded yet | Has no unloaded cells. Its nearest error, `#BUSY!`, marks a formula that waits for a slow resource, such as values from an external workbook link ([How to correct a #BUSY! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-busy-error)) | The formula without a saved result, so Excel calculates it when it opens the file |
+
 ## Transactions and snapshots
 
 [`DEFAULT_TRANSACTION_RESOURCE_LIMITS`](/docs/api/core/default-transaction-resource-limits/) owns the atomic mutation defaults. A transaction at the ceiling is accepted; exceeding either ceiling returns a `resource-limit` rejection and applies none of an atomic transaction.
@@ -120,7 +129,7 @@ The override object accepts positive safe integers. CSV and TSV still return com
 
 ## Synchronization and presence
 
-[`DEFAULT_SYNC_COORDINATOR_LIMITS`](/docs/api/core/default-sync-coordinator-limits/) owns remote-input and durable-queue defaults. All fields accept positive safe-integer overrides through `SyncCoordinatorOptions.limits`.
+[`DEFAULT_SYNC_COORDINATOR_LIMITS`](/docs/api/core-sync/default-sync-coordinator-limits/) owns remote-input and durable-queue defaults. All fields accept positive safe-integer overrides through `SyncCoordinatorOptions.limits`.
 
 | Resource | Default and unit | Why / evidence class | Behavior at or above the boundary | Supported override |
 | --- | --- | --- | --- | --- |

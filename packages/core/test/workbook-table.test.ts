@@ -5,7 +5,6 @@ import {
   type Column,
   type DocumentOp,
   initSheetwrite,
-  rebaseDocumentOperations,
   SheetwriteError,
   SheetwriteStore,
   validateWorkbookSnapshot,
@@ -14,6 +13,7 @@ import {
   type WorkbookTable,
   type WorkbookTableXmlElement,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
 
 /** A table-rule XML element, as XLSX import keeps it. */
 const xml = (
@@ -311,7 +311,7 @@ describe("canonical workbook tables", () => {
       store.applyTransaction({
         patches: [{ op: "moveColumns", sheet: "data", from: 0, count: 1, to: 1 }],
       }).status,
-    ).toBe("noop");
+    ).toBe("rejected");
     const sheet = store.getWorkbook().sheets[0];
     if (!sheet) throw new Error("data sheet is missing");
     expect(() => assertWorkbookTables([sheet])).not.toThrow();
