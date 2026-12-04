@@ -190,6 +190,12 @@
   display: none;
 }
 
+/* A contextual tab (Table Design) names itself in the accent colour, as
+   Excel marks the tabs that come with the selected object. */
+.sheetwrite-ribbon-tab[data-contextual] {
+  color: var(--sheetwrite-color-accent);
+}
+
 /* The selected tab takes the panel's colours and an accent rule along its
    bottom edge, as if the panel continued up into it. */
 .sheetwrite-ribbon-tab[aria-selected="true"] {
@@ -286,6 +292,20 @@
   flex-direction: column;
   justify-content: center;
   gap: var(--sheetwrite-space-4);
+}
+
+/* Three rows (Table Style Options' checkboxes) stack like a flow group's
+   small controls, so the group keeps the ribbon's height and its label. */
+.sheetwrite-ribbon-group
+  > .sheetwrite-ribbon-group-body[data-layout="rows"]:has(> .sheetwrite-ribbon-row:nth-child(3)) {
+  justify-content: start;
+  gap: 0;
+}
+
+.sheetwrite-ribbon-group
+  > .sheetwrite-ribbon-group-body[data-layout="rows"]:has(> .sheetwrite-ribbon-row:nth-child(3))
+  > .sheetwrite-ribbon-row {
+  height: var(--sheetwrite-control-height);
 }
 
 .sheetwrite-ribbon-row {
@@ -775,6 +795,65 @@
   padding: 0;
   border: none;
   background: transparent;
+}
+
+/* Format as Table: headed grids of style thumbnails, seven to a row as in
+   Excel; the list scrolls inside the popup on a short window. */
+.sheetwrite-ribbon-gallery {
+  display: grid;
+  gap: var(--sheetwrite-inset);
+  max-height: min(70vh, calc(24 * 1lh));
+  overflow-y: auto;
+}
+
+.sheetwrite-ribbon-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(7, auto);
+  justify-content: start;
+  gap: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
+}
+
+.sheetwrite-ribbon-gallery-item {
+  display: block;
+  padding: var(--sheetwrite-hairline);
+  border: var(--sheetwrite-hairline) solid transparent;
+  border-radius: var(--sheetwrite-radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.sheetwrite-ribbon-gallery-item:hover,
+.sheetwrite-ribbon-gallery-item:focus-visible {
+  border-color: var(--sheetwrite-color-accent);
+  outline: none;
+}
+
+.sheetwrite-ribbon-gallery-item[aria-checked="true"] {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-selected);
+}
+
+/* A thumbnail: five rows of four cells drawn in the style. */
+.sheetwrite-table-thumbnail {
+  display: grid;
+  grid-template-columns: repeat(4, calc(0.6 * 1lh));
+  grid-auto-rows: calc(0.3 * 1lh);
+}
+
+/* Table Style Options' checkboxes and Table Name's box sit in rows; each
+   checkbox keeps a gap to the next, as Excel's columns of options do. */
+.sheetwrite-ribbon-check,
+.sheetwrite-ribbon-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+  white-space: nowrap;
+}
+
+.sheetwrite-ribbon-check {
+  min-width: calc(var(--sheetwrite-width-sm) / 2);
+  margin-inline-end: var(--sheetwrite-space-2);
 }
 
 /* A one-field form (Link, Note) or a placement form (PivotTable). */

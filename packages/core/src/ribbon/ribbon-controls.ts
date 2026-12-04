@@ -3,7 +3,7 @@
 // ribbon-popup.ts. The full ribbon, the compact ribbon and the toolbar all
 // render through `renderControl`, so they share look, state and keyboard.
 
-import { errorDetail } from "../action-feedback.js";
+import { actionFeedbackFor, errorDetail } from "../action-feedback.js";
 import { isDashboard } from "../dashboard.js";
 import { dropdown } from "../dropdown.js";
 import type { IconName } from "../icons/icon-names.js";
@@ -16,11 +16,14 @@ import {
   EDIT_STATE_COMMAND,
   type RibbonAvailability,
   type RibbonButtonSpec,
+  type RibbonCheckSpec,
   type RibbonColorSpec,
   type RibbonComboSpec,
   type RibbonControlSpec,
+  type RibbonFieldSpec,
   type RibbonFocus,
   type RibbonFormSpec,
+  type RibbonGallerySpec,
   type RibbonMenuItem,
   type RibbonMenuSpec,
   type RibbonPlacementSpec,
@@ -865,6 +868,144 @@ function render_zoom(context: RibbonContext): RibbonControlView {
   return { element: zoom, refresh: show };
 }
 
+/**
+ * Format as Table's gallery: a large button that opens headed sections of
+ * thumbnails, Light, Medium and Dark, the chosen one marked, as Excel's.
+ * A click or Enter on a thumbnail applies it.
+ */
+function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): RibbonControlView {
+  const trigger = command_button(spec.label, spec.icon, true, context.icons);
+  trigger.appendChild(chevron());
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-expanded", "false");
+  const open = (keyboard: boolean): void => {
+    if (context.popup.isOpen(trigger)) {
+      context.popup.closeFrom(trigger, keyboard);
+      return;
+    }
+    const selected = spec.selected?.(context.grid) ?? null;
+    const surface = document.createElement("div");
+    surface.className = "sheetwrite-ribbon-gallery";
+    for (const section of spec.sections) {
+      const heading = document.createElement("div");
+      heading.className = "sheetwrite-heading";
+      heading.textContent = section.label;
+      const items = document.createElement("div");
+      items.className = "sheetwrite-ribbon-gallery-grid";
+      for (const entry of section.items) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "sheetwrite-ribbon-gallery-item";
+        item.setAttribute("role", "menuitemradio");
+        item.setAttribute("aria-checked", String(entry.value === selected));
+        item.setAttribute("aria-label", entry.label);
+        item.title = entry.label;
+        item.tabIndex = -1;
+        item.dataset.value = entry.value;
+        item.appendChild(spec.thumbnail(context.grid, entry.value));
+        items.appendChild(item);
+      }
+      surface.append(heading, items);
+    }
+    surface.addEventListener("mousedown", keep_focus);
+    surface.addEventListener("click", (event) => {
+      const item =
+        event.target instanceof HTMLElement
+          ? event.target.closest<HTMLButtonElement>("button[data-value]")
+          : null;
+      const value = item?.dataset.value;
+      if (value === undefined) return;
+      context.popup.closeAll(false);
+      context.run(spec.id, () => spec.apply(context.grid, value));
+      context.focusGrid();
+    });
+    // In a collapsed group on a phone, the gallery takes the group's place, with Back.
+    context.popup.open(trigger, surface, {
+      role: "menu",
+      label: spec.label,
+      focus: keyboard,
+      drillIn: true,
+    });
+  };
+  trigger.addEventListener("click", (event) => open(from_keyboard(event)));
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown") return;
+    event.preventDefault();
+    open(true);
+  });
+  return {
+    element: trigger,
+    refresh({ state }) {
+      trigger.disabled = isDisabled(spec.availability, state);
+    },
+  };
+}
+
+/** A checkbox with its label; it shows what `read` says on every refresh. */
+function render_check(spec: RibbonCheckSpec, context: RibbonContext): RibbonControlView {
+  const label = document.createElement("label");
+  label.className = "sheetwrite-choice sheetwrite-ribbon-check";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.className = "sheetwrite-check";
+  label.append(input, row_label(spec.label));
+  label.addEventListener("mousedown", keep_focus);
+  input.addEventListener("change", () => {
+    const checked = input.checked;
+    context.run(spec.id, () => spec.apply(context.grid, checked));
+  });
+  return {
+    element: label,
+    refresh({ state }) {
+      input.disabled = isDisabled(spec.availability, state);
+      const checked = spec.read(context.grid);
+      if (input.checked !== checked) input.checked = checked;
+    },
+  };
+}
+
+/** A labelled text box that applies on Enter or blur; a refusal shows Excel's message. */
+function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonControlView {
+  const box = document.createElement("label");
+  box.className = "sheetwrite-ribbon-field";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "sheetwrite-input";
+  input.dataset.size = "sm";
+  input.size = spec.chars;
+  input.spellcheck = false;
+  box.append(row_label(`${spec.label}:`), input);
+  const revert = (): void => {
+    input.value = spec.read(context.grid);
+  };
+  const commit = (): void => {
+    if (input.value === spec.read(context.grid)) return;
+    const refusal = spec.apply(context.grid, input.value);
+    if (refusal !== null) {
+      actionFeedbackFor(context.grid)?.show(refusal);
+      revert();
+    }
+  };
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit();
+      context.focusGrid();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      revert();
+    }
+  });
+  input.addEventListener("blur", commit);
+  return {
+    element: box,
+    refresh({ state }) {
+      input.disabled = isDisabled(spec.availability, state);
+      if (document.activeElement !== input) revert();
+    },
+  };
+}
+
 export function renderControl(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
   const view = render_spec(spec, context);
   view.element.dataset.command = spec.id;
@@ -886,6 +1027,12 @@ function render_spec(spec: RibbonControlSpec, context: RibbonContext): RibbonCon
       return render_form(spec, context);
     case "placement":
       return render_placement(spec, context);
+    case "gallery":
+      return render_gallery(spec, context);
+    case "check":
+      return render_check(spec, context);
+    case "field":
+      return render_field(spec, context);
     case "zoom":
       return render_zoom(context);
   }

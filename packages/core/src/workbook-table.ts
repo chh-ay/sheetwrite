@@ -12,6 +12,16 @@ import type {
   WorkbookTableXmlElement,
 } from "./types/table.js";
 
+/** Excel's default style for a new table. */
+export const DEFAULT_TABLE_STYLE = "TableStyleMedium2";
+
+/** Excel's built-in table style families and their style counts, as its gallery shows them. */
+export const TABLE_STYLE_FAMILIES = [
+  ["Light", 21],
+  ["Medium", 28],
+  ["Dark", 11],
+] as const;
+
 /** Resource ceilings for canonical workbook-table metadata and identifiers. */
 export interface WorkbookTableResourceLimits {
   /** The largest number of tables in one workbook; defaults to 1,024. */
