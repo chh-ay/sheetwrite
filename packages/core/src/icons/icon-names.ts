@@ -50,6 +50,8 @@ export const ICON_NAMES = [
   "borderInside",
   "borderInsideHorizontal",
   "borderInsideVertical",
+  "borderDiagonalUp",
+  "borderDiagonalDown",
   "currency",
   "percent",
   "comma",

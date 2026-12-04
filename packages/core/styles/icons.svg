@@ -47,6 +47,8 @@
   <g id="borderInside" transform="translate(324 108)"><path d="M4 4h16v16H4Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M12 4v16M4 12h16"/></g>
   <g id="borderInsideHorizontal" transform="translate(360 108)"><path d="M4 4h16v16H4Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M12 4v16" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M4 12h16"/></g>
   <g id="borderInsideVertical" transform="translate(396 108)"><path d="M4 4h16v16H4Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M4 12h16" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M12 4v16"/></g>
+  <g id="borderDiagonalUp" transform="translate(432 108)"><path d="M4 4h16v16H4Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="M4 20 20 4"/></g>
+  <g id="borderDiagonalDown" transform="translate(468 108)"><path d="M4 4h16v16H4Z" stroke-dasharray="1.6 2.4" stroke-opacity="0.5"/><path d="m4 4 16 16"/></g>
   <g id="currency" transform="translate(0 144)"><path d="M12 3.5v17"/><path d="M16.5 7.5c-.6-1.4-2.3-2.5-4.5-2.5-2.5 0-4.3 1.4-4.3 3.3 0 4.3 9 2.4 9 7 0 1.9-1.9 3.2-4.7 3.2-2.3 0-4.1-1.1-4.8-2.6"/></g>
   <g id="percent" transform="translate(36 144)"><path d="M18.5 5.5l-13 13"/><path d="M9.2 7a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0Z"/><path d="M19.2 17a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0Z"/></g>
   <g id="comma" transform="translate(72 144)"><path d="M6 13h.01" stroke-width="2.6"/><path d="M7 13.3c0 1.4-.7 2.5-2 3.2"/><path d="M13.5 10.5a2 2.6 0 0 1-4 0 2 2.6 0 0 1 4 0Z"/><path d="M19.5 10.5a2 2.6 0 0 1-4 0 2 2.6 0 0 1 4 0Z"/></g>

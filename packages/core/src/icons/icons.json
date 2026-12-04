@@ -197,6 +197,14 @@
       "column": 11,
       "row": 3
     },
+    "borderDiagonalUp": {
+      "column": 12,
+      "row": 3
+    },
+    "borderDiagonalDown": {
+      "column": 13,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4

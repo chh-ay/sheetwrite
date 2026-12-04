@@ -387,6 +387,77 @@ describe("Format Cells", () => {
     await answerDialog(host, "OK");
     expect(cell(1, 1).style.backgroundColor).toBeUndefined();
   });
+
+  // https://support.microsoft.com/en-us/office/underline-cell-contents-entire-cells-or-rows-on-a-worksheet-417059bf-a786-4654-b7da-a9c7a337d5cb
+  it("offers Excel's Underline styles on the Font tab", async () => {
+    let dialog = await open_format_cells();
+    show_tab(dialog, "Font");
+    set_value(control(dialog, "Underline", HTMLButtonElement), "doubleAccounting");
+    await answerDialog(host, "OK");
+    expect(cell(0, 1).style.underline).toBe("doubleAccounting");
+
+    dialog = await open_format_cells();
+    show_tab(dialog, "Font");
+    const underline = control(dialog, "Underline", HTMLButtonElement);
+    expect(underline.value).toBe("doubleAccounting");
+    set_value(underline, "none");
+    await answerDialog(host, "OK");
+    expect(cell(0, 1).style.underline).toBeFalsy();
+  });
+
+  it("draws Excel's diagonal borders across every selected cell, and a diagonal's button takes it off", async () => {
+    let dialog = await open_format_cells(0, 1, 1, 2);
+    let border = show_tab(dialog, "Border");
+    choose(dialog, "Style", "dashed");
+    press(border, "Diagonal up border");
+    press(border, "Diagonal down border");
+    await answerDialog(host, "OK");
+    const crossed = { width: 1, style: "dashed", up: true, down: true };
+    for (const [row, col] of [
+      [0, 1],
+      [1, 2],
+    ] as const) {
+      expect(cell(row, col).style.border?.diagonal).toMatchObject(crossed);
+    }
+
+    dialog = await open_format_cells(0, 1, 1, 2);
+    border = show_tab(dialog, "Border");
+    choose(dialog, "Style", "dashed");
+    press(border, "Diagonal down border");
+    await answerDialog(host, "OK");
+    expect(cell(1, 2).style.border?.diagonal).toMatchObject({ style: "dashed", up: true });
+    expect(cell(1, 2).style.border?.diagonal?.down).toBeFalsy();
+  });
+
+  it("fills with Excel's Pattern Style and with a Fill Effects gradient", async () => {
+    let dialog = await open_format_cells();
+    set_value(
+      control(show_tab(dialog, "Fill"), "Pattern Style", HTMLButtonElement),
+      "darkVertical",
+    );
+    await answerDialog(host, "OK");
+    expect(cell(1, 1).style.patternStyle).toBe("darkVertical");
+
+    dialog = await open_format_cells();
+    press(show_tab(dialog, "Fill"), "Fill Effects…");
+    // Fill Effects opens over Format Cells, which stays open under it.
+    const effects = [...host.querySelectorAll<HTMLElement>(".sheetwrite-dialog")].at(-1);
+    if (effects === undefined || effects === dialog) throw new Error("no Fill Effects dialog");
+    const center = [...effects.querySelectorAll<HTMLInputElement>("input[type=radio]")].find(
+      (radio) => radio.parentElement?.textContent === "From center",
+    );
+    if (!center) throw new Error("no From center shading style");
+    center.click();
+    press(effects, "OK");
+    // Fill Effects' answer reaches Format Cells once it settles, as `answerDialog` waits for.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await answerDialog(host, "OK");
+    // The gradient replaces the pattern, as Excel's Fill Effects does.
+    expect(cell(1, 1).style).toMatchObject({
+      gradientFill: { type: "path", left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 },
+    });
+    expect(cell(1, 1).style.patternStyle).toBeUndefined();
+  });
 });
 
 describe("Number tab categories", () => {
