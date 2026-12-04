@@ -2847,6 +2847,7 @@ interface PivotFieldSettings
     repeatLabels?: boolean;
     blankRowAfter?: boolean;
     pageBreakAfter?: boolean;
+    itemOrder?: CellScalar[];
   }
 
 type PivotFieldType
