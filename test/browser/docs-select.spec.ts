@@ -3,13 +3,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { BOX_ROUNDING_PX, siteUrl, waitForHydration } from "./fixtures.js";
 
 // The family picker on the functions showcase exercises Select.tsx, the
-// WAI-ARIA select-only combobox. Its code loads on first use; a press or click
-// made before it arrives must act once (islands/client.tsx).
-// Base test: each reload aborts lazy imports, which Firefox reports as page errors.
+// WAI-ARIA select-only combobox. The showcase stage hydrates on load; an input
+// made before an island's code arrives is island-activation.spec.ts's.
 
 const FUNCTIONS_PAGE = siteUrl("/showcases/functions/");
-/** Longer than a replayed event's second toggle would take to close the list. */
-const REPLAY_SETTLE_MS = 300;
 /** The showcase's families, in the order the list shows them. */
 const FIRST_FAMILY = "Engineering";
 const SECOND_FAMILY = "Financial";
@@ -35,60 +32,6 @@ function family_select(page: Page) {
       }),
   };
 }
-
-test("the family picker opens once on an input made before its code arrives, then chooses @portability", async ({
-  page,
-}) => {
-  await page.goto(FUNCTIONS_PAGE);
-  const { field, list, result } = family_select(page);
-  for (const activation of ["Enter", " ", "ArrowDown", "click"] as const) {
-    // Reload with the stage's code held until the reader has acted.
-    const { promise: released, resolve: release } = Promise.withResolvers<void>();
-    await page.route(/\/assets\/FunctionsStage-[^/]+\.js$/, async (route) => {
-      await released;
-      await route.continue();
-    });
-    await page.reload();
-    await waitForHydration(page);
-    // In page coordinates: focusing or opening the field may scroll the page.
-    const placement = () =>
-      field.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        return { x: box.x + scrollX, y: box.y + scrollY, width: box.width, height: box.height };
-      });
-    const before = await placement();
-
-    if (activation === "click") {
-      await field.click();
-    } else {
-      await field.focus();
-      await page.keyboard.press(activation);
-    }
-    release();
-
-    await expect(list, activation).toBeVisible();
-    await expect(field).toHaveAttribute("aria-expanded", "true");
-    // Once: a replayed event that toggled twice would have closed it again.
-    await page.waitForTimeout(REPLAY_SETTLE_MS);
-    await expect(list, activation).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(list).toBeHidden();
-    await expect(field).toBeFocused();
-    await expect(field).toHaveText(FIRST_FAMILY);
-    // The server-rendered field and the hydrated one are the same size and place.
-    expect(await placement(), activation).toEqual(before);
-    await page.unrouteAll();
-  }
-
-  // Choosing an option shows that family, and focus stays on the field.
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await expect(list).toBeHidden();
-  await expect(field).toBeFocused();
-  await expect(field).toHaveText(SECOND_FAMILY);
-  await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
-});
 
 /** Too little room under the field for the open list. */
 const ROOM_BELOW_PX = 12;
@@ -178,18 +121,28 @@ test("the family picker follows the select-only combobox pattern: state, keys, t
   await expect(list).toBeHidden();
   await expect(field).toHaveText("Information");
 
-  // A viewport that ends just under the field: the list opens above it.
+  // A viewport that ends just under the field: in a showcase's try bar the list
+  // still opens below, over the grid (styles/showcase-layout.css), and the page
+  // scrolls to show its active option.
   const field_bottom = await field.evaluate((element) => {
     element.scrollIntoView({ block: "start", behavior: "instant" });
     return element.getBoundingClientRect().bottom;
   });
-  await page.setViewportSize({ width: 1280, height: Math.ceil(field_bottom) + ROOM_BELOW_PX });
+  const viewport_height = Math.ceil(field_bottom) + ROOM_BELOW_PX;
+  await page.setViewportSize({ width: 1280, height: viewport_height });
   await field.click();
-  await expect(list).toHaveAttribute("data-placement", "above");
-  const [field_box, list_box] = await Promise.all([field.boundingBox(), list.boundingBox()]);
-  if (field_box === null || list_box === null) throw new Error("The field or its list has no box.");
-  expect(list_box.y + list_box.height).toBeLessThanOrEqual(field_box.y);
-  expect(list_box.y).toBeGreaterThanOrEqual(0);
+  await expect(list).toBeVisible();
+  const [field_box, list_box, active_box] = await Promise.all([
+    field.boundingBox(),
+    list.boundingBox(),
+    option("Information").boundingBox(),
+  ]);
+  if (field_box === null || list_box === null || active_box === null) {
+    throw new Error("The field, its list or the active option has no box.");
+  }
+  expect(list_box.y).toBeGreaterThanOrEqual(field_box.y + field_box.height);
+  expect(active_box.y).toBeGreaterThanOrEqual(0);
+  expect(active_box.y + active_box.height).toBeLessThanOrEqual(viewport_height + BOX_ROUNDING_PX);
   await page.keyboard.press("Escape");
 
   // A list too short for every option scrolls the active one into view.
