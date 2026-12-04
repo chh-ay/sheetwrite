@@ -123,6 +123,24 @@ function gear(teeth: number, outer: number, root: number, cx = 12, cy = 12): str
   return `M${corners.join(" ")}Z`;
 }
 
+/**
+ * Orientation's letter A, its feet 7 units apart from (`x`, `y`) times
+ * `scale`, turned `degrees` counterclockwise about that foot, as the text it
+ * turns would be.
+ */
+function turned_letter_a(x: number, y: number, degrees: number, scale = 1): string[] {
+  const radians = (degrees * Math.PI) / 180;
+  const point = (across: number, up: number): string => {
+    const turned_across = scale * (across * Math.cos(radians) - up * Math.sin(radians));
+    const turned_up = scale * (across * Math.sin(radians) + up * Math.cos(radians));
+    return `${+(x + turned_across).toFixed(2)} ${+(y - turned_up).toFixed(2)}`;
+  };
+  return [
+    `M${point(0, 0)} ${point(3.5, 9.5)} ${point(7, 0)}`,
+    `M${point(1.4, 3.8)} ${point(5.6, 3.8)}`,
+  ];
+}
+
 export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   // History, clipboard and search.
   [
@@ -238,6 +256,21 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["fontShrink", [LETTER_A, LETTER_A_BAR, "m15.5 5 3 3 3-3"]],
     ["clearFormat", ["M5 5h10", "M10 5v14", "m14 14 6 6", "m20 14-6 6"]],
     ["separator", ["M12 4v16"]],
+    // Orientation (Home › Alignment, whose row has no room for all five):
+    // the letter turned as the text will be, and an arrow the way it reads.
+    ["angleCounterclockwise", [...turned_letter_a(7, 20, 45), "M12 12 20 4", "M17 4h3v3"]],
+    ["angleClockwise", [...turned_letter_a(3, 9, -45), "m12 12 8 8", "M20 17v3h-3"]],
+    [
+      "verticalText",
+      [
+        ...turned_letter_a(3, 11, 0, 0.85),
+        ...turned_letter_a(3, 20.5, 0, 0.85),
+        "M16.5 4v16",
+        "m13.5 17 3 3 3-3",
+      ],
+    ],
+    ["rotateTextUp", [...turned_letter_a(12, 20, 90), "M17 20V4", "m14 7 3-3 3 3"]],
+    ["rotateTextDown", [...turned_letter_a(2.5, 4, -90), "M17 4v16", "m14 17 3 3 3-3"]],
   ],
   // Alignment and merging.
   [
@@ -258,6 +291,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [CELL_EDGES, guide("M12 5v14"), "M10.5 12h-4m2-2-2 2 2 2", "M13.5 12h4m-2-2 2 2-2 2"],
     ],
     ["mergeAndCenter", [CELL_EDGES, "M8.5 9h7M7 12.5h10M9.5 16h5"]],
+    // Indent: the text lines step in from the left edge, and the arrow says
+    // which way the next step moves them.
+    ["decreaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M7.5 9.5 4.5 12l3 2.5"]],
+    ["increaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M4.5 9.5 7.5 12l-3 2.5"]],
   ],
   // Borders: dotted guides, solid applied edges.
   [
