@@ -3,7 +3,7 @@
 
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
 import { scanColumnValues, scanRowValues } from "../data-window-reads.js";
-import { numberFormatDateKind } from "../general-entry.js";
+import { numberFormatDateKind } from "../number-format-kind.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartAnchor, ChartDefinition, ChartKind, ChartSeries } from "../types/chart.js";

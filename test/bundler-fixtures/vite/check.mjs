@@ -226,21 +226,21 @@ for (const marker of CHROME_MARKERS) {
   }
 }
 
-// The Sort panel is a dynamic entry of its own, apart from the other side
-// panels, so it loads only when it opens. Minifiers keep this panel text.
-const SORT_PANEL_MARKER = "My data has headers";
-const sort_panel_keys = Object.keys(manifest).filter(
-  (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith("panels/sort-panel.js"),
+// The Sort dialog is a dynamic entry of its own, apart from the side panels,
+// so it loads only when it opens. Minifiers keep this dialog text.
+const SORT_DIALOG_MARKER = "My data has headers";
+const sort_dialog_keys = Object.keys(manifest).filter(
+  (key) => manifest[key].isDynamicEntry && manifest[key].src?.endsWith("/sort-dialog.js"),
 );
-if (sort_panel_keys.length !== 1) {
-  throw new Error(`Expected one lazy Vite Sort panel chunk, got ${sort_panel_keys.length}`);
+if (sort_dialog_keys.length !== 1) {
+  throw new Error(`Expected one lazy Vite Sort dialog chunk, got ${sort_dialog_keys.length}`);
 }
-if (!(await chunk_source(sort_panel_keys[0])).includes(SORT_PANEL_MARKER)) {
-  throw new Error("The lazy Vite Sort panel chunk does not contain the Sort panel");
+if (!(await chunk_source(sort_dialog_keys[0])).includes(SORT_DIALOG_MARKER)) {
+  throw new Error("The lazy Vite Sort dialog chunk does not contain the Sort dialog");
 }
 for (const key of [...default_initial_chunks, ...chrome_visited]) {
-  if (key !== sort_panel_keys[0] && (await chunk_source(key)).includes(SORT_PANEL_MARKER)) {
-    throw new Error(`The Sort panel is also in ${manifest[key].file}`);
+  if (key !== sort_dialog_keys[0] && (await chunk_source(key)).includes(SORT_DIALOG_MARKER)) {
+    throw new Error(`The Sort dialog is also in ${manifest[key].file}`);
   }
 }
 
