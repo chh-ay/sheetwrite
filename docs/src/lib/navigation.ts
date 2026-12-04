@@ -521,6 +521,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "API contract", href: "/docs/reference/api-contract/", icon: "book" },
       { label: "Document operations", href: "/docs/reference/document-operations/", icon: "file" },
       { label: "Events", href: "/docs/reference/events/", icon: "live" },
+      { label: "Errors", href: "/docs/reference/errors/", icon: "warning" },
       {
         label: "Compatibility limits",
         href: "/docs/reference/compatibility-limits/",

@@ -96,8 +96,8 @@ const DASHBOARD_MARKERS = ["sheetwrite-dashboard", 'kind:"dashboard"'];
 // Code that the dashboard view and the XLSX export share: the hidden-pivot IDs,
 // and the pivot field model, whose aggregation captions start like the function table.
 const DASHBOARD_SHARED_MARKERS = ["chart-data-", '["SUM","Sum"]'];
-// The add-on registry loads only when a page installs an add-on; its error text survives minifiers.
-const ADDON_REGISTRY_MARKER = "is listed more than once.";
+// The add-on registry loads only when a page installs an add-on; its error's message id survives minifiers.
+const ADDON_REGISTRY_MARKER = "addon-listed-twice";
 // The registry loads the XLSX slots, the query command seam and the formula suggester slot on
 // first use; webpack keeps the names of exports that a dynamic import reads.
 const ADDON_SEAM_MARKERS = [
@@ -107,7 +107,7 @@ const ADDON_SEAM_MARKERS = [
 ];
 const IMPORT_MARKER = "Import XLSX";
 const SUMMARY_MARKER = "numericCount";
-const REPLACEMENT_MARKER = "Disconnect collaboration before import";
+const REPLACEMENT_MARKER = "replace-needs-editable-grid";
 // The number formatter, which the grid, Format Cells and the AutoFilter share;
 // webpack may give it a chunk of its own. Its formatter cache key survives
 // minifiers.

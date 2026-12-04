@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { HostFunctionRegistry, invalidFunction, storeFunctions } from "./functions/registry.js";
 import type { FormulaFunction, FormulaFunctionMetadata } from "./functions/types.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -43,7 +44,10 @@ const registries = new WeakMap<StoreDataEngine, HostFunctionRegistry>();
 function engine_of(store: Store): StoreDataEngine {
   const engine = storeEngine(store);
   if (engine === null) {
-    throw invalidFunction("Host functions need a SheetwriteStore", "");
+    throw invalidFunction(
+      errorMessage("host-functions-need-store", "Host functions need a SheetwriteStore"),
+      "",
+    );
   }
 
   return engine;

@@ -1,4 +1,5 @@
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import type { PanePaint, Renderer, RenderLayout, Theme, Viewport } from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
 
@@ -62,7 +63,11 @@ const MAX_WORKER_TEXT_LENGTH = 256;
 /** Why the paint worker stopped; `context.failure` of its `renderer-fallback` error. */
 type WorkerFailure = "spawn" | "crash" | "protocol" | "timeout" | "fatal";
 
-function worker_failure(failure: WorkerFailure, message: string, cause?: unknown): SheetwriteError {
+function worker_failure(
+  failure: WorkerFailure,
+  message: SheetwriteErrorMessage,
+  cause?: unknown,
+): SheetwriteError {
   return new SheetwriteError("renderer-fallback", "renderer-worker", message, {
     cause,
     context: { requested: "worker", failure },
@@ -157,7 +162,11 @@ export class WorkerRenderer implements Renderer {
           ? new Worker(new URL("./worker.js", import.meta.url), { type: "module" })
           : new Worker(this.workerUrl, { type: "module" });
     } catch (error) {
-      throw worker_failure("spawn", "Sheetwrite: paint worker could not start", error);
+      throw worker_failure(
+        "spawn",
+        errorMessage("paint-worker-start-failed", "Sheetwrite: paint worker could not start"),
+        error,
+      );
     }
 
     this.worker = worker;
@@ -176,14 +185,29 @@ export class WorkerRenderer implements Renderer {
     try {
       const offscreen = canvas.transferControlToOffscreen();
       this.readiness_timeout = window.setTimeout(() => {
-        this.fail(worker_failure("timeout", "Sheetwrite: paint worker did not become ready"));
+        this.fail(
+          worker_failure(
+            "timeout",
+            errorMessage(
+              "paint-worker-ready-timeout",
+              "Sheetwrite: paint worker did not become ready",
+            ),
+          ),
+        );
       }, WORKER_READY_TIMEOUT_MS);
       worker.postMessage({ type: "init", canvas: offscreen, theme }, [offscreen]);
       host.appendChild(canvas);
       this.canvas = canvas;
     } catch (error) {
       this.destroy();
-      throw worker_failure("spawn", "Sheetwrite: paint worker could not take the canvas", error);
+      throw worker_failure(
+        "spawn",
+        errorMessage(
+          "paint-worker-canvas-transfer-failed",
+          "Sheetwrite: paint worker could not take the canvas",
+        ),
+        error,
+      );
     }
   }
 
@@ -385,8 +409,11 @@ export class WorkerRenderer implements Renderer {
       worker_failure(
         failure,
         event.message
-          ? event.message.slice(0, MAX_WORKER_TEXT_LENGTH)
-          : "Sheetwrite: paint worker stopped with an uncaught error",
+          ? errorMessage("paint-worker-error", `${event.message.slice(0, MAX_WORKER_TEXT_LENGTH)}`)
+          : errorMessage(
+              "paint-worker-uncaught-error",
+              "Sheetwrite: paint worker stopped with an uncaught error",
+            ),
         event.error,
       ),
     );
@@ -395,7 +422,13 @@ export class WorkerRenderer implements Renderer {
   /** A reply that cannot be deserialized means the two sides disagree on the protocol. */
   private readonly on_worker_message_error = (): void => {
     this.fail(
-      worker_failure("protocol", "Sheetwrite: paint worker sent a reply that cannot be read"),
+      worker_failure(
+        "protocol",
+        errorMessage(
+          "paint-worker-reply-unreadable",
+          "Sheetwrite: paint worker sent a reply that cannot be read",
+        ),
+      ),
     );
   };
 
@@ -413,8 +446,11 @@ export class WorkerRenderer implements Renderer {
           worker_failure(
             "fatal",
             typeof reason === "string"
-              ? reason.slice(0, MAX_WORKER_TEXT_LENGTH)
-              : "Sheetwrite: paint worker reported a fatal failure",
+              ? errorMessage("paint-worker-fatal", `${reason.slice(0, MAX_WORKER_TEXT_LENGTH)}`)
+              : errorMessage(
+                  "paint-worker-fatal-failure",
+                  "Sheetwrite: paint worker reported a fatal failure",
+                ),
           ),
         );
         break;
@@ -427,7 +463,15 @@ export class WorkerRenderer implements Renderer {
       default:
         // A worker from another release (a stale `workerUrl` copy) can send
         // replies this renderer does not know; painting on would be guesswork.
-        this.fail(worker_failure("protocol", "Sheetwrite: paint worker sent an unknown reply"));
+        this.fail(
+          worker_failure(
+            "protocol",
+            errorMessage(
+              "paint-worker-reply-unknown",
+              "Sheetwrite: paint worker sent an unknown reply",
+            ),
+          ),
+        );
     }
   };
 

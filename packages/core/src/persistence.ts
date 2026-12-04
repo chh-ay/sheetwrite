@@ -4,7 +4,8 @@ import {
   SnapshotValidationError,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { GridImpl } from "./grid.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { cloneJsonValue } from "./plain-data.js";
@@ -63,7 +64,11 @@ export class PersistenceError extends SheetwriteError {
   declare readonly code: PersistenceErrorCode;
 
   /** Creates the error; `options.cause` keeps the underlying failure. */
-  constructor(code: PersistenceErrorCode, message: string, options?: ErrorOptions) {
+  constructor(
+    code: PersistenceErrorCode,
+    message: string | SheetwriteErrorMessage,
+    options?: ErrorOptions,
+  ) {
     super(code, "persistence", message, { cause: options?.cause });
   }
 }
@@ -104,7 +109,11 @@ export function createGridFromSnapshot(
       const code = error.errors.some((issue) => issue.code === "resource-limit")
         ? "resource-limit"
         : "invalid-snapshot";
-      throw new PersistenceError(code, error.message, { cause: error });
+      throw new PersistenceError(
+        code,
+        errorMessage("persistence-snapshot-rejected", `${error.message}`),
+        { cause: error },
+      );
     }
     throw error;
   }
@@ -117,7 +126,11 @@ export function createGridFromSnapshot(
       (error instanceof SheetwriteError && error.code === "resource-limit") ||
       error instanceof RangeError
     ) {
-      throw new PersistenceError("resource-limit", error.message, { cause: error });
+      throw new PersistenceError(
+        "resource-limit",
+        errorMessage("persistence-grid-resource-limit", `${error.message}`),
+        { cause: error },
+      );
     }
     throw error;
   }
@@ -138,10 +151,20 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
       const checked = validateWorkbookSnapshot(snapshot);
       if (!checked.ok) {
         const cause = new SnapshotValidationError(checked.errors);
-        throw new PersistenceError("invalid-snapshot", cause.message, { cause });
+        throw new PersistenceError(
+          "invalid-snapshot",
+          errorMessage("persistence-snapshot-rejected", `${cause.message}`),
+          { cause },
+        );
       }
       if (!checked.value.documentId) {
-        throw new PersistenceError("invalid-snapshot", "Memory snapshots require documentId");
+        throw new PersistenceError(
+          "invalid-snapshot",
+          errorMessage(
+            "persistence-memory-snapshot-document-id-required",
+            "Memory snapshots require documentId",
+          ),
+        );
       }
       const version = checked.value.version ?? 0;
       const initial = cloneJsonValue({ ...checked.value, version });
@@ -161,7 +184,12 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
   async load(documentId: string, signal?: AbortSignal): Promise<WorkbookSnapshot> {
     throw_if_aborted(signal);
     const document = this.documents.get(documentId);
-    if (!document) throw new PersistenceError("not-found", `Unknown document: ${documentId}`);
+    if (!document) {
+      throw new PersistenceError(
+        "not-found",
+        errorMessage("persistence-document-unknown", `Unknown document: ${documentId}`),
+      );
+    }
     await Promise.resolve();
     throw_if_aborted(signal);
     return current_snapshot(document);
@@ -178,7 +206,12 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
    */
   recordHistory(documentId: string, journal: CommitJournal): void {
     const document = this.documents.get(documentId);
-    if (!document) throw new PersistenceError("not-found", `Unknown document: ${documentId}`);
+    if (!document) {
+      throw new PersistenceError(
+        "not-found",
+        errorMessage("persistence-document-unknown", `Unknown document: ${documentId}`),
+      );
+    }
 
     document.journal = journal;
   }
@@ -220,7 +253,10 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
     throw_if_aborted(request.signal);
     const document = this.documents.get(request.documentId);
     if (!document) {
-      throw new PersistenceError("not-found", `Unknown document: ${request.documentId}`);
+      throw new PersistenceError(
+        "not-found",
+        errorMessage("persistence-document-unknown", `Unknown document: ${request.documentId}`),
+      );
     }
     const applied_version = document.applied.get(request.clientMutationId);
     if (applied_version !== undefined) {
@@ -249,7 +285,10 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
     if (journal && request.authorId === undefined) {
       throw new PersistenceError(
         "commit-rejected",
-        "Recorded history needs the author of each commit",
+        errorMessage(
+          "persistence-history-author-required",
+          "Recorded history needs the author of each commit",
+        ),
       );
     }
 
@@ -282,7 +321,10 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
           outcome.status === "rejected" ||
           (outcome.status === "noop" && entry.operations.length > 0)
         ) {
-          throw new PersistenceError("commit-rejected", "Persistence commit was rejected");
+          throw new PersistenceError(
+            "commit-rejected",
+            errorMessage("persistence-commit-rejected", "Persistence commit was rejected"),
+          );
         }
       }
       throw_if_aborted(request.signal);
@@ -310,8 +352,13 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
       if (error instanceof PersistenceError) throw error;
       throw new PersistenceError(
         "commit-rejected",
-        "Persistence commit could not be applied or recorded",
-        { cause: error },
+        errorMessage(
+          "persistence-commit-failed",
+          "Persistence commit could not be applied or recorded",
+        ),
+        {
+          cause: error,
+        },
       );
     }
 
@@ -362,12 +409,15 @@ function restore_committed_store(document: MemoryDocument): void {
 function split_batch_versions(request: PersistenceBatchCommitRequest): DocumentOp[][] {
   const limits = DEFAULT_SYNC_COORDINATOR_LIMITS;
   const counts = request.versionOperationCounts;
-  const reject = (message: string): never => {
-    throw new PersistenceError("commit-rejected", `Atomic batch was rejected: ${message}`);
+  const reject = (message: SheetwriteErrorMessage): never => {
+    throw new PersistenceError("commit-rejected", message);
   };
   if (!validVersionOperationCounts(counts, request.operations.length, limits.maxBatchVersions)) {
     reject(
-      `its version counts must split the operations into 2 to ${limits.maxBatchVersions} versions`,
+      errorMessage(
+        "persistence-batch-version-counts-invalid",
+        `Atomic batch was rejected: its version counts must split the operations into 2 to ${limits.maxBatchVersions} versions`,
+      ),
     );
   }
 
@@ -376,7 +426,12 @@ function split_batch_versions(request: PersistenceBatchCommitRequest): DocumentO
   let batch_bytes = 0;
   for (const count of counts) {
     if (count > limits.maxOperationsPerVersion) {
-      reject(`a version needs 1 to ${limits.maxOperationsPerVersion} operations`);
+      reject(
+        errorMessage(
+          "persistence-batch-version-operation-limit",
+          `Atomic batch was rejected: a version needs 1 to ${limits.maxOperationsPerVersion} operations`,
+        ),
+      );
     }
     const operations = request.operations.slice(start, start + count);
     start += count;
@@ -386,20 +441,37 @@ function split_batch_versions(request: PersistenceBatchCommitRequest): DocumentO
       if (!(error instanceof JsonByteLengthError)) throw error;
       reject(
         error.code === "payload-limit"
-          ? `a version exceeds ${limits.maxVersionPayloadBytes} bytes`
-          : "its operations are not JSON",
+          ? errorMessage(
+              "persistence-batch-version-byte-limit",
+              `Atomic batch was rejected: a version exceeds ${limits.maxVersionPayloadBytes} bytes`,
+            )
+          : errorMessage(
+              "persistence-batch-operations-not-json",
+              "Atomic batch was rejected: its operations are not JSON",
+            ),
       );
     }
     versions.push(operations);
   }
-  if (batch_bytes > limits.maxBatchBytes) reject(`it exceeds ${limits.maxBatchBytes} bytes`);
+  if (batch_bytes > limits.maxBatchBytes) {
+    reject(
+      errorMessage(
+        "persistence-batch-byte-limit",
+        `Atomic batch was rejected: it exceeds ${limits.maxBatchBytes} bytes`,
+      ),
+    );
+  }
   return versions;
 }
 
 function throw_if_aborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
-    throw new PersistenceError("aborted", "Persistence operation aborted", {
-      cause: signal.reason,
-    });
+    throw new PersistenceError(
+      "aborted",
+      errorMessage("persistence-operation-aborted", "Persistence operation aborted"),
+      {
+        cause: signal.reason,
+      },
+    );
   }
 }

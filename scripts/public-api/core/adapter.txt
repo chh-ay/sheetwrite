@@ -464,7 +464,7 @@ variable SHEETWRITE_ERROR_OPERATIONS
 
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
-    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string, options?: SheetwriteErrorOptions);
+    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string | SheetwriteErrorMessage, options?: SheetwriteErrorOptions);
     code: "aborted"
       | "batch-limit"
       | "blocked"
@@ -523,6 +523,7 @@ class SheetwriteError
       | "xlsx-invalid-options"
       | "xlsx-resource-limit";
     context?: Readonly<Record<string, SheetwriteErrorContextValue>> | undefined;
+    messageId?: string | undefined;
     name: string;
     operation: "chart-view"
       | "comment"
@@ -569,6 +570,7 @@ interface SheetwriteErrorEnvelope
   export interface SheetwriteErrorEnvelope {
     readonly name: string;
     readonly message: string;
+    readonly messageId?: string;
     readonly code: SheetwriteErrorCode;
     readonly operation: SheetwriteErrorOperation;
     readonly context?: SheetwriteErrorContext;
