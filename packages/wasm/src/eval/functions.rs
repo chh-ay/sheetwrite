@@ -36,14 +36,22 @@ pub(super) struct FuncAccumulator {
     values: Vec<FuncValue>,
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
+    counts_errors: bool,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl FuncAccumulator {
+    const fn new(counts_errors: bool) -> Self {
         Self {
             values: Vec::new(),
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
+            counts_errors,
         }
     }
 }
@@ -64,6 +72,22 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
+    /// The accumulator for a call of `func`. COUNT, COUNTA and COUNTBLANK
+    /// keep error values as values to skip or count, as their Microsoft
+    /// Support pages say; every other function's call stops at the first
+    /// error.
+    pub(super) const fn for_func(func: Func) -> Self {
+        Self::new(matches!(
+            func,
+            Func::Count | Func::CountA | Func::CountBlank
+        ))
+    }
+
+    /// Whether an error argument or cell is a value to count, not the result.
+    pub(super) const fn counts_errors(&self) -> bool {
+        self.counts_errors
+    }
+
     pub(super) fn reserve(&mut self, additional: usize) -> Result<(), FormulaError> {
         if self.values.len().saturating_add(additional) > RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
@@ -376,38 +400,40 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     financial::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
 }
 
+/// AND, OR and XOR. Text and empty cells in a reference or an array are
+/// skipped, and a call with no logical value left is `#VALUE!`, as the AND,
+/// OR and XOR pages on Microsoft Support say. A value written as an argument
+/// must read as a logical value: `AND(TRUE,"x")` is `#VALUE!`. Every
+/// argument is read, so a later bad argument is reported even after a FALSE.
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
 )]
 fn logical_reduce(func: Func, values: &FuncAccumulator) -> Value {
-    if values.len() == 0 {
-        return match func {
-            Func::And => Value::Bool(true),
-            Func::Or => Value::Bool(false),
-            _ => Value::Error(FormulaError::Value),
-        };
-    }
+    let mut seen = false;
+    let mut all = true;
     let mut any = false;
     let mut parity = false;
     for entry in values.entries() {
-        match bool_from_value(&entry.value) {
-            Ok(value) => {
-                any |= value;
-                parity ^= value;
-                if (func == Func::And && !value) || (func == Func::Or && value) {
-                    return Value::Bool(value);
-                }
-            }
-            Err(error) => return Value::Error(error),
-        }
+        let flag = match (&entry.value, entry.from_range) {
+            (Value::Text(_) | Value::Blank, true) => continue,
+            (written, _) => match bool_from_value(written) {
+                Ok(flag) => flag,
+                Err(error) => return Value::Error(error),
+            },
+        };
+        seen = true;
+        all &= flag;
+        any |= flag;
+        parity ^= flag;
     }
-    Value::Bool(if func == Func::And {
-        true
-    } else if func == Func::Or {
-        any
-    } else {
-        parity
+    if !seen {
+        return Value::Error(FormulaError::Value);
+    }
+    Value::Bool(match func {
+        Func::And => all,
+        Func::Or => any,
+        _ => parity,
     })
 }
 
@@ -479,6 +505,13 @@ impl ReductionFold {
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
         })
+    }
+
+    /// Whether an error in a range is a value to count, not the result: COUNT
+    /// skips errors and COUNTA counts them, as their Microsoft Support pages
+    /// say. Every other reduction returns the first error it reads.
+    pub(super) const fn counts_errors(&self) -> bool {
+        matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
     }
 
     pub(super) fn push(&mut self, value: &Value) -> Result<(), FormulaError> {
@@ -719,6 +752,9 @@ pub(super) fn numeric_entries<'a>(
     Ok(numbers)
 }
 
+/// Whether `func` reads a one-cell argument as a reference, as Excel does
+/// for a function whose argument takes a range: text and logical values in
+/// the cell follow the function's rule for ranges, not for typed values.
 pub(super) fn treats_cell_as_reference(func: Func) -> bool {
     match func {
         Func::Sum
@@ -728,8 +764,16 @@ pub(super) fn treats_cell_as_reference(func: Func) -> bool {
         | Func::Count
         | Func::CountA
         | Func::Product
+        | Func::SumProduct
+        | Func::And
+        | Func::Or
+        | Func::Xor
         | Func::Median
         | Func::ModeSngl
+        | Func::Large
+        | Func::Small
+        | Func::PercentileInc
+        | Func::QuartileInc
         | Func::StdevS
         | Func::StdevP
         | Func::VarS
