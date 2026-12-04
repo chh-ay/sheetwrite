@@ -1264,7 +1264,7 @@ export function paintFrame(
     }
   }
   // Over every cell's fill, as Excel draws borders.
-  stroke_borders(ctx, state);
+  stroke_borders(ctx, state, theme.automaticBorder);
 
   // Gridlines are filled one-pixel rectangles, not stroked lines: a long
   // stroked line is not rasterized the same at every offset, so a line copied
@@ -1915,17 +1915,17 @@ function queue_line(
  * Stroke the frame's queued border lines: one path per kind of line, by
  * colour, width and dash, however many style objects describe that kind.
  */
-function stroke_borders(ctx: Ctx, state: PaintState): void {
+function stroke_borders(ctx: Ctx, state: PaintState, automatic: string): void {
   if (state.borders.size === 0) return;
   const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
   for (const [side, lines] of state.borders) {
-    const key = `${side.color ?? "#000000"} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const key = `${side.color ?? automatic} ${side.width ?? 1} ${side.style ?? "solid"}`;
     const kind = kinds.get(key);
     if (kind === undefined) kinds.set(key, { side, runs: [lines] });
     else kind.runs.push(lines);
   }
   for (const { side, runs } of kinds.values()) {
-    ctx.strokeStyle = side.color ?? "#000000";
+    ctx.strokeStyle = side.color ?? automatic;
     ctx.lineWidth = side.width ?? 1;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
