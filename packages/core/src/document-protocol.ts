@@ -23,6 +23,7 @@ import {
 } from "./chart-definition.js";
 import {
   conditionalPredicateProblem,
+  MAX_CONDITIONAL_FORMAT_AREAS,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
@@ -33,6 +34,7 @@ import {
   validateRelationshipShape,
 } from "./data-model.js";
 import { isStoredName } from "./defined-name.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
 import {
@@ -187,7 +189,10 @@ export function resolveTransactionResourceLimits(
       throw new SheetwriteError(
         "invalid-limits",
         "transaction",
-        `Transaction resource limit ${resource} must be a non-negative safe integer`,
+        errorMessage(
+          "transaction-limit-invalid",
+          `Transaction resource limit ${resource} must be a non-negative safe integer`,
+        ),
         { context: { resource } },
       );
     }
@@ -214,7 +219,10 @@ export function validateTransactionResources(
     throw new SheetwriteError(
       "invalid-operations",
       "transaction",
-      "Transaction patches must be an array of DocumentOps",
+      errorMessage(
+        "transaction-operations-not-array",
+        "Transaction patches must be an array of DocumentOps",
+      ),
     );
   }
 
@@ -505,8 +513,14 @@ export class SnapshotResourceError extends SheetwriteError {
       "resource-limit",
       "snapshot-allocate",
       actual > limit
-        ? `Snapshot ${resource} limit ${limit} exceeded by ${actual}`
-        : `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+        ? errorMessage(
+            "snapshot-limit-exceeded",
+            `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+          )
+        : errorMessage(
+            "snapshot-allocation-failed",
+            `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+          ),
       { cause: options?.cause, context: { resource, limit, actual } },
     );
   }
@@ -553,7 +567,9 @@ export class SnapshotValidationError extends SheetwriteError {
     super(
       "invalid-snapshot",
       "snapshot-validate",
-      errors[0]?.message ?? "Invalid workbook snapshot",
+      errors[0] === undefined
+        ? errorMessage("snapshot-invalid", "Invalid workbook snapshot")
+        : errorMessage("snapshot-issue", `${errors[0].message}`),
       {
         cause: options?.cause,
         context: {
@@ -894,7 +910,12 @@ export function assertWorkbookAllocationLimits(
     throw new SheetwriteError(
       resolved.path === "options.storage" ? "invalid-argument" : "invalid-limits",
       "snapshot-allocate",
-      resolved.message,
+      resolved.path === "options.storage"
+        ? errorMessage("snapshot-storage-invalid", "Snapshot storage must be dense or paged")
+        : errorMessage(
+            "snapshot-limit-invalid",
+            `${resolved.path.slice("options.resourceLimits.".length)} must be a non-negative safe integer`,
+          ),
       { context: { path: resolved.path } },
     );
   }
@@ -2308,6 +2329,18 @@ function validate_conditional_format_shape(
   const format = record_at(entry, path, errors);
   if (!format) return;
   validate_range_shape(ownValue(format, "range"), `${path}.range`, errors);
+  const ranges = optional_array(format, "ranges", path, errors);
+  if (ranges && ranges.length >= MAX_CONDITIONAL_FORMAT_AREAS) {
+    invalid(
+      errors,
+      `${path}.ranges`,
+      `A conditional format covers at most ${MAX_CONDITIONAL_FORMAT_AREAS} areas`,
+      "resource-limit",
+    );
+  }
+  ranges?.forEach((range, index) => {
+    validate_range_shape(range, `${path}.ranges[${index}]`, errors);
+  });
   validate_conditional_predicate(ownValue(format, "when"), `${path}.when`, errors);
   validate_cell_style(ownValue(format, "style"), `${path}.style`, errors);
   optional_boolean(format, "stopIfTrue", path, errors);
@@ -2718,7 +2751,9 @@ export function validateDocumentOperationShape(
           }
         }
       } catch (error) {
-        invalid(errors, path, error instanceof Error ? error.message : "Invalid restore block");
+        if (error instanceof Error)
+          errors.push({ path, code: "invalid-value", message: error.message });
+        else invalid(errors, path, "Invalid restore block");
       }
 
       break;
@@ -3858,6 +3893,16 @@ function validate_json_safe_snapshot(
           "Conditional format range lies outside the sheet",
           "out-of-bounds",
         );
+      }
+      for (const [area, range] of (rule.ranges ?? []).entries()) {
+        if (!range_in_sheet(range, sheet)) {
+          invalid(
+            errors,
+            `${path}.conditionalFormats[${index}].ranges[${area}]`,
+            "Conditional format range lies outside the sheet",
+            "out-of-bounds",
+          );
+        }
       }
     }
 

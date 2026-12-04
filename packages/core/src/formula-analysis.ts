@@ -12,6 +12,7 @@ import {
   type FormulaDiagnostic,
   type RawToken,
 } from "./formula-syntax.js";
+import { FUNCTION_FREQUENCY } from "./function-frequency.js";
 import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "./functions/types.js";
 
 export type { FormulaDiagnostic };
@@ -234,12 +235,33 @@ function call_at(
   };
 }
 
-function by_length_then_name(left: FormulaCompletionItem, right: FormulaCompletionItem): number {
-  const length_order = left.name.length - right.name.length;
-  if (length_order !== 0) return length_order;
-  const left_key = left.name.toUpperCase();
-  const right_key = right.name.toUpperCase();
-  return left_key < right_key ? -1 : left_key > right_key ? 1 : 0;
+/**
+ * `matches` in list order, the item Tab most likely saves keys with first:
+ * the name typed in full, then the functions workbooks call most often
+ * (`FUNCTION_FREQUENCY`), so a rare function never stands before a common
+ * one of the same start. Among names called equally often, longer names
+ * come first, since Tab saves more keys on them; a shorter one is still
+ * first once typed in full. Then A to Z. Excel sorts its list A to Z.
+ */
+function completion_order(
+  matches: readonly FormulaCompletionItem[],
+  prefix: string,
+): FormulaCompletionItem[] {
+  const typed = prefix.toUpperCase();
+  const ranked = matches.map((item) => {
+    const key = item.name.toUpperCase();
+    // Names and tables have no count, nor do functions the sample never calls.
+    const calls = item.kind === "function" ? (FUNCTION_FREQUENCY[key] ?? 0) : 0;
+    return { item, key, calls, exact: key === typed };
+  });
+  ranked.sort(
+    (left, right) =>
+      Number(right.exact) - Number(left.exact) ||
+      right.calls - left.calls ||
+      right.key.length - left.key.length ||
+      (left.key < right.key ? -1 : left.key > right.key ? 1 : 0),
+  );
+  return ranked.map(({ item }) => item);
 }
 
 /** Whether `name` starts with `prefix`, ignoring letter case. */
@@ -249,7 +271,7 @@ function starts_with(name: string, prefix: string): boolean {
 
 /**
  * Functions, defined names and tables that start with the name the cursor
- * ends or sits in, shortest first.
+ * ends or sits in, likeliest first.
  */
 function name_completion(
   tokens: readonly RawToken[],
@@ -287,8 +309,8 @@ function name_completion(
       matches.push({ kind: "table", name: table.name, insert: table.name, description: "Table" });
     }
   }
-  matches.sort(by_length_then_name);
-  return matches.length === 0 ? null : { from: token.from, to: token.to, matches };
+  if (matches.length === 0) return null;
+  return { from: token.from, to: token.to, matches: completion_order(matches, prefix) };
 }
 
 /**

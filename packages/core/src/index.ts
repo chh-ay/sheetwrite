@@ -61,7 +61,7 @@ export {
   WORKBOOK_SCHEMA_VERSION,
 } from "./document-protocol.js";
 
-export type { SheetwriteEngine } from "./engine.js";
+export { type EngineFamily, type EngineOptions, loadEngineFamilies } from "./engine.js";
 
 export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
 
@@ -74,6 +74,7 @@ export {
   type SheetwriteErrorContext,
   type SheetwriteErrorContextValue,
   type SheetwriteErrorEnvelope,
+  type SheetwriteErrorMessage,
   type SheetwriteErrorOperation,
   type SheetwriteErrorOptions,
 } from "./errors.js";

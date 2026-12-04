@@ -6,8 +6,8 @@ import {
 } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
-import { initFullEngine, whenStylesReady } from "../../lib/full-engine.js";
 import { observeSiteTheme } from "../../lib/site-theme.js";
+import { whenStylesReady } from "../../lib/styles-ready.js";
 import { shareLiveWorkbook } from "../lib/live-workbook.js";
 import { siteGridTheme } from "../site-grid-theme.js";
 
@@ -19,11 +19,11 @@ export interface ShowcaseShell {
 }
 
 /**
- * Select the full engine and install `addons`, then mount the spreadsheet
- * shell (ribbon, name box, formula bar, sheet tabs) in `host` with the site's
+ * Initialize the engine with `addons`, then mount the spreadsheet shell
+ * (ribbon, name box, formula bar, sheet tabs) in `host` with the site's
  * colours, following the site theme, and share its grid as the page's live
- * workbook for the Download .xlsx section. Resolves `null` when the page
- * reloads to select the engine or `signal` aborted first; create nothing then.
+ * workbook for the Download .xlsx section. Resolves `null` when `signal`
+ * aborted first; create nothing then.
  */
 export async function mountShowcaseShell(
   host: HTMLElement,
@@ -31,9 +31,7 @@ export async function mountShowcaseShell(
   signal: AbortSignal,
   addons: NonNullable<InitSheetwriteOptions["addons"]> = [],
 ): Promise<ShowcaseShell | null> {
-  if (!(await initFullEngine())) return null;
-  // Add-ons install after the engine: installing first would select the default one.
-  if (addons.length > 0) await initSheetwrite({ addons });
+  await initSheetwrite({ addons });
   await whenStylesReady();
   if (signal.aborted) return null;
 

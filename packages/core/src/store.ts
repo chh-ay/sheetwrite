@@ -27,6 +27,9 @@ import {
   engineGeneration,
   getEngine,
   isEngineTrap,
+  loadEngineFamilies,
+  onEngineFamilies,
+  requestEngineFamilies,
   stopEngine,
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
@@ -224,6 +227,8 @@ export class SheetwriteStore implements Store {
   private document_version?: number;
   /** Engine generation at construction; a different current value means the instance stopped. */
   private readonly generation = engineGeneration();
+  /** Held by this store alone; {@link FAMILY_WATCHERS} holds it weakly. */
+  private readonly family_watcher: FamilyWatcher = (mask) => this.recalculate_families(mask);
 
   /** Creates a store for `workbook`, filled from `data` when given; too large a workbook throws. */
   constructor(
@@ -273,6 +278,9 @@ export class SheetwriteStore implements Store {
     this.protection_resolver = options.protectionResolver;
     this.mutation_policy = options.mutationPolicy ?? "atomic";
     registerStoreEngine(this, this.engine, this.generation);
+    watch_engine_families(this.family_watcher);
+    // Loading a workbook can call functions of families not loaded yet.
+    requestEngineFamilies();
   }
 
   /**
@@ -352,6 +360,8 @@ export class SheetwriteStore implements Store {
       (pivot) => this.pivot_refusal(pivot),
     );
     replaceStoreXlsxSource(this, replacement);
+    // `this` now recalculates the replacement's engine.
+    forget_engine_families(replacement.family_watcher);
 
     previous.dispose();
   }
@@ -397,15 +407,14 @@ export class SheetwriteStore implements Store {
     return this.applyTransaction({ patches: [{ op: "removePivot", sheet: owner, id }] }, "api");
   }
 
-  /** Source fields of one pivot; empty on the default engine or for an unknown pivot. */
+  /** Source fields of one pivot; empty for an unknown pivot or until the engine's pivot family loads. */
   getPivotFields(sheet: SheetId, id: string): PivotSourceField[] {
     return this.engine.getPivotFields(sheet, id);
   }
 
   /**
-   * Plain-JSON output of one pivot. The default engine reports the saved
-   * output (`saved`), or `unavailable` without one. Null when `sheet` holds
-   * no pivot with `id`.
+   * Plain-JSON output of one pivot: `unavailable` until the engine's pivot
+   * family loads. Null when `sheet` holds no pivot with `id`.
    */
   getPivotResult(sheet: SheetId, id: string): PivotResultView | null {
     return this.engine.getPivotResult(sheet, id);
@@ -418,8 +427,8 @@ export class SheetwriteStore implements Store {
 
   /**
    * Whether the keys of the relationship with `id` resolve, checked now from
-   * the cell values. The default engine checks no keys and reports
-   * `unavailable`, as it does for an unknown ID.
+   * the cell values; `unavailable` for an unknown ID and until the engine's
+   * pivot family loads.
    */
   getRelationshipStatus(id: string): RelationshipStatus {
     return this.engine.getRelationshipStatus(id);
@@ -507,12 +516,17 @@ export class SheetwriteStore implements Store {
     this.engine.resetRangeMutationAllocationStats();
   }
 
-  /** Memory held by each part of the engine at this moment, for one operation phase. */
-  getRuntimeResourceSnapshot(
+  /**
+   * Memory held by each part of the engine, for one operation phase. It
+   * waits for the engine's memory family on the first call, so the figures
+   * are those of the moment it resolves.
+   */
+  async getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot {
+  ): Promise<RuntimeResourceSnapshot> {
+    await loadEngineFamilies(["memory"]);
     return this.engine.getRuntimeResourceSnapshot(operation, phase, runtime);
   }
 
@@ -618,6 +632,27 @@ export class SheetwriteStore implements Store {
       epoch: this.epoch,
     };
     this.engine.captureChartRecalculation(event.epoch);
+    for (const listener of this.listeners) listener(event);
+  }
+
+  /** Recalculates the formulas that waited on the engine families in `mask`. */
+  private recalculate_families(mask: number): void {
+    if (this.generation !== engineGeneration() || this.data_engine.isDisposed) return;
+    try {
+      this.data_engine.recalculateFamilies(mask);
+    } catch (error) {
+      throw this.stop_on_trap(error);
+    }
+
+    this.epoch += 1;
+    const event: ChangeEvent = {
+      transaction: { patches: [] },
+      changes: [],
+      commitReason: "api",
+      source: "local",
+      epoch: this.epoch,
+    };
+    this.data_engine.captureChartRecalculation(event.epoch);
     for (const listener of this.listeners) listener(event);
   }
 
@@ -1021,6 +1056,8 @@ export class SheetwriteStore implements Store {
         ? effective_tx
         : { ...effective_tx, patches: effects.appliedPatches };
     setTransactionStorageRevision(transaction, effects.storageRevision);
+    // A formula of this commit may call a family that is not loaded yet.
+    requestEngineFamilies();
 
     if (has_listeners) {
       const event: ChangeEvent = {
@@ -1238,6 +1275,7 @@ export class SheetwriteStore implements Store {
 
   /** Frees the engine memory this store holds; do not use the store afterwards. */
   dispose(): void {
+    forget_engine_families(this.family_watcher);
     // A stopped instance can throw from any call, even `free`. Its linear
     // memory goes with the instance when the last of its stores is collected.
     if (this.generation !== engineGeneration()) return;
@@ -1429,4 +1467,45 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   }
 
   return required_sheets;
+}
+
+/** Told the bits of the engine families that arrive. */
+type FamilyWatcher = (mask: number) => void;
+
+/**
+ * The family watcher of each store, held weakly so a store stays collectable;
+ * a collected store's entry goes at the next arrival.
+ */
+const FAMILY_WATCHERS = new Set<WeakRef<FamilyWatcher>>();
+let watching_families = false;
+
+function watch_engine_families(watcher: FamilyWatcher): void {
+  FAMILY_WATCHERS.add(new WeakRef(watcher));
+  if (watching_families) return;
+
+  watching_families = true;
+  onEngineFamilies((mask) => {
+    for (const reference of FAMILY_WATCHERS) {
+      const live = reference.deref();
+      if (live === undefined) {
+        FAMILY_WATCHERS.delete(reference);
+        continue;
+      }
+      try {
+        live(mask);
+      } catch (error) {
+        // One store's failure must not keep the others waiting; report it as
+        // an uncaught error instead.
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  });
+}
+
+function forget_engine_families(watcher: FamilyWatcher): void {
+  for (const reference of FAMILY_WATCHERS) {
+    if (reference.deref() === watcher) FAMILY_WATCHERS.delete(reference);
+  }
 }

@@ -225,6 +225,14 @@
       "column": 11,
       "row": 3
     },
+    "borderDiagonalUp": {
+      "column": 12,
+      "row": 3
+    },
+    "borderDiagonalDown": {
+      "column": 13,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4
@@ -537,20 +545,44 @@
       "column": 4,
       "row": 10
     },
-    "timeline": {
+    "chartAddElement": {
       "column": 5,
       "row": 10
     },
-    "multiSelect": {
+    "chartQuickLayout": {
       "column": 6,
       "row": 10
     },
-    "reportConnections": {
+    "chartChangeColors": {
       "column": 7,
       "row": 10
     },
-    "slicerSettings": {
+    "chartStyles": {
       "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
+      "row": 10
+    },
+    "timeline": {
+      "column": 11,
+      "row": 10
+    },
+    "multiSelect": {
+      "column": 12,
+      "row": 10
+    },
+    "reportConnections": {
+      "column": 13,
+      "row": 10
+    },
+    "slicerSettings": {
+      "column": 14,
       "row": 10
     },
     "importXlsx": {

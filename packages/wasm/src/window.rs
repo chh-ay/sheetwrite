@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{payload_num, payload_str_id, values_changed, values_revision};
-use crate::memory::{StoreMemoryStats, SHEET_INDEXES_METADATA};
+use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::matches_needle;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::CellStore;
@@ -63,6 +63,18 @@ enum CondPred {
     /// A colour scale, data bar or icon set. It holds at every number cell;
     /// the host draws it from the thresholds each window resolves.
     Scale(Vec<Threshold>),
+    /// A rule over several areas ([`AreaRule`]).
+    Areas(Box<AreaRule>),
+}
+
+/// A rule over several areas, as Excel's `sqref` lists them. Its predicate
+/// is written for the first area's top-left cell and holds in every area;
+/// a rule that reads its range reads all its areas together. The rule's own
+/// rectangle is the areas' bounding box. Boxed, so a rule over one area,
+/// the usual one, takes no more memory for it.
+struct AreaRule {
+    areas: Box<[[u32; 4]]>,
+    pred: CondPred,
 }
 
 /// One point of a colour scale, data bar or icon set: where it sits among
@@ -153,20 +165,22 @@ fn same_across_row(ast: &Ast) -> bool {
     }
 }
 
-/// A cell a rule covers, and its distance in rows and columns from the rule
-/// range's top-left cell.
+/// A cell a rule covers, and its distance in rows and columns from the cell
+/// the rule's formula is written for: negative in an area above or left of
+/// a rule's first area.
 #[derive(Clone, Copy)]
 struct CoveredCell {
     target: (u32, u32),
-    shift: (u32, u32),
+    shift: (i64, i64),
 }
 
 impl FormulaRule {
     /// Whether the formula holds at `cell`. The expression is read in place
     /// with the cell's shift. Where the shift would move a reference out of
-    /// the sheet, or the formula reads a defined name holding a relative
-    /// reference, a translated copy keeps the result of placing the formula
-    /// at the cell: `#REF!` for the moved reference, the name where it was.
+    /// the sheet or is negative, or the formula reads a defined name holding
+    /// a relative reference, a translated copy keeps the result of placing
+    /// the formula at the cell: `#REF!` for the moved reference, the name
+    /// where it was.
     fn holds(
         &self,
         store: &CellStore,
@@ -176,10 +190,17 @@ impl FormulaRule {
     ) -> bool {
         let CoveredCell { target, shift } = cell;
         results.clear();
-        let in_sheet = shift.0.saturating_add(self.reach.0) <= SHEET_ROWS
-            && shift.1.saturating_add(self.reach.1) <= SHEET_COLS;
-        let result = if in_sheet {
-            store.eval_conditional_ast(&self.ast, sheet, target, shift, results)
+        let in_place = match (u32::try_from(shift.0), u32::try_from(shift.1)) {
+            (Ok(rows), Ok(cols))
+                if rows.saturating_add(self.reach.0) <= SHEET_ROWS
+                    && cols.saturating_add(self.reach.1) <= SHEET_COLS =>
+            {
+                Some((rows, cols))
+            }
+            (Ok(_) | Err(_), Ok(_) | Err(_)) => None,
+        };
+        let result = if let Some(offset) = in_place {
+            store.eval_conditional_ast(&self.ast, sheet, target, offset, results)
         } else {
             let translated = translated_formula(&self.ast, shift);
             store.eval_conditional_ast(&translated, sheet, target, (0, 0), results)
@@ -196,9 +217,9 @@ impl FormulaRule {
 /// cell [`FormulaRule::holds`] cannot read in place.
 #[cold]
 #[inline(never)]
-fn translated_formula(ast: &Ast, shift: (u32, u32)) -> Ast {
+fn translated_formula(ast: &Ast, shift: (i64, i64)) -> Ast {
     let mut translated = ast.clone();
-    translate_relative_refs(&mut translated, i64::from(shift.0), i64::from(shift.1));
+    translate_relative_refs(&mut translated, shift.0, shift.1);
     translated
 }
 
@@ -238,6 +259,33 @@ thread_local! {
 }
 
 impl CondRule {
+    /// The rule's predicate, inside a rule over several areas, and the cell
+    /// its formulas are written for: the top-left of its first area.
+    fn pred_and_anchor(&self) -> Anchored<'_> {
+        if let CondPred::Areas(rule) = &self.pred {
+            let anchor = rule
+                .areas
+                .first()
+                .map_or((self.r0, self.c0), |&[r0, c0, _, _]| (r0, c0));
+            (&rule.pred, anchor)
+        } else {
+            (&self.pred, (self.r0, self.c0))
+        }
+    }
+
+    /// Whether the rule covers `cell`, in one of its areas.
+    fn covers(&self, (row, col): (u32, u32)) -> bool {
+        if row < self.r0 || row > self.r1 || col < self.c0 || col > self.c1 {
+            return false;
+        }
+        let CondPred::Areas(rule) = &self.pred else {
+            return true;
+        };
+        rule.areas
+            .iter()
+            .any(|&[r0, c0, r1, c1]| row >= r0 && row <= r1 && col >= c0 && col <= c1)
+    }
+
     /// What the rule reads from its whole range; none for a rule that reads
     /// only its own cell. Windows read while nothing changes (scrolling)
     /// share one read ([`RANGE_STATS`]). A scale with a formula threshold
@@ -248,7 +296,7 @@ impl CondRule {
         sheet: usize,
         results: &mut FormulaResults,
     ) -> Option<SharedStats> {
-        let reads_only_its_range = if let CondPred::Scale(points) = &self.pred {
+        let reads_only_its_range = if let CondPred::Scale(points) = self.pred_and_anchor().0 {
             points.iter().all(|point| point.formula.is_none())
         } else {
             true
@@ -297,19 +345,7 @@ impl ConditionalRules {
         self.by_sheet
             .values()
             .flatten()
-            .any(|rule| match &rule.pred {
-                CondPred::Formula(_) => true,
-                CondPred::Scale(points) => points.iter().any(|point| point.formula.is_some()),
-                CondPred::GtNum(_)
-                | CondPred::LtNum(_)
-                | CondPred::EqNum(_)
-                | CondPred::EqStr(_)
-                | CondPred::EqEmpty
-                | CondPred::Contains { .. }
-                | CondPred::Top { .. }
-                | CondPred::Average { .. }
-                | CondPred::Duplicate { .. } => false,
-            })
+            .any(|rule| reads_formula(&rule.pred))
     }
 
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
@@ -319,24 +355,51 @@ impl ConditionalRules {
         for rules in self.by_sheet.values() {
             metadata.add_vec::<CondRule>(rules.len(), rules.capacity());
             for rule in rules {
-                match &rule.pred {
-                    CondPred::EqStr(text) | CondPred::Contains { needle: text, .. } => {
-                        metadata.add_payload(text.len(), text.capacity());
-                    }
-                    CondPred::Scale(points) => {
-                        metadata.add_vec::<Threshold>(points.len(), points.capacity())
-                    }
-                    CondPred::GtNum(_)
-                    | CondPred::LtNum(_)
-                    | CondPred::EqNum(_)
-                    | CondPred::EqEmpty
-                    | CondPred::Formula(_)
-                    | CondPred::Top { .. }
-                    | CondPred::Average { .. }
-                    | CondPred::Duplicate { .. } => {}
-                }
+                add_pred_memory(metadata, &rule.pred);
             }
         }
+    }
+}
+
+/// Whether `pred` reads a formula.
+fn reads_formula(pred: &CondPred) -> bool {
+    match pred {
+        CondPred::Formula(_) => true,
+        CondPred::Scale(points) => points.iter().any(|point| point.formula.is_some()),
+        CondPred::Areas(rule) => reads_formula(&rule.pred),
+        CondPred::GtNum(_)
+        | CondPred::LtNum(_)
+        | CondPred::EqNum(_)
+        | CondPred::EqStr(_)
+        | CondPred::EqEmpty
+        | CondPred::Contains { .. }
+        | CondPred::Top { .. }
+        | CondPred::Average { .. }
+        | CondPred::Duplicate { .. } => false,
+    }
+}
+
+/// Counts what `pred` holds beyond the rule itself.
+fn add_pred_memory(metadata: &mut MemoryOwnerStats, pred: &CondPred) {
+    match pred {
+        CondPred::EqStr(text) | CondPred::Contains { needle: text, .. } => {
+            metadata.add_payload(text.len(), text.capacity());
+        }
+        CondPred::Scale(points) => metadata.add_vec::<Threshold>(points.len(), points.capacity()),
+        CondPred::Areas(rule) => {
+            let rule_bytes = std::mem::size_of::<AreaRule>();
+            metadata.add_payload(rule_bytes, rule_bytes);
+            metadata.add_vec::<[u32; 4]>(rule.areas.len(), rule.areas.len());
+            add_pred_memory(metadata, &rule.pred);
+        }
+        CondPred::GtNum(_)
+        | CondPred::LtNum(_)
+        | CondPred::EqNum(_)
+        | CondPred::EqEmpty
+        | CondPred::Formula(_)
+        | CondPred::Top { .. }
+        | CondPred::Average { .. }
+        | CondPred::Duplicate { .. } => {}
     }
 }
 
@@ -438,7 +501,11 @@ impl CellStore {
     /// `thresholds` holds, for each kind-10 rule in order, its threshold
     /// count and then a kind and a value per threshold (see the
     /// `THRESHOLD_*` kinds); `threshold_formulas` has one source per
-    /// threshold, empty where the value is a number.
+    /// threshold, empty where the value is a number. `areas` holds, for
+    /// every rule in order, its area count and then `[r0, c0, r1, c1]` per
+    /// area: 0 for a rule over its `bounds` alone; for a rule over several
+    /// areas (Excel's `sqref`), `bounds` is their bounding box and the first
+    /// area's top-left is the cell its formulas are written for.
     ///
     /// Formula strings are parsed once here, never once per visible cell.
     /// Rules of unknown kind are left out. A formula over
@@ -455,6 +522,7 @@ impl CellStore {
         flags: &[u8],
         thresholds: &[f64],
         threshold_formulas: Vec<String>,
+        areas: &[u32],
     ) {
         if self.sheets.get(sheet).is_none() {
             return;
@@ -464,6 +532,7 @@ impl CellStore {
             nums: thresholds.iter(),
             formulas: threshold_formulas.into_iter(),
         };
+        let mut area_input = areas.iter().copied();
         let mut rules: Vec<CondRule> = Vec::with_capacity(kinds.len());
         for (i, ((&kind, text), &[r0, c0, r1, c1])) in kinds
             .iter()
@@ -473,16 +542,25 @@ impl CellStore {
         {
             let num = nums.get(i).copied().unwrap_or_default();
             let flag = flags.get(i).copied().unwrap_or_default();
-            let Some(pred) =
+            let rule_areas = next_areas(&mut area_input);
+            let Some(parsed) =
                 cond_pred(self, sheet, (kind, flag), (num, text), &mut threshold_input)
             else {
                 continue;
             };
 
-            let row_invariant = if let CondPred::Formula(formula) = &pred {
+            let row_invariant = if let CondPred::Formula(formula) = &parsed {
                 same_across_row(&formula.ast)
             } else {
                 false
+            };
+            let pred = if rule_areas.is_empty() {
+                parsed
+            } else {
+                CondPred::Areas(Box::new(AreaRule {
+                    areas: rule_areas,
+                    pred: parsed,
+                }))
             };
             rules.push(CondRule {
                 r0,
@@ -499,6 +577,22 @@ impl CellStore {
         values_changed();
         self.conditional_rules.by_sheet.insert(sheet, rules);
     }
+}
+
+/// The next rule's areas from the `areas` input of `setConditionalRules`:
+/// none for a rule over its bounds alone.
+fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
+    let count = input.next().unwrap_or_default() as usize;
+    let mut areas = Vec::with_capacity(count.min(SHEET_COLS as usize));
+    for _ in 0..count {
+        let mut area = [0; 4];
+        for value in &mut area {
+            *value = input.next().unwrap_or_default();
+        }
+        let [r0, c0, r1, c1] = area;
+        areas.push([r0.min(r1), c0.min(c1), r0.max(r1), c0.max(c1)]);
+    }
+    areas.into_boxed_slice()
 }
 
 #[wasm_bindgen]
@@ -1008,14 +1102,18 @@ impl<'a> WindowRules<'a> {
         let (row, col) = target;
         let kind = cells.kind(dst);
         for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
-            if row < rule.r0 || row > rule.r1 || col < rule.c0 || col > rule.c1 {
+            if !rule.covers(target) {
                 continue;
             }
-            let hit = match &rule.pred {
+            let (pred, anchor) = rule.pred_and_anchor();
+            let hit = match pred {
                 CondPred::Formula(formula) => {
                     let cell = CoveredCell {
                         target,
-                        shift: (row - rule.r0, col - rule.c0),
+                        shift: (
+                            i64::from(row) - i64::from(anchor.0),
+                            i64::from(col) - i64::from(anchor.1),
+                        ),
                     };
                     if rule.same_across_row {
                         *known.get_or_insert_with(|| formula.holds(store, *sheet, cell, results))
@@ -1045,7 +1143,8 @@ impl<'a> WindowRules<'a> {
                 | CondPred::EqNum(_)
                 | CondPred::EqStr(_)
                 | CondPred::EqEmpty
-                | CondPred::Contains { .. }) => cond_pred_matches(
+                | CondPred::Contains { .. }
+                | CondPred::Areas(_)) => cond_pred_matches(
                     predicate,
                     kind,
                     cells.number(dst),
@@ -1105,7 +1204,7 @@ impl RangeStats {
         rule: &CondRule,
         results: &mut FormulaResults,
     ) -> Option<Self> {
-        Some(match &rule.pred {
+        Some(match rule.pred_and_anchor().0 {
             CondPred::Top {
                 rank,
                 percent,
@@ -1139,7 +1238,8 @@ impl RangeStats {
             | CondPred::EqStr(_)
             | CondPred::EqEmpty
             | CondPred::Contains { .. }
-            | CondPred::Formula(_) => return None,
+            | CondPred::Formula(_)
+            | CondPred::Areas(_) => return None,
         })
     }
 
@@ -1244,9 +1344,27 @@ fn visit_rule_values<'a>(
     let Some(data) = store.sheets.get(sheet) else {
         return;
     };
-    let rows = rule.r0 as usize..(rule.r1 as usize + 1).min(data.cells.row_count());
-    let col_end = (rule.c1 as usize + 1).min(data.cells.n_cols());
-    for col in rule.c0 as usize..col_end {
+    let single = [[rule.r0, rule.c0, rule.r1, rule.c1]];
+    let areas: &[[u32; 4]] = if let CondPred::Areas(area_rule) = &rule.pred {
+        &area_rule.areas
+    } else {
+        &single
+    };
+    for &[r0, c0, r1, c1] in areas {
+        let rows = r0 as usize..(r1 as usize + 1).min(data.cells.row_count());
+        let col_end = (c1 as usize + 1).min(data.cells.n_cols());
+        visit_area_values(store, data, (rows, c0 as usize..col_end), visit);
+    }
+}
+
+/// [`visit_rule_values`] over the rows and columns of one area.
+fn visit_area_values<'a>(
+    store: &'a CellStore,
+    data: &'a SheetData,
+    (rows, cols): AreaSpan,
+    visit: &mut dyn FnMut(Shown<'a>),
+) {
+    for col in cols {
         visit_column_cells(data, rows.clone(), col, |row, resolved| {
             let Some((kind, payload, _)) = resolved else {
                 return;
@@ -1275,6 +1393,12 @@ fn visit_rule_values<'a>(
         });
     }
 }
+
+/// The rows and columns of one area, clipped to the sheet.
+type AreaSpan = (std::ops::Range<usize>, std::ops::Range<usize>);
+
+/// A rule's predicate and the cell its formulas are written for.
+type Anchored<'a> = (&'a CondPred, (u32, u32));
 
 /// The numbers of `rule`'s range.
 fn range_numbers(store: &CellStore, sheet: usize, rule: &CondRule) -> Vec<f64> {
@@ -1350,7 +1474,7 @@ fn scale_thresholds(
                 match store.eval_conditional_ast(
                     formula,
                     sheet,
-                    (rule.r0, rule.c0),
+                    rule.pred_and_anchor().1,
                     (0, 0),
                     results,
                 ) {
@@ -1390,7 +1514,8 @@ fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) ->
         | CondPred::Top { .. }
         | CondPred::Average { .. }
         | CondPred::Duplicate { .. }
-        | CondPred::Scale(_) => false,
+        | CondPred::Scale(_)
+        | CondPred::Areas(_) => false,
     }
 }
 

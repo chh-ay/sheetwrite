@@ -1,6 +1,6 @@
-/** Zoom limits of `Grid.setZoom`; the ribbon shows the same limits as percents. */
-export const ZOOM_MIN = 0.5;
-export const ZOOM_MAX = 2;
+/** Zoom limits of `Grid.setZoom`, Excel's 10 % and 400 %; the ribbon shows them as percents. */
+export const ZOOM_MIN = 0.1;
+export const ZOOM_MAX = 4;
 /** Horizontal cell text padding, in CSS pixels, removed before row auto-fit wraps text. */
 export const CELL_TEXT_HORIZONTAL_PADDING = 12;
 /** Fill-handle pointer tolerance on each axis, in CSS pixels. */

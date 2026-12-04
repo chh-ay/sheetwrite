@@ -664,22 +664,34 @@ describe("landing benchmark data", () => {
       "bundler.vite.coreInitial.wasm.brotliBytes": { actual: wasm },
       "bundler.vite.coreInitial.css.brotliBytes": { actual: css },
     });
-    const engines = [
-      { engine: "default", wasm: { brotliBytes: 250 } },
-      { engine: "full", wasm: { brotliBytes: 340 } },
-    ];
-    const downloads = landingDownloads(first_load(130, 256, 2), engines);
+    const module = (name: string, brotli_bytes: number) => ({
+      name,
+      path: `pkg/${name}.wasm`,
+      brotliBytes: brotli_bytes,
+      budgetBytes: brotli_bytes,
+    });
+    const engine = {
+      modules: [module("primary", 390), module("stats", 28), module("dates", 7)],
+    };
+    const downloads = landingDownloads({ metrics: first_load(130, 256, 2), engine });
     expect(downloads).toEqual({
       coreFirstLoadBrotliBytes: 388,
-      defaultEngineBrotliBytes: 250,
-      fullEngineBrotliBytes: 340,
+      primaryEngineBrotliBytes: 390,
+      smallestFamilyBrotliBytes: 7,
+      largestFamilyBrotliBytes: 28,
     });
 
     // A partial report would understate the download, so the landing shows none.
     const { "bundler.vite.coreInitial.css.brotliBytes": _css, ...no_css } = first_load(1, 1, 1);
-    expect(landingDownloads(no_css, engines)).toBeUndefined();
-    expect(landingDownloads(first_load(130, 256, 2), engines.slice(0, 1))).toBeUndefined();
-    expect(landingDownloads(first_load(130, Number.NaN, 2), engines)).toBeUndefined();
+    expect(landingDownloads({ metrics: no_css, engine })).toBeUndefined();
+    expect(landingDownloads({ metrics: first_load(130, 256, 2) })).toBeUndefined();
+    expect(
+      landingDownloads({
+        metrics: first_load(130, 256, 2),
+        engine: { modules: engine.modules.slice(0, 1) },
+      }),
+    ).toBeUndefined();
+    expect(landingDownloads({ metrics: first_load(130, Number.NaN, 2), engine })).toBeUndefined();
 
     // Sizes are published even when no benchmark capture is available.
     const missing = {

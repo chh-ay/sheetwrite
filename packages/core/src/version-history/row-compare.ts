@@ -1,3 +1,4 @@
+import { errorMessage } from "../error-text.js";
 import type { StoreDataEngine } from "../store/data-engine.js";
 import type { SheetId } from "../types/coordinates.js";
 import { HistoryError } from "./codec.js";
@@ -50,7 +51,13 @@ export async function loadRowComparer(source?: HistoryDiffRequest["kernel"]): Pr
           kernel.loadBefore(transferOf(left, sheet, rect.r0 + row0, rect.c0, count, cols)) &&
           kernel.loadAfter(transferOf(right, sheet, rect.r0 + row0, rect.c0, count, cols));
         if (!loaded) {
-          throw new HistoryError("integrity", "The diff kernel rejected a rebuilt window");
+          throw new HistoryError(
+            "integrity",
+            errorMessage(
+              "history-diff-kernel-rejected-rebuilt-window",
+              "The diff kernel rejected a rebuilt window",
+            ),
+          );
         }
 
         // A full page of changes returns early; continue from the cell it reached.

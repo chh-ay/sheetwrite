@@ -498,31 +498,44 @@ export function FirstGridFigure(): JSX.Element {
   );
 }
 
-/** Choose an engine: one source, two builds. */
-export function EngineBuildsFigure(): JSX.Element {
+/** Engine families: the primary module, and the families that load on first use. */
+export function EngineFamiliesFigure(): JSX.Element {
   return (
     <FanFigure
-      note="In the default build, full-only functions return `#NAME?`."
+      note="A formula whose family is still loading shows `#LOADING!`, then calculates."
       source={{
-        title: "One engine source, two builds",
-        lines: ["Same API, storage and limits"],
+        title: "Primary module",
+        code: ["@sheetwrite/wasm"],
+        lines: ["Storage and standard functions"],
       }}
       text={{
-        title: "The default and full engine builds",
+        title: "One engine, loaded by family",
         description:
-          "The default build, @sheetwrite/wasm, has math, lookup, text, logic, dates, dynamic arrays and LET. The full build, @sheetwrite/formulas, has every default function plus statistics and distributions, regression, finance, regex, database, matrix and reshaping functions, the LAMBDA helpers, GROUPBY and PIVOTBY. Both compile from the same source with the same API, storage and limits. In the default build, full-only functions return #NAME?.",
+          "@sheetwrite/wasm is one engine: a primary module with storage, recalculation and the standard functions, and thirteen families that load the first time a formula needs them. The function families are stats, finance, engineering, math, array, lambda, text, dates and database; pivot holds pivot tables and the data model; xlsx, memory and functions hold XLSX formula conversion, memory statistics and host functions. A formula whose family is still loading shows #LOADING!, then calculates. Node loads every family with the engine.",
       }}
       tiles={[
         {
-          eyebrow: "@sheetwrite/wasm",
-          title: "Default",
-          lines: ["Math, lookup, text, logic,", "dates, dynamic arrays, LET"],
+          eyebrow: "On first use",
+          title: "Functions",
+          lines: ["stats, finance, engineering,", "math, text, dates, database"],
+          tone: "accent",
         },
         {
-          eyebrow: "@sheetwrite/formulas",
-          title: "Full",
-          lines: ["Every default function, plus", "statistics, finance, regex, LAMBDA"],
+          eyebrow: "On first use",
+          title: "Arrays and LAMBDA",
+          lines: ["array, lambda"],
           tone: "accent",
+        },
+        {
+          eyebrow: "With a pivot",
+          title: "Pivots",
+          lines: ["pivot: pivot tables,", "the data model"],
+          tone: "accent",
+        },
+        {
+          eyebrow: "When called",
+          title: "Services",
+          lines: ["xlsx, memory, functions"],
         },
       ]}
     />
@@ -537,7 +550,7 @@ export function LoadOrderFigure(): JSX.Element {
       steps={[
         {
           title: "Install",
-          code: ["@sheetwrite/core", "@sheetwrite/formulas"],
+          code: ["@sheetwrite/core"],
         },
         {
           title: "initSheetwrite()",
@@ -553,7 +566,7 @@ export function LoadOrderFigure(): JSX.Element {
       text={{
         title: "What loads when",
         description:
-          "Install @sheetwrite/core, which uses the default engine, @sheetwrite/wasm; add @sheetwrite/formulas for the full engine. initSheetwrite() loads the engine once, before the first grid or store; framework adapters call it on mount, and an engine passed to it is selected for good. Then createGrid mounts the grid. Worker rendering and XLSX stay explicit: the worker entry comes from @sheetwrite/core/worker, and XLSX needs @sheetwrite/xlsx installed with initSheetwrite({ addons: [xlsxAddon()] }).",
+          "Install @sheetwrite/core, which brings the engine, @sheetwrite/wasm. initSheetwrite() loads the engine's primary module once, before the first grid or store, and framework adapters call it on mount; each engine family loads the first time a formula needs it. Then createGrid mounts the grid. Worker rendering and XLSX stay explicit: the worker entry comes from @sheetwrite/core/worker, and XLSX needs @sheetwrite/xlsx installed with initSheetwrite({ addons: [xlsxAddon()] }).",
       }}
     />
   );

@@ -1258,6 +1258,86 @@ impl CellStore {
     /// holds the anchor: that cell belongs to the user.
     #[wasm_bindgen(js_name = pivotStatus)]
     pub fn pivot_status(&self, sheet: usize) -> Vec<u32> {
+        // Only the pivot family fills the registry, so an empty one answers
+        // without it.
+        if self.pivots.is_none() {
+            return Vec::new();
+        }
+        self.pivot_status_family(sheet)
+    }
+
+    /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
+    /// the exclusive end of the output range last attempted, installed or
+    /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
+    /// the output runs past the sheet's last row or column.
+    #[wasm_bindgen(js_name = pivotExtents)]
+    pub fn pivot_extents(&self, sheet: usize) -> Vec<u32> {
+        let Some(pivots) = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet))
+        else {
+            return Vec::new();
+        };
+        pivots
+            .iter()
+            .flat_map(|pivot| match pivot.attempt {
+                Some(range) => [range.row_end + 1, range.col_end + 1],
+                None => [0, 0],
+            })
+            .collect()
+    }
+
+    /// The fields of pivot `index` on `sheet`; empty while its source is
+    /// invalid.
+    #[wasm_bindgen(js_name = pivotFields)]
+    pub fn pivot_fields(&self, sheet: usize, index: usize) -> PivotFields {
+        if self.pivots.is_none() {
+            return PivotFields {
+                names: Vec::new(),
+                types: Vec::new(),
+                date_groups: Vec::new(),
+            };
+        }
+        self.pivot_fields_family(sheet, index)
+    }
+
+    /// The output cells of pivot `index` on `sheet`, in row-major order; empty
+    /// while the pivot has no layout. It serves the pivots that place no
+    /// output: those of a dashboard and the chart copies of a worksheet pivot.
+    #[wasm_bindgen(js_name = pivotOutput)]
+    pub fn pivot_output(&self, sheet: usize, index: usize) -> PivotOutput {
+        if self.pivots.is_none() {
+            return PivotOutput::default();
+        }
+        self.pivot_output_family(sheet, index)
+    }
+
+    /// The axis depth of each data row `start..end` of pivot `index` on
+    /// `sheet`, counted from the first row below the header rows: 0 for the
+    /// grand total, `n` for a group of the `n`th row field. A compact layout
+    /// shows every row field's labels in one column; the depth names the
+    /// field whose number format a label takes. Stops at the last data row;
+    /// empty while the pivot has no layout.
+    #[wasm_bindgen(js_name = pivotRowDepths)]
+    pub fn pivot_row_depths(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        if self.pivots.is_none() {
+            return Vec::new();
+        }
+        self.pivot_row_depths_family(sheet, index, start, end)
+    }
+}
+
+/// The pivot family's bodies of the queries above: entries of its module.
+impl CellStore {
+    #[inline(never)]
+    fn pivot_status_family(&self, sheet: usize) -> Vec<u32> {
         let Some(pivots) = self
             .pivots
             .as_deref()
@@ -1297,32 +1377,8 @@ impl CellStore {
         status
     }
 
-    /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
-    /// the exclusive end of the output range last attempted, installed or
-    /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
-    /// the output runs past the sheet's last row or column.
-    #[wasm_bindgen(js_name = pivotExtents)]
-    pub fn pivot_extents(&self, sheet: usize) -> Vec<u32> {
-        let Some(pivots) = self
-            .pivots
-            .as_deref()
-            .and_then(|registry| registry.sheets.get(&sheet))
-        else {
-            return Vec::new();
-        };
-        pivots
-            .iter()
-            .flat_map(|pivot| match pivot.attempt {
-                Some(range) => [range.row_end + 1, range.col_end + 1],
-                None => [0, 0],
-            })
-            .collect()
-    }
-
-    /// The fields of pivot `index` on `sheet`; empty while its source is
-    /// invalid.
-    #[wasm_bindgen(js_name = pivotFields)]
-    pub fn pivot_fields(&self, sheet: usize, index: usize) -> PivotFields {
+    #[inline(never)]
+    fn pivot_fields_family(&self, sheet: usize, index: usize) -> PivotFields {
         let fields = self
             .pivots
             .as_deref()
@@ -1343,11 +1399,8 @@ impl CellStore {
         )
     }
 
-    /// The output cells of pivot `index` on `sheet`, in row-major order; empty
-    /// while the pivot has no layout. It serves the pivots that place no
-    /// output: those of a dashboard and the chart copies of a worksheet pivot.
-    #[wasm_bindgen(js_name = pivotOutput)]
-    pub fn pivot_output(&self, sheet: usize, index: usize) -> PivotOutput {
+    #[inline(never)]
+    fn pivot_output_family(&self, sheet: usize, index: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let Some(pivot) = self
             .pivots
@@ -1385,14 +1438,8 @@ impl CellStore {
         output
     }
 
-    /// The axis depth of each data row `start..end` of pivot `index` on
-    /// `sheet`, counted from the first row below the header rows: 0 for the
-    /// grand total, `n` for a group of the `n`th row field. A compact layout
-    /// shows every row field's labels in one column; the depth names the
-    /// field whose number format a label takes. Stops at the last data row;
-    /// empty while the pivot has no layout.
-    #[wasm_bindgen(js_name = pivotRowDepths)]
-    pub fn pivot_row_depths(
+    #[inline(never)]
+    fn pivot_row_depths_family(
         &self,
         sheet: usize,
         index: usize,
@@ -1592,7 +1639,20 @@ impl CellStore {
 
     /// Updates every pivot with pending changes and recomputes the formulas
     /// that read changed output, round by round, until nothing changes.
+    /// Pending changes wait, recorded, while the pivot family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
+        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
+            || !crate::families::is_resident(crate::families::Module::Pivot)
+        {
+            return;
+        }
+        self.settle_pivots_family();
+    }
+
+    /// The pivot family's entry: [`Self::settle_pivots`] once the family is
+    /// resident. The `_family` suffix keeps wasm-opt from inlining it back.
+    #[inline(never)]
+    fn settle_pivots_family(&mut self) {
         for _ in 0..MAX_SETTLE_ROUNDS {
             let mut changed = self.update_pivots();
             if changed.is_empty() {

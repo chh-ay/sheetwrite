@@ -77,7 +77,7 @@ describe("linear byte axes", () => {
           label: "npm",
           rows: [
             {
-              label: "@sheetwrite/formulas",
+              label: "@sheetwrite/wasm",
               bars: values.map((value, index) => ({
                 label: `v${index}`,
                 role: "measured" as const,

@@ -887,6 +887,7 @@ type ConditionalFormatPredicate
 interface ConditionalFormatRule
   export interface ConditionalFormatRule {
     range: Range;
+    ranges?: Range[];
     when: ConditionalFormatPredicate;
     style: CellStyle;
     stopIfTrue?: boolean;
@@ -1666,12 +1667,20 @@ type DynamicDateFilter
     | "M11"
     | "M12";
 
+type EngineFamily
+  export type EngineFamily = defaultEngine.EngineFamily;
+
 interface EngineMemoryReleaseReport
   export interface EngineMemoryReleaseReport {
     readonly stores: number;
     readonly wasmBytesBefore: number;
     readonly wasmBytesAfter: number;
     readonly pauseMs: number;
+  }
+
+interface EngineOptions
+  export interface EngineOptions {
+    preload?: "all" | readonly EngineFamily[];
   }
 
 interface ExternalLink
@@ -1771,7 +1780,7 @@ interface Grid
   export interface Grid {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): CellStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
@@ -1873,6 +1882,7 @@ interface Grid
     setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
+    getSelectedChart(): ChartRef | null;
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;
@@ -2250,6 +2260,8 @@ variable ICON_NAMES
     "borderInside",
     "borderInsideHorizontal",
     "borderInsideVertical",
+    "borderDiagonalUp",
+    "borderDiagonalDown",
     "currency",
     "percent",
     "comma",
@@ -2328,6 +2340,12 @@ variable ICON_NAMES
     "kpiCard",
     "versionHistory",
     "saveVersion",
+    "chartAddElement",
+    "chartQuickLayout",
+    "chartChangeColors",
+    "chartStyles",
+    "chartElements",
+    "formatChartArea",
     "timeline",
     "multiSelect",
     "reportConnections",
@@ -2400,7 +2418,7 @@ class IncompleteDataError
 
 interface InitSheetwriteOptions
   export interface InitSheetwriteOptions {
-    engine?: SheetwriteEngine;
+    engine?: EngineOptions;
     source?: BufferSource | URL | string | Request | WebAssembly.Module;
     addons?: readonly SheetwriteAddon[];
   }
@@ -2734,7 +2752,7 @@ type PersistenceCommitResponse
 
 class PersistenceError
   class PersistenceError extends SheetwriteError {
-    constructor(code: PersistenceErrorCode, message: string, options?: ErrorOptions);
+    constructor(code: PersistenceErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
     code: PersistenceErrorCode;
     name: "PersistenceError"
   }
@@ -2927,8 +2945,7 @@ interface PivotResultView
   export interface PivotResultView {
     status: "ok"
       | "error"
-      | "unavailable"
-      | "saved";
+      | "unavailable";
     error?: string;
     anchor: CellAddress;
     rows: number;
@@ -4069,6 +4086,7 @@ type SheetVisibility
 interface SheetwriteAddon
   export interface SheetwriteAddon<Settings = unknown> {
     readonly name: string;
+    readonly engineFamilies?: readonly EngineFamily[];
     setup?(context: SheetwriteAddonContext): void;
     grid?(context: SheetwriteAddonGridContext<Settings>): (() => void) | void;
   }
@@ -4097,18 +4115,9 @@ interface SheetwriteChartParts
     readonly renderer: ChartRendererFactory;
   }
 
-interface SheetwriteEngine
-  export interface SheetwriteEngine {
-    CellStore: defaultEngine.EngineInstance["CellStore"];
-    load: typeof defaultEngine.load;
-    isLoaded: typeof defaultEngine.isLoaded;
-    createEngine: typeof defaultEngine.createEngine;
-    functionNames?: () => string[];
-  }
-
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
-    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string, options?: SheetwriteErrorOptions);
+    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string | SheetwriteErrorMessage, options?: SheetwriteErrorOptions);
     code: "aborted"
       | "batch-limit"
       | "blocked"
@@ -4167,6 +4176,7 @@ class SheetwriteError
       | "xlsx-invalid-options"
       | "xlsx-resource-limit";
     context?: Readonly<Record<string, SheetwriteErrorContextValue>> | undefined;
+    messageId?: string | undefined;
     name: string;
     operation: "chart-view"
       | "comment"
@@ -4224,10 +4234,17 @@ interface SheetwriteErrorEnvelope
   export interface SheetwriteErrorEnvelope {
     readonly name: string;
     readonly message: string;
+    readonly messageId?: string;
     readonly code: SheetwriteErrorCode;
     readonly operation: SheetwriteErrorOperation;
     readonly context?: SheetwriteErrorContext;
     readonly retryable?: boolean;
+  }
+
+interface SheetwriteErrorMessage
+  export interface SheetwriteErrorMessage {
+    readonly id: string;
+    readonly text: string;
   }
 
 type SheetwriteErrorOperation
@@ -4282,7 +4299,7 @@ class SheetwriteStore
     getRefTarget: (addr: CellAddress) => CellAddress | null;
     getRelationshipStatus: (id: string) => RelationshipStatus;
     getRelationships: () => TableRelationship[];
-    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
     getSpillAnchor: (addr: CellAddress) => CellAddress | null;
     getVisibleWindow: (sheet: SheetId, rows: {
       start: number;
@@ -5150,6 +5167,9 @@ function labelToCol
 
 function legacyFullWidthDataSource
   (loadRows: LegacyRowLoader): DataSource
+
+function loadEngineFamilies
+  (names: readonly EngineFamily[]): Promise<void>
 
 function observeRuntimeMemory
   (): RuntimeMemoryObservation

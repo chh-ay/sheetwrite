@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { utf8ByteLength, utf8CodePointBytes, utf8CodePointUnits } from "./utf8.js";
 /** Resource ceilings shared by synchronous CSV and TSV parsing and encoding. */
@@ -76,7 +77,10 @@ export class DelimitedTextResourceError extends SheetwriteError {
     super(
       "delimited-text-resource-limit",
       `delimited-${operation}`,
-      `Sheetwrite: delimited-text ${operation} ${resource} limit is ${limit}; observed ${actual}`,
+      errorMessage(
+        "delimited-text-limit-exceeded",
+        `Sheetwrite: delimited-text ${operation} ${resource} limit is ${limit}; observed ${actual}`,
+      ),
       { context: { format: "delimited-text", resource, limit, actual } },
     );
   }
@@ -99,7 +103,10 @@ export class DelimitedTextOptionsError extends SheetwriteError {
     super(
       "delimited-text-invalid-limit",
       "delimited-options",
-      `Sheetwrite: delimited-text ${resource} must be a positive safe integer`,
+      errorMessage(
+        "delimited-text-limit-invalid",
+        `Sheetwrite: delimited-text ${resource} must be a positive safe integer`,
+      ),
       {
         context: {
           format: "delimited-text",

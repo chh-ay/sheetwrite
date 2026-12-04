@@ -4,6 +4,7 @@
 // then arrow keys). Each drop or arrow step is one `setDashboardItem`, so it
 // is one undo step. This module loads as its own chunk.
 
+import { LOADING_VALUE } from "../canvas-paint.js";
 import { cellScalarToText } from "../cell-input.js";
 import { createChartRenderer } from "../chart-backend.js";
 import { setPivotChartViews } from "../charts-live.js";
@@ -53,8 +54,7 @@ import {
 } from "./dashboard-layout.js";
 import { slicerSelection } from "./dashboard-payload.js";
 
-const NEEDS_FULL_ENGINE =
-  "This item needs the full engine. Load @sheetwrite/formulas to compute it.";
+const NEEDS_ENGINE = "This item can't be computed in this app.";
 const NEEDS_CHARTS =
   "Charts need @sheetwrite/charts. Install chartsAddon() through initSheetwrite to draw them.";
 const TAKEN = "Another item is in that place.";
@@ -366,7 +366,9 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
       body.classList.add("sheetwrite-dashboard-chart");
     } else if (view.kind === "kpi") {
       body.appendChild(
-        view.output === null ? note(NEEDS_FULL_ENGINE) : kpi_value(view.item, view.output),
+        view.output !== null
+          ? kpi_value(view.item, view.output)
+          : note(pivotsAvailable(grid) ? LOADING_VALUE : NEEDS_ENGINE),
       );
     } else {
       const kept = read_only ? slicerSelection(view.item, overrides) : view.item.selected;
@@ -488,12 +490,15 @@ function render_pivot(
   { item, result }: ItemView & { kind: "pivot" },
 ): void {
   if (!pivotsAvailable(grid)) {
-    body.appendChild(note(NEEDS_FULL_ENGINE));
+    body.appendChild(note(NEEDS_ENGINE));
     return;
   }
 
   if (result === null || result.status !== "ok") {
-    body.appendChild(note(result?.error ?? "#REF!"));
+    // `unavailable`: the pivot computes once the engine's pivot family loads.
+    body.appendChild(
+      note(result?.status === "unavailable" ? LOADING_VALUE : (result?.error ?? "#REF!")),
+    );
     return;
   }
   const pivots = grid.getPivots(sheet);

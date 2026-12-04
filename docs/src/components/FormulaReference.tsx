@@ -1,26 +1,18 @@
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 
-import { Select } from "./Select.js";
-
 /*
  * A formula family's filter. The family's table is static page markup beside
  * it (islands/content.tsx renders both); this island only hides and counts the
  * table's rows.
  */
 
-const ENGINE_OPTIONS = [
-  { label: "Either engine", value: "all" },
-  { label: "Default and full", value: "default" },
-  { label: "Full only", value: "full" },
-] as const;
-
 /** The id of a family's table element, which the filter reads its rows from. */
 export function formulaTableId(family: string): string {
   return `formula-table-${family}`;
 }
 
-/** The find field, the engine select and the match count over the family's table. */
+/** The find field and the match count over the family's table. */
 export function FormulaFilter(props: {
   readonly family: string;
   /** The table's function count, so the server markup shows the count hydration keeps. */
@@ -33,20 +25,16 @@ export function FormulaFilter(props: {
     ? ""
     : ((document.getElementById(`${id}-search`) as HTMLInputElement | null)?.value ?? "");
   const [query, set_query] = createSignal(typed);
-  const [engine, set_engine] = createSignal("all");
   const [count, set_count] = createSignal(props.total);
 
   createEffect(() => {
     const needle = query().trim().toLowerCase();
-    const wanted = engine();
     const table = document.getElementById(formulaTableId(props.family));
     let visible = 0;
     for (const family of table?.querySelectorAll<HTMLElement>(".sw-formula-family") ?? []) {
       let family_count = 0;
       for (const row of family.querySelectorAll<HTMLElement>("[data-formula-name]")) {
-        const matches =
-          (row.dataset.formulaName ?? "").toLowerCase().includes(needle) &&
-          (wanted === "all" || row.dataset.engine === wanted);
+        const matches = (row.dataset.formulaName ?? "").toLowerCase().includes(needle);
         row.hidden = !matches;
         if (matches) family_count++;
       }
@@ -69,18 +57,10 @@ export function FormulaFilter(props: {
             value={query()}
           />
         </label>
-        <Select
-          class="sw-formula-filter__engine"
-          id={`${id}-engine`}
-          label="Available in"
-          onChange={set_engine}
-          options={ENGINE_OPTIONS}
-          value={engine()}
-        />
         <p role="status">{`${count()} functions`}</p>
       </div>
       <Show when={count() === 0}>
-        <p>No functions match. Try another name or engine.</p>
+        <p>No functions match. Try another name.</p>
       </Show>
     </>
   );

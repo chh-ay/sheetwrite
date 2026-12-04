@@ -23,10 +23,6 @@ const CAPTURE_MEMORY_BYTES = CAPTURE_MEMORY_GIB * 1024 ** 3;
 const CAPTURE_CPU_SLOT = 4;
 const ENGINE_ONLY_ARTIFACTS: Readonly<Record<string, true>> = {
   "formula-results.json": true,
-  "formula-default-results.json": true,
-  "formula-full-results.json": true,
-  "full-engine-results.json": true,
-  "full-engine-matched-results.json": true,
 };
 const IDENTITY_FIELDS = [
   "key",
@@ -236,7 +232,7 @@ function threshold_of(artifact: string) {
       description:
         "Independent raw-sample median bootstrap; 99% familywise confidence, 20,000 resamples, maximum regression 0 ms. Historical/candidate harnesses are not asserted identical; descriptive release evidence, not bench:check approval.",
     };
-  if (/^(formula-(results|default-results|full-results)|full-engine-results)\.json$/.test(artifact))
+  if (artifact === "formula-results.json")
     return {
       kind: "formula-release-limit",
       source: "bench/src/formula-bench.ts; bench/README.md",
@@ -613,10 +609,7 @@ async function compare_suite(
   const candidate_metrics = extract_metrics(candidate);
   const core_only_keys = new Set<string>();
   for (const key of base_metrics.keys()) {
-    if (
-      key.includes("grid-constant-edit") ||
-      (artifact === "full-engine-results.json" && key.includes(".initialization."))
-    ) {
+    if (key.includes("grid-constant-edit")) {
       core_only_keys.add(key);
       base_metrics.delete(key);
     }
