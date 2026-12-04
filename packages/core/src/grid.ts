@@ -4626,7 +4626,14 @@ export class GridImpl implements Grid {
     // refuses focus. The host takes its width first: a focus in a host still
     // shrunk to its content would scroll the body and leave it scrolled.
     this.panel_host.hidden = !is_open;
-    if (is_open !== was_open) {
+    // A panel that replaces another opens at its own remembered width.
+    let width_changed = false;
+    if (panel) {
+      const old_width = was_open ? this.panel_width.value : 0;
+      this.panel_width.select(panel.title);
+      width_changed = was_open && this.panel_width.value !== old_width;
+    }
+    if (is_open !== was_open || width_changed) {
       this.place_panel();
       this.sync_sizer();
       this.render();

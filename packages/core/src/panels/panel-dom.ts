@@ -257,6 +257,8 @@ export function panelCard(title: string): HTMLLIElement {
   const heading = document.createElement("strong");
   heading.className = "sheetwrite-panel-card-title";
   heading.textContent = title;
+  // A long title ends in an ellipsis; its tooltip has it whole, as in Excel.
+  heading.title = title;
   card.append(heading);
   return card;
 }
