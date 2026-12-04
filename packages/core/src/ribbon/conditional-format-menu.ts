@@ -9,8 +9,13 @@ import { shiftA1Refs } from "../a1.js";
 import type { RuleDialogSpec } from "../conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "../conditional-format-pictures.js";
 import { ruleOverAreas } from "../conditional-format.js";
-import type * as RulesDialogs from "../conditional-rules-dialog.js";
-import type { RuleType, RulesDialogContext, ValuesStyle } from "../conditional-rules-dialog.js";
+import type {
+  manageRulesCommand,
+  newRuleCommand,
+  RuleType,
+  RulesDialogContext,
+  ValuesStyle,
+} from "../conditional-rules-dialog.js";
 import { dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
 import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
@@ -384,11 +389,17 @@ function rules_context(grid: Grid): RulesDialogContext | null {
   };
 }
 
+/** The rule dialogs' commands, from their lazy chunk. */
+interface RulesDialogs {
+  readonly newRuleCommand: typeof newRuleCommand;
+  readonly manageRulesCommand: typeof manageRulesCommand;
+}
+
 /** A row that opens one of the rule dialogs, which load on first use. */
 const rules_item = (
   label: string,
   key_tip: string,
-  open: (dialogs: typeof RulesDialogs, context: RulesDialogContext) => Promise<void>,
+  open: (dialogs: RulesDialogs, context: RulesDialogContext) => Promise<void>,
   icon?: IconName,
 ): RibbonCommandItem => ({
   label,

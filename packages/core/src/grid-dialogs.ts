@@ -1,7 +1,6 @@
-import type * as DialogFields from "./dialog-fields.js";
-import type * as DialogCode from "./dialog.js";
-import type { DialogHost } from "./dialog.js";
-import type * as FormatCells from "./format-cells.js";
+import type { dialogCheckbox, dialogField, dialogListbox, dialogTextBox } from "./dialog-fields.js";
+import type { DialogHost, openDialog } from "./dialog.js";
+import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
 import type { WorkbookTable } from "./types/table.js";
@@ -54,6 +53,24 @@ export function gridAlert(grid: Grid, title: string, message: string): void {
   alerts.get(grid)?.(title, message);
 }
 
+/** What a lazy chunk's own dialogs use of the dialog code (`dialog.ts`). */
+export interface DialogCode {
+  readonly openDialog: typeof openDialog;
+}
+
+/** What they use of the controls dialogs share (`dialog-fields.ts`). */
+export interface DialogFieldsCode {
+  readonly dialogCheckbox: typeof dialogCheckbox;
+  readonly dialogField: typeof dialogField;
+  readonly dialogListbox: typeof dialogListbox;
+  readonly dialogTextBox: typeof dialogTextBox;
+}
+
+/** What they use of Format Cells (`format-cells.ts`), for a rule's format. */
+export interface FormatCellsCode {
+  readonly formatCellsDialog: typeof formatCellsDialog;
+}
+
 /**
  * How a grid loads the dialog code, for a lazy chunk that builds dialogs of
  * its own (the conditional-format rule dialogs). The grid's loads keep the
@@ -61,12 +78,9 @@ export function gridAlert(grid: Grid, title: string, message: string): void {
  * from the lazy chunk would make bundlers copy it into every dialog's chunk.
  */
 export interface DialogCodeLoads {
-  /** `dialog.ts`: the dialog shell. */
-  readonly dialogs: () => Promise<typeof DialogCode>;
-  /** `dialog-fields.ts`: the controls dialogs share. */
-  readonly fields: () => Promise<typeof DialogFields>;
-  /** `format-cells.ts`: Format Cells, for a rule's format. */
-  readonly formatCells: () => Promise<typeof FormatCells>;
+  readonly dialogs: () => Promise<DialogCode>;
+  readonly fields: () => Promise<DialogFieldsCode>;
+  readonly formatCells: () => Promise<FormatCellsCode>;
 }
 
 /** Each grid's dialog code loads; see {@link DialogCodeLoads}. */

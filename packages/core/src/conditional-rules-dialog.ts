@@ -10,11 +10,9 @@ import { shiftA1Refs } from "./a1.js";
 import { nestedDialogHost, ruleFormatDialog } from "./conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "./conditional-format-pictures.js";
 import { ruleOverAreas } from "./conditional-format.js";
-import type * as DialogFields from "./dialog-fields.js";
-import type * as DialogCode from "./dialog.js";
 import type { DialogHost } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
-import type { DialogCodeLoads } from "./grid-dialogs.js";
+import type { DialogCode, DialogCodeLoads, DialogFieldsCode } from "./grid-dialogs.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./panels/range-text.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type {
@@ -33,8 +31,8 @@ import type { Range, SheetId } from "./types/coordinates.js";
 /** The grid's dialog code, loaded once per command before any dialog builds. */
 interface LoadedUi {
   readonly code: DialogCodeLoads;
-  readonly dialogs: typeof DialogCode;
-  readonly fields: typeof DialogFields;
+  readonly dialogs: DialogCode;
+  readonly fields: DialogFieldsCode;
 }
 
 let ui: LoadedUi;
