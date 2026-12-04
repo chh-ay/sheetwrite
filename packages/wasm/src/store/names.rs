@@ -33,10 +33,10 @@ pub(crate) mod shapes;
 use super::{workbook_name_key, CellStore};
 use crate::calc::{
     bind_defined_names, for_each_table_ref, invalidate_sheet_refs, is_external_sheet, move_refs,
-    moved_span, parse, relative_reach, rename_sheet_refs, resolve_structured_refs, sheet_name_key,
-    sheet_name_needs_quotes, shift_cols, shift_range, shift_rows, translate_name_refs,
-    write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, RefFlags, WrittenNames, SHEET_COLS,
-    SHEET_ROWS,
+    moved_span, parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs,
+    sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range, shift_rows,
+    translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, RefFlags,
+    WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::eval::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
@@ -263,8 +263,8 @@ impl Definition {
 
 /// What a name's formula does that the formulas using the name inherit:
 /// whether it evaluates to an array, calls a volatile function, has a spill
-/// or runtime reference, or calls SUBTOTAL or GETPIVOTDATA. Worked out once
-/// per definition when the names are bound
+/// or runtime reference, calls SUBTOTAL or GETPIVOTDATA, or is a union of
+/// areas. Worked out once per definition when the names are bound
 /// ([`CellStore::mark_definition_shapes`]), so the walks that bind a formula
 /// read one byte per name instead of reading and walking its formula.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -277,6 +277,9 @@ impl NameFacts {
     pub(crate) const CALLS_SUBTOTAL: Self = Self(1 << 3);
     #[cfg(feature = "analysis")]
     pub(crate) const CALLS_PIVOT_DATA: Self = Self(1 << 4);
+    /// The formula is a union of areas, such as `Data!$A$1,Data!$A$3`, so
+    /// the functions that read a union read the name as one.
+    pub(crate) const UNION: Self = Self(1 << 5);
 
     pub(crate) const fn has(self, fact: Self) -> bool {
         self.0 & fact.0 != 0
@@ -1195,7 +1198,7 @@ impl CellStore {
         let Some(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
-        let Some(ast) = parse(source)
+        let Some(ast) = parse_name(source)
             .ok()
             .and_then(|ast| self.resolve_sheets(ast).ok())
         else {
@@ -1653,7 +1656,7 @@ impl CellStore {
         name: String,
         source: String,
     ) -> Result<(), String> {
-        let ast = parse(&source)
+        let ast = parse_name(&source)
             .ok()
             .and_then(|ast| self.resolve_sheets(ast).ok())
             .ok_or("invalid transferred defined name")?;

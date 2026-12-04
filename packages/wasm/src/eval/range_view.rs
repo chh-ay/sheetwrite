@@ -11,13 +11,18 @@ use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_FORMULA,
+    CellRange, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
     KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::preview_limits::{self, RangeRead};
 use super::{string_from_pool_ref, EvalPass, LiteralSources};
+
+/// The kinds a literal column may hold: every literal kind but a typed error.
+/// A column with an error takes the cell cursor, which returns the error, so
+/// the column kernels' item loops need no error branch.
+const COLUMN_KIND_BITS: u8 = LITERAL_KIND_BITS & !KIND_ERROR;
 
 /// A written range clipped to its sheet's rows and columns.
 pub(super) struct RangeView<'a> {
@@ -92,7 +97,8 @@ impl<'a> RangeView<'a> {
     }
 
     /// Borrows literal kind/payload columns without copying text or numbers.
-    /// Formula, spill, paged and depth-limited reads use the cell cursor instead.
+    /// Formula, typed error, spill, paged and depth-limited reads use the cell
+    /// cursor instead.
     pub(super) fn literal_columns(&self) -> Option<LiteralColumns<'a>> {
         LiteralSources::new(self.data, self.depth)?;
 
@@ -111,8 +117,8 @@ impl<'a> RangeView<'a> {
             let kinds = column_kinds.get(rows.clone())?;
 
             // One OR over the column decides it without a branch per cell; see
-            // `LITERAL_KIND_BITS`.
-            if kinds.iter().fold(0, |any, &kind| any | kind) & !LITERAL_KIND_BITS != 0 {
+            // `COLUMN_KIND_BITS`.
+            if kinds.iter().fold(0, |any, &kind| any | kind) & !COLUMN_KIND_BITS != 0 {
                 return None;
             }
 
@@ -352,7 +358,7 @@ impl<'a> RangeView<'a> {
                         .eval_at(self.sheet, row, col, pass, self.depth + 1)
                     {
                         Value::Number(number) => sink.number(number),
-                        Value::Error(error) => return Err(error),
+                        Value::Error(error) => sink.error(error)?,
                         Value::Text(_) | Value::Bool(_) => sink.other(),
                         Value::Blank => {}
                     },
@@ -474,6 +480,12 @@ pub(super) trait CellSink {
 
     /// A cell holding text or a logical value.
     fn other(&mut self);
+
+    /// A cell holding an error: the result, unless the sink counts errors
+    /// (SUBTOTAL's COUNT skips them and its COUNTA counts them).
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        Err(error)
+    }
 }
 
 /// Which rows of an array's base a row step keeps, in output order. FILTER,

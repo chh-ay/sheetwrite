@@ -258,6 +258,7 @@ import type { PivotOutputCells, RecomputingCellStore } from "./wasm-contract.js"
 import { StoreWindowReader } from "./window-reader.js";
 import {
   KIND_BOOL,
+  KIND_ERROR,
   KIND_FORMULA,
   KIND_NUMBER,
   KIND_STRING,
@@ -2051,6 +2052,28 @@ export class StoreDataEngine {
   pivotOutputCells(sheet: SheetId, index: number): PivotOutputCells | null {
     if (index < 0 || !this.wasm.pivotOutput) return null;
     return this.wasm.pivotOutput(this.sheets.handleOf(sheet), index);
+  }
+
+  /**
+   * Where the computed output of the pivot with `id` on `sheet` sits (its
+   * status record), and the axis depth of each of its data rows, top to
+   * bottom below the header: 0 for the grand total, `n` for an item of its
+   * `n`th row field. Reads no output cells. Null on the default engine and
+   * for a pivot that shows an error.
+   */
+  pivotRowLayout(
+    sheet: SheetId,
+    id: string,
+  ): { record: PivotStatusRecord; depths: Uint32Array } | null {
+    const index =
+      this.workbook.sheets
+        .find((candidate) => candidate.id === sheet)
+        ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    const record = index < 0 ? null : this.pivot_status_record(sheet, index);
+    if (!record || record.error !== 0 || !this.wasm.pivotRowDepths) return null;
+    const rows = Math.max(0, record.rows - record.headerRows);
+    const depths = this.wasm.pivotRowDepths(this.sheets.handleOf(sheet), index, 0, rows);
+    return { record, depths };
   }
 
   /**
@@ -5756,7 +5779,8 @@ function write_columnar_value(
 function resolved_scalar(kind: number, num: number, text: string | null): CellScalar {
   if (kind === KIND_NUMBER || kind === KIND_FORMULA) return num;
   if (kind === KIND_BOOL) return num !== 0;
-  if (kind === KIND_STRING) return text;
+  // A typed error shows its code, as a formula's error does.
+  if (kind === KIND_STRING || kind === KIND_ERROR) return text;
   return null;
 }
 

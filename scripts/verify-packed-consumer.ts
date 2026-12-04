@@ -572,6 +572,7 @@ try {
   await run(["npm", "run", "runtime"], consumer_root);
   await run(["npm", "run", "runtime:formulas"], consumer_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
+  await run(["npm", "run", "runtime:entries"], consumer_root);
 
   // The Vite build must have compiled the packed Svelte adapter and retained
   // its operational-event wiring, in addition to the mounted browser proof.

@@ -389,18 +389,19 @@ export interface GridActions {
    */
   dataValidation(): void;
   /**
-   * Open Excel's Create Table dialog (Insert › Table, Ctrl+T or Ctrl+L). It
-   * starts on the selected range, or the current region around the active
-   * cell, with "My table has headers" checked when the first row looks like
-   * headers. OK makes the range a workbook table named Table1, Table2 and so
-   * on, with Excel's default style, as one undoable step: header cells become
-   * the column names, merged cells in the range are unmerged, and without
-   * headers a header row of Column1, Column2… is inserted above the data. A
-   * range that overlaps another table is refused with Excel's message. The
-   * dialog's code loads the first time it opens. Does nothing on a read-only
-   * grid.
+   * Open Excel's Create Table dialog (Insert › Table, Ctrl+T or Ctrl+L, and
+   * Home › Format as Table). It starts on the selected range, or the current
+   * region around the active cell, with "My table has headers" checked when
+   * the first row looks like headers. OK makes the range a workbook table
+   * named Table1, Table2 and so on, in `style` (one of Excel's built-in
+   * names, `TableStyleMedium2` by default) with banded rows, as one undoable
+   * step: header cells become the column names, merged cells in the range
+   * are unmerged, and without headers a header row of Column1, Column2… is
+   * inserted above the data. A range that overlaps another table is refused
+   * with Excel's message. The dialog's code loads the first time it opens.
+   * Does nothing on a read-only grid.
    */
-  createTable(): void;
+  createTable(options?: { style?: string }): void;
   /** Hide the given zero-based rows, or the focus cell's row when none are given. */
   hideRows(rows?: readonly number[]): void;
   /** Show the given zero-based rows again, or every hidden row when none are given. */
@@ -862,6 +863,12 @@ export interface ContextMenuItem {
   visible?: boolean | ((context: ContextMenuContext) => boolean);
   /** Static or context-aware disabled state. */
   disabled?: boolean | ((context: ContextMenuContext) => boolean);
+  /**
+   * Show the row as an option that is on or off, as Excel's Subtotal "Field"
+   * and Summarize Values By rows: a check mark when on, and the menu item
+   * checkbox role for assistive technology.
+   */
+  checked?: boolean | ((context: ContextMenuContext) => boolean);
   /** Glyph shown before the label. Built-in actions have one by default; `config.icons` overrides apply. */
   icon?: IconName;
   /** Rows of a submenu. The row opens it on click, hover or the Right Arrow key and runs nothing itself. */
@@ -952,6 +959,13 @@ export interface GridConfig {
    * "Enable AutoComplete for cell values" does.
    */
   autoComplete?: boolean;
+  /**
+   * Generate GetPivotData (default true): pointing at one PivotTable value
+   * while entering a formula inserts `GETPIVOTDATA(...)` for it instead of
+   * its cell reference, as Excel does. `false` inserts the plain reference,
+   * as Excel's "Use GetPivotData functions for PivotTable references" off does.
+   */
+  generateGetPivotData?: boolean;
   /** How a paste treats the cells it lands on. */
   paste?: {
     /**

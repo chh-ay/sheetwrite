@@ -707,7 +707,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     issue(issues, problem_path, message, limit ? "resource-limit" : "invalid-value"),
   );
 
-  for (const key of ["rowTotals", "columnTotals"]) {
+  for (const key of ["rowTotals", "columnTotals", "enableShowDetails"]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
       issue(issues, `${path}.${key}`, `${key} must be a boolean`);
@@ -945,6 +945,7 @@ function clone_source(source: PivotSource): PivotSource {
 
 /** Definition keys that hold a single value, which `clonePivot` copies as is. */
 const SCALAR_KEYS = [
+  "enableShowDetails",
   "rowTotals",
   "columnTotals",
   "subtotals",

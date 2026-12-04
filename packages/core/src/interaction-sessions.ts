@@ -8,8 +8,8 @@ import {
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
 import { cellEditText, parseCellEntry } from "./cell-input.js";
-import { type ClientBox, ContextMenu } from "./context-menu.js";
-import { CustomEditorController } from "./custom-editor.js";
+import type { ClientBox, ContextMenu } from "./context-menu.js";
+import type { CustomEditorController } from "./custom-editor.js";
 import { isDashboard } from "./dashboard.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogHost } from "./dialog.js";
@@ -25,6 +25,12 @@ import { type AutoFillChoice, FillController, type FillTip } from "./fill-contro
 import { focusOutside } from "./focus-exit.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
+import {
+  contextMenuModule,
+  customEditorModule,
+  type LazyModule,
+  validationEditorModule,
+} from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
@@ -52,7 +58,7 @@ import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 import type { ValidationCellFormat } from "./validation-alert.js";
-import { ValidationEditor } from "./validation-editor.js";
+import type { ValidationEditor } from "./validation-editor.js";
 import {
   failingValidationRule,
   hasListDropdown,
@@ -136,6 +142,18 @@ interface InteractionDependencies {
   pivotButtonAt: (row: number, col: number) => PivotFieldButton | null;
   /** Open a pivot field button's dropdown. */
   openPivotDropdown: (button: PivotFieldButton) => void;
+  /**
+   * A double-click on `cell` (sheet coordinates): true when a pivot's output
+   * holds it, which handles it instead of the editor.
+   */
+  pivotDoubleClick: (cell: CellAddress) => boolean;
+  /** A typed entry over `cell`: true when a pivot's output holds it, which takes it. */
+  pivotEntry: (cell: CellAddress, text: string) => boolean;
+  /**
+   * Generate GetPivotData: the `GETPIVOTDATA(...)` a formula on sheet `from`
+   * gets for pointing at `cell`, or null for a plain reference.
+   */
+  pivotReference: (cell: CellAddress, from: SheetId) => string | null;
   /**
    * Run a key's command from `cell-commands.ts` or, for the keys that switch
    * sheets, `sheet-commands.ts`.
@@ -242,9 +260,18 @@ interface InteractionDependencies {
 export class InteractionSessions {
   private readonly deps: InteractionDependencies;
   private readonly editor: EditController;
-  private readonly validation_editor: ValidationEditor;
-  private readonly custom_editor: CustomEditorController;
+  /** The list dropdown and the custom-editor host, made on first use once their code is here. */
+  private validation_editor: ValidationEditor | null = null;
+  private custom_editor: CustomEditorController | null = null;
+  /** The host's menu settings, or null when it turned menus off. */
+  private menu_settings: { readonly config: GridConfig } | null = null;
+  /** The context menu, made at its first opening once its code is here. */
   private context_menu: ContextMenu | null = null;
+  /**
+   * Counts menu requests and the input that cancels one, so a menu whose code
+   * is still loading opens only when nothing has happened since it was asked for.
+   */
+  private menu_request = 0;
   /** Corners of the reference the editor last picked by pointer or arrow key. */
   private point_anchor: CellRef | null = null;
   private point_end: CellRef | null = null;
@@ -301,8 +328,6 @@ export class InteractionSessions {
       },
       deps.host,
     );
-    this.validation_editor = new ValidationEditor(deps.viewportEl);
-    this.custom_editor = new CustomEditorController(deps.viewportEl);
     this.fills = new FillController({
       store: deps.store,
       loadable: deps.loadable,
@@ -338,28 +363,17 @@ export class InteractionSessions {
     const editor = this.active_editor;
     let mode: CellMode = "ready";
     if (editor === this.editor) mode = this.editor.mode;
-    else if (editor === this.custom_editor) mode = "edit";
+    else if (editor !== null && editor === this.custom_editor) mode = "edit";
     if (mode === this.mode) return;
     this.mode = mode;
     for (const listener of this.deps.editListeners["cell-mode"]) listener({ mode });
   }
 
-  configureMenu(config: GridConfig | undefined, theme: Theme): void {
+  configureMenu(config: GridConfig | undefined): void {
     this.context_menu?.destroy();
-    this.context_menu =
-      config?.contextMenu === false
-        ? null
-        : new ContextMenu(
-            this.deps.host,
-            config ?? {},
-            theme,
-            this.deps.grid.actions,
-            this.deps.grid,
-            {
-              canOpenHyperlinks: this.deps.canActivateHyperlinks,
-              fill: (down) => this.fill_from_edge(down),
-            },
-          );
+    this.context_menu = null;
+    this.menu_request++;
+    this.menu_settings = config?.contextMenu === false ? null : { config: config ?? {} };
   }
 
   /**
@@ -367,14 +381,14 @@ export class InteractionSessions {
    * an object, not a cell. Returns false when the host turned menus off.
    */
   openMenu(items: readonly ContextMenuItem[], clientX: number, clientY: number): boolean {
-    if (!this.context_menu) return false;
+    if (!this.menu_settings) return false;
 
-    this.context_menu.open({ cell: null, clientX, clientY }, items);
+    this.show_menu((menu) => menu.open({ cell: null, clientX, clientY }, items));
     return true;
   }
 
   private readonly on_context_menu = (e: MouseEvent): void => {
-    if (!this.context_menu) return;
+    if (!this.menu_settings) return;
     e.preventDefault();
     // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
     const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
@@ -391,7 +405,7 @@ export class InteractionSessions {
     client_y: number,
     as_bar: boolean,
   ): void {
-    if (!this.context_menu) return;
+    if (!this.menu_settings) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
     const selection = this.deps.selection();
     if (cell && !selection.contains(cell.row, cell.col)) {
@@ -400,8 +414,10 @@ export class InteractionSessions {
       this.deps.scheduleRender();
     }
     const context = { cell: address, clientX: client_x, clientY: client_y };
-    if (as_bar) this.context_menu.openBar(context, this.selection_box(client_x, client_y));
-    else this.context_menu.open(context);
+    this.show_menu((menu) => {
+      if (as_bar) menu.openBar(context, this.selection_box(client_x, client_y));
+      else menu.open(context);
+    });
   }
 
   /**
@@ -440,6 +456,50 @@ export class InteractionSessions {
     };
   }
 
+  /**
+   * Open the context menu with `open`. Before its first opening the menu's
+   * code may still be loading: it then opens when the code arrives, unless a
+   * press, a key or another menu came first.
+   */
+  private show_menu(open: (menu: ContextMenu) => void): void {
+    const request = ++this.menu_request;
+    const menu = this.loaded_menu();
+    if (menu) {
+      open(menu);
+      return;
+    }
+    if (!this.menu_settings) return;
+    contextMenuModule.load().then(
+      () => {
+        const loaded = request === this.menu_request ? this.loaded_menu() : null;
+        if (loaded) open(loaded);
+      },
+      (error: unknown) => reportError(error),
+    );
+  }
+
+  /** The context menu, made on first use; null while its code loads or with menus off. */
+  private loaded_menu(): ContextMenu | null {
+    const settings = this.menu_settings;
+    const module = contextMenuModule.loaded;
+    if (!settings || !module) return null;
+
+    // Made on first use, perhaps after a theme switch: it seeds the grid's
+    // widget theme, so it takes the grid's current one.
+    this.context_menu ??= new module.ContextMenu(
+      this.deps.host,
+      settings.config,
+      this.deps.dialogs.theme(),
+      this.deps.grid.actions,
+      this.deps.grid,
+      {
+        canOpenHyperlinks: this.deps.canActivateHyperlinks,
+        fill: (down) => this.fill_from_edge(down),
+      },
+    );
+    return this.context_menu;
+  }
+
   reconcile(change: "view" | "sheet" | "structure" | "read-only" | "value"): void {
     if (change !== "value") this.cancel_pointer();
     // Any change but the fill's own ends Auto Fill Options, as in Excel.
@@ -457,11 +517,12 @@ export class InteractionSessions {
       this.cancel_editor();
       return;
     }
-    if (this.active_editor === this.custom_editor) {
+    const custom = this.custom_editor;
+    if (custom !== null && this.active_editor === custom) {
       const cell = this.deps.store.getCell(address);
       const formula =
         this.deps.loadable?.getFormula(address) ?? this.deps.store.getFormula(address);
-      this.custom_editor.update({
+      custom.update({
         viewAddress: { sheet: address.sheet, row: view_row, col: address.col },
         column,
         value: cell.resolved,
@@ -485,10 +546,12 @@ export class InteractionSessions {
     if (row === null) return;
     const rect = this.deps.screenRect(row, address.col, contentTop, scrollLeft);
     const editor = this.active_editor;
-    if (editor instanceof CustomEditorController) {
+    if (editor === null) return;
+    if (editor === this.editor) editor.position(this.text_box(row, address.col, rect));
+    else if (editor === this.custom_editor) {
       editor.position({ x: rect.x, y: rect.y, width: rect.w, height: rect.h });
-    } else {
-      editor?.position(editor === this.editor ? this.text_box(row, address.col, rect) : rect);
+    } else if (editor === this.validation_editor || editor === this.pick_list) {
+      editor.position(rect);
     }
   }
 
@@ -623,7 +686,9 @@ export class InteractionSessions {
   /**
    * Put the reference from view cell `anchor` to `end` into the editor,
    * replacing a picked one. It names sheet rows: under a sort or filter view
-   * the pointed cell's row in the sheet, as in Excel.
+   * the pointed cell's row in the sheet, as in Excel. One pivot value gets
+   * Excel's generated `GETPIVOTDATA(...)` instead, unless the host turned
+   * Generate GetPivotData off.
    */
   private point_at(anchor: CellRef, end: CellRef): void {
     this.point_anchor = anchor;
@@ -632,7 +697,15 @@ export class InteractionSessions {
       row: this.deps.toDataRow(cell.row),
       col: cell.col,
     });
-    this.editor.setReference(rangeA1(sheet_cell(anchor), sheet_cell(end)));
+    const sheet = this.deps.activeSheet();
+    const pivot_data =
+      anchor.row === end.row && anchor.col === end.col
+        ? this.deps.pivotReference(
+            { sheet, ...sheet_cell(anchor) },
+            this.editing_address?.sheet ?? sheet,
+          )
+        : null;
+    this.editor.setReference(pivot_data ?? rangeA1(sheet_cell(anchor), sheet_cell(end)));
   }
 
   /**
@@ -693,6 +766,9 @@ export class InteractionSessions {
       if (address.sheet !== this.deps.activeSheet()) return;
       const view_row = this.deps.toViewRow(address.row);
       if (view_row === null) return;
+      // An entry over a pivot's output goes to the pivot: a value caption
+      // takes it as its name; elsewhere Excel's refusal explains why not.
+      if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
       const column = this.deps.sheet().columns[address.col];
       const style = this.deps.store.getCell(address).style;
       const parsed =
@@ -912,6 +988,28 @@ export class InteractionSessions {
       );
     const origin = this.deps.viewOrigin();
 
+    const validation_rule = sheet.validationRules?.find(
+      (rule) =>
+        rangeContains(rule.range, data_addr) &&
+        (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
+    );
+    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
+    // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
+    // double-click edit the text, as in Excel. A checkbox opens on any edit.
+    const condition = validation_rule?.condition;
+    const opens_list =
+      validation_rule !== undefined &&
+      (condition?.kind === "list" ? list !== undefined : initial === undefined);
+    // The custom-editor host and the list dropdown load on first use; an
+    // edit that needs one starts once its code is here.
+    let lazy_editor: LazyModule<unknown> | null = null;
+    if (custom) lazy_editor = focus ? customEditorModule : null;
+    else if (opens_list) lazy_editor = validationEditorModule;
+    if (lazy_editor && !lazy_editor.loaded) {
+      this.start_edit_when_loaded(lazy_editor, row, col, request);
+      return;
+    }
+
     this.cancel_pointer();
     this.deps.onEditStart();
     this.cancel_editor();
@@ -945,21 +1043,16 @@ export class InteractionSessions {
     // replace or invalidate this request, but cannot reopen its stale target.
     if (generation !== this.generation || this.deps.readOnly()) return;
 
-    const validation_rule = sheet.validationRules?.find(
-      (rule) =>
-        rangeContains(rule.range, data_addr) &&
-        (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
-    );
-
-    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
     if (custom) {
       // A custom editor owns its own input; another surface cannot type its draft.
       if (!focus) {
         this.editing_address = null;
         return;
       }
-      this.active_editor = this.custom_editor;
-      this.custom_editor.begin({
+      const custom_editor = (this.custom_editor ??=
+        new (customEditorModule.loadedOrThrow().CustomEditorController)(this.deps.viewportEl));
+      this.active_editor = custom_editor;
+      custom_editor.begin({
         editor: custom,
         grid: this.deps.grid,
         address: data_addr,
@@ -979,15 +1072,11 @@ export class InteractionSessions {
       return;
     }
 
-    // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
-    // double-click edit the text, as in Excel. A checkbox opens on any edit.
-    const condition = validation_rule?.condition;
-    if (
-      validation_rule &&
-      (condition?.kind === "list" ? list !== undefined : initial === undefined)
-    ) {
-      this.active_editor = this.validation_editor;
-      this.validation_editor.begin({
+    if (validation_rule && opens_list) {
+      const validation_editor = (this.validation_editor ??=
+        new (validationEditorModule.loadedOrThrow().ValidationEditor)(this.deps.viewportEl));
+      this.active_editor = validation_editor;
+      validation_editor.begin({
         row: edit_cell.row,
         col: edit_cell.col,
         rule: validation_rule,
@@ -1049,6 +1138,30 @@ export class InteractionSessions {
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
+  }
+
+  /**
+   * Start an edit whose editor's code is still loading once it arrives. A key
+   * that starts another edit, or a move to another cell, meanwhile wins.
+   */
+  private start_edit_when_loaded(
+    lazy_editor: LazyModule<unknown>,
+    row: number,
+    col: number,
+    request: EditRequest,
+  ): void {
+    const generation = this.generation;
+    const focus = this.deps.selection().focusCell;
+    lazy_editor.load().then(
+      () => {
+        const now = this.deps.selection().focusCell;
+        if (generation !== this.generation || now?.row !== focus?.row || now?.col !== focus?.col) {
+          return;
+        }
+        this.start_edit(row, col, request);
+      },
+      (error: unknown) => reportError(error),
+    );
   }
 
   /**
@@ -1240,7 +1353,7 @@ export class InteractionSessions {
 
   /** The cells of the last fill-handle fill, whose Auto Fill Options button shows with menus on. */
   get autoFillTarget(): SelRect | null {
-    return this.context_menu && !this.fill_target ? this.fills.optionsTarget : null;
+    return this.menu_settings && !this.fill_target ? this.fills.optionsTarget : null;
   }
 
   /**
@@ -1300,8 +1413,8 @@ export class InteractionSessions {
     this.tap_menu.cancel();
     this.cancel_editor();
     this.editor.destroy();
-    this.validation_editor.destroy();
-    this.custom_editor.destroy();
+    this.validation_editor?.destroy();
+    this.custom_editor?.destroy();
     this.pick_list?.destroy();
     this.context_menu?.destroy();
     this.deps.scroller.removeEventListener("contextmenu", this.on_context_menu);
@@ -1313,6 +1426,8 @@ export class InteractionSessions {
   }
 
   private readonly on_pointer_down = (e: PointerEvent): void => {
+    // A press cancels a menu whose code is still loading.
+    this.menu_request++;
     if (this.active_pointer_id !== null) return;
     // Primary button only. Touch contacts always report button 0; a pen barrel
     // button (non-zero) must not select, so the guard covers mouse AND pen.
@@ -1420,7 +1535,8 @@ export class InteractionSessions {
     const list_cell = this.active_editor === this.editor ? null : this.list_button_cell_at(px, py);
     if (list_cell) {
       e.preventDefault();
-      if (this.active_editor === this.validation_editor) this.cancel_editor();
+      const list_editor = this.validation_editor;
+      if (list_editor !== null && this.active_editor === list_editor) this.cancel_editor();
       else this.openList(list_cell.row, list_cell.col);
       return;
     }
@@ -1519,7 +1635,7 @@ export class InteractionSessions {
   private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
     const focus = this.deps.selection().focusCell;
     const is_tap_again =
-      !additive && this.context_menu !== null && focus?.row === cell.row && focus.col === cell.col;
+      !additive && this.menu_settings !== null && focus?.row === cell.row && focus.col === cell.col;
     if (!is_tap_again) {
       this.tap_menu.press(e, TAP_SLOP, null);
       return false;
@@ -1581,6 +1697,17 @@ export class InteractionSessions {
     }
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
+    // A pivot's output is read-only: a double-click shows a value's details
+    // or a field's settings, as in Excel, and never opens the editor.
+    const sheet_cell = {
+      sheet: this.deps.activeSheet(),
+      row: this.deps.toDataRow(cell.row),
+      col: cell.col,
+    };
+    if (this.deps.pivotDoubleClick(sheet_cell)) {
+      e.preventDefault();
+      return;
+    }
     this.beginEdit(cell.row, cell.col);
   };
 
@@ -1820,6 +1947,8 @@ export class InteractionSessions {
   }
 
   private readonly on_key_down = (e: KeyboardEvent): void => {
+    // A key cancels a menu whose code is still loading.
+    this.menu_request++;
     // The inline editor keeps its keys and forwards host shortcuts itself.
     if (this.isEditing) return;
     // Keys typed into an editable widget inside the host (find bar, custom
