@@ -140,7 +140,6 @@ describe("Analyze › Select", () => {
     rows: 5,
     cols: 4,
     headerRows: 2,
-    pageRows: 0,
     labelCols: 1,
     pageRows: 0,
     cells: [],

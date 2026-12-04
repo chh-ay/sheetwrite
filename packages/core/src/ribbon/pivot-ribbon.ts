@@ -521,7 +521,6 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
         rows: THUMBNAIL_ROWS,
         cols: THUMBNAIL_COLS,
         headerRows: 1,
-        pageRows: 0,
         labelCols: 1,
         pageRows: 0,
       },
