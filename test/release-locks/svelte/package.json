@@ -6,6 +6,6 @@
     "@sheetwrite/core": "file:artifacts/sheetwrite-core.tgz",
     "@sheetwrite/svelte": "file:artifacts/sheetwrite-svelte.tgz",
     "@sheetwrite/wasm": "file:artifacts/sheetwrite-wasm.tgz",
-    "svelte": "5.56.4"
+    "svelte": "5.60.2"
   }
 }

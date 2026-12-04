@@ -280,26 +280,41 @@ it("charts only the chosen values of a dashboard pivot, measures included, as th
   expect(points()?.map(([name]) => name)).toEqual(["Sum of Amount", "Twice", "Share"]);
 });
 
-it("shows a value field's number format in the dashboard view", async () => {
-  const input = snapshot();
-  const dash = input.sheets[1];
-  if (dash === undefined) throw new Error("the fixture has a dashboard");
-  dash.pivots = [
-    { ...by_region(0), values: [{ field: 1, aggregation: "SUM", numberFormat: "$#,##0.00" }] },
-  ];
-  const host = document.createElement("div");
-  document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input);
-  grids.push(grid);
-  grid.setActiveSheet("dash");
-  await import("../src/dashboard/dashboard-view.js");
-  await Promise.resolve();
+for (const { name, value, shown } of [
+  {
+    name: "its own number format",
+    value: { field: 1, aggregation: "SUM" as const, numberFormat: "$#,##0.00" },
+    shown: ["$4.00", "$2.00", "$6.00"],
+  },
+  {
+    name: "a Show Values As share as a percentage",
+    value: {
+      field: 1,
+      aggregation: "SUM" as const,
+      showValuesAs: { calculation: "percentOfGrandTotal" as const },
+    },
+    shown: ["66.67%", "33.33%", "100.00%"],
+  },
+]) {
+  it(`shows a value field in the dashboard view in ${name}`, async () => {
+    const input = snapshot();
+    const dash = input.sheets[1];
+    if (dash === undefined) throw new Error("the fixture has a dashboard");
+    dash.pivots = [{ ...by_region(0), values: [value] }];
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const grid = createGridFromSnapshot(host, input);
+    grids.push(grid);
+    grid.setActiveSheet("dash");
+    await import("../src/dashboard/dashboard-view.js");
+    await Promise.resolve();
 
-  const values = [...document.querySelectorAll(".sheetwrite-dashboard-pivot td")].map(
-    (cell) => cell.textContent,
-  );
-  expect(values).toEqual(["$4.00", "$2.00", "$6.00"]);
-});
+    const values = [...document.querySelectorAll(".sheetwrite-dashboard-pivot td")].map(
+      (cell) => cell.textContent,
+    );
+    expect(values).toEqual(shown);
+  });
+}
 
 /** The dashboard Dash with a slicer on Orders[Region] beside its pivot; `read_only` mounts a read-only grid. */
 async function with_slicer(read_only = false) {

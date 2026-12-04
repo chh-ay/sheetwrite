@@ -9,6 +9,7 @@
 
 import { resolveChartView, setPivotChartViews } from "../charts-live.js";
 import { isDashboard } from "../dashboard.js";
+import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { SheetwriteStore } from "../store.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartView } from "../types/chart.js";
@@ -46,7 +47,8 @@ function general_formats(cells: DashboardItemExport["cells"]): (string | null)[]
 function pivot_export(store: Store, sheet: SheetId, item: DashboardItem & { kind: "pivot" }) {
   const owner = store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
   const index = owner?.pivots?.findIndex((pivot) => pivot.id === item.pivot) ?? -1;
-  const formats = owner?.pivots?.[index]?.values.map((value) => value.numberFormat ?? null) ?? [];
+  const formats =
+    owner?.pivots?.[index]?.values.map((value) => pivotValueNumberFormat(value) ?? null) ?? [];
   const output = pivotOutputOf(store, sheet, index);
   const content =
     output === null
@@ -167,7 +169,7 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
     for (const [index, pivot] of sheet.pivots.entries()) {
       const result = store.getPivotResult(sheet.id, pivot.id);
       if (result?.status !== "ok" || result.cells.length === 0) continue;
-      const formats = pivot.values.map((value) => value.numberFormat ?? null);
+      const formats = pivot.values.map((value) => pivotValueNumberFormat(value) ?? null);
       const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
       items.push({ id: pivot.id, ...pivot_output_content(result, formats, label_at) });
     }
