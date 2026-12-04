@@ -151,11 +151,14 @@ export class StoreSnapshotCodec {
         const target = sources.referenceAt(index);
         const style = persisted.styles[index] ?? {};
         const has_style = Object.keys(style).length > 0;
+        const error = persisted.errors.get(index);
         const value: CellValue = formula
           ? { kind: "formula", src: formula }
           : target
             ? { kind: "ref", target: { ...target } }
-            : { kind: "literal", value: persisted.values[index] ?? null };
+            : error !== undefined
+              ? { kind: "error", error }
+              : { kind: "literal", value: persisted.values[index] ?? null };
         cells.push({
           rowOffset: row,
           colOffset: col,

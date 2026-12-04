@@ -7,10 +7,11 @@
 import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
+import { sheetTabsModule } from "../lazy-ui.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
 import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
-import { SheetTabs } from "../sheet-tabs.js";
+import type { SheetTabs } from "../sheet-tabs.js";
 import type { Selection, SheetId } from "../types/coordinates.js";
 import type {
   CommandFlags,
@@ -154,6 +155,9 @@ export interface SpreadsheetShell {
   destroy(): void;
 }
 
+/** On the shell while tabs that show with its first frame load; shell.css hides the shell meanwhile. */
+const SHELL_TABS_LOADING_CLASS = "sheetwrite-shell-tabs-loading";
+
 /** Force the duplicate built-in chrome off while preserving everything else. */
 function shell_grid_config(config: GridConfig | undefined): GridConfig {
   return { ...(config ?? {}), toolbar: false, tabs: false };
@@ -232,6 +236,22 @@ export function createSpreadsheetShell(
     lifetime.close();
     throw error;
   }
+  // The shell always shows its tabs, as Excel does, even for one sheet:
+  // `initSheetwrite` started their code with the engine. Should it still be
+  // loading, shell.css keeps the shell hidden until the tabs are up, so its
+  // cells never show without them.
+  let is_first_frame_held = false;
+  if (!sheetTabsModule.loaded && options.grid.config?.tabs !== false) {
+    is_first_frame_held = true;
+    root.classList.add(SHELL_TABS_LOADING_CLASS);
+    // `load_tabs` below waits on this same load and reports its failure.
+    void sheetTabsModule.load();
+  }
+  const release_first_frame = (): void => {
+    if (!is_first_frame_held) return;
+    is_first_frame_held = false;
+    root.classList.remove(SHELL_TABS_LOADING_CLASS);
+  };
 
   // The shell's own chrome honours the grid's glyph overrides and command
   // flags, like the grid's built-in chrome. The shell toolbar shows Export
@@ -284,14 +304,35 @@ export function createSpreadsheetShell(
   const tabs_resized =
     typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule_measure);
   lifetime.add(() => tabs_resized?.disconnect());
+  /** Mount the tabs once their code is here; until then the strip keeps its height (shell.css). */
+  const load_tabs = (): void => {
+    sheetTabsModule.load().then(
+      () => {
+        // Tabs already up stay as they are, so an open tab menu stays open.
+        if (!lifetime.closed && !tabs) refresh_tabs();
+        release_first_frame();
+      },
+      (error: unknown) => {
+        release_first_frame();
+        reportError(error);
+      },
+    );
+  };
   const create_tabs = (): void => {
     if (!tabs_enabled || tabs) return;
-    tab_host = document.createElement("div");
-    tab_host.className = "sheetwrite-shell-tabs";
-    bottom_row.prepend(tab_host);
-    tabs_resized?.observe(tab_host);
+    if (!tab_host) {
+      tab_host = document.createElement("div");
+      tab_host.className = "sheetwrite-shell-tabs";
+      bottom_row.prepend(tab_host);
+      tabs_resized?.observe(tab_host);
+    }
+    const tab_code = sheetTabsModule.loaded;
+    if (!tab_code) {
+      load_tabs();
+      return;
+    }
     const tab_actions = sheetTabActions(grid, () => tabs);
-    tabs = new SheetTabs(tab_host, {
+    tabs = new tab_code.SheetTabs(tab_host, {
       onActivate: (id) => grid.setActiveSheet(id),
       focusSheet: focus_grid,
       onAdd: (index) => insertSheet(grid, index),

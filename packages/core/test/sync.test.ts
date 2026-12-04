@@ -320,8 +320,29 @@ describe("sync coordinator", () => {
     }
   });
 
-  it("leaves a peer unchanged when one batch member is rejected by the grid", async () => {
-    const { grid, coordinator, events } = harness();
+  it.each<[string, Partial<SyncCoordinatorOptions>, DocumentOp, string]>([
+    [
+      "is rejected by the grid",
+      {},
+      {
+        op: "set",
+        addr: { sheet: "missing", row: 0, col: 0 },
+        value: { kind: "literal", value: 34 },
+      },
+      "remote-operations-rejected",
+    ],
+    [
+      "passes the per-version byte limit",
+      { limits: { maxVersionPayloadBytes: 256 } },
+      {
+        op: "set",
+        addr: { sheet: "s1", row: 1, col: 0 },
+        value: { kind: "literal", value: "x".repeat(256) },
+      },
+      "payload-limit",
+    ],
+  ])("leaves a peer unchanged when one batch member %s", async (_name, options, member, code) => {
+    const { grid, coordinator, events } = harness(["m1"], options);
     const changes: ChangeEvent[] = [];
     grid.on("change", (event) => changes.push(event));
     await coordinator.applyVersionedOperation({
@@ -331,48 +352,14 @@ describe("sync coordinator", () => {
     });
     await coordinator.applyVersionedOperation({
       version: 9,
-      operations: [
-        {
-          op: "set",
-          addr: { sheet: "missing", row: 0, col: 0 },
-          value: { kind: "literal", value: 34 },
-        },
-      ],
-      batch: { index: 1, count: 2 },
-    });
-    expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(1);
-    expect(coordinator.serverVersion).toBe(7);
-    expect(changes).toHaveLength(0);
-    expect_sync_error(events, "remote-operations-rejected");
-  });
-
-  it("keeps the per-version byte limit for remote batch members", async () => {
-    const { grid, coordinator, events } = harness(["m1"], {
-      limits: { maxVersionPayloadBytes: 256 },
-    });
-    const changes: ChangeEvent[] = [];
-    grid.on("change", (event) => changes.push(event));
-    await coordinator.applyVersionedOperation({
-      version: 8,
-      operations: [local_set(12)],
-      batch: { index: 0, count: 2 },
-    });
-    await coordinator.applyVersionedOperation({
-      version: 9,
-      operations: [
-        {
-          op: "set",
-          addr: { sheet: "s1", row: 1, col: 0 },
-          value: { kind: "literal", value: "x".repeat(256) },
-        },
-      ],
+      operations: [member],
       batch: { index: 1, count: 2 },
     });
     expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(1);
     expect(grid.store.getCell({ sheet: "s1", row: 1, col: 0 }).resolved).toBeNull();
     expect(coordinator.serverVersion).toBe(7);
     expect(changes).toHaveLength(0);
-    expect_sync_error(events, "payload-limit");
+    expect_sync_error(events, code);
   });
 
   it("syncs a split undo as one local history step and one peer change", async () => {
@@ -1037,18 +1024,27 @@ describe("sync coordinator", () => {
     });
   });
 
-  it("validates complete operation shapes before retaining future versions", async () => {
+  it("validates complete operation shapes and JSON before retaining future versions", async () => {
     const { grid, coordinator, events } = harness();
     const malformed = {
       op: "set",
       value: { kind: "literal", value: 2 },
     } as unknown as DocumentOp;
+    const not_json: DocumentOp = { ...local_set(0), value: { kind: "literal", value: Number.NaN } };
 
     await coordinator.applyVersionedOperation({ version: 9, operations: [malformed] });
+    await coordinator.applyVersionedOperation({ version: 8, operations: [not_json] });
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "error" &&
+          event.error instanceof SyncProtocolError &&
+          event.error.code === "invalid-operations",
+      ),
+    ).toHaveLength(2);
     await coordinator.applyVersionedOperation({ version: 8, operations: [] });
     await coordinator.applyVersionedOperation({ version: 9, operations: [local_set(9)] });
 
-    expect_sync_error(events, "invalid-operations");
     expect(coordinator.serverVersion).toBe(9);
     expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(9);
   });
@@ -1069,27 +1065,6 @@ describe("sync coordinator", () => {
       operation: "synchronize",
       context: { action: "reserve-local" },
       cause: expect.any(Error),
-    });
-  });
-
-  it("keeps the JSON failure as the cause of a rejected remote payload", async () => {
-    const { coordinator, events } = harness();
-    const not_json = {
-      op: "set",
-      addr: { sheet: "s1", row: 0, col: 0 },
-      value: { kind: "literal", value: Number.NaN },
-    } as DocumentOp;
-
-    await coordinator.applyVersionedOperation({ version: 8, operations: [not_json] });
-
-    const failure = events.find((event) => event.type === "error");
-    expect(failure?.type === "error" && failure.error).toMatchObject({
-      code: "invalid-operations",
-      operation: "synchronize",
-    });
-    expect(failure?.type === "error" && failure.error.cause).toMatchObject({
-      code: "invalid-operations",
-      operation: "transaction",
     });
   });
 

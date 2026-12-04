@@ -25,9 +25,9 @@ impl CellStore {
     ///
     /// The mixed path folds the arguments in order into one running sum, so
     /// the additions happen in the same order as the accumulator's. Errors
-    /// follow the accumulator too: an error in a range, in a scalar or from
-    /// the cell limit returns at once; text that is not a number fails only
-    /// after every argument is read.
+    /// follow the accumulator too: an error in a range or in a scalar returns
+    /// at once; text that is not a number fails only after every argument is
+    /// read.
     #[inline(never)]
     pub(super) fn eval_sum_family(
         &self,
@@ -79,9 +79,7 @@ impl CellStore {
         let mut deferred = None;
         for arg in args {
             let result = match sum_scalar_or_range(arg, names, pass.shapes(names))? {
-                SumArg::Range(range) => self
-                    .fold_range(range, &mut fold, true, pass, depth)
-                    .map(|_| ()),
+                SumArg::Range(range) => self.fold_range(range, &mut fold, pass, depth).map(|_| ()),
                 SumArg::Scalar { reference } => {
                     let value = self.eval_ast(arg, sheet, pass, depth);
                     if let Value::Error(error) = value {
@@ -89,12 +87,12 @@ impl CellStore {
                     }
                     match aggregate_number(&value, reference) {
                         Ok(Some(number)) => fold.push_number(number),
-                        Ok(None) => fold.push_blank(),
+                        Ok(None) => {}
                         Err(error) => {
                             deferred.get_or_insert(error);
-                            fold.push_blank()
                         }
                     }
+                    Ok(())
                 }
             };
             if let Err(error) = result {
@@ -146,7 +144,7 @@ impl CellStore {
             return Value::Error(FormulaError::Value);
         };
         let folded = self
-            .fold_range(range, &mut fold, false, pass, depth)
+            .fold_range(range, &mut fold, pass, depth)
             .and_then(|literal_only| match fold.finish() {
                 Value::Number(sum) => Ok((sum, literal_only)),
                 Value::Error(error) => Err(error),
@@ -163,8 +161,7 @@ impl CellStore {
     }
 
     /// Folds `range` into `fold` in row-major order, with the checks and
-    /// errors of [`RangeReader`]. With `reserve`, the whole range must fit
-    /// under the cell limit before any cell is read, as for the accumulator.
+    /// errors of [`RangeReader`]. Nothing is copied, so no cell limit applies.
     ///
     /// Dense sources are read from their kind and payload arrays: a literal or
     /// empty cell needs no value, and only other cells are evaluated. Returns
@@ -173,15 +170,11 @@ impl CellStore {
         &self,
         range: CellRange,
         fold: &mut ReductionFold,
-        reserve: bool,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<bool, FormulaError> {
         let mut reader = RangeReader::new(self, range, depth)?;
         let (rows, cols) = reader.shape();
-        if reserve {
-            fold.reserve((rows as u64).saturating_mul(cols as u64))?;
-        }
 
         let data = &self.sheets[range.sheet as usize];
         let dense = data.cells.dense_sources();
@@ -227,13 +220,13 @@ impl CellStore {
             for col in col_start..col_start + cols {
                 let index = data.cells.idx(row, col);
                 match kinds[index] {
-                    KIND_EMPTY => fold.push_blank()?,
+                    KIND_EMPTY => {}
                     KIND_NUMBER => {
                         let number = payload_num(payloads[index]);
                         if !number.is_finite() {
                             return Err(FormulaError::Num);
                         }
-                        fold.push_number(number)?;
+                        fold.push_number(number);
                     }
                     kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
                         let value = literal_cell_value(&self.strings, kind, payloads[index]);
@@ -285,13 +278,13 @@ fn fold_paged_number_column(
     while start < column.end {
         let run = cells.run(start, column.end);
         let folded = match run.clean_sources()? {
-            ([], _) => Some(fold.push_blanks((run.end - run.start) as u64)),
+            ([], _) => Some(Ok(())),
             (kinds, payloads) => fold.push_number_column(kinds, payloads),
         };
         match folded {
             Some(Ok(())) => {}
             Some(Err(error)) => return Some(Err(error)),
-            // Only the cell limit is left to refuse a checked column.
+            // The first pass checked every kind, so no run is refused here.
             None => return Some(Err(FormulaError::Num)),
         }
         start = run.end;
