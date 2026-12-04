@@ -446,6 +446,10 @@ export class OverlayPainter {
   private last_auto_fill_target: SelRect | null = null;
   /** Excel's tip beside the dragged fill handle; made on the first drag. */
   private tip_element: HTMLDivElement | null = null;
+  /** The fill handle, outside the pool (see `paint_fill_handle`). */
+  private fill_handle_element: HTMLDivElement | null = null;
+  /** Whether this paint drew the fill handle. */
+  private fill_handle_painted = false;
   /** The Auto Fill Options button; made after the first fill. */
   private auto_fill_button: HTMLButtonElement | null = null;
 
@@ -573,6 +577,8 @@ export class OverlayPainter {
       this.paint_fill_preview(theme, sheet, contentTop, scrollLeft);
       this.paint_fill_handle(theme, contentTop, scrollLeft);
     }
+    if (!this.fill_handle_painted && this.fill_handle_element) this.fill_handle_element.hidden = true;
+    this.fill_handle_painted = false;
 
     this.paint_fill_tip();
     this.paint_auto_fill_button(theme, contentTop, scrollLeft, clientW, clientH);
@@ -1568,16 +1574,24 @@ export class OverlayPainter {
     const fill_handle = this.deps.fillHandleScreen(content_top, scroll_left);
     if (!fill_handle || this.deps.isEditing()) return;
 
-    const sq = this.acquire_rect(
-      fill_handle.x - 3,
-      fill_handle.y - 3,
-      6,
-      6,
-      theme.selectionBorder,
-      theme.selectionBorder,
-    );
-    sq.className = "sheetwrite-fill-handle";
-    sq.style.cursor = "crosshair";
+    // Its own element, moved only by `translate`: a pooled box changes its
+    // left and top as it is reused, and a handle that follows the selection
+    // must make no layout shift (and no layout). `translate` composes with
+    // the touch screen's `transform: scale(2)`.
+    let handle = this.fill_handle_element;
+    if (!handle) {
+      handle = document.createElement("div");
+      handle.className = "sheetwrite-fill-handle";
+      handle.style.cssText =
+        "position:absolute;left:0;top:0;width:6px;height:6px;box-sizing:border-box;pointer-events:none;cursor:crosshair;outline-offset:-1px;outline-width:1.5px;outline-style:solid";
+      this.overlay.appendChild(handle);
+      this.fill_handle_element = handle;
+    }
+    handle.hidden = false;
+    handle.style.background = theme.selectionBorder;
+    handle.style.outlineColor = theme.selectionBorder;
+    handle.style.translate = `${fill_handle.x - 3}px ${fill_handle.y - 3}px`;
+    this.fill_handle_painted = true;
   }
 
   /** Excel's tip beside the dragged fill handle: the value the last cell will get. */

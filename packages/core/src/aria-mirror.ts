@@ -150,6 +150,10 @@ export class AriaMirror {
   private focus_id = "";
   /** The captured view rows, ascending: frozen rows, then the scrolled ones. */
   private readonly row_keys: number[] = [];
+  /** Scratch of `update`'s column merge: each view's next column. */
+  private readonly col_cursors: number[] = [];
+  /** Each captured column's index in each view (-1 where the view lacks it), column-major. */
+  private readonly view_cols: number[] = [];
   private focus_row = -1;
   private focus_col = -1;
   private selected_row: number | null = null;
@@ -250,51 +254,84 @@ export class AriaMirror {
     if (key === this.key) return;
     this.key = key;
 
-    // The union of the views' rows and columns, ascending: frozen ones first.
-    const row_set = new Set<number>();
-    const col_set = new Set<number>();
-    for (const view of views) {
-      for (let row = view.rows.start; row < view.rows.end; row++) row_set.add(row);
-      for (const col of view.cols) col_set.add(col);
-    }
-    const rows = [...row_set].sort((a, b) => a - b);
-    const cols = [...col_set].sort((a, b) => a - b);
-
     const selection = this.selection();
-    const n_cols = cols.length;
-    const n_rows = rows.length;
     this.focus_row = focus?.row ?? -1;
     this.focus_col = focus?.col ?? -1;
     this.selected_column = selection?.kind === "column" ? selection.col : null;
     this.selected_row = selection?.kind === "row" ? selection.row : null;
-    this.row_keys.length = n_rows;
-    for (const [index, row] of rows.entries()) this.row_keys[index] = row;
-    this.cols.length = n_cols;
+
+    // The union of the views' rows, ascending: the frozen rows, then the
+    // scrolled ones. At most four ranges, so each step scans them all.
+    this.row_keys.length = 0;
+    for (let from = 0; ;) {
+      let start = Number.POSITIVE_INFINITY;
+      let end = from;
+      for (const view of views) {
+        const view_start = Math.max(view.rows.start, from);
+        if (view.rows.end > view_start && view_start < start) {
+          start = view_start;
+          end = view.rows.end;
+        }
+      }
+      if (start === Number.POSITIVE_INFINITY) break;
+      for (let row = start; row < end; row++) this.row_keys.push(row);
+      from = end;
+    }
+
+    // The union of the views' columns, ascending, merged from their sorted
+    // lists; `view_cols` keeps each view's index of each column (-1: none).
+    const n_views = views.length;
+    this.col_cursors.length = n_views;
+    this.col_cursors.fill(0);
+    this.cols.length = 0;
+    this.view_cols.length = 0;
+    for (;;) {
+      let col = Number.POSITIVE_INFINITY;
+      for (let view_index = 0; view_index < n_views; view_index++) {
+        const next = views[view_index]?.cols[this.col_cursors[view_index] ?? 0];
+        if (next !== undefined && next < col) col = next;
+      }
+      if (col === Number.POSITIVE_INFINITY) break;
+      this.cols.push(col);
+      for (let view_index = 0; view_index < n_views; view_index++) {
+        const cursor = this.col_cursors[view_index] ?? 0;
+        const taken = views[view_index]?.cols[cursor] === col;
+        this.view_cols.push(taken ? cursor : -1);
+        if (taken) this.col_cursors[view_index] = cursor + 1;
+      }
+    }
+
+    const n_cols = this.cols.length;
+    const n_rows = this.row_keys.length;
     this.header_texts.length = n_cols;
     this.columns.length = n_cols;
-    for (const [column_index, col] of cols.entries()) {
-      this.cols[column_index] = col;
+    let focus_col_shown = false;
+    for (const [column_index, col] of this.cols.entries()) {
       this.header_texts[column_index] = this.column_header(col);
       this.columns[column_index] = this.column(col);
+      if (col === this.focus_col) focus_col_shown = true;
     }
     // The active cell can lie outside the mirrored window (scrolled away, or
     // hidden); `aria-activedescendant` then names nothing rather than a
     // missing id.
-    const focus_shown = row_set.has(this.focus_row) && col_set.has(this.focus_col);
-    this.focus_id = focus_shown ? focus_id : "";
+    const focus_row_shown = views.some(
+      (view) => this.focus_row >= view.rows.start && this.focus_row < view.rows.end,
+    );
+    this.focus_id = focus_row_shown && focus_col_shown ? focus_id : "";
 
     const cells = n_rows * n_cols;
     this.cell_texts.length = cells;
     this.cell_descriptions.length = cells;
-    // Each view's column positions, to find a cell's value in the view that read it.
-    const view_columns = views.map((view) => new Map(view.cols.map((col, index) => [col, index])));
-    for (const [row_index, row] of rows.entries()) {
-      for (const [column_index, col] of cols.entries()) {
+    for (let row_index = 0; row_index < n_rows; row_index++) {
+      const row = this.row_keys[row_index] ?? -1;
+      for (let column_index = 0; column_index < n_cols; column_index++) {
         const index = row_index * n_cols + column_index;
         let text = "";
-        for (const [view_index, view] of views.entries()) {
-          const view_col = view_columns[view_index]?.get(col);
-          if (view_col === undefined || row < view.rows.start || row >= view.rows.end) continue;
+        // The first view that read this cell; panes do not overlap.
+        for (let view_index = 0; view_index < n_views; view_index++) {
+          const view = views[view_index];
+          const view_col = this.view_cols[column_index * n_views + view_index] ?? -1;
+          if (!view || view_col < 0 || row < view.rows.start || row >= view.rows.end) continue;
 
           const view_cell = (row - view.rows.start) * view.cols.length + view_col;
           const value = view.values[view_cell] ?? null;
@@ -313,7 +350,7 @@ export class AriaMirror {
           break;
         }
         this.cell_texts[index] = text;
-        this.cell_descriptions[index] = this.description_at(row, col);
+        this.cell_descriptions[index] = this.description_at(row, this.cols[column_index] ?? -1);
       }
     }
     this.content_pending = true;
