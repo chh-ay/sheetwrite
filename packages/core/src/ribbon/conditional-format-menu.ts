@@ -11,7 +11,7 @@ import { ICON_SET_NAMES, iconCount, rulePicture } from "../conditional-format-pi
 import { ruleOverAreas } from "../conditional-format.js";
 import type * as RulesDialogs from "../conditional-rules-dialog.js";
 import type { RuleType, RulesDialogContext, ValuesStyle } from "../conditional-rules-dialog.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
 import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
 import { selectionCell } from "../selection.js";
@@ -107,10 +107,11 @@ function dialog_item(
     keyTip: key_tip,
     run: async (grid) => {
       const host = dialogHostOf(grid);
+      const code = dialogCodeOf(grid);
       const target = selection_target(grid);
-      if (host === undefined || target === null) return;
-      const dialogs = await import("../conditional-format-dialog.js");
-      const answer = await dialogs.ruleDialog(host, spec);
+      if (host === undefined || code === undefined || target === null) return;
+      const rules = await import("../conditional-format-dialog.js");
+      const answer = await rules.ruleDialog(code, host, spec);
       if (answer === null) return;
       add_rule(grid, target, build(answer.values, answer.choice, target), answer.style);
     },
@@ -368,10 +369,12 @@ const CLEAR_ITEMS: readonly RibbonMenuItem[] = [
 /** What New Rule and Manage Rules work on: the active sheet's rules and the selection. */
 function rules_context(grid: Grid): RulesDialogContext | null {
   const host = dialogHostOf(grid);
+  const code = dialogCodeOf(grid);
   const target = selection_target(grid);
-  if (host === undefined || target === null) return null;
+  if (host === undefined || code === undefined || target === null) return null;
   return {
     host,
+    code,
     sheet: grid.getActiveSheet(),
     sheets: grid.store.getWorkbook().sheets,
     selection: target.areas,

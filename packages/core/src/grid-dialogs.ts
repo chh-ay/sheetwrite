@@ -1,4 +1,7 @@
+import type * as DialogFields from "./dialog-fields.js";
+import type * as DialogCode from "./dialog.js";
 import type { DialogHost } from "./dialog.js";
+import type * as FormatCells from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
 import type { WorkbookTable } from "./types/table.js";
@@ -49,6 +52,33 @@ export function dialogHostOf(grid: Grid): DialogHost | undefined {
  */
 export function gridAlert(grid: Grid, title: string, message: string): void {
   alerts.get(grid)?.(title, message);
+}
+
+/**
+ * How a grid loads the dialog code, for a lazy chunk that builds dialogs of
+ * its own (the conditional-format rule dialogs). The grid's loads keep the
+ * code in the chunks the grid's own dialogs use, in every bundler; a load
+ * from the lazy chunk would make bundlers copy it into every dialog's chunk.
+ */
+export interface DialogCodeLoads {
+  /** `dialog.ts`: the dialog shell. */
+  readonly dialogs: () => Promise<typeof DialogCode>;
+  /** `dialog-fields.ts`: the controls dialogs share. */
+  readonly fields: () => Promise<typeof DialogFields>;
+  /** `format-cells.ts`: Format Cells, for a rule's format. */
+  readonly formatCells: () => Promise<typeof FormatCells>;
+}
+
+/** Each grid's dialog code loads; see {@link DialogCodeLoads}. */
+const dialog_code = new WeakMap<Grid, DialogCodeLoads>();
+
+export function registerDialogCode(grid: Grid, loads: DialogCodeLoads): void {
+  dialog_code.set(grid, loads);
+}
+
+/** `grid`'s dialog code loads; undefined for a grid that registered none. */
+export function dialogCodeOf(grid: Grid): DialogCodeLoads | undefined {
+  return dialog_code.get(grid);
 }
 
 export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {

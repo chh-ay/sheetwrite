@@ -2,12 +2,16 @@
 // Formatting › Highlight Cells Rules and Top/Bottom Rules open: a prompt, the
 // value boxes or a choice, and "with" one of Excel's preset formats or a
 // Custom Format… from Format Cells. They load with the first one opened.
+//
+// The dialog code and Format Cells are the grid's (`dialogCodeOf`,
+// grid-dialogs.ts), never static imports: those would put the shared dialog
+// code into this chunk too, and bundlers would then copy it into every
+// dialog's own.
 
 import type { BorderEdits } from "./border-edits.js";
-import { dialogField, dialogTextBox } from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
-import { formatCellsDialog } from "./format-cells.js";
+import type { DialogCodeLoads } from "./grid-dialogs.js";
 import type { CellBorders, CellStyle } from "./types/cell.js";
 
 /**
@@ -36,11 +40,13 @@ export function nestedDialogHost(
  * null on Cancel.
  */
 export async function ruleFormatDialog(
+  code: DialogCodeLoads,
   host: DialogHost,
   style: CellStyle,
 ): Promise<CellStyle | null> {
   const theme = host.theme();
-  const change = await formatCellsDialog(host, {
+  const format = await code.formatCells();
+  const change = await format.formatCellsDialog(host, {
     style,
     sample: 1234.5,
     font: theme.font,
@@ -60,6 +66,17 @@ function with_border_edits(style: CellStyle, edits: BorderEdits | null): CellSty
   }
   const { border: _old, ...rest } = style;
   return Object.keys(border).length === 0 ? rest : { ...rest, border };
+}
+
+/** A label over its control, as `dialogField` (dialog-fields.ts) draws it. */
+function labelled(label: string, control: HTMLElement): HTMLLabelElement {
+  const wrapper = document.createElement("label");
+  wrapper.className = "sheetwrite-dialog-field";
+  const text = document.createElement("span");
+  text.className = "sheetwrite-dialog-label";
+  text.textContent = label;
+  wrapper.append(text, control);
+  return wrapper;
 }
 
 /** One value box of a rule dialog. */
@@ -110,14 +127,17 @@ const PRESETS: readonly (readonly [string, CellStyle])[] = [
 const MAX_VALUE_LENGTH = 8_192;
 
 /**
- * Open the dialog `spec` describes. It resolves to the boxes' values, the
- * choice and the format, or to null on Cancel. OK keeps the dialog open
- * while a box is empty or a rank is out of range, with Excel's message.
+ * Open the dialog `spec` describes with the grid's dialog code `dialogs`. It
+ * resolves to the boxes' values, the choice and the format, or to null on
+ * Cancel. OK keeps the dialog open while a box is empty or a rank is out of
+ * range, with Excel's message.
  */
 export async function ruleDialog(
+  code: DialogCodeLoads,
   host: DialogHost,
   spec: RuleDialogSpec,
 ): Promise<RuleDialogResult | null> {
+  const dialogs = await code.dialogs();
   const body = document.createElement("div");
   const prompt = document.createElement("p");
   prompt.className = "sheetwrite-dialog-message";
@@ -127,16 +147,19 @@ export async function ruleDialog(
   const row = document.createElement("div");
   row.className = "sheetwrite-dialog-row";
   const boxes = spec.values.map((field) => {
-    const box = dialogTextBox(field.value, MAX_VALUE_LENGTH) as HTMLInputElement;
+    const box = document.createElement("input");
+    box.className = "sheetwrite-dialog-control sheetwrite-input";
+    box.maxLength = MAX_VALUE_LENGTH;
+    box.value = field.value;
     if (field.max !== undefined) {
       box.inputMode = "numeric";
       box.setAttribute("aria-valuemin", "1");
       box.setAttribute("aria-valuemax", String(field.max));
     }
-    const labelled = dialogField(field.label, box);
+    const wrapper = labelled(field.label, box);
     if (field.label === "") box.setAttribute("aria-label", spec.prompt);
-    if (field.suffix !== undefined) labelled.append(field.suffix);
-    row.append(labelled);
+    if (field.suffix !== undefined) wrapper.append(field.suffix);
+    row.append(wrapper);
     return { field, box };
   });
   const choice =
@@ -153,7 +176,7 @@ export async function ruleDialog(
     ],
     "0",
   );
-  row.append(dialogField(spec.with ?? "with", preset));
+  row.append(labelled(spec.with ?? "with", preset));
   // Custom Format… opens Format Cells; Cancel there goes back to the last pick.
   const closers = new Set<() => void>();
   let custom: CellStyle | null = null;
@@ -164,7 +187,7 @@ export async function ruleDialog(
       return;
     }
     const inner = nestedDialogHost(host, closers, () => preset.focus());
-    void ruleFormatDialog(inner, custom ?? {}).then((style) => {
+    void ruleFormatDialog(code, inner, custom ?? {}).then((style) => {
       if (style === null) preset.value = last;
       else {
         custom = style;
@@ -192,7 +215,7 @@ export async function ruleDialog(
     return null;
   };
 
-  const dialog = openDialog(host, {
+  const dialog = dialogs.openDialog(host, {
     title: spec.title,
     body,
     buttons: [
