@@ -26,7 +26,7 @@ permissions:
 env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.12.1"
-  RUST_VERSION: "1.99.0"
+  RUST_VERSION: "1.100.1"
   WASM_TARGET: "wasm32-unknown-unknown"
   MBX_GC_MAX_TOTAL_SIZE: "4GiB"
   MBX_LEARNED_INCREMENTAL: "0"

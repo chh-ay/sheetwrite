@@ -6,12 +6,17 @@
  */
 
 import { cellA1 } from "./a1.js";
-import { type CellCommandsHost, insertShift, SHIFT_OFF_SHEET } from "./cell-commands.js";
+import {
+  type CellCommandsHost,
+  insertShift,
+  SHIFT_OFF_SHEET,
+  selectedRegion,
+} from "./cell-commands.js";
 import { dialogCheckbox, dialogField, dialogTextBox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { formulaNameKey } from "./name-key.js";
 import { parseRangeText } from "./panels/range-text.js";
-import { currentRegion, looksLikeHeader } from "./sort-target.js";
+import { looksLikeHeader } from "./sort-target.js";
 import { EMPTY_TABLE_AUTO_FILTER } from "./store/autofilter.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { Range } from "./types/coordinates.js";
@@ -43,33 +48,6 @@ const MAX_REFERENCE = 255;
 /** SUBTOTAL's sum and count of the shown rows, as Excel's total row writes them. */
 const SUBTOTAL_SUM = 109;
 const SUBTOTAL_COUNT = 103;
-
-/**
- * The range Excel's Create Table starts with: the selected range, or the
- * current region around the active cell, or the active cell alone.
- */
-function initial_range(host: CellCommandsHost): Range | null {
-  const rect = host.rect();
-  const deps = host.style;
-  if (rect === null) return null;
-  const sheet = deps.activeSheet();
-  const r0 = deps.toDataRow(rect.r0);
-  const r1 = deps.toDataRow(rect.r1);
-  if (rect.r0 !== rect.r1 || rect.c0 !== rect.c1) {
-    return {
-      sheet,
-      start: { row: Math.min(r0, r1), col: rect.c0 },
-      end: { row: Math.max(r0, r1), col: rect.c1 },
-    };
-  }
-  const focus = deps.selection().focusCell;
-  const addr = {
-    sheet,
-    row: deps.toDataRow(focus?.row ?? rect.r0),
-    col: focus?.col ?? rect.c0,
-  };
-  return currentRegion(deps.store, addr) ?? { sheet, start: addr, end: addr };
-}
 
 /** Excel's own form of a range on the active sheet: `=$A$1:$C$9`. */
 function reference_text(range: Range): string {
@@ -310,7 +288,7 @@ export async function createTableCommand(
 ): Promise<void> {
   const { cells } = host;
   if (cells.style.readOnly()) return;
-  const range = initial_range(cells);
+  const range = selectedRegion(cells);
   if (range === null) return;
   const answer = await range_dialog(host.dialogs, cells, range, {
     title: TITLE,

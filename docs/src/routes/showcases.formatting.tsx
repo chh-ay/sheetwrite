@@ -10,6 +10,7 @@ import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 import FormattingSnippet from "../showcases/snippets/formatting.mdx";
 import FormattingSnippetSource from "../showcases/snippets/formatting.mdx?source";
+import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
 import stylesheet from "../styles/showcases/formatting.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
@@ -98,13 +99,29 @@ function FormattingShowcase() {
         guide={{ href: "/docs/features/formatting/styles/", label: "Read the styling guide" }}
         id="formatting"
         stage={
-          <Island
-            component={FormattingStage}
-            name="showcase-formatting"
-            props={{
-              formats: FORMAT_OPTIONS.map((option) => ({ label: option.label, code: option.code })),
-            }}
-          />
+          <>
+            <Island
+              component={FormattingStage}
+              name="showcase-formatting"
+              props={{
+                formats: FORMAT_OPTIONS.map((option) => ({
+                  label: option.label,
+                  code: option.code,
+                })),
+              }}
+            />
+            <Island
+              component={ExcelDownload}
+              hydrate="visible"
+              name="showcase-excel-download"
+              props={{
+                filename: "sheetwrite-formatting.xlsx",
+                opens:
+                  "Excel shows the budget with its fonts, fills, borders, alignment and number formats, and the negative-variance fill as a conditional format.",
+                check: "showcase-download-formatting",
+              }}
+            />
+          </>
         }
         task="Shape the type of an operating budget, make its numbers legible, then prove the workbook keeps its formatting through XLSX."
         title="Formatting and number formats"
