@@ -266,14 +266,14 @@ describe("object layer editing", () => {
     frame.focus();
 
     press(frame, "F10", true);
-    expect(menu_rows(grid)).toEqual(["editChart", "deleteChart"]);
+    expect(menu_rows(grid)).toEqual(["editChart", "formatChartArea", "deleteChart"]);
     const focused = document.activeElement;
     if (!(focused instanceof HTMLElement)) throw new Error("expected a focused menu row");
     focused.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expectSame(document.activeElement, frame);
 
     press(frame, "ContextMenu");
-    expect(menu_rows(grid)).toEqual(["editChart", "deleteChart"]);
+    expect(menu_rows(grid)).toEqual(["editChart", "formatChartArea", "deleteChart"]);
   });
 
   it("emits chart-activate on Enter and returns focus to the grid on Escape", () => {

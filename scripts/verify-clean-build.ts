@@ -20,16 +20,10 @@ interface PackageManifest {
 const GENERATED_OUTPUTS = [
   "packages/wasm/pkg",
   "packages/wasm/target",
-  "packages/wasm/target-analysis",
+  "packages/wasm/pkg-full",
+  "packages/wasm/pkg-split",
   "packages/wasm/pkg-history",
   "packages/wasm/history/target",
-  "packages/formulas/pkg",
-  "packages/formulas/loader.mjs",
-  "packages/formulas/loader-browser.mjs",
-  "packages/formulas/loader-node.mjs",
-  "packages/formulas/loader-state.mjs",
-  "packages/formulas/cell-blocks.mjs",
-  "packages/formulas/formula-batches.mjs",
   "packages/queries/pkg",
   "packages/queries/engine/target",
   "packages/queries/dist",
@@ -58,7 +52,6 @@ const GENERATED_OUTPUTS = [
 
 const RUNTIME_ENTRY_PATHS = [
   "./packages/wasm/loader-node.mjs",
-  "./packages/formulas/loader-node.mjs",
   "./packages/core/dist/index.js",
   "./packages/xlsx/dist/index.js",
   "./packages/charts/dist/index.js",

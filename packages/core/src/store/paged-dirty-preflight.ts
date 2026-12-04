@@ -1,3 +1,5 @@
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { consumeSourceSnapshot } from "../reference.js";
 import type {
   BoundaryResourceAccounting,
@@ -17,7 +19,6 @@ import {
   patchSheetId,
 } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import type { RecomputingCellStore } from "./wasm-contract.js";
 import { CELL_STATE_LOCAL_EDIT } from "./wire-tags.js";
 
 export interface PagedDirtyPreflightStats {
@@ -58,7 +59,7 @@ function parse_cell_key(key: string): CellAddress {
 /** Simulates paged dirty-cell and reference admission before a transaction mutates the store. */
 export class PagedDirtyPreflight {
   constructor(
-    private wasm: RecomputingCellStore,
+    private wasm: CellStore,
     private readonly sheets: SheetRegistry,
     private readonly sheetIdsByHandle: readonly SheetId[],
     private readonly stats: PagedDirtyPreflightStats,
@@ -67,7 +68,7 @@ export class PagedDirtyPreflight {
     private readonly referenceSimulationLimit: number,
   ) {}
 
-  replaceEngine(wasm: RecomputingCellStore): void {
+  replaceEngine(wasm: CellStore): void {
     this.wasm = wasm;
   }
 

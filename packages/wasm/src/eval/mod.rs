@@ -84,7 +84,7 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-use functions::{apply_func, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
@@ -2235,6 +2235,9 @@ impl CellStore {
 
         #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
+            if !analysis::resident(id) {
+                return Value::Error(FormulaError::Loading);
+            }
             let family = analysis::family(id);
             if let Some(hooks) = &family.array {
                 if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
@@ -2549,7 +2552,7 @@ impl CellStore {
             }
         }
 
-        apply_func(func, &values)
+        apply_func_inline(func, &values)
     }
 
     /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in `eval_func`.

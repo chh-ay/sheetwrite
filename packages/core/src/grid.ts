@@ -55,7 +55,7 @@ import {
   isEngineLoaded as isLoaded,
   loadEngine,
   onEngineFailure,
-  type SheetwriteEngine,
+  type EngineOptions,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -103,6 +103,8 @@ import {
   pivotDoubleClickAt,
   pivotEntryAt,
   pivotReferenceAt,
+  showChartElements,
+  showFormatChart,
   showPivotFields,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
@@ -465,8 +467,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
  * and the add-ons it installs.
  */
 export interface InitSheetwriteOptions {
-  /** Engine module; defaults to `@sheetwrite/wasm`. Pass `@sheetwrite/formulas` for the full engine. */
-  engine?: SheetwriteEngine;
+  /** Which engine families load with the engine; see {@link EngineOptions}. */
+  engine?: EngineOptions;
   /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
   source?: BufferSource | URL | string | Request | WebAssembly.Module;
   /**
@@ -483,18 +485,19 @@ export interface InitSheetwriteOptions {
 let addons: AddonRegistry | undefined;
 
 /**
- * Load one WASM engine and install add-ons before `createGrid`.
+ * Load the WASM engine and install add-ons before `createGrid`. Every
+ * function and pivot table computes; a family of functions loads when a
+ * formula first needs it, unless `engine.preload` names it.
  *
  * @example
  * ```ts
  * import { chartsAddon } from "@sheetwrite/charts";
  * import { initSheetwrite } from "@sheetwrite/core";
- * import * as formulas from "@sheetwrite/formulas";
  * import { xlsxAddon } from "@sheetwrite/xlsx";
  *
- * await initSheetwrite({ engine: formulas, addons: [chartsAddon(), xlsxAddon()] });
+ * await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
  * ```
- * @see /docs/start/choose-an-engine/
+ * @see /docs/start/engine-families/
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
@@ -630,7 +633,7 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
       "create-grid",
       errorMessage(
         "grid-engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm or @sheetwrite/formulas does not initialize core.",
+        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
       ),
     );
   }
@@ -1592,6 +1595,7 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      onElements: (chart, anchor) => showChartElements(this, chart, anchor),
       onContextMenu: (chart, client_x, client_y) =>
         this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
       isHistoryShortcut: (event) => {
@@ -3655,11 +3659,11 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.committedPatches = 0;
   }
 
-  getRuntimeResourceSnapshot(
+  async getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot {
+  ): Promise<RuntimeResourceSnapshot> {
     if (!this.loadable) {
       throw new SheetwriteError(
         "unavailable",
@@ -3670,7 +3674,7 @@ export class GridImpl implements Grid {
         ),
       );
     }
-    const store = this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
+    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
     return createRuntimeResourceSnapshot({
       operation,
       phase,
@@ -5014,6 +5018,13 @@ export class GridImpl implements Grid {
     else this.pending_chart = id;
   }
 
+  getSelectedChart(): ChartRef | null {
+    if (this.object_layer) return this.object_layer.selected;
+    return this.pending_chart === null
+      ? null
+      : { sheet: this.active_sheet, id: this.pending_chart };
+  }
+
   /**
    * A chart's right-click menu. Edit chart does what Enter does; a read-only
    * grid can open the chart's panel but not delete the chart.
@@ -5027,6 +5038,13 @@ export class GridImpl implements Grid {
         onClick: () => {
           for (const fn of this.listeners["chart-activate"]) fn(chart);
         },
+      },
+      {
+        id: "formatChartArea",
+        label: "Format Chart Area…",
+        icon: "formatChartArea",
+        visible: () => !this.read_only,
+        onClick: () => showFormatChart(this, chart),
       },
       { action: "separator" },
       {

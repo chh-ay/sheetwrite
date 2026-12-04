@@ -1,10 +1,16 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { validateBundlerEvidence, validateComparableAttribution } from "./size-bundler-evidence.js";
 import { classifyPackedPath, summarizePack } from "./size-install.js";
 import {
   BUNDLER_SOURCE_MAP_MODE,
   capturePublishedRelease,
+  ENGINE_FIRST_LOAD_FILES,
+  engineBudgetFailures,
+  measureEngineModules,
   SIZE_PROTOCOL_VERSION,
 } from "./size-report.js";
 
@@ -87,11 +93,15 @@ const VITE_ROLES = [
   "chrome-async",
 ];
 
+/** One engine family module, which every bundler emits as a lazy asset. */
+const FAMILY_ASSET = asset("engine-families-async", "wasm", "dist/stats-any-hash.wasm");
+
 function comparable(bundler: "next" | "vite", overrides: Record<string, unknown> = {}) {
   const roles = bundler === "next" ? ["core-initial"] : VITE_ROLES;
   const assets = [
     ...roles.map((role) => asset(role)),
     asset("core-initial", "wasm", "dist/runtime.wasm"),
+    FAMILY_ASSET,
   ];
   return validateBundlerEvidence(evidence(assets, bundler, overrides));
 }
@@ -130,17 +140,33 @@ describe("manifest ownership", () => {
     ["a duplicate asset", [core, worker, ribbon, wasm, core], "duplicate asset"],
     [
       "a worker leaked into an initial entry",
-      [core, { ...worker, roles: ["core-initial", "worker-async"] }, ribbon, wasm],
+      [core, { ...worker, roles: ["core-initial", "worker-async"] }, ribbon, wasm, FAMILY_ASSET],
       "leaked into an initial entry",
     ],
     [
       "an unclassified asset",
-      [{ ...core, owner: "unclassified" }, worker, ribbon, wasm],
+      [{ ...core, owner: "unclassified" }, worker, ribbon, wasm, FAMILY_ASSET],
       "missing path, kind, owner, or roles",
     ],
     [
       "a lazy chunk leaked into an initial entry",
-      [core, worker, { ...ribbon, roles: ["chrome-async", "core-initial"] }, wasm],
+      [core, worker, { ...ribbon, roles: ["chrome-async", "core-initial"] }, wasm, FAMILY_ASSET],
+      "leaked into an initial entry",
+    ],
+    [
+      "a missing engine family module",
+      [core, worker, ribbon, wasm],
+      "missing required engine-families-async",
+    ],
+    [
+      "an engine family module in an initial entry",
+      [
+        core,
+        worker,
+        ribbon,
+        wasm,
+        { ...FAMILY_ASSET, roles: ["core-initial", "engine-families-async"] },
+      ],
       "leaked into an initial entry",
     ],
   ])("rejects %s", (_label, assets, message) => {
@@ -199,7 +225,7 @@ describe("published release capture", () => {
       log: () => {},
     });
     expect(waits).toEqual([10_000, 20_000]);
-    expect(release.metrics["package.@sheetwrite/formulas.tarballBytes"]?.actual).toBe(5);
+    expect(release.metrics["package.@sheetwrite/wasm.tarballBytes"]?.actual).toBe(5);
   });
 
   it("fails when the version stays missing", async () => {
@@ -225,5 +251,63 @@ describe("published release capture", () => {
       log: () => {},
     });
     await expect(capture).rejects.toThrow("Published package not found");
+  });
+});
+
+describe("engine module budgets", () => {
+  const roots: string[] = [];
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  /** An unpacked engine package with the primary, the first-load glue and two families. */
+  async function engine_package(): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "sheetwrite-engine-budgets-"));
+    roots.push(root);
+    await mkdir(join(root, "pkg/families"), { recursive: true });
+    for (const path of [
+      ...ENGINE_FIRST_LOAD_FILES,
+      "pkg/families/lambda.wasm",
+      "pkg/families/text.wasm",
+    ]) {
+      await writeFile(join(root, path), path.repeat(40));
+    }
+    return root;
+  }
+
+  it("budgets the primary, each family and the first load, and fails the module over its budget", async () => {
+    const root = await engine_package();
+    const roomy = 1_000_000;
+    const engine = await measureEngineModules(root, {
+      firstLoadBrotliBytes: roomy,
+      modules: { primary: roomy, lambda: roomy, text: 1 },
+    });
+
+    expect(engine.modules.map((entry) => [entry.name, entry.path])).toEqual([
+      ["primary", "pkg/sheetwrite_wasm_bg.wasm"],
+      ["lambda", "pkg/families/lambda.wasm"],
+      ["text", "pkg/families/text.wasm"],
+    ]);
+    expect(engineBudgetFailures(engine)).toEqual([
+      expect.stringMatching(/^Engine text is \d+ Brotli bytes, over its budget of 1$/),
+    ]);
+    const exact = { ...engine.firstLoad, budgetBytes: engine.firstLoad.brotliBytes };
+    expect(engineBudgetFailures({ modules: [], firstLoad: exact })).toEqual([]);
+    expect(
+      engineBudgetFailures({
+        modules: [],
+        firstLoad: { ...exact, budgetBytes: exact.brotliBytes - 1 },
+      }),
+    ).toEqual([expect.stringContaining("Engine first load")]);
+  });
+
+  it("rejects a family without a budget and a budget without a family", async () => {
+    const root = await engine_package();
+    const measure = measureEngineModules(root, {
+      firstLoadBrotliBytes: 1,
+      modules: { primary: 1, lambda: 1, pivot: 1 },
+    });
+
+    await expect(measure).rejects.toThrow("no budget: text; no module: pivot");
   });
 });

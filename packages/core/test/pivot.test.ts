@@ -545,7 +545,7 @@ describe("pivot collaboration", () => {
     const sender_sync = new SyncCoordinator(sender, adapter, options);
     const peer_sync = new SyncCoordinator(peer, adapter, options);
     try {
-      const pivot = range_pivot({ savedOutput: { rows: 1, cols: 2, cells: ["Excel", 44] } });
+      const pivot = range_pivot();
       expect(
         sender.applyTransaction({ patches: [{ op: "setPivot", sheet: "report", pivot }] }).status,
       ).toBe("applied");
@@ -564,7 +564,9 @@ describe("pivot collaboration", () => {
         await peer_sync.applyVersionedOperation(version);
       }
       expect(peer.getPivots()).toEqual([pivot]);
-      expect(peer.getPivotResult("report", pivot.id)?.cells).toEqual(["Excel", 44]);
+      expect(peer.getPivotResult("report", pivot.id)).toEqual(
+        sender.getPivotResult("report", pivot.id),
+      );
     } finally {
       sender_sync.destroy();
       peer_sync.destroy();
@@ -572,103 +574,7 @@ describe("pivot collaboration", () => {
   });
 });
 
-describe("pivot engine boundary on the default engine", () => {
-  it("installs saved values as read-only calculated output and re-syncs them after transfer", async () => {
-    const pivot = range_pivot({
-      savedOutput: { rows: 2, cols: 2, cells: ["Excel 🧮", true, 20, 30] },
-    });
-    const store = new SheetwriteStore(structuredClone(workbook([pivot])));
-    const addr = { sheet: "report", row: 3, col: 2 };
-    try {
-      const initial = store.exportSnapshot();
-      expect(store.getPivotResult("report", pivot.id)?.status).toBe("saved");
-      expect(
-        Array.from(store.getDataWindow("report", { start: 2, end: 4 }, [1, 2]).values),
-      ).toEqual(pivot.savedOutput?.cells ?? []);
-      expect(store.getCell(addr).resolved).toBe(30);
-      expect(
-        store.applyTransaction({
-          patches: [
-            {
-              op: "set",
-              addr,
-              value: { kind: "literal", value: 99 },
-            },
-          ],
-        }).status,
-      ).toBe("rejected");
-      const clone = store.getPivots("report");
-      clone[0]?.savedOutput?.cells.splice(0, 1, "changed");
-      expect(store.exportSnapshot()).toEqual(initial);
-      expect(
-        store.applyTransaction({
-          patches: [
-            {
-              op: "set",
-              addr: { sheet: "report", row: 9, col: 0 },
-              value: { kind: "formula", src: "=SUM(B4:C4)" },
-            },
-          ],
-        }).status,
-      ).toBe("applied");
-      expect(store.getCell({ sheet: "report", row: 9, col: 0 }).resolved).toBe(50);
-      const before = store.exportSnapshot();
-      await releaseEngineMemory();
-      expect(store.exportSnapshot()).toEqual(before);
-      expect(store.getCell(addr).resolved).toBe(30);
-      expect(store.getCell({ sheet: "report", row: 9, col: 0 }).resolved).toBe(50);
-      expect(store.setPivot(pivot).status).toBe("applied");
-      expect(store.getPivots("report")[0]?.savedOutput).toBeUndefined();
-      expect(store.getPivotResult("report", pivot.id)?.status).toBe("unavailable");
-      expect(store.getCell(addr).resolved).toBeNull();
-    } finally {
-      store.dispose();
-    }
-  });
-
-  it("reports a saved output collision and retries when its source blocker is cleared", () => {
-    const pivot = range_pivot({ savedOutput: { rows: 2, cols: 2, cells: ["Excel", 10, 20, 30] } });
-    const input = structuredClone(workbook([pivot]));
-    const store = new SheetwriteStore(input);
-    const addr = { sheet: "report", row: 3, col: 2 };
-    try {
-      expect(
-        store.applyTransaction(
-          {
-            patches: [
-              {
-                op: "set",
-                addr,
-                value: { kind: "literal", value: 7 },
-              },
-            ],
-          },
-          { source: "remote" },
-        ).status,
-      ).toBe("applied");
-      expect(store.getCell({ sheet: "report", ...pivot.anchor }).resolved).toBe("#SPILL!");
-      expect(store.getCell(addr).resolved).toBe(7);
-      expect(store.getPivotResult("report", pivot.id)).toMatchObject({
-        status: "error",
-        error: "#SPILL!",
-      });
-      expect(
-        store.applyTransaction({
-          patches: [
-            {
-              op: "clearRange",
-              range: { sheet: "report", start: addr, end: addr },
-            },
-          ],
-        }).status,
-      ).toBe("applied");
-      expect(store.getCell(addr).resolved).toBe(30);
-      expect(store.getPivotResult("report", pivot.id)?.status).toBe("saved");
-    } finally {
-      store.dispose();
-    }
-  });
-
+describe("pivot engine boundary", () => {
   it("validates saved scalar counts, resource limits and sheet bounds", () => {
     for (const [saved_output, path, code] of [
       [{ rows: 2, cols: 2, cells: [1] }, "cells", "invalid-value"],
@@ -702,26 +608,16 @@ describe("pivot engine boundary on the default engine", () => {
     ).toBe(true);
   });
 
-  it("keeps definitions across engine memory release and reports results as unavailable", async () => {
+  it("keeps definitions and output across engine memory release", async () => {
     const store = new SheetwriteStore(structuredClone(workbook([range_pivot()])));
     try {
       const before = store.exportSnapshot();
+      const result = store.getPivotResult("report", "p-range");
       await releaseEngineMemory();
       expect(store.exportSnapshot()).toEqual(before);
       expect(store.getPivots("report")).toEqual([range_pivot()]);
-
-      expect(store.getPivotResult("report", "p-range")).toEqual({
-        status: "unavailable",
-        anchor: { sheet: "report", row: 2, col: 1 },
-        rows: 0,
-        cols: 0,
-        headerRows: 0,
-        pageRows: 0,
-        labelCols: 0,
-        cells: [],
-      });
+      expect(store.getPivotResult("report", "p-range")).toEqual(result);
       expect(store.getPivotResult("report", "p-missing")).toBeNull();
-      expect(store.getPivotFields("report", "p-range")).toEqual([]);
 
       // The store still accepts changes after the release.
       expect(store.removePivot("p-range").status).toBe("applied");
@@ -731,8 +627,21 @@ describe("pivot engine boundary on the default engine", () => {
     }
   });
 
+  it("keeps a saved output in the document without showing it", () => {
+    const pivot = range_pivot({ savedOutput: { rows: 1, cols: 1, cells: [999] } });
+    const store = new SheetwriteStore(structuredClone(workbook([pivot])));
+    try {
+      expect(store.getPivotResult("report", pivot.id)?.cells).not.toContain(999);
+      expect(store.getPivots("report")[0]?.savedOutput).toEqual(pivot.savedOutput);
+      expect(store.setPivot(pivot).status).toBe("applied");
+      expect(store.getPivots("report")[0]?.savedOutput).toBeUndefined();
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("accepts a write into a pivot's output when an earlier patch in the batch removes it", () => {
-    const pivot = range_pivot({ savedOutput: { rows: 2, cols: 2, cells: ["Excel", 10, 20, 30] } });
+    const pivot = range_pivot();
     const store = new SheetwriteStore(structuredClone(workbook([pivot])));
     const addr = { sheet: "report", row: 3, col: 2 };
     try {
@@ -749,24 +658,4 @@ describe("pivot engine boundary on the default engine", () => {
       store.dispose();
     }
   });
-});
-
-it("preserves full-engine pivot output through structural undo, transfer and write refusal", async () => {
-  // The full provider runs in the probe's own process (see its header), so the
-  // default-engine tests above stay independent of it.
-  const probe = Bun.spawn(
-    [
-      process.execPath,
-      "--preload",
-      "./test-setup.ts",
-      "./packages/core/test/pivot-engine-probe.ts",
-    ],
-    { cwd: new URL("../../..", import.meta.url).pathname, stdout: "pipe", stderr: "pipe" },
-  );
-  const [exit_code, stdout, stderr] = await Promise.all([
-    probe.exited,
-    new Response(probe.stdout).text(),
-    new Response(probe.stderr).text(),
-  ]);
-  expect({ exitCode: exit_code, stdout, stderr }).toEqual({ exitCode: 0, stdout: "", stderr: "" });
 });

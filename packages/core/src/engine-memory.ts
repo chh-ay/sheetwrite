@@ -4,6 +4,7 @@ import {
   hasCause,
   isEngineLoaded,
   isEngineTrap,
+  loadEngineFamilies,
   prepareEngineInstance,
   replaceEngineInstance,
   stopEngine,
@@ -62,6 +63,8 @@ export function releaseEngineMemory(): Promise<EngineMemoryReleaseReport> {
 }
 
 async function release(): Promise<EngineMemoryReleaseReport> {
+  // The memory family moves each store's state to the replacement.
+  await loadEngineFamilies(["memory"]);
   // Instantiation yields: a caller inside a synchronous transaction cannot cut
   // the engine over before that transaction and its listeners have returned.
   const replacement = await prepareEngineInstance();

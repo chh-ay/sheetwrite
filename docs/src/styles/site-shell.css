@@ -1019,8 +1019,7 @@ html:has(.sw-nav-dialog[open]) {
   .sw-prose .sw-formula-table details br {
     display: none;
   }
-  .sw-formula-filter input,
-  .sw-formula-filter__engine .sw-demo-select__trigger {
+  .sw-formula-filter input {
     min-height: var(--sw-target-coarse);
   }
   /* The field draws the border; the input inside it takes the field's
