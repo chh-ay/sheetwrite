@@ -875,7 +875,15 @@ export class DocumentController {
         const previous: WorkbookTablePatch = {};
         if (patch.patch.name !== undefined) previous.name = table.name;
         if (patch.patch.range !== undefined) previous.range = structuredClone(table.range);
-        if (patch.patch.columns !== undefined) previous.columns = structuredClone(table.columns);
+        // Turning the AutoFilter or the header row off drops the column
+        // filters (`dropInactiveTableFilters`), so undo puts them back.
+        if (
+          patch.patch.columns !== undefined ||
+          patch.patch.autoFilter === null ||
+          patch.patch.headerRow === false
+        ) {
+          previous.columns = structuredClone(table.columns);
+        }
         if (patch.patch.headerRow !== undefined) previous.headerRow = table.headerRow;
         if (patch.patch.totalsRow !== undefined) previous.totalsRow = table.totalsRow;
         if (patch.patch.style !== undefined) {

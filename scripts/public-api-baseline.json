@@ -352,7 +352,7 @@
     "@sheetwrite/core#.#WorkbookFont": "a9889a3c47c6",
     "@sheetwrite/core#.#WorkbookSnapshot": "76eb29ed26e7",
     "@sheetwrite/core#.#WorkbookTable": "e5be9655e850",
-    "@sheetwrite/core#.#WorkbookTableColumn": "b32ad95bcc5f",
+    "@sheetwrite/core#.#WorkbookTableColumn": "4d6b9f389648",
     "@sheetwrite/core#.#WorkbookTableId": "4834232feaae",
     "@sheetwrite/core#.#WorkbookTableNameIssueCode": "d9082d73ceae",
     "@sheetwrite/core#.#WorkbookTableNameValidationResult": "04c7602b6c85",

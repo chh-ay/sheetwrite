@@ -20,6 +20,7 @@ import type {
   CellValue,
   CellVerticalAlign,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition, ChartRef } from "./chart.js";
@@ -41,7 +42,6 @@ import type {
 import type {
   AddSheetInput,
   AutoFilter,
-  ColumnFilter,
   DataValidationRule,
   DocumentOp,
   MutationIssue,
@@ -432,18 +432,28 @@ export interface GridActions {
   showColumns(cols?: readonly number[]): void;
   /** Fit the given columns' widths to their content, or every column when none are given. */
   autoFitColumns(cols?: readonly number[]): void;
-  /** Remove the filter on the given column, or on the focus cell's column. */
+  /**
+   * Remove the filter on the given column, or on the focus cell's column: the
+   * column of the table at the focus cell, else of the sheet's AutoFilter.
+   */
   clearFilter(col?: number): void;
   /**
-   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. It
-   * turns off when the sheet has one; else it turns on for the table, the
-   * selected range or the current region around the focus cell, whose first row
-   * becomes the header.
+   * Turn the AutoFilter on or off, as Data › Filter (Ctrl+Shift+L) does. In a
+   * table it turns the table's own AutoFilter on or off. Elsewhere it turns
+   * off when the sheet has one; else it turns on for the selected range or
+   * the current region around the focus cell, whose first row becomes the
+   * header.
    */
   toggleAutoFilter(): void;
-  /** Data › Clear: remove every column filter of the sheet; the filter buttons stay. */
+  /**
+   * Data › Clear: remove every column filter of the table at the focus cell,
+   * else of the sheet; the filter buttons stay.
+   */
   clearFilters(): void;
-  /** Data › Reapply: filter again, after edits changed which rows match. */
+  /**
+   * Data › Reapply: filter the table at the focus cell, else the sheet, again,
+   * after edits changed which rows match.
+   */
   reapplyFilter(): void;
   /**
    * Filter the focus cell's column to the focus cell's value. This is Excel's

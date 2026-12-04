@@ -17,10 +17,11 @@ import { checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { type XmlElement, xmlAttribute, xmlChild, xmlChildren, xmlLocalName } from "./xml.js";
 
 /**
- * One filtered column. A value list holds the cells' display text, as the
- * file does; the assembly turns it into the cells' values.
+ * One filtered column, by its sheet column. A value list holds the cells'
+ * display text, as the file does; `columnFilters` turns it into the cells'
+ * values.
  */
-type ParsedFilterColumn =
+export type ParsedFilterColumn =
   | {
       readonly col: number;
       readonly kind: "values";
@@ -108,7 +109,11 @@ function parse_custom_filters(element: XmlElement): ColumnFilter | null {
   };
 }
 
-function parse_filter_column(element: XmlElement, col: number): ParsedFilterColumn | null {
+/**
+ * The filter of a worksheet or table `filterColumn` on sheet column `col`, or
+ * null when it has no Sheetwrite equivalent.
+ */
+export function parseFilterColumn(element: XmlElement, col: number): ParsedFilterColumn | null {
   const filters = xmlChild(element, "filters");
   if (filters) {
     if (xmlChildren(filters, "dateGroupItem").length > 0) return null;
@@ -169,7 +174,7 @@ export function parseAutoFilter(
     }
     seen.add(col);
 
-    const parsed = parse_filter_column(filter_column, col);
+    const parsed = parseFilterColumn(filter_column, col);
     if (parsed) {
       columns.push(parsed);
       continue;
@@ -184,16 +189,19 @@ export function parseAutoFilter(
 }
 
 /**
- * Row metadata without the hidden flag of rows in the AutoFilter's body.
- * Excel hides the rows its filter leaves out; they show again when the filter
- * clears, so they belong to the filter, not to the sheet's hidden rows.
+ * Row metadata without the hidden flag of rows in the body of an AutoFilter,
+ * each range's first row being its header. Excel hides the rows its filter
+ * leaves out; they show again when the filter clears, so they belong to the
+ * filter, not to the sheet's hidden rows.
  */
 export function rowMetaShownByFilter<Meta extends { readonly hidden?: boolean }>(
   rowMeta: readonly [number, Meta][],
-  range: CellRect,
+  ranges: readonly CellRect[],
 ): [number, Meta][] {
   return rowMeta.flatMap(([row, meta]): [number, Meta][] => {
-    if (!meta.hidden || row <= range.r0 || row > range.r1) return [[row, meta]];
+    if (!meta.hidden || !ranges.some((range) => row > range.r0 && row <= range.r1)) {
+      return [[row, meta]];
+    }
     const { hidden: _hidden, ...shown } = meta;
     return Object.keys(shown).length > 0 ? [[row, shown as Meta]] : [];
   });
@@ -219,18 +227,17 @@ function display_text(cell: SnapshotCell, column: Column | undefined): string | 
  * stops when the import is aborted.
  */
 function body_cells_by_column(
-  parsed: ParsedAutoFilter,
+  parsed_columns: readonly ParsedFilterColumn[],
   body: { start: number; end: number },
   cells: readonly SnapshotCell[],
   context: XlsxCodecContext,
 ): Map<number, SnapshotCell[]> {
   const by_column = new Map<number, SnapshotCell[]>();
-  for (const column of parsed.columns) if (column.kind === "values") by_column.set(column.col, []);
+  for (const column of parsed_columns) if (column.kind === "values") by_column.set(column.col, []);
   if (by_column.size === 0) return by_column;
 
-  for (let index = 0; index < cells.length; index++) {
+  for (const [index, cell] of cells.entries()) {
     if ((index & 4_095) === 0) checkAbort(context);
-    const cell = cells[index]!;
     if (cell.rowOffset < body.start || cell.rowOffset > body.end) continue;
     by_column.get(cell.colOffset)?.push(cell);
   }
@@ -268,6 +275,34 @@ function values_showing(
   }
   if (blanks) kept.push(null);
   return kept;
+}
+
+/**
+ * The column filters of `parsedColumns`, each by its sheet column, with value
+ * lists resolved against the cells of the body rows.
+ */
+export function columnFilters(
+  parsedColumns: readonly ParsedFilterColumn[],
+  body: { start: number; end: number },
+  cells: readonly SnapshotCell[],
+  columns: readonly Column[],
+  context: XlsxCodecContext,
+): [number, ColumnFilter][] {
+  const cells_by_column = body_cells_by_column(parsedColumns, body, cells, context);
+  return parsedColumns.map((column) => [
+    column.col,
+    column.kind === "filter"
+      ? column.filter
+      : {
+          kind: "values",
+          values: values_showing(
+            column.texts,
+            column.blanks,
+            cells_by_column.get(column.col) ?? [],
+            columns[column.col],
+          ),
+        },
+  ]);
 }
 
 /**
@@ -316,23 +351,12 @@ export function snapshotAutoFilter(
     };
   }
 
-  const body = { start: range.start.row + 1, end: range.end.row };
-  const cells_by_column = body_cells_by_column(parsed, body, cells, context);
-  const filters: [number, ColumnFilter][] = parsed.columns
-    .filter((column) => column.col <= c1)
-    .map((column) => [
-      column.col,
-      column.kind === "filter"
-        ? column.filter
-        : {
-            kind: "values",
-            values: values_showing(
-              column.texts,
-              column.blanks,
-              cells_by_column.get(column.col) ?? [],
-              columns[column.col],
-            ),
-          },
-    ]);
+  const filters = columnFilters(
+    parsed.columns.filter((column) => column.col <= c1),
+    { start: range.start.row + 1, end: range.end.row },
+    cells,
+    columns,
+    context,
+  );
   return { autoFilter: { range }, ...(filters.length > 0 ? { filters } : {}) };
 }

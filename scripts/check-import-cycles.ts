@@ -14,7 +14,12 @@ export interface ImportGraphIssue {
 }
 
 const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
-  "autofilter.ts": ["../date-serial.ts", "../types/document.ts"],
+  "autofilter.ts": [
+    "../date-serial.ts",
+    "../types/cell.ts",
+    "../types/document.ts",
+    "../types/table.ts",
+  ],
   "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts", "wasm-contract.ts"],
   "mutation-policy.ts": [
     "../restore-block.ts",
@@ -47,8 +52,10 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     // Marks a filter's copied picks as owned, so the transaction measures them in one pass.
     "../json-bytes.ts",
     "../plain-data.ts",
+    "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
+    "../types/table.ts",
   ],
   "view-state.ts": [
     "../errors.ts",
@@ -222,8 +229,12 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "CellValue",
       "CellVerticalAlign",
       "Column",
+      "ColumnFilter",
       "ConditionalFormatPredicate",
       "ConditionalFormatRule",
+      "CustomColumnFilter",
+      "DynamicDateFilter",
+      "FilterCondition",
       "HyperlinkTarget",
     ],
   },
@@ -267,16 +278,12 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "CalculationSettings",
       "CellBlock",
       "CellNote",
-      "ColumnFilter",
       "CommitReason",
-      "CustomColumnFilter",
       "DataValidationComparison",
       "DataValidationOperand",
       "DataValidationCondition",
       "DataValidationRule",
       "DocumentOp",
-      "DynamicDateFilter",
-      "FilterCondition",
       "MutationIssue",
       "MutationPolicyMode",
       "NamedRangeSnapshot",
