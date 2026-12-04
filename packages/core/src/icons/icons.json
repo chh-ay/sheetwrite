@@ -413,6 +413,18 @@
       "column": 12,
       "row": 7
     },
+    "chartAddElement": {
+      "column": 13,
+      "row": 7
+    },
+    "chartQuickLayout": {
+      "column": 14,
+      "row": 7
+    },
+    "chartChangeColors": {
+      "column": 15,
+      "row": 7
+    },
     "insertFunction": {
       "column": 0,
       "row": 8
@@ -523,6 +535,18 @@
     },
     "pasteVisibleRows": {
       "column": 0,
+      "row": 13
+    },
+    "chartStyles": {
+      "column": 1,
+      "row": 13
+    },
+    "chartElements": {
+      "column": 2,
+      "row": 13
+    },
+    "formatChartArea": {
+      "column": 3,
       "row": 13
     },
     "findPrevious": {

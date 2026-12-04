@@ -35,6 +35,31 @@ export function chartPaletteColor(palette: ChartColors, index: number): ChartPal
   };
 }
 
+/** Number of `--sheetwrite-chart-N` color variables; series colors repeat after the last one. */
+const CHART_COLOR_COUNT = 8;
+
+/** The CSS color of a model color: a theme accent reads its chart color variable. */
+export function chartCssColor(color: string): string {
+  return color.startsWith("accent")
+    ? `var(--sheetwrite-chart-${color.slice("accent".length)})`
+    : color;
+}
+
+/**
+ * The CSS color of series (or pie slice) `index` of `palette`: without one,
+ * the theme's chart colors in turn. Accents read `--sheetwrite-chart-1` to
+ * `-6` and the text color `--sheetwrite-fg`, so palettes follow the theme;
+ * shades and tints mix in black or white.
+ */
+export function chartPaletteCss(palette: ChartColors | undefined, index: number): string {
+  if (palette === undefined) return `var(--sheetwrite-chart-${(index % CHART_COLOR_COUNT) + 1})`;
+  const { theme, mix } = chartPaletteColor(palette, index);
+  const base = theme === "tx1" ? "var(--sheetwrite-fg)" : chartCssColor(theme);
+  if (mix === 0) return base;
+  const share = Math.round((1 - Math.abs(mix)) * 100);
+  return `color-mix(in srgb, ${base} ${share}%, ${mix < 0 ? "black" : "white"})`;
+}
+
 /**
  * How Office's Chart Colors part steps through the palette's colors
  * (`ST_ColorStyleMethod` of MS-ODRAWXML), and the colors it lists.

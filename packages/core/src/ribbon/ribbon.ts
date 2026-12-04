@@ -201,6 +201,8 @@ export class Ribbon {
     );
     // Some commands depend on the document, such as Edit Links on its links.
     this.lifetime.add(grid.on("change", () => this.update_availability()));
+    // Chart Design shows while a chart is selected.
+    this.lifetime.add(grid.on("chart-select", () => this.update_availability()));
     // Absent in some test environments. The ribbon then fits its groups and
     // reports its height only when it changes itself (a tab picked, the layout
     // switched), not on resize.

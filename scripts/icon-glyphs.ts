@@ -594,6 +594,39 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m15.5 15.5 5 5m0-4v4h-4",
       ],
     ],
+    // Two columns on the axes, and the plus of Insert at the top right.
+    [
+      "chartAddElement",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
+        "M7 20v-7h2.5v7M11.5 20V10H14v10",
+        "M18.5 3.5v5M16 6h5",
+      ],
+    ],
+    // The chart frame laid out: a title bar, columns and a legend block.
+    [
+      "chartQuickLayout",
+      [
+        frame(3.5, 3.5, 17, 17),
+        tint("M6 6h12v2.5H6Z"),
+        "M6 6h12v2.5H6Z",
+        "M7 18v-4M10 18v-6",
+        tint("M14 12h4v6h-4Z"),
+        "M14 12h4v6h-4Z",
+      ],
+    ],
+    // Three columns in three tones: tinted, dotted and plain.
+    [
+      "chartChangeColors",
+      [
+        AXES,
+        tint("M7 12h2.5v8H7Z"),
+        "M7 20v-8h2.5v8",
+        guide("M11.5 20V7H14v13"),
+        "M16 20V10h2.5v10",
+      ],
+    ],
   ],
   // Formulas: functions, names and formula help.
   [
@@ -823,6 +856,26 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "pasteVisibleRows",
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
+    ],
+    // Chart Design continued, as the chart row is full: Chart Styles, the
+    // chart's Chart Elements button and its Format Chart Area.
+    // Columns and the brush that restyles them.
+    [
+      "chartStyles",
+      [
+        AXES,
+        "M7 20v-5h2.5v5M11.5 20v-4H14v4",
+        "m15.5 9.5 5-5",
+        tint("M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z"),
+        "M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z",
+      ],
+    ],
+    // Excel's Chart Elements button: a plus in a rounded frame.
+    ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
+    // The chart's frame tinted, with columns: format the whole chart area.
+    [
+      "formatChartArea",
+      [tint("M3.5 3.5h17v17h-17Z"), frame(3.5, 3.5, 17, 17), "M8 17v-4M12 17V8M16 17v-6"],
     ],
   ],
   // Find and Replace: the bar's buttons. Previous and Next are the arrows the

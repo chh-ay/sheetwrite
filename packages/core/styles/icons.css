@@ -441,6 +441,18 @@
   --sheetwrite-icon-x: -18;
   --sheetwrite-icon-y: -10.5;
 }
+.sheetwrite-icon[data-icon="chartAddElement"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="chartQuickLayout"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="chartChangeColors"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -10.5;
+}
 .sheetwrite-icon[data-icon="insertFunction"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -12;
@@ -551,6 +563,18 @@
 }
 .sheetwrite-icon[data-icon="pasteVisibleRows"] {
   --sheetwrite-icon-x: 0;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="chartStyles"] {
+  --sheetwrite-icon-x: -1.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="chartElements"] {
+  --sheetwrite-icon-x: -3;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="formatChartArea"] {
+  --sheetwrite-icon-x: -4.5;
   --sheetwrite-icon-y: -19.5;
 }
 .sheetwrite-icon[data-icon="findPrevious"] {

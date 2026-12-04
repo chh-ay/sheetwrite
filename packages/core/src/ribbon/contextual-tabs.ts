@@ -12,8 +12,9 @@
 // Register a tab by adding its spec here; its commands need no `available` of
 // their own, and the toolbar leaves contextual commands out.
 
+import { CHART_DESIGN_TAB } from "./chart-ribbon.js";
 import type { RibbonTabSpec } from "./command-spec.js";
 import { TABLE_DESIGN_TAB } from "./table-ribbon.js";
 
 /** The contextual tabs, in the order Excel shows them after the built-in tabs. */
-export const CONTEXTUAL_TABS: readonly RibbonTabSpec[] = [TABLE_DESIGN_TAB];
+export const CONTEXTUAL_TABS: readonly RibbonTabSpec[] = [TABLE_DESIGN_TAB, CHART_DESIGN_TAB];

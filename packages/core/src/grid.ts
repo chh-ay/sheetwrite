@@ -89,7 +89,12 @@ import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
-import { attachPanelTriggers, showPivotFields } from "./panels/panel-loader.js";
+import {
+  attachPanelTriggers,
+  showChartElements,
+  showFormatChart,
+  showPivotFields,
+} from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
@@ -1492,6 +1497,7 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      onElements: (chart, anchor) => showChartElements(this, chart, anchor),
       onContextMenu: (chart, client_x, client_y) =>
         this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
       isHistoryShortcut: (event) => {
@@ -4747,6 +4753,13 @@ export class GridImpl implements Grid {
     else this.pending_chart = id;
   }
 
+  getSelectedChart(): ChartRef | null {
+    if (this.object_layer) return this.object_layer.selected;
+    return this.pending_chart === null
+      ? null
+      : { sheet: this.active_sheet, id: this.pending_chart };
+  }
+
   /**
    * A chart's right-click menu. Edit chart does what Enter does; a read-only
    * grid can open the chart's panel but not delete the chart.
@@ -4760,6 +4773,13 @@ export class GridImpl implements Grid {
         onClick: () => {
           for (const fn of this.listeners["chart-activate"]) fn(chart);
         },
+      },
+      {
+        id: "formatChartArea",
+        label: "Format Chart Area…",
+        icon: "formatChartArea",
+        visible: () => !this.read_only,
+        onClick: () => showFormatChart(this, chart),
       },
       { action: "separator" },
       {

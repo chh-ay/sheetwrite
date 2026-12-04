@@ -1652,6 +1652,56 @@ async function walk_theme_control(page: Page, touch: boolean): Promise<void> {
   expect(tokens.accent).not.toBe("");
 }
 
+test("Chart Elements, Chart Design and the Format pane format the selected chart, each one undo step @portability", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const labels = chart.locator(".sheetwrite-chart-data-labels text");
+
+  // Chart Elements (+): Data Labels shows each value over its column.
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  const flyout = page.getByRole("dialog", { name: "Chart Elements" });
+  await flyout.getByRole("checkbox", { name: "Data Labels" }).check();
+  await expect(labels.first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(flyout).toBeHidden();
+
+  // Chart Design shows while the chart is selected; Change Colors repaints the columns.
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Chart Design" }).click();
+  await ribbon.getByRole("button", { name: "Change Colors" }).click();
+  await page.getByRole("menuitemradio", { name: "Monochromatic Palette 1", exact: true }).click();
+  await expect(chart.locator(".sheetwrite-chart-series").first()).toHaveAttribute(
+    "fill",
+    /color-mix/,
+  );
+
+  // More Options… opens the Format pane; the value axis takes minor gridlines.
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await flyout.getByRole("button", { name: "More Options…" }).click();
+  const pane = page.locator(".sheetwrite-panel");
+  await expect(pane.getByRole("heading", { name: "Format Chart Area" })).toBeVisible();
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: "Vertical (Value) Axis" }).click();
+  await expect(pane.getByRole("heading", { name: "Format Axis" })).toBeVisible();
+  await pane.getByRole("checkbox", { name: "Minor Gridlines" }).check();
+  const minor = chart.locator(".sheetwrite-chart-minor-gridlines line");
+  await expect(minor.first()).toBeAttached();
+
+  // Each change is one undo step: the gridlines go, then the palette.
+  await page.locator(".sw-demo-grid .sheetwrite, .sheetwrite").first().focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(minor).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(chart.locator(".sheetwrite-chart-series").first()).not.toHaveAttribute(
+    "fill",
+    /color-mix/,
+  );
+  await expect(labels.first()).toBeVisible();
+});
+
 test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({
   page,
 }) => {
