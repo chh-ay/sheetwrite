@@ -1357,6 +1357,7 @@ function new_plan(
   pivot: PivotDefinition,
   source: WriteSource,
   with_fields: boolean,
+  more_items: ReadonlySet<number> = new Set(),
 ): WritePlan {
   // Base fields of Group Selections and of Show Values As list their items too.
   const itemized = new Set([
@@ -1367,6 +1368,7 @@ function new_plan(
     ...pivot.values.flatMap((value) =>
       "field" in value ? (value.showValuesAs?.baseField ?? []) : [],
     ),
+    ...more_items,
   ]);
   return {
     owner,
@@ -2044,6 +2046,17 @@ export interface PivotWrite {
   readonly pivotCacheIds: ReadonlyMap<string, number>;
 }
 
+/** What a save adds to its pivots beyond their definitions. */
+export interface PivotWriteInput {
+  /** The current output of each pivot, written as cells for a pivot kept in metadata. */
+  readonly outputs?: readonly DashboardExport[];
+  /**
+   * More source fields whose items each pivot's cache lists, by pivot ID: the
+   * fields of the slicers connected to it, whose items index the cache's.
+   */
+  readonly itemizedFields?: ReadonlyMap<string, ReadonlySet<number>>;
+}
+
 /**
  * Build the native parts of every writable pivot. Returns undefined without
  * pivots, so a workbook without pivots pays one check per sheet. Each pivot
@@ -2054,7 +2067,7 @@ export function preparePivots(
   ordered: readonly SheetSnapshot[],
   styles: StylesRegistry,
   context: XlsxCodecContext,
-  outputs: readonly DashboardExport[] = [],
+  { outputs = [], itemizedFields: itemized_fields }: PivotWriteInput = {},
 ): PivotWrite | undefined {
   if (!ordered.some((sheet) => (sheet.pivots?.length ?? 0) > 0)) return undefined;
 
@@ -2099,7 +2112,7 @@ export function preparePivots(
         keep_in_metadata(sheet, pivot, blocker ?? "its source is missing");
         continue;
       }
-      plans.push(new_plan(sheet, pivot, source, true));
+      plans.push(new_plan(sheet, pivot, source, true, itemized_fields?.get(pivot.id)));
     }
   }
   scan_sources(plans, context);
