@@ -775,6 +775,10 @@ pub(super) fn treats_cell_as_reference(func: Func) -> bool {
         | Func::Product
         | Func::Median
         | Func::ModeSngl
+        | Func::Large
+        | Func::Small
+        | Func::PercentileInc
+        | Func::QuartileInc
         | Func::StdevS
         | Func::StdevP
         | Func::VarS

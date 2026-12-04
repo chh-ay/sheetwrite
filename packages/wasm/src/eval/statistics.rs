@@ -231,7 +231,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
     if numbers.is_empty() {
-        return Ok(0.0);
+        return Err(FormulaError::Num);
     }
     let middle = numbers.len() / 2;
     let odd = middle * 2 != numbers.len();

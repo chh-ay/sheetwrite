@@ -307,10 +307,12 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   COUNTBLANK: { empty: "COUNTBLANK(C1)=1", mixed: "COUNTBLANK(C1)=0" },
   SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=32" },
   SUBTOTAL: { mixed: "SUBTOTAL(C1,A1:A3)=3" },
-  LARGE: { mixed: "LARGE(C1,1)=2" },
-  SMALL: { mixed: "SMALL(C1,1)=2" },
-  "PERCENTILE.INC": { mixed: "PERCENTILE.INC(C1,0.5)=2" },
-  "QUARTILE.INC": { mixed: "QUARTILE.INC(C1,2)=2" },
+  // Text in a reference is ignored, which leaves no numbers: #NUM!.
+  MEDIAN: { mixed: "ERROR.TYPE(MEDIAN(C1))=6" },
+  LARGE: { mixed: "ERROR.TYPE(LARGE(C1,1))=6" },
+  SMALL: { mixed: "ERROR.TYPE(SMALL(C1,1))=6" },
+  "PERCENTILE.INC": { mixed: "ERROR.TYPE(PERCENTILE.INC(C1,0.5))=6" },
+  "QUARTILE.INC": { mixed: "ERROR.TYPE(QUARTILE.INC(C1,2))=6" },
   COUNTIF: { boundary: 'COUNTIF(C1,">1")=0' },
   COUNTIFS: { boundary: 'COUNTIFS(C1,">1")=0' },
   // The sum range takes its size from the one-cell criteria range, so only B1 is summed.

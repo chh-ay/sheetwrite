@@ -367,8 +367,8 @@ fn sections(code: &str) -> Vec<&str> {
     parts
 }
 
-/// Letters that make a code a date or time format, which this formatter does
-/// not read.
+/// Letters that make a code a date or time format, which
+/// [`super::date::format_date_serial`] reads.
 const fn is_date_letter(ch: char) -> bool {
     matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's')
 }
@@ -473,8 +473,8 @@ fn resolve_commas(section: &mut Section<'_>) {
     });
 }
 
-/// Formats a number with an Excel number format code, or `None` when the code
-/// is a date or time format or cannot be read. A percent code that takes the
+/// Formats a number with an Excel number format code, date and time codes
+/// included, or `None` when the code cannot be read. A percent code that takes the
 /// number past the largest double is `#NUM!`, the error Excel gives a numeric
 /// result too large to hold.
 pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
@@ -507,7 +507,7 @@ pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, F
         return Ok(Some(fraction.render(value)));
     }
     let Some(section) = parse_section(part) else {
-        return Ok(None);
+        return Ok(super::date::format_date_serial(value, part));
     };
     render(&section, value).map(Some)
 }
