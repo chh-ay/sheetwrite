@@ -37,6 +37,13 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `cargo deny` for the licenses, bans and sources of every dependency
   (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
   the versions CI uses.
+- **No unused or brand-new dependencies.** The `[lints.cargo]` table denies
+  `unused_dependencies`. `.cargo/config.toml` sets a minimum publish age of
+  seven days, so `cargo update` resolves only to releases that old; versions
+  already in a `Cargo.lock` stay. To take a newer release on purpose, such as
+  a fix for a yanked series, run
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>`
+  and say why in the pull request.
 
 The existing Type Checks & Generated Docs job checks engine exports. Every
 exported Rust function and method names its JavaScript binding with an
