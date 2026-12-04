@@ -532,6 +532,7 @@
     "@sheetwrite/core#./codec#isSafeExternalHyperlink": "b3496b38855a",
     "@sheetwrite/core#./codec#isSheetwriteError": "7d2ea7a23737",
     "@sheetwrite/core#./codec#labelToCol": "c446916e6166",
+    "@sheetwrite/core#./codec#pivotValueNumberFormat": "4463fbac59c2",
     "@sheetwrite/core#./codec#rangeA1": "f90c27d5d4fd",
     "@sheetwrite/core#./codec#sheetNameKey": "be0ed76caa08",
     "@sheetwrite/core#./codec#validWorkbookTableXmlElement": "581327ef0ac5",
