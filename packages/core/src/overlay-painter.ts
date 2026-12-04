@@ -1886,8 +1886,12 @@ export class OverlayPainter {
     if (sheet.kind === "dashboard") return;
     for (const pivot of sheet.pivots ?? []) {
       if (pivot.rows.length > 0 || pivot.columns.length > 0 || pivot.values.length > 0) continue;
-      const first = this.deps.toViewRow(pivot.anchor.row);
-      const last_row = Math.min(pivot.anchor.row + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
+      // The report filter rows, one per Filters field and a blank row after
+      // them, stay above the box, as the engine lays them out.
+      const filters = pivot.filters?.length ?? 0;
+      const top = pivot.anchor.row + (filters === 0 ? 0 : filters + 1);
+      const first = this.deps.toViewRow(top);
+      const last_row = Math.min(top + PIVOT_PLACEHOLDER_ROWS, sheet.rowCount) - 1;
       const last_col =
         Math.min(pivot.anchor.col + PIVOT_PLACEHOLDER_COLS, sheet.columns.length) - 1;
       const last = this.deps.toViewRow(last_row);

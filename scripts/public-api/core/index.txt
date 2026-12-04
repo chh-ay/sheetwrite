@@ -2749,6 +2749,13 @@ interface PivotCalculatedField
     formula: string;
   }
 
+interface PivotCollapsed
+  export interface PivotCollapsed {
+    field: number;
+    items?: CellScalar[];
+    all?: true;
+  }
+
 type PivotDateGroupBy
   export type PivotDateGroupBy =
     | "years"
@@ -2780,8 +2787,23 @@ interface PivotDefinition
     style?: PivotStyle;
     rowTotals?: boolean;
     columnTotals?: boolean;
-    subtotals?: boolean;
+    subtotals?: boolean
+      | "top"
+      | "bottom";
     layout?: PivotLayout;
+    repeatLabels?: boolean;
+    blankRows?: boolean;
+    fields?: PivotFieldSettings[];
+    valuesOnRows?: boolean;
+    valuesPosition?: number;
+    compactIndent?: number;
+    showFieldHeaders?: boolean;
+    emptyCellText?: string;
+    errorText?: string;
+    rowHeaderCaption?: string;
+    columnHeaderCaption?: string;
+    itemNames?: PivotItemName[];
+    collapsed?: PivotCollapsed[];
     autofitColumns?: boolean;
     preserveFormatting?: boolean;
     enableShowDetails?: boolean;
@@ -2816,6 +2838,19 @@ type PivotFieldGroup
     }[]
   } );
 
+interface PivotFieldSettings
+  export interface PivotFieldSettings {
+    field: number;
+    name?: string;
+    subtotals?: "automatic"
+      | "none";
+    layout?: PivotLayout;
+    subtotalsAtTop?: boolean;
+    repeatLabels?: boolean;
+    blankRowAfter?: boolean;
+    pageBreakAfter?: boolean;
+  }
+
 type PivotFieldType
   export type PivotFieldType = "number"
     | "text"
@@ -2827,6 +2862,13 @@ interface PivotFilter
   export interface PivotFilter {
     field: number;
     values: CellScalar[];
+  }
+
+interface PivotItemName
+  export interface PivotItemName {
+    field: number;
+    item: CellScalar;
+    name: string;
   }
 
 interface PivotLabelFilter
@@ -2856,6 +2898,7 @@ type PivotLabelOp
 
 type PivotLayout
   export type PivotLayout = "compact"
+    | "outline"
     | "tabular";
 
 interface PivotResultView
@@ -2869,6 +2912,7 @@ interface PivotResultView
     rows: number;
     cols: number;
     headerRows: number;
+    pageRows: number;
     labelCols: number;
     cells: CellScalar[];
   }

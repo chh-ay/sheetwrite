@@ -26,6 +26,8 @@ export interface PivotOutputRead {
   readonly cols: number;
   readonly headerRows: number;
   readonly labelCols: number;
+  /** The report filter rows above the header, and the blank row below them. */
+  readonly pageRows: number;
 }
 
 /** Text of a header cell in its field's number format; blanks are empty. */
@@ -78,11 +80,13 @@ function categories_of(
 
 /**
  * The series name of data column `col`: its header cells, joined from the
- * top. With column fields, the first header row holds only Excel's captions
- * ("Column Labels"), and column field `k`'s labels are in header row `k + 1`;
- * the value captions follow only when several value fields share a column
- * item, so a one-value pivot's names are its column items, as Excel's legend
- * lists them.
+ * top. Report filter rows (`pageRows`) come first; with column fields, the
+ * first header row then holds only Excel's captions ("Column Labels"), and
+ * column field `k`'s labels are in the next row `k`; the value captions
+ * follow only when several value fields share a column item, so a one-value
+ * pivot's names are its column items, as Excel's legend lists them. An outer
+ * item labels only the first column of its block, so a blank header above a
+ * label carries the label to its left.
  */
 function series_name_of(
   output: PivotOutputRead,
@@ -90,9 +94,16 @@ function series_name_of(
   column_formats: readonly (string | undefined)[],
 ): string {
   const parts: string[] = [];
-  const first = output.headerRows > 1 ? 1 : 0;
+  const first = output.headerRows - output.pageRows > 1 ? output.pageRows + 1 : output.pageRows;
+  const at = (row: number, column: number) => output.cells[row * output.cols + column] ?? null;
   for (let row = first; row < output.headerRows; row += 1) {
-    const text = label_text(output.cells[row * output.cols + col], column_formats[row - first]);
+    let source = col;
+    let below = false;
+    for (let deeper = row + 1; deeper < output.headerRows; deeper += 1) {
+      below ||= at(deeper, col) !== null;
+    }
+    while (below && at(row, source) === null && source > output.labelCols) source -= 1;
+    const text = label_text(at(row, source) ?? undefined, column_formats[row - first]);
     if (text !== "") parts.push(text);
   }
   return parts.join(" / ");
