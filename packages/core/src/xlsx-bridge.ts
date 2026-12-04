@@ -1,7 +1,7 @@
-import { withActiveCells } from "./active-cells.js";
 import { isDashboard } from "./dashboard.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
+import { withSheetViews } from "./saved-sheet-views.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -202,11 +202,11 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
   return {
-    // And each sheet's active cell, which a grid keeps as view state.
+    // And each sheet's active cell and zoom, which a grid keeps as view state.
     snapshot: {
       ...snapshot,
       workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
-      sheets: withActiveCells(input, snapshot.sheets),
+      sheets: withSheetViews(input, snapshot.sheets),
     },
     context: { sourceTracked: hasAdmittedXlsxSource(store) },
     store,
