@@ -98,7 +98,7 @@ These `CellStyle` fields control text. All of them are optional.
 | `fontSize` | `number` | Font size in CSS pixels. Without one, the cell uses the workbook default font's size, else the theme font's. |
 | `bold` | `boolean` | Bold text. |
 | `italic` | `boolean` | Italic text. |
-| `underline` | `boolean \| "double" \| "singleAccounting" \| "doubleAccounting"` | Underlined text: `true` is Excel's Single underline, and the others are Excel's Double, Single Accounting and Double Accounting underlines. XLSX files keep them as `<u val>`. |
+| `underline` | `boolean \| "double" \| "singleAccounting" \| "doubleAccounting"` | Underlined text: `true` is Excel's Single underline, and the others are Excel's Double, Single Accounting and Double Accounting underlines. Single and Double underline the text; the accounting underlines sit lower and run across the cell. XLSX files keep them as `<u val>`. |
 | `strikethrough` | `boolean` | Struck-through text. |
 | `color` | `string` | Hex text color, for example `"#111111"`. |
 | `align` | `CellAlign` | Horizontal alignment, Excel's Format Cells › Alignment › Horizontal. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. See [Horizontal alignment](#horizontal-alignment). |

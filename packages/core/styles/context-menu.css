@@ -131,6 +131,28 @@
   min-height: 0;
 }
 
+/* On a phone the dropdown fills the screen, as a large dialog does there
+   (grid.css; src/menu-surface.ts's fillsScreen). The value list takes the
+   height the commands, the search and the footer leave, so it shows every
+   value that fits, scrolls the rest, and OK and Cancel stay at the bottom. */
+.sheetwrite-autofilter[data-layout="screen"] {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+}
+
+.sheetwrite-autofilter[data-layout="screen"] > .sheetwrite-autofilter-main {
+  flex: 1 1 auto;
+}
+
+.sheetwrite-autofilter[data-layout="screen"] .sheetwrite-autofilter-list {
+  flex: 1 1 auto;
+  max-height: none;
+}
+
 /* A filter submenu opens in place, indented under its row by one px. */
 .sheetwrite-autofilter-presets {
   margin: 0 0 var(--sheetwrite-inset) var(--sheetwrite-space-3);

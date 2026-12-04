@@ -27,12 +27,8 @@ import { storeFunctions } from "./functions/registry.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
-import {
-  contextMenuModule,
-  customEditorModule,
-  type LazyModule,
-  validationEditorModule,
-} from "./lazy-ui.js";
+import type { LazyModule } from "./lazy-module.js";
+import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
@@ -1185,7 +1181,12 @@ export class InteractionSessions {
   private editor_look(column: Column, own: CellStyle, shown: CellScalar): EditorLook {
     const style = column.cellStyle === undefined ? own : { ...column.cellStyle, ...own };
     const theme = this.deps.theme();
-    const lines = [style.underline ? "underline" : "", style.strikethrough ? "line-through" : ""];
+    const underline = style.underline;
+    const lines = [
+      underline ? "underline" : "",
+      style.strikethrough ? "line-through" : "",
+      underline === "double" || underline === "doubleAccounting" ? "double" : "",
+    ];
     return {
       align: cellAlign(style, shown, column.type),
       font: fontFor(theme, style, this.deps.zoom()),

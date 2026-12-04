@@ -80,9 +80,10 @@ import { registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
+import type { LazyModule } from "./lazy-module.js";
+import { onPaintModuleLoaded } from "./lazy-paint.js";
 import {
   customEditorModule,
-  type LazyModule,
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
@@ -431,6 +432,7 @@ export const DEFAULT_THEME: Theme = {
   bg: "#ffffff",
   fg: "#111111",
   gridLine: "#eeeeee",
+  automaticBorder: "#000000",
   headerBg: "#f4ede1",
   headerFg: "#6b4a1f",
   accent: "#00744f",
@@ -540,6 +542,7 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
     ["bg", "--sheetwrite-bg"],
     ["fg", "--sheetwrite-fg"],
     ["gridLine", "--sheetwrite-grid-line"],
+    ["automaticBorder", "--sheetwrite-automatic-border"],
     ["headerBg", "--sheetwrite-header-bg"],
     ["headerFg", "--sheetwrite-header-fg"],
     ["accent", "--sheetwrite-accent"],
@@ -835,6 +838,8 @@ export class GridImpl implements Grid {
   /** Set once the engine stopped; read-only stays on until the host recreates the grid. */
   private engine_failure: SheetwriteError | null = null;
   private readonly remove_engine_failure_listener: () => void;
+  /** Repaints with paint code that loaded after earlier frames (`lazy-paint.ts`). */
+  private readonly remove_paint_module_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
   private source_sheet: SheetId | null = null;
@@ -1712,6 +1717,12 @@ export class GridImpl implements Grid {
     this.selection.set(this.start_selection());
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
+    // Paint code that arrives later (colour scales, data bars, icon sets)
+    // needs the windows read again: they carry what it draws.
+    this.remove_paint_module_listener = onPaintModuleLoaded(() => {
+      this.read_windows.invalidateData();
+      this.read_windows.schedule();
+    });
     // The lazy grid UI loads once this first frame has painted and the page is idle.
     schedulePreload(this.host, this.lifetime.signal, () => this.preload_ui());
     // Registered last: a constructor that throws earlier leaves no listener
@@ -6191,6 +6202,7 @@ export class GridImpl implements Grid {
   destroy(): void {
     if (this.lifetime.closed) return;
     this.remove_engine_failure_listener();
+    this.remove_paint_module_listener();
     const failures = new FirstFailure();
     const cleanup = (operation: () => void): void => failures.run(operation);
 

@@ -283,6 +283,7 @@ const field_headers: RibbonButtonSpec = {
 export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
   shortLabel: "PivotTable",
+  keyTip: "JT",
   contextual: (grid) => selectedPivot(grid) !== null,
   reduceOrder: [
     "pivotShow",
@@ -581,6 +582,7 @@ const pivot_styles: RibbonGallerySpec = {
 /** Excel's contextual PivotTable Design tab, named "Design" on a narrow ribbon. */
 export const PIVOT_DESIGN_TAB: RibbonTabSpec = {
   label: "Design",
+  keyTip: "JY",
   contextual: (grid) => selectedPivot(grid) !== null,
   reduceOrder: ["pivotStyles", "pivotStyleOptions", "pivotLayout"],
   groups: [
