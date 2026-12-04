@@ -349,13 +349,12 @@ export class ObjectLayer {
 
     const zoom = this.options.zoom();
     const size = { width: chart.anchor.width * zoom, height: chart.anchor.height * zoom };
-    const { mounted, fallbackTitle } = this.draw(host, { sheet, id: chart.id }, size);
+    const drawn = this.draw(host, { sheet, id: chart.id }, size);
 
     const entry: ObjectEntry = {
       chart,
       frame,
-      mounted,
-      fallbackTitle,
+      ...drawn,
       label: "",
       box: null,
       preview: null,
