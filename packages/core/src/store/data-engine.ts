@@ -2049,6 +2049,28 @@ export class StoreDataEngine {
   }
 
   /**
+   * Where the computed output of the pivot with `id` on `sheet` sits (its
+   * status record), and the axis depth of each of its data rows, top to
+   * bottom below the header: 0 for the grand total, `n` for an item of its
+   * `n`th row field. Reads no output cells. Null on the default engine and
+   * for a pivot that shows an error.
+   */
+  pivotRowLayout(
+    sheet: SheetId,
+    id: string,
+  ): { record: PivotStatusRecord; depths: Uint32Array } | null {
+    const index =
+      this.workbook.sheets
+        .find((candidate) => candidate.id === sheet)
+        ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    const record = index < 0 ? null : this.pivot_status_record(sheet, index);
+    if (!record || record.error !== 0 || !this.wasm.pivotRowDepths) return null;
+    const rows = Math.max(0, record.rows - record.headerRows);
+    const depths = this.wasm.pivotRowDepths(this.sheets.handleOf(sheet), index, 0, rows);
+    return { record, depths };
+  }
+
+  /**
    * The number format of each label of `pivot`, the pivot at `index` in a
    * sheet's payload, by output row and column over its whole output; null
    * when every row and column field is General. Excel shows pivot labels in

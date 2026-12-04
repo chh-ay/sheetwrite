@@ -145,6 +145,18 @@ interface InteractionDependencies {
   /** Open a pivot field button's dropdown. */
   openPivotDropdown: (button: PivotFieldButton) => void;
   /**
+   * A double-click on `cell` (sheet coordinates): true when a pivot's output
+   * holds it, which handles it instead of the editor.
+   */
+  pivotDoubleClick: (cell: CellAddress) => boolean;
+  /** A typed entry over `cell`: true when a pivot's output holds it, which takes it. */
+  pivotEntry: (cell: CellAddress, text: string) => boolean;
+  /**
+   * Generate GetPivotData: the `GETPIVOTDATA(...)` a formula on sheet `from`
+   * gets for pointing at `cell`, or null for a plain reference.
+   */
+  pivotReference: (cell: CellAddress, from: SheetId) => string | null;
+  /**
    * Run a key's command from `cell-commands.ts` or, for the keys that switch
    * sheets, `sheet-commands.ts`.
    */
@@ -680,7 +692,9 @@ export class InteractionSessions {
   /**
    * Put the reference from view cell `anchor` to `end` into the editor,
    * replacing a picked one. It names sheet rows: under a sort or filter view
-   * the pointed cell's row in the sheet, as in Excel.
+   * the pointed cell's row in the sheet, as in Excel. One pivot value gets
+   * Excel's generated `GETPIVOTDATA(...)` instead, unless the host turned
+   * Generate GetPivotData off.
    */
   private point_at(anchor: CellRef, end: CellRef): void {
     this.point_anchor = anchor;
@@ -689,7 +703,15 @@ export class InteractionSessions {
       row: this.deps.toDataRow(cell.row),
       col: cell.col,
     });
-    this.editor.setReference(rangeA1(sheet_cell(anchor), sheet_cell(end)));
+    const sheet = this.deps.activeSheet();
+    const pivot_data =
+      anchor.row === end.row && anchor.col === end.col
+        ? this.deps.pivotReference(
+            { sheet, ...sheet_cell(anchor) },
+            this.editing_address?.sheet ?? sheet,
+          )
+        : null;
+    this.editor.setReference(pivot_data ?? rangeA1(sheet_cell(anchor), sheet_cell(end)));
   }
 
   /**
@@ -750,6 +772,9 @@ export class InteractionSessions {
       if (address.sheet !== this.deps.activeSheet()) return;
       const view_row = this.deps.toViewRow(address.row);
       if (view_row === null) return;
+      // An entry over a pivot's output goes to the pivot: a value caption
+      // takes it as its name; elsewhere Excel's refusal explains why not.
+      if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
       const column = this.deps.sheet().columns[address.col];
       const style = this.deps.store.getCell(address).style;
       const parsed =
@@ -1701,6 +1726,17 @@ export class InteractionSessions {
     }
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
+    // A pivot's output is read-only: a double-click shows a value's details
+    // or a field's settings, as in Excel, and never opens the editor.
+    const sheet_cell = {
+      sheet: this.deps.activeSheet(),
+      row: this.deps.toDataRow(cell.row),
+      col: cell.col,
+    };
+    if (this.deps.pivotDoubleClick(sheet_cell)) {
+      e.preventDefault();
+      return;
+    }
     this.beginEdit(cell.row, cell.col);
   };
 
