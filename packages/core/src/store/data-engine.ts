@@ -2233,6 +2233,7 @@ export class StoreDataEngine {
     return buttons;
   }
 
+  /**
    * The source field names of `pivot`, which need not be installed: a
    * range's header cells (`ColumnN` for a blank one), or its table's or
    * model's column names. Empty for an invalid source.
