@@ -181,7 +181,7 @@ As the grid narrows, the ribbon shrinks the way Excel does:
 
 Groups fold in Excel order. On Home, Editing folds first, then Cells, Number, Alignment, Clipboard, Font and Undo.
 
-When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab.
+When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab. The selected tab always shows its whole name: when it alone does not fit, as **Page Layout** on a phone, the compact ribbon's **Shortcuts** button gives way, and **File › Options › Keyboard Shortcuts** opens the same panel.
 
 Double-click a tab, or use the arrow at the right, to hide the panel and keep only the tab row. The grid takes the space back.
 

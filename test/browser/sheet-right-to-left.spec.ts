@@ -147,8 +147,18 @@ test("Sheet Right-to-Left puts column A at the right, and clicks, arrows, the fi
     });
   });
   await go_to(page, "U1:U2");
+  await expect.poll(() => active_cell(page)).toEqual({ row: 0, col: 20 });
   const u2 = await cell_middle(page, 1, 20);
-  const handle = await page.locator(".sheetwrite-fill-handle").first().boundingBox();
+  // The handle moves with the next overlay frame.
+  const fill_handle = page.locator(".sheetwrite-fill-handle").first();
+  await expect
+    .poll(async () => {
+      const box = await fill_handle.boundingBox();
+      return box === null ? Number.POSITIVE_INFINITY : Math.abs(box.y + box.height / 2 - u2.y);
+    })
+    .toBeLessThan(40);
+  await nextFrames(page);
+  const handle = await fill_handle.boundingBox();
   if (!handle) throw new Error("The selection must show a fill handle");
   const handle_x = handle.x + handle.width / 2;
   const handle_y = handle.y + handle.height / 2;
@@ -223,13 +233,30 @@ test("frozen columns stay at the right edge of a right-to-left sheet while it sc
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("a tap picks the mirrored cell and a finger drags the fill handle at its lower left", async ({
+  test("the tab row shows Page Layout whole, a tap picks the mirrored cell and a finger drags the fill handle at its lower left", async ({
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
     await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
     await page.locator(".sheetwrite-scroller").first().scrollIntoViewIfNeeded();
     await sheet_right_to_left(page);
+
+    // The selected tab keeps its whole name inside the tab row, as Excel's phone app shows it.
+    const tab = page.getByRole("tab", { name: "Page Layout", exact: true });
+    const clipped = await tab.evaluate((element) => {
+      const list = element.parentElement?.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      return (
+        element.scrollWidth > element.clientWidth + 1 ||
+        list === undefined ||
+        box.right > list.right + 0.5
+      );
+    });
+    expect(clipped).toBe(false);
+    // The page's "more columns" fade sits on the far edge, the left, clear of the row numbers.
+    const viewport = page.locator(".sheetwrite-viewport").first();
+    await expect(viewport).toHaveAttribute("data-more-left", "");
+    await expect(viewport).not.toHaveAttribute("data-more-right");
 
     const a2 = await cell_middle(page, 1, 0);
     const b2 = await cell_middle(page, 1, 1);
