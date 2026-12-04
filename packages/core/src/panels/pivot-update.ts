@@ -22,7 +22,7 @@ import type { ApplyTransactionResult } from "../types/transaction.js";
  * dashboard draws its pivots and writes no cells, so its pivots cover none.
  * Read from the engine's output rectangles, without copying the output.
  */
-export function pivotOutputRange(grid: Grid, sheet: SheetId, id: string): Range | null {
+function output_range(grid: Grid, sheet: SheetId, id: string): Range | null {
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
   if (isDashboard(owner)) return null;
   const outputs = storeEngine(grid.store)?.pivotOutputs(sheet) ?? [];
@@ -32,7 +32,7 @@ export function pivotOutputRange(grid: Grid, sheet: SheetId, id: string): Range 
 /** The patches that clear the formatting `pivot`'s output carries, unless it preserves it. */
 function cleared_formats(grid: Grid, sheet: SheetId, pivot: PivotDefinition): DocumentOp[] {
   if (pivot.preserveFormatting !== false) return [];
-  const range = pivotOutputRange(grid, sheet, pivot.id);
+  const range = output_range(grid, sheet, pivot.id);
   return range === null ? [] : [{ op: "clearRange", range, style: true }];
 }
 
@@ -52,7 +52,7 @@ export function autofitPivot(
   if (host === undefined || pivot.autofitColumns === false || grid.getActiveSheet() !== sheet) {
     return;
   }
-  const range = pivotOutputRange(grid, sheet, pivot.id);
+  const range = output_range(grid, sheet, pivot.id);
   if (range !== null) host.fitColumns(range, join);
 }
 
