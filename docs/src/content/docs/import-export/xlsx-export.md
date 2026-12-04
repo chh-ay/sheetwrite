@@ -78,9 +78,10 @@ dynamic arrays back as formulas that spill.
 | --- | --- |
 | Worksheets, order and active sheet | Preserved. |
 | Formula source, including cross-sheet formulas | Preserved; requests full recalculation on open. Exported from a grid or store, each formula also carries its current value, as Excel writes it, so previews, Protected View and readers that don't calculate show it. A circular reference is written as 0, as Excel shows it; a value still loading is left for Excel to calculate. |
-| Styles, borders, number/date formats, merges, dimensions and frozen panes | Preserved. |
+| Styles, borders, number/date formats, merges, dimensions and frozen panes | Preserved, with Excel's underline styles, diagonal borders, pattern fills and gradient fills. |
+| Sheet zoom, Sheet Right-to-Left and split panes | Preserved in each sheet's view. |
 | Workbook default font (`workbook.defaultFont`) | Written as the Normal style's font (font 0), and as the family and size of every cell font that sets none. A workbook without one is written in Calibri 11. Column widths are written in characters of the default font's widest digit, and the default row height is its row height, as Excel computes them. |
-| Named ranges and native booleans | Preserved. |
+| Named ranges and native booleans | Preserved. A sheet's `Print_Area` and `Print_Titles` names are written as Excel's `_xlnm.Print_Area` and `_xlnm.Print_Titles`. |
 | HTTPS/mailto and internal range hyperlinks | Preserved, with stable IDs in Sheetwrite metadata. |
 | Supported ordered conditional formats | Native rules preserve priority and stop behavior. |
 | Tables | Autofilter rules, sort state, calculated-column formulas and totals-row functions round-trip. An in-place sort of a table body records the table sort state, as Excel does. |
