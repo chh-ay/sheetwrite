@@ -31,7 +31,6 @@ test("engine caller audit resolves aliases, getters and structural callers but r
       export function initSync(): void;
       export default function __wbg_init(): void;
     `,
-    "packages/formulas/pkg/sheetwrite_wasm.d.ts": "export {};",
     "packages/wasm/pkg-history/sheetwrite_history.d.ts": "export {};",
     "packages/queries/pkg/sheetwrite_queries.d.ts": "export {};",
     "packages/wasm/src/lib.rs": `

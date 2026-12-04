@@ -1,4 +1,5 @@
 import { SheetwriteError } from "@sheetwrite/core";
+import { errorMessage } from "@sheetwrite/core/codec";
 
 import type { QueryDiagnostic } from "./types.js";
 
@@ -21,7 +22,7 @@ export class QueryError extends SheetwriteError {
     super(
       diagnostic.code === LIMIT_DIAGNOSTIC ? "resource-limit" : "invalid-argument",
       "query",
-      `Sheetwrite query: ${diagnostic.code}`,
+      errorMessage("query-failed", `Sheetwrite query: ${diagnostic.code}`),
       {
         context: {
           diagnostic: diagnostic.code,

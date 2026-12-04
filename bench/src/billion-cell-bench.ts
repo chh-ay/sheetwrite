@@ -575,16 +575,16 @@ function sum_owners(owners: readonly ResourceOwnerBytes[]): ResourceEvidence["ow
   );
 }
 
-function collect_resources(
+async function collect_resources(
   config: ScaleConfig,
   store: SheetwriteStore,
   controller: DatasourceController,
   operation: RuntimeResourceOperation,
   disposed = false,
-): ResourceEvidence {
+): Promise<ResourceEvidence> {
   Bun.gc(true);
   const memory = runtime_memory();
-  const snapshot = store.getRuntimeResourceSnapshot(
+  const snapshot = await store.getRuntimeResourceSnapshot(
     operation,
     disposed ? "after-destroy" : "settled",
     memory,
@@ -657,12 +657,12 @@ function collect_resources(
   };
 }
 
-function collect_crossings(
+async function collect_crossings(
   store: SheetwriteStore,
   operation: RuntimeResourceOperation,
   requests: number,
-): CrossingCounters {
-  const snapshot = store.getRuntimeResourceSnapshot(operation, "settled", runtime_memory());
+): Promise<CrossingCounters> {
+  const snapshot = await store.getRuntimeResourceSnapshot(operation, "settled", runtime_memory());
   let ffi_calls = 0;
   let js_to_wasm_bytes = 0;
   let wasm_to_js_bytes = 0;
@@ -718,13 +718,13 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
     config.rows,
   );
   const startup_elapsed = performance.now() - startup_started;
-  const startup_resources = collect_resources(config, store, controller, "startup");
+  const startup_resources = await collect_resources(config, store, controller, "startup");
   const startup_heap = startup_resources.runtime.usedJSHeapSize;
   const baseline_heap = startup_baseline.usedJSHeapSize;
   const startup_runtime_metadata_bytes =
     startup_heap === null || baseline_heap === null ? 0 : Math.max(0, startup_heap - baseline_heap);
   const scenarios: SingleScenarioResult[] = [];
-  const startup_crossings = collect_crossings(store, "startup", 0);
+  const startup_crossings = await collect_crossings(store, "startup", 0);
   scenarios.push({
     id: "construction",
     samplesMs: [startup_elapsed],
@@ -757,8 +757,8 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
     if (traffic.requests !== controller.getTelemetry().requests) {
       throw new Error(`${id} controller/datasource request count diverged`);
     }
-    const crossings = collect_crossings(store, operation, traffic.requests);
-    const resources = collect_resources(config, store, controller, operation);
+    const crossings = await collect_crossings(store, operation, traffic.requests);
+    const resources = await collect_resources(config, store, controller, operation);
     scenarios.push({
       id,
       samplesMs: samples,
@@ -959,8 +959,8 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
   controller.destroy();
   store.dispose();
   const destroy_elapsed = performance.now() - destroy_started;
-  const destroy_resources = collect_resources(config, store, controller, "teardown", true);
-  const destroy_crossings = collect_crossings(store, "teardown", 0);
+  const destroy_resources = await collect_resources(config, store, controller, "teardown", true);
+  const destroy_crossings = await collect_crossings(store, "teardown", 0);
   scenarios.push({
     id: "destroy",
     samplesMs: [destroy_elapsed],

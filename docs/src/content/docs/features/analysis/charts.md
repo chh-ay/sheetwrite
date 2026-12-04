@@ -266,11 +266,34 @@ On a grid too narrow to share its width with a panel, as on a phone, the panel
 would cover the new chart, so it does not open: the chart shows, selected. To
 edit it, tap **Edit chart** on its frame.
 
-Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**
-and **Delete chart**. On a touch screen, where iOS opens no menu on a long
+Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**,
+**Format Chart Area…** and **Delete chart**. On a touch screen, where iOS opens no menu on a long
 press, a selected chart shows an **Edit chart** button in its top-right corner,
 and a tap on the selected chart opens its menu, as a tap on the active cell
 opens the cell menu (see [Touch](/docs/features/grid/touch/#touch-gestures)).
+
+### Format a chart by hand
+
+As in Excel, a selected chart has three ways to change its format, each change
+one undo step:
+
+- The **Chart Elements** button (+) in its top-right corner: check boxes for
+  Axis Titles, Chart Title, Data Labels, Gridlines and Legend, and
+  **More Options…** for the Format pane.
+- The **Chart Design** tab, which shows while a chart is selected: **Add Chart
+  Element** (each element's choices, such as Legend › Bottom or Data Labels ›
+  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 7 for pies), **Change
+  Colors** (Colorful Palettes 1 to 4 and Monochromatic Palettes 1 to 13) and
+  **Chart Styles** (Style 1 onward).
+- The **Format** pane, from **Format Chart Area…** or **More Options…**. Its
+  Element list picks the chart area, the plot area, an axis, the data labels
+  or a series, and the pane shows that element's Fill, Border (Line for a
+  line), Marker, Axis Options, Label Options and Number sections.
+
+Quick Layout and Chart Styles use Excel's numbered names. What each one sets
+is a table in `chart-design.ts`; the
+[`chart-quick-layouts-and-styles`](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/chart-quick-layouts-and-styles.md)
+Excel check confirms them against Excel.
 
 Charts sit above the cells, as in Excel: a selection or highlight under a chart
 is hidden by it, while the cell editor and its tips show above. Click a chart to
@@ -316,9 +339,10 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   same way
   ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
-The chart keeps no values of its own. Charts over pivots need the full engine,
-which computes the pivot, and the code that reads them loads the first time
-such a chart is drawn. With the default engine, the chart has no series.
+The chart keeps no values of its own. The engine's `pivot` family computes the
+pivot; it loads as soon as the workbook has a pivot, and the chart has no
+series until it arrives. The code that reads pivots loads the first time such a
+chart is drawn.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
 PivotChart**. It adds a chart of the chosen kind over that pivot, to the right

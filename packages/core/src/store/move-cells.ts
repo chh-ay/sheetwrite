@@ -10,7 +10,12 @@
  * cell.
  */
 import { moveFormulaCellRefs } from "../a1.js";
-import { mapPredicateFormulas } from "../conditional-format.js";
+import {
+  mapPredicateFormulas,
+  ruleAreas,
+  ruleOverAreas,
+  ruleWithAreas,
+} from "../conditional-format.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type { CellNote, DataValidationRule, DocumentOp, Sheet } from "../types/document.js";
@@ -289,31 +294,6 @@ const VALIDATION_RULES: ItemKind<DataValidationRule> = {
   replaced: holds_range,
 };
 
-/**
- * A formula rule is anchored at its range's top-left cell, which moves with
- * the block, so its references follow the engine's cut rules as a moved
- * cell's formula does.
- */
-const CONDITIONAL_FORMATS: ItemKind<ConditionalFormatRule> = {
-  rangeOf: (rule) => normalizedRange(rule.range),
-  placed: (rule, range, { from, to, shift }) => {
-    const block = {
-      row: from.start.row,
-      col: from.start.col,
-      rows: from.end.row - from.start.row + 1,
-      cols: from.end.col - from.start.col + 1,
-    };
-    return {
-      ...rule,
-      range,
-      when: mapPredicateFormulas(rule.when, (source) =>
-        moveFormulaCellRefs(source, block, to.start, shift),
-      ),
-    };
-  },
-  replaced: holds_range,
-};
-
 /** Notes of both sheets after the move; see `moved_items`. */
 export function movedNotes(
   fromNotes: readonly CellNote[],
@@ -341,13 +321,107 @@ export function movedValidationRules(
   return moved_items(fromRules, toRules, move, VALIDATION_RULES);
 }
 
-/** Conditional-format rules of both sheets after the move; see `moved_items`. */
+/**
+ * `rule`'s formulas after the move. A formula is written for the rule's
+ * first area's top-left cell, which moves with the block, so its references
+ * follow the engine's cut rules as a moved cell's formula does.
+ */
+function moved_rule_formulas(
+  rule: ConditionalFormatRule,
+  { from, to, shift }: CellBlockMove,
+): ConditionalFormatRule {
+  const block = {
+    row: from.start.row,
+    col: from.start.col,
+    rows: from.end.row - from.start.row + 1,
+    cols: from.end.col - from.start.col + 1,
+  };
+  return {
+    ...rule,
+    when: mapPredicateFormulas(rule.when, (source) =>
+      moveFormulaCellRefs(source, block, to.start, shift),
+    ),
+  };
+}
+
+/** A shifting move: each area follows it, and an area in deleted cells goes. */
+function shifted_rules(
+  rules: readonly ConditionalFormatRule[],
+  move: CellBlockMove,
+): ConditionalFormatRule[] {
+  const shifted_list: ConditionalFormatRule[] = [];
+  for (const rule of rules) {
+    const areas = ruleAreas(rule).map(normalizedRange);
+    const moved = areas.map((area) => shift_cell_range(area, move));
+    if (moved.every((area, index) => area === areas[index])) {
+      shifted_list.push(rule);
+      continue;
+    }
+    const kept = moved.filter((area): area is Range => area !== null);
+    const placed = ruleWithAreas(moved_rule_formulas(rule, move), kept);
+    if (placed) shifted_list.push(placed);
+  }
+  return shifted_list;
+}
+
+/**
+ * Conditional-format rules of both sheets after the move. Areas inside the
+ * block move with it; areas on the cells it lands on go, as the block's own
+ * rules take their place; other areas stay. A rule split across sheets
+ * keeps its staying areas, and its moving ones become a rule of their own
+ * on the target sheet. See `moved_items` for the other items.
+ */
 export function movedConditionalFormats(
   fromRules: readonly ConditionalFormatRule[],
   toRules: readonly ConditionalFormatRule[],
   move: CellBlockMove,
 ): { from: ConditionalFormatRule[]; to: ConditionalFormatRule[] } {
-  return moved_items(fromRules, toRules, move, CONDITIONAL_FORMATS);
+  if (move.shift) {
+    const rules = shifted_rules(fromRules, move);
+    return { from: rules, to: rules };
+  }
+  const same_sheet = move.from.sheet === move.to.sheet;
+  const kept_from: ConditionalFormatRule[] = [];
+  const moving: ConditionalFormatRule[] = [];
+  for (const rule of fromRules) {
+    const areas = ruleAreas(rule).map(normalizedRange);
+    const inside = areas.filter((area) => holds_range(move.from, area));
+    const outside = areas.filter(
+      (area) => !holds_range(move.from, area) && !holds_range(move.to, area),
+    );
+    if (inside.length === 0) {
+      const kept = outside.length === areas.length ? rule : ruleOverAreas(rule, outside);
+      if (kept) kept_from.push(kept);
+      continue;
+    }
+    const placed = inside.map((area) => shifted(area, move));
+    if (same_sheet) {
+      const order = areas.flatMap((area) =>
+        holds_range(move.from, area) ? [shifted(area, move)] : outside.includes(area) ? [area] : [],
+      );
+      const moved = holds_range(move.from, areas[0]!)
+        ? ruleWithAreas(moved_rule_formulas(rule, move), order)
+        : ruleOverAreas(rule, order);
+      if (moved) moving.push(moved);
+      continue;
+    }
+    const stays = ruleOverAreas(rule, outside);
+    if (stays) kept_from.push(stays);
+    const goes = ruleWithAreas(moved_rule_formulas(ruleOverAreas(rule, inside)!, move), placed);
+    if (goes) moving.push(goes);
+  }
+  if (same_sheet) {
+    const rules = [...kept_from, ...moving];
+    return { from: rules, to: rules };
+  }
+  const kept_to: ConditionalFormatRule[] = [];
+  for (const rule of toRules) {
+    const areas = ruleAreas(rule).map(normalizedRange);
+    const left = areas.filter((area) => !holds_range(move.to, area));
+    const kept = left.length === areas.length ? rule : ruleOverAreas(rule, left);
+    if (kept) kept_to.push(kept);
+  }
+  return { from: kept_from, to: [...kept_to, ...moving] };
 }
 
 function merge_range(sheet: SheetId, merge: MergeRange): Range {

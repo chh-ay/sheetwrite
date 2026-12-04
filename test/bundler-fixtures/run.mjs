@@ -22,8 +22,8 @@ const package_directories = [
   "packages/vue",
   "packages/svelte",
 ];
-// The fixtures use every release package except @sheetwrite/formulas and @sheetwrite/formula-assist.
-const RELEASE_PACKAGE_COUNT = package_directories.length + 2;
+// The fixtures use every release package except @sheetwrite/formula-assist.
+const RELEASE_PACKAGE_COUNT = package_directories.length + 1;
 const source_manifests = await Promise.all(
   package_directories.map(async (directory) =>
     JSON.parse(await readFile(join(repository_root, directory, "package.json"), "utf8")),

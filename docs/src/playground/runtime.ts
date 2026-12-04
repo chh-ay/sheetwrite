@@ -69,7 +69,6 @@ const PACKAGES: Readonly<Record<RunnableImport, () => Promise<PackageExports>>> 
     await link_stylesheet(coreStylesUrl);
     return {};
   },
-  "@sheetwrite/formulas": () => import("@sheetwrite/formulas"),
   "@sheetwrite/charts": () => import("@sheetwrite/charts"),
 };
 

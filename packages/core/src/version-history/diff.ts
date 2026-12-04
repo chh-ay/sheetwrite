@@ -1,5 +1,6 @@
 import type { DiffKernel } from "@sheetwrite/wasm/history";
 
+import { errorMessage } from "../error-text.js";
 import type { SheetwriteStore } from "../store.js";
 import type { StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -159,7 +160,13 @@ export interface DiffInput {
 export function diffPageSize(request: HistoryDiffRequest): number {
   const size = request.maxEntries ?? MAX_HISTORY_DIFF_ENTRIES;
   if (!Number.isInteger(size) || size < 1 || size > MAX_HISTORY_DIFF_ENTRIES) {
-    throw new HistoryError("invalid-scope", "A diff page holds 1 to 1,000 changes");
+    throw new HistoryError(
+      "invalid-scope",
+      errorMessage(
+        "history-diff-page-holds-1-1000-changes",
+        "A diff page holds 1 to 1,000 changes",
+      ),
+    );
   }
 
   return size;
@@ -168,7 +175,13 @@ export function diffPageSize(request: HistoryDiffRequest): number {
 function engine_of(store: SheetwriteStore): StoreDataEngine {
   const engine = storeEngine(store);
   if (!engine) {
-    throw new HistoryError("integrity", "A rebuilt version has no document engine");
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-rebuilt-version-no-document-engine",
+        "A rebuilt version has no document engine",
+      ),
+    );
   }
 
   return engine;
@@ -568,7 +581,10 @@ export function transferOf(
     end: { row: row + rows - 1, col: col + cols - 1 },
   });
   if (!bytes) {
-    throw new HistoryError("integrity", "A rebuilt version could not be read");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-rebuilt-version-not-read", "A rebuilt version could not be read"),
+    );
   }
 
   return bytes;
@@ -585,7 +601,13 @@ function start_at(cursor: HistoryDiffCursor | undefined, sheets: number): Histor
       (value) => Number.isInteger(value) && value >= 0,
     ) && cursor.sheet < sheets;
   if (!valid) {
-    throw new HistoryError("invalid-scope", "The diff cursor does not belong to these versions");
+    throw new HistoryError(
+      "invalid-scope",
+      errorMessage(
+        "history-diff-cursor-not-belong-versions",
+        "The diff cursor does not belong to these versions",
+      ),
+    );
   }
 
   return cursor;
@@ -625,7 +647,13 @@ function scan(
 
       const rows = Math.min(step, sheet.rowCount - row0);
       if (!kernel.loadAfter(transferOf(after, sheet.id, row0, 0, rows, cols))) {
-        throw new HistoryError("integrity", "The diff kernel rejected a rebuilt window");
+        throw new HistoryError(
+          "integrity",
+          errorMessage(
+            "history-diff-kernel-rejected-rebuilt-window",
+            "The diff kernel rejected a rebuilt window",
+          ),
+        );
       }
 
       const parts = pieces(
@@ -651,7 +679,13 @@ function scan(
             transferOf(before, sheet.id, part.beforeRow, part.beforeCol, part.rows, part.cols),
           )
         ) {
-          throw new HistoryError("integrity", "The diff kernel rejected a rebuilt window");
+          throw new HistoryError(
+            "integrity",
+            errorMessage(
+              "history-diff-kernel-rejected-rebuilt-window",
+              "The diff kernel rejected a rebuilt window",
+            ),
+          );
         }
 
         const from = resuming && row0 === start.row && at === start.piece ? start.cell : 0;

@@ -64,9 +64,7 @@ async function boot_formulas(page: Page): Promise<void> {
   await expect(page.getByTestId("formulas-promotion")).toBeEnabled({ timeout: 30_000 });
 }
 
-test("the full engine computes the dashboard and every panel follows one edit", async ({
-  page,
-}) => {
+test("the engine computes the dashboard and every panel follows one edit", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(ROUTE);
   await boot_formulas(page);
@@ -134,20 +132,4 @@ test("the full engine computes the dashboard and every panel follows one edit", 
       col: PLAYGROUND.col,
     }),
   ).toBe(draft);
-});
-
-test("arriving from a default-engine page loads the full engine", async ({ page }) => {
-  // The performance page selects the default engine. Follow the real links to
-  // the formula page: the hub card opens it as a new document.
-  await page.goto(siteUrl("/showcases/performance/"));
-  await page.waitForSelector('[data-testid="scale-grid"] canvas', { state: "attached" });
-  await page
-    .getByRole("navigation", { name: "Site" })
-    .getByRole("link", { name: "Showcases" })
-    .click();
-  await expect(page).toHaveURL(/\/showcases\/$/);
-  await page.locator('main a[data-owner="formulas"]').click();
-  await expect(page).toHaveURL(new RegExp(`${new URL(ROUTE).pathname}$`));
-  await boot_formulas(page);
-  await expect(page.getByTestId("formulas-recalc")).toContainText("First calculation");
 });

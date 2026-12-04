@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
+import type { CellStore } from "@sheetwrite/wasm";
+
 import { SheetRegistry } from "../src/store/sheet-registry.js";
 import { StoreViewState } from "../src/store/view-state.js";
-import type { RecomputingCellStore } from "../src/store/wasm-contract.js";
 import type { Workbook } from "../src/types.js";
 
 function sheet_registry(
@@ -41,7 +42,7 @@ function sorted_view(
   let order = Uint32Array.from(initial_order);
   const wasm = {
     sortRowsMulti: () => order,
-  } as unknown as RecomputingCellStore;
+  } as unknown as CellStore;
   const view = new StoreViewState(wasm, sheet_registry(document, [["s1", 0]]));
   view.metadataChanged("s1");
   return {
@@ -82,10 +83,7 @@ describe("StoreViewState packed inverse index", () => {
     const sheet = document.sheets[0]!;
     sheet.sortKeys = [];
     sheet.rowGroups = [{ start: 2, end: 4, collapsed: true }];
-    const view = new StoreViewState(
-      {} as RecomputingCellStore,
-      sheet_registry(document, [["s1", 0]]),
-    );
+    const view = new StoreViewState({} as CellStore, sheet_registry(document, [["s1", 0]]));
     view.metadataChanged("s1");
 
     expect(Array.from(view.order("s1") ?? [])).toEqual([0, 1, 5]);

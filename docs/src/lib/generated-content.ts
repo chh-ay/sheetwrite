@@ -13,6 +13,7 @@ export const GENERATED_CONTENT_DIRECTORIES = [
 ] as const;
 export const GENERATED_CONTENT_PAGES = [
   "reference/compatibility-results.md",
+  "reference/errors.md",
   "reference/excel-function-coverage.md",
   "reference/formula-functions.md",
   "reference/moved-guides.md",

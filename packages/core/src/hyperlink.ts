@@ -1,4 +1,5 @@
 import { sanitizeCellStyle } from "./cell-style-fields.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
   dataProperties,
@@ -174,7 +175,10 @@ export function resolveHyperlinkTarget(
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
-      "Sheetwrite: hyperlink target is malformed or unsafe",
+      errorMessage(
+        "hyperlink-target-unsafe",
+        "Sheetwrite: hyperlink target is malformed or unsafe",
+      ),
     );
   }
   if (sanitized.kind === "external") {
@@ -186,7 +190,10 @@ export function resolveHyperlinkTarget(
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
-      "Sheetwrite: internal hyperlink target is unavailable",
+      errorMessage(
+        "hyperlink-internal-target-unavailable",
+        "Sheetwrite: internal hyperlink target is unavailable",
+      ),
       { context: { targetSheet: range.sheet } },
     );
   }
