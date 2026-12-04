@@ -312,9 +312,9 @@ export function withFamilyCopies(
   if (manifest.shared.size === 0) return { module: full, manifest };
 
   return in_temporary((directory) => {
-    const [input, text, output] = ["in.wasm", "in.wat", "out.wasm"].map((file) =>
-      join(directory, file),
-    );
+    const input = join(directory, "in.wasm");
+    const text = join(directory, "in.wat");
+    const output = join(directory, "out.wasm");
     writeFileSync(input, full);
     binaryen("wasm-dis", [input, "-o", text]);
     const lines = readFileSync(text, "utf8").split("\n");
