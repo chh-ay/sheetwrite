@@ -81,6 +81,7 @@ import { ObjectLayer } from "./object-layer.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import { attachPanelTriggers, showPivotFields, showSortPanel } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import { pivotRegion } from "./pivot-styles.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
   type PaintedCells,
@@ -88,6 +89,7 @@ import {
   type PaintedWindowTransform,
   ReadWindowController,
 } from "./read-window-controller.js";
+import { regionStylesTransform } from "./region-styles.js";
 import {
   createRuntimeResourceSnapshot,
   type RuntimeMemoryObservation,
@@ -1519,6 +1521,7 @@ export class GridImpl implements Grid {
       onEngineTrap: (cause) => {
         this.on_engine_failed(stopEngine(cause, this.engine_generation));
       },
+      regionStyles: () => this.region_styles_window(),
       previewWindow: () => this.format_preview,
     });
 
@@ -2297,6 +2300,35 @@ export class GridImpl implements Grid {
     this.geometry.rebuildColumns();
     this.read_windows.invalidateColumns();
     this.aria_mirror?.setColumnCount(this.geometry.columnIndices.length);
+  }
+
+  /**
+   * The window transform that draws the active sheet's PivotTable styles
+   * under the cells' own. A pivot's output and row depths follow its data,
+   * so each window reads them again.
+   */
+  private region_styles_window(): PaintedWindowTransform | null {
+    const sheet = this.sheet();
+    if (!sheet.pivots?.length) return null;
+
+    const theme = this.theme;
+    return (view) => {
+      const engine = storeEngine(this.store);
+      if (engine === null || view.rows.end <= view.rows.start) return view;
+
+      // A sorted or filtered view shows data rows out of order; read the span they cover.
+      let start = Number.POSITIVE_INFINITY;
+      let end = 0;
+      for (let row = view.rows.start; row < view.rows.end; row++) {
+        const data_row = this.to_data_row(row);
+        start = Math.min(start, data_row);
+        end = Math.max(end, data_row + 1);
+      }
+      const regions = engine
+        .pivotStyleLayouts(sheet.id, { start, end })
+        .map((layout) => pivotRegion(sheet.id, layout, theme));
+      return regionStylesTransform(regions, (row) => this.to_data_row(row))?.(view) ?? view;
+    };
   }
 
   private to_data_row(view_row: number): number {

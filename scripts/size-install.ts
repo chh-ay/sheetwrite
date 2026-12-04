@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { cp, mkdir, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import {
@@ -89,40 +89,6 @@ export function summarizePack(name: string, result: PackResult): PackageReport {
     fileCount: result.files.length,
     categories,
   };
-}
-
-export async function walkLogicalBytes(root: string): Promise<{ bytes: number; files: number }> {
-  const visited_directories = new Set<string>();
-  const visited_files = new Set<string>();
-  let bytes = 0;
-  let files = 0;
-
-  async function visit(path: string): Promise<void> {
-    const entry = await lstat(path);
-    if (entry.isSymbolicLink()) {
-      const target = await realpath(path);
-      await visit(target);
-      return;
-    }
-    if (entry.isDirectory()) {
-      const canonical = await realpath(path);
-      if (visited_directories.has(canonical)) return;
-      visited_directories.add(canonical);
-      const entries = await readdir(path);
-      entries.sort();
-      for (const name of entries) await visit(join(path, name));
-      return;
-    }
-    if (!entry.isFile()) return;
-    const canonical = await realpath(path);
-    if (visited_files.has(canonical)) return;
-    visited_files.add(canonical);
-    bytes += entry.size;
-    files += 1;
-  }
-
-  await visit(root);
-  return { bytes, files };
 }
 
 export async function runCommand(command: string[], cwd = repositoryRoot): Promise<string> {

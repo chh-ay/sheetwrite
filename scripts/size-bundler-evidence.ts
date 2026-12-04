@@ -42,7 +42,14 @@ const ASYNC_ROLES: Readonly<Record<string, true>> = {
 };
 const ATTRIBUTION_METHOD = "source-map-generated-spans-with-explicit-opaque-assets-v2";
 const COMPARABLE_ENTRY = "core-first-paint";
-const SUBPATH_CANDIDATES = ["sync", "collaboration", "rebase", "persistence"] as const;
+/**
+ * Modules only `@sheetwrite/core/sync` reaches. `sync-protocol` is left out: the root's
+ * persistence adapters share its limits.
+ */
+const SYNC_ENTRY_MODULES = ["sync-entry", "sync", "sync-queue", "collaboration", "rebase"];
+const SYNC_ENTRY_MODULE_PATTERN = new RegExp(
+  `(?:^|/)(?:dist|src)/(?:${SYNC_ENTRY_MODULES.join("|")})\\.(?:js|ts)$`,
+);
 
 export function validateBundlerEvidence(value: unknown): BundlerEvidence {
   if (value === null || typeof value !== "object") throw new Error("Bundler evidence is malformed");
@@ -354,30 +361,22 @@ export function buildAttributionFindings(
       .reduce((sum, module) => sum + module.rawBytes, 0),
     eagerImports: entry.eagerImports,
   }));
-  const subpaths: AttributionFindings["subpaths"] = SUBPATH_CANDIDATES.map((subpath) => {
-    const module_pattern = new RegExp(`(?:^|/)(?:dist/${subpath}\\.js|src/${subpath}\\.ts)$`);
-    const retained_modules = pairs.map(({ owner, entry }) => {
-      const modules = entry.modules.filter(
-        (module) => module.owner === "@sheetwrite/core" && module_pattern.test(module.id),
-      );
-      return {
-        bundler: owner.bundler as "next" | "vite",
-        rawBytes: modules.reduce((sum, module) => sum + module.rawBytes, 0),
-        brotliBytes: modules.reduce((sum, module) => sum + module.brotliBytes, 0),
-      };
-    });
-    const retained = retained_modules.some((measurement) => measurement.rawBytes > 0);
+  const retained_modules = pairs.map(({ owner, entry }) => {
+    const modules = entry.modules.filter(
+      (module) => module.owner === "@sheetwrite/core" && SYNC_ENTRY_MODULE_PATTERN.test(module.id),
+    );
     return {
-      subpath,
-      publicExportAdded: false,
-      decision: retained ? "requires-isolated-subpath-proof" : "retain-root-export",
-      reason: retained
-        ? "The module is present in a comparable first-paint graph, but attribution alone does not prove the counterfactual bundle saving required for a public subpath."
-        : "Neither comparable first-paint graph retains this module, so a dedicated public subpath has no measured initial-bundle benefit.",
-      retainedModules: retained_modules,
-      materialWinThreshold: { brotliBytes: 7680, percent: 10 },
+      bundler: owner.bundler as "next" | "vite",
+      rawBytes: modules.reduce((sum, module) => sum + module.rawBytes, 0),
+      brotliBytes: modules.reduce((sum, module) => sum + module.brotliBytes, 0),
     };
   });
+  const leaked = retained_modules.find((measurement) => measurement.rawBytes > 0);
+  if (leaked !== undefined) {
+    throw new Error(
+      `${leaked.bundler} ${COMPARABLE_ENTRY} retains ${leaked.rawBytes} B of @sheetwrite/core/sync modules`,
+    );
+  }
   return {
     comparison: {
       entry: COMPARABLE_ENTRY,
@@ -403,7 +402,7 @@ export function buildAttributionFindings(
       })),
     },
     firstPaint: first_paint,
-    subpaths,
+    syncEntry: { modules: SYNC_ENTRY_MODULES, retainedModules: retained_modules },
   };
 }
 

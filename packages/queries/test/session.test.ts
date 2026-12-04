@@ -9,8 +9,8 @@ import {
   initSheetwrite,
   MemoryPersistenceAdapter,
   type SavedQuery,
-  SyncCoordinator,
 } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
 import {

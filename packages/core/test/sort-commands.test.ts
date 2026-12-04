@@ -131,7 +131,7 @@ it("the Sort panel sorts the cells, or only the view", () => {
   document.body.append(body);
   const cleanup = sortPanel(grid).render(body);
   const form = body.querySelector("form");
-  const order = body.querySelector<HTMLSelectElement>('[data-focus-key="sort-order-0"]');
+  const order = body.querySelector<HTMLButtonElement>('[data-focus-key="sort-order-0"]');
   const view_only = body.querySelector<HTMLInputElement>('[data-focus-key="sort-view-only"]');
   if (!form || !order || !view_only) throw new Error("The Sort panel did not render its form");
 

@@ -460,42 +460,52 @@
   border: 0;
 }
 
-/* A select: the control box around a bare native <select> and a trailing
-   .sheetwrite-chevron, in one grid cell, so the whole box opens the list.
-   The chevron sits concentric with the box's end. */
+/* A dropdown (src/dropdown.ts): a button showing the chosen option's label
+   and a trailing .sheetwrite-chevron, concentric with the box's end. */
 .sheetwrite-select {
-  display: inline-grid;
-  padding: 0;
+  padding-inline-end: calc(var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2);
   cursor: pointer;
 }
 
-.sheetwrite-select > select,
-.sheetwrite-select > .sheetwrite-chevron {
-  grid-area: 1 / 1;
-}
-
-/* The select and a field's input reach over their box's border, so the
-   target is the whole control's height. */
-.sheetwrite-select > select {
-  appearance: none;
-  align-self: stretch;
+.sheetwrite-select > .sheetwrite-label {
+  flex: 1 1 auto;
   min-width: 0;
-  margin: calc(-1 * var(--sheetwrite-hairline)) 0;
-  padding: 0 calc(var(--sheetwrite-pill) + var(--sheetwrite-icon-size) / 2 + var(--sheetwrite-gap))
-    0 var(--sheetwrite-space-3);
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: inherit;
-  outline: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.sheetwrite-select > .sheetwrite-chevron {
-  justify-self: end;
-  margin-inline-end: calc(var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2);
-  pointer-events: none;
+/* Its list: a menu fixed over the page, at most ten rows tall before it
+   scrolls inside itself. The chosen option carries a check. */
+.sheetwrite-dropdown {
+  position: fixed;
+  z-index: var(--sheetwrite-z-float);
+  max-height: calc(10 * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  transition: opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease);
+}
+
+@starting-style {
+  .sheetwrite-dropdown {
+    opacity: 0;
+  }
+}
+
+.sheetwrite-dropdown .sheetwrite-row {
+  white-space: nowrap;
+}
+
+.sheetwrite-dropdown .sheetwrite-row::before {
+  content: "";
+  flex: none;
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
+  background-color: currentcolor;
+  mask: var(--sheetwrite-check-mark) center / contain no-repeat;
+  visibility: hidden;
+}
+
+.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]::before {
+  visibility: visible;
 }
 
 /* Checkbox, radio and switch: a native input or any element with
@@ -938,7 +948,7 @@ tr.sheetwrite-row > th {
 /* Invalid fields: the border and the focus ring turn to danger. */
 .sheetwrite-input[aria-invalid="true"],
 .sheetwrite-textarea[aria-invalid="true"],
-.sheetwrite-select:has(> select[aria-invalid="true"]),
+.sheetwrite-select[aria-invalid="true"],
 .sheetwrite-field:has(> .sheetwrite-field-input[aria-invalid="true"]),
 .sheetwrite-check[aria-invalid="true"] {
   --sheetwrite-focus-color: var(--sheetwrite-color-danger);
@@ -952,7 +962,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-icon-button[aria-disabled="true"],
 .sheetwrite-input:disabled,
 .sheetwrite-textarea:disabled,
-.sheetwrite-select:has(> select:disabled),
+.sheetwrite-select:disabled,
 .sheetwrite-field:has(> .sheetwrite-field-input:disabled),
 .sheetwrite-segment:disabled,
 .sheetwrite-segment[aria-disabled="true"],
@@ -1011,7 +1021,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-icon-slot:focus-visible,
 .sheetwrite-input:focus-visible,
 .sheetwrite-textarea:focus-visible,
-.sheetwrite-select:focus-within,
+.sheetwrite-select:focus-visible,
 .sheetwrite-field:focus-within,
 .sheetwrite-segment:focus-visible,
 .sheetwrite-check:focus-visible,

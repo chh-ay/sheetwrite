@@ -4,6 +4,7 @@ import { relative, resolve } from "node:path";
 
 import { optionValue } from "./cli-options.js";
 import { validateEngineVersions } from "./engine-versions.js";
+import { commandOutput, sha256 } from "./harness.js";
 import { packageVersion, type ProtocolCaptureMeta, protocolCaptureMeta } from "./protocol-meta.js";
 import { counterbalancedOrder, summarizeFinite } from "./stats.js";
 
@@ -146,12 +147,6 @@ export interface XlsxBenchmarkArtifact {
   readonly comparisons: readonly XlsxComparison[];
 }
 
-function sha256(bytes: Uint8Array): string {
-  const hasher = new Bun.CryptoHasher("sha256");
-  hasher.update(bytes);
-  return hasher.digest("hex");
-}
-
 function key(value: Pick<XlsxRawSample, "engine" | "operation" | "scenario">): string {
   return `${value.engine}:${value.operation}:${value.scenario}`;
 }
@@ -225,16 +220,6 @@ function build_comparisons(summaries: readonly XlsxScenarioSummary[]): XlsxCompa
       peakRssRatio: current.maxRssBytes.max / baseline.maxRssBytes.max,
     };
   });
-}
-
-function baseline_commit(root: string): string {
-  const result = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) throw new Error(`cannot identify XLSX baseline: ${result.stderr}`);
-  return result.stdout.toString().trim();
 }
 
 /** What one worker process reports; the bench adds the round, wall time and allocation. */
@@ -490,7 +475,10 @@ export async function runXlsxBenchmark(options: RunOptions): Promise<XlsxBenchma
   if (sha256(new Uint8Array(await Bun.file(CORPUS_GENERATOR).arrayBuffer())) !== GENERATOR_SHA256) {
     throw new Error("XLSX corpus generator checksum does not match the protocol");
   }
-  if (options.baselineRoot && baseline_commit(options.baselineRoot) !== BASELINE_COMMIT) {
+  if (
+    options.baselineRoot &&
+    commandOutput(["git", "rev-parse", "HEAD"], options.baselineRoot) !== BASELINE_COMMIT
+  ) {
     throw new Error(`XLSX baseline must be detached at ${BASELINE_COMMIT}`);
   }
 

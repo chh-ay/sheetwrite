@@ -6,6 +6,7 @@
 // is ONE `grid.setPivot`, so it is one undo step and the output updates at once.
 
 import { scanColumnValues } from "../data-window-reads.js";
+import { dropdown, type Dropdown } from "../dropdown.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -33,7 +34,6 @@ import {
   panelTextInput,
   rebuildPanel,
   rejectionMessage,
-  selectOf,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
 import {
@@ -916,7 +916,7 @@ function settings_form(
     apply = filter_settings(form, pivot, index, field, field_name, first_key, actions);
   } else {
     const select = panelControl(
-      selectOf(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
+      dropdown(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
     );
     select.setAttribute("aria-label", `Sort ${field_name}`);
     form.appendChild(panelField("Sort", select, first_key).element);
@@ -957,9 +957,9 @@ function value_settings(
   const custom_name = panelControl(panelTextInput(caption));
   form.appendChild(panelField("Custom Name", custom_name, first_key).element);
 
-  let summarize: HTMLSelectElement | null = null;
+  let summarize: Dropdown | null = null;
   if (value !== undefined && "aggregation" in value) {
-    summarize = panelControl(selectOf(AGGREGATION_LABELS, value.aggregation));
+    summarize = panelControl(dropdown(AGGREGATION_LABELS, value.aggregation));
     summarize.setAttribute("aria-label", `Summarize ${field_name} by`);
     form.appendChild(panelField("Summarize value field by", summarize, `${first_key}-by`).element);
   }
@@ -967,7 +967,7 @@ function value_settings(
   const current = value?.numberFormat;
   const preset = VALUE_NUMBER_FORMATS.find(([code]) => code === (current ?? ""));
   const category = panelControl(
-    selectOf([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom"),
+    dropdown([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom"),
   );
   const code = panelControl(panelTextInput(current ?? ""));
   category.addEventListener("change", () => {
