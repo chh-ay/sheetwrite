@@ -55,6 +55,8 @@ interface NotePopoverDependencies {
   shownNotes(all: boolean): readonly NotedCell[];
   /** The cell area in window coordinates, headers left out: where shown notes stay. */
   cellsRect(): ClientBox;
+  /** Whether the active sheet shows right to left, so notes open on the cells' left. */
+  rightToLeft(): boolean;
   /** Accessible name of the editor for this cell. */
   editorLabel(cell: NoteCell): string;
   commit(address: CellAddress, text: string | null): void;
@@ -72,20 +74,24 @@ function same_cell(a: NoteCell | null, b: NoteCell): boolean {
 }
 
 /**
- * Where a note of `size` goes beside its cell, as Excel puts it: right of the
- * cell and top-aligned, or left of it when the right has no room, moved up
- * so it ends inside `bounds`. Null when neither side has room.
+ * Where a note of `size` goes beside its cell, as Excel puts it: on the
+ * cell's far side from column A, right of it or, on a right-to-left sheet,
+ * left of it, and top-aligned; on the other side when the far side has no
+ * room, moved up so it ends inside `bounds`. Null when neither side has room.
  */
 function beside_cell(
   cell: ClientBox,
   size: { readonly width: number; readonly height: number },
   bounds: ClientBox,
+  right_to_left: boolean,
 ): { left: number; top: number } | null {
   const right_side = cell.right + CARD_GAP;
   const left_side = cell.left - CARD_GAP - size.width;
+  const right_fits = right_side + size.width <= bounds.right;
+  const left_fits = left_side >= bounds.left;
   let left: number;
-  if (right_side + size.width <= bounds.right) left = right_side;
-  else if (left_side >= bounds.left) left = left_side;
+  if (right_fits && !(right_to_left && left_fits)) left = right_side;
+  else if (left_fits) left = left_side;
   else return null;
 
   const top = Math.max(bounds.top, Math.min(cell.top, bounds.bottom - size.height));
@@ -100,10 +106,13 @@ function under_cell(
   cell: ClientBox,
   size: { readonly width: number; readonly height: number },
   bounds: ClientBox,
+  right_to_left: boolean,
 ): { left: number; top: number } {
   const below = cell.bottom + CARD_GAP;
   const top = below + size.height <= bounds.bottom ? below : cell.top - CARD_GAP - size.height;
-  const left = Math.max(bounds.left, Math.min(cell.left, bounds.right - size.width));
+  // Lined up with the cell's edge on column A's side.
+  const start = right_to_left ? cell.right - size.width : cell.left;
+  const left = Math.max(bounds.left, Math.min(start, bounds.right - size.width));
   return { left, top };
 }
 
@@ -306,7 +315,7 @@ export class NotePopover {
     };
 
     const position =
-      beside_cell(rect, origin, window_box) ??
+      beside_cell(rect, origin, window_box, this.deps.rightToLeft()) ??
       popupPosition(rect, fitPopup(surface, rect, UNDER_CELL), UNDER_CELL);
     surface.style.left = `${position.left - origin.left}px`;
     surface.style.top = `${position.top - origin.top}px`;
@@ -347,7 +356,10 @@ export class NotePopover {
       if (!card || !size) continue;
 
       const rect = this.deps.cellRect(note.cell);
-      const position = beside_cell(rect, size, bounds) ?? under_cell(rect, size, bounds);
+      const right_to_left = this.deps.rightToLeft();
+      const position =
+        beside_cell(rect, size, bounds, right_to_left) ??
+        under_cell(rect, size, bounds, right_to_left);
       card.style.left = `${position.left - layer.left}px`;
       card.style.top = `${position.top - layer.top}px`;
     }

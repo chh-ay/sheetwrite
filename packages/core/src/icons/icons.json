@@ -568,6 +568,10 @@
     "fillRight": {
       "column": 7,
       "row": 15
+    },
+    "sheetRightToLeft": {
+      "column": 8,
+      "row": 15
     }
   }
 }

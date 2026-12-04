@@ -264,9 +264,33 @@ it("lets a per-cell style override the column cellStyle", () => {
   expect(ctx.fillRects.filter((r) => r.fillStyle === "#ff0000").length).toBe(2);
 });
 
-it("right-aligns a date under General alignment, as Excel does with every number", () => {
-  expect(cellAlign({}, 46023, "date")).toBe("right");
-});
+it.each([
+  { name: "a date at the right, as every number", value: 46023, rightToLeft: false, at: "right" },
+  { name: "Hebrew text at the right", value: "שלום", rightToLeft: false, at: "right" },
+  {
+    name: "text whose first letter is Arabic at the right",
+    value: "12 مرحبا",
+    rightToLeft: false,
+    at: "right",
+  },
+  {
+    name: "a number at the left of a right-to-left sheet",
+    value: 42,
+    rightToLeft: true,
+    at: "left",
+  },
+  {
+    name: "Hebrew text at the right of a right-to-left sheet",
+    value: "סך הכול",
+    rightToLeft: true,
+    at: "right",
+  },
+] as const)(
+  "General alignment puts $name, as Excel does",
+  ({ value, rightToLeft: right_to_left, at }) => {
+    expect(cellAlign({}, value, "general", right_to_left)).toBe(at);
+  },
+);
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
   const view = make_view(new Uint32Array(9), [{}], [0, 1, 2]);

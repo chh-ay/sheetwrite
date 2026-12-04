@@ -854,5 +854,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
       ],
     ],
+    // Sheet Right-to-Left: Freeze's dotted sheet with column A, tinted, at
+    // the right edge, and the columns running on to the left.
+    [
+      "sheetRightToLeft",
+      [
+        guide("M3 3h18v18H3Z"),
+        tint("M15.5 3H21v18h-5.5Z"),
+        "M15.5 3v18",
+        "M12.5 12h-7m2.5-2.5L5.5 12 8 14.5",
+      ],
+    ],
   ],
 ];

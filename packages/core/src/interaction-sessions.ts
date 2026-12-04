@@ -23,6 +23,7 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
+import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import { listButtonRect } from "./overlay-painter.js";
@@ -110,6 +111,8 @@ interface InteractionDependencies {
   host: HTMLElement;
   scroller: HTMLDivElement;
   viewportEl: HTMLDivElement;
+  /** Where the screen shows the layout: a right-to-left sheet mirrors it. */
+  geometry: GeometryLayoutController;
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
   highlightCells: (ranges: HighlightRange[] | null) => void;
@@ -411,16 +414,17 @@ export class InteractionSessions {
   private selection_box(client_x: number, client_y: number): ClientBox {
     const viewport = this.deps.viewportEl.getBoundingClientRect();
     const content_top = this.deps.contentTop();
-    const scroll_left = this.deps.scroller.scrollLeft;
+    const scroll_left = this.scroll_left();
     // Starts as the point, which a selection's first rectangle replaces.
     let box = { left: client_x, top: client_y, right: client_x, bottom: client_y };
     let is_empty = true;
     this.deps.selection().forEachRect((rect) => {
       const first = this.deps.screenRect(rect.r0, rect.c0, content_top, scroll_left);
       const last = this.deps.screenRect(rect.r1, rect.c1, content_top, scroll_left);
-      const left = viewport.left + first.x;
+      const width = last.x + last.w - first.x;
+      const left = viewport.left + this.deps.geometry.mirrorX(first.x, width, viewport.width);
       const top = viewport.top + first.y;
-      const right = viewport.left + last.x + last.w;
+      const right = left + width;
       const bottom = viewport.top + last.y + last.h;
       box = is_empty
         ? { left, top, right, bottom }
@@ -483,12 +487,15 @@ export class InteractionSessions {
     if (!address) return;
     const row = this.deps.toViewRow(address.row);
     if (row === null) return;
-    const rect = this.deps.screenRect(row, address.col, contentTop, scrollLeft);
+    const layout = this.deps.screenRect(row, address.col, contentTop, scrollLeft);
+    const rect = this.on_screen(layout);
     const editor = this.active_editor;
     if (editor instanceof CustomEditorController) {
       editor.position({ x: rect.x, y: rect.y, width: rect.w, height: rect.h });
     } else {
-      editor?.position(editor === this.editor ? this.text_box(row, address.col, rect) : rect);
+      editor?.position(
+        editor === this.editor ? this.on_screen(this.text_box(row, address.col, layout)) : rect,
+      );
     }
   }
 
@@ -575,11 +582,8 @@ export class InteractionSessions {
       list.begin({
         entries,
         current: typeof current === "string" ? current : "",
-        rect: this.deps.screenRect(
-          cell.row,
-          cell.col,
-          this.deps.contentTop(),
-          this.deps.scroller.scrollLeft,
+        rect: this.on_screen(
+          this.deps.screenRect(cell.row, cell.col, this.deps.contentTop(), this.scroll_left()),
         ),
         theme: this.deps.theme(),
         onCommit: (entry, navigate) =>
@@ -606,8 +610,24 @@ export class InteractionSessions {
     content_top: number,
     scroll_left: number,
   ): CellEditorRect {
-    const rect = this.deps.screenRect(row, col, content_top, scroll_left);
+    const rect = this.on_screen(this.deps.screenRect(row, col, content_top, scroll_left));
     return { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
+  }
+
+  /**
+   * A layout box as the viewport places it. The editors sit in the viewport
+   * itself, which the screen does not mirror, so on a right-to-left sheet
+   * each takes its cell's mirrored box.
+   */
+  private on_screen(rect: EditRect): EditRect {
+    const geometry = this.deps.geometry;
+    if (!geometry.rightToLeft) return rect;
+    return { ...rect, x: geometry.mirrorX(rect.x, rect.w, this.deps.viewportEl.clientWidth) };
+  }
+
+  /** The layout scroll of the scroller (see `GeometryLayoutController.scrollLeftOf`). */
+  private scroll_left(): number {
+    return this.deps.geometry.scrollLeftOf(this.deps.scroller);
   }
 
   /**
@@ -645,7 +665,10 @@ export class InteractionSessions {
     const end = (picked ? this.point_end : null) ?? edit_cell;
     const step = (cell: CellRef): CellRef => ({
       row: Math.max(0, Math.min(this.deps.rowCount() - 1, cell.row + d_row)),
-      col: d_col === 0 ? cell.col : this.deps.nextVisibleCol(cell.col, d_col < 0 ? -1 : 1),
+      col:
+        d_col === 0
+          ? cell.col
+          : this.deps.nextVisibleCol(cell.col, this.deps.geometry.layoutDx(d_col < 0 ? -1 : 1)),
     });
     const moved = step(extend ? end : anchor);
     if (extend) this.point_at(anchor, moved);
@@ -998,11 +1021,8 @@ export class InteractionSessions {
         ),
         current,
         filter: list ?? "",
-        rect: this.deps.screenRect(
-          edit_cell.row,
-          edit_cell.col,
-          origin.contentTop,
-          origin.scrollLeft,
+        rect: this.on_screen(
+          this.deps.screenRect(edit_cell.row, edit_cell.col, origin.contentTop, origin.scrollLeft),
         ),
         theme: this.deps.theme(),
         onCommit: (value, navigate) =>
@@ -1023,10 +1043,12 @@ export class InteractionSessions {
       // F2 and double-click put the caret at the end, as in Excel.
       selectAll: focus && select_all,
       entering: initial !== undefined,
-      rect: this.text_box(
-        edit_cell.row,
-        edit_cell.col,
-        this.deps.screenRect(edit_cell.row, edit_cell.col, origin.contentTop, origin.scrollLeft),
+      rect: this.on_screen(
+        this.text_box(
+          edit_cell.row,
+          edit_cell.col,
+          this.deps.screenRect(edit_cell.row, edit_cell.col, origin.contentTop, origin.scrollLeft),
+        ),
       ),
       label: this.editor_label(edit_cell.row, edit_cell.col),
       theme: this.deps.theme(),
@@ -1063,7 +1085,7 @@ export class InteractionSessions {
     const theme = this.deps.theme();
     const lines = [style.underline ? "underline" : "", style.strikethrough ? "line-through" : ""];
     return {
-      align: cellAlign(style, shown, column.type),
+      align: cellAlign(style, shown, column.type, this.deps.geometry.rightToLeft),
       font: fontFor(theme, style, this.deps.zoom()),
       color: style.color ?? theme.fg,
       decoration: lines.filter(Boolean).join(" ") || "none",
@@ -1217,10 +1239,20 @@ export class InteractionSessions {
         this.navigate({ row, col }, row - 1, undefined, false);
         return;
       case "arrow-right":
-        this.navigate({ row, col }, undefined, this.deps.nextVisibleCol(col, 1), false);
+        this.navigate(
+          { row, col },
+          undefined,
+          this.deps.nextVisibleCol(col, this.deps.geometry.layoutDx(1)),
+          false,
+        );
         return;
       case "arrow-left":
-        this.navigate({ row, col }, undefined, this.deps.nextVisibleCol(col, -1), false);
+        this.navigate(
+          { row, col },
+          undefined,
+          this.deps.nextVisibleCol(col, this.deps.geometry.layoutDx(-1)),
+          false,
+        );
         return;
       case "none":
         if (selection.contains(row, col)) selection.setActiveCell(row, col);
@@ -1276,7 +1308,7 @@ export class InteractionSessions {
     const theme = this.deps.theme();
     if (py < theme.headerHeight) return null;
 
-    const content_x = this.deps.contentXAt(clientX - rect.left);
+    const content_x = this.deps.contentXAt(this.deps.geometry.viewportX(clientX, rect));
     const content_y = this.deps.contentYAt(py);
 
     const row = this.deps.rowAtOffset(Math.max(0, content_y));
@@ -1381,13 +1413,17 @@ export class InteractionSessions {
 
     // Column letters select columns and row numbers select rows; Shift
     // extends, Ctrl/Cmd adds, and a drag across the headers extends, as in Excel.
-    const px = e.clientX - viewport_rect.left;
+    const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
     const column_header = py < theme.headerHeight;
     const row_header = !column_header && px < theme.rowHeaderWidth;
     if (column_header || row_header) {
       const header_at = (ev: PointerEvent): number => {
         const rect = this.deps.viewportEl.getBoundingClientRect();
-        if (column_header) return this.deps.colAtX(this.deps.contentXAt(ev.clientX - rect.left));
+        if (column_header) {
+          return this.deps.colAtX(
+            this.deps.contentXAt(this.deps.geometry.viewportX(ev.clientX, rect)),
+          );
+        }
         const row = this.deps.rowAtOffset(Math.max(0, this.deps.contentYAt(ev.clientY - rect.top)));
         return row < this.deps.rowCount() ? row : -1;
       };
@@ -1435,15 +1471,10 @@ export class InteractionSessions {
     if (pivot_button || this.is_auto_filter_header(cell.row, cell.col)) {
       // The area is at least 24 px wide, for touch, and may cover the inset.
       const hit = filterButtonHitRect(
-        this.deps.screenRect(
-          cell.row,
-          cell.col,
-          this.deps.contentTop(),
-          this.deps.scroller.scrollLeft,
-        ),
+        this.deps.screenRect(cell.row, cell.col, this.deps.contentTop(), this.scroll_left()),
         this.deps.zoom(),
       );
-      const x = e.clientX - viewport_rect.left;
+      const x = px;
       if (x >= hit.x && x <= hit.x + hit.w && py >= hit.y && py <= hit.y + hit.h) {
         e.preventDefault();
         const selection = this.deps.selection();
@@ -1538,10 +1569,10 @@ export class InteractionSessions {
    */
   private touch_extend_hit(e: PointerEvent): boolean {
     const viewport_rect = this.deps.viewportEl.getBoundingClientRect();
-    const px = e.clientX - viewport_rect.left;
+    const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
     const py = e.clientY - viewport_rect.top;
     const content_top = this.deps.contentTop();
-    const scroll_left = this.deps.scroller.scrollLeft;
+    const scroll_left = this.scroll_left();
     const band = 6;
 
     let hit = false;
@@ -1585,11 +1616,11 @@ export class InteractionSessions {
   };
 
   private hits_fill_handle(client_x: number, client_y: number, radius: number): boolean {
-    const handle = this.fillHandleScreen(this.deps.contentTop(), this.deps.scroller.scrollLeft);
+    const handle = this.fillHandleScreen(this.deps.contentTop(), this.scroll_left());
     if (!handle) return false;
     const viewport = this.deps.viewportEl.getBoundingClientRect();
     return (
-      Math.abs(client_x - viewport.left - handle.x) <= radius &&
+      Math.abs(this.deps.geometry.viewportX(client_x, viewport) - handle.x) <= radius &&
       Math.abs(client_y - viewport.top - handle.y) <= radius
     );
   }
@@ -1638,7 +1669,7 @@ export class InteractionSessions {
   private resize_at(e: MouseEvent): { kind: "col" | "row"; index: number } | null {
     const rect = this.deps.viewportEl.getBoundingClientRect();
     const theme = this.deps.theme();
-    const x = e.clientX - rect.left;
+    const x = this.deps.geometry.viewportX(e.clientX, rect);
     const y = e.clientY - rect.top;
 
     if (y < theme.headerHeight && x >= theme.rowHeaderWidth) {
@@ -1677,7 +1708,7 @@ export class InteractionSessions {
 
     const move = (ev: PointerEvent): void => {
       // Pointer deltas are screen px; widths persist in base (unzoomed) units.
-      const delta = (ev.clientX - start_x) / this.deps.zoom();
+      const delta = this.deps.geometry.layoutDx(ev.clientX - start_x) / this.deps.zoom();
       final_width = Math.max(MIN_COLUMN_WIDTH, Math.round(start_width + delta));
       this.deps.previewColumnWidth(col, final_width);
     };
@@ -1790,7 +1821,11 @@ export class InteractionSessions {
     }
     const tab = e.key === "Tab";
     if (e.key === "ArrowRight" || e.key === "ArrowLeft" || tab) {
-      const direction = e.key === "ArrowLeft" || (tab && e.shiftKey) ? -1 : 1;
+      const direction = tab
+        ? e.shiftKey
+          ? -1
+          : 1
+        : this.deps.geometry.layoutDx(e.key === "ArrowLeft" ? -1 : 1);
       this.deps.grid.goToCell({ ...cell, col: this.deps.nextVisibleCol(cell.col, direction) });
       return true;
     }
@@ -2035,7 +2070,9 @@ export class InteractionSessions {
         this.navigate(
           from,
           undefined,
-          jump ? this.data_edge_col(from, 1) : this.step_from(from, 0, 1).col,
+          jump
+            ? this.data_edge_col(from, this.deps.geometry.layoutDx(1))
+            : this.step_from(from, 0, this.deps.geometry.layoutDx(1)).col,
           e.shiftKey,
         );
         break;
@@ -2044,7 +2081,9 @@ export class InteractionSessions {
         this.navigate(
           from,
           undefined,
-          jump ? this.data_edge_col(from, -1) : this.step_from(from, 0, -1).col,
+          jump
+            ? this.data_edge_col(from, this.deps.geometry.layoutDx(-1))
+            : this.step_from(from, 0, this.deps.geometry.layoutDx(-1)).col,
           e.shiftKey,
         );
         break;
@@ -2352,12 +2391,7 @@ export class InteractionSessions {
     const focus = this.deps.selection().focusCell;
     if (!focus || !this.has_list_rule(focus.row, focus.col)) return null;
     const button = listButtonRect(
-      this.deps.screenRect(
-        focus.row,
-        focus.col,
-        this.deps.contentTop(),
-        this.deps.scroller.scrollLeft,
-      ),
+      this.deps.screenRect(focus.row, focus.col, this.deps.contentTop(), this.scroll_left()),
       this.deps.zoom(),
     );
     const inside =
@@ -2442,7 +2476,7 @@ export class InteractionSessions {
 
   private fill_cell_at(client_x: number, client_y: number): CellRef {
     const rect = this.deps.viewportEl.getBoundingClientRect();
-    const content_x = this.deps.contentXAt(client_x - rect.left);
+    const content_x = this.deps.contentXAt(this.deps.geometry.viewportX(client_x, rect));
     const content_y = this.deps.contentYAt(client_y - rect.top);
     const row_count = this.deps.sheet().rowCount;
     const row = Math.max(0, Math.min(row_count - 1, this.deps.rowAtOffset(Math.max(0, content_y))));
@@ -2470,7 +2504,11 @@ export class InteractionSessions {
       this.tip =
         text === null
           ? null
-          : { text, x: ev.clientX - viewport.left, y: ev.clientY - viewport.top };
+          : {
+              text,
+              x: this.deps.geometry.viewportX(ev.clientX, viewport),
+              y: ev.clientY - viewport.top,
+            };
       this.deps.scheduleRender();
     };
     const up = (ev: PointerEvent): void => {

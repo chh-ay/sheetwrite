@@ -222,18 +222,41 @@ function with_font_family(font: string, family: string): string {
 }
 
 /**
- * Where a cell's text sits: its own alignment, else Excel's General rule,
- * which centres logical values and right-aligns numbers, dates included,
- * whatever the column type (and every value of a number or currency column).
+ * Text whose first letter is in a right-to-left script. Excel's Context
+ * reading order takes a cell's direction from its first strong character;
+ * digits, spaces and punctuation are weak and skipped.
+ */
+const RIGHT_TO_LEFT_START =
+  /^\P{L}*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}]/u;
+
+/** The alignment that shows at the same screen side once a frame is mirrored. */
+const MIRRORED_ALIGN: Readonly<Record<CellAlign, CellAlign>> = {
+  left: "right",
+  center: "center",
+  right: "left",
+};
+
+/**
+ * The screen side a cell's text sits at: its own alignment, which Excel
+ * keeps on that side of a right-to-left sheet too, else Excel's General
+ * rule. General centres logical values, puts numbers (dates included,
+ * whatever the column type, and every value of a number or currency column)
+ * at the sheet's far side, right or, on a right-to-left sheet, left, and
+ * aligns text by its own direction whatever the sheet's: left-to-right text
+ * left, right-to-left text right.
  */
 export function cellAlign(
   style: Pick<CellStyle, "align">,
   value: CellScalar,
   type: CellFormat | undefined,
+  rightToLeft = false,
 ): CellAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
-  return typeof value === "number" || type === "number" || type === "currency" ? "right" : "left";
+  if (typeof value === "number" || type === "number" || type === "currency") {
+    return rightToLeft ? "left" : "right";
+  }
+  return typeof value === "string" && RIGHT_TO_LEFT_START.test(value) ? "right" : "left";
 }
 
 /**
@@ -496,17 +519,21 @@ function fill_aligned_text(
   w: number,
   cy: number,
   pad: number,
+  mirror_dpr: number,
 ): void {
-  if (align === "right") {
-    ctx.textAlign = "right";
-    ctx.fillText(text, x + w - pad, cy);
-  } else if (align === "center") {
-    ctx.textAlign = "center";
-    ctx.fillText(text, x + w / 2, cy);
-  } else {
-    ctx.textAlign = "left";
-    ctx.fillText(text, x + pad, cy);
+  const anchor = align === "right" ? x + w - pad : align === "center" ? x + w / 2 : x + pad;
+  if (mirror_dpr === 0) {
+    ctx.textAlign = align;
+    ctx.fillText(text, anchor, cy);
+    return;
   }
+
+  // A frame the screen mirrors draws its text mirrored about the anchor, so
+  // it reads as usual over the same box.
+  ctx.textAlign = MIRRORED_ALIGN[align];
+  ctx.setTransform(-mirror_dpr, 0, 0, mirror_dpr, 2 * anchor * mirror_dpr, 0);
+  ctx.fillText(text, anchor, cy);
+  ctx.setTransform(mirror_dpr, 0, 0, mirror_dpr, 0, 0);
 }
 
 /**
@@ -573,6 +600,8 @@ interface PaintState {
   headerTextOnFill: Map<string, string>;
   /** Text that spills across column edges this frame; no gridline is drawn under it. */
   textSpans: TextSpan[];
+  /** The device pixel ratio when the screen mirrors this frame (a right-to-left sheet), else 0. */
+  mirrorDpr: number;
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -878,6 +907,7 @@ export function paintFrame(
     cellTextOnFill: new Map(),
     headerTextOnFill: new Map(),
     textSpans: [],
+    mirrorDpr: layout.rightToLeft ? dpr : 0,
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -1146,7 +1176,6 @@ export function paintFrame(
     ctx.rect(0, header_height, g, Math.max(0, height - header_height));
     ctx.clip();
     apply_font(ctx, state, theme.font);
-    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     for (let ri = 0; ri < n_rows; ri++) {
@@ -1167,7 +1196,7 @@ export function paintFrame(
         number - 1 >= filtered_rows.start &&
         number - 1 <= filtered_rows.end;
       apply_fill(ctx, state, listed ? theme.selectionBorder : theme.headerFg);
-      ctx.fillText(String(number), g / 2, cy);
+      fill_aligned_text(ctx, String(number), "center", 0, g, cy, 0, state.mirrorDpr);
     }
 
     ctx.restore();
@@ -1279,6 +1308,9 @@ function paint_cell(
   if (custom?.canvas) {
     ctx.save();
     clip_cell(ctx, x, y, w, h);
+    // A host renderer draws its cell as on any sheet: a mirrored frame mirrors the cell back.
+    const mirror = state.mirrorDpr;
+    if (mirror !== 0) ctx.setTransform(-mirror, 0, 0, mirror, (2 * x + w) * mirror, 0);
     custom.canvas(ctx as CanvasRenderingContext2D, { value, x, y, w, h, theme, style: effective });
     ctx.restore();
     return;
@@ -1315,7 +1347,9 @@ function paint_cell(
     return;
   }
 
-  const align = cellAlign(effective, value, column?.type);
+  // The frame lays out left to right, so on a mirrored one each side swaps.
+  const screen_align = cellAlign(effective, value, column?.type, layout.rightToLeft);
+  const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
   let text = cellDisplayText(value, number_format, column?.numberLocale);
   // A filter header's text pads on the left as usual and ends at its text box.
   // An indent moves left-aligned text right and right-aligned text left.
@@ -1370,7 +1404,7 @@ function paint_cell(
       const cy = first_cy + line * line_height;
       if (cy - line_height / 2 >= y + h) break;
       const line_text = lines[line]!;
-      fill_aligned_text(ctx, line_text, align, text_x, text_w, cy, pad);
+      fill_aligned_text(ctx, line_text, align, text_x, text_w, cy, pad, state.mirrorDpr);
       if (effective.underline || effective.strikethrough) {
         paint_text_decoration(ctx, effective, line_text, align, text_x, text_w, cy, font_px, pad);
       }
@@ -1400,7 +1434,7 @@ function paint_cell(
     // A filter header's text clips at its text box, the gap before the button.
     if (text_right !== undefined) text_clip_w = Math.min(text_clip_w, text_right - text_clip_x);
     clip_cell(ctx, text_clip_x, y, text_clip_w, h);
-    fill_aligned_text(ctx, text, align, text_x, text_w, cy, pad);
+    fill_aligned_text(ctx, text, align, text_x, text_w, cy, pad, state.mirrorDpr);
     // Record where the run spills past its cell, so no gridline is drawn
     // through it. A run too short to leave its cell is not measured.
     const may_spill = text_clip_x < x || text_clip_x + text_clip_w > x + w;
@@ -1550,10 +1584,12 @@ function paint_header(
           : theme.headerFg),
     );
 
-    const align = header_style?.align ?? "center";
+    const screen_align = header_style?.align ?? "center";
+    const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
     ctx.save();
     clip_cell(ctx, x, 0, w, h);
-    fill_aligned_text(ctx, column.header, align, x, w, cy, cellPadding(layout.zoom ?? 1));
+    const pad = cellPadding(layout.zoom ?? 1);
+    fill_aligned_text(ctx, column.header, align, x, w, cy, pad, state.mirrorDpr);
     ctx.restore();
   }
 

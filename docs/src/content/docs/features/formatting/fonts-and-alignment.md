@@ -101,7 +101,7 @@ These `CellStyle` fields control text. All of them are optional.
 | `underline` | `boolean \| "double" \| "singleAccounting" \| "doubleAccounting"` | Underlined text: `true` is Excel's Single underline, and the others are Excel's Double, Single Accounting and Double Accounting underlines. XLSX files keep them as `<u val>`. |
 | `strikethrough` | `boolean` | Struck-through text. |
 | `color` | `string` | Hex text color, for example `"#111111"`. |
-| `align` | `"left" \| "center" \| "right"` | Horizontal alignment. Omitted follows Excel's General rule, whatever the column type: numbers and dates at the right, TRUE and FALSE centered, text at the left. |
+| `align` | `"left" \| "center" \| "right"` | Horizontal alignment. It keeps its side on a [right-to-left sheet](/docs/features/grid/options-and-presentation/#right-to-left-sheets) too. Omitted follows Excel's General rule, whatever the column type: TRUE and FALSE centered, numbers and dates at the right (at the left of a right-to-left sheet), and text by its own direction on any sheet: at the left, or at the right when its first letter is in a right-to-left script such as Hebrew or Arabic. |
 | `verticalAlign` | `"top" \| "middle" \| "bottom"` | Vertical alignment. Omitted means centered. |
 | `indent` | `number` | Indent level, an integer from 0 to 250, as Excel's Format Cells › Alignment › Indent sets it. Each level moves left-aligned text right, or right-aligned text left, by about one character (9 px at 100 % zoom). Centered text ignores it. XLSX files keep it as `<alignment indent>`. |
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |

@@ -87,6 +87,12 @@ export interface RenderLayout {
   merges?: ReadonlyArray<{ r0: number; c0: number; r1: number; c1: number }>;
   /** Columns whose registered renderer owns cell content in the DOM overlay. */
   domRendererColumns?: Uint8Array;
+  /**
+   * The sheet shows right to left (`Sheet.rightToLeft`). The frame still
+   * paints left to right, for the grid to mirror on screen; text is drawn
+   * mirrored, so it reads as usual once the frame is.
+   */
+  rightToLeft?: boolean;
 }
 
 export interface Viewport {
