@@ -24,7 +24,7 @@ regex-lite = { version = "0.1.9", optional = true, default-features = false, fea
 rustc-hash = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = "=0.3.102"
+js-sys = "=0.3.107"
 
 # Optimize for speed, not size. In interleaved captures at v0.4.0, `"s"`
 # saved 14,218 Brotli bytes but made the resolved 100k formula paths

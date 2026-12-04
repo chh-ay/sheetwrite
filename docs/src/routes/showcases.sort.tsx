@@ -10,6 +10,7 @@ import { Island } from "../islands/Island.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 import { SortStage } from "../showcases/sort/SortStage.js";
+import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
 import artStylesheet from "../art/art.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
@@ -72,15 +73,28 @@ function SortShowcase() {
         }}
         id="sort"
         stage={
-          <Island
-            component={SortStage}
-            name="showcase-sort"
-            props={{
-              viewSort: { id: "revenue", label: SORTS.revenue.label },
-              cellSort: { id: "region", label: SORTS.region.label },
-              orderCount: ORDER_COUNT,
-            }}
-          />
+          <>
+            <Island
+              component={SortStage}
+              name="showcase-sort"
+              props={{
+                viewSort: { id: "revenue", label: SORTS.revenue.label },
+                cellSort: { id: "region", label: SORTS.region.label },
+                orderCount: ORDER_COUNT,
+              }}
+            />
+            <Island
+              component={ExcelDownload}
+              hydrate="visible"
+              name="showcase-excel-download"
+              props={{
+                filename: "sheetwrite-sort.xlsx",
+                opens:
+                  "Excel shows an in-place sort as rows in their new order, and a view sort as rows in their original order with the view sort saved as the sheet's sort state.",
+                check: "showcase-download-sort",
+              }}
+            />
+          </>
         }
         task={
           <>
