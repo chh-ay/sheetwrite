@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { packageTargets } from "./package-targets.js";
+import { captureProcess, runInherited } from "./script-io.js";
 import { publishableIndex, validateWorkspaceGraph } from "./workspace-tooling.js";
 
 interface PackageManifest {
@@ -99,25 +100,13 @@ async function run(
   capture = false,
 ): Promise<string> {
   console.log(`::clean-build::${command.join(" ")}`);
-  const child = Bun.spawn([...command], {
-    cwd: root,
-    env: { ...process.env, CI: process.env.CI ?? "1" },
+  const options = { cwd: root, env: { ...process.env, CI: process.env.CI ?? "1" } };
+  if (!capture) return runInherited(command, options).then(() => "");
+  return captureProcess(command, {
+    ...options,
     stdin: "ignore",
-    stdout: capture ? "pipe" : "inherit",
-    stderr: capture ? "pipe" : "inherit",
+    failure: ({ stderr }) => `${command.join(" ")} failed: ${stderr.trim()}`,
   });
-  if (capture) {
-    const [stdout, stderr, exit_code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    if (exit_code !== 0) throw new Error(`${command.join(" ")} failed: ${stderr.trim()}`);
-    return stdout;
-  }
-  const exit_code = await child.exited;
-  if (exit_code !== 0) throw new Error(`${command.join(" ")} failed with exit code ${exit_code}`);
-  return "";
 }
 
 async function export_workspace(source_root: string, destination_root: string): Promise<void> {

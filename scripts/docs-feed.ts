@@ -18,7 +18,7 @@ import { repositoryRoot } from "./docs-shared.js";
  */
 
 /** One release as the feed shows it. */
-export interface FeedRelease {
+interface FeedRelease {
   readonly version: string;
   /** Publication date, `YYYY-MM-DD`. */
   readonly date: string;
@@ -43,7 +43,7 @@ function escape_xml(text: string): string {
 }
 
 /** RFC 822 date-time, as RSS 2.0 requires: `Fri, 30 Oct 2026 00:00:00 GMT`. */
-export function rfc822Date(date: string): string {
+function rfc822_date(date: string): string {
   return new Date(`${date}T00:00:00Z`).toUTCString();
 }
 
@@ -58,7 +58,7 @@ function item_description(release: FeedRelease): string {
 }
 
 /** The feed document for `releases`, newest first. */
-export function changelogFeed(releases: readonly FeedRelease[]): string {
+function changelog_feed(releases: readonly FeedRelease[]): string {
   const channel_link = `${SITE_URL}${RELEASES_HREF}`;
   const feed_url = `${SITE_URL}${CHANGELOG_FEED_HREF}`;
   const newest = releases[0];
@@ -69,7 +69,7 @@ export function changelogFeed(releases: readonly FeedRelease[]): string {
       `      <title>Sheetwrite ${escape_xml(release.version)}</title>`,
       `      <link>${escape_xml(link)}</link>`,
       `      <guid isPermaLink="true">${escape_xml(link)}</guid>`,
-      `      <pubDate>${rfc822Date(release.date)}</pubDate>`,
+      `      <pubDate>${rfc822_date(release.date)}</pubDate>`,
       `      <description>${item_description(release)}</description>`,
       "    </item>",
     ].join("\n");
@@ -85,7 +85,7 @@ export function changelogFeed(releases: readonly FeedRelease[]): string {
     // The newest release date, not the build time, so a rebuild writes the same bytes.
     ...(newest === undefined
       ? []
-      : [`    <lastBuildDate>${rfc822Date(newest.date)}</lastBuildDate>`]),
+      : [`    <lastBuildDate>${rfc822_date(newest.date)}</lastBuildDate>`]),
     `    <atom:link href="${escape_xml(feed_url)}" rel="self" type="application/rss+xml" />`,
     ...items,
     "  </channel>",
@@ -101,6 +101,6 @@ export function expectedChangelogFeed(): { path: string; content: string } {
   );
   return {
     path: join(repositoryRoot, "docs/public", CHANGELOG_FEED_HREF),
-    content: changelogFeed(published),
+    content: changelog_feed(published),
   };
 }

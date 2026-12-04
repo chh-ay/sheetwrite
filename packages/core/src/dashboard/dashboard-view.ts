@@ -12,7 +12,9 @@ import { formatNumber } from "../number-format.js";
 import { pivotsAvailable } from "../panels/panel-loader.js";
 import { menuButton, type PanelMenuItem } from "../panels/panel-menu.js";
 import { scalarLabel } from "../panels/pivot-model.js";
+import { pivotCellPlace, pivotPlaceClasses, pivotPlaceIndent } from "../pivot-styles.js";
 import { Scope } from "../scope.js";
+import type { PivotStyleLayout } from "../store/pivot-status.js";
 import { checkStylePart } from "../style-parts.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartRenderer, MountedChart } from "../types/chart.js";
@@ -37,6 +39,7 @@ import {
   hiddenPivotIndex,
   pivotChartViewOf,
   pivotLabelFormatsOf,
+  pivotStyleLayoutOf,
   pivotOutputOf,
   slicerOverridesOf,
   slicerValuesOf,
@@ -501,7 +504,8 @@ function render_pivot(
   const index = pivots.findIndex((pivot) => pivot.id === item.pivot);
   const formats = pivots[index]?.values.map((value) => value.numberFormat);
   const label_at = pivotLabelFormatsOf(grid.store, sheet, index, result);
-  body.appendChild(pivot_table(result, formats ?? [], label_at));
+  const style = pivotStyleLayoutOf(grid.store, sheet, item.pivot);
+  body.appendChild(pivot_table(result, formats ?? [], label_at, style));
 }
 
 /**
@@ -523,12 +527,14 @@ export function dashboardPivotResult(
 /**
  * The result as a table. A value cell shows its value field's number
  * format; value fields repeat across each column group, as on a sheet. A
- * label shows its field's source format, from `label_at`.
+ * label shows its field's source format, from `label_at`. `style` draws the
+ * pivot's PivotTable style, as the grid does.
  */
 function pivot_table(
   result: PivotResultView,
   formats: readonly (string | undefined)[],
   label_at: ((row: number, col: number) => string | undefined) | null,
+  style: PivotStyleLayout | null,
 ): HTMLTableElement {
   const table = document.createElement("table");
   table.className = "sheetwrite-dashboard-pivot";
@@ -546,6 +552,13 @@ function pivot_table(
         format !== undefined && typeof value === "number"
           ? formatNumber(value, format)
           : cellScalarToText(value);
+      if (style !== null) {
+        const depth = row < result.headerRows ? undefined : style.depthAt(row - result.headerRows);
+        const place = pivotCellPlace(style.pivot, result, row, col, depth);
+        cell.classList.add(...pivotPlaceClasses(place));
+        const indent = pivotPlaceIndent(place);
+        if (indent > 0) cell.style.setProperty("--sheetwrite-pivot-indent", String(indent));
+      }
       tr.appendChild(cell);
     }
     table.appendChild(tr);

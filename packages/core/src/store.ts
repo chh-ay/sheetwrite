@@ -9,6 +9,7 @@ import {
   findMeasure,
   findTable,
 } from "./data-model.js";
+import { DocumentController, type RollbackCapture } from "./document-controller.js";
 import {
   assertWorkbookAllocationLimits,
   isEngineBuiltTransaction,
@@ -73,6 +74,7 @@ import {
 } from "./store/view-patches.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
+import { rollbackPrefix } from "./transaction-rollback.js";
 import type { CellScalar, Column } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { Dashboard, DashboardItem } from "./types/dashboard.js";
@@ -202,6 +204,7 @@ interface LocalPolicyOutcome {
  */
 export class SheetwriteStore implements Store {
   private data_engine: StoreDataEngine;
+  private rollback_document: DocumentController | undefined;
 
   /**
    * Every store call reaches the engine through here, so one check refuses
@@ -990,19 +993,52 @@ export class SheetwriteStore implements Store {
     }
 
     const has_listeners = this.listeners.size > 0;
-    const effects = this.engine.applyPatches(effective_tx.patches, {
-      remoteLoad: source === "remote" && options.localReplay !== true,
-      captureChanges: has_listeners,
-      captureDetailedChanges: this.detailed_change_capture,
-      trustedHistory:
-        admitted_resources !== undefined &&
-        resource_resolution.admitted === admitted_resources &&
-        !this.protection_resolver,
-      replayPivotSources:
-        source === "remote" || commit_reason === "undo" || commit_reason === "redo",
-    });
+    const remote_load = source === "remote" && options.localReplay !== true;
+    // All or nothing: when the engine refuses an operation, the ones before it
+    // are rolled back from state captured here, before any of them applied.
+    const prefix = rollbackPrefix(effective_tx.patches);
+    const capture =
+      prefix > 0
+        ? this.rollback_controller().captureRollback(effective_tx.patches.slice(0, prefix))
+        : undefined;
+    let effects: ReturnType<StoreDataEngine["applyPatches"]>;
+    try {
+      effects = this.engine.applyPatches(effective_tx.patches, {
+        remoteLoad: remote_load,
+        captureChanges: has_listeners,
+        captureDetailedChanges: this.detailed_change_capture,
+        trustedHistory:
+          admitted_resources !== undefined &&
+          resource_resolution.admitted === admitted_resources &&
+          !this.protection_resolver,
+        replayPivotSources:
+          source === "remote" || commit_reason === "undo" || commit_reason === "redo",
+      });
+    } catch (error) {
+      if (capture) this.rollback_controller().disposeRollback(capture);
+      throw error;
+    }
     // Listeners and the result hand the operations to callers.
     releaseOwnedArrays();
+
+    if (effects.refused) {
+      this.roll_back(effects.appliedPatches, remote_load, capture);
+      const refused = effective_tx.patches[effects.refused.operationIndex];
+      const index = refused ? tx.patches.indexOf(refused) : -1;
+      return {
+        status: "rejected",
+        epoch: this.epoch,
+        issues: [
+          {
+            kind: "invalid-operation",
+            severity: "error",
+            operationIndex: index < 0 ? effects.refused.operationIndex : index,
+            message: effects.refused.message,
+          },
+        ],
+      };
+    }
+    if (capture) this.rollback_controller().disposeRollback(capture);
 
     if (effects.appliedPatches.length === 0) {
       return {
@@ -1044,6 +1080,43 @@ export class SheetwriteStore implements Store {
       ...(policy.warnings.length > 0 ? { warnings: policy.warnings } : {}),
       ...(policy.rejections.length > 0 ? { rejections: policy.rejections } : {}),
     };
+  }
+
+  /** Put back what the operations before a refused one changed, with no change event. */
+  private roll_back(
+    applied: readonly DocumentOp[],
+    remote_load: boolean,
+    capture: RollbackCapture | undefined,
+  ): void {
+    if (!capture) {
+      // Only the operations before the last refusable one are captured, and
+      // a refusal of the first one leaves nothing applied.
+      if (applied.length > 0) throw new Error("A refused transaction has no rollback");
+      return;
+    }
+    this.rollback_controller().rollBack(capture, applied, (patches) => {
+      const effects = this.engine.applyPatches(patches, {
+        remoteLoad: remote_load,
+        captureChanges: false,
+      });
+      if (effects.refused || effects.appliedPatches.length !== patches.length) {
+        throw new Error("Transaction rollback failed");
+      }
+    });
+  }
+
+  /** Captures and restores a transaction's state, as undo does, without history of its own. */
+  private rollback_controller(): DocumentController {
+    this.rollback_document ??= new DocumentController({
+      store: this,
+      loadable: this,
+      readOnly: () => false,
+      epoch: () => this.epoch,
+      materializeVirtualColumns: (patches) => patches,
+      onMutationRejected: () => {},
+      onHistoryApplied: () => {},
+    });
+    return this.rollback_document;
   }
 
   /** Reject a transaction whose payload exceeds its limits or whose operations cannot apply. */

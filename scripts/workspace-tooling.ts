@@ -6,6 +6,10 @@ export const RUST_VERSION = "1.99.0";
 export const NODE_VERSION = "26.12.1";
 export const NPM_VERSION = "11.19.1";
 export const WASM_TARGET = "wasm32-unknown-unknown";
+export const WASM_PACK_VERSION = "0.15.0";
+export const MBX_VERSION = "1.32.0";
+/** The binaryen release wasm-pack 0.15.0 runs wasm-opt from; `install-tools.ts` pins its digests. */
+export const BINARYEN_VERSION = "version_117";
 export const CARGO_AUDIT_VERSION = "0.22.2";
 export const CARGO_LLVM_COV_VERSION = "0.8.7";
 
@@ -159,47 +163,14 @@ export const TYPECHECK_NODES: readonly CommandNode[] = [
 ];
 
 /**
- * The test lists below own every repository test path. `test:tooling` (CI
- * preflight), `test:unit` and `verify-ci` run these nodes, so a suite added
- * here runs everywhere. CI runs `test:unit:uncovered` and `test:coverage:ts`
- * in separate jobs, which together run every unit suite once. Tooling suites run before any package is
- * built; unit suites run against built package outputs and generated files, so
- * a suite that loads the engine or generated docs data (directly or through
- * `docs/src/lib`) belongs there.
- * `workspace-tooling.test.ts` rejects a `scripts/*.test.ts` file that is in
- * neither list or in both.
+ * `test:tooling` (CI preflight), `test:unit` and `verify-ci` run every
+ * repository suite. Unit suites run against built package outputs and
+ * generated files, so a suite that loads the engine or generated docs data
+ * (directly or through `docs/src/lib`) is listed here. Every other
+ * `scripts/*.test.ts` is a tooling suite, which runs before any package is
+ * built. CI runs `test:unit:uncovered` and `test:coverage:ts` in separate
+ * jobs, which together run every unit suite once.
  */
-export const TOOLING_TEST_PATHS = [
-  "scripts/toolchain-contract.test.ts",
-  "scripts/workspace-tooling.test.ts",
-  "scripts/dependency-audit.test.ts",
-  "scripts/verify-clean-build.test.ts",
-  "scripts/size-report.test.ts",
-  "scripts/release-artifacts.test.ts",
-  "scripts/package-dist.test.ts",
-  "scripts/consumer-lock.test.ts",
-  "scripts/release-verify.test.ts",
-  "scripts/release-workflow.test.ts",
-  "scripts/changeset-ci.test.ts",
-  "scripts/workflow-contract.test.ts",
-  "scripts/formula-docs.test.ts",
-  "scripts/coverage-check.test.ts",
-  "scripts/normalize-sitemap.test.ts",
-  "scripts/docs-render-errors.test.ts",
-  "scripts/prepare-docs-deployment.test.ts",
-  "scripts/check-import-cycles.test.ts",
-  "scripts/check-engine-exports.test.ts",
-  "scripts/engine-family-manifest.test.ts",
-  "scripts/check-css-tokens.test.ts",
-  "scripts/check-local-paths.test.ts",
-  "scripts/check-path-case.test.ts",
-  "scripts/verify-example-xlsx-isolation.test.ts",
-  "scripts/wasm-factory.test.ts",
-  "scripts/wasm-function-sizes.test.ts",
-  "scripts/wasm-relocations.test.ts",
-  "scripts/snake-case-internals.test.ts",
-] as const;
-
 export const UNIT_TEST_PATHS = [
   "packages",
   "scripts/public-api.test.ts",
@@ -237,7 +208,15 @@ export const COVERED_PACKAGE_TEST_ROOTS = [
 
 const TOOLING_TESTS: CommandNode = {
   id: "test:tooling-contracts",
-  command: ["bun", "test", ...TOOLING_TEST_PATHS],
+  command: [
+    "bun",
+    "test",
+    ...readdirSync(import.meta.dir)
+      .filter((file) => file.endsWith(".test.ts"))
+      .map((file) => `scripts/${file}`)
+      .filter((path) => !(UNIT_TEST_PATHS as readonly string[]).includes(path))
+      .sort(),
+  ],
 };
 
 /** Unit suites import generated files, so they generate them first. */

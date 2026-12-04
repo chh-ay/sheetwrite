@@ -182,6 +182,22 @@ const DARK: Partial<Theme> = {
 grid.setTheme(DARK);
 ```
 
+### The workbook default font
+
+`font` is the font of cells without their own `fontFamily` or `fontSize` only in a workbook without a default font. A workbook imported from XLSX keeps the font of Excel's Normal cell style as `workbook.defaultFont` (see [XLSX import](/docs/import-export/xlsx-import/#default-font)), and the grid draws those cells, the row and column headers, the cell editor and column auto-fit in it, as Excel does. `getEffectiveTheme().font` is that font; `getTheme().font` stays yours, and the toolbar and panels keep it.
+
+The workbook font comes first, then families with close metrics for a browser that lacks it, then the families of the theme `font`. The theme font's size, weight and style don't apply to it.
+
+| Workbook font | Fallbacks before the theme's families |
+| --- | --- |
+| Aptos Narrow | Aptos, Calibri, Carlito |
+| Calibri | Carlito (metric-compatible) |
+| Arial | Liberation Sans, Arimo (both metric-compatible), Helvetica |
+| 等线 or DengXian | The other name, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC |
+| 宋体 or SimSun | The other name, Songti SC, STSong, Noto Serif CJK SC, Source Han Serif SC |
+
+There is no option to draw a workbook that has a default font in the theme font instead: the font is part of the document, and XLSX export writes it back. A host that wants its own font for an imported workbook can delete `defaultFont` from the snapshot before it creates the grid; that workbook then exports in Calibri 11, like one created in Sheetwrite.
+
 ## CSS custom properties and the stylesheet
 
 Import the stylesheet once. It styles the host container (the grid adds the `.sheetwrite` class to your host element) and declares the `--sheetwrite-*` defaults. It also ships a dark variant under `[data-theme="dark"]` or a `.dark` ancestor class (the Tailwind convention).
@@ -339,7 +355,7 @@ This makes every control roomier and squarer, and gives the chrome a blue accent
 
 An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-color-*`, `--sheetwrite-control-height` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
 
-`@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it.
+`@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it. `.sheetwrite-select` is the button of Sheetwrite's dropdown, holding a `.sheetwrite-label` and a `.sheetwrite-chevron`; its list is a `.sheetwrite-dropdown` menu. The built-in dialogs and panels use no native `<select>`, so the list looks the same in every browser and stays inside the window on a phone.
 
 The tokens use the `lh` and `cap` units and `color-mix()`, which the browsers Sheetwrite supports all have.
 
@@ -362,11 +378,12 @@ interface CellStyle {
   underline?: boolean;
   strikethrough?: boolean;
   fontSize?: number;
-  fontFamily?: string;       // e.g. "Calibri"; the theme font is the fallback
+  fontFamily?: string;       // e.g. "Calibri"; the workbook default font, else the theme font, is the fallback
   color?: string;            // hex text color, e.g. "#111111"
   backgroundColor?: string;  // hex fill, e.g. "#ffffff"
   align?: "left" | "center" | "right";
   verticalAlign?: "top" | "middle" | "bottom"; // omitted = centered
+  indent?: number;           // 0-250 levels from the text's edge
   numberFormat?: string;     // overrides the column's numberFormat
   wrap?: boolean;
   border?: CellBorders;

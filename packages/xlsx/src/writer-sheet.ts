@@ -18,7 +18,7 @@ import {
 import { DRAWING_REL } from "./chart-xml.js";
 import { columnWidthCharacters, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
-import { QUERY_TABLE_REL, queryTableXml } from "./query-table.js";
+import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
   assertResource,
   boundedErrorText,
@@ -365,24 +365,34 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
   const max_col = Math.max(0, sheet.columns.length - 1);
   xml.append(`<dimension ref="A1:${cellA1(max_row - 1, max_col)}"/>`);
   xml.append('<sheetViews><sheetView workbookViewId="0">');
-  if ((sheet.frozenRows ?? 0) > 0 || (sheet.frozenCols ?? 0) > 0) {
+  const frozen = (sheet.frozenRows ?? 0) > 0 || (sheet.frozenCols ?? 0) > 0;
+  const active_pane =
+    sheet.frozenRows && sheet.frozenCols
+      ? "bottomRight"
+      : sheet.frozenRows
+        ? "bottomLeft"
+        : "topRight";
+  if (frozen) {
     const top_left = cellA1(sheet.frozenRows ?? 0, sheet.frozenCols ?? 0);
-    const active_pane =
-      sheet.frozenRows && sheet.frozenCols
-        ? "bottomRight"
-        : sheet.frozenRows
-          ? "bottomLeft"
-          : "topRight";
     xml.append(
       `<pane${sheet.frozenCols ? ` xSplit="${sheet.frozenCols}"` : ""}${sheet.frozenRows ? ` ySplit="${sheet.frozenRows}"` : ""} topLeftCell="${top_left}" activePane="${active_pane}" state="frozen"/>`,
     );
   }
-  xml.append('</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>');
+  // The saved active cell, as Excel writes it: in the active pane when panes are frozen.
+  if (sheet.activeCell) {
+    const active = cellA1(sheet.activeCell.row, sheet.activeCell.col);
+    xml.append(
+      `<selection${frozen ? ` pane="${active_pane}"` : ""} activeCell="${active}" sqref="${active}"/>`,
+    );
+  }
+  xml.append(
+    `</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${styles.metrics.rowHeight}"/>`,
+  );
   if (sheet.columns.length > 0) {
     xml.append("<cols>");
     for (const [index, column] of sheet.columns.entries()) {
       // The stored character width includes OOXML's five-pixel padding.
-      const width = columnWidthCharacters(column.width);
+      const width = columnWidthCharacters(column.width, styles.metrics.digitWidth);
       // A `text` column is Excel's Text format, so typing there keeps text.
       const number_format =
         column.cellStyle?.numberFormat ??
@@ -551,7 +561,7 @@ function append_sheet_relationships(
   hook: WorkbookWriteHook | undefined,
   pivot_relationships: readonly ExtraRelationship[],
   pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
-): Omit<SheetWriteResult, "dynamicArrays"> {
+): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
   const relationship_entries: {
@@ -616,6 +626,7 @@ function append_sheet_relationships(
   const sheet_hook = hook?.sheet?.(sheet, {
     sheetNumber: sheet_number,
     name: `xl/worksheets/sheet${sheet_number}.xml`,
+    firstTableId: table_start_id,
   });
   const extra_ids = (sheet_hook?.relationships ?? []).map((relationship) => {
     const id = `rId${next_relationship_id++}`;
@@ -659,14 +670,15 @@ function append_sheet_relationships(
       target: `../tables/table${native_id}.xml`,
     });
     const binding = hook?.queryTable?.(table);
+    const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet.name, context, styles, binding !== undefined),
-      ...(binding
+      xml: tableXml(table, native_id, sheet.name, context, styles, query_table?.fieldIds),
+      ...(query_table
         ? {
             queryTable: {
               part: `xl/queryTables/queryTable${native_id}.xml`,
-              xml: queryTableXml(table, native_id, binding),
+              xml: query_table.xml,
               rels: relationshipsXml(
                 [
                   {
@@ -698,6 +710,7 @@ function append_sheet_relationships(
     tables,
     chartParts: chart_parts,
     chartOverrides: chart_overrides,
+    extensions: sheet_hook?.extensions?.(extra_ids) ?? [],
   };
 }
 
@@ -757,7 +770,7 @@ export function* writeSheet(
 
   append_sheet_formats(xml, sheet, styles, context);
 
-  const result = append_sheet_relationships(
+  const { extensions, ...result } = append_sheet_relationships(
     xml,
     snapshot,
     sheet,
@@ -769,6 +782,8 @@ export function* writeSheet(
     pivotRelationships,
     pivotCharts,
   );
+  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`.
+  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
   xml.append("</worksheet>");
   const chunk = xml.drain(true);
   if (chunk) yield* chunk;

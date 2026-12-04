@@ -15,7 +15,7 @@ export interface ImportGraphIssue {
 
 const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   "autofilter.ts": ["../date-serial.ts", "../types/document.ts"],
-  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts", "wasm-contract.ts"],
+  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts"],
   "mutation-policy.ts": [
     "../restore-block.ts",
     "../types/cell.ts",
@@ -59,11 +59,9 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "autofilter.ts",
     "engine-hidden-rows.ts",
     "sheet-registry.ts",
-    "wasm-contract.ts",
     "../types/store.ts",
     "wire-tags.ts",
   ],
-  "wasm-contract.ts": [],
   "wire-tags.ts": [],
   "window-reader.ts": [
     "../conditional-format.ts",
@@ -79,7 +77,6 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/store.ts",
     "pivot-status.ts",
     "sheet-registry.ts",
-    "wasm-contract.ts",
     "wire-tags.ts",
   ],
 };
@@ -173,6 +170,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "PivotSort",
       "PivotSource",
       "PivotSourceField",
+      "PivotStyle",
       "PivotValueField",
       "PivotValueFilter",
       "PivotValueOp",
@@ -288,9 +286,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ValidationErrorStyle",
       "ValidationPolicy",
       "Workbook",
+      "WorkbookFont",
       "WorkbookSnapshot",
       "XlsxSourceDependency",
       "XlsxSourceGraph",
+      "XlsxSourceLinks",
       "XlsxSourcePart",
       "XlsxSourceSnapshot",
       "XlsxUnsupportedQuery",

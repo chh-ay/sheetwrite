@@ -97,8 +97,8 @@ function FunctionsShowcase() {
         }
         task={
           <>
-            Pick a family of Excel functions added in 0.7.0, change an input, and watch each result
-            recalculate. Column F reads every formula back with <code>FORMULATEXT</code>.
+            Pick a family of Excel functions, change an input, and watch each result recalculate.
+            Column F reads every formula back with <code>FORMULATEXT</code>.
           </>
         }
         title="Excel functions, calculated live"

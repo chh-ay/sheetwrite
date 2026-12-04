@@ -360,6 +360,7 @@ const LAMBDA_ARGUMENT = /lambda\(([^()]*)\)/g;
 /**
  * The arguments of a syntax line that are not argument names: example values
  * such as numbers, quoted text or cell references, and prompt text.
+ * @public `docs/test` checks the reference pages with it.
  */
 export function syntaxLiterals(argumentsText: string): string[] {
   const names = argumentsText
@@ -388,7 +389,7 @@ export async function loadFormulaContractInventory(
  * the page's script carries no table rows: the server render inlines it, and
  * a client-side navigation fetches it.
  */
-export interface FormulaTable {
+interface FormulaTable {
   /** The family's route slug, which also names the table file. */
   readonly family: string;
   readonly html: string;

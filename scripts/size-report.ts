@@ -161,18 +161,15 @@ export interface AttributionFindings {
     rootBarrelRawBytes: number;
     eagerImports: string[];
   }>;
-  subpaths: Array<{
-    subpath: "sync" | "collaboration" | "rebase" | "persistence";
-    publicExportAdded: false;
-    decision: "retain-root-export" | "requires-isolated-subpath-proof";
-    reason: string;
+  /** `@sheetwrite/core/sync` modules in each root-only first paint; always zero. */
+  syncEntry: {
+    modules: string[];
     retainedModules: Array<{
       bundler: "next" | "vite";
       rawBytes: number;
       brotliBytes: number;
     }>;
-    materialWinThreshold: { brotliBytes: 7680; percent: 10 };
-  }>;
+  };
 }
 
 /** One engine module as a browser fetches it, against its delivery budget. */
@@ -634,25 +631,23 @@ async function build_size_report(
         `${entry.bundler}:@sheetwrite/core`,
       );
     }
-    for (const candidate of attribution_findings.subpaths) {
-      for (const retained of candidate.retainedModules) {
-        add_metric(
-          metrics,
-          `attribution.${retained.bundler}.${candidate.subpath}.rawBytes`,
-          retained.rawBytes,
-          "bytes",
-          "browser-module-attribution",
-          `${retained.bundler}:@sheetwrite/core/${candidate.subpath}`,
-        );
-        add_metric(
-          metrics,
-          `attribution.${retained.bundler}.${candidate.subpath}.brotliBytes`,
-          retained.brotliBytes,
-          "bytes",
-          "browser-module-attribution",
-          `${retained.bundler}:@sheetwrite/core/${candidate.subpath}`,
-        );
-      }
+    for (const retained of attribution_findings.syncEntry.retainedModules) {
+      add_metric(
+        metrics,
+        `attribution.${retained.bundler}.syncEntry.rawBytes`,
+        retained.rawBytes,
+        "bytes",
+        "browser-module-attribution",
+        `${retained.bundler}:@sheetwrite/core/sync`,
+      );
+      add_metric(
+        metrics,
+        `attribution.${retained.bundler}.syncEntry.brotliBytes`,
+        retained.brotliBytes,
+        "bytes",
+        "browser-module-attribution",
+        `${retained.bundler}:@sheetwrite/core/sync`,
+      );
     }
     for (const stylesheet of await core_stylesheets()) {
       for (const [metric, value] of Object.entries(compressedSizes(stylesheet.bytes))) {

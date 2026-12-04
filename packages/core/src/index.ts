@@ -18,29 +18,6 @@ export { resolveChartView, subscribeChartChanges } from "./charts-live.js";
 export { SHEETWRITE_CLIPBOARD_MIME } from "./clipboard-controller.js";
 
 export {
-  type CommentAdapter,
-  type CommentAnchor,
-  type CommentAuthorRef,
-  CommentCoordinator,
-  type CommentCoordinatorEvent,
-  type CommentCoordinatorOptions,
-  type CommentListResult,
-  type CommentMessage,
-  type CommentMutation,
-  type CommentMutationRequest,
-  type CommentMutationResponse,
-  type CommentThread,
-  type PresenceActor,
-  PresenceCoordinator,
-  type PresenceCoordinatorEvent,
-  type PresenceCoordinatorOptions,
-  type PresenceMessage,
-  type PresencePrivacyOptions,
-  type PresenceTransport,
-  type VersionedCommentEvent,
-} from "./collaboration.js";
-
-export {
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
@@ -163,13 +140,6 @@ export {
   type SnapshotGridOptions,
 } from "./persistence.js";
 
-export {
-  type DocumentRebaseResult,
-  type RebaseConflict,
-  type RebaseConflictCode,
-  rebaseDocumentOperations,
-} from "./rebase.js";
-
 export { REF_CYCLE } from "./reference.js";
 
 export {
@@ -233,29 +203,6 @@ export { IncompleteDataError, SheetwriteStore, type SheetwriteStoreOptions } fro
 export type { CompactRangeHistory, RangeMutationAllocationStats } from "./store/data-engine.js";
 export type { CellRef } from "./selection.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
-
-export {
-  type PendingCommitLoadOptions,
-  type PendingCommitStorage,
-  type SyncActivityState,
-  type SyncConflictRecovery,
-  type SyncConflictReloadReason,
-  type SyncConnectionState,
-  SyncCoordinator,
-  type SyncCoordinatorEvent,
-  type SyncCoordinatorOptions,
-  SyncPendingCapacityError,
-  type SyncPendingCapacityState,
-  type SyncStateSnapshot,
-  type SyncVersionGapRequest,
-} from "./sync.js";
-export {
-  DEFAULT_SYNC_COORDINATOR_LIMITS,
-  type SyncCoordinatorLimits,
-  type SyncPendingQueueLimits,
-  SyncProtocolError,
-  type SyncProtocolErrorCode,
-} from "./sync-protocol.js";
 
 export type {
   AddSheetInput,
@@ -397,6 +344,7 @@ export type {
   PivotSort,
   PivotSource,
   PivotSourceField,
+  PivotStyle,
   PivotValueField,
   PivotValueFilter,
   PivotValueOp,
@@ -468,6 +416,7 @@ export type {
   VersionedOperation,
   VisibleWindowView,
   Workbook,
+  WorkbookFont,
   WorkbookSnapshot,
   WorkbookTable,
   WorkbookTableColumn,
@@ -479,6 +428,7 @@ export type {
   WorkbookTableXmlElement,
   XlsxSourceDependency,
   XlsxSourceGraph,
+  XlsxSourceLinks,
   XlsxSourcePart,
   XlsxSourceSnapshot,
   XlsxUnsupportedQuery,

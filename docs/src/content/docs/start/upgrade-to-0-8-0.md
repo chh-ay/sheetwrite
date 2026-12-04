@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Remove @sheetwrite/formulas, preload engine families, await the resource report, and review the behavior that changes in 0.8.0.
+description: Move the sync imports to @sheetwrite/core/sync, remove @sheetwrite/formulas, preload engine families, await the resource report, and review the behavior that changes in 0.8.0.
 added: "0.8.0"
 ---
 
@@ -22,6 +22,7 @@ full.
 | `import type { SheetwriteEngine } from "@sheetwrite/core"` | `import type { EngineFamily, EngineOptions } from "@sheetwrite/core"` |
 | `grid.getRuntimeResourceSnapshot(operation, phase)` returned the report | It returns a promise of the report |
 | An add-on that needed the full engine | `engineFamilies` on the add-on |
+| `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
 
 ## Remove the formulas package
 
@@ -262,6 +263,40 @@ const pivotReportAddon: SheetwriteAddon = {
 
 await initSheetwrite({ addons: [pivotReportAddon] });
 ```
+
+## Sync and collaboration move to `@sheetwrite/core/sync`
+
+`SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator`,
+`rebaseDocumentOperations` and the types and errors that go with them are no
+longer exported from `@sheetwrite/core`. Import them from
+`@sheetwrite/core/sync`. Nothing else about them changes. A grid that does not
+sync never loads this code, even from a bundled build.
+
+Split each import: keep the grid and persistence names on `@sheetwrite/core`
+and take the sync names from `@sheetwrite/core/sync`.
+
+```ts compile title="Import sync from its entry point"
+import type { Grid, PersistenceAdapter } from "@sheetwrite/core";
+import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
+
+export function connect(grid: Grid, adapter: PersistenceAdapter, documentId: string, serverVersion: number) {
+  return new SyncCoordinator(grid, adapter, { documentId, serverVersion });
+}
+export { rebaseDocumentOperations };
+```
+
+These names move:
+
+| Group | Names |
+| --- | --- |
+| Sync | `SyncCoordinator`, `SyncPendingCapacityError`, `SyncProtocolError`, `DEFAULT_SYNC_COORDINATOR_LIMITS`, and the types `SyncCoordinatorOptions`, `SyncCoordinatorEvent`, `SyncCoordinatorLimits`, `SyncPendingQueueLimits`, `SyncPendingCapacityState`, `SyncStateSnapshot`, `SyncActivityState`, `SyncConnectionState`, `SyncConflictRecovery`, `SyncConflictReloadReason`, `SyncVersionGapRequest`, `SyncProtocolErrorCode`, `PendingCommitStorage`, `PendingCommitLoadOptions` |
+| Comments and presence | `CommentCoordinator`, `PresenceCoordinator`, and the types `CommentAdapter`, `CommentAnchor`, `CommentAuthorRef`, `CommentCoordinatorEvent`, `CommentCoordinatorOptions`, `CommentListResult`, `CommentMessage`, `CommentMutation`, `CommentMutationRequest`, `CommentMutationResponse`, `CommentThread`, `VersionedCommentEvent`, `PresenceActor`, `PresenceCoordinatorEvent`, `PresenceCoordinatorOptions`, `PresenceMessage`, `PresencePrivacyOptions`, `PresenceTransport` |
+| Rebase | `rebaseDocumentOperations`, and the types `DocumentRebaseResult`, `RebaseConflict`, `RebaseConflictCode` |
+
+The persistence contract stays in `@sheetwrite/core`: `PersistenceAdapter`,
+`MemoryPersistenceAdapter`, `PendingCommit`, `VersionedOperation`,
+`SyncMutationRecord`, `RemoteOperationSource` and `grid.applyRemoteOperations`.
+`IndexedDbPendingCommitStorage` stays in `@sheetwrite/core/browser`.
 
 ## Upgrade from earlier versions
 

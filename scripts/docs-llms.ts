@@ -31,8 +31,8 @@ import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./
  * authoritative set of generator-owned pages, so this module never guesses
  * which page the generator owns and never reads a stale generated page.
  */
-export const LLMS_SITE_BASE = SITE_URL;
-export const LLMS_INDEX_PATH = "docs/public/llms.txt";
+const LLMS_SITE_BASE = SITE_URL;
+const LLMS_INDEX_PATH = "docs/public/llms.txt";
 export const LLMS_FULL_PATH = "docs/public/llms-full.txt";
 
 const content_root = "docs/src/content/docs";
@@ -90,7 +90,7 @@ export async function expectedLlmsFiles(
   generatedFiles: readonly LlmsGeneratedFile[],
 ): Promise<LlmsFile[]> {
   const inventory = await generated_inventory(repositoryRoot, generatedFiles);
-  const documents = inNavigationOrder(await authored_documents(repositoryRoot, generatedFiles));
+  const documents = in_navigation_order(await authored_documents(repositoryRoot, generatedFiles));
   const version = await release_versions(manifest, repositoryRoot);
   return [
     {
@@ -169,7 +169,7 @@ async function generated_page(
  * Authored pages in sidebar reading order (depth-first); pages the sidebar
  * does not list follow in route order.
  */
-export function inNavigationOrder<T extends { readonly route: string }>(
+function in_navigation_order<T extends { readonly route: string }>(
   documents: readonly T[],
   sections: readonly NavigationSection[] = AUTHORED_NAVIGATION,
 ): T[] {

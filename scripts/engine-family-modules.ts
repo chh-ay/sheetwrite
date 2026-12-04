@@ -1,7 +1,7 @@
 // Turns wasm-split's input and output into the published modules: families get their own copies
 // of the functions they share, each family gets its own shadow stack and the constant data only
 // its code uses, and the exports the primary adds for its families get short names.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,6 +19,7 @@ import {
   sections,
   u32Bytes,
 } from "./wasm-binary.js";
+import { pinnedBinaryenDirectory } from "./wasm-opt-cache.js";
 
 /** Binaryen's features for text round trips: everything except the compact import encoding,
  * which binaryen 133 writes under `--all-features` and engines reject. */
@@ -60,9 +61,28 @@ interface Segment {
   size: number;
 }
 
-/** Runs a binaryen tool from PATH (the release the workspace installs). */
+/**
+ * The path of a binaryen tool: the first on `PATH`, otherwise the pinned
+ * release that `bun scripts/install-tools.ts wasm-opt` unpacks, which
+ * {@link ensureBinaryen} installs when it is missing.
+ */
+export function binaryenTool(tool: string): string {
+  return Bun.which(tool) ?? join(pinnedBinaryenDirectory(), "bin", tool);
+}
+
+/** Installs the pinned binaryen release unless `PATH` or the pinned directory has the tools. */
+export async function ensureBinaryen(): Promise<void> {
+  if (Bun.which("wasm-split") !== null) return;
+  if (existsSync(join(pinnedBinaryenDirectory(), "bin", "wasm-split"))) return;
+  const { installBinaryen } = await import("./install-tools.js");
+  await installBinaryen();
+}
+
+/** Runs a binaryen tool with the features every step of the split uses. */
 function binaryen(tool: string, args: string[]): void {
-  const run = Bun.spawnSync([tool, ...BINARYEN_FEATURES, ...args], { stderr: "pipe" });
+  const run = Bun.spawnSync([binaryenTool(tool), ...BINARYEN_FEATURES, ...args], {
+    stderr: "pipe",
+  });
   if (run.exitCode !== 0) throw new Error(`${tool} failed: ${run.stderr.toString()}`);
 }
 

@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-
 interface WorkflowStepBase {
   readonly id?: string;
   readonly name?: string;
@@ -7,19 +5,19 @@ interface WorkflowStepBase {
   readonly env?: Readonly<Record<string, unknown>>;
 }
 
-export interface RunWorkflowStep extends WorkflowStepBase {
+interface RunWorkflowStep extends WorkflowStepBase {
   readonly run: string;
   readonly uses?: never;
   readonly with?: never;
 }
 
-export interface ActionWorkflowStep extends WorkflowStepBase {
+interface ActionWorkflowStep extends WorkflowStepBase {
   readonly run?: never;
   readonly uses: string;
   readonly with?: Readonly<Record<string, unknown>>;
 }
 
-export type WorkflowStep = RunWorkflowStep | ActionWorkflowStep;
+type WorkflowStep = RunWorkflowStep | ActionWorkflowStep;
 
 export interface WorkflowJob {
   readonly name?: string;
@@ -36,7 +34,7 @@ export interface WorkflowJob {
   readonly steps?: readonly WorkflowStep[];
 }
 
-export interface WorkflowTriggers {
+interface WorkflowTriggers {
   readonly push?: {
     readonly branches?: readonly string[];
   };
@@ -49,7 +47,7 @@ export interface WorkflowTriggers {
   readonly [event: string]: unknown;
 }
 
-export interface WorkflowConcurrency {
+interface WorkflowConcurrency {
   readonly group?: string;
   readonly "cancel-in-progress"?: boolean;
   readonly [key: string]: unknown;
@@ -69,7 +67,7 @@ export interface NamedWorkflow {
   readonly workflow: WorkflowContract;
 }
 
-export const REVIEWED_ACTION_PINS: Readonly<Record<string, string>> = {
+const REVIEWED_ACTION_PINS: Readonly<Record<string, string>> = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
   "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
   "oven-sh/setup-bun": "0c5077e51419868618aeaa5fe8019c62421857d6",
@@ -80,6 +78,8 @@ export const REVIEWED_ACTION_PINS: Readonly<Record<string, string>> = {
   "actions/cache/restore": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   "actions/cache/save": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   "peter-evans/create-pull-request": "5f6978faf089d4d20b00c7766989d076bb2fc7f1",
+  // Restores mbx's develop entry on every run and saves only from develop.
+  "jdx/mr-boxington-action": "00e19edad7cad5629639829cac4076ef979148eb",
 };
 
 const SHA_40 = /^[0-9a-f]{40}$/;
@@ -196,10 +196,6 @@ export function parseWorkflowContract(source: string, label = "workflow"): Workf
     jobs[job_name] = parse_job(job, `${label}.jobs.${job_name}`);
   }
   return { ...(raw as unknown as WorkflowContract), jobs };
-}
-
-export async function readWorkflowContract(path: string, label = path): Promise<WorkflowContract> {
-  return parseWorkflowContract(await readFile(path, "utf8"), label);
 }
 
 interface ActionReference {

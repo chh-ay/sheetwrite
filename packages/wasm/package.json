@@ -67,7 +67,7 @@
   },
   "sideEffects": false,
   "scripts": {
-    "build": "mkdir -p pkg-full && SHEETWRITE_LINK_MAP=\"$PWD/pkg-full/link.map\" wasm-pack build --target web --out-dir pkg-full -- --features analysis && wasm-pack build history --target web --out-dir ../pkg-history && bun ../../scripts/engine-families.ts .",
+    "build": "mkdir -p pkg-full && SHEETWRITE_LINK_MAP=\"$PWD/pkg-full/link.map\" bun ../../scripts/wasm-pack.ts build --target web --out-dir pkg-full -- --features analysis && bun ../../scripts/wasm-pack.ts build history --target web --out-dir ../pkg-history && bun ../../scripts/engine-families.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "clean": "rm -rf pkg pkg-full pkg-split pkg-history target history/target"

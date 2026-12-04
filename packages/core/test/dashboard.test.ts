@@ -7,11 +7,11 @@ import {
   type Grid,
   initSheetwrite,
   type PivotDefinition,
-  rebaseDocumentOperations,
   SheetwriteStore,
   validateWorkbookSnapshot,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {

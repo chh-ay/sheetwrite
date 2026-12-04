@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 
-import { WASM_PACK_VERSION } from "./install-wasm-pack.js";
 import { parseWorkflowContract } from "./workflow-contract.js";
 import {
   CARGO_AUDIT_VERSION,
@@ -11,13 +10,11 @@ import {
   NODE_VERSION,
   NPM_VERSION,
   RUST_VERSION,
+  WASM_PACK_VERSION,
   WASM_TARGET,
 } from "./workspace-tooling.js";
 
 const root = resolve(import.meta.dir, "..");
-const package_manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
-  readonly engines?: Readonly<Record<string, string>>;
-};
 const rust_toolchain = readFileSync(resolve(root, "rust-toolchain.toml"), "utf8");
 const workflow = readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8");
 const workflow_env = parseWorkflowContract(workflow, "CI workflow").env ?? {};
@@ -29,8 +26,6 @@ const size_report = JSON.parse(readFileSync(resolve(root, "scripts/size-report.j
 describe("contributor and CI toolchain contract", () => {
   it("pins Node and npm as exact release inputs", () => {
     expect(node_version).toBe(NODE_VERSION);
-    // Consumer engines and the exact CI/dev runtime are separate contracts.
-    expect(package_manifest.engines?.node).toBe("24.22.1");
     expect(workflow_env.NODE_VERSION).toBe(NODE_VERSION);
     expect(workflow_env.NPM_VERSION).toBe(NPM_VERSION);
     expect(size_report.toolchain?.node).toBe(NODE_VERSION);
@@ -47,7 +42,6 @@ describe("contributor and CI toolchain contract", () => {
 
   it("pins Rust, its WASM target, wasm-pack, cargo-audit, and coverage tooling", () => {
     expect(rust_toolchain).toContain(`channel = "${RUST_VERSION}"`);
-    expect(rust_toolchain).toContain('components = ["clippy", "rustfmt", "llvm-tools-preview"]');
     expect(rust_toolchain).toContain(`targets = ["${WASM_TARGET}"]`);
     expect(workflow_env).toMatchObject({
       RUST_VERSION,

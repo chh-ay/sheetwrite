@@ -4,6 +4,11 @@ import { join, relative, resolve } from "node:path";
 import { validateEngineVersions } from "../bench/src/engine-versions.js";
 import { DATA_GATE_PROTOCOL_VERSION } from "../bench/src/gate-protocol.js";
 import { median } from "../bench/src/stats.js";
+import { reproductionCommand } from "../bench/src/suites.js";
+import {
+  type XlsxBenchmarkArtifact,
+  validateXlsxBenchmarkArtifact,
+} from "../bench/src/xlsx-bench.js";
 import { inlineIcon } from "../docs/src/icons/inline-icon.js";
 import { formatTimes, type PerfRow, type PerfStat } from "../docs/src/lib/perf-bars.js";
 import type { ChangeMachine } from "../docs/src/lib/release-change.js";
@@ -142,7 +147,6 @@ export async function renderLandingBench(): Promise<string> {
   const scale = await load_machine_captures(
     machines,
     "render-scale.json",
-    "bun run --filter @sheetwrite/bench bench:render:scale",
     validate_render_artifact,
   );
   return landingBenchPayload(scale.release, landingDownloads(await read_size_report()));
@@ -164,7 +168,6 @@ export async function renderLandingStory(): Promise<string> {
   const scale = await load_machine_captures(
     captureMachines(),
     "render-scale.json",
-    "bun run --filter @sheetwrite/bench bench:render:scale",
     validate_render_artifact,
   );
   return scale.machines.length === 0
@@ -454,7 +457,6 @@ const MACHINE_REPRODUCTION =
 async function load_machine_captures<T>(
   machines: readonly CaptureMachine[],
   artifact: string,
-  reproduction: string,
   validate: (value: Record<string, unknown>) => T | string,
 ): Promise<MachineCaptures<T>> {
   const loaded = await Promise.all(
@@ -462,7 +464,7 @@ async function load_machine_captures<T>(
       machine,
       state: await load_evidence(
         `${machine.directory}/${artifact}`,
-        machine.machine === "linux" ? reproduction : MACHINE_REPRODUCTION,
+        machine.machine === "linux" ? reproductionCommand(artifact) : MACHINE_REPRODUCTION,
         validate,
       ),
     })),
@@ -582,72 +584,19 @@ function validate_core_paths_artifact(value: Record<string, unknown>): CorePaths
   return artifact as CorePathsEvidence;
 }
 
-interface XlsxEvidence {
-  protocol: string;
-  mode: string;
-  metadata: CaptureMeta & {
-    engineVersions: Readonly<Record<"sheetwrite" | "exceljs", string>>;
-  };
-  rounds: number;
-  maxBaselineRatio: number;
-  fixture: { path: string; bytes: number; sha256: string; producer: string };
-  toolchain: {
-    bun: string;
-    node: string;
-    cpu: string;
-    baselineCommit?: string;
-  };
-  summaries: Array<{
-    engine: string;
-    operation: string;
-    scenario: string;
-    durationMs: { median: number; p95: number; mad: number; iters: number };
-    maxRssBytes: { median: number; p95: number; mad: number; max: number };
-  }>;
-  comparisons: Array<{
-    operation: string;
-    scenario: string;
-    medianWallRatio: number;
-    peakRssRatio: number;
-  }>;
-}
+/** A full capture compares against the baseline codec, so its artifact check requires ExcelJS. */
+type XlsxEvidence = XlsxBenchmarkArtifact & {
+  readonly metadata: { readonly engineVersions: { readonly exceljs: string } };
+};
 
+/** A full XLSX codec capture that passes the benchmark's own artifact check. */
 function validate_xlsx_artifact(value: Record<string, unknown>): XlsxEvidence | string {
-  const artifact = value as unknown as Partial<XlsxEvidence>;
-  if (
-    (artifact.protocol !== "sheetwrite-xlsx-codec-v1" &&
-      artifact.protocol !== "sheetwrite-xlsx-codec-v2" &&
-      artifact.protocol !== "sheetwrite-xlsx-codec-v3") ||
-    artifact.mode !== "full"
-  ) {
-    return "artifact is not a full-mode XLSX codec capture";
+  if (value.mode !== "full") return "artifact is not a full-mode XLSX codec capture";
+  try {
+    return validateXlsxBenchmarkArtifact(value) as XlsxEvidence;
+  } catch (error) {
+    return `XLSX codec evidence is invalid: ${error instanceof Error ? error.message : String(error)}`;
   }
-  validateEngineVersions(artifact.metadata?.engineVersions, ["sheetwrite", "exceljs"]);
-  if (!/^[0-9a-f]{40}$/u.test(artifact.toolchain?.baselineCommit ?? "")) {
-    return "XLSX comparison is missing its measured baseline commit";
-  }
-  const rounds = artifact.rounds;
-  if (
-    typeof rounds !== "number" ||
-    !Number.isInteger(rounds) ||
-    rounds < 1 ||
-    !Array.isArray(artifact.summaries) ||
-    artifact.summaries.length === 0 ||
-    !Array.isArray(artifact.comparisons)
-  ) {
-    return "XLSX capture is missing its rounds, summaries, or comparisons";
-  }
-  if (
-    artifact.summaries.some(
-      (summary) =>
-        !Number.isFinite(summary?.durationMs?.median) ||
-        !Number.isFinite(summary?.durationMs?.p95) ||
-        !Number.isFinite(summary?.maxRssBytes?.max),
-    )
-  ) {
-    return "XLSX summaries carry non-finite samples";
-  }
-  return artifact as XlsxEvidence;
 }
 
 interface DataEvidence {
@@ -671,7 +620,7 @@ const DATA_OPERATIONS = ["ingest", "windowRead", "edit", "sort", "filter", "aggr
  * Accepts a data capture only when it holds every row and operation the data
  * page renders, so "Validated evidence" never heads an empty or partial figure.
  */
-export function validateDataArtifact(value: Record<string, unknown>): DataEvidence | string {
+function validate_data_artifact(value: Record<string, unknown>): DataEvidence | string {
   const artifact = value as unknown as Partial<DataEvidence>;
   if (artifact.protocolVersion !== DATA_GATE_PROTOCOL_VERSION || artifact.mode !== "full") {
     return "artifact is not a full-mode data protocol capture";
@@ -1311,7 +1260,7 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
         ? undefined
         : await load_evidence(
             `${owner.directory}/formula-results.json`,
-            "bun run --filter @sheetwrite/bench bench:formula",
+            reproductionCommand("formula-results.json"),
             validate_formula_artifact,
           );
     if (release !== undefined && "evidence" in release) {
@@ -2018,43 +1967,36 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   const scale_captures = await load_machine_captures(
     machines,
     "render-scale.json",
-    "bun run --filter @sheetwrite/bench bench:render:scale",
     validate_render_artifact,
   );
   const data_captures = await load_machine_captures(
     machines,
     "data-results.json",
-    "bun run --filter @sheetwrite/bench bench:data",
-    validateDataArtifact,
+    validate_data_artifact,
   );
   const formula_captures = await load_machine_captures(
     machines,
     "formula-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula",
     validate_formula_artifact,
   );
   const core_paths_captures = await load_machine_captures(
     machines,
     "core-paths-results.json",
-    "bun run --filter @sheetwrite/bench bench:core-paths",
     validate_core_paths_artifact,
   );
   const xlsx_captures = await load_machine_captures(
     machines,
     "xlsx-results.json",
-    "bun run --filter @sheetwrite/bench bench:xlsx -- --baseline-root <checkout of the baseline commit>",
     validate_xlsx_artifact,
   );
   const chart_tracking_captures = await load_machine_captures(
     machines,
     "chart-tracking-results.json",
-    "bun run --filter @sheetwrite/bench bench:charts",
     validateChartTrackingArtifact,
   );
   const pivot_captures = await load_machine_captures(
     machines,
     "pivot-results.json",
-    "bun run --filter @sheetwrite/bench bench:pivot -- --output results/pivot-results.json",
     validatePivotArtifact,
   );
   const scale = scale_captures.release;

@@ -5,9 +5,10 @@ import { observeSiteTheme } from "../lib/site-theme.js";
 // The adapter owns canonical mount/reset/destroy of the Grid; a framework-
 // neutral session (svelte-workbench.ts) owns the durable outbox, connectivity,
 // presence, and conflict recovery. Runes only mirror observable state.
-import type { Grid, PresenceMessage, SyncMutationRecord, SyncStateSnapshot } from "@sheetwrite/core";
+import type { Grid, SyncMutationRecord } from "@sheetwrite/core";
 import type { GridConfig } from "@sheetwrite/core";
 import { createFormulaBar, createNameBox, createSelectionStatus } from "@sheetwrite/core/shell";
+import type { PresenceMessage, SyncStateSnapshot } from "@sheetwrite/core/sync";
 import { SheetwriteGrid } from "@sheetwrite/svelte";
 import { createActionGuard, isRepeatClick, type ActionState } from "../lib/action-guard.js";
 import { OFFLINE_COLLEAGUE_ACTOR, OFFLINE_ROWS, OFFLINE_LOCAL_ACTOR, OFFLINE_THEME } from "./scenarios/offline.js";

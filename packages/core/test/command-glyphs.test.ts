@@ -66,10 +66,12 @@ describe("command glyphs", () => {
 
   it("gives every row of the built-in context menu and its submenus a glyph", () => {
     const host = mounted_host();
-    // A cell with a note, so Edit Note and Delete Note show, after a paste
-    // that can go to the shown rows only.
+    // A cell with a note, so Edit Note and Delete Note show, and with a link,
+    // so Open Hyperlink shows, after a paste that can go to the shown rows only.
     const grid = {
       getNote: () => "Check the Q3 total",
+      getActiveSheetCell: () => ({ sheet: "s1", row: 0, col: 0 }),
+      getHyperlink: () => ({ id: "l1" }),
       getCommandState: () => ({ disabled: true }),
       canPasteVisibleRows: () => true,
     } as unknown as Grid;

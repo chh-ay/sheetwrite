@@ -108,8 +108,14 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
     assert.equal(button.disabled, false, "the engine's store enables Insert › PivotTable");
     press(button);
     const form = find<HTMLFormElement>("form.sheetwrite-ribbon-popup");
-    const [, existing] = [...form.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    const location = find<HTMLInputElement>("form.sheetwrite-ribbon-popup .sheetwrite-input");
+    // The dialog lists the data choices first, as Excel's does, so fields are found by their labels.
+    const labelled = (text: string): HTMLInputElement | undefined =>
+      [...form.querySelectorAll("label")]
+        .find((label) => label.textContent?.trim().startsWith(text))
+        ?.querySelector("input") ?? undefined;
+    const existing = labelled("Existing worksheet");
+    const location = labelled("Location");
+    assert.ok(location);
     assert.ok(existing);
     existing.checked = true;
     existing.dispatchEvent(new Event("change", { bubbles: true }));
@@ -210,12 +216,12 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
       );
     };
     run_menu("Sum of Amount in Values actions", "Value Field Settings…");
-    by_label<HTMLSelectElement>("Summarize Amount by").value = "AVERAGE";
+    by_label<HTMLButtonElement>("Summarize Amount by").value = "AVERAGE";
     submit_settings();
     assert.deepEqual(last_op().values, [{ field: 2, aggregation: "AVERAGE" }]);
 
     run_menu("Region in Rows actions", "Field Settings…");
-    by_label<HTMLSelectElement>("Sort Region").value = "descending";
+    by_label<HTMLButtonElement>("Sort Region").value = "descending";
     submit_settings();
     assert.deepEqual(last_op().sort, [{ axis: "rows", field: 0, descending: true }]);
 

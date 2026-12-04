@@ -405,7 +405,7 @@ scenario's matrix leaves them out.
 - `analysis-calls` (10K formulas): SUMSQ, AGGREGATE, FORECAST.LINEAR and
   TEXTBEFORE in one formula per row, all reading the edited `$C$1`.
 - `history-diff` (100K cells, both engines): the version-history diff kernel
-  from the engine's checkout, on the version-history benchmark's 5,000 × 20
+  from the engine's checkout, on a 5,000 × 20
   sheet with 12,000 logged writes. The timed run creates a kernel, logs the
   writes and compares both versions until its page of 1,000 changes is full.
   The engine's window bytes are captured at setup, so it times the kernel.
@@ -1484,31 +1484,9 @@ quoting a result; do not treat an unavailable comparator as a Sheetwrite win.
 
 ## String-pool lifetime controls
 
-`src/string-pool-bench.ts` measures a 1M-row repeated-text ingest, 100k
-committed edits, packed window reads, and distinct-value scans. Set
-`STRING_POOL_BENCH_MODE=lifetime` for the 1M-distinct-string all-live rebuild
-and retained text ownership after clearing and unique edits. That mode records
-the cold sweep and seven additional sweeps; its maximum includes the cold
-sample. `src/string-pool-read-bench.ts` independently measures 1M distinct-row
-ingest and the public cached `getVisibleWindow` path.
-
-Both harnesses run `Bun.gc(true)` before each timed read, outside the timed
-span. Without it the read row timed the JS heap the write fixture left behind:
-on Linux, develop's `setSparseBlock` read 1.22× slower than 0.6.1's with
-identical engine state, and 0.989× after one collection (#651).
-
-Run each sample in a fresh process. To select a built baseline without changing
-its checkout, set `STRING_POOL_WASM_ROOT` to its `packages/wasm` directory for
-the first harness, and `STRING_POOL_CHECKOUT` to its checkout for the public
-read harness. For example, from the repository root:
-
-```sh
-bun bench/src/string-pool-bench.ts
-STRING_POOL_BENCH_MODE=lifetime bun bench/src/string-pool-bench.ts
-bun bench/src/string-pool-read-bench.ts
-```
-
-The architecture review capture in
+The string-pool harnesses that recorded this evidence have been removed; restore
+`src/string-pool-bench.ts` and `src/string-pool-read-bench.ts` from git history
+to measure again. The architecture review capture in
 [`results/string-pool-lifetime-results.json`](./results/string-pool-lifetime-results.json)
 used exclusive, memory-capped execution pinned to one CPU, three A/A control
 rounds, and five alternating ABBA/BAAB rounds. Each process discarded one
@@ -1528,6 +1506,8 @@ bench/
     dataset.ts            # seeded deterministic comparison data
     formula-dataset.ts    # deterministic formula topologies
     stats.ts              # warm-up, aggregate timing, median/p95/MAD, ordering
+    suites.ts             # every suite: release/machine capture, verify, docs commands
+    harness.ts            # shared JSON shape checks, sha256, child processes
     dom-setup.ts           # happy-dom bootstrap for headless Handsontable
     range-bench.ts         # large-range mutation and query timing
     data-bench.ts          # headless data-layer comparison

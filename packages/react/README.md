@@ -30,8 +30,9 @@ import "@sheetwrite/react/styles.css";
 `defaultRows` seeds an uncontrolled grid. It is never mutated. Changing its identity deliberately creates a new grid generation; later grid edits are owned by the grid, not synchronized back into the input array.
 
 `onGridChange` observes the complete transaction. Do not persist only
-`event.changes`; use `event.transaction.patches` or attach `SyncCoordinator` to
-the ready `Grid` for mutation IDs, acknowledgements, retry, and remote ordering.
+`event.changes`; use `event.transaction.patches` or attach `SyncCoordinator` from
+`@sheetwrite/core/sync` to the ready `Grid` for mutation IDs, acknowledgements,
+retry, and remote ordering.
 
 Use `height={500}` for a fixed host or `fill` to occupy an already-sized ancestor. `fill` requires an ancestor with available height.
 

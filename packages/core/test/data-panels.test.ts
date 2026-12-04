@@ -128,17 +128,17 @@ async function setup(xlsx_source?: Workbook["xlsxSource"]) {
     if (tab === undefined) throw new Error(`no ribbon tab "${name}"`);
     tab.click();
   };
-  const field = (label: string, index = 0): HTMLSelectElement => {
+  const field = (label: string, index = 0): HTMLButtonElement => {
     const labels = [...host.querySelectorAll<HTMLElement>(".sheetwrite-panel-field")].filter(
       (candidate) => candidate.querySelector(".sheetwrite-panel-label")?.textContent === label,
     );
-    const select = labels[index]?.querySelector<HTMLSelectElement>("select");
+    const select = labels[index]?.querySelector<HTMLButtonElement>("[role=combobox]");
     if (select == null) throw new Error(`no panel field "${label}"`);
     return select;
   };
   const press = (target: Element) =>
     target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
-  const choose = (select: HTMLSelectElement, value: string) => {
+  const choose = (select: HTMLButtonElement, value: string) => {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   };

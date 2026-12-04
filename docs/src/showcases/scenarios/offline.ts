@@ -12,11 +12,11 @@ import type {
   CellValue,
   ColumnarData,
   DocumentOp,
-  PresenceActor,
   Theme,
   Workbook,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
+import type { PresenceActor } from "@sheetwrite/core/sync";
 
 import { SCENARIO_THEME } from "./presentation.js";
 

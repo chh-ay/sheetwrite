@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { requiredOption } from "../bench/src/cli-options.js";
-import { WASM_PACK_VERSION } from "./install-wasm-pack.js";
 import { packageTargets } from "./package-targets.js";
 import { captureProcess, readJson } from "./script-io.js";
 import {
@@ -16,6 +15,7 @@ import {
   NPM_VERSION,
   PUBLISHABLE_PACKAGE_ORDER,
   RUST_VERSION,
+  WASM_PACK_VERSION,
   WASM_TARGET,
 } from "./workspace-tooling.js";
 

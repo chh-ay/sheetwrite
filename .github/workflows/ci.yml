@@ -26,6 +26,11 @@ env:
   # restored by that same pull request, so saving there fills the 10 GB budget and evicts
   # the develop caches every branch shares.
   SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+  # mbx (mr boxington) caches Rust compilations. Its action restores the develop entry
+  # in every run and saves one only after a push to develop, the default branch.
+  # The budget keeps the store, restored bundle included, well inside a hosted
+  # runner's free disk.
+  MBX_GC_MAX_TOTAL_SIZE: "4GiB"
 
 jobs:
   preflight:
@@ -77,10 +82,19 @@ jobs:
         run: bun -e 'await import("./scripts/release-github.ts")'
       - name: Changeset status
         run: bun run changeset:ci
-      - name: Install checksum-pinned wasm-pack
-        run: bun scripts/install-wasm-pack.ts
-      - name: Install checksum-pinned typos and cargo-deny
-        run: bun scripts/install-rust-checks.ts
+      - name: Install checksum-pinned wasm-pack, typos, cargo-deny and mbx
+        run: bun scripts/install-tools.ts wasm-pack rust-checks mbx
+      - name: Cache Rust compilations
+        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        with:
+          github-cache-mode: objects
+          isolate-objects-cache: true
+          # The generation names the job, so each job restores its own entry.
+          cache-generation: preflight-v1
+      - name: Route Cargo through mbx
+        run: |
+          mbx setup --yes
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin" >> "$GITHUB_PATH"
       - name: Tooling contracts
         run: bun run test:tooling
       - name: Import cycles
@@ -242,17 +256,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - name: Cache Rust coverage compilation
-        id: rust-coverage-compilation
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/wasm/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: coverage-target-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.CARGO_LLVM_COV_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/Cargo.lock', 'packages/wasm/Cargo.toml', 'packages/wasm/src/**/*.rs') }}
-          restore-keys: |
-            coverage-target-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.CARGO_LLVM_COV_VERSION }}-
       - name: Cache release verification tools
         id: release-verification-tools
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -265,6 +268,18 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component llvm-tools-preview --target "$WASM_TARGET"
       - name: Install coverage toolchain
         run: command -v cargo-llvm-cov >/dev/null || cargo install cargo-llvm-cov --version "$CARGO_LLVM_COV_VERSION" --locked
+      - name: Install checksum-pinned mbx
+        run: bun scripts/install-tools.ts mbx
+      - name: Cache Rust compilations
+        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        with:
+          github-cache-mode: objects
+          isolate-objects-cache: true
+          cache-generation: rust-coverage-v1
+      - name: Route Cargo through mbx
+        run: |
+          mbx setup --yes
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin" >> "$GITHUB_PATH"
       # The coverage run below runs the analysis build and the other crates.
       # Any rustc warning in a test build fails the job (docs/contributing/rust.md).
       - name: Default-feature engine tests
@@ -284,15 +299,6 @@ jobs:
             test-results/
             coverage/
           if-no-files-found: warn
-      - name: Save Rust coverage compilation cache
-        if: env.SAVE_CACHE == 'true' && steps.rust-coverage-compilation.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/wasm/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ steps.rust-coverage-compilation.outputs.cache-primary-key }}
       - name: Save release verification tools cache
         if: env.SAVE_CACHE == 'true' && steps.release-verification-tools.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -413,6 +419,8 @@ jobs:
     name: Canonical Artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      SHEETWRITE_WASM_OPT_CACHE_MAX_MIB: "256"
     outputs:
       artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
@@ -434,19 +442,6 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
-      - name: Cache Rust and WASM compilation
-        id: rust-and-wasm-compilation
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/wasm/target
-            packages/wasm/pkg
-            packages/wasm/pkg-full
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: wasm-target-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/Cargo.*', 'packages/wasm/src/**', 'packages/wasm/build.rs', 'packages/wasm/package.json', 'packages/wasm/families.json', 'scripts/engine-families.ts', 'scripts/wasm-binary.ts', 'scripts/wasm-factory.ts', 'scripts/wasm-function-sizes.ts', 'scripts/workspace-tooling.ts', 'bun.lock') }}
-          restore-keys: |
-            wasm-target-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.WASM_PACK_VERSION }}-
       - name: Cache release verification tools
         id: release-verification-tools
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -461,21 +456,32 @@ jobs:
         run: |
           command -v cargo-audit >/dev/null || cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
           command -v cargo-llvm-cov >/dev/null || cargo install cargo-llvm-cov --version "$CARGO_LLVM_COV_VERSION" --locked
-      - name: Install dependencies and wasm-pack
+      - name: Install dependencies, wasm-pack and mbx
         run: |
           bun install --frozen-lockfile
-          bun scripts/install-wasm-pack.ts
+          bun scripts/install-tools.ts wasm-pack mbx
+      - name: Cache Rust compilations
+        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        with:
+          github-cache-mode: objects
+          isolate-objects-cache: true
+          cache-generation: artifact-build-v1
+      - name: Route Cargo through mbx
+        run: |
+          mbx setup --yes
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin" >> "$GITHUB_PATH"
+      # wasm-opt results, stored by the hash of the input module, the wasm-opt
+      # version and its flags; the key only decides when develop saves a new entry.
+      - name: Cache wasm-opt results
+        id: wasm-opt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sheetwrite/wasm-opt
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/**/Cargo.toml', 'packages/wasm/**/Cargo.lock', 'packages/wasm/**/*.rs', 'packages/queries/engine/**/Cargo.*', 'packages/queries/engine/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          restore-keys: |
+            wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate compatibility test set
         run: bun run compatibility:validate
-      # The engine build splits the module into its families with binaryen's wasm-split and reads
-      # the call graph with wasm-opt (scripts/engine-families.ts). This workflow installs no
-      # binaryen: the runner must provide both tools on PATH, and this step fails before the
-      # build when either is missing.
-      - name: Require binaryen (wasm-split and wasm-opt) on PATH
-        run: |
-          command -v wasm-split
-          command -v wasm-opt
-          wasm-opt --version
       # Any rustc warning in an engine build fails the job (docs/contributing/rust.md).
       - name: Build and pack once
         env:
@@ -499,17 +505,12 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
-      - name: Save Rust and WASM compilation cache
-        if: env.SAVE_CACHE == 'true' && steps.rust-and-wasm-compilation.outputs.cache-hit != 'true'
+      - name: Save wasm-opt cache
+        if: env.SAVE_CACHE == 'true' && steps.wasm-opt.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            packages/wasm/target
-            packages/wasm/pkg
-            packages/wasm/pkg-full
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ steps.rust-and-wasm-compilation.outputs.cache-primary-key }}
+          path: ~/.cache/sheetwrite/wasm-opt
+          key: ${{ steps.wasm-opt.outputs.cache-primary-key }}
       - name: Save release verification tools cache
         if: env.SAVE_CACHE == 'true' && steps.release-verification-tools.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -784,7 +785,7 @@ jobs:
 
   browser-smoke:
     name: Browser Smoke (${{ matrix.shard }}/3)
-    needs: docs-build
+    needs: [artifact-build, docs-build]
     runs-on: ubuntu-latest
     # The image ships the browsers and their system libraries. Installing them
     # with apt on every run took up to the whole timeout on slow mirrors.
@@ -820,6 +821,18 @@ jobs:
         with:
           name: production-docs
           path: .vercel/output
+      # Specs import docs sources, and those import the packages at run time.
+      - name: Download canonical tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canonical-release-artifacts
+          path: test-results/release-artifacts
+      - name: Verify and hydrate canonical package outputs
+        env:
+          ARTIFACT_DIGEST: ${{ needs.artifact-build.outputs.artifact_digest }}
+        run: |
+          test -n "$ARTIFACT_DIGEST"
+          bun scripts/hydrate-release-artifacts.ts test-results/release-artifacts
       - name: Exercise production site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static

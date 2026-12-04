@@ -2,8 +2,10 @@ import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
+import { fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
 import { pivotAt } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
+import type { CellAddress } from "./types/coordinates.js";
 import type {
   ContextMenuActionName,
   ContextMenuContext,
@@ -16,11 +18,11 @@ import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
 /**
- * The built-in menu: clipboard, structure, visibility, merging, then the note.
- * Row and column commands sit in short submenus, so the menu stays about ten
- * rows tall instead of listing every verb for both axes.
+ * The built-in menu: clipboard, structure, visibility, merging, then the link
+ * and the note. Row and column commands sit in short submenus, so the menu
+ * stays about ten rows tall instead of listing every verb for both axes.
  */
-function default_items(grid: Grid): ContextMenuItem[] {
+function default_items(grid: Grid, can_open_hyperlinks: boolean): ContextMenuItem[] {
   const has_note = (context: ContextMenuContext): boolean =>
     context.cell !== null && grid.getNote(context.cell) !== null;
 
@@ -30,6 +32,11 @@ function default_items(grid: Grid): ContextMenuItem[] {
     context.cell !== null &&
     !grid.getCommandState("clearFormat").disabled &&
     pivotAt(grid, context.cell) !== null;
+  // The active cell, in sheet rows, when it holds a link the grid may open.
+  const linked_cell = (): CellAddress | null => {
+    const cell = grid.getActiveSheetCell();
+    return can_open_hyperlinks && cell !== null && grid.getHyperlink(cell) !== null ? cell : null;
+  };
   return [
     { action: "cut" },
     { action: "copy" },
@@ -129,11 +136,74 @@ function default_items(grid: Grid): ContextMenuItem[] {
     { action: "separator" },
     { action: "pivotFields", visible: in_pivot },
     { action: "separator" },
+    // Excel's Open Hyperlink. A mouse also follows a link with Ctrl+click; on
+    // a touch screen this row is the way.
+    {
+      id: "openHyperlink",
+      label: "Open Hyperlink",
+      icon: "openHyperlink",
+      visible: () => linked_cell() !== null,
+      onClick: () => {
+        const cell = linked_cell();
+        if (cell !== null) grid.activateHyperlink(cell);
+      },
+    },
+    { action: "separator" },
     { action: "editNote", label: "New Note", visible: (context) => !has_note(context) },
     { action: "editNote", visible: has_note },
     { action: "deleteNote", visible: has_note },
     { action: "showHideNote", visible: has_note },
   ];
+}
+
+/** Top-level rows of the built-in menu that the touch action bar shows itself. */
+const BAR_ROWS: Readonly<Record<string, true>> = {
+  cut: true,
+  copy: true,
+  clearContents: true,
+  insert: true,
+  delete: true,
+  editNote: true,
+};
+
+/**
+ * Excel mobile's action bar: Cut, Copy, Paste, Clear, Fill, Insert, Delete
+ * and the note, and in `rest` the other rows of the built-in `menu`, which
+ * More lists. Fill is left out where the grid has no fill (`fill` null).
+ */
+function touch_bar_items(
+  menu: readonly ContextMenuItem[],
+  fill: ((down: boolean) => void) | null,
+): { bar: ContextMenuItem[]; rest: ContextMenuItem[] } {
+  const key = (item: ContextMenuItem): string => item.id ?? item.action ?? "";
+  const row = (id: string): ContextMenuItem[] => menu.filter((item) => key(item) === id);
+  // Excel's Home › Fill: Down and Right, the fills Ctrl+D and Ctrl+R make.
+  const fill_row: ContextMenuItem[] = fill
+    ? [
+        {
+          id: "fill",
+          label: "Fill",
+          icon: "fillDown",
+          items: [
+            { id: "fillDown", label: "Down", icon: "fillDown", onClick: () => fill(true) },
+            { id: "fillRight", label: "Right", icon: "fillRight", onClick: () => fill(false) },
+          ],
+        },
+      ]
+    : [];
+  return {
+    bar: [
+      ...row("cut"),
+      ...row("copy"),
+      { action: "paste" },
+      ...row("clearContents").map((item) => ({ ...item, label: "Clear" })),
+      ...fill_row,
+      ...row("insert"),
+      ...row("delete"),
+      ...row("editNote"),
+    ],
+    rest: menu.filter((item) => BAR_ROWS[key(item)] === undefined),
+  };
 }
 
 /**
@@ -397,6 +467,26 @@ const SUBMENU_OVERLAP_PX = 2;
  * cover the rows the finger just used. There a submenu drills down.
  */
 const DRILL_DOWN_QUERY = "(max-width: 37.5em), (pointer: coarse)";
+/** The class that lays the root menu out as the touch action bar (context-menu.css). */
+const BAR_CLASS = "sheetwrite-context-menu-bar";
+/** The action bar sits this far from the selection, above it unless there is no room. */
+const BAR_PLACEMENT = { side: "above", gap: 8 } as const;
+
+/** A box in window (client) coordinates: the selection the action bar sits by. */
+export interface ClientBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** What the grid lends the menu beyond its public API. */
+interface ContextMenuOptions {
+  /** False when the grid's `hyperlinkActivation` is "disabled": no Open Hyperlink row. */
+  readonly canOpenHyperlinks?: boolean;
+  /** Fill Down (`down`) or Fill Right of the selection, for the action bar's Fill. */
+  readonly fill?: (down: boolean) => void;
+}
 
 interface Submenu {
   readonly element: HTMLDivElement;
@@ -438,6 +528,7 @@ export class ContextMenu {
     theme: Theme,
     actions: GridActions,
     grid: Grid,
+    private readonly options: ContextMenuOptions = {},
   ) {
     this.host = host;
     this.config = config;
@@ -453,10 +544,7 @@ export class ContextMenu {
    * that belong to something other than a cell (a chart).
    */
   open(context: ContextMenuContext, items?: readonly ContextMenuItem[]): void {
-    this.close_submenus_from(0);
-    const active = document.activeElement;
-    this.return_focus = active instanceof HTMLElement && !this.owns_element(active) ? active : null;
-
+    this.start_opening();
     const configured = this.config.contextMenu;
     const rows =
       items ??
@@ -464,7 +552,7 @@ export class ContextMenu {
         ? configured(context)
         : Array.isArray(configured)
           ? configured
-          : default_items(this.grid));
+          : this.built_in_items());
     this.fill(this.el, rows, context);
 
     const menu = this.el;
@@ -483,6 +571,78 @@ export class ContextMenu {
 
     this.add_dismiss_listeners();
     this.enabled_rows(menu)[0]?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Excel mobile's action bar, the cell menu of a touch screen: one row of
+   * the commands used most, each its glyph over its label, centred above the
+   * `selection` (below it when there is no room above), and More for the
+   * rest of the menu. Commands that do not fit the screen's width move into
+   * More from the end. A host's own menu (`contextMenu` rows) opens as a menu.
+   */
+  openBar(context: ContextMenuContext, selection: ClientBox): void {
+    const configured = this.config.contextMenu;
+    if (typeof configured === "function" || Array.isArray(configured)) {
+      this.open(context);
+      return;
+    }
+    this.start_opening();
+    const menu = this.el;
+    const { bar, rest } = touch_bar_items(this.built_in_items(), this.options.fill ?? null);
+    const shown = visible_items(bar, context);
+    menu.classList.add(BAR_CLASS);
+    menu.setAttribute("aria-orientation", "horizontal");
+    this.fill(menu, shown, context);
+    const more_row = (moved: readonly ContextMenuItem[]): HTMLDivElement =>
+      this.render_row(
+        menu,
+        { id: "more", label: "More", items: [...moved, { action: "separator" }, ...rest] },
+        context,
+      );
+    // Measured with an empty More, which is as wide as the final one.
+    const sizing_more = more_row([]);
+    menu.append(sizing_more);
+    menu.style.left = "0px";
+    menu.style.top = "0px";
+    menu.style.display = "flex";
+
+    const room = document.documentElement.clientWidth - 2 * POPUP_VIEWPORT_MARGIN;
+    let kept = shown.length;
+    while (kept > 0 && menu.scrollWidth > room) {
+      kept--;
+      menu.children[kept]?.remove();
+    }
+    sizing_more.replaceWith(more_row(shown.slice(kept)));
+    checkStylePart(menu, "context-menu", "The context menu");
+    checkIconStyles(menu, "The context menu");
+
+    const size = fitPopup(menu, selection, BAR_PLACEMENT);
+    const centre = (selection.left + selection.right) / 2;
+    const { left, top } = popupPosition(
+      { left: centre - size.width / 2, top: selection.top, bottom: selection.bottom },
+      size,
+      BAR_PLACEMENT,
+    );
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+
+    this.add_dismiss_listeners();
+    this.enabled_rows(menu)[0]?.focus({ preventScroll: true });
+  }
+
+  /** Shared start of `open` and `openBar`: no submenu, the plain menu's layout, and where focus goes back. */
+  private start_opening(): void {
+    this.close_submenus_from(0);
+    const active = document.activeElement;
+    this.return_focus = active instanceof HTMLElement && !this.owns_element(active) ? active : null;
+    this.el.classList.remove(BAR_CLASS);
+    this.el.removeAttribute("aria-orientation");
+    this.el.style.maxWidth = "";
+    this.el.style.maxHeight = "";
+  }
+
+  private built_in_items(): ContextMenuItem[] {
+    return default_items(this.grid, this.options.canOpenHyperlinks ?? true);
   }
 
   close(): void {
@@ -773,7 +933,8 @@ export class ContextMenu {
     focus_first = true,
   ): void {
     const level = this.level_of(parent);
-    const is_drill_down = drills_down();
+    // A list could not fly out of the bar beside a row, so it drills down there too.
+    const is_drill_down = drills_down() || parent.classList.contains(BAR_CLASS);
     if (this.submenus[level]?.parentRow !== row) {
       this.close_submenus_from(level);
       const element = this.create_menu_element(
@@ -842,7 +1003,7 @@ export class ContextMenu {
   private close_submenus_from(level: number): void {
     for (const sub of this.submenus.splice(level).reverse()) {
       sub.parentRow.setAttribute("aria-expanded", "false");
-      sub.parent.style.display = "block";
+      sub.parent.style.display = sub.parent.classList.contains(BAR_CLASS) ? "flex" : "block";
       sub.element.remove();
     }
   }
@@ -866,6 +1027,20 @@ export class ContextMenu {
     const group_of = (row: Element | null | undefined): Element | null =>
       row?.closest(".sheetwrite-context-menu-inline") ?? null;
     const group = active instanceof HTMLElement ? group_of(active) : null;
+
+    // The action bar is one row: Left and Right move along it, and Down opens
+    // a command's list.
+    if (menu.classList.contains(BAR_CLASS)) {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      const opens = event.key === "ArrowDown" && active?.getAttribute("aria-haspopup") === "menu";
+      if (step !== 0) focus_at(index + step);
+      else if (opens && active instanceof HTMLElement) active.click();
+      if (step !== 0 || opens) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
 
     switch (event.key) {
       case "ArrowDown": {

@@ -148,43 +148,6 @@ function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A value or a range, with one shared unit suffix. */
-function span(values: readonly number[], digits: number, suffix: string): string {
-  const low = Math.min(...values).toFixed(digits);
-  const high = Math.max(...values).toFixed(digits);
-  return low === high ? `${low}${suffix}` : `${low}–${high}${suffix}`;
-}
-
-/**
- * Time ratios (current ÷ baseline) as a speedup readers can compare: "5.5×
- * faster", or a range when one operation has several scenarios.
- */
-function speedupText(ratios: readonly number[]): string {
-  if (ratios.every((ratio) => ratio <= 1)) {
-    return `${span(
-      ratios.map((ratio) => 1 / ratio),
-      1,
-      "×",
-    )} faster`;
-  }
-  if (ratios.every((ratio) => ratio >= 1)) return `${span(ratios, 1, "×")} slower`;
-  return `${span(ratios, 2, "×")} of baseline time`;
-}
-
-/** Size ratios (current ÷ baseline) as the share saved: "91% less". */
-function reductionText(ratios: readonly number[]): string {
-  const saved = ratios.map((ratio) => (1 - ratio) * 100);
-  if (saved.every((percent) => percent >= 0)) return `${span(saved, 0, "%")} less`;
-  if (saved.every((percent) => percent <= 0)) {
-    return `${span(
-      saved.map((percent) => -percent),
-      0,
-      "%",
-    )} more`;
-  }
-  return `${span(ratios, 2, "×")} of baseline`;
-}
-
 /** A short hash with the full value on hover, so provenance never widens a line. */
 function shortHash(hash: string): string {
   return `<code title="${html(hash)}">${html(hash.slice(0, 12))}</code>`;
@@ -236,7 +199,6 @@ function allMeasurements(summary: string, lines: readonly string[]): string[] {
 
 export {
   allMeasurements,
-  capitalized,
   evidenceHeadline,
   excelFunctionNames,
   formatCaptureTime,
@@ -247,10 +209,7 @@ export {
   formatRatioNumber,
   html,
   provenanceList,
-  reductionText,
   readableId,
   readableText,
   shortHash,
-  speedupText,
-  type HeadlineStat,
 };

@@ -106,9 +106,26 @@ it does not create a pivot table.
 
 ## Insert and edit in the grid
 
-Grids with the ribbon have **Insert › PivotTable**. It takes the selection, or
-the table that holds it, as the source, and asks for the destination: a new
-sheet or a cell. Then the PivotTable Fields panel opens in the side panel.
+Grids with the ribbon have **Insert › PivotTable**. Its dialog works like
+Excel's Create PivotTable dialog:
+
+- **Table/Range** starts with the data to analyze: the table that holds the
+  selection, the selected range, or, with one cell selected, the current
+  region around it (the block of filled cells that Ctrl+A selects). Type a
+  table name or a range such as `Sheet1!$A$1:$D$20` to change it.
+- **Use this workbook's Data Model** starts from the workbook's tables and
+  their relationships, with the table on the many side as the base.
+- **Add this data to the Data Model** makes a table source a model source, so
+  the field list also offers related tables and measures. A plain range has to
+  be formatted as a table first.
+- **New worksheet** puts the pivot at A3 of a new sheet, to the left of the
+  active sheet; **Existing worksheet** at the cell typed in **Location**. A
+  location inside another pivot's output is refused with Excel's "A PivotTable
+  report cannot overlap another PivotTable report."
+
+A pivot with no fields shows Excel's box with its name and "To build a
+report, choose fields from the PivotTable Field List". The PivotTable Fields
+panel opens in the side panel.
 
 The panel is laid out like Excel's PivotTable Fields pane: the source fields,
 each with a checkbox, above the **Filters**, **Columns**, **Rows** and
@@ -237,6 +254,7 @@ grid.removePivot("sales-by-region");
 | `columnTotals` | The grand-total column at the right. Default `true`. |
 | `subtotals` | Subtotal rows and columns for multi-field axes. Default `true`. |
 | `layout` | `"compact"` (one label column) or `"tabular"` (one label column per row field). Default `"compact"`. |
+| `style` | The PivotTable style and its Style Options: `{ name, rowHeaders, columnHeaders, bandedRows, bandedColumns }`. Default: Excel's `PivotStyleLight16` with row and column headers on and bands off. See [PivotTable style](#pivottable-style). |
 
 A field index is an offset in the source: column `range.start.col + i`, or
 table column `i`. Invalid definitions are rejected before the document
@@ -268,13 +286,29 @@ list. When it arrives, the pivots compute and the grid sends a `change` event.
 ## Output
 
 The output starts at the anchor and fills cells to the right and down, like a
-spill. If source cells, formulas, another spill or another pivot are in the
+spill. On a spreadsheet, a sheet with fewer rows or columns than the output
+needs grows to fit, in the same undo step as the `setPivot`; a data grid keeps
+its size. If source cells, formulas, another spill or another pivot are in the
 way, the anchor shows `#SPILL!`. The pivot appears when the blocking cells are
 cleared. Output that would cover its own source also shows `#SPILL!`.
 
 Output cells are read-only. A local edit that writes a value into them is
 rejected with a `pivot-output` mutation issue. Undo and redo are not checked:
 a value that undo puts back blocks the pivot, and the anchor shows `#SPILL!`.
+
+### PivotTable style
+
+Every pivot draws in Excel's default PivotTable style, `PivotStyleLight16`, so it stands out from the cells around it ([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)):
+
+- The header rows have a light Accent 1 fill, bold text and a line under them.
+- Subtotal rows are bold. The Grand Total row has the header fill, bold text and a line over it; the Grand Total column is bold.
+- In compact layout each row field's labels sit one indent level further in than the field before, Excel's default "Indent row labels when in compact form" of one character.
+
+The colours are Excel's tints of Office Accent 1, mixed toward the grid's background, so they read in a light and a dark theme. They draw under the cells' own formats: a fill, border or bold that a cell sets wins. A dashboard's pivot view draws the same style. The style needs the full engine, which knows the header rows and totals; the default engine shows a file's saved output plain.
+
+`style` holds the style name and the PivotTable Style Options. `rowHeaders: false` turns off the bold subtotal rows, `columnHeaders: false` the header fill, and `bandedRows` or `bandedColumns` tint every other data row or value column. A style without a `name` is Excel's None: the pivot draws plain, with the compact indent only. The grid draws every other name, such as a style from an imported file, in the default style's look and keeps the name; the full style gallery is not available yet.
+
+XLSX files keep the style as the pivot's `pivotTableStyleInfo`: its `name` and the `showRowHeaders`, `showColHeaders`, `showRowStripes` and `showColStripes` options.
 
 ## Row and column edits
 

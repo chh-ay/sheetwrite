@@ -10,7 +10,7 @@ import {
   type XlsxSourceSnapshot,
   type XlsxWorkbookWarning,
 } from "@sheetwrite/core";
-import { deflateSync, strToU8 } from "fflate";
+import { deflateSync, strToU8, unzipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { packageProblems } from "./raw-opc.js";
@@ -97,12 +97,75 @@ async function edited_store(
 const OPAQUE_PIVOT_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (% of total)";
 /** The chart sample drawn in 3-D, which no chart definition can hold. */
 const OPAQUE_CHART_SAMPLE = "preserve-WithChart.xlsx (3-D line)";
+/** The opaque pivot sample with a slicer over the PivotTable of Tabelle3, whose Excel sheet number is 4. */
+const PIVOT_SLICER_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (% of total, slicer)";
+/** The pivot sample whose table Tabelle1 is a query table over its Access connection. */
+const QUERY_TABLE_SAMPLE = "preserve-ExcelPivotTableSample.xlsx (query table)";
+const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const SLICER_SHAPE = `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:AlternateContent><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Field1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2010/slicer"><sle:slicer xmlns:sle="http://schemas.microsoft.com/office/drawing/2010/slicer" name="Field1"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></mc:Choice></mc:AlternateContent></xdr:wsDr>`;
 
 /** A corpus fixture, or a sample rewritten so its charts or pivots stay opaque parts. */
 async function load(file: string): Promise<Uint8Array> {
   if (file === OPAQUE_CHART_SAMPLE) {
     return editParts(await checked_fixture("preserve-WithChart.xlsx"), {
       "xl/charts/chart1.xml": (xml) => xml.replaceAll("c:lineChart>", "c:line3DChart>"),
+    });
+  }
+  if (file === PIVOT_SLICER_SAMPLE) {
+    const override = (part: string, type: string) =>
+      `<Override PartName="/${part}" ContentType="${type}"/>`;
+    return editParts(await load(OPAQUE_PIVOT_SAMPLE), {
+      "[Content_Types].xml": (xml) =>
+        xml.replace(
+          "</Types>",
+          override("xl/slicerCaches/slicerCache1.xml", "application/vnd.ms-excel.slicerCache+xml") +
+            override("xl/slicers/slicer1.xml", "application/vnd.ms-excel.slicer+xml") +
+            override(
+              "xl/drawings/drawing1.xml",
+              "application/vnd.openxmlformats-officedocument.drawing+xml",
+            ) +
+            "</Types>",
+        ),
+      "xl/workbook.xml": (xml) =>
+        xml.replace(
+          "<extLst>",
+          `<extLst><ext uri="{BBE1A952-AA13-448e-AADC-164F8A28A991}" xmlns:x14="${X14}"><x14:slicerCaches><x14:slicerCache r:id="rId20"/></x14:slicerCaches></ext>`,
+        ),
+      "xl/_rels/workbook.xml.rels": (xml) =>
+        xml.replace(
+          "</Relationships>",
+          '<Relationship Id="rId20" Type="http://schemas.microsoft.com/office/2007/relationships/slicerCache" Target="slicerCaches/slicerCache1.xml"/></Relationships>',
+        ),
+      "xl/pivotCache/pivotCacheDefinition2.xml": (xml) =>
+        xml.replace("<x14:pivotCacheDefinition/>", '<x14:pivotCacheDefinition pivotCacheId="1"/>'),
+      "xl/worksheets/sheet3.xml": (xml) =>
+        xml.replace(
+          "</worksheet>",
+          `<drawing r:id="rId2"/><extLst><ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" xmlns:x14="${X14}"><x14:slicerList><x14:slicer r:id="rId3"/></x14:slicerList></ext></extLst></worksheet>`,
+        ),
+      "xl/worksheets/_rels/sheet3.xml.rels": (xml) =>
+        xml.replace(
+          "</Relationships>",
+          '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/><Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2007/relationships/slicer" Target="../slicers/slicer1.xml"/></Relationships>',
+        ),
+      "xl/slicerCaches/slicerCache1.xml": `<slicerCacheDefinition xmlns="${X14}" name="Slicer_Field1" sourceName="Field1"><pivotTables><pivotTable tabId="4" name="PivotTable1"/></pivotTables><data><tabular pivotCacheId="1"><items count="1"><i x="0" s="1"/></items></tabular></data></slicerCacheDefinition>`,
+      "xl/slicers/slicer1.xml": `<slicers xmlns="${X14}"><slicer name="Field1" cache="Slicer_Field1" caption="Field1" rowHeight="241300"/></slicers>`,
+      "xl/drawings/drawing1.xml": SLICER_SHAPE,
+    });
+  }
+  if (file === QUERY_TABLE_SAMPLE) {
+    return editParts(await checked_fixture("preserve-ExcelPivotTableSample.xlsx"), {
+      "[Content_Types].xml": (xml) =>
+        xml.replace(
+          "</Types>",
+          '<Override PartName="/xl/queryTables/queryTable1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"/></Types>',
+        ),
+      "xl/tables/table1.xml": (xml) =>
+        xml
+          .replace('ref="E1:G4"', 'ref="E1:G4" tableType="queryTable"')
+          .replace(/<tableColumn id="(\d)"/g, '<tableColumn id="$1" queryTableFieldId="$1"'),
+      "xl/tables/_rels/table1.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_RELATIONSHIPS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>`,
+      "xl/queryTables/queryTable1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="test" connectionId="1" autoFormatId="16" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="0"><queryTableRefresh nextId="4"><queryTableFields count="3"><queryTableField id="1" name="Field1" tableColumnId="1"/><queryTableField id="2" name="Field2" tableColumnId="2"/><queryTableField id="3" name="Field3" tableColumnId="3"/></queryTableFields></queryTableRefresh></queryTable>`,
     });
   }
   if (file !== OPAQUE_PIVOT_SAMPLE) return checked_fixture(file);
@@ -188,6 +251,60 @@ describe("XLSX unmodelled-part preservation", () => {
       expect(packageProblems(saved)).toEqual([]);
       store.dispose();
     }
+  });
+
+  it("keeps a slicer over a kept PivotTable under its new sheet number, and drops it with its shape after an edit", async () => {
+    const original = await load(PIVOT_SLICER_SAMPLE);
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await toXlsxWorkbook(await fromXlsxWorkbook(original, { onWarning: on_warning }));
+    expect(
+      warnings.filter((warning) => /slicer/i.test(`${warning.message} ${warning.part}`)),
+    ).toEqual([]);
+    expect(packageProblems(saved)).toEqual([]);
+    // Tabelle3 is Excel sheet 4 in the file and sheet 3 in the export.
+    expect(partText(saved, "xl/slicerCaches/slicerCache1.xml")).toContain(
+      '<pivotTable tabId="3" name="PivotTable1"/>',
+    );
+    for (const part of ["xl/slicers/slicer1.xml", DRAWING]) {
+      expect(raw_entries(saved).get(part)).toEqual(raw_entries(original).get(part));
+    }
+    expect(partText(saved, "xl/workbook.xml")).toContain(
+      '<ext uri="{BBE1A952-AA13-448e-AADC-164F8A28A991}"',
+    );
+    expect(partText(saved, "xl/worksheets/sheet3.xml")).toContain(
+      '<ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}"',
+    );
+
+    const store = await edited_store(original, "value");
+    const edited = collectWarnings();
+    const without = await toXlsxWorkbook(store, { onWarning: edited.onWarning });
+    expect(dropped_targets(edited.warnings)).toEqual(
+      expect.arrayContaining(["xl/slicerCaches/slicerCache1.xml", "xl/slicers/slicer1.xml"]),
+    );
+    expect(partNames(without).some((part) => /slicer/i.test(part))).toBe(false);
+    expect(partText(without, DRAWING)).not.toContain("sle:slicer");
+    expect(packageProblems(without)).toEqual([]);
+    store.dispose();
+  });
+
+  it("writes a query table back unchanged with its connection and table binding", async () => {
+    const original = await load(QUERY_TABLE_SAMPLE);
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await toXlsxWorkbook(await fromXlsxWorkbook(original), { onWarning: on_warning });
+    expect(dropped_targets(warnings)).toEqual([]);
+    expect(packageProblems(saved)).toEqual([]);
+    expect(unzipSync(saved)["xl/queryTables/queryTable1.xml"]).toEqual(
+      unzipSync(original)["xl/queryTables/queryTable1.xml"],
+    );
+    expect(raw_entries(saved).get("xl/connections.xml")).toEqual(
+      raw_entries(original).get("xl/connections.xml"),
+    );
+    const table = partText(saved, "xl/tables/table1.xml");
+    expect(table).toContain('tableType="queryTable"');
+    expect(table).toContain('<tableColumn id="3" queryTableFieldId="3" name="Field3"');
+    expect(partText(saved, "xl/tables/_rels/table1.xml.rels")).toContain(
+      'Target="../queryTables/queryTable1.xml"',
+    );
   });
 
   it("keeps VBA, customXml and themes across store edits", async () => {

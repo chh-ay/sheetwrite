@@ -14,7 +14,7 @@ const UNSUPPORTED_CATEGORY_HASH =
 const FORMULA_NAME = /^[A-Z][A-Z0-9.]*$/;
 const _ID = /^[a-z][a-z0-9-]*$/;
 
-export interface FormulaContractSummary {
+interface FormulaContractSummary {
   functions: number;
   requiredSupported: number;
   unsupportedCategories: number;
@@ -153,14 +153,14 @@ function validate_schema_node(
   }
 }
 
-export function validateAgainstFormulaSchema(value: unknown, schema: unknown): string[] {
+function validate_against_formula_schema(value: unknown, schema: unknown): string[] {
   if (!is_object(schema)) return ["schema: expected object"];
   const issues: string[] = [];
   validate_schema_node(value, schema, schema, "contract", issues);
   return issues;
 }
 
-export function validateClosedSchema(schema: unknown): string[] {
+function validate_closed_schema(schema: unknown): string[] {
   if (!is_object(schema)) return ["schema: expected object"];
   const issues: string[] = [];
   if (schema.$schema !== "https://json-schema.org/draft/2020-12/schema") {
@@ -226,7 +226,7 @@ function compare_name_sets(
   if (extra.length > 0) issues.push(`${label}: unexpected ${extra.join(", ")}`);
 }
 
-export function extractParserSpellings(source: string): string[] {
+function extract_parser_spellings(source: string): string[] {
   const registry = source.match(
     /define_function_registry!\s*\{\s*canonical\s*\{([\s\S]*?)\n\s*\}\s*aliases\s*\{([\s\S]*?)\n\s*\}\s*\}/,
   );
@@ -531,10 +531,10 @@ function extract_analysis_spellings(sources: AnalysisSources, issues: string[]):
   return spellings;
 }
 
-export function validateFormulaContractData(inventory: unknown, schema: unknown): string[] {
+function validate_formula_contract_data(inventory: unknown, schema: unknown): string[] {
   const issues = [
-    ...validateClosedSchema(schema),
-    ...validateAgainstFormulaSchema(inventory, schema),
+    ...validate_closed_schema(schema),
+    ...validate_against_formula_schema(inventory, schema),
   ];
   if (is_object(inventory)) validate_references_and_names(inventory, issues);
   if (is_object(inventory)) validate_portable_formula_semantics(inventory, issues);
@@ -584,12 +584,12 @@ export async function validateFormulaContractRepository(
       };
     }
   }
-  issues.push(...validateFormulaContractData(inventory, schema));
+  issues.push(...validate_formula_contract_data(inventory, schema));
 
   let parser_spellings: string[] = [];
   let assist_spellings = new Set<string>();
   try {
-    parser_spellings = extractParserSpellings(parser_source);
+    parser_spellings = extract_parser_spellings(parser_source);
   } catch (error) {
     issues.push(`parser drift extraction failed: ${String(error)}`);
   }

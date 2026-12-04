@@ -179,7 +179,7 @@ validateExactMatrix("formula gate ratio limits", expectedFormulaWorkloadKeys("fu
   ...FORMULA_RATIO_LIMITS.keys(),
 ]);
 
-export interface FormulaTimingVerdict {
+interface FormulaTimingVerdict {
   key: string;
   baseMs: number;
   candidateMs: number;
@@ -188,7 +188,7 @@ export interface FormulaTimingVerdict {
   passed: boolean;
 }
 
-export interface FormulaByteVerdict {
+interface FormulaByteVerdict {
   key: string;
   base: number;
   candidate: number;
@@ -198,7 +198,7 @@ export interface FormulaByteVerdict {
 }
 
 /** A row one side could not run, and the missing engine API that stopped it. */
-export interface FormulaSkippedRow {
+interface FormulaSkippedRow {
   key: string;
   side: keyof FormulaGatePair;
   reason: string;

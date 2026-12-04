@@ -215,8 +215,19 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     license: "Apache-2.0 with the upstream notice recorded in the manifest",
     provenance:
       "Six committed upstream workbooks, each with its upstream path and SHA-256; the preservation tests check each digest before use.",
-    expected: ["charts", "pivot caches", "images", "VBA", "customXml", "XML maps"],
-    expectedWarnings: ["edited charts and pivots kept as parts are dropped with a warning"],
+    expected: [
+      "charts",
+      "pivot caches",
+      "images",
+      "VBA",
+      "customXml",
+      "XML maps",
+      "a slicer over a kept pivot",
+      "a query table",
+    ],
+    expectedWarnings: [
+      "edited charts, pivots, and the slicers over them kept as parts are dropped with a warning",
+    ],
   },
   {
     id: "xlsx-conformance-vectors",
@@ -248,13 +259,14 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     expected: [
       "defined-name formulas",
       "#N/A slicer and timeline names",
+      "a kept table slicer",
       "every Data Validation type",
       "external link saved values",
       "worksheet AutoFilter",
     ],
     expectedWarnings: [
       "exact validation-loss and external-formula warnings",
-      "unsupported-feature for dropped slicer and timeline parts and refused names",
+      "unsupported-feature naming a dropped timeline, and for refused names",
     ],
   },
   {
@@ -387,7 +399,7 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
   {
     id: "excel-checks-pending",
     kind: "manifest",
-    path: "docs/contributing/excel-checks.md",
+    path: "docs/contributing/excel-checks/README.md",
     producer: SHEETWRITE_PRODUCER,
     license: "MIT",
     provenance:
@@ -559,7 +571,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Excel external link parts import as the saved values of each linked workbook. Formulas such as '[1]Annual Plan'!C10 stay live as '[Budget 2024.xlsx]Annual Plan'!C10 and read those values in both engines, and so do formulas that use a defined name of the link. Update Values, Change Source and Break Link work on the saved values.",
     divergence:
-      "Sheetwrite never opens a linked file: values come from the saved cache or from a host resolver. A formula that names another workbook without a link part is neutralized as inert text, with external-relationship and external-formula warnings. Excel has not opened a Sheetwrite-written link file yet (Excel checks 10 and 11 are pending).",
+      "Sheetwrite never opens a linked file: values come from the saved cache or from a host resolver. A formula that names another workbook without a link part is neutralized as inert text, with external-relationship and external-formula warnings. Excel has not opened a Sheetwrite-written link file yet (Excel checks external-links and external-link-added are pending).",
     source: "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/",
     evidence: [
       "packages/xlsx/test/ooxml-fidelity.test.ts",
@@ -723,12 +735,13 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Stable table and column identities, body/header/totals/current-row structured references, structural rewrites, table AutoFilter and sort state, calculated-column formulas, and totals-row functions and formulas round-trip.",
     divergence:
-      "Query-table and external-data bindings, table extensions, and non-standard calculated-column arrays stay unsupported metadata with exact warnings. A table whose name collides with a defined name is dropped with a warning.",
+      "A query table is written back as a query table with its kept queryTable part, so Excel can refresh it from the kept connections; Sheetwrite does not refresh it, and Excel has not opened such a file yet (Excel check query-table is pending). External-data bindings, table extensions, and non-standard calculated-column arrays stay unsupported metadata with exact warnings. A table whose name collides with a defined name is dropped with a warning.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/core/test/workbook-table.test.ts",
       "packages/wasm/src/tests/tables.rs",
       "packages/xlsx/test/workbook-table.test.ts",
+      "packages/xlsx/test/preservation.test.ts",
     ],
     fixtureIds: ["workbook-table-vectors"],
     importBehavior:
@@ -770,7 +783,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "An in-place sort writes the cells in their new rows; a view sort writes source order with a sortState; an in-place sort of a table body records the table's sortState. An imported worksheet sortState is kept, not applied, and written back.",
     divergence:
-      "A kept worksheet sortState that no longer fits the sheet is dropped with an unsupported-feature warning. Excel has not sorted the check files yet (Excel checks 1 to 5 are pending).",
+      "A kept worksheet sortState that no longer fits the sheet is dropped with an unsupported-feature warning. Excel has not sorted the check files yet (Excel checks sort-order, sort-formulas, sort-quick-header, sort-table and sort-range are pending).",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/xlsx/test/sort-round-trip.test.ts",
@@ -842,7 +855,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Column, bar, line, area, pie, doughnut, and scatter charts round-trip with series ranges, titles, axis titles, legends, anchors, and multi-level category labels. A line chart in an Excel-saved sample imports and survives a cell edit. A chart over a worksheet pivot is written with the values it plots and read back over the pivot.",
     divergence:
-      "Charts the chart model cannot hold, such as a 3-D line chart, stay kept parts with an unsupported-feature warning, and are dropped with a warning once a cell changes. Excel has not opened the multi-level label file yet (Excel check 15 is pending).",
+      "Charts the chart model cannot hold, such as a 3-D line chart, stay kept parts with an unsupported-feature warning, and are dropped with a warning once a cell changes. Excel has not opened the multi-level label file yet (Excel check chart-levels is pending).",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
     evidence: [
       "packages/xlsx/test/chart.test.ts",
@@ -889,7 +902,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Table relationships, measures, and model pivots round-trip through Sheetwrite metadata. Import reads the active relationships of an Excel x15:dataModel whose model tables load worksheet tables. With a Power Query codec, saved queries are written as a DataMashup with a connection and a query table per output table, and supported M members are read back; M is never evaluated.",
     divergence:
-      "Sheetwrite does not write an Excel data model, so Excel opens an export without one. Other model relationships are reported with unsupported-feature warnings, and M members outside the supported set with query-loss warnings. Excel has not opened these files yet (Excel checks 6 to 8, 12, and 13 are pending).",
+      "Sheetwrite does not write an Excel data model, so Excel opens an export without one. Other model relationships are reported with unsupported-feature warnings, and M members outside the supported set with query-loss warnings. Excel has not opened these files yet (Excel checks model-relationships, model-pivot, query-refresh, measures-pivot and measures-model are pending).",
     source: "https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-qdeff/",
     evidence: ["packages/xlsx/test/data-model.test.ts", "packages/xlsx/test/power-query.test.ts"],
     fixtureIds: ["query-model-vectors", "excel-checks-pending"],
@@ -910,7 +923,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "Each dashboard is written as a worksheet of its current values (pivot results, slicer selections, and KPI values) with PivotCharts as native charts, and the Sheetwrite metadata reopens it as the same dashboard.",
     divergence:
-      "Excel shows a static worksheet, with an unsupported-feature warning on export: no Excel slicer or PivotTable is written for a dashboard. Excel has not opened the dashboard file yet (Excel check 14 is pending).",
+      "Excel shows a static worksheet, with an unsupported-feature warning on export: no Excel slicer or PivotTable is written for a dashboard. Excel has not opened the dashboard file yet (Excel check dashboard is pending).",
     source: "packages/xlsx/test/dashboard.test.ts",
     evidence: ["packages/xlsx/test/dashboard.test.ts"],
     fixtureIds: ["dashboard-vectors", "excel-checks-pending"],
@@ -939,25 +952,44 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     lastVerifiedProtocolVersion: 3,
   },
   {
+    id: "xlsx.slicers-timelines",
+    label: "Excel slicers and timelines",
+    area: "xlsx-export",
+    dialect: "excel",
+    status: "roundtrip-only",
+    resultMode: "preserved",
+    semantics:
+      "Excel's slicers and timelines are kept parts: their caches, slicers and timelines parts, and drawing shapes are written back with the table, column, and sheet numbers of the saved file, and listed again in the extLst of the workbook and the sheet, so Excel reopens them working. The #N/A defined names Excel writes for them import as names, so formulas that use those names return #N/A.",
+    divergence:
+      "Sheetwrite does not show them or apply their filters, and they do not become dashboard slicers. A slicer over a pivot that imports as a pivot definition is dropped with an unsupported-feature warning that names it, because export writes that pivot anew; so is one whose table column or kept pivot is gone. Excel has not opened such a file yet (Excel check slicers-timelines is pending).",
+    source: "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/",
+    evidence: [
+      "packages/xlsx/test/ooxml-fidelity.test.ts",
+      "packages/xlsx/test/preservation.test.ts",
+    ],
+    fixtureIds: ["ooxml-fidelity-vectors", "excel-preservation-corpus", "excel-checks-pending"],
+    importBehavior:
+      "Slicer and timeline parts are stored in workbook.xlsxSource with the tables, columns, and sheets they name.",
+    exportBehavior:
+      "Kept slicers and timelines are written back, renumbered to the saved file; dropped ones lose their drawing shapes.",
+    warningCode: "unsupported-feature",
+    lastVerifiedProtocolVersion: 3,
+  },
+  {
     id: "xlsx.advanced-unsupported",
-    label: "Excel slicers, timelines, threaded comments, and other unread parts",
+    label: "Threaded comments and other unread parts",
     area: "xlsx-import",
     dialect: "excel",
     status: "unsupported",
     resultMode: "unsupported",
     semantics:
-      "Excel's own slicers and timelines are not read into a Sheetwrite object: import drops each slicer cache, slicer, timeline cache, and timeline part with a warning, and keeps the #N/A defined names Excel writes for them, so formulas that use those names return #N/A. Other parts outside the read features above and the retained kinds that the preservation tests check, such as threaded comments, are not read either.",
+      "Parts outside the read features above and the retained kinds that the preservation tests check, such as threaded comments, are not read.",
     divergence:
-      "Excel keeps its slicers and timelines working; Sheetwrite drops them, so an export has none. No test imports threaded comments, so this page claims no warning and no preservation for them.",
+      "No test imports threaded comments, so this page claims no warning and no preservation for them.",
     source: "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
-    evidence: [
-      "packages/xlsx/test/ooxml-fidelity.test.ts",
-      "packages/xlsx/test/preservation.test.ts",
-      "packages/xlsx/src/preservation.ts",
-    ],
-    fixtureIds: ["ooxml-fidelity-vectors", "excel-preservation-corpus"],
-    importBehavior:
-      "Slicer and timeline parts are dropped with one unsupported-feature warning each; their names import as names that hold #N/A. Other unread parts have no checked result.",
+    evidence: ["packages/xlsx/test/preservation.test.ts", "packages/xlsx/src/preservation.ts"],
+    fixtureIds: ["excel-preservation-corpus"],
+    importBehavior: "Other unread parts have no checked result.",
     exportBehavior: "Sheetwrite does not fabricate these application parts.",
     warningCode: "unsupported-feature",
     lastVerifiedProtocolVersion: 3,
@@ -1002,7 +1034,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "packages/xlsx/test/external-corpus.test.ts",
       "packages/xlsx/test/fixtures/external-corpus.json",
       "packages/xlsx/test/preservation.test.ts",
-      "docs/contributing/excel-checks.md",
+      "docs/contributing/excel-checks/README.md",
       "scripts/excel-checks-workbook.ts",
     ],
     fixtureIds: ["external-producer-manifest", "excel-preservation-corpus", "excel-checks-pending"],
