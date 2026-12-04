@@ -80,6 +80,59 @@ function shown_items(page: Page): Promise<unknown[]> {
   }, SHEET);
 }
 
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the filter dropdown fills the screen under its column's name, with every value, OK, Cancel and Close in reach", async ({
+    page,
+  }) => {
+    await open(page);
+    const grid = page.locator(".sw-demo-grid .sheetwrite");
+    await grid.press("ControlOrMeta+Shift+L");
+    const button = page.locator(".sw-demo-grid .sheetwrite-autofilter-button").first();
+    await nextFrames(page);
+    const box = await button.boundingBox();
+    if (!box) throw new Error("no filter button for the Item column");
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+
+    const dialog = page.getByRole("dialog", { name: "Filter Item" });
+    await expect(dialog).toBeVisible();
+    const screen = page.viewportSize();
+    expect(await dialog.boundingBox()).toEqual({
+      x: 0,
+      y: 0,
+      width: screen?.width,
+      height: screen?.height,
+    });
+
+    // Every value shows whole inside the list, without a scroll.
+    const list = dialog.getByRole("listbox", { name: "Values of Item" });
+    const shown = await list.boundingBox();
+    if (!shown) throw new Error("no value list");
+    for (const item of ROWS.slice(1).map(([name]) => String(name))) {
+      const row = await list.getByRole("option", { name: item }).boundingBox();
+      expect(row, item).not.toBeNull();
+      expect(row && row.y >= shown.y && row.y + row.height <= shown.y + shown.height, item).toBe(
+        true,
+      );
+    }
+    for (const name of [/^OK/, /^Cancel$/]) {
+      const footer = await dialog.getByRole("button", { name }).boundingBox();
+      expect(footer && footer.y + footer.height <= (screen?.height ?? 0), String(name)).toBe(true);
+    }
+
+    // The column's name heads the screen, and Close, a finger's size, cancels.
+    await expect(dialog.getByRole("heading", { name: "Item" })).toBeVisible();
+    const close = dialog.getByRole("button", { name: "Close Item" });
+    const close_box = await close.boundingBox();
+    expect(close_box && Math.min(close_box.width, close_box.height)).toBeGreaterThanOrEqual(44);
+    await list.getByRole("option", { name: "fig" }).tap();
+    await close.tap();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => shown_items(page)).toHaveLength(ROWS.length);
+  });
+});
+
 test("AutoFilter (values, Number Filters, search, Clear) and validation editors from the header buttons and the keyboard", async ({
   page,
 }) => {
