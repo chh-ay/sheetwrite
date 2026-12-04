@@ -18,6 +18,7 @@ import {
 import { DRAWING_REL } from "./chart-xml.js";
 import { columnWidthCharacters, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
+import type { SheetSlicerWrite } from "./pivot-slicers.js";
 import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
   assertResource,
@@ -561,6 +562,7 @@ function append_sheet_relationships(
   hook: WorkbookWriteHook | undefined,
   pivot_relationships: readonly ExtraRelationship[],
   pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
+  slicers: SheetSlicerWrite | undefined,
 ): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
@@ -637,6 +639,11 @@ function append_sheet_relationships(
   for (const relationship of pivot_relationships) {
     relationship_entries.push({ ...relationship, id: `rId${next_relationship_id++}` });
   }
+  const slicer_ids = (slicers?.relationships ?? []).map((relationship) => {
+    const id = `rId${next_relationship_id++}`;
+    relationship_entries.push({ ...relationship, id });
+    return id;
+  });
   // Kept parts may use any name, including the ones generated for charts here.
   const kept_parts = new Set(
     sheet.charts?.length
@@ -646,9 +653,11 @@ function append_sheet_relationships(
   const charts = writeCharts(snapshot, sheet, sheet_number, kept_parts, context, pivot_charts);
   const chart_parts: ZipPart[] = charts?.parts ?? [];
   const chart_overrides: ContentTypeOverride[] = charts?.overrides ?? [];
-  if (charts && !hook?.appendCharts?.(sheet, charts.charts)) {
+  // Slicer and timeline shapes share the drawing with the charts.
+  const drawn = [...(charts?.charts ?? []), ...(slicers?.shapes ?? [])];
+  if (drawn.length > 0 && !hook?.appendCharts?.(sheet, drawn)) {
     const drawing_part = freePartName(`xl/drawings/sheetwrite-drawing${sheet_number}`, kept_parts);
-    const drawing = chartDrawingParts(drawing_part, charts.charts, context);
+    const drawing = chartDrawingParts(drawing_part, drawn, context);
     chart_parts.push(...drawing.parts);
     chart_overrides.push(drawing.override);
     const id = `rId${next_relationship_id++}`;
@@ -710,7 +719,10 @@ function append_sheet_relationships(
     tables,
     chartParts: chart_parts,
     chartOverrides: chart_overrides,
-    extensions: sheet_hook?.extensions?.(extra_ids) ?? [],
+    extensions: [
+      ...(sheet_hook?.extensions?.(extra_ids) ?? []),
+      ...(slicers?.extensions(slicer_ids) ?? []),
+    ],
   };
 }
 
@@ -729,6 +741,8 @@ export function* writeSheet(
   spills: readonly SpillOutput[] = [],
   /** The sheet's formula values, which the export writes as each formula's cached value. */
   formulaValues: readonly FormulaValue[] = [],
+  /** The sheet's slicers and timelines written as Excel parts. */
+  slicers?: SheetSlicerWrite,
 ): Generator<Uint8Array, SheetWriteResult> {
   const by_row = index_sheet_rows(sheet);
   add_spill_values(sheet, by_row, spills, context);
@@ -781,6 +795,7 @@ export function* writeSheet(
     hook,
     pivotRelationships,
     pivotCharts,
+    slicers,
   );
   // CT_Worksheet ends with `<extLst>`, after `<tableParts>`.
   if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);

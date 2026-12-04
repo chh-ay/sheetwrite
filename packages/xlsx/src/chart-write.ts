@@ -32,8 +32,8 @@ const LEGEND_CODES = { top: "t", right: "r", bottom: "b", left: "l" } as const;
 
 /** One chart to place in a worksheet drawing. */
 export interface DrawingChart {
-  /** Absolute target of the chart part, for the drawing's relationship. */
-  readonly target: string;
+  /** Absolute target of the chart part, for the drawing's relationship; slicer shapes have none. */
+  readonly target?: string;
   /** A self-contained anchor element, with its own namespace declarations. */
   anchorXml(objectId: number, relationshipId: string): string;
 }
@@ -412,10 +412,10 @@ export function chartDrawingParts(
   xml.append(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="${SPREADSHEET_DRAWING_NS}">`,
   );
-  const relationships = charts.map((chart, index) => {
+  const relationships = charts.flatMap((chart, index) => {
     const id = `rId${index + 1}`;
     xml.append(chart.anchorXml(index + 1, id));
-    return { id, type: CHART_REL, target: chart.target };
+    return chart.target === undefined ? [] : [{ id, type: CHART_REL, target: chart.target }];
   });
   xml.append("</xdr:wsDr>");
 

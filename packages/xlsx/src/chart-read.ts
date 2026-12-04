@@ -284,7 +284,10 @@ function anchor_number(element: XmlElement | undefined, name: string): number {
 }
 
 /** Pixel anchor of a one- or two-cell anchor; absolute anchors have no cell and stay preserved. */
-function read_anchor(element: XmlElement, sheet: SheetSnapshot): ChartAnchor | undefined {
+export function readDrawingAnchor(
+  element: XmlElement,
+  sheet: SheetSnapshot,
+): ChartAnchor | undefined {
   const from = xmlChild(element, "from");
   if (!from) return undefined;
 
@@ -463,7 +466,7 @@ async function read_drawing(
     let chart: ChartDefinition | undefined;
     if (relationship && !read_targets.has(relationship.target) && !at_limit) {
       read_targets.add(relationship.target);
-      const anchor = read_anchor(anchor_node, sheet);
+      const anchor = readDrawingAnchor(anchor_node, sheet);
       const chart_root = parseXml(
         await package_file.readBytes(relationship.target),
         relationship.target,

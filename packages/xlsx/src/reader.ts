@@ -12,6 +12,7 @@ import { hasExcelDataModel, readExcelDataModel } from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
+import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
@@ -36,7 +37,7 @@ import {
   type XlsxCodecContext,
 } from "./resources.js";
 import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
-import { xmlChild } from "./xml.js";
+import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
 function has_custom_xml(package_file: OpcPackage): boolean {
@@ -195,7 +196,7 @@ async function load_workbook_objects(
 ): Promise<void> {
   const { packageFile: package_file, styles, externalLinks: external_links } = loaded;
   const sheet_parts = source_references.map((reference) => reference.relationship.target);
-  const modelled_pivot_parts = await readPivots(
+  const read_pivots = await readPivots(
     package_file,
     {
       snapshot,
@@ -203,6 +204,27 @@ async function load_workbook_objects(
       metadata,
       extendSheet,
       numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
+    },
+    context,
+  );
+  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
+  const sheet_ids = new Map(
+    [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
+      xmlAttribute(sheet, "id"),
+      xmlAttribute(sheet, "sheetId") ?? "",
+    ]),
+  );
+  await readPivotSlicers(
+    package_file,
+    {
+      snapshot,
+      sheetParts: sheet_parts,
+      sheetIds: source_references.map(
+        (reference) => sheet_ids.get(reference.relationship.id) ?? "",
+      ),
+      workbookPart: package_file.officeDocumentPart(),
+      tables: read_pivots.tables,
+      metadata,
     },
     context,
   );
@@ -216,7 +238,7 @@ async function load_workbook_objects(
       package_file,
       snapshot,
       context,
-      new Set([...modelled_pivot_parts, ...chart_parts.modelled]),
+      new Set([...read_pivots.modelled, ...chart_parts.modelled]),
       chart_parts.replacements,
       external_links.parts,
     );
