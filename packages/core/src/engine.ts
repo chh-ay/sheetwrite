@@ -1,34 +1,31 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
-import { CellStore, createEngine, isLoaded, load } from "@sheetwrite/wasm";
+import { createEngine, families, FAMILY_NAMES } from "@sheetwrite/wasm";
 
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 
-/** A complete engine module from `@sheetwrite/wasm` or `@sheetwrite/formulas`. */
-export interface SheetwriteEngine {
-  /** The cell store class; each `SheetwriteStore` makes one instance in the engine's WASM memory. */
-  CellStore: defaultEngine.EngineInstance["CellStore"];
-  /** Loads and starts the engine's WASM, from the given source or the bundled file. */
-  load: typeof defaultEngine.load;
-  /** Whether `load` has finished. */
-  isLoaded: typeof defaultEngine.isLoaded;
-  /** Creates a separate engine instance with its own WASM memory. */
-  createEngine: typeof defaultEngine.createEngine;
-  /** The optional full engine reports its accepted function names. */
-  functionNames?: () => string[];
+/**
+ * A family of engine functions that loads when a formula first needs it:
+ * statistics, finance, engineering, math, array, LAMBDA, text, dates,
+ * database, pivot tables and the data model, XLSX formula conversion, memory
+ * diagnostics and host functions.
+ */
+export type EngineFamily = defaultEngine.EngineFamily;
+
+/** How {@link initSheetwrite} loads the engine. */
+export interface EngineOptions {
+  /**
+   * Families to load with the engine, or `"all"`. By default a family loads
+   * when a formula first needs it, and the formula shows `#LOADING!` until
+   * then; Node loads every family with the engine. Preload what a page needs
+   * at once, such as every family for a headless export or a test.
+   */
+  preload?: "all" | readonly EngineFamily[];
 }
 
-/**
- * The default engine, built from named imports: a module namespace used as a
- * value would keep every export of the package, its plain-value functions
- * included, in the first load.
- */
-const DEFAULT_ENGINE: SheetwriteEngine = { CellStore, load, isLoaded, createEngine };
-
-let selected_engine: SheetwriteEngine = DEFAULT_ENGINE;
-let pending_engine: SheetwriteEngine | undefined;
 let engine_instance: defaultEngine.EngineInstance | undefined;
 let initialization: Promise<void> | undefined;
-let selected_source: Parameters<SheetwriteEngine["load"]>[0];
+let selected_source: Parameters<typeof createEngine>[0];
 
 /**
  * Counts engine stops. A store or grid keeps the value from its construction;
@@ -42,17 +39,15 @@ let stopped_module: WebAssembly.Module | undefined;
 
 const failure_listeners = new Set<(failure: SheetwriteError) => void>();
 
-export let engineFunctionNames: readonly string[] | undefined;
-
-export const ENGINE_LOAD_HINT =
-  "Calling load() from @sheetwrite/wasm or @sheetwrite/formulas does not initialize core.";
-
 /** The one `engine-failed` shape: the first trap is its `cause`; later refusals have none. */
 export function engineFailedError(cause?: unknown): SheetwriteError {
   return new SheetwriteError(
     "engine-failed",
     "engine",
-    "Sheetwrite: the engine stopped after an internal failure. Call initSheetwrite() again and recreate the grid from a saved document.",
+    errorMessage(
+      "engine-stopped",
+      "Sheetwrite: the engine stopped after an internal failure. Call initSheetwrite() again and recreate the grid from a saved document.",
+    ),
     cause === undefined ? undefined : { cause },
   );
 }
@@ -67,7 +62,10 @@ export function getEngine(): defaultEngine.EngineInstance {
     throw new SheetwriteError(
       "initialization-required",
       "engine",
-      `Sheetwrite: await initSheetwrite() first. ${ENGINE_LOAD_HINT}`,
+      errorMessage(
+        "engine-initialization-required",
+        "Sheetwrite: await initSheetwrite() first. Calling load() from @sheetwrite/wasm does not initialize core.",
+      ),
     );
   }
 
@@ -156,66 +154,105 @@ export function onEngineFailure(listener: (failure: SheetwriteError) => void): (
 }
 
 export async function loadEngine(
-  source: Parameters<SheetwriteEngine["load"]>[0],
-  engine?: SheetwriteEngine,
+  source: Parameters<typeof createEngine>[0],
+  options: EngineOptions = {},
 ): Promise<void> {
-  const requested = engine ?? pending_engine ?? selected_engine;
-  const selected = engine_instance !== undefined || stopped_module !== undefined;
-  // An engine is its package. `DEFAULT_ENGINE` is not the package's namespace
-  // object, so a host that passes `@sheetwrite/wasm` itself matches by `createEngine`.
-  if (
-    (pending_engine && pending_engine.createEngine !== requested.createEngine) ||
-    (selected && selected_engine.createEngine !== requested.createEngine)
-  ) {
-    throw new SheetwriteError(
-      "initialization-failed",
-      "initialize",
-      "Sheetwrite: select one engine before initialization; the engine cannot change.",
-    );
-  }
-
   if (initialization) {
     if (source !== undefined && source !== selected_source) {
       throw new SheetwriteError(
         "initialization-failed",
         "initialize",
-        "Sheetwrite: concurrent load() with a different source while initialization is in flight",
+        errorMessage(
+          "engine-concurrent-source",
+          "Sheetwrite: concurrent load() with a different source while initialization is in flight",
+        ),
       );
     }
 
-    return initialization;
+    return initialization.then(() => preload_families(options.preload));
   }
 
+  const selected = engine_instance !== undefined || stopped_module !== undefined;
   if (selected && source !== undefined && source !== selected_source) {
     console.warn(
       "Sheetwrite: load() called with a different source after initialization; keeping the first module.",
     );
   }
 
-  if (engine_instance) return;
+  if (engine_instance) return preload_families(options.preload);
 
   const restart = stopped_module;
-  pending_engine = requested;
   if (!restart) selected_source = source;
   initialization = (async () => {
     try {
-      const instance = await requested.createEngine(restart ?? source);
-      selected_engine = requested;
+      const instance = await createEngine(restart ?? source);
       engine_instance = instance;
       stopped_module = undefined;
-      engineFunctionNames = instance.functionNames?.();
     } finally {
-      pending_engine = undefined;
       initialization = undefined;
     }
   })();
 
-  return initialization;
+  await initialization;
+  return preload_families(options.preload);
+}
+
+function preload_families(preload: EngineOptions["preload"]): Promise<void> {
+  if (preload === undefined) return Promise.resolve();
+  return loadEngineFamilies(preload === "all" ? FAMILY_NAMES : preload);
+}
+
+/**
+ * Loads engine families now, for example before an export that runs every
+ * formula. Each family loads once; the formulas that wait on it recalculate.
+ *
+ * @example
+ * ```ts
+ * import { initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";
+ *
+ * await initSheetwrite();
+ * await loadEngineFamilies(["finance", "dates"]);
+ * ```
+ * @param names - The families to load; those already loaded are skipped.
+ * @see /docs/start/engine-families/
+ */
+export async function loadEngineFamilies(names: readonly EngineFamily[]): Promise<void> {
+  await families.load(names);
+}
+
+/** Whether `name` is loaded, so its functions run without waiting. */
+export function isEngineFamilyLoaded(name: EngineFamily): boolean {
+  return families.isResident(name);
+}
+
+/**
+ * Starts loading the families that engine calls asked for since the last
+ * request: one engine call, made after each commit. The formulas that need
+ * them show `#LOADING!` until they arrive and recalculate. A failed load is
+ * reported and asked for again by the next request.
+ */
+export function requestEngineFamilies(): void {
+  if (!engine_instance) return;
+  families.loadPending().catch(report_family_failure);
+}
+
+/** Starts loading `name` without waiting, as {@link requestEngineFamilies} does. */
+export function requestEngineFamily(name: EngineFamily): void {
+  families.load([name]).catch(report_family_failure);
+}
+
+function report_family_failure(error: unknown): void {
+  console.warn("Sheetwrite: an engine family failed to load; the next edit retries it.", error);
+}
+
+/** Calls `listener` with the bits of the families that arrive, after every engine has them. */
+export function onEngineFamilies(listener: (mask: number) => void): () => void {
+  return families.onResident(listener);
 }
 
 /** Prepare without changing the live engine or retaining the old linear memory. */
 export function prepareEngineInstance(): Promise<defaultEngine.EngineInstance> {
-  return selected_engine.createEngine(getEngine().getModule());
+  return createEngine(getEngine().getModule());
 }
 
 /** Called only after every live store has successfully prepared its replacement. */

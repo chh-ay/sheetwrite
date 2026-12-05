@@ -437,16 +437,14 @@ export interface PivotDefinition {
    * example the cells Excel rendered. At most 1,000,000 cells, and
    * `cells.length` is `rows * cols`.
    *
-   * - The default engine computes no pivots, so it shows these values from
-   *   the anchor. Formulas read them, and local writes into them are refused.
-   *   A source cell, formula or spill in the rectangle shows `#SPILL!` at
-   *   the anchor until it is cleared.
-   * - The full engine ignores these values and recalculates the output.
+   * - No engine shows these values: the engine computes the output from the
+   *   definition once its pivot family loads.
    * - `setPivot` on the Grid or store removes them, because the saved
    *   values no longer match a changed definition. A row or column edit
    *   keeps them only when the output rectangle moves without a change;
    *   an edit inside the rectangle removes them.
-   * - Snapshots, sync and XLSX export keep them on every engine.
+   * - Snapshots, sync and XLSX export keep them, so a file round trip
+   *   returns them unchanged.
    */
   savedOutput?: { rows: number; cols: number; cells: CellScalar[] };
 }
@@ -481,15 +479,13 @@ export interface PivotSourceField {
  *   row labels.
  * - `error`: the anchor shows `error` (for example `#SPILL!` or `#REF!`)
  *   and `cells` is empty.
- * - `unavailable`: the loaded engine computes no pivots (the default
- *   engine) and the pivot has no saved output. The definition is still
- *   kept, saved and synchronized.
- * - `saved`: the default engine shows `savedOutput`, which a file saved;
- *   `cells` holds those values and `headerRows`/`labelCols` are 0.
+ * - `unavailable`: the engine's pivot family has not loaded yet, so the
+ *   output is not computed; `cells` is empty. The definition is still kept,
+ *   saved and synchronized, and the pivot computes when the family arrives.
  */
 export interface PivotResultView {
-  /** Whether the output was computed, failed, cannot be computed, or comes from the file. */
-  status: "ok" | "error" | "unavailable" | "saved";
+  /** Whether the output was computed, failed, or is not computed yet. */
+  status: "ok" | "error" | "unavailable";
   /** The error the anchor shows, such as `#SPILL!`; only when `status` is `error`. */
   error?: string;
   /** Top-left cell of the output. */

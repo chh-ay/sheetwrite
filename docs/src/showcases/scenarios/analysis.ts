@@ -1,6 +1,6 @@
 import { installCharts } from "@docs/lib/addons.js";
-import { initFullEngine, whenStylesReady } from "@docs/lib/full-engine.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
+import { whenStylesReady } from "@docs/lib/styles-ready.js";
 import { fitColumnsToHost } from "@docs/showcases/lib/grid-view.js";
 import {
   buildStoryOrders,
@@ -19,6 +19,7 @@ import {
   type Grid,
   type PivotDefinition,
   type PivotResultView,
+  initSheetwrite,
   type Workbook,
 } from "@sheetwrite/core";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
@@ -254,8 +255,9 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
   let disposed = false;
 
   const ready = (async () => {
-    // Pivot tables need the full engine; charts draw through the optional package.
-    if (!(await initFullEngine())) return;
+    // The chart reads the pivot as soon as it is placed, so the pivot family
+    // loads first; charts draw through the optional package.
+    await initSheetwrite({ engine: { preload: ["pivot"] } });
 
     await installCharts();
     await whenStylesReady();

@@ -1,6 +1,7 @@
 // Add-on contracts for @sheetwrite/core.
 // No runtime values live here.
 
+import type { EngineFamily } from "../engine.js";
 import type { FormulaSuggester } from "./formula-suggestion.js";
 import type { Grid } from "./grid.js";
 import type { QueryCommands } from "./query.js";
@@ -79,6 +80,11 @@ export interface SheetwriteAddonGridContext<Settings> {
 export interface SheetwriteAddon<Settings = unknown> {
   /** Unique add-on name; it is also the key of its per-grid settings. */
   readonly name: string;
+  /**
+   * Engine families the add-on's hooks call; `initSheetwrite` loads them
+   * before `setup` runs.
+   */
+  readonly engineFamilies?: readonly EngineFamily[];
   /** Registers the add-on's page-wide parts with core. */
   setup?(context: SheetwriteAddonContext): void;
   /** Applies the add-on to one new grid. */

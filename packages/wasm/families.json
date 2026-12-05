@@ -1,0 +1,96 @@
+{
+  "stats": {
+    "paths": [
+      "eval::analysis::descriptive::",
+      "eval::analysis::distributions::",
+      "eval::analysis::compatibility::",
+      "eval::analysis::discrete::",
+      "eval::analysis::hypothesis::",
+      "eval::analysis::regression::"
+    ],
+    "bit": 0
+  },
+  "finance": {
+    "paths": [
+      "eval::analysis::finance::",
+      "eval::analysis::depreciation::",
+      "eval::analysis::securities::"
+    ],
+    "bit": 1
+  },
+  "engineering": {
+    "paths": [
+      "eval::analysis::engineering::",
+      "eval::analysis::complex::",
+      "eval::analysis::bessel::",
+      "eval::analysis::units::"
+    ],
+    "bit": 2
+  },
+  "math": {
+    "paths": [
+      "eval::analysis::math::",
+      "eval::analysis::matrices::",
+      "eval::analysis::aggregate::"
+    ],
+    "entries": ["eval::functions::(trigonometry|numeral)_family$"],
+    "bit": 3
+  },
+  "array": {
+    "paths": ["eval::analysis::reshape::", "eval::analysis::groupby::"],
+    "entries": ["CellStore>::eval_(branches|transpose|trim_range|choose_axis)$"],
+    "requires": ["lambda"],
+    "bit": 4
+  },
+  "lambda": {
+    "paths": ["eval::analysis::lambda::"],
+    "entries": ["eval::analysis::lambda::(shape|bound|evaluate|evaluate_matrix)_family$"],
+    "bit": 5
+  },
+  "text": {
+    "paths": ["eval::analysis::text::", "eval::analysis::bytes::"],
+    "bit": 6
+  },
+  "dates": {
+    "paths": ["eval::analysis::dates::"],
+    "bit": 7
+  },
+  "database": {
+    "paths": ["eval::analysis::database::"],
+    "bit": 8
+  },
+  "pivot": {
+    "paths": [
+      "eval::analysis::pivot_data::",
+      "pivot::",
+      "store::pivots::",
+      "data_model::",
+      "store::measures::",
+      "store::relationships::",
+      "store::model_source::"
+    ],
+    "entries": [
+      "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
+      "^cellstore_(setPivots|setRelationships|pivotQuery)\\b"
+    ],
+    "requires": ["lambda"],
+    "bit": 9
+  },
+  "xlsx": {
+    "paths": ["formula_xlsx::"],
+    "entries": ["^convertXlsxFormulas", "^xlsxArrayFormulas"],
+    "bit": 10
+  },
+  "memory": {
+    "paths": [],
+    "entries": [
+      "^cellstore_(importMemoryState|exportMemoryState|importRangeMemoryState|memoryStats)\\b"
+    ],
+    "bit": 11
+  },
+  "functions": {
+    "paths": [],
+    "entries": ["^cellstore_setHostFunction\\b"],
+    "bit": 12
+  }
+}

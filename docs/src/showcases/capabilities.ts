@@ -448,19 +448,19 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     boundary: "External-workbook references are unsupported; names live inside one document.",
   },
   {
-    id: "formulas.full-engine",
-    title: "Full formula engine",
+    id: "formulas.engine-families",
+    title: "Formula engine families",
     area: "modeling",
     primary: "formulas",
     interaction:
-      "The page selects @sheetwrite/formulas before it creates the Grid; thirteen panels calculate from that engine.",
+      "Thirteen panels calculate in @sheetwrite/wasm; each family of functions loads the first time a panel's formula needs it.",
     scope: "browser",
     accessibility:
       "Every panel has a labeled recipe button that selects its anchor cell; results are Grid cells.",
     testPath: FORMULAS_SPEC,
     sharedModules: [FORMULAS_SCENARIO],
     boundary:
-      "Each app selects one engine before its first Grid. Function vectors such as HSTACK(SUM,AVERAGE) are not supported.",
+      "A formula shows #LOADING! until its family arrives. Function vectors such as HSTACK(SUM,AVERAGE) are not supported.",
   },
   {
     id: "formulas.dynamic-arrays",
@@ -488,7 +488,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: ANALYSIS_SPEC,
     sharedModules: [ANALYSIS_SCENARIO, ORDERS_STORY],
     boundary:
-      "Pivot tables need the full engine (@sheetwrite/formulas); filters keep the values they list.",
+      "Pivots compute once the engine's pivot family loads; filters keep the values they list.",
   },
   {
     id: "modeling.charts",
@@ -667,8 +667,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
       "Items have keyboard Move and Resize from their actions menu; the saved layout is text in the side panel.",
     testPath: "test/browser/showcase-dashboards.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/dashboards.ts"],
-    boundary:
-      "Dashboard pivots, charts and KPI cards need the full engine and the charts package; Excel receives a static worksheet.",
+    boundary: "Dashboard charts need the charts package; Excel receives a static worksheet.",
   },
   {
     id: "modeling.data-model",
@@ -686,7 +685,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: "test/browser/showcase-data-model.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/data-model.ts"],
     boundary:
-      "Key checks and model pivots run in the full engine; Excel's data model binary is not written, so Excel opens an exported file without relationships.",
+      "Excel's data model binary is not written, so Excel opens an exported file without relationships.",
   },
   {
     id: "persistence.version-history",
@@ -728,7 +727,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: "test/browser/showcase-functions.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/functions.ts"],
     boundary:
-      "Most families run only in the full engine; linked workbooks are values the host serves, never opened files.",
+      "Most families load the first time a formula calls them; linked workbooks are values the host serves, never opened files.",
   },
   {
     id: "workflow.ribbon",

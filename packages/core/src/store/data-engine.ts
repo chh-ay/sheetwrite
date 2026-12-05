@@ -1,7 +1,10 @@
 import {
   type CellSnapshot,
+  type CellStore,
   type EngineInstance,
+  FAMILY_BITS,
   packTexts,
+  type PivotOutput,
   type RangeSnapshot,
 } from "@sheetwrite/wasm";
 
@@ -55,16 +58,19 @@ import {
   storedCalculationSettings,
 } from "../document-protocol.js";
 import {
-  ENGINE_LOAD_HINT,
   getEngine,
+  isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
+  requestEngineFamily,
 } from "../engine.js";
+import { errorMessage } from "../error-text.js";
 import {
   datasourceFailure,
   SheetwriteError,
   type SheetwriteErrorCode,
   type SheetwriteErrorContext,
+  type SheetwriteErrorMessage,
 } from "../errors.js";
 import {
   installExternalLinks,
@@ -92,14 +98,12 @@ import {
   applyPivotRewrites,
   clonePivot,
   encodePivotPayload,
-  encodeSavedPivotPayload,
   isPivotShape,
   MAX_PIVOTS_PER_WORKBOOK,
   type PivotIssue,
   pivotOwner,
   pivotRewrites,
   planPivotEdit,
-  savedOutputRange,
   sheetPivotScope,
   uncomputedPivotResult,
   validatePivotReferences,
@@ -267,7 +271,6 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
-import type { PivotOutputCells, RecomputingCellStore } from "./wasm-contract.js";
 import { StoreWindowReader } from "./window-reader.js";
 import {
   ERROR_SENTINELS,
@@ -299,6 +302,12 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "mixed",
 ];
 
+/** `pivotQuery`'s questions, twins of `QUERY_*` in the engine's `store/pivots.rs`. */
+const QUERY_CELL_PATH = 0;
+const QUERY_DETAIL_ROWS = 1;
+const QUERY_EXPAND_BUTTONS = 2;
+/** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
+const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
 const BUTTON_STRIDE = 4;
 
@@ -640,7 +649,7 @@ function rebase_validation_rules(
 /** A store failure caused by the workbook, options or call the host gave. */
 function store_failure(
   code: SheetwriteErrorCode,
-  message: string,
+  message: SheetwriteErrorMessage,
   context?: SheetwriteErrorContext,
 ): SheetwriteError {
   return new SheetwriteError(code, "store", message, context === undefined ? {} : { context });
@@ -657,13 +666,21 @@ export class IncompleteDataError extends SheetwriteError {
 
   /** Creates the error for a query on `sheet`, which has unloaded cells. */
   constructor(sheet: SheetId, capability: Extract<QueryCapability, { status: "incomplete" }>) {
-    super("incomplete-data", "query", `Sheetwrite: ${sheet} has unloaded datasource cells`, {
-      context: {
-        sheet,
-        loadedCells: capability.loadedCells,
-        totalCells: capability.totalCells,
+    super(
+      "incomplete-data",
+      "query",
+      errorMessage(
+        "store-datasource-cells-unloaded",
+        `Sheetwrite: ${sheet} has unloaded datasource cells`,
+      ),
+      {
+        context: {
+          sheet,
+          loadedCells: capability.loadedCells,
+          totalCells: capability.totalCells,
+        },
       },
-    });
+    );
     this.capability = capability;
   }
 }
@@ -701,9 +718,9 @@ export interface HostFunctionHooks {
   /** Throws while a host function runs, so no store call reaches the busy engine. */
   assertIdle(): void;
   /** Registers every host function on a replacement WASM store without recalculating. */
-  restore(wasm: RecomputingCellStore): void;
+  restore(wasm: CellStore): void;
   /** Makes `wasm` the store that later registrations change; called once it is live. */
-  adopt(wasm: RecomputingCellStore): void;
+  adopt(wasm: CellStore): void;
   /** The registered functions, for chrome that lists them (Formulas › Insert Function). */
   metadata(): readonly FormulaFunctionMetadata[];
 }
@@ -713,7 +730,7 @@ export interface HostFunctionHooks {
  * transaction facade. It never owns public listeners, epochs, or policy.
  */
 export class StoreDataEngine {
-  private wasm: RecomputingCellStore;
+  private wasm: CellStore;
   private readonly workbook: Workbook;
   private readonly storage_options: SheetwriteStoreOptions;
   /** Sheets and engine handles, shared with the store parts and the public store. */
@@ -793,7 +810,10 @@ export class StoreDataEngine {
     if (!isLoaded()) {
       throw store_failure(
         "initialization-required",
-        `Sheetwrite: await initSheetwrite() before constructing SheetwriteStore. ${ENGINE_LOAD_HINT}`,
+        errorMessage(
+          "store-initialization-required",
+          "Sheetwrite: await initSheetwrite() before constructing SheetwriteStore. Calling load() from @sheetwrite/wasm does not initialize core.",
+        ),
       );
     }
 
@@ -804,12 +824,21 @@ export class StoreDataEngine {
     ) {
       throw store_failure(
         "invalid-argument",
-        "Sheetwrite: referenceSimulationLimit must be a positive safe integer",
+        errorMessage(
+          "store-reference-simulation-limit-invalid",
+          "Sheetwrite: referenceSimulationLimit must be a positive safe integer",
+        ),
       );
     }
 
     if (data && options.storage === "paged") {
-      throw store_failure("invalid-argument", "Sheetwrite: ColumnarData requires dense storage");
+      throw store_failure(
+        "invalid-argument",
+        errorMessage(
+          "store-columnar-needs-dense",
+          "Sheetwrite: ColumnarData requires dense storage",
+        ),
+      );
     }
 
     // The store checked the tables already, in `assertWorkbookAllocationLimits`.
@@ -858,9 +887,13 @@ export class StoreDataEngine {
           "scalar",
         );
         if (!this.wasm.setSheetName(handle, sheet.id, sheet.name)) {
-          throw store_failure("invalid-snapshot", `invalid sheet name: ${sheet.name}`, {
-            sheet: sheet.id,
-          });
+          throw store_failure(
+            "invalid-snapshot",
+            errorMessage("store-sheet-name-invalid", `invalid sheet name: ${sheet.name}`),
+            {
+              sheet: sheet.id,
+            },
+          );
         }
 
         this.sheets.handles.set(sheet.id, handle);
@@ -877,7 +910,10 @@ export class StoreDataEngine {
 
       // Before any formula is loaded, so formulas find the links they read.
       if (!installExternalLinks(this.wasm, workbook.externalLinks ?? [])) {
-        throw store_failure("invalid-snapshot", "invalid external link values");
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage("store-external-links-invalid", "invalid external link values"),
+        );
       }
 
       // Before any formula is loaded, so SUBTOTAL computes once with the saved hidden rows.
@@ -885,18 +921,26 @@ export class StoreDataEngine {
       for (const sheet of workbook.sheets) {
         for (const table of sheet.tables ?? []) {
           if (!this.sync_table(table)) {
-            throw store_failure("invalid-snapshot", `invalid workbook table: ${table.id}`, {
-              table: table.id,
-            });
+            throw store_failure(
+              "invalid-snapshot",
+              errorMessage("store-table-invalid", `invalid workbook table: ${table.id}`),
+              {
+                table: table.id,
+              },
+            );
           }
         }
       }
 
       for (const named_range of workbook.namedRanges ?? []) {
         if (!this.sync_named_range(named_range)) {
-          throw store_failure("invalid-snapshot", `invalid named range: ${named_range.name}`, {
-            name: named_range.name,
-          });
+          throw store_failure(
+            "invalid-snapshot",
+            errorMessage("store-named-range-invalid", `invalid named range: ${named_range.name}`),
+            {
+              name: named_range.name,
+            },
+          );
         }
       }
 
@@ -906,7 +950,10 @@ export class StoreDataEngine {
         ((model?.relationships?.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) &&
         !this.sync_relationships(model)
       ) {
-        throw store_failure("invalid-snapshot", "invalid data model");
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage("store-data-model-invalid", "invalid data model"),
+        );
       }
 
       this.load_pivots();
@@ -916,7 +963,11 @@ export class StoreDataEngine {
       const calculation = storedCalculationSettings(workbook.calculation);
       if (calculation === undefined) delete workbook.calculation;
       else if (this.sync_calculation(calculation)) workbook.calculation = calculation;
-      else throw store_failure("invalid-snapshot", "invalid calculation settings");
+      else
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage("store-calculation-settings-invalid", "invalid calculation settings"),
+        );
 
       if (data) {
         this.withResourceOperation("ingest", () => this.load_columnar(workbook.activeSheet, data));
@@ -1079,7 +1130,10 @@ export class StoreDataEngine {
     if (!this.wasm.setSpillBlockers(this.sheets.handleOf(sheet.id), Uint32Array.from(bounds))) {
       throw store_failure(
         "resource-limit",
-        `spill blocker resource limit exceeded for sheet: ${sheet.id}`,
+        errorMessage(
+          "store-spill-blocker-limit",
+          `spill blocker resource limit exceeded for sheet: ${sheet.id}`,
+        ),
         { sheet: sheet.id },
       );
     }
@@ -1104,7 +1158,10 @@ export class StoreDataEngine {
           const reason = issues[0]?.message ?? "Pivot IDs must be unique within the limit";
           throw store_failure(
             "invalid-snapshot",
-            `invalid pivot ${sheet.id}.pivots[${index}]: ${reason}`,
+            errorMessage(
+              "store-pivot-invalid",
+              `invalid pivot ${sheet.id}.pivots[${index}]: ${reason}`,
+            ),
             {
               sheet: sheet.id,
               pivotIndex: index,
@@ -1131,40 +1188,14 @@ export class StoreDataEngine {
     return issues;
   }
 
-  /** The full engine gets every definition; the default engine only saved output. */
-  private sync_pivots(sheet: Sheet, wasm: RecomputingCellStore = this.wasm): void {
+  /**
+   * Sends the pivots of `sheet` to the engine. Until the pivot family loads
+   * they wait in the workbook; its arrival sends them (`send_waiting_pivots`).
+   */
+  private sync_pivots(sheet: Sheet, wasm: CellStore = this.wasm): void {
     const pivots = sheet.pivots ?? [];
-    if (!wasm.setPivots) {
-      if (!wasm.setSavedPivots) {
-        if (pivots.some((pivot) => pivot.savedOutput !== undefined)) {
-          throw new Error("Engine cannot install saved pivot output");
-        }
-
-        return;
-      }
-
-      const saved = encodeSavedPivotPayload(pivots);
-      this.boundary_accounting.record(
-        this.resource_operation ?? "edit",
-        "js-to-wasm",
-        saved.layout.byteLength +
-          saved.kinds.byteLength +
-          saved.numbers.byteLength +
-          saved.textLengths.byteLength,
-        "bulk",
-      );
-      const handle = this.sheets.handleOf(sheet.id);
-      const { layout, kinds, numbers, text, textLengths: text_lengths } = saved;
-      if (!wasm.setSavedPivots(handle, layout, kinds, numbers, text, text_lengths)) {
-        throw store_failure(
-          "resource-limit",
-          `saved pivot payload rejected for sheet: ${sheet.id}`,
-          {
-            sheet: sheet.id,
-          },
-        );
-      }
-
+    if (!isEngineFamilyLoaded("pivot")) {
+      if (pivots.length > 0) requestEngineFamily("pivot");
       return;
     }
 
@@ -1182,9 +1213,16 @@ export class StoreDataEngine {
       "bulk",
     );
     if (!wasm.setPivots(this.sheets.handleOf(sheet.id), payload.numbers, payload.strings)) {
-      throw store_failure("resource-limit", `pivot payload rejected for sheet: ${sheet.id}`, {
-        sheet: sheet.id,
-      });
+      throw store_failure(
+        "resource-limit",
+        errorMessage(
+          "store-pivot-payload-rejected",
+          `pivot payload rejected for sheet: ${sheet.id}`,
+        ),
+        {
+          sheet: sheet.id,
+        },
+      );
     }
   }
 
@@ -1255,17 +1293,17 @@ export class StoreDataEngine {
   }
 
   /**
-   * Sends every relationship and measure of `model` to an engine that
-   * computes model pivots. A measure travels as a relationship record with
-   * an empty one-side table: `[id, homeTable, formula, "", name]`. Returns
-   * false when the engine refuses them; an engine without the call keeps
-   * them only in the workbook.
+   * Sends every relationship and measure of `model` to the engine. A measure
+   * travels as a relationship record with an empty one-side table:
+   * `[id, homeTable, formula, "", name]`. Returns false when the engine
+   * refuses them. Until the pivot family loads, the model waits in the
+   * workbook and its arrival sends it (`send_waiting_pivots`).
    */
-  private sync_relationships(
-    model: DataModel | undefined,
-    wasm: RecomputingCellStore = this.wasm,
-  ): boolean {
-    if (!wasm.setRelationships) return true;
+  private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
+    if (!isEngineFamilyLoaded("pivot")) {
+      if (model?.relationships.length || model?.measures?.length) requestEngineFamily("pivot");
+      return true;
+    }
     const strings = (model?.relationships ?? []).flatMap((relationship) => [
       relationship.id,
       relationship.from.table,
@@ -1904,33 +1942,24 @@ export class StoreDataEngine {
     return count;
   }
 
-  /** Status record of the pivot at `index` on `sheet`, or null without engine support. */
+  /** Status record of the pivot at `index` on `sheet`, or null for a pivot the engine does not hold. */
   private pivot_status_record(sheet: SheetId, index: number): PivotStatusRecord | null {
-    if (!this.wasm.pivotStatus) return null;
     return pivotStatusAt(this.wasm.pivotStatus(this.sheets.handleOf(sheet)), index);
   }
 
-  /**
-   * Excel's field buttons in the headers of the computed pivots on `sheet`;
-   * none on the default engine, which computes no pivots.
-   */
+  /** Excel's field buttons in the headers of the computed pivots on `sheet`. */
   pivotFieldButtons(sheet: SheetId): PivotFieldButton[] {
     const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
-    if (!pivots?.length || !this.wasm.pivotStatus) return [];
+    if (!pivots?.length) return [];
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
     return pivotFieldButtons(pivots, (index) => pivotStatusAt(status, index));
   }
 
-  /**
-   * Rendered output rectangles of the pivots on `sheet`. The default engine
-   * has no `pivotStatus`, so the rectangle comes from the anchor and
-   * `savedOutput`, and counts only while the engine shows it: a blocked
-   * saved output owns no cells, so the user can clear its blocker.
-   */
+  /** Rendered output rectangles of the pivots on `sheet`; a dashboard's pivots place no cells. */
   pivotOutputs(sheet: SheetId): Array<{ id: string; range: Range }> {
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
-    if (!pivots?.length) return [];
-    if (!this.wasm.pivotStatus) return this.saved_pivot_outputs(sheet, pivots);
+    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const pivots = owner?.pivots;
+    if (!pivots?.length || isDashboard(owner)) return [];
 
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
     const outputs: Array<{ id: string; range: Range }> = [];
@@ -1951,12 +1980,10 @@ export class StoreDataEngine {
 
   /**
    * The rows and columns `sheet` needs for the output each of its pivots
-   * last tried to place, installed or blocked; zero without pivots or on an
-   * engine without `pivotExtents`.
+   * last tried to place, installed or blocked; zero without pivots.
    */
   pivotExtent(sheet: SheetId): { rows: number; cols: number } {
     const extent = { rows: 0, cols: 0 };
-    if (!this.wasm.pivotExtents) return extent;
     const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
     if (!pivots?.length) return extent;
     const ends = this.wasm.pivotExtents(this.sheets.handleOf(sheet));
@@ -1967,39 +1994,31 @@ export class StoreDataEngine {
     return extent;
   }
 
-  private saved_pivot_outputs(
-    sheet: SheetId,
-    pivots: readonly PivotDefinition[],
-  ): Array<{ id: string; range: Range }> {
-    const outputs: Array<{ id: string; range: Range }> = [];
-    for (const pivot of pivots) {
-      const range = savedOutputRange(sheet, pivot);
-      if (!range) continue;
-      // An installed output owns its anchor; a blocked one does not.
-      const owner = this.getSpillAnchor({ sheet, row: range.start.row, col: range.start.col });
-      if (owner && owner.row === range.start.row && owner.col === range.start.col) {
-        outputs.push({ id: pivot.id, range });
-      }
-    }
-    return outputs;
-  }
-
-  /** Key status of the relationship with `id`, checked now from the cell values. */
+  /**
+   * Key status of the relationship with `id`, checked now from the cell
+   * values; `unavailable` for an unknown ID and until the engine's pivot
+   * family loads.
+   */
   getRelationshipStatus(id: string): RelationshipStatus {
-    const record = this.wasm.relationshipStatus?.(id);
-    if (!record || record.length < RELATIONSHIP_STATUS_STRIDE) return { status: "unavailable" };
-    return relationship_status_of(record);
+    return this.relationship_status(this.wasm.relationshipStatus(id));
   }
 
   /**
    * Key status of `relationship` before it is saved, checked now from the
-   * cell values; `unavailable` on an engine that does not check keys.
+   * cell values; `unavailable` until the engine's pivot family loads.
    */
   getRelationshipKeyStatus(relationship: TableRelationship): RelationshipStatus {
     const { from, to } = relationship;
-    const record = this.wasm.relationshipKeyStatus?.(from.table, from.column, to.table, to.column);
-    if (!record || record.length < RELATIONSHIP_STATUS_STRIDE) return { status: "unavailable" };
-    return relationship_status_of(record);
+    return this.relationship_status(
+      this.wasm.relationshipKeyStatus(from.table, from.column, to.table, to.column),
+    );
+  }
+
+  private relationship_status(record: Uint32Array): RelationshipStatus {
+    if (record.length >= RELATIONSHIP_STATUS_STRIDE) return relationship_status_of(record);
+    // A panel asks before any commit would; its arrival sends a change event.
+    if (!isEngineFamilyLoaded("pivot")) requestEngineFamily("pivot");
+    return { status: "unavailable" };
   }
 
   /**
@@ -2013,13 +2032,8 @@ export class StoreDataEngine {
     if (!pivot) return null;
 
     const record = this.pivot_status_record(sheet, index);
-    if (!record) {
-      const result = uncomputedPivotResult(sheet, pivot);
-      if (!pivot.savedOutput) return result;
-      const owner = this.getSpillAnchor({ sheet, ...pivot.anchor });
-      if (owner && owner.row === pivot.anchor.row && owner.col === pivot.anchor.col) return result;
-      return { ...result, status: "error", error: "#SPILL!", rows: 0, cols: 0, cells: [] };
-    }
+    // The engine holds no pivots until its pivot family loads.
+    if (!record) return uncomputedPivotResult(sheet, pivot);
 
     if (record.error !== 0) {
       // An anchor that holds a source keeps it, so the code names the error, not the cell.
@@ -2065,11 +2079,12 @@ export class StoreDataEngine {
   /**
    * The engine output of the pivot at `index` in a sheet's payload; the
    * caller frees it. It serves the pivots that place no output: those of a
-   * dashboard and the chart copies of a worksheet pivot. Null on the default
-   * engine. Indices past the sheet's pivots read hidden pivots of a pivot view.
+   * dashboard and the chart copies of a worksheet pivot. Null until the
+   * engine's pivot family loads. Indices past the sheet's pivots read hidden
+   * pivots of a pivot view.
    */
-  pivotOutputCells(sheet: SheetId, index: number): PivotOutputCells | null {
-    if (index < 0 || !this.wasm.pivotOutput) return null;
+  pivotOutputCells(sheet: SheetId, index: number): PivotOutput | null {
+    if (index < 0 || !isEngineFamilyLoaded("pivot")) return null;
     return this.wasm.pivotOutput(this.sheets.handleOf(sheet), index);
   }
 
@@ -2088,10 +2103,9 @@ export class StoreDataEngine {
 
   /**
    * What sheet cell (`row`, `col`) of the computed pivot with `id` on
-   * `sheet` is, as the engine lays the pivot out (`PivotCellPathBuffers`):
-   * the pivot's status record, the path's info and its item keys, row items
-   * first. Null on the default engine, for a pivot that shows an error, and
-   * outside its output.
+   * `sheet` is, as the engine lays the pivot out (`pivotQuery`): the
+   * pivot's status record, the path's info and its item keys, row items
+   * first. Null for a pivot that shows an error, and outside its output.
    */
   pivotCellPath(
     sheet: SheetId,
@@ -2100,21 +2114,30 @@ export class StoreDataEngine {
     col: number,
   ): { record: PivotStatusRecord; info: Uint32Array; keys: CellScalar[] } | null {
     const placed = this.placed_pivot(sheet, id);
-    if (placed === null || !this.wasm.pivotCellPath) return null;
+    if (placed === null) return null;
     const { index, record } = placed;
     const [out_row, out_col] = [row - record.row, col - record.col];
     if (out_row < 0 || out_col < 0 || out_row >= record.rows || out_col >= record.cols) {
       return null;
     }
 
-    const path = this.wasm.pivotCellPath(this.sheets.handleOf(sheet), index, out_row, out_col);
+    const handle = this.sheets.handleOf(sheet);
+    const path = this.wasm.pivotQuery(
+      handle,
+      index,
+      QUERY_CELL_PATH,
+      Uint32Array.of(out_row, out_col),
+    );
     try {
-      const info = path.takeInfo();
       const kinds = path.takeKinds();
       const numbers = path.takeNumbers();
       const texts = path.takeTexts();
+      // The info words lead as numbers: seven, then each item's field.
+      const words = CELL_PATH_HEADER + (numbers[5] ?? 0) + (numbers[6] ?? 0);
+      const info = Uint32Array.from(numbers.subarray(0, words));
       let text = 0;
-      const keys = Array.from(kinds, (kind, at): CellScalar => {
+      const keys = Array.from(kinds.subarray(words), (kind, offset): CellScalar => {
+        const at = words + offset;
         const number = numbers[at] ?? 0;
         if (kind === 1) return number;
         if (kind === 2) return texts[text++] ?? "";
@@ -2135,14 +2158,10 @@ export class StoreDataEngine {
    */
   pivotDetailRows(sheet: SheetId, id: string, row: number, col: number): Uint32Array | null {
     const placed = this.placed_pivot(sheet, id);
-    if (placed === null || !this.wasm.pivotDetailRows) return null;
+    if (placed === null) return null;
     const { index, record } = placed;
-    return this.wasm.pivotDetailRows(
-      this.sheets.handleOf(sheet),
-      index,
-      row - record.row,
-      col - record.col,
-    );
+    const handle = this.sheets.handleOf(sheet);
+    return this.query_words(handle, index, QUERY_DETAIL_ROWS, row - record.row, col - record.col);
   }
 
   /**
@@ -2173,14 +2192,14 @@ export class StoreDataEngine {
    * Where each computed pivot of `sheet` placed its output, with the axis
    * depths of its data rows inside sheet rows `rows`: what drawing its
    * PivotTable style needs. One status call, and one depth read per pivot
-   * those rows cross. Empty on the default engine.
+   * those rows cross. Empty until the engine's pivot family computes them.
    */
   pivotStyleLayouts(sheet: SheetId, rows: { start: number; end: number }): PivotStyleLayout[] {
     const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
     const pivots = owner?.pivots;
     // A dashboard's pivots draw no +/- buttons.
     const no_buttons = isDashboard(owner);
-    if (!pivots?.length || !this.wasm.pivotStatus) return [];
+    if (!pivots?.length) return [];
 
     const handle = this.sheets.handleOf(sheet);
     const status = this.wasm.pivotStatus(handle);
@@ -2193,9 +2212,7 @@ export class StoreDataEngine {
       const first = Math.max(0, rows.start - body);
       const end = Math.min(record.rows - record.headerRows, rows.end - body);
       const depths =
-        end > first && this.wasm.pivotRowDepths
-          ? this.wasm.pivotRowDepths(handle, index, first, end)
-          : new Uint32Array(0);
+        end > first ? this.wasm.pivotRowDepths(handle, index, first, end) : new Uint32Array(0);
       const buttons = no_buttons
         ? new Set<number>()
         : this.expand_button_cells(handle, index, pivot, record, rows);
@@ -2215,7 +2232,7 @@ export class StoreDataEngine {
    * The +/- buttons of the computed pivot at `index` of a sheet, in sheet
    * rows `rows`, as `[row, col, collapsed, depth]` records counted from its
    * anchor;
-   * none for a pivot that hides them or on the default engine.
+   * none for a pivot that hides them.
    */
   private expand_button_records(
     handle: number,
@@ -2224,14 +2241,30 @@ export class StoreDataEngine {
     record: PivotStatusRecord,
     rows: { start: number; end: number },
   ): Uint32Array {
-    if (pivot.showExpandButtons === false || !this.wasm.pivotExpandButtons) {
+    if (pivot.showExpandButtons === false) {
       return new Uint32Array(0);
     }
     const first = Math.max(0, rows.start - record.row);
     const end = Math.min(record.rows, rows.end - record.row);
     return end > first
-      ? this.wasm.pivotExpandButtons(handle, index, first, end)
+      ? this.query_words(handle, index, QUERY_EXPAND_BUTTONS, first, end)
       : new Uint32Array(0);
+  }
+
+  /** The numbers `pivotQuery` answers `query` with, as words. */
+  private query_words(
+    handle: number,
+    index: number,
+    query: number,
+    first: number,
+    second: number,
+  ): Uint32Array {
+    const output = this.wasm.pivotQuery(handle, index, query, Uint32Array.of(first, second));
+    try {
+      return Uint32Array.from(output.takeNumbers());
+    } finally {
+      output.free();
+    }
   }
 
   /** The output offsets (`row * cols + col`) of the +/- buttons in sheet rows `rows`. */
@@ -2252,12 +2285,12 @@ export class StoreDataEngine {
 
   /**
    * Excel's +/- buttons of the computed worksheet pivots on `sheet` in sheet
-   * rows `rows`; none on the default engine and for pivots that hide them.
+   * rows `rows`; none for pivots that hide them.
    */
   pivotExpandButtons(sheet: SheetId, rows: { start: number; end: number }): PivotExpandButton[] {
     const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
     const pivots = owner?.pivots;
-    if (!pivots?.length || isDashboard(owner) || !this.wasm.pivotStatus) return [];
+    if (!pivots?.length || isDashboard(owner)) return [];
 
     const handle = this.sheets.handleOf(sheet);
     const status = this.wasm.pivotStatus(handle);
@@ -2281,15 +2314,6 @@ export class StoreDataEngine {
       }
     }
     return buttons;
-  }
-
-  /**
-   * Whether the loaded engine computes pivots. The full engine does; the
-   * default engine only shows saved output. The ribbon needs this before any
-   * pivot exists, and `getPivotFields` cannot tell the engines apart without one.
-   */
-  get computesPivots(): boolean {
-    return this.wasm.pivotFields !== undefined;
   }
 
   /**
@@ -2322,13 +2346,13 @@ export class StoreDataEngine {
     return names;
   }
 
-  /** Source fields of one pivot; empty on the default engine or for an unknown pivot. */
+  /** Source fields of one pivot; empty for an unknown pivot or until the engine's pivot family loads. */
   getPivotFields(sheet: SheetId, id: string): PivotSourceField[] {
     const index =
       this.workbook.sheets
         .find((candidate) => candidate.id === sheet)
         ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
-    if (index < 0 || !this.wasm.pivotFields) return [];
+    if (index < 0 || !isEngineFamilyLoaded("pivot")) return [];
 
     const list = this.wasm.pivotFields(this.sheets.handleOf(sheet), index);
     try {
@@ -2386,10 +2410,44 @@ export class StoreDataEngine {
     );
   }
 
+  /**
+   * Recalculates the formulas that waited on the families in `mask`. Pivots
+   * and the data model wait in the workbook until the pivot family arrives,
+   * so its arrival sends them first.
+   */
+  recalculateFamilies(mask: number): void {
+    if ((mask & (1 << FAMILY_BITS.pivot)) !== 0) this.send_waiting_pivots();
+    this.validation_reads_cache?.invalidate();
+    this.wasm.recalculateFamilies(mask);
+    if (this.chart_recalculation_tracked)
+      this.recalculated_rect_count = this.wasm.recalculatedRectCount();
+  }
+
+  private send_waiting_pivots(): void {
+    const model = this.workbook.dataModel;
+    const has_model = (model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0;
+    if (!has_model && !this.workbook.sheets.some((sheet) => sheet.pivots?.length)) return;
+
+    this.wasm.beginMutation();
+    try {
+      // The store accepted this model when it arrived; a model the engine
+      // refuses leaves its pivots showing their errors.
+      if (has_model) this.sync_relationships(model);
+      for (const sheet of this.workbook.sheets) {
+        if (sheet.pivots?.length) this.sync_pivots(sheet);
+      }
+    } finally {
+      this.commit_engine_sources();
+    }
+  }
+
   recomputeVolatile(now: Date): void {
     const milliseconds = now.getTime();
     if (!Number.isFinite(milliseconds)) {
-      throw store_failure("invalid-argument", "invalid volatile recalculation date");
+      throw store_failure(
+        "invalid-argument",
+        errorMessage("store-volatile-date-invalid", "invalid volatile recalculation date"),
+      );
     }
     // A list source may hold a volatile formula.
     this.validation_reads_cache?.invalidate();
@@ -2713,7 +2771,10 @@ export class StoreDataEngine {
 
     const additions = columns.slice(meta.columns.length);
     if (!this.wasm.insertCols(this.sheets.handleOf(sheet), meta.columns.length, additions.length)) {
-      throw store_failure("resource-limit", "the engine cannot hold the added columns");
+      throw store_failure(
+        "resource-limit",
+        errorMessage("store-columns-over-capacity", "the engine cannot hold the added columns"),
+      );
     }
     meta.columns.push(...additions);
   }
@@ -5559,7 +5620,12 @@ export class StoreDataEngine {
     const row_count = Math.min(rows.length, Math.max(0, meta.rowCount - start));
     if (row_count === 0) return;
     if (!Number.isSafeInteger(start) || start < 0) {
-      throw datasourceFailure("datasource page contains an invalid row start");
+      throw datasourceFailure(
+        errorMessage(
+          "store-datasource-page-row-start-invalid",
+          "datasource page contains an invalid row start",
+        ),
+      );
     }
 
     let previous_end = -1;
@@ -5574,13 +5640,23 @@ export class StoreDataEngine {
         band.end > meta.columns.length ||
         band.keys.length !== band.end - band.start
       ) {
-        throw datasourceFailure("datasource page contains invalid column bounds");
+        throw datasourceFailure(
+          errorMessage(
+            "store-datasource-page-column-bounds-invalid",
+            "datasource page contains invalid column bounds",
+          ),
+        );
       }
 
       for (let offset = 0; offset < band.keys.length; offset++) {
         const key = band.keys[offset]!;
         if (meta.columns[band.start + offset]?.key !== key || declared_keys.has(key)) {
-          throw datasourceFailure("datasource page contains invalid column keys");
+          throw datasourceFailure(
+            errorMessage(
+              "store-datasource-page-column-keys-invalid",
+              "datasource page contains invalid column keys",
+            ),
+          );
         }
 
         declared_keys.add(key);
@@ -5593,13 +5669,23 @@ export class StoreDataEngine {
       const row = rows[row_offset]!;
       for (const key of declared_keys) {
         if (!Object.hasOwn(row, key)) {
-          throw datasourceFailure("datasource page omits declared cell data");
+          throw datasourceFailure(
+            errorMessage(
+              "store-datasource-page-cells-missing",
+              "datasource page omits declared cell data",
+            ),
+          );
         }
       }
 
       for (const key of Object.keys(row)) {
         if (!declared_keys.has(key))
-          throw datasourceFailure("datasource page contains undeclared cell data");
+          throw datasourceFailure(
+            errorMessage(
+              "store-datasource-page-cells-undeclared",
+              "datasource page contains undeclared cell data",
+            ),
+          );
       }
     }
 

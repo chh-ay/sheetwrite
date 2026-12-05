@@ -2375,7 +2375,7 @@ fn empty_pivot_reserves_the_placeholder_box() {
 
 /// Wire kind of a text item, whose value is a string slot.
 const ITEM_TEXT: f64 = 2.0;
-/// Area codes of `PivotCellPath` info (see `CellArea`).
+/// Area codes of `pivotCellPath`'s info (see `CellArea`).
 const AREA_ROW_LABEL: u32 = 5;
 const AREA_VALUE: u32 = 7;
 const AREA_BLANK: u32 = 8;
@@ -2396,10 +2396,13 @@ fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
     installed_grid(&mut store, output, &payload, &["pivot"]);
     let mut path = store.pivot_cell_path(output, 0, 3, 0);
     // NYC: a row label of the City field, depth 2, with its two row items.
-    assert_eq!(path.take_info()[..7], [AREA_ROW_LABEL, 0, 1, 2, 0, 2, 0]);
     assert_eq!(
-        store.pivot_cell_path(output, 0, 1, 1).take_info()[0],
-        AREA_VALUE
+        path.take_numbers()[..7],
+        [AREA_ROW_LABEL, 0, 1, 2, 0, 2, 0].map(f64::from)
+    );
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 1, 1).take_numbers()[0],
+        f64::from(AREA_VALUE)
     );
     assert_eq!(store.pivot_detail_rows(output, 0, 1, 1), [0, 1], "East");
     assert_eq!(store.pivot_detail_rows(output, 0, 3, 1), [1], "NYC");
@@ -2432,8 +2435,8 @@ fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
         "East Total"
     );
     assert_eq!(
-        store.pivot_cell_path(output, 0, 3, 1).take_info()[0],
-        AREA_BLANK
+        store.pivot_cell_path(output, 0, 3, 1).take_numbers()[0],
+        f64::from(AREA_BLANK)
     );
     // East's label starts on Boston's row, in the Region column.
     assert_eq!(store.pivot_expand_buttons(output, 0, 0, 3), [1, 0, 0, 1]);

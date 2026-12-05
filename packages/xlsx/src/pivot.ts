@@ -354,6 +354,9 @@ const NEXT_ITEM = 1_048_829;
 const DATA_FIELD_EXT = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
 /** The ext URI of `x14:pivotCacheDefinition`. */
 const PIVOT_CACHE_EXT = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}";
+/** The ext URIs of `x14:pivotTableDefinition` and `x14:pivotField` ([MS-XLSX] 2.2.4.5). */
+const PIVOT_TABLE_EXT = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
+const PIVOT_FIELD_EXT = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 /**
  * The x14 `pivotCacheId` of the first cache Sheetwrite writes. Excel's ids
  * are its own choice; starting high keeps them apart from those of caches a
@@ -627,6 +630,15 @@ function read_cache_fields(
   return fields;
 }
 
+/** The Excel 2010 element `name` in an element's `extLst` ([MS-XLSX] 2.2.4.5), if it has one. */
+function x14_extension(element: XmlElement, name: string): XmlElement | undefined {
+  for (const ext of xmlChildren(xmlChild(element, "extLst") ?? element, "ext")) {
+    const found = xmlChild(ext, name);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Excel's Show Values As of a data field (`showDataAs`, or Excel 2010's in
  * its `x14:dataField`), undefined for No Calculation, or why it cannot be
@@ -637,11 +649,9 @@ function read_show_values(
   fields: ReadFields,
   item_at: (field: number, position: number) => CellScalar | undefined,
 ): PivotShowValues | undefined | string {
-  let type = xmlAttribute(data, "showDataAs") ?? "normal";
-  for (const ext of xmlChildren(xmlChild(data, "extLst") ?? data, "ext")) {
-    const x14 = xmlChild(ext, "dataField");
-    type = (x14 && xmlAttribute(x14, "pivotShowAs")) ?? type;
-  }
+  const x14 = x14_extension(data, "dataField");
+  const type =
+    (x14 && xmlAttribute(x14, "pivotShowAs")) ?? xmlAttribute(data, "showDataAs") ?? "normal";
   if (type === "normal") return undefined;
   const calculation = (Object.keys(SHOW_AS) as PivotShowValuesAs[]).find(
     (key) => SHOW_AS[key].type === type,
@@ -921,18 +931,35 @@ function pivot_from_xml(
   for (const [index, field] of rows.entries()) {
     if (forms[index] !== layout) setting(field).layout = forms[index];
   }
+  // Design's Blank Rows and Repeat All Item Labels are the pivot's own when
+  // every row field has them; a field that differs has its own setting.
+  const has_blank_row = (field: number) =>
+    xmlBoolean(xmlAttribute(field_at(field) ?? table, "insertBlankRow"));
+  const blank_rows = rows.length > 0 && rows.every(has_blank_row);
+  const table_x14 = x14_extension(table, "pivotTableDefinition");
+  const repeat_labels = xmlBoolean(table_x14 && xmlAttribute(table_x14, "fillDownLabelsDefault"));
   for (const field of [...axis_fields, ...pages]) {
     const pivot_field = field_at(field);
-    const caption = pivot_field ? xmlAttribute(pivot_field, "name") : undefined;
+    if (!pivot_field) continue;
+    const caption = xmlAttribute(pivot_field, "name");
     if (caption !== undefined) setting(field).name = decodeXstring(caption);
-    if (pivot_field && xmlBoolean(xmlAttribute(pivot_field, "insertBlankRow"))) {
-      setting(field).blankRowAfter = true;
+    const field_x14 = x14_extension(pivot_field, "pivotField");
+    const fill_down = field_x14 && xmlAttribute(field_x14, "fillDownLabels");
+    if (fill_down !== undefined && xmlBoolean(fill_down) !== repeat_labels) {
+      setting(field).repeatLabels = xmlBoolean(fill_down);
     }
-    if (pivot_field && xmlBoolean(xmlAttribute(pivot_field, "insertPageBreak"))) {
+    if (has_blank_row(field) !== (blank_rows && rows.includes(field))) {
+      setting(field).blankRowAfter = has_blank_row(field);
+    }
+    if (xmlBoolean(xmlAttribute(pivot_field, "insertPageBreak"))) {
       setting(field).pageBreakAfter = true;
     }
   }
   for (const [field, order] of manual_orders) setting(field).itemOrder = order;
+  // Field Settings in axis order: rows, columns, then report filters.
+  const field_settings = [...new Set([...axis_fields, ...pages])].flatMap(
+    (field) => settings.get(field) ?? [],
+  );
   const items = item_settings(axis_fields, field_at, item_key, model_field);
   if (typeof items === "string") return items;
 
@@ -1006,7 +1033,9 @@ function pivot_from_xml(
         : {}),
       ...(all_hidden ? { subtotals: false } : all_bottom ? { subtotals: "bottom" as const } : {}),
       ...(layout !== "compact" ? { layout } : {}),
-      ...(settings.size > 0 ? { fields: [...settings.values()] } : {}),
+      ...(repeat_labels ? { repeatLabels: true } : {}),
+      ...(blank_rows ? { blankRows: true } : {}),
+      ...(field_settings.length > 0 ? { fields: field_settings } : {}),
       ...(values_on_rows ? { valuesOnRows: true } : {}),
       ...(values_position !== undefined && values_position < values_axis.length
         ? { valuesPosition: values_position }
@@ -2119,12 +2148,23 @@ function pivot_table_xml(
         : "",
       on_axis && !subtotal_of(field) ? ' defaultSubtotal="0"' : "",
       on_axis && !top_of(field) ? ' subtotalTop="0"' : "",
-      (settings?.blankRowAfter ?? pivot.blankRows) ? ' insertBlankRow="1"' : "",
+      (settings?.blankRowAfter ?? (pivot.blankRows === true && rows.has(field)))
+        ? ' insertBlankRow="1"'
+        : "",
       settings?.pageBreakAfter ? ' insertPageBreak="1"' : "",
     ].join("");
+    // A field's Repeat item labels, where it differs from the pivot's, is Excel 2010's.
+    const field_extension =
+      settings?.repeatLabels === undefined
+        ? ""
+        : `<extLst><ext uri="${PIVOT_FIELD_EXT}" xmlns:x14="${X14_NS}"><x14:pivotField fillDownLabels="${settings.repeatLabels ? 1 : 0}"/></ext></extLst>`;
     const items = axis ? layout.items_of(field) : undefined;
     if (!items) {
-      xml.append(`<pivotField${attributes}/>`);
+      xml.append(
+        field_extension
+          ? `<pivotField${attributes}>${field_extension}</pivotField>`
+          : `<pivotField${attributes}/>`,
+      );
       continue;
     }
     const keep = filter ? new Set(filter.values) : undefined;
@@ -2145,7 +2185,7 @@ function pivot_table_xml(
       );
     }
     if (with_default) xml.append('<item t="default"/>');
-    xml.append(`</items>${sort_scope_xml(sort)}</pivotField>`);
+    xml.append(`</items>${sort_scope_xml(sort)}${field_extension}</pivotField>`);
   }
   xml.append("</pivotFields>");
 
@@ -2187,6 +2227,12 @@ function pivot_table_xml(
   if (condition_filters.length > 0) {
     xml.append(
       `<filters count="${condition_filters.length}">${condition_filters.join("")}</filters>`,
+    );
+  }
+  // Repeat All Item Labels is Excel 2010's.
+  if (pivot.repeatLabels === true) {
+    xml.append(
+      `<extLst><ext uri="${PIVOT_TABLE_EXT}" xmlns:x14="${X14_NS}"><x14:pivotTableDefinition fillDownLabelsDefault="1"/></ext></extLst>`,
     );
   }
   xml.append("</pivotTableDefinition>");

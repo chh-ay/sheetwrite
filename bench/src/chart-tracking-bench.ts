@@ -5,8 +5,6 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import * as formulas from "@sheetwrite/formulas";
-
 import { resolveChartView, subscribeChartChanges } from "../../packages/core/src/charts-live.js";
 import {
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
@@ -423,7 +421,7 @@ async function cold_sample(
   count: number,
   scenario: ColdScenario,
 ): Promise<number> {
-  await initSheetwrite({ engine: formulas });
+  await initSheetwrite();
   const store = fixture(count, source, true);
   const events: ChartChangeEvent[] = [];
   const detach = subscribeChartChanges(store, (event) => events.push(event));
@@ -490,7 +488,7 @@ export async function captureChartTracking(
   smoke: boolean,
   only?: ChartSource,
 ): Promise<ChartTrackingArtifact> {
-  await initSheetwrite({ engine: formulas });
+  await initSheetwrite();
   // Smoke must check full-size admission even though it records only short timing rows.
   if (smoke) {
     const largest = Math.max(...FULL_COUNTS);

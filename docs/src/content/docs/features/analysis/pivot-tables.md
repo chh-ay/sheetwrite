@@ -5,7 +5,7 @@ description: "Summarize a range or table into a pivot table with rows, columns, 
 
 A pivot table summarizes a range or table by the fields you choose, as Excel's PivotTable does. Users change it from the PivotTable Fields panel, and it updates when its source cells change.
 
-```ts prelude="core" partial="requires a full-engine grid with Month, Region and Revenue columns" title="Revenue by month and region"
+```ts prelude="core" partial="requires a grid with Month, Region and Revenue columns" title="Revenue by month and region"
 grid.setPivot({
   id: "revenue",
   name: "Revenue",
@@ -33,7 +33,7 @@ grid.setPivot({
 <details>
 <summary>Full setup</summary>
 
-```ts compile runnable title="A full-engine grid with a pivot of four orders"
+```ts compile runnable title="A grid with a pivot of four orders"
 import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
@@ -41,8 +41,8 @@ const host = document.querySelector<HTMLElement>("#grid");
 if (!host) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-// Pivot tables need the full engine.
-await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
+// The pivot computes once the engine's pivot family loads.
+await initSheetwrite();
 
 const workbook: Workbook = {
   activeSheet: "summary",
@@ -99,7 +99,7 @@ grid.setPivot({
 </details>
 
 A pivot table summarizes a source range or a workbook table into groups. The
-pivot definition is part of the document. The full engine calculates the
+pivot definition is part of the document. The engine's `pivot` family calculates the
 output, and updates it when source cells change: an edit updates only the
 groups that the edited rows belong to. `PIVOTBY` is a formula and is separate:
 it does not create a pivot table.
@@ -153,9 +153,6 @@ each with a checkbox, above the **Filters**, **Columns**, **Rows** and
 - A pivot over a table also lists the columns of related tables. See
   [Pivots across related tables](/docs/features/analysis/data-model/#pivots-across-related-tables).
 - The pivot's header shows Excel's field buttons. See [Filter and sort from the header](#filter-and-sort-from-the-header).
-
-With the default engine, **Insert › PivotTable** is disabled, and its tooltip
-says that pivot tables need the full engine.
 
 ## Filter and sort from the header
 
@@ -336,16 +333,15 @@ reads plain data and never reads engine structures.
   or `blank`.
 - `getPivotResult(sheet, id)` returns the output: `status`, `anchor`, `rows`,
   `cols`, `headerRows`, `labelCols` and the cell values in row-major order. The
-  status is `ok`, `saved`, `error` (with `error`, for example `#SPILL!`), or
+  status is `ok`, `error` (with `error`, for example `#SPILL!`), or
   `unavailable`.
 
-The store has the same methods. The full engine calculates pivots. Select it
-as shown in [Select the engine](/docs/features/formulas/analysis-formulas/#select-the-engine). With the
-default engine, the document keeps, saves, undoes and synchronizes the same
-definitions. It shows values saved by Excel without recalculating the pivot.
-`getPivotResult` reports `saved` for those values, or `unavailable` when no
-saved output exists. `getPivotFields` returns an empty list. `setPivot` removes
-saved output because it no longer matches the changed definition.
+The store has the same methods. The engine's [pivot family](/docs/start/engine-families/)
+calculates pivots; it loads as soon as a workbook has a pivot or a data model.
+Until it arrives, the document keeps, saves, undoes and synchronizes the
+definitions, the pivot's cells stay blank, `getPivotResult` reports
+`unavailable` with no rows or columns, and `getPivotFields` returns an empty
+list. When it arrives, the pivots compute and the grid sends a `change` event.
 
 ## Output
 
@@ -443,13 +439,18 @@ fields are cache fields with their `formula`, and a sort by value is the
 field's `autoSortScope`. Each cache carries the x14 `pivotCacheId` that slicer
 caches name.
 
+The report layout is each pivot field's `compact`, `outline`, `subtotalTop`,
+`insertBlankRow` and `insertPageBreak`. Blank Rows sets `insertBlankRow` on
+every row field. Repeat All Item Labels is Excel 2010's
+`fillDownLabelsDefault`, and a field's own Repeat item labels its
+`fillDownLabels`.
+
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
-removes them from ordinary source cells. The default engine installs those
-values as read-only calculated output, so cell reads and formulas can use
-them. The full engine ignores saved values and calculates fresh output.
-Loading either engine does not change the document. Snapshots and
-collaboration carry the same saved output across engines. XLSX export writes
-saved output back when no fresh rendered values replace it.
+removes them from ordinary source cells. No engine shows those values: the
+pivot family calculates fresh output. Snapshots and collaboration carry the
+saved output, and XLSX export writes it back when no fresh rendered values
+replace it. `setPivot` removes saved output because it no longer matches the
+changed definition.
 
 Unsupported or opaque imported pivots are different: their original parts are
 preserved only while the workbook is unchanged. Editing the workbook drops those

@@ -82,8 +82,8 @@ export interface FormulaInventoryFunction {
   family: string;
   signature: string;
   semantics: string;
+  implementation: string;
   contractStatus: "supported" | "required-supported";
-  builds: readonly ("@sheetwrite/wasm" | "@sheetwrite/formulas")[];
   [key: string]: unknown;
 }
 
@@ -104,6 +104,7 @@ export interface FormulaInventory {
   sources: Record<string, { title: string; link: string }>;
   families: Record<string, { title: string; source: string; section: string }>;
   semanticsProfiles: Record<string, unknown>;
+  implementationProfiles: Record<string, { evaluator: { paths: readonly string[] } }>;
   functions: FormulaInventoryFunction[];
   operators: FormulaInventoryOperator[];
   [key: string]: unknown;

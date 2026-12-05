@@ -28,7 +28,7 @@ import { RELEASE_DIAGRAMS } from "../docs-release-art.js";
 import {
   DashboardDiagram,
   EngineApiDiagram,
-  FunctionEnginesDiagram,
+  FunctionFamiliesDiagram,
   HostImportDiagram,
   PivotChartDiagram,
   QueriesRefreshDiagram,
@@ -106,7 +106,7 @@ function Parts() {
     ["dashboards", DashboardDiagram],
     ["queries", QueriesRefreshDiagram],
     ["sort", SortModesDiagram],
-    ["functions", FunctionEnginesDiagram],
+    ["functions", FunctionFamiliesDiagram],
     ["version-history", VersionsDiagram],
     ["formulas", EngineApiDiagram],
     ["database", StorageDiagram],

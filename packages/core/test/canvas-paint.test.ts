@@ -424,6 +424,18 @@ it("scales the filter button, its room and the text padding with the zoom, as Ex
   expect([text("Units")?.x, text("Region")?.x]).toEqual([100 - 12, 100 + 12]);
 });
 
+it("marks text too small to read with one line instead of drawing its glyphs", () => {
+  // 3 px text is under the 4 px mark size; 4 px text still draws.
+  const ctx = paint_column([{ fontSize: 3 }, { fontSize: 4 }], ["abcd", "efgh"]);
+  const drawn = ctx.fillTexts.map((call) => call.text);
+  expect([drawn.includes("abcd"), drawn.includes("efgh")]).toEqual([false, true]);
+  // Half an em per character: 4 × 3 × 0.5 = 6 px, after the 6 px padding, at the row's middle.
+  const row_middle = Math.round(HEADER_HEIGHT + ROW_HEIGHT / 2);
+  expect(ctx.fillRects).toContainEqual(
+    expect.objectContaining({ x: 6, y: row_middle, w: 6, h: 1 }),
+  );
+});
+
 // One width unit per character, so expected breaks can be worked out by hand.
 const monospace = {
   measureText: (text: string) => ({ width: text.length }),

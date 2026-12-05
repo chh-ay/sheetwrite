@@ -122,7 +122,7 @@ interface HistoryDiffSheet
 
 class HistoryError
   class HistoryError extends SheetwriteError {
-    constructor(code: HistoryErrorCode, message: string, options?: ErrorOptions);
+    constructor(code: HistoryErrorCode, message: string | SheetwriteErrorMessage, options?: ErrorOptions);
     code: HistoryErrorCode;
     name: "HistoryError"
   }

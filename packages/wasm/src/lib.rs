@@ -30,6 +30,8 @@ mod data_model;
 mod derived;
 #[cfg(feature = "formula-engine")]
 mod eval;
+#[cfg(feature = "analysis")]
+mod families;
 #[cfg(feature = "formula-engine")]
 mod float_text;
 #[cfg(feature = "formula-engine")]
@@ -112,6 +114,8 @@ mod structural_edit_tests;
 #[cfg(all(test, feature = "formula-engine"))]
 mod tests;
 
+#[cfg(feature = "analysis")]
+pub use families::{set_resident_families, take_pending_families};
 #[cfg(feature = "formula-engine")]
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 #[cfg(feature = "formula-engine")]
@@ -119,7 +123,7 @@ pub use formula_xlsx::{convert_xlsx_formulas, xlsx_array_formulas};
 #[cfg(feature = "formula-engine")]
 pub use query::DistinctColumn;
 #[cfg(feature = "analysis")]
-pub use store::pivots::{PivotCellPath, PivotFields, PivotOutput};
+pub use store::pivots::{PivotFields, PivotOutput};
 #[cfg(feature = "formula-engine")]
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 #[cfg(feature = "formula-engine")]
@@ -127,7 +131,8 @@ pub use store::{CellOut, CellSnapshot, CellStore};
 #[cfg(feature = "formula-engine")]
 pub use window::WindowView;
 
-/// Names accepted by the full engine, including aliases.
+/// Names the engine accepts, including aliases.
+/// @enginePublic The formula contract checks the engine's names against the function inventory.
 #[cfg(feature = "analysis")]
 #[wasm_bindgen::prelude::wasm_bindgen(
     js_name = functionNames,

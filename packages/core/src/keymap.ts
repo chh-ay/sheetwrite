@@ -1,4 +1,5 @@
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import type {
   ContextMenuContext,
   ContextMenuItem,
@@ -131,7 +132,7 @@ export function isMac(): boolean {
   return APPLE_PLATFORM.test(navigator.platform) || APPLE_PLATFORM.test(navigator.userAgent);
 }
 
-function invalid_shortcut(shortcut: KeyShortcut, reason: string): never {
+function invalid_shortcut(shortcut: KeyShortcut, reason: SheetwriteErrorMessage): never {
   throw new SheetwriteError("invalid-shortcut", "keyboard-configure", reason, {
     context: { shortcut: typeof shortcut === "string" ? shortcut : shortcut.key },
   });
@@ -150,7 +151,10 @@ export function parseShortcut(shortcut: KeyShortcut): ParsedShortcut {
     const seen = new Set<string>();
     for (const modifier of parts) {
       if (seen.has(modifier))
-        invalid_shortcut(shortcut, `Repeated shortcut modifier: ${modifier}.`);
+        invalid_shortcut(
+          shortcut,
+          errorMessage("shortcut-modifier-repeated", `Repeated shortcut modifier: ${modifier}.`),
+        );
       seen.add(modifier);
       switch (modifier) {
         case "Mod":
@@ -174,12 +178,21 @@ export function parseShortcut(shortcut: KeyShortcut): ParsedShortcut {
           break;
 
         default:
-          invalid_shortcut(shortcut, `Unknown shortcut modifier: ${modifier}.`);
+          invalid_shortcut(
+            shortcut,
+            errorMessage("shortcut-modifier-unknown", `Unknown shortcut modifier: ${modifier}.`),
+          );
       }
     }
 
     if (parts.length === 0 || ["Mod", "Ctrl", "Meta", "Shift", "Alt"].includes(key)) {
-      invalid_shortcut(shortcut, "A compact shortcut must contain modifiers followed by one key.");
+      invalid_shortcut(
+        shortcut,
+        errorMessage(
+          "shortcut-compact-invalid",
+          "A compact shortcut must contain modifiers followed by one key.",
+        ),
+      );
     }
   } else {
     key = shortcut.key;
@@ -193,7 +206,10 @@ export function parseShortcut(shortcut: KeyShortcut): ParsedShortcut {
   if (key.length === 0 || (key !== " " && key.trim() !== key)) {
     invalid_shortcut(
       shortcut,
-      "A shortcut must contain one non-empty key without surrounding spaces.",
+      errorMessage(
+        "shortcut-key-invalid",
+        "A shortcut must contain one non-empty key without surrounding spaces.",
+      ),
     );
   }
 
@@ -340,7 +356,10 @@ function register_binding(
       throw new SheetwriteError(
         "shortcut-conflict",
         "keyboard-configure",
-        `Shortcut ${formatShortcut(shortcut)} is bound to both ${previous} and ${command}.`,
+        errorMessage(
+          "shortcut-bound-twice",
+          `Shortcut ${formatShortcut(shortcut)} is bound to both ${previous} and ${command}.`,
+        ),
         {
           context: { shortcut: formatShortcut(shortcut), commands: [previous, command] },
         },

@@ -34,7 +34,7 @@ test("hover see-also tags link guide paths and API names", async () => {
     [{ name: "createGrid" }],
     'import { initSheetwrite } from "@sheetwrite/core";\nawait initSheetwrite();',
   );
-  expect(hrefs).toContain("/docs/start/choose-an-engine/");
+  expect(hrefs).toContain("/docs/start/engine-families/");
   expect(hrefs).toContain("/docs/api/core/create-grid/");
 });
 

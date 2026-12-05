@@ -1,6 +1,7 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync, and the chart drawing imports to @sheetwrite/charts/svg.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, and review the behavior that changes in 0.8.0.
+added: "0.8.0"
 ---
 
 Each section lists what changed in 0.8.0 and what replaces it. "Before" code
@@ -11,10 +12,258 @@ is 0.7 code, and "after" code is 0.8.0 code.
 Install 0.8.0 for every `@sheetwrite/*` package that you use. Packages from
 different versions are not supported together.
 
+The main API changes, one per row. The sections below show each change in
+full.
+
 | 0.7 | 0.8.0 |
 | --- | --- |
+| `npm install @sheetwrite/formulas` | Nothing: `@sheetwrite/core` installs `@sheetwrite/wasm`, which computes every function |
+| `await initSheetwrite({ engine: formulas })` | `await initSheetwrite()`, or `await initSheetwrite({ engine: { preload: "all" } })` |
+| `import type { SheetwriteEngine } from "@sheetwrite/core"` | `import type { EngineFamily, EngineOptions } from "@sheetwrite/core"` |
+| `grid.getRuntimeResourceSnapshot(operation, phase)` returned the report | It returns a promise of the report |
+| An add-on that needed the full engine | `engineFamilies` on the add-on |
 | `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
 | `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
+
+## Remove the formulas package
+
+`@sheetwrite/formulas` is no longer published. The one engine,
+`@sheetwrite/wasm`, computes every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`,
+pivot table, data model and custom function. It loads its function families
+the first time a formula needs one, so the first download stays at the size of
+the 0.7 default engine. See [Engine families](/docs/start/engine-families/).
+
+Before:
+
+```sh partial="0.7 install"
+npm install @sheetwrite/core @sheetwrite/formulas
+```
+
+```js partial="0.7 code"
+import { initSheetwrite } from "@sheetwrite/core";
+import * as formulas from "@sheetwrite/formulas";
+
+await initSheetwrite({ engine: formulas });
+```
+
+After:
+
+```sh verify
+npm uninstall @sheetwrite/formulas
+```
+
+```ts compile title="Initialize the one engine"
+import { initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite();
+```
+
+An explicit `source` is now always the primary module, `@sheetwrite/wasm/wasm`;
+drop a copy of `@sheetwrite/formulas/wasm` from your public folder. The family
+modules load from the package's own asset URLs; see
+[Runtime initialization](/docs/start/installation/#runtime-initialization).
+
+### What goes away with the package
+
+- `@sheetwrite/formulas` and its exports, including `@sheetwrite/formulas/wasm`.
+  The same API, with the same names, comes from `@sheetwrite/wasm`.
+- The `SheetwriteEngine` type of `@sheetwrite/core`.
+- The `engine: formulas` option of `initSheetwrite()`; `engine` now takes
+  `{ preload }`.
+- The `#NAME?` that the 0.7 default engine returned for the analysis functions,
+  such as `NORM.S.DIST`, `LAMBDA` and `GROUPBY`. They calculate; while their
+  family loads, the cell shows `#LOADING!`.
+
+## The engine option is `{ preload }`
+
+`engine` no longer takes an engine module. It takes `EngineOptions`:
+`preload` names the families to load with the engine, or `"all"`. Without it, a
+family loads when a formula first needs it.
+
+Before:
+
+```js partial="0.7 code"
+await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
+```
+
+After, to keep every function resident from the start as the full engine was:
+
+```ts compile title="Load every family with the engine"
+import { initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite({ engine: { preload: "all" } });
+```
+
+Or load families later, for example before an export:
+
+```ts compile title="Load families when a page needs them"
+import { initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";
+
+await initSheetwrite();
+await loadEngineFamilies(["stats", "finance"]);
+```
+
+Selecting an engine can no longer conflict, so the 0.7 rule that a second
+`initSheetwrite` call with another engine rejects is gone. A later call with
+`preload` loads the families that are not loaded yet.
+
+## The SheetwriteEngine type is removed
+
+`SheetwriteEngine`, the type of an engine module, is gone with the option that
+took it. Code that typed an engine module types the options or the families
+instead.
+
+Before:
+
+```js partial="0.7 code"
+/** @type {import("@sheetwrite/core").SheetwriteEngine} */
+const engine = await import("@sheetwrite/formulas");
+```
+
+After:
+
+```ts compile title="Type the engine options"
+import { type EngineFamily, type EngineOptions, initSheetwrite } from "@sheetwrite/core";
+
+const REPORT_FAMILIES: readonly EngineFamily[] = ["stats", "finance"];
+const engine: EngineOptions = { preload: REPORT_FAMILIES };
+
+await initSheetwrite({ engine });
+```
+
+## A function's first use can show #LOADING!
+
+A formula that calls a function of a family that has not loaded yet shows
+`#LOADING!`, with the faint loading bar, until the family arrives; then it
+calculates. In 0.7 the default engine returned `#NAME?` for such a function,
+and the full engine calculated it at once. Node loads every family with the
+engine, so tests, headless scripts and server rendering see no `#LOADING!`.
+
+Code that reads a result right after it writes a formula, in a browser, waits
+for the family first.
+
+Before:
+
+```js partial="0.7 code"
+await initSheetwrite({ engine: formulas });
+const grid = createGrid(host, { workbook });
+grid.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", src: "=XIRR(A1:A4,B1:B4)" } }] });
+const irr = grid.store.getCell(addr).resolved;
+```
+
+After:
+
+```ts compile title="Load the family before reading its result"
+import {
+  type CellAddress,
+  createGrid,
+  initSheetwrite,
+  type Workbook,
+} from "@sheetwrite/core";
+
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+declare const addr: CellAddress;
+
+await initSheetwrite({ engine: { preload: ["finance"] } });
+const grid = createGrid(host, { workbook });
+grid.applyTransaction({
+  patches: [{ op: "set", addr, value: { kind: "formula", src: "=XIRR(A1:A4,B1:B4)" } }],
+});
+export const irr = grid.store.getCell(addr).resolved;
+```
+
+A grid redraws a waiting formula by itself; listen to the `change` event to
+react when it calculates.
+
+## getRuntimeResourceSnapshot returns a promise
+
+`grid.getRuntimeResourceSnapshot(...)` and
+`SheetwriteStore#getRuntimeResourceSnapshot(...)` return
+`Promise<RuntimeResourceSnapshot>`. The first call waits for the engine's
+`memory` family. Read the report from a timer or a diagnostics action, never
+on an input or render path.
+
+Before:
+
+```js partial="0.7 code"
+const report = grid.getRuntimeResourceSnapshot("scroll", "settled");
+```
+
+After:
+
+```ts prelude="core" partial="requires an initialized grid" title="Await the resource report"
+const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
+console.info(report.jsOwners);
+```
+
+## Saved pivot output is not displayed
+
+In 0.7 the default engine showed a pivot's `savedOutput`, the values that Excel
+rendered, without calculating the pivot. No engine shows them in 0.8.0: the
+engine's `pivot` family calculates every pivot. It loads as soon as a workbook
+has a pivot or a data model. Until it arrives, the pivot's cells stay blank,
+`getPivotResult` returns the status `"unavailable"` with no cells, and
+`getPivotFields` returns `[]`. `PivotResultView.status` no longer has
+`"saved"`. `savedOutput` is still kept in snapshots and written back by XLSX
+export.
+
+Before:
+
+```js partial="0.7 code"
+const result = grid.getPivotResult("summary", "revenue");
+if (result?.status === "saved") showSavedValues(result.cells);
+```
+
+After:
+
+```ts prelude="core" partial="requires an initialized grid with a pivot" title="Wait for the pivot to compute"
+const PIVOT_SHEET = "summary";
+const PIVOT_ID = "revenue";
+
+const stop = grid.on("change", () => {
+  const result = grid.getPivotResult(PIVOT_SHEET, PIVOT_ID);
+  if (result?.status !== "ok") return;
+  stop();
+  console.info(result.cells);
+});
+```
+
+## Add-ons declare engine families
+
+An add-on whose hooks call into a family names it in `engineFamilies`, and
+`initSheetwrite` loads those families before the add-on's `setup` runs.
+`functionsAddon` declares `["functions"]`, so host functions need no engine
+selection: in 0.7, `createGrid` threw `optional-backend-unavailable` for a grid
+with host functions on the default engine.
+
+Before:
+
+```js partial="0.7 code"
+await initSheetwrite({ engine: formulas, addons: [pivotReportAddon] });
+```
+
+After:
+
+```ts compile title="An add-on that needs the pivot family"
+import { initSheetwrite, type SheetwriteAddon } from "@sheetwrite/core";
+
+const REPORT_SHEET = "report";
+const REVENUE_PIVOT = "revenue";
+
+const pivotReportAddon: SheetwriteAddon = {
+  name: "pivotReport",
+  engineFamilies: ["pivot"],
+  grid({ grid }) {
+    return grid.on("change", () => {
+      const result = grid.getPivotResult(REPORT_SHEET, REVENUE_PIVOT);
+      if (result?.status === "error") console.warn(`The revenue pivot shows ${result.error}`);
+    });
+  },
+};
+
+await initSheetwrite({ addons: [pivotReportAddon] });
+```
 
 ## Sync and collaboration move to `@sheetwrite/core/sync`
 
@@ -87,3 +336,15 @@ export function showChart(host: HTMLElement, view: ChartView) {
   host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 }
 ```
+
+## Errors carry stable message ids
+
+A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
+`"addon-listed-twice"`, that names the exact failure. The [errors
+reference](/docs/reference/errors/) lists every id. This is additive: `code`
+and the English `message` are unchanged.
+
+## Upgrade from earlier versions
+
+Upgrading from 0.6 or earlier, follow
+[Upgrade to 0.7.0](/docs/start/upgrade-to-0-7-0/) first.

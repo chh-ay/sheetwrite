@@ -1356,12 +1356,16 @@ export interface Grid {
   readonly store: Store;
   /** Imperative action surface for binding custom toolbars/menus. */
   readonly actions: GridActions;
-  /** Versioned coarse runtime ownership snapshot, including datasource state. */
+  /**
+   * Versioned coarse runtime ownership snapshot, including datasource state.
+   * It waits for the engine's memory family on the first call; never await
+   * it on an input or render path.
+   */
   getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot;
+  ): Promise<RuntimeResourceSnapshot>;
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**
@@ -1846,12 +1850,11 @@ export interface Grid {
   setPivot(pivot: PivotDefinition, sheet?: SheetId): ApplyTransactionResult;
   /** Remove a pivot from `sheet` (default: the sheet that holds it) as one undo entry. */
   removePivot(id: string, sheet?: SheetId): ApplyTransactionResult;
-  /** Source fields for the field list; empty on the default engine. */
+  /** Source fields for the field list; empty until the engine's pivot family loads. */
   getPivotFields(sheet: SheetId, id: string): PivotSourceField[];
   /**
-   * Plain-JSON output of one pivot. The default engine reports the saved
-   * output (`saved`), or `unavailable` without one. Null when `sheet` holds
-   * no pivot with `id`.
+   * Plain-JSON output of one pivot: `unavailable` until the engine's pivot
+   * family loads. Null when `sheet` holds no pivot with `id`.
    */
   getPivotResult(sheet: SheetId, id: string): PivotResultView | null;
   /** Clones of the chart definitions on `sheet` (default: the active sheet). */
@@ -1869,6 +1872,8 @@ export interface Grid {
    * sheet first. Emits `chart-select`.
    */
   selectChart(id: string | null, sheet?: SheetId): void;
+  /** The selected chart object on the active sheet, or `null` when none is selected. */
+  getSelectedChart(): ChartRef | null;
   /**
    * Show `panel` on the grid's right edge and shrink the cells to make room;
    * `null` closes the open panel. One panel shows at a time: opening a panel
@@ -1937,9 +1942,13 @@ export interface Grid {
    * the body scrolls (0 = unfreeze that axis). Persisted on the active sheet.
    */
   setFrozen(rows: number, cols?: number): void;
-  /** Content zoom factor (0.5–2): scales row/column geometry and fonts. */
+  /**
+   * Zoom the active sheet's content (0.1–4, Excel's 10 %–400 %): scales
+   * row/column geometry and fonts. Each sheet keeps its own zoom, as in Excel;
+   * it is view state, which a save writes as `Sheet.zoom`.
+   */
   setZoom(zoom: number): void;
-  /** The content zoom factor, from 0.5 to 2. */
+  /** The active sheet's zoom factor, from 0.1 to 4. */
   getZoom(): number;
   /**
    * Which renderer is active. It is `"worker"` when the OffscreenCanvas worker
