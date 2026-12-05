@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
+import { dashboardsAddon } from "../src/dashboards.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { renderControl } from "../src/ribbon/ribbon-controls.js";
 import { chromePlaceholder } from "../src/ribbon/ribbon-metrics.js";
@@ -560,6 +561,26 @@ it("opens on Home when the File tab shows, as Excel does", async () => {
   expect(panel?.getAttribute("aria-labelledby")).toBe(home.id);
   expect(home.tabIndex).toBe(0);
   expect(file.tabIndex).toBe(-1);
+});
+
+it("places an add-on's group in its tab, after the group it follows, and in the toolbar", async () => {
+  await initSheetwrite({ addons: [dashboardsAddon()] });
+  const { grid, host, openTab: open_tab } = await setup();
+  open_tab("Insert");
+
+  const groups = [
+    ...host.querySelectorAll<HTMLElement>(
+      ".sheetwrite-ribbon-panel:not([hidden]) .sheetwrite-ribbon-group",
+    ),
+  ].map((group) => group.getAttribute("aria-label"));
+  expect(groups.slice(groups.indexOf("Charts"), groups.indexOf("Charts") + 3)).toEqual([
+    "Charts",
+    "Dashboard",
+    "Filters",
+  ]);
+  const toolbar = createToolbar(document.body.appendChild(document.createElement("div")), grid);
+  expect(toolbar.element.querySelector('[data-command="newDashboard"]')).not.toBeNull();
+  toolbar.destroy();
 });
 
 it("gives the grid the panel's height back when minimized", async () => {

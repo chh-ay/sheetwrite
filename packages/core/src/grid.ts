@@ -35,7 +35,7 @@ import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
-import { attachDashboardView, type DashboardViewHook } from "./dashboard/dashboard-loader.js";
+import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog.js";
@@ -1865,9 +1865,6 @@ export class GridImpl implements Grid {
   private attach_panels(): void {
     if (this.presentation !== "spreadsheet") return;
     this.lifetime.add(attachPanelTriggers(this, this.config?.icons));
-    const dashboard = attachDashboardView(this, this.viewport_el, () => this.read_only);
-    this.dashboard_view = dashboard;
-    this.lifetime.add(() => dashboard.dispose());
   }
 
   private refresh_source_presence(): void {
@@ -6567,6 +6564,20 @@ export class GridImpl implements Grid {
   /** Run `cleanup` when the grid is destroyed. */
   addCleanup(cleanup: () => void): void {
     this.lifetime.add(cleanup);
+  }
+
+  /**
+   * Shows each dashboard sheet's items over the cells while it is active. The
+   * dashboards add-on calls this; without it a dashboard sheet shows nothing.
+   */
+  showDashboards(
+    attach: (grid: Grid, viewport: HTMLElement, readOnly: () => boolean) => DashboardViewHook,
+  ): void {
+    if (this.presentation !== "spreadsheet" || this.dashboard_view !== null) return;
+
+    const dashboard = attach(this, this.viewport_el, () => this.read_only);
+    this.dashboard_view = dashboard;
+    this.lifetime.add(() => dashboard.dispose());
   }
 
   /**
