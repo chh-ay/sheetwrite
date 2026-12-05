@@ -26,7 +26,6 @@ import {
   togglePivotItem,
   withShowDetail,
 } from "./pivot-expand.js";
-import { movedPivotItem } from "./pivot-item-order.js";
 import {
   canUngroup,
   groupOf,
@@ -34,6 +33,7 @@ import {
   withGroupSelection,
   withoutGroup,
 } from "./pivot-group-model.js";
+import { movedPivotItem } from "./pivot-item-order.js";
 import {
   AGGREGATION_LABELS,
   type PivotPlacement,
