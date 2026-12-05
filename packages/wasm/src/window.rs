@@ -181,6 +181,7 @@ impl FormulaRule {
     /// a relative reference, a translated copy keeps the result of placing
     /// the formula at the cell: `#REF!` for the moved reference, the name
     /// where it was.
+    #[inline(always)]
     fn holds(
         &self,
         store: &CellStore,
@@ -1090,6 +1091,11 @@ impl<'a> WindowRules<'a> {
     /// Sets in `masks` the bit of each rule that holds at window cell `dst`,
     /// which shows data cell `target`. One loop over the rules, with the
     /// fields borrowed once: it runs for every cell and rule of the window.
+    /// It, [`FormulaRule::holds`] and the evaluation it starts are inlined
+    /// into the window's loop, as the loop was before rules read their
+    /// ranges (#1485): one call each per formula rule and cell is a
+    /// measurable share of a window read.
+    #[inline(always)]
     fn mark_cell(&mut self, dst: usize, target: (u32, u32), masks: &mut [u32]) {
         let Self {
             store,

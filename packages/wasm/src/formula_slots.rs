@@ -857,6 +857,8 @@ pub(crate) struct FormulaResults {
     pub(crate) visiting: FormulaBits,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
+    /// Emptied argument lists the pass's next function calls fill.
+    argument_lists: crate::eval::ArgumentLists,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
     /// dropped with the pass.
@@ -943,6 +945,11 @@ impl FormulaResults {
     /// Reuse cleared work storage, never values from a previous pass.
     pub(crate) fn take_work(&mut self) -> FormulaWork {
         std::mem::take(&mut self.work)
+    }
+
+    /// The argument lists this pass's function calls reuse.
+    pub(crate) const fn argument_lists(&mut self) -> &mut crate::eval::ArgumentLists {
+        &mut self.argument_lists
     }
 
     /// Whether this pass has a result for `id`, stored or pulled.
@@ -1228,6 +1235,7 @@ impl FormulaResults {
         self.visiting.add_memory_stats(formulas);
         self.work.add_memory_stats(formulas);
         self.lookups.add_memory_stats(formulas);
+        self.argument_lists.add_memory_stats(formulas);
         if let Some(frame) = self.let_frame() {
             frame.add_memory_stats(formulas);
         }
