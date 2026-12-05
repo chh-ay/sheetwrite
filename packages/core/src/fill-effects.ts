@@ -6,6 +6,7 @@
 import { colorButton } from "./color-palette.js";
 import { dialogField, dialogRadios } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import type { CellGradientFill } from "./types/cell.js";
 
 /** Excel's Color 1 and Color 2 when the cell has no gradient: white and Blue, Accent 1. */
@@ -154,8 +155,7 @@ export function fillEffectsDialog(
   opener: Promise<unknown>,
 ): Promise<CellGradientFill | null> {
   const start = shading_of(gradient);
-  const body = document.createElement("div");
-  body.className = "sheetwrite-fill-effects";
+  const body = h("div", "sheetwrite-fill-effects");
   let first = start.first;
   let second = start.second;
   const refresh = (): void => {
@@ -188,12 +188,12 @@ export function fillEffectsDialog(
     variant_labels(start.style),
     String(start.variant),
   );
-  const variant_slot = document.createElement("div");
-  variant_slot.append(variants.group);
-  const sample = document.createElement("div");
-  sample.className = "sheetwrite-format-cells-fill-sample";
-  sample.setAttribute("role", "img");
-  sample.setAttribute("aria-label", "Sample");
+  const variant_slot = h("div", null, variants.group);
+  const sample = h("div", {
+    className: "sheetwrite-format-cells-fill-sample",
+    role: "img",
+    "aria-label": "Sample",
+  });
   const made = (): CellGradientFill =>
     shaded_gradient(styles.value() as ShadingStyle, Number(variants.value()), first, second);
   styles.group.addEventListener("change", () => {
@@ -208,14 +208,12 @@ export function fillEffectsDialog(
     refresh();
   });
   variants.group.addEventListener("change", refresh);
-  const colors = document.createElement("div");
-  colors.className = "sheetwrite-dialog-columns";
-  colors.append(...color_buttons.map((button) => button.element));
   // Excel's layout: the colors, then Shading styles beside Variants, then the Sample.
-  const shading = document.createElement("div");
-  shading.className = "sheetwrite-dialog-columns";
-  shading.append(styles.group, variant_slot);
-  body.append(colors, shading, dialogField("Sample", sample));
+  body.append(
+    h("div", "sheetwrite-dialog-columns", ...color_buttons.map((button) => button.element)),
+    h("div", "sheetwrite-dialog-columns", styles.group, variant_slot),
+    dialogField("Sample", sample),
+  );
   refresh();
 
   // The nested dialog closes with Format Cells, not in its place, and gives focus back to it.

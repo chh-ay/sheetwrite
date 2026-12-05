@@ -3,6 +3,7 @@
 // `setMeasure` and `removeMeasure`, so undo, sync and the admission rules
 // (unique names, an existing home table) apply.
 
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import type { SheetwriteStore } from "../store.js";
 import type { Measure, MeasureStatus } from "../types/data-model.js";
@@ -89,8 +90,7 @@ export function measurePanel(grid: Grid): GridPanel {
       list_section.append(empty, entries);
 
       const editor_section = panelSection("Measure");
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const name = panelField("Name", text_input(), "measure-name");
       const table = panelField("Table", dropdown([], ""), "measure-table");
       const formula = panelField("Formula", text_input(), "measure-formula");
@@ -177,10 +177,7 @@ export function measurePanel(grid: Grid): GridPanel {
             // A measure is named by its home table, as Excel's Manage Measures lists them.
             const label = `${home?.name ?? "Removed table"} › ${measure.name}`;
             const row = panelCard(label);
-            const source = document.createElement("code");
-            source.className = "sheetwrite-explain-formula";
-            source.textContent = measure.formula;
-            row.append(source);
+            row.append(h("code", "sheetwrite-explain-formula", measure.formula));
             const status = measure_status_text(
               store?.getMeasureStatus(measure.id) ?? { status: "ok" },
             );

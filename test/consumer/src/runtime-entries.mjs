@@ -7,6 +7,7 @@ import * as Adapter from "@sheetwrite/core/adapter";
 import * as Browser from "@sheetwrite/core/browser";
 import * as BrowserHistory from "@sheetwrite/core/browser/history";
 import * as Codec from "@sheetwrite/core/codec";
+import * as Dashboards from "@sheetwrite/core/dashboards";
 import * as ExternalLinks from "@sheetwrite/core/external-links";
 import * as Functions from "@sheetwrite/core/functions";
 import * as History from "@sheetwrite/core/history";
@@ -23,6 +24,7 @@ const entries = {
   "@sheetwrite/core/browser": Browser,
   "@sheetwrite/core/browser/history": BrowserHistory,
   "@sheetwrite/core/codec": Codec,
+  "@sheetwrite/core/dashboards": Dashboards,
   "@sheetwrite/core/external-links": ExternalLinks,
   "@sheetwrite/core/functions": Functions,
   "@sheetwrite/core/history": History,

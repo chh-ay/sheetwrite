@@ -13,6 +13,8 @@ import type { PivotSource } from "./types/pivot.js";
 export interface GridPivotDialogs {
   /** Value Field Settings for value field `index` of pivot `id`. */
   valueFieldSettings(sheet: SheetId, id: string, index: number): void;
+  /** Field Settings for row or column field `field` of pivot `id`. */
+  fieldSettings(sheet: SheetId, id: string, field: number): void;
   /** PivotTable Options. */
   options(sheet: SheetId, id: string): void;
   /** Change PivotTable Data Source. */

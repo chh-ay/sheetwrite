@@ -14,6 +14,7 @@ import {
   setChartElement,
 } from "../chart-design.js";
 import { chartPaletteCss } from "../chart-palette.js";
+import { h } from "../dom.js";
 import type { ChartDefinition, ChartLabelPosition } from "../types/chart.js";
 import type { Grid } from "../types/grid.js";
 import type { RibbonGallerySpec, RibbonMenuItem, RibbonTabSpec } from "./command-spec.js";
@@ -116,17 +117,18 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
 
 /** A schematic of a layout or style: a title bar, a plot, labels and a legend. */
 function schematic(chart: ChartDefinition): HTMLElement {
-  const picture = document.createElement("span");
-  picture.className = "sheetwrite-chart-thumbnail";
-  picture.setAttribute("aria-hidden", "true");
-  picture.dataset.legend = chart.legend ?? "bottom";
+  const picture = h("span", {
+    className: "sheetwrite-chart-thumbnail",
+    "aria-hidden": "true",
+    "data-legend": chart.legend ?? "bottom",
+  });
   picture.toggleAttribute("data-title", chart.title !== undefined);
   picture.toggleAttribute("data-labels", chart.dataLabels !== undefined);
   picture.toggleAttribute("data-dark", chart.chartArea?.fill !== undefined);
   for (let index = 0; index < 3; index++) {
-    const bar = document.createElement("span");
+    const bar = h("span");
     bar.style.backgroundColor = chartPaletteCss(chart.colors, index);
-    picture.appendChild(bar);
+    picture.append(bar);
   }
   return picture;
 }
@@ -195,12 +197,10 @@ const change_colors: RibbonGallerySpec = {
     },
   ],
   thumbnail: (_grid, value) => {
-    const strip = document.createElement("span");
-    strip.className = "sheetwrite-chart-palette";
-    strip.setAttribute("aria-hidden", "true");
+    const strip = h("span", { className: "sheetwrite-chart-palette", "aria-hidden": "true" });
     const palette = value === DEFAULT_PALETTE ? undefined : (value as ChartDefinition["colors"]);
     for (let index = 0; index < 6; index++) {
-      const swatch = strip.appendChild(document.createElement("span"));
+      const swatch = strip.appendChild(h("span"));
       swatch.style.backgroundColor = chartPaletteCss(palette, index);
     }
     return strip;

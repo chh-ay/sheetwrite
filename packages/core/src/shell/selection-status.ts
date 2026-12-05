@@ -6,6 +6,7 @@
 // this piece stays safe next to any selection size.
 
 import { colToA1 } from "../a1.js";
+import { h } from "../dom.js";
 import { formatNumber } from "../number-format.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
@@ -159,21 +160,18 @@ function describe_records(grid: Grid, scope: FilterScope): string {
  * @param grid - The grid whose selection and mode the status follows.
  */
 export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece {
-  const output = document.createElement("output");
-  output.className = "sheetwrite-shell-status";
-  output.setAttribute("role", "status");
-  output.setAttribute("aria-live", "polite");
+  const output = h("output", {
+    className: "sheetwrite-shell-status",
+    role: "status",
+    "aria-live": "polite",
+  });
   // Excel names the cell mode first, so the user knows what an arrow key does.
-  const mode = document.createElement("span");
-  mode.className = "sheetwrite-shell-mode";
+  const mode = h("span", "sheetwrite-shell-mode");
   // The parts as drawn, which drop out when the line is too narrow. Screen
   // readers read the whole line from `text` instead.
-  const parts = document.createElement("span");
-  parts.className = "sheetwrite-shell-status-parts";
-  parts.setAttribute("aria-hidden", "true");
+  const parts = h("span", { className: "sheetwrite-shell-status-parts", "aria-hidden": "true" });
   const part = (): HTMLSpanElement => {
-    const element = document.createElement("span");
-    element.className = "sheetwrite-shell-status-part";
+    const element = h("span", "sheetwrite-shell-status-part");
     parts.append(element);
     return element;
   };
@@ -191,8 +189,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     average_part,
     sum_part,
   ];
-  const text = document.createElement("span");
-  text.className = "sheetwrite-shell-status-text";
+  const text = h("span", "sheetwrite-shell-status-text");
   output.append(mode, parts, text);
 
   let records = "";

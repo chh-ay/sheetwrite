@@ -6,6 +6,7 @@
 
 import { CHART_KINDS } from "../chart-kinds.js";
 import { findMeasure } from "../data-model.js";
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
 import type {
@@ -21,11 +22,13 @@ import {
   committingInput,
   panelCheckbox,
   panelField,
+  panelNote,
   panelSection,
   rejectionMessage,
   type CommittingInput,
   type PanelField,
 } from "./panel-dom.js";
+import { pivotFieldCaption } from "./pivot-model.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
 
 /** `""` stands for no legend setting: the renderer's default position. */
@@ -109,23 +112,24 @@ function render_chart_panel(
   // Kind: a radio group of toggle buttons. Arrow keys move and select, as in
   // any radio group, and each selection is one change.
   const kind_section = panelSection("Chart type");
-  const kinds = document.createElement("div");
-  kinds.className = "sheetwrite-panel-kinds";
-  kinds.setAttribute("role", "radiogroup");
-  kinds.setAttribute("aria-label", "Chart type");
+  const kinds = h("div", {
+    className: "sheetwrite-panel-kinds",
+    role: "radiogroup",
+    "aria-label": "Chart type",
+  });
   const kind_buttons = CHART_KINDS.map(({ kind, label, icon }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "sheetwrite-panel-kind";
-    button.setAttribute("role", "radio");
-    button.dataset.kind = kind;
-    button.dataset.focusKey = `kind-${kind}`;
-    const glyph = document.createElement("span");
-    glyph.className = "sheetwrite-panel-icon";
-    glyph.appendChild(iconNode(icon, icons));
-    const text = document.createElement("span");
-    text.textContent = label;
-    button.append(glyph, text);
+    const button = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-panel-kind",
+        role: "radio",
+        "data-kind": kind,
+        "data-focus-key": `kind-${kind}`,
+      },
+      h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
+      h("span", null, label),
+    );
     button.addEventListener("click", () => select_kind(kind));
     return button;
   });
@@ -178,11 +182,8 @@ function render_chart_panel(
   // Values of a chart over a pivot: one checkbox per value field, measures
   // next to fields, as the Field List picks a PivotChart's values.
   const value_section = panelSection("Values");
-  const value_list = document.createElement("div");
-  value_list.setAttribute("role", "group");
-  value_list.setAttribute("aria-label", "Values to plot");
-  const value_error = document.createElement("p");
-  value_error.className = "sheetwrite-panel-note";
+  const value_list = h("div", { role: "group", "aria-label": "Values to plot" });
+  const value_error = panelNote();
   value_error.hidden = true;
   value_section.append(value_list, value_error);
   let value_captions = "";
@@ -190,10 +191,11 @@ function render_chart_panel(
     const pivot = grid.getPivots(ref.sheet).find((candidate) => candidate.id === chart.pivot);
     const values = pivot?.values ?? [];
     const fields = pivot === undefined ? [] : grid.getPivotFields(ref.sheet, pivot.id);
+    const source_header = (field: number): string =>
+      fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`;
     const captions = pivotValueCaptions(
       values,
-      (field) =>
-        fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`,
+      (field) => (pivot ? pivotFieldCaption(pivot, field, source_header) : source_header(field)),
       (id) => findMeasure(grid.store.getWorkbook().dataModel, id)?.name,
     );
     if (captions.join("\n") !== value_captions) {
@@ -277,9 +279,7 @@ function render_chart_panel(
   });
   legend_section.appendChild(legend.element);
 
-  const missing = document.createElement("p");
-  missing.className = "sheetwrite-panel-note";
-  missing.textContent = MISSING_CHART;
+  const missing = panelNote(MISSING_CHART);
   missing.hidden = true;
 
   body.append(
@@ -399,12 +399,14 @@ function series_view(index: number, series: ChartSeries, context: SeriesContext)
     }),
   );
 
-  const element = document.createElement("fieldset");
-  element.className = "sheetwrite-panel-series";
-  const legend = document.createElement("legend");
-  legend.className = "sheetwrite-panel-label";
-  legend.textContent = `Series ${index + 1}`;
-  element.append(legend, name.field.element, values.field.element, categories.field.element);
+  const element = h(
+    "fieldset",
+    "sheetwrite-panel-series",
+    h("legend", "sheetwrite-panel-label", `Series ${index + 1}`),
+    name.field.element,
+    values.field.element,
+    categories.field.element,
+  );
 
   const show = (entry: ChartSeries): void => {
     name.input.show(name_text(entry));

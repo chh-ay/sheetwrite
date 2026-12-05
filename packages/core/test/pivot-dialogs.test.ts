@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import { registerDialogHost } from "../src/grid-dialogs.js";
 import { DEFAULT_THEME } from "../src/grid.js";
-import { openPivotOptions, openValueFieldSettings } from "../src/panels/pivot-dialogs.js";
+import {
+  openFieldSettings,
+  openPivotOptions,
+  openValueFieldSettings,
+} from "../src/panels/pivot-dialogs.js";
 import type { Grid } from "../src/types/grid.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { ApplyTransactionResult } from "../src/types/transaction.js";
@@ -38,7 +42,17 @@ function grid_with_pivots() {
       return { status: "applied" } as ApplyTransactionResult;
     },
     store: {
-      getWorkbook: () => ({ sheets: [{ id: "report", name: "Report", pivots }] }),
+      getWorkbook: () => ({
+        sheets: [
+          { id: "data", name: "Data" },
+          { id: "report", name: "Report", pivots },
+        ],
+      }),
+      // The source's Region column: East on odd rows, West on even ones.
+      getCell: ({ row, col }: { row: number; col: number }) => ({
+        resolved: col === 0 ? (row % 2 === 1 ? "East" : "West") : row,
+        style: {},
+      }),
     },
   } as unknown as Grid;
   registerDialogHost(
@@ -142,5 +156,71 @@ describe("Value Field Settings", () => {
     button(dialog, "OK").click();
     await done;
     expect(commits.map((next) => next.values)).toEqual([[{ field: 2, aggregation: "AVERAGE" }]]);
+  });
+
+  it("shows values as % Of a base item, read from the source only once a calculation needs one", async () => {
+    const { grid, host, commits } = grid_with_pivots();
+    const done = openValueFieldSettings(grid, "report", "p1", 0);
+    const dialog = dialog_of(host);
+    const control = (label: string): HTMLButtonElement => {
+      const field = [...dialog.querySelectorAll("label")].find((candidate) =>
+        candidate.textContent?.startsWith(label),
+      );
+      const found = field?.querySelector("button");
+      if (!found) throw new Error(`no ${label} list`);
+      return found;
+    };
+    const base_item = control("Base item");
+    expect(base_item.disabled).toBe(true);
+
+    const calculation = control("Show values as");
+    calculation.value = "percentOf";
+    calculation.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(base_item.disabled).toBe(false);
+    base_item.value = "item-1";
+
+    button(dialog, "OK").click();
+    await done;
+    expect(commits.map((next) => next.values[0])).toEqual([
+      {
+        field: 2,
+        aggregation: "SUM",
+        showValuesAs: { calculation: "percentOf", baseField: 0, baseItem: { item: "West" } },
+      },
+    ]);
+  });
+});
+
+describe("Field Settings", () => {
+  it("refuses another source field's name, then commits the field's name, form and labels", async () => {
+    const { grid, host, commits } = grid_with_pivots();
+    const done = openFieldSettings(grid, "report", "p1", 0);
+    const dialog = dialog_of(host);
+    const name = text_box(dialog, "Custom Name");
+    expect(name.value).toBe("Region");
+
+    name.value = "month";
+    button(dialog, "OK").click();
+    expect(status(dialog)).toBe("PivotTable field name already exists.");
+
+    name.value = "Area";
+    checkbox(dialog, "Show item labels in tabular form").click();
+    checkbox(dialog, "Repeat item labels").click();
+    button(dialog, "OK").click();
+    await done;
+    expect(commits.map((next) => next.fields)).toEqual([
+      [
+        {
+          field: 0,
+          name: "Area",
+          subtotals: "automatic",
+          layout: "tabular",
+          subtotalsAtTop: true,
+          repeatLabels: true,
+          blankRowAfter: false,
+          pageBreakAfter: false,
+        },
+      ],
+    ]);
   });
 });

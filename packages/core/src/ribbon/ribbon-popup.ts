@@ -3,6 +3,7 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
+import { h } from "../dom.js";
 import {
   drillsDown,
   fitPopup,
@@ -167,14 +168,15 @@ export class RibbonPopup {
 
   /** A drill-in popup's first row: Back, which shows the popup it covers again. */
   private back_row(trigger: HTMLElement, covers: HTMLElement): HTMLButtonElement {
-    const back = document.createElement("button");
-    back.type = "button";
-    back.className = "sheetwrite-row sheetwrite-ribbon-back";
-    back.setAttribute("aria-label", `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`);
-    const label = document.createElement("span");
-    label.className = "sheetwrite-label";
-    label.textContent = "‹ Back";
-    back.append(label);
+    const back = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-row sheetwrite-ribbon-back",
+        "aria-label": `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`,
+      },
+      h("span", "sheetwrite-label", "‹ Back"),
+    );
     back.addEventListener("click", () => this.closeFrom(trigger, true));
     return back;
   }

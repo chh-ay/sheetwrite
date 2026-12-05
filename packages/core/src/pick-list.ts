@@ -2,6 +2,7 @@
 // Drop-down List (Alt+Down), and AutoComplete's list of the entries that
 // begin the typed text. Loads with AutoComplete's chunk.
 
+import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
@@ -24,13 +25,14 @@ export class EntryList {
   private active_index = 0;
 
   constructor(host: HTMLElement, label: string, theme: Theme, onPick: (entry: string) => void) {
-    const element = document.createElement("div");
     // The look of a list rule's list: a dense menu in the grid's theme.
-    element.className = "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list";
-    element.dataset.size = "sm";
-    element.id = this.id;
-    element.setAttribute("role", "listbox");
-    element.setAttribute("aria-label", label);
+    const element = h("div", {
+      className: "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list",
+      "data-size": "sm",
+      id: this.id,
+      role: "listbox",
+      "aria-label": label,
+    });
     seedWidgetTheme(element, theme);
     // A press neither moves the focus nor reaches the grid, so the pick lands first.
     element.addEventListener("pointerdown", (event) => {
@@ -61,15 +63,18 @@ export class EntryList {
   show(entries: readonly string[], active: number): void {
     this.entries = entries;
     this.element.replaceChildren(
-      ...entries.map((entry, index) => {
-        const option = document.createElement("div");
-        option.className = "sheetwrite-row";
-        option.id = `${this.id}-${index}`;
-        option.dataset.index = String(index);
-        option.setAttribute("role", "option");
-        option.textContent = entry;
-        return option;
-      }),
+      ...entries.map((entry, index) =>
+        h(
+          "div",
+          {
+            className: "sheetwrite-row",
+            id: `${this.id}-${index}`,
+            "data-index": String(index),
+            role: "option",
+          },
+          entry,
+        ),
+      ),
     );
     this.select(active);
   }

@@ -10,6 +10,7 @@ import {
 } from "../src/panels/chart-model.js";
 import {
   defaultAggregation,
+  pivotFieldCaption,
   pivotSourceFor,
   placeField,
   removeField,
@@ -180,6 +181,32 @@ describe("measures in the field list and the Measures panel", () => {
         ],
       },
     });
+  });
+});
+
+describe("pivot field captions", () => {
+  it("names grouped and calculated fields as Excel's field list does", () => {
+    const pivot: PivotDefinition = {
+      id: "p",
+      name: "P",
+      source: { range: range("s1", 0, 0, 9, 3) },
+      anchor: { row: 0, col: 6 },
+      rows: [],
+      columns: [],
+      values: [],
+      groups: [
+        { field: 0, dates: { by: "months" } },
+        { field: 2, numbers: { by: 10 } },
+        { field: 1, items: [{ name: "Coasts", items: ["East", "West"] }] },
+        { field: 0, name: "Year", dates: { by: "years" } },
+      ],
+      calculatedFields: [{ name: "Margin", formula: "=Revenue - Cost" }],
+    };
+    const header = (field: number) => ["Date", "Region", "Units", "Revenue"][field] ?? "";
+    const captions = [0, 16_384, 16_385, 16_386, 16_387, 32_768].map((field) =>
+      pivotFieldCaption(pivot, field, header),
+    );
+    expect(captions).toEqual(["Date", "Months (Date)", "Units", "Region2", "Year", "Margin"]);
   });
 });
 
