@@ -681,6 +681,11 @@ pub(crate) struct PivotDefinition {
 }
 
 impl PivotDefinition {
+    /// Whether any keep-list, date range or label filter limits the rows.
+    fn has_row_filters(&self) -> bool {
+        !self.filters.is_empty() || !self.date_filters.is_empty() || !self.label_filters.is_empty()
+    }
+
     /// Every source field the cache reads, grouped fields' base fields
     /// included, so a source narrower than this is invalid.
     pub(crate) fn max_field(&self) -> Option<usize> {
@@ -1971,6 +1976,9 @@ pub(crate) struct PivotCache {
     /// filters. A value filter ranks aggregates, so a cache with one is
     /// built again for every source change instead of updated.
     value_filtered: Vec<bool>,
+    /// Whether the definition has keep-lists, date ranges or label filters;
+    /// without them the filter test passes every row at once.
+    has_row_filters: bool,
     /// The grouped fields, bound to the source the cache was built from:
     /// field `source_width + g` reads grouping `g`.
     groups: Rc<[FieldGroup]>,
@@ -2644,6 +2652,7 @@ impl PivotCache {
             col_path: Vec::new(),
             folded: String::new(),
             value_filtered,
+            has_row_filters: definition.has_row_filters(),
             groups,
             source_width,
             aggregated: plan.aggregated,
@@ -2909,6 +2918,7 @@ impl PivotCache {
         self.definition
             .label_filters
             .clone_from(&resolved.label_filters);
+        self.has_row_filters = self.definition.has_row_filters();
         // Report filters keep a bit per source row and filter. When the
         // filters that are report filters change, the caller builds anew.
         if report_filters(&self.definition) != self.pages {
@@ -3153,6 +3163,9 @@ impl PivotCache {
     fn passes_filters(&mut self, row: usize, source: &impl PivotSource) -> bool {
         if self.value_filtered.get(row).copied().unwrap_or(false) {
             return false;
+        }
+        if !self.has_row_filters {
+            return true;
         }
         let (groups, width) = (&self.groups, self.source_width);
         let item = |field: usize| item_label(groups, width, field, source.value(row, field));
