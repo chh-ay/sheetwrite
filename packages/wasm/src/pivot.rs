@@ -682,7 +682,7 @@ pub(crate) struct PivotDefinition {
 
 impl PivotDefinition {
     /// Whether any keep-list, date range or label filter limits the rows.
-    fn has_row_filters(&self) -> bool {
+    const fn has_row_filters(&self) -> bool {
         !self.filters.is_empty() || !self.date_filters.is_empty() || !self.label_filters.is_empty()
     }
 
