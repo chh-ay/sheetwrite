@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { setChartRendererFactory } from "../src/chart-backend.js";
 import {
   type ChartDefinition,
   type ChartSeriesView,
@@ -32,6 +33,7 @@ afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
   document.body.replaceChildren();
   restore();
+  setChartRendererFactory(null);
 });
 
 /** Source fields of the Orders table. */
@@ -381,6 +383,11 @@ describe("a chart over a worksheet pivot", () => {
 
 describe("Insert › Charts › PivotChart on a worksheet", () => {
   it("shows with the active cell in a pivot and inserts a chart over that pivot", async () => {
+    // The charts add-on's renderer, which PivotChart comes with; one that draws nothing.
+    setChartRendererFactory(() => ({
+      mount: () => ({ resize: () => {}, dispose: () => {} }),
+      dispose: () => {},
+    }));
     const host = document.createElement("div");
     Object.defineProperties(host, { clientWidth: { value: 1400 }, clientHeight: { value: 500 } });
     document.body.appendChild(host);
