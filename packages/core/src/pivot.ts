@@ -67,6 +67,11 @@ const AGGREGATION_CODES: Readonly<Record<PivotAggregation, number>> = {
   MAX: 4,
   COUNTA: 5,
   DISTINCTCOUNT: 6,
+  PRODUCT: 8,
+  STDEV: 9,
+  STDEVP: 10,
+  VAR: 11,
+  VARP: 12,
 };
 
 /** Label filter operators on the wire; twin of `LABEL_*` in the engine's `pivot.rs`. */
@@ -738,6 +743,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     "autofitColumns",
     "preserveFormatting",
     "enableShowDetails",
+    "showExpandButtons",
   ]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
@@ -994,6 +1000,7 @@ const SCALAR_KEYS = [
   "autofitColumns",
   "preserveFormatting",
   "enableShowDetails",
+  "showExpandButtons",
 ] as const satisfies readonly (keyof PivotDefinition)[];
 
 function copy_key<K extends keyof PivotDefinition>(

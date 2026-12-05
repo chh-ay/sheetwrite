@@ -33,6 +33,8 @@ const EDITS_PER_SAMPLE = 100;
 
 /** Wire codes of `setPivots`; see `encodePivotPayload` in core's `pivot.ts`. */
 const SUM = 0;
+const PRODUCT = 8;
+const STDEV = 9;
 const NO_STRING = -1;
 const FILTER_NUMBER = 1;
 const TOTALS = 3;
@@ -84,6 +86,8 @@ const CASES: readonly LayoutCase[] = [
     ],
     valuesOnRows: true,
   },
+  { name: "product", aggregations: [[SUM_FIELD, PRODUCT]] },
+  { name: "stdev", aggregations: [[SUM_FIELD, STDEV]] },
   { name: "Top 3 value filter", topThree: true },
 ];
 

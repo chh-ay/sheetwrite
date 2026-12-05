@@ -252,6 +252,30 @@
   z-index: var(--sheetwrite-z-popup);
 }
 
+/* Excel's split bars between a split's panes (src/split-bars.ts): across the
+   whole window, headers included, over the cells and the charts. */
+.sheetwrite-split-bar {
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  box-sizing: border-box;
+  border: 0 solid var(--sheetwrite-color-line);
+  background: color-mix(in srgb, var(--sheetwrite-color-ink) 14%, var(--sheetwrite-color-surface));
+}
+
+.sheetwrite-split-bar[hidden] {
+  display: none;
+}
+
+.sheetwrite-split-bar[data-axis="rows"] {
+  border-block-width: var(--sheetwrite-hairline);
+  cursor: row-resize;
+}
+
+.sheetwrite-split-bar[data-axis="columns"] {
+  border-inline-width: var(--sheetwrite-hairline);
+  cursor: col-resize;
+}
+
 .sheetwrite-dom-cell-bounds > * {
   box-sizing: border-box;
   width: 100%;
@@ -623,6 +647,21 @@
   flex: 1 1 calc(var(--sheetwrite-width-sm) / 2);
 }
 
+/* Excel's small conditional-format dialogs (conditional-format-dialog.ts):
+   the value, "with" and the format on one line, the format list widest so
+   Excel's longest format name shows whole. */
+.sheetwrite-rule-dialog-row {
+  align-items: center;
+}
+
+.sheetwrite-rule-dialog-row > .sheetwrite-rule-dialog-words {
+  flex: none;
+}
+
+.sheetwrite-rule-dialog-row > :last-child {
+  flex: 2 1 var(--sheetwrite-width-sm);
+}
+
 .sheetwrite-dialog-choices {
   display: grid;
   gap: 0;
@@ -650,6 +689,112 @@
     var(--sheetwrite-rows, 6) * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset)
   );
   box-shadow: none;
+}
+
+/* A conditional format's picture (conditional-format-pictures.ts): bars,
+   the bands of a scale, a set's icons, or sample text in the rule's style.
+   Their colours are the rule's own, so they are set inline. */
+.sheetwrite-rule-picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-hairline);
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
+}
+
+.sheetwrite-rule-picture > span {
+  flex: 1;
+  box-sizing: border-box;
+}
+
+.sheetwrite-rule-picture[data-kind="iconSet"] {
+  width: auto;
+}
+
+.sheetwrite-rule-picture[data-kind="style"] {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 0 var(--sheetwrite-space-1);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  white-space: nowrap;
+}
+
+/* The Rules Manager's buttons, each as wide as its name; they wrap together. */
+.sheetwrite-rules-toolbar > * {
+  flex: none;
+}
+
+/* Excel's colour boxes in the rule editor. */
+.sheetwrite-rule-color {
+  width: calc(2 * var(--sheetwrite-control-height));
+  padding: 0;
+}
+
+/* The rule dialogs' sections (Select a Rule Type, Edit the Rule
+   Description, Preview; the Manager's list and buttons) are spaced as the
+   dialog body spaces its own. */
+.sheetwrite-rule-editor,
+.sheetwrite-rules-manager {
+  display: grid;
+  gap: var(--sheetwrite-space-3);
+}
+
+/* The rule editor's Edit the Rule Description: rows that wrap. */
+.sheetwrite-rule-editor .sheetwrite-dialog-row {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+/* The Rules Manager's list: one row per rule, Excel's four columns, which
+   every row shares. */
+.sheetwrite-rules-table {
+  display: grid;
+  grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
+  align-content: start;
+  max-height: calc(8 * var(--sheetwrite-control-height));
+  overflow: auto;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+}
+
+.sheetwrite-rules-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: var(--sheetwrite-space-2);
+  align-items: center;
+  padding: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-rules-row .sheetwrite-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.sheetwrite-rules-row[aria-selected="true"] {
+  background: var(--sheetwrite-color-selected);
+}
+
+.sheetwrite-rules-row [role="columnheader"] {
+  color: var(--sheetwrite-color-muted);
+}
+
+/* On a phone, each rule takes two lines: its name, format and Stop If True,
+   then Applies to across the row, so the whole reference shows. */
+@media (max-width: 37.5em) {
+  .sheetwrite-rules-table {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .sheetwrite-rules-row > :nth-child(3) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .sheetwrite-rules-row > :nth-child(4) {
+    grid-row: 1;
+    grid-column: 3;
+  }
 }
 
 /* Two columns side by side, the first narrower; one column on a phone (a
