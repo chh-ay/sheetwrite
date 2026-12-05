@@ -2,10 +2,12 @@
  * Compare published Sheetwrite releases on one machine with one workload.
  *
  * Every version is an npm install in its own folder (`@sheetwrite/core`,
- * `wasm`, `formulas`, `xlsx`). The workloads below use only API that 0.5.4,
- * 0.6.1 and 0.7.0 all ship; the one per-version difference is the setup call
- * (`initSheetwrite(undefined, engine)` plus `registerXlsxBackends()` before
- * 0.7.0, `initSheetwrite({ engine, addons: [xlsxAddon()] })` from 0.7.0).
+ * `wasm`, `xlsx`, and `formulas` before 0.8.0). The workloads below use only
+ * API that every compared release ships; the one per-version difference is
+ * the setup call (`initSheetwrite(undefined, engine)` plus
+ * `registerXlsxBackends()` before 0.7.0, `initSheetwrite({ engine, addons:
+ * [xlsxAddon()] })` in 0.7, `initSheetwrite({ addons: [xlsxAddon()] })` from
+ * 0.8.0).
  *
  * The script has no imports from this repository, so it runs from any folder:
  *
@@ -20,7 +22,7 @@
  * sample. Tables report medians across rounds.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, platform, release, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,7 +31,6 @@ import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 
 const ENGINES = ["default", "full"] as const;
 type EngineName = (typeof ENGINES)[number];
-const ENGINE_PACKAGE: Record<EngineName, string> = { default: "wasm", full: "formulas" };
 
 const SHEET = "s1";
 /** Release limit on operations per transaction in 0.5.4; fixtures load in chunks this size. */
@@ -117,6 +118,22 @@ function package_root(dir: string, name: string): string {
   return root;
 }
 
+/**
+ * From 0.8.0, `@sheetwrite/wasm` holds every function, split into a primary
+ * module and families that load on demand. The default engine is then the
+ * primary module alone, each family loading when a formula needs it; the full
+ * engine is every family resident, which Node loads unless
+ * `SHEETWRITE_ENGINE_FAMILIES` says otherwise.
+ */
+function has_engine_families(dir: string): boolean {
+  return existsSync(join(package_root(dir, "wasm"), "families.mjs"));
+}
+
+/** Before 0.8.0, the full engine was its own package. */
+function engine_package(dir: string, engine: EngineName): string {
+  return engine === "full" && !has_engine_families(dir) ? "formulas" : "wasm";
+}
+
 function package_version(dir: string, name: string): string {
   const manifest: unknown = JSON.parse(
     readFileSync(join(package_root(dir, name), "package.json"), "utf8"),
@@ -150,10 +167,13 @@ async function load_version(dir: string, engine: EngineName): Promise<LoadedVers
   );
   const core = core_exports as unknown as CoreModule;
   const xlsx = (await import_from(dir, "@sheetwrite/xlsx")) as XlsxModule;
-  const engine_module = await import_from(dir, `@sheetwrite/${ENGINE_PACKAGE[engine]}`);
+  const engine_module = await import_from(dir, `@sheetwrite/${engine_package(dir, engine)}`);
 
   let setup_call: string;
-  if (typeof xlsx.xlsxAddon === "function") {
+  if (has_engine_families(dir) && typeof xlsx.xlsxAddon === "function") {
+    await core.initSheetwrite({ addons: [xlsx.xlsxAddon()] });
+    setup_call = "initSheetwrite({ addons: [xlsxAddon()] })";
+  } else if (typeof xlsx.xlsxAddon === "function") {
     await core.initSheetwrite({ engine: engine_module, addons: [xlsx.xlsxAddon()] });
     setup_call = "initSheetwrite({ engine, addons: [xlsxAddon()] })";
   } else if (typeof xlsx.registerXlsxBackends === "function") {
@@ -165,7 +185,7 @@ async function load_version(dir: string, engine: EngineName): Promise<LoadedVers
   }
 
   const wasm_path = join(
-    package_root(dir, ENGINE_PACKAGE[engine]),
+    package_root(dir, engine_package(dir, engine)),
     "pkg",
     "sheetwrite_wasm_bg.wasm",
   );
@@ -173,13 +193,15 @@ async function load_version(dir: string, engine: EngineName): Promise<LoadedVers
     core,
     setupCall: setup_call,
     packageVersions: Object.fromEntries(
-      ["core", "wasm", "formulas", "xlsx"].map((name) => [name, package_version(dir, name)]),
+      ["core", "wasm", "formulas", "xlsx"]
+        .filter((name) => existsSync(join(dir, "node_modules", "@sheetwrite", name)))
+        .map((name) => [name, package_version(dir, name)]),
     ),
     engineWasmSha256: sha256(readFileSync(wasm_path)),
   };
 }
 
-/** The full engine computes SUMSQ; the default engine does not have it. */
+/** The full engine computes SUMSQ; the default engine does not have it, or not yet loaded. */
 function assert_engine(core: CoreModule, engine: EngineName): void {
   const store = new core.SheetwriteStore(workbook(1, 2), { rowCount: 1, columns: {} });
   try {
@@ -698,8 +720,18 @@ function brotli_bytes(bytes: Uint8Array): number {
 function engine_sizes(dir: string) {
   return Object.fromEntries(
     ENGINES.map((engine) => {
-      const root = package_root(dir, ENGINE_PACKAGE[engine]);
-      const wasm = readFileSync(join(root, "pkg", "sheetwrite_wasm_bg.wasm"));
+      const root = package_root(dir, engine_package(dir, engine));
+      // The full engine of a split package is its primary module and every family.
+      const family_directory = join(root, "pkg", "families");
+      const family_files =
+        engine === "full" && has_engine_families(dir)
+          ? readdirSync(family_directory)
+              .filter((file) => file.endsWith(".wasm"))
+              .sort()
+              .map((file) => readFileSync(join(family_directory, file)))
+          : [];
+      const primary = readFileSync(join(root, "pkg", "sheetwrite_wasm_bg.wasm"));
+      const wasm_files = [primary, ...family_files];
       const js_files = js_closure(browser_entry(root)).map((file) => ({
         file: file.slice(root.length + 1),
         bytes: readFileSync(file),
@@ -710,9 +742,9 @@ function engine_sizes(dir: string) {
         brotliBytes: js_files.reduce((sum, { bytes }) => sum + brotli_bytes(bytes), 0),
       };
       const wasm_sizes = {
-        rawBytes: wasm.byteLength,
-        brotliBytes: brotli_bytes(wasm),
-        sha256: sha256(wasm),
+        rawBytes: wasm_files.reduce((sum, bytes) => sum + bytes.byteLength, 0),
+        brotliBytes: wasm_files.reduce((sum, bytes) => sum + brotli_bytes(bytes), 0),
+        sha256: sha256(primary),
       };
       return [
         engine,
@@ -742,6 +774,10 @@ function run_child(
   part: ChildPart,
   import_file: string,
 ): Record<string, unknown> {
+  // A split engine's default is its primary module alone; older releases ignore the variable.
+  const env: Record<string, string | undefined> = { ...process.env };
+  if (engine === "default") env.SHEETWRITE_ENGINE_FAMILIES = "lazy";
+  else delete env.SHEETWRITE_ENGINE_FAMILIES;
   const result = Bun.spawnSync(
     [
       process.execPath,
@@ -756,7 +792,7 @@ function run_child(
       "--import-file",
       import_file,
     ],
-    { stdout: "pipe", stderr: "pipe" },
+    { stdout: "pipe", stderr: "pipe", env },
   );
   if (result.exitCode !== 0) {
     throw new Error(

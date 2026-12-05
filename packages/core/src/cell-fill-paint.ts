@@ -38,22 +38,23 @@ const PATTERN_TILES: Readonly<Record<CellPatternStyle, readonly number[]>> = {
 const MAX_CACHED_PATTERNS = 64;
 const patterns_by_canvas = new WeakMap<Ctx, Map<string, CanvasPattern | null>>();
 
-/** The 8 × 8 tile of `style`, or null where no canvas can be made (no DOM, no OffscreenCanvas). */
-function pattern_tile(
+function document_tile(): HTMLCanvasElement | null {
+  if (typeof document !== "object") return null;
+  const tile = document.createElement("canvas");
+  tile.width = TILE_SIZE;
+  tile.height = TILE_SIZE;
+  return tile;
+}
+
+/** Draw the tile of `style` on `tile`; false when it has no 2D context. */
+function draw_tile(
+  tile: OffscreenCanvas | HTMLCanvasElement,
   style: CellPatternStyle,
   color: string,
   background: string | undefined,
-): OffscreenCanvas | HTMLCanvasElement | null {
-  let tile: OffscreenCanvas | HTMLCanvasElement | null = null;
-  if (typeof OffscreenCanvas === "function") tile = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
-  else if (typeof document === "object") {
-    tile = document.createElement("canvas");
-    tile.width = TILE_SIZE;
-    tile.height = TILE_SIZE;
-  }
-
-  const tile_ctx = tile?.getContext("2d");
-  if (!tile || !tile_ctx) return null;
+): boolean {
+  const tile_ctx = tile.getContext("2d");
+  if (!tile_ctx) return false;
   if (background !== undefined) {
     tile_ctx.fillStyle = background;
     tile_ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
@@ -67,7 +68,33 @@ function pattern_tile(
       if ((bits >> x) & 1) tile_ctx.fillRect(x, y, 1, 1);
     }
   }
-  return tile;
+  return true;
+}
+
+/** The 8 × 8 tile of `style`, or null where no canvas can be made (no DOM, no OffscreenCanvas). */
+function pattern_tile(
+  style: CellPatternStyle,
+  color: string,
+  background: string | undefined,
+): OffscreenCanvas | HTMLCanvasElement | null {
+  const tile =
+    typeof OffscreenCanvas === "function"
+      ? new OffscreenCanvas(TILE_SIZE, TILE_SIZE)
+      : document_tile();
+  return tile && draw_tile(tile, style, color, background) ? tile : null;
+}
+
+/**
+ * The tile of `style` as a PNG data URL, for a CSS background such as Format
+ * Cells' Sample; null without a DOM canvas.
+ */
+export function patternTileUrl(
+  style: CellPatternStyle,
+  color: string,
+  background: string | undefined,
+): string | null {
+  const tile = document_tile();
+  return tile && draw_tile(tile, style, color, background) ? tile.toDataURL() : null;
 }
 
 /**

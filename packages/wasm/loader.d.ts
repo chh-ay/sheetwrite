@@ -2,19 +2,6 @@ import type * as WasmExports from "./pkg/sheetwrite_wasm.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
 
-/** Store shared by default and full providers; only the default provider installs saved output. */
-type ProviderCellStore = Omit<WasmExports.CellStore, "setSavedPivots"> &
-  Partial<Pick<WasmExports.CellStore, "setSavedPivots">>;
-
-type ProviderCellStoreConstructor = Omit<
-  typeof WasmExports.CellStore,
-  "prototype" | "importMemoryState"
-> & {
-  new (): ProviderCellStore;
-  readonly prototype: ProviderCellStore;
-  importMemoryState(bytes: Uint8Array): ProviderCellStore;
-};
-
 /** Sources accepted by asynchronous initialization: a fetchable URL/request/response, raw module bytes, or a precompiled `WebAssembly.Module`. */
 export type { InitInput } from "./pkg/sheetwrite_wasm.js";
 
@@ -44,7 +31,7 @@ export type { SyncInitInput } from "./pkg/sheetwrite_wasm.js";
  *   package's own `pkg/sheetwrite_wasm_bg.wasm` is loaded.
  */
 export declare function load(
- source?: BufferSource | URL | string | Request | WebAssembly.Module,
+  source?: BufferSource | URL | string | Request | WebAssembly.Module,
 ): Promise<void>;
 
 /**
@@ -55,20 +42,13 @@ export declare function load(
 export declare function isLoaded(): boolean;
 
 /** Engine objects and caches owned by one independently collectible WASM instance. */
-export type EngineInstance = Omit<typeof WasmExports, "default" | "CellStore" | "initSync"> & {
-  initSync(
-    ...args: Parameters<typeof WasmExports.initSync>
-  ): Omit<WasmExports.InitOutput, "cellstore_setSavedPivots"> &
-    Partial<Pick<WasmExports.InitOutput, "cellstore_setSavedPivots">>;
-  CellStore: ProviderCellStoreConstructor;
+export type EngineInstance = Omit<typeof WasmExports, "default"> & {
   getModule(): WebAssembly.Module;
 
   getMemory(): WebAssembly.Memory;
 
   /** Drop all glue roots after releasing owned resources. This instance is then unusable. */
   retire(): void;
-
-  functionNames?: () => string[];
 };
 
 /**
@@ -79,6 +59,43 @@ export type EngineInstance = Omit<typeof WasmExports, "default" | "CellStore" | 
  * @returns The new engine, with its own memory; `retire()` releases it.
  */
 export declare function createEngine(source?: Parameters<typeof load>[0]): Promise<EngineInstance>;
+
+/**
+ * A family of engine functions in its own module, loaded when a formula
+ * first needs it. Keep in step with `families.json`; the build checks it.
+ */
+export type EngineFamily =
+  | "stats"
+  | "finance"
+  | "engineering"
+  | "math"
+  | "array"
+  | "lambda"
+  | "text"
+  | "dates"
+  | "database"
+  | "pivot"
+  | "xlsx"
+  | "memory"
+  | "functions";
+
+/** Every family, by its bit in the engine's masks. */
+export declare const FAMILY_NAMES: readonly EngineFamily[];
+
+/** Each family's bit in the engine's resident and pending masks. */
+export declare const FAMILY_BITS: Readonly<Record<EngineFamily, number>>;
+
+/** The family modules of this package, shared by every engine instance. */
+export declare const families: {
+  /** Fetches and compiles `names` once, then installs them in every live engine instance. */
+  load(names: readonly EngineFamily[]): Promise<number>;
+  /** Loads the families engine calls asked for since the last check. */
+  loadPending(): Promise<number>;
+  /** Whether `name` is installed in every engine instance. */
+  isResident(name: EngineFamily): boolean;
+  /** Calls `listener` with the bits of the families that arrive. */
+  onResident(listener: (mask: number) => void): () => void;
+};
 
 /**
  * One rectangle of cells, every cell in it, for {@link setBlockCells} and
@@ -153,7 +170,7 @@ export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets" | "ref
  *   texts: ["東京 😀", undefined],
  * });
  * ```
- * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ * @see /docs/start/engine-families/#call-the-engine-directly
  *
  * @param store - The store to write to.
  * @param sheet - The sheet's handle, from `addSheet`.
@@ -194,7 +211,7 @@ export declare function setSparseCells(
  *   texts: ["Name", "Total", "東京", undefined],
  * });
  * ```
- * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ * @see /docs/start/engine-families/#call-the-engine-directly
  *
  * @param store - The store to write to.
  * @param sheet - The sheet's handle, from `addSheet`.
@@ -212,7 +229,7 @@ export declare function setBlockCells(
  * `CellStore.setColumnBlockPacked`, with one text per cell. Cell (row, col)
  * is entry `col * rows + row`, so columnar data fills the arrays in place.
  *
- * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ * @see /docs/start/engine-families/#call-the-engine-directly
  *
  * @param store - The store to write to.
  * @param sheet - The sheet's handle, from `addSheet`.
@@ -243,18 +260,21 @@ export declare function packTexts(texts: readonly string[]): {
 /**
  * The formulas in XLSX spelling, such as `=_xlfn.CONCAT(A1, B1)` for
  * `=CONCAT(A1, B1)`, in input order. It calls `convertXlsxFormulas` once for
- * the whole list; only the changed formulas come back from WASM.
+ * the whole list; only the changed formulas come back from WASM. The
+ * conversion is in the `xlsx` engine family: load it first in a browser;
+ * Node loads every family with the package.
  *
  * @example
  * ```ts
- * import { createEngine, formulasToXlsx } from "@sheetwrite/wasm";
+ * import { createEngine, families, formulasToXlsx } from "@sheetwrite/wasm";
  *
+ * await families.load(["xlsx"]);
  * const engine = await createEngine();
  * // ["=SUM(A1:A3)", "=_xlfn.CONCAT(A1, B1)"]
  * const saved = formulasToXlsx(engine, ["=SUM(A1:A3)", "=CONCAT(A1, B1)"]);
  * engine.retire();
  * ```
- * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ * @see /docs/start/engine-families/#call-the-engine-directly
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas in editor spelling.
@@ -269,9 +289,10 @@ export declare function formulasToXlsx(
  * The XLSX formulas in editor spelling, without the `_xlfn.` and `_xlpm.`
  * prefixes and with `@` for `_xlfn.SINGLE`, in input order. It calls
  * `convertXlsxFormulas` once for the whole list; only the changed formulas
- * come back from WASM.
+ * come back from WASM. It needs the `xlsx` engine family, as
+ * {@link formulasToXlsx} does.
  *
- * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ * @see /docs/start/engine-families/#call-the-engine-directly
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas as an XLSX file holds them.
@@ -295,7 +316,7 @@ export declare function formulasFromXlsx(
  * `xlsxArrayFormulas` once for the whole list. Each formula is read without
  * a workbook, so a name never counts.
  *
- * @see /docs/start/choose-an-engine/#call-the-engine-directly
+ * @see /docs/start/engine-families/#call-the-engine-directly
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas in editor spelling.

@@ -51,9 +51,16 @@ export type SheetVisibility = "visible" | "hidden" | "veryHidden";
  * split bar sits, and the first cell the pane right of and below them shows.
  */
 export interface SheetSplit {
-  /** Position of the vertical split bar (Excel's `xSplit`), in CSS pixels; 0 for none. */
+  /**
+   * Position of the vertical split bar (Excel's `xSplit`), in CSS pixels from
+   * the window's left edge, the row headers included, as Excel measures it;
+   * 0 for none.
+   */
   x: number;
-  /** Position of the horizontal split bar (Excel's `ySplit`), in CSS pixels; 0 for none. */
+  /**
+   * Position of the horizontal split bar (Excel's `ySplit`), in CSS pixels
+   * from the window's top edge, the column headers included; 0 for none.
+   */
   y: number;
   /** The first row and column of the pane right of and below the split bars. */
   topLeftCell?: { row: number; col: number };
@@ -258,8 +265,7 @@ interface NamedReferenceSnapshot {
  * A defined name that holds a formula, written with its leading `=`.
  * Relative references in it are relative to cell A1, as in an XLSX file: a
  * formula that uses the name at C5 reads them two columns right and four
- * rows down. A `LAMBDA` name is called like a function (`=MYFN(A1)`) in the
- * full engine; the default engine keeps it and returns `#NAME?` for the call.
+ * rows down. A `LAMBDA` name is called like a function (`=MYFN(A1)`).
  */
 interface NamedFormulaSnapshot {
   name: string;

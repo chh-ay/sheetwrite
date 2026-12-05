@@ -310,6 +310,9 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["borderInside", [guide(BOX), CROSS]],
     ["borderInsideHorizontal", [guide(BOX), guide("M12 4v16"), "M4 12h16"]],
     ["borderInsideVertical", [guide(BOX), guide("M4 12h16"), "M12 4v16"]],
+    // Format Cells › Border's two diagonal buttons.
+    ["borderDiagonalUp", [guide(BOX), "M4 20 20 4"]],
+    ["borderDiagonalDown", [guide(BOX), "m4 4 16 16"]],
   ],
   // Number formats, links, notes and export.
   [
@@ -715,6 +718,71 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         bold("M12 14.6h.01"),
       ],
     ],
+    // Conditional Formatting (the tables and styles row is full): a table
+    // whose cells a rule tinted. Its submenus: a tinted cell with Greater
+    // Than's sign, a list with its top row tinted and an arrow up, bars
+    // from an axis, a column of cells in shades, icons beside rows, and the
+    // tinted table with Delete's cross.
+    [
+      "conditionalFormatting",
+      [tint("M4 4h8v5.3H4ZM12 14.6h8V20h-8Z"), frame(4, 4, 16, 16), "M4 9.3h16M4 14.6h16M12 4v16"],
+    ],
+    [
+      "highlightCellsRules",
+      [tint(frame(3, 6, 18, 12)), frame(3, 6, 18, 12), "m10 9.5 4 2.5-4 2.5"],
+    ],
+    [
+      "topBottomRules",
+      [
+        tint("M3 4h11v4H3Z"),
+        "M3 4h11v4H3ZM3 12h11M3 16h11M3 20h11",
+        "M18.5 20V5m-2.5 2.5 2.5-2.5 2.5 2.5",
+      ],
+    ],
+    [
+      "dataBars",
+      [
+        tint("M4 5h14v3.5H4ZM4 10.25h9v3.5H4ZM4 15.5h5v3.5H4Z"),
+        "M4 3v18",
+        "M4 5h14v3.5H4ZM4 10.25h9v3.5H4ZM4 15.5h5v3.5H4Z",
+      ],
+    ],
+    [
+      "colorScales",
+      [tint("M7 3h10v12H7Z"), tint("M7 3h10v6H7Z"), frame(7, 3, 10, 18), "M7 9h10M7 15h10"],
+    ],
+    [
+      "iconSets",
+      [
+        "M6 8V3.5m-2 2 2-2 2 2",
+        "M8 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+        "M6 16v4.5m-2-2 2 2 2-2",
+        "M11 5.5h9M11 12h9M11 18.5h9",
+      ],
+    ],
+    [
+      "clearRules",
+      [tint(frame(3, 3, 13, 13)), frame(3, 3, 13, 13), "M3 9.5h13M9.5 3v13", "m15 15 6 6m0-6-6 6"],
+    ],
+    // New Rule: the tinted table with a plus; Manage Rules: rules listed
+    // beside the formats they draw.
+    [
+      "newRule",
+      [
+        tint(frame(3, 3, 13, 13)),
+        frame(3, 3, 13, 13),
+        "M3 9.5h13M9.5 3v13",
+        "M18 14v7M14.5 17.5h7",
+      ],
+    ],
+    [
+      "manageRules",
+      [
+        tint("M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z"),
+        "M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z",
+        "M10 6h11M10 12h11M10 18h11",
+      ],
+    ],
   ],
   // Data sources, links and the data model.
   [
@@ -868,6 +936,60 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "saveVersion",
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
+    ],
+    // Chart Design and the chart's own buttons, beside the dashboard's
+    // objects as the chart row is full: Add Chart Element, Quick Layout,
+    // Change Colors, Chart Styles, the Chart Elements button and Format
+    // Chart Area.
+    // Two columns on the axes, and the plus of Insert at the top right.
+    [
+      "chartAddElement",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
+        "M7 20v-7h2.5v7M11.5 20V10H14v10",
+        "M18.5 3.5v5M16 6h5",
+      ],
+    ],
+    // The chart frame laid out: a title bar, columns and a legend block.
+    [
+      "chartQuickLayout",
+      [
+        frame(3.5, 3.5, 17, 17),
+        tint("M6 6h12v2.5H6Z"),
+        "M6 6h12v2.5H6Z",
+        "M7 18v-4M10 18v-6",
+        tint("M14 12h4v6h-4Z"),
+        "M14 12h4v6h-4Z",
+      ],
+    ],
+    // Three plain columns and a colour droplet: recolour the series.
+    [
+      "chartChangeColors",
+      [
+        AXES,
+        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
+        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
+      ],
+    ],
+    // Columns and the brush that restyles them.
+    [
+      "chartStyles",
+      [
+        AXES,
+        "M7 20v-5h2.5v5M11.5 20v-4H14v4",
+        "m15.5 9.5 5-5",
+        tint("M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z"),
+        "M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z",
+      ],
+    ],
+    // Excel's Chart Elements button: a plus in a rounded frame.
+    ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
+    // The chart's frame with its columns and a selection handle at the
+    // corner: format the whole chart area.
+    [
+      "formatChartArea",
+      [frame(3.5, 3.5, 15, 15), "M7.5 15v-3M11 15V8M14.5 15v-5", "M16.5 16.5h4v4h-4Z"],
     ],
   ],
   // The File tab: import and options.
@@ -1066,6 +1188,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         tint("M15.5 3H21v18h-5.5Z"),
         "M15.5 3v18",
         "M12.5 12h-7m2.5-2.5L5.5 12 8 14.5",
+      ],
+    ],
+    // View › Split: the window divided by its two split bars, tinted bands
+    // across the frame, where Freeze Panes draws heavy lines.
+    [
+      "split",
+      [
+        frame(3, 3, 18, 18),
+        tint("M3 10.5h18v3H3ZM10.5 3h3v18h-3Z"),
+        "M3 10.5h7.5m3 0H21M3 13.5h7.5m3 0H21M10.5 3v7.5m0 3V21M13.5 3v7.5m0 3V21",
       ],
     ],
   ],

@@ -2,6 +2,8 @@
 // installs add-ons, so a page without add-ons carries none of it.
 
 import { setChartRendererFactory, setChartViewProviderFactory } from "./chart-backend.js";
+import { loadEngineFamilies } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { SheetwriteAddon, SheetwriteAddonContext } from "./types/addon.js";
 import type { Grid, SheetwriteAddonSettings } from "./types/grid.js";
@@ -60,13 +62,21 @@ export class AddonRegistry {
         throw new SheetwriteError(
           "invalid-argument",
           "initialize",
-          `Sheetwrite: add-on "${addon.name}" is listed more than once.`,
+          errorMessage(
+            "addon-listed-twice",
+            `Sheetwrite: add-on "${addon.name}" is listed more than once.`,
+          ),
           { context: { addon: addon.name }, retryable: false },
         );
       }
 
       listed_names.add(addon.name);
     }
+
+    const needed = addons.flatMap((addon) =>
+      this.installed.has(addon.name) ? [] : (addon.engineFamilies ?? []),
+    );
+    if (needed.length > 0) await loadEngineFamilies(needed);
 
     for (const addon of addons) {
       if (this.installed.has(addon.name)) continue;

@@ -83,7 +83,7 @@ grid.applyTransaction({
 console.log(grid.store.getCell({ sheet: "sales", row: 3, col: 1 }).resolved); // 25
 ```
 
-Users can type the same formula in the cell. To use `GROUPBY`, `LAMBDA`, regression, and the other analysis functions, [choose the full formula engine](/docs/start/choose-an-engine/) before you create the grid.
+Users can type the same formula in the cell. `GROUPBY`, `LAMBDA`, regression and the other analysis functions work the same way; each loads with its [engine family](/docs/start/engine-families/) the first time a formula calls it.
 
 </Step>
 <Step title="Save and open the document" titleSize="h2">

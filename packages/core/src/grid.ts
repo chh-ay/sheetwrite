@@ -1,6 +1,5 @@
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
-import { registerActiveCells, withActiveCells } from "./active-cells.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -50,15 +49,15 @@ import {
 import { DomOverlay } from "./dom-overlay.js";
 import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
-  ENGINE_LOAD_HINT,
   engineFailedError,
   engineGeneration,
   isEngineLoaded as isLoaded,
   loadEngine,
   onEngineFailure,
-  type SheetwriteEngine,
+  type EngineOptions,
   stopEngine,
 } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import {
   isSheetwriteError,
   normalizeSheetwriteError,
@@ -69,14 +68,14 @@ import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
-import { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { GeometryLayoutController, type SplitView } from "./geometry-layout-controller.js";
 import {
   ZOOM_MIN,
   ZOOM_MAX,
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
+import { registerDialogCode, registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -103,6 +102,8 @@ import {
   pivotDoubleClickAt,
   pivotEntryAt,
   pivotReferenceAt,
+  showChartElements,
+  showFormatChart,
   showPivotFields,
 } from "./panels/panel-loader.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
@@ -128,6 +129,7 @@ import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
+import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
@@ -143,6 +145,7 @@ import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
+import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { storeEngine, storeGeneration } from "./store/engine-registry.js";
@@ -202,6 +205,7 @@ import type {
   RowGroup,
   Sheet,
   SheetSnapshot,
+  SheetSplit,
   SheetVisibility,
   SortKey,
   WorkbookSnapshot,
@@ -323,6 +327,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "showHideNote",
   "showAllNotes",
   "sheetRightToLeft",
+  "split",
   "undo",
   "redo",
 ];
@@ -419,12 +424,48 @@ export interface AutoFitResourceStats {
   readonly committedPatches: number;
 }
 
+/**
+ * The scroll that shows the run from content offset `start` to `end` in a
+ * pane at `scroll` whose edge shows content `shift` past it and which is
+ * `extent` long; null when the run shows already. Going down or right, it
+ * stops at the first boundary at or past `end - extent` (`boundary_from`), so
+ * the pane starts at a gridline; a run longer than the pane aligns its start.
+ */
+function scroll_into_band(
+  start: number,
+  end: number,
+  scroll: number,
+  shift: number,
+  extent: number,
+  boundary_from: (offset: number) => number,
+): number | null {
+  let target = scroll;
+  if (start < scroll + shift) target = start - shift;
+  else if (end > scroll + shift + extent) {
+    target = Math.min(start, boundary_from(end - extent)) - shift;
+  }
+  return target === scroll ? null : Math.max(0, target);
+}
+
 /** Scale every `<n>px` occurrence in a CSS font shorthand by `zoom`. */
 function scale_font_px(font: string, zoom: number): string {
   return font.replace(
     /(\d+(?:\.\d+)?)px/g,
     (_, px: string) => `${Math.round(Number.parseFloat(px) * zoom * 10) / 10}px`,
   );
+}
+
+/** `theme` with its row, header and font sizes scaled by `zoom`. */
+function zoomed_theme(theme: Theme, zoom: number): Theme {
+  return zoom === 1
+    ? theme
+    : {
+        ...theme,
+        rowHeight: theme.rowHeight * zoom,
+        headerHeight: theme.headerHeight * zoom,
+        rowHeaderWidth: theme.rowHeaderWidth * zoom,
+        font: scale_font_px(theme.font, zoom),
+      };
 }
 
 /** Default canvas theme used before CSS and explicit theme overrides. */
@@ -465,8 +506,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
  * and the add-ons it installs.
  */
 export interface InitSheetwriteOptions {
-  /** Engine module; defaults to `@sheetwrite/wasm`. Pass `@sheetwrite/formulas` for the full engine. */
-  engine?: SheetwriteEngine;
+  /** Which engine families load with the engine; see {@link EngineOptions}. */
+  engine?: EngineOptions;
   /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
   source?: BufferSource | URL | string | Request | WebAssembly.Module;
   /**
@@ -483,18 +524,19 @@ export interface InitSheetwriteOptions {
 let addons: AddonRegistry | undefined;
 
 /**
- * Load one WASM engine and install add-ons before `createGrid`.
+ * Load the WASM engine and install add-ons before `createGrid`. Every
+ * function and pivot table computes; a family of functions loads when a
+ * formula first needs it, unless `engine.preload` names it.
  *
  * @example
  * ```ts
  * import { chartsAddon } from "@sheetwrite/charts";
  * import { initSheetwrite } from "@sheetwrite/core";
- * import * as formulas from "@sheetwrite/formulas";
  * import { xlsxAddon } from "@sheetwrite/xlsx";
  *
- * await initSheetwrite({ engine: formulas, addons: [chartsAddon(), xlsxAddon()] });
+ * await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
  * ```
- * @see /docs/start/choose-an-engine/
+ * @see /docs/start/engine-families/
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
@@ -628,7 +670,10 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
     throw new SheetwriteError(
       "initialization-required",
       "create-grid",
-      `Sheetwrite: await initSheetwrite() before createGrid(). ${ENGINE_LOAD_HINT}`,
+      errorMessage(
+        "grid-engine-initialization-required",
+        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
+      ),
     );
   }
 
@@ -700,7 +745,10 @@ export class GridImpl implements Grid {
         });
   private keyboard_policy: boolean | KeyboardOptions | ((e: KeyboardEvent) => boolean) = true;
   private keymap: Keymap;
+  /** The active sheet's zoom: its saved `Sheet.zoom` until zoomed here. */
   private zoom = 1;
+  /** Each sheet's zoom once it was zoomed in this grid; saves write it. */
+  private readonly sheet_zooms = new Map<SheetId, number>();
   private base_theme: Theme;
   /**
    * `base_theme` with the workbook default font as its font: what cells,
@@ -820,12 +868,27 @@ export class GridImpl implements Grid {
   private min_columns: number | undefined;
   /**
    * Each sheet's selection and scroll when another sheet became active, with
-   * its active cell as a sheet address, which a save writes.
+   * its active cell as a sheet address, which a save writes, and its split's
+   * pane scrolls.
    */
   private readonly sheet_views = new Map<
     SheetId,
-    { selection: Selection | null; active: CellAddress | null; top: number; left: number }
+    {
+      selection: Selection | null;
+      active: CellAddress | null;
+      top: number;
+      left: number;
+      split: SplitView;
+    }
   >();
+  /**
+   * Each sheet's split once View › Split or a split bar changed it (null:
+   * removed); a sheet not here shows the split it was loaded with. It is view
+   * state, as in Excel: saves write it and no undo step records it.
+   */
+  private readonly splits = new Map<SheetId, SheetSplit | null>();
+  /** The split bars, in their own chunk, loaded the first time a sheet shows a split. */
+  private split_bars: SplitBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
   private selection: SelectionModel;
@@ -903,7 +966,7 @@ export class GridImpl implements Grid {
         throw new SheetwriteError(
           "invalid-argument",
           "create-grid",
-          `Sheetwrite: add-on "${name}" is not installed.`,
+          errorMessage("addon-not-installed", `Sheetwrite: add-on "${name}" is not installed.`),
           { context: { addon: name } },
         );
       }
@@ -963,8 +1026,9 @@ export class GridImpl implements Grid {
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
+    this.zoom = this.saved_zoom(this.active_sheet);
     this.theme = this.with_adaptive_gutter(
-      this.content_theme,
+      zoomed_theme(this.content_theme, this.zoom),
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
 
@@ -1032,6 +1096,7 @@ export class GridImpl implements Grid {
     this.geometry = new GeometryLayoutController(
       {
         sheet: () => this.sheet(),
+        split: () => this.shown_split(),
         activeSheet: () => this.active_sheet,
         loadable: this.loadable,
         theme: () => this.theme,
@@ -1098,7 +1163,12 @@ export class GridImpl implements Grid {
               : new SheetwriteError(
                   "datasource-request-failed",
                   "datasource-request",
-                  error instanceof Error ? error.message : "Sheetwrite datasource-request failed",
+                  error instanceof Error
+                    ? errorMessage("datasource-request-error", `${error.message}`)
+                    : errorMessage(
+                        "datasource-request-failed-unknown",
+                        "Sheetwrite datasource-request failed",
+                      ),
                   { cause: error, context },
                 );
           for (const fn of this.listeners["datasource-error"]) {
@@ -1228,6 +1298,11 @@ export class GridImpl implements Grid {
       icons: () => this.config?.icons,
     };
     registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
+    registerDialogCode(this, {
+      dialogs: () => import("./dialog.js"),
+      fields: () => import("./dialog-fields.js"),
+      formatCells: () => import("./format-cells.js"),
+    });
     registerTableCommands(this, {
       resize: (table) =>
         this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
@@ -1292,8 +1367,9 @@ export class GridImpl implements Grid {
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
     registerVisibleCells(this, () => this.visible_cells());
-    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell; it is view state.
-    registerActiveCells(this, () => this.active_cells());
+    // Saves (`exportSnapshot`, XLSX export) write each sheet's active cell, zoom and
+    // split; they are view state.
+    registerSheetViews(this, () => this.saved_views());
 
     this.actions = this.build_actions();
 
@@ -1530,12 +1606,10 @@ export class GridImpl implements Grid {
       sheet: () => this.sheet(),
       selection: () => this.selection,
       rowOffsetOf: (row) => this.geometry.rowOffset(row),
-      freeze: () => ({
-        fr: this.frozen_row_count(),
-        frozenH: this.frozen_height(),
-        frozenW: this.frozen_width(),
-        firstBodyCol: this.first_body_col(),
-      }),
+      rowPanes: () => this.geometry.rowPanes(),
+      columnPanes: () => this.geometry.columnPanes(),
+      cellBox: (row, col) => this.cell_box(row, col),
+      paneVersion: () => this.geometry.paneVersion,
       zoom: () => this.zoom,
       colLeftOf: (col) => this.col_left_of(col),
       screenRect: (row, col, content_top, scroll_left) =>
@@ -1593,6 +1667,7 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      onElements: (chart, anchor) => showChartElements(this, chart, anchor),
       onContextMenu: (chart, client_x, client_y) =>
         this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
       isHistoryShortcut: (event) => {
@@ -1721,6 +1796,7 @@ export class GridImpl implements Grid {
     // Excel always has an active cell, so selection commands work from the
     // start. Setting it moves no focus; a host's own `setSelection` replaces it.
     this.selection.set(this.start_selection());
+    this.open_split_at_top_left_cell();
     this.render();
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
     // Paint code that arrives later (colour scales, data bars, icon sets)
@@ -2394,25 +2470,11 @@ export class GridImpl implements Grid {
     return this.geometry.nextVisibleColumn(col, dir);
   }
 
-  private frozen_row_count(): number {
-    return this.geometry.frozenRowCount();
-  }
-
-  private frozen_col_count(): number {
-    return this.geometry.frozenColumnCount();
-  }
-
-  private frozen_height(): number {
-    return this.geometry.frozenHeight();
-  }
-
-  private frozen_width(): number {
-    return this.geometry.frozenWidth();
-  }
-
   /** The scrolling cells on screen, at zoom 1; see {@link VisibleCells}. */
   private visible_cells(): VisibleCells {
     const { geometry, zoom, scroller } = this;
+    const rows = geometry.rowPanes();
+    const columns = geometry.columnPanes();
     const view = this.measured_view();
     const covers = this.panel_width.covers;
     // A panel that opens now takes its width from the cells' right.
@@ -2436,11 +2498,15 @@ export class GridImpl implements Grid {
     const far = Math.max(at_left, at_right) - this.theme.rowHeaderWidth;
     const column_width = (col: number) =>
       this.sheet().columns[col]?.visible === false ? 0 : geometry.columnWidth(col) * zoom;
+    // The scrolling (trailing) pane starts past frozen panes or a split's
+    // leading pane; content there is the scroller's offset plus its shift.
+    const content_left = view.scrollLeft + columns.shift - columns.start;
+    const content_top = view.contentTop + rows.shift - rows.start;
     return {
-      left: (view.scrollLeft + Math.max(this.frozen_width(), near)) / zoom,
-      top: (view.contentTop + Math.max(this.frozen_height(), -cells_y)) / zoom,
-      right: (view.scrollLeft + far) / zoom,
-      bottom: (view.contentTop + Math.min(cells_bottom, window_height) - cells_y) / zoom,
+      left: (content_left + Math.max(columns.start, near)) / zoom,
+      top: (content_top + Math.max(rows.start, -cells_y)) / zoom,
+      right: (content_left + far) / zoom,
+      bottom: (content_top + Math.min(cells_bottom, window_height) - cells_y) / zoom,
       panelCovers: covers,
       columnLeft: (col) => geometry.columnLeft(col) / zoom,
       columnRight: (col) => (geometry.columnLeft(col) + column_width(col)) / zoom,
@@ -2488,10 +2554,6 @@ export class GridImpl implements Grid {
     this.geometry.setScrollLeft(this.scroller, scroll_left);
   }
 
-  private first_body_col(): number {
-    return this.geometry.firstBodyColumn();
-  }
-
   private screen_rect(
     row: number,
     col: number,
@@ -2515,10 +2577,25 @@ export class GridImpl implements Grid {
     );
   }
 
+  /** The content offsets of view `row`, `col`: a merge's whole area for its cells. */
+  private cell_box(
+    row: number,
+    col: number,
+  ): { top: number; bottom: number; left: number; right: number } {
+    const merge = this.merge_anchor_at(row, col);
+    const { geometry } = this;
+    const top = geometry.rowOffset(merge?.r0 ?? row);
+    const left = geometry.columnLeft(merge?.c0 ?? col);
+    return {
+      top,
+      bottom: geometry.rowOffset((merge?.r1 ?? row) + 1),
+      left,
+      right: geometry.columnLeft((merge?.c1 ?? col) + 1),
+    };
+  }
+
   private content_x_at(viewport_x: number): number {
-    const content_x = viewport_x - this.theme.rowHeaderWidth;
-    const frozen = this.frozen_col_count() > 0 && content_x < this.frozen_width();
-    return frozen ? content_x : content_x + this.scroll_left();
+    return this.geometry.pointerContentX(viewport_x, this.scroll_left());
   }
 
   private content_y_at(viewport_y: number): number {
@@ -2916,6 +2993,7 @@ export class GridImpl implements Grid {
     // A sheet with notes shows their cards on hover, and some stay shown.
     else if (this.sheet().notes?.length) this.load_lazy_ui(notePopoverModule);
     this.object_layer?.place(content_top, scroll_left);
+    this.sync_split_bars();
   }
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */
@@ -3656,19 +3734,22 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.committedPatches = 0;
   }
 
-  getRuntimeResourceSnapshot(
+  async getRuntimeResourceSnapshot(
     operation: RuntimeResourceOperation,
     phase: RuntimeResourcePhase,
     runtime?: RuntimeMemoryObservation,
-  ): RuntimeResourceSnapshot {
+  ): Promise<RuntimeResourceSnapshot> {
     if (!this.loadable) {
       throw new SheetwriteError(
         "unavailable",
         "resource-diagnostics",
-        "Runtime resource diagnostics require a SheetwriteStore",
+        errorMessage(
+          "resource-diagnostics-need-store",
+          "Runtime resource diagnostics require a SheetwriteStore",
+        ),
       );
     }
-    const store = this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
+    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
     return createRuntimeResourceSnapshot({
       operation,
       phase,
@@ -3688,13 +3769,21 @@ export class GridImpl implements Grid {
     )
       return;
 
-    if (reset) this.sheet_views.clear();
-    else {
+    if (reset) {
+      this.sheet_views.clear();
+      this.sheet_zooms.clear();
+      this.splits.clear();
+    } else {
+      // The split keeps its trailing pane's top-left cell, which a save writes.
+      // A sheet that was just removed keeps nothing.
+      const split = this.sheet_by_id(this.active_sheet) ? this.geometry.split() : null;
+      if (split) this.splits.set(this.active_sheet, this.with_top_left_cell(split));
       this.sheet_views.set(this.active_sheet, {
         selection: this.getSelection(),
         active: this.getActiveSheetCell(),
         top: this.scroller.scrollTop,
         left: this.scroll_left(),
+        split: this.geometry.splitView,
       });
     }
 
@@ -3707,6 +3796,12 @@ export class GridImpl implements Grid {
     this.active_sheet = id;
     this.active_sheet_cache = null;
     const sheet = this.sheet();
+    // Each sheet shows at its own zoom, as in Excel.
+    const zoom = this.saved_zoom(id);
+    if (zoom !== this.zoom) {
+      this.zoom = zoom;
+      this.apply_zoomed_theme();
+    }
     this.displayed_hidden_rows = new Set(sheet.hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(id) ?? false;
 
@@ -3725,6 +3820,13 @@ export class GridImpl implements Grid {
     if (focus && (focus.row >= this.geometry.rowCount || focus.col > this.last_col())) {
       this.selection.set(first_cell);
     }
+    this.geometry.splitView = view?.split ?? {
+      top: 0,
+      left: 0,
+      leadRowActive: false,
+      leadColumnActive: false,
+    };
+    this.geometry.paneVersion += 1;
     this.sync_direction();
     this.scroller.scrollTop = view?.top ?? 0;
     this.geometry.setScrollLeft(this.scroller, view?.left ?? 0);
@@ -3732,10 +3834,29 @@ export class GridImpl implements Grid {
 
     this.sync_objects();
     this.apply_layout();
+    if (!view) this.open_split_at_top_left_cell();
     this.render_tabs();
     for (const fn of this.listeners["active-sheet"]) fn({ sheet: id });
     this.emit_selection();
     this.render();
+  }
+
+  /**
+   * Scroll a sheet shown for the first time so a loaded split's trailing
+   * pane starts at its saved top-left cell, as Excel opens it.
+   */
+  private open_split_at_top_left_cell(): void {
+    const top_left = this.geometry.split()?.topLeftCell;
+    if (top_left) this.scroll_to_top_left_cell(top_left);
+  }
+
+  /** Scroll the trailing panes to start at `top_left`, a sheet row and column. */
+  private scroll_to_top_left_cell(top_left: { row: number; col: number }): void {
+    const row = this.to_view_row(top_left.row);
+    if (row !== null)
+      this.scroller.scrollTop = this.geometry.toScroll(this.geometry.rowOffset(row));
+    this.geometry.setScrollLeft(this.scroller, this.geometry.columnLeft(top_left.col));
+    this.read_windows.noteViewportMoved();
   }
 
   /**
@@ -3763,15 +3884,47 @@ export class GridImpl implements Grid {
     return { kind: "cell", addr: { sheet: id, row: 0, col: this.first_col() } };
   }
 
-  /** Each shown sheet's active cell, as sheet rows, for a save (see `registerActiveCells`). */
-  private active_cells(): Map<SheetId, { row: number; col: number }> {
-    const cells = new Map<SheetId, { row: number; col: number }>();
+  /**
+   * Each shown sheet's active cell (as sheet rows), zoom and split, for a save
+   * (see `registerSheetViews`).
+   */
+  private saved_views(): Map<SheetId, SavedSheetView> {
+    const views = new Map<SheetId, SavedSheetView>();
     for (const [id, view] of this.sheet_views) {
-      if (view.active) cells.set(id, { row: view.active.row, col: view.active.col });
+      views.set(id, { activeCell: view.active ?? undefined, split: this.splits.get(id) });
     }
-    const current = this.getActiveSheetCell();
-    if (current) cells.set(this.active_sheet, { row: current.row, col: current.col });
-    return cells;
+    const split = this.geometry.split();
+    views.set(this.active_sheet, {
+      activeCell: this.getActiveSheetCell() ?? undefined,
+      split: split ? this.with_top_left_cell(split) : this.splits.get(this.active_sheet),
+    });
+    for (const [id, zoom] of this.sheet_zooms) views.set(id, { ...views.get(id), zoom });
+    return views;
+  }
+
+  /** The zoom `id` shows at: the one it was zoomed to here, else the one it was saved with. */
+  private saved_zoom(id: SheetId): number {
+    const saved = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id)?.zoom;
+    return this.sheet_zooms.get(id) ?? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, saved ?? 1));
+  }
+
+  /** `split` with its trailing pane's top-left cell where the scroller is now, in sheet rows. */
+  private with_top_left_cell(split: SheetSplit): SheetSplit {
+    const anchor = this.geometry.viewportAnchor(
+      this.geometry.toContent(this.scroller.scrollTop),
+      this.scroll_left(),
+    );
+    return {
+      x: split.x,
+      y: split.y,
+      topLeftCell: { row: this.to_data_row(anchor.row), col: anchor.col },
+    };
+  }
+
+  /** The split the active sheet shows, before frozen panes take its place (see `GeometryLayoutController.split`). */
+  private shown_split(): SheetSplit | null {
+    const changed = this.splits.get(this.active_sheet);
+    return changed === undefined ? (this.sheet().split ?? null) : changed;
   }
 
   getActiveSheet(): SheetId {
@@ -3851,6 +4004,10 @@ export class GridImpl implements Grid {
       if (target !== null) {
         if (target.top !== null) this.scroller.scrollTop = this.geometry.toScroll(target.top);
         if (target.left !== null) this.geometry.setScrollLeft(this.scroller, target.left);
+        const split_view = this.geometry.splitView;
+        if (target.leadTop !== null) split_view.top = target.leadTop;
+        if (target.leadLeft !== null) split_view.left = target.leadLeft;
+        this.geometry.paneVersion += 1;
         this.read_windows.noteViewportMoved();
       }
     }
@@ -3869,52 +4026,65 @@ export class GridImpl implements Grid {
 
   /**
    * The scroll from `view` that shows the cell at `addr` whole: null when it
-   * shows already, else the content top and the left to go to, each null on
-   * an axis that stays. A scroll into view moves by whole rows and columns,
-   * as in Excel: going down or right it stops at the first row or column
-   * boundary that shows the target whole, so the first row and column on
-   * screen start at their gridlines. A target larger than the body aligns its
-   * own top or left edge. Cells inside the frozen bands are always visible on
-   * their pinned axis.
+   * shows already, else the scroller's content top and left to go to, or a
+   * split's top and left pane scroll, each null on an axis that stays. Under
+   * a split the active pane scrolls, as in Excel. A scroll into view moves by
+   * whole rows and columns, as in Excel: going down or right it stops at the
+   * first row or column boundary that shows the target whole, so the first
+   * row and column on screen start at their gridlines. A target larger than
+   * the pane aligns its own top or left edge. Cells inside the frozen bands
+   * are always visible on their pinned axis.
    */
   private scroll_target(
     addr: CellAddress,
     view: PaintedView,
-  ): { top: number | null; left: number | null } | null {
+  ): {
+    top: number | null;
+    left: number | null;
+    leadTop: number | null;
+    leadLeft: number | null;
+  } | null {
+    const { geometry } = this;
+    const rows = geometry.rowPanes();
+    const columns = geometry.columnPanes();
     let top: number | null = null;
-    if (addr.row >= this.frozen_row_count()) {
-      const frozen_h = this.frozen_height();
-      const row_top = this.geometry.rowOffset(addr.row);
-      const row_bottom = row_top + this.geometry.rowHeight(addr.row);
-      const body_height = Math.max(0, view.scrollerHeight - this.theme.headerHeight);
-      // Visible body band in content space: [contentTop + frozen_h, contentTop + body_height).
-      let target = view.contentTop;
-      if (row_top < view.contentTop + frozen_h) target = row_top - frozen_h;
-      else if (row_bottom > view.contentTop + body_height) {
-        target =
-          Math.min(row_top, this.geometry.rowStartFrom(row_bottom - body_height + frozen_h)) -
-          frozen_h;
-      }
-      if (target !== view.contentTop) top = Math.max(0, target);
+    let lead_top: number | null = null;
+    if (addr.row >= geometry.frozenRowCount()) {
+      const lead = rows.split && geometry.splitView.leadRowActive;
+      const row_top = geometry.rowOffset(addr.row);
+      const target = scroll_into_band(
+        row_top,
+        row_top + geometry.rowHeight(addr.row),
+        lead ? rows.leadScroll : view.contentTop,
+        lead ? 0 : rows.shift,
+        lead ? rows.lead : Math.max(0, view.scrollerHeight - this.theme.headerHeight - rows.start),
+        (offset) => geometry.rowStartFrom(offset),
+      );
+      if (lead) lead_top = target;
+      else top = target;
     }
 
     let left: number | null = null;
-    if (this.frozen_col_count() === 0 || addr.col >= this.first_body_col()) {
-      const frozen_w = this.frozen_width();
+    let lead_left: number | null = null;
+    if (geometry.frozenColumnCount() === 0 || addr.col >= geometry.firstBodyColumn()) {
+      const lead = columns.split && geometry.splitView.leadColumnActive;
       const cell_left = this.col_left_of(addr.col);
-      const width = (this.sheet().columns[addr.col]?.width ?? 0) * this.zoom;
-      const view_left = view.scrollLeft + frozen_w;
-      const cell_width = Math.max(0, view.scrollerWidth - this.theme.rowHeaderWidth - frozen_w);
-      if (cell_left < view_left) left = Math.max(0, cell_left - frozen_w);
-      else if (cell_left + width > view_left + cell_width) {
-        const start = Math.min(
-          cell_left,
-          this.geometry.columnStartFrom(cell_left + width - cell_width),
-        );
-        left = Math.max(0, start - frozen_w);
-      }
+      const target = scroll_into_band(
+        cell_left,
+        cell_left + (this.sheet().columns[addr.col]?.width ?? 0) * this.zoom,
+        lead ? columns.leadScroll : view.scrollLeft,
+        lead ? 0 : columns.shift,
+        lead
+          ? columns.lead
+          : Math.max(0, view.scrollerWidth - this.theme.rowHeaderWidth - columns.start),
+        (offset) => geometry.columnStartFrom(offset),
+      );
+      if (lead) lead_left = target;
+      else left = target;
     }
-    return top === null && left === null ? null : { top, left };
+    return top === null && left === null && lead_top === null && lead_left === null
+      ? null
+      : { top, left, leadTop: lead_top, leadLeft: lead_left };
   }
 
   getSelection(): Selection | null {
@@ -4536,14 +4706,17 @@ export class GridImpl implements Grid {
       throw new SheetwriteError(
         "unavailable",
         "store",
-        "Sheetwrite: the injected Store does not support snapshot export",
+        errorMessage(
+          "store-snapshot-export-unsupported",
+          "Sheetwrite: the injected Store does not support snapshot export",
+        ),
       );
     }
-    // The grid's own view state: the sheet it shows and each sheet's active cell.
+    // The grid's own view state: the sheet it shows and each sheet's active cell, zoom and split.
     return {
       ...snapshot,
       workbook: { ...snapshot.workbook, activeSheet: this.active_sheet },
-      sheets: withActiveCells(this, snapshot.sheets),
+      sheets: withSheetViews(this, snapshot.sheets),
     };
   }
 
@@ -4603,8 +4776,21 @@ export class GridImpl implements Grid {
     if (!Number.isFinite(zoom)) return;
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
     if (next === this.zoom) return;
+    // The split bars stay where they are in the window, as Excel's xSplit and
+    // ySplit, and every pane keeps its first cell at the new zoom.
+    const split = this.geometry.split();
+    const top_left = split ? this.with_top_left_cell(split).topLeftCell : undefined;
+    const view = this.geometry.splitView;
+    view.top *= next / this.zoom;
+    view.left *= next / this.zoom;
+    this.geometry.paneVersion += 1;
     this.zoom = next;
+    this.sheet_zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
+    if (top_left) {
+      this.scroll_to_top_left_cell(top_left);
+      this.render();
+    }
     this.notes?.hideCard();
   }
 
@@ -4619,19 +4805,10 @@ export class GridImpl implements Grid {
    */
   private apply_zoomed_theme(): void {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    const base = this.content_theme;
-    const z = this.zoom;
-    const scaled =
-      z === 1
-        ? base
-        : {
-            ...base,
-            rowHeight: base.rowHeight * z,
-            headerHeight: base.headerHeight * z,
-            rowHeaderWidth: base.rowHeaderWidth * z,
-            font: scale_font_px(base.font, z),
-          };
-    this.theme = this.with_adaptive_gutter(scaled, this.sheet().rowCount);
+    this.theme = this.with_adaptive_gutter(
+      zoomed_theme(this.content_theme, this.zoom),
+      this.sheet().rowCount,
+    );
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
     this.object_layer?.setTheme(this.theme);
@@ -4643,19 +4820,88 @@ export class GridImpl implements Grid {
   }
 
   setFrozen(rows: number, cols = 0): void {
-    this.document.commit(
+    const frozen_rows = Math.max(0, Math.floor(rows));
+    const frozen_cols = Math.max(0, Math.floor(cols));
+    const result = this.document.commit(
       [
         {
           op: "setSheetMeta",
           sheet: this.active_sheet,
-          patch: {
-            frozenRows: Math.max(0, Math.floor(rows)),
-            frozenCols: Math.max(0, Math.floor(cols)),
-          },
+          patch: { frozenRows: frozen_rows, frozenCols: frozen_cols },
         },
       ],
       "structure",
     );
+    // Frozen panes take the split's place, as Excel keeps one or the other.
+    if (result.status === "applied" && (frozen_rows > 0 || frozen_cols > 0)) {
+      this.splits.set(this.active_sheet, null);
+    }
+  }
+
+  /**
+   * Show `split` on the active sheet, or remove its split with null, with
+   * the scroller at the offsets `place` gives for the new panes (see
+   * `SplitBars`). It is view state, so it records no undo step, as in Excel.
+   */
+  private set_split(split: SheetSplit | null, place: SplitPlacement): void {
+    this.splits.set(this.active_sheet, split);
+    const { top, left } = place(this.geometry.rowPanes(), this.geometry.columnPanes());
+    this.sync_sizer();
+    this.scroller.scrollTop = this.geometry.toScroll(top);
+    this.geometry.setScrollLeft(this.scroller, left);
+    this.read_windows.noteViewportMoved();
+    this.read_windows.invalidate();
+    this.emit_command_state_change();
+    this.render();
+  }
+
+  /**
+   * Excel's View › Split, in the split bars' chunk. Frozen panes give way
+   * first, as Excel keeps one or the other.
+   */
+  private toggle_split(): void {
+    const focus = this.selection.focusCell;
+    const sheet = this.active_sheet;
+    if (!this.geometry.split()) {
+      if (!focus || isDashboard(this.sheet())) return;
+      if (this.geometry.frozenRowCount() > 0 || this.geometry.frozenColumnCount() > 0) {
+        this.setFrozen(0, 0);
+      }
+    }
+    this.with_split_bars((bars) => {
+      // A sheet that changed while the chunk loaded keeps its panes.
+      if (this.active_sheet === sheet) bars.toggle(focus);
+    });
+  }
+
+  /** Place the split bars, loading their chunk the first time a sheet shows a split. */
+  private sync_split_bars(): void {
+    if (this.split_bars) this.split_bars.sync();
+    else if (this.geometry.split()) this.with_split_bars((bars) => bars.sync());
+  }
+
+  /** Run `use` with the split bars, loading their chunk the first time. */
+  private with_split_bars(use: (bars: SplitBars) => void): void {
+    if (this.split_bars) {
+      use(this.split_bars);
+      return;
+    }
+    this.load_command(import("./split-bars.js"), ({ SplitBars: SplitBarsClass }) => {
+      if (this.lifetime.closed) return;
+      if (!this.split_bars) {
+        const bars = new SplitBarsClass({
+          viewport: this.viewport_el,
+          scroller: this.scroller,
+          geometry: this.geometry,
+          theme: () => this.theme,
+          setSplit: (split, place) => this.set_split(split, place),
+          scheduleRender: () => this.schedule_render(),
+        });
+        this.split_bars = bars;
+        this.lifetime.add(() => bars.destroy());
+      }
+      use(this.split_bars);
+    });
   }
 
   /**
@@ -5009,6 +5255,13 @@ export class GridImpl implements Grid {
     else this.pending_chart = id;
   }
 
+  getSelectedChart(): ChartRef | null {
+    if (this.object_layer) return this.object_layer.selected;
+    return this.pending_chart === null
+      ? null
+      : { sheet: this.active_sheet, id: this.pending_chart };
+  }
+
   /**
    * A chart's right-click menu. Edit chart does what Enter does; a read-only
    * grid can open the chart's panel but not delete the chart.
@@ -5022,6 +5275,13 @@ export class GridImpl implements Grid {
         onClick: () => {
           for (const fn of this.listeners["chart-activate"]) fn(chart);
         },
+      },
+      {
+        id: "formatChartArea",
+        label: "Format Chart Area…",
+        icon: "formatChartArea",
+        visible: () => !this.read_only,
+        onClick: () => showFormatChart(this, chart),
       },
       { action: "separator" },
       {
@@ -5323,9 +5583,14 @@ export class GridImpl implements Grid {
       autoSum: () => this.auto_sum(),
       find: () => this.open_find_bar(),
       freezePanes: () => {
-        const focus = this.selection.focusCell;
-        if (focus) this.setFrozen(focus.row, focus.col);
+        // Over a split, Freeze Panes freezes at the split, as in Excel.
+        const cell =
+          this.geometry.split() && this.split_bars
+            ? this.split_bars.freezeCell()
+            : this.selection.focusCell;
+        if (cell) this.setFrozen(cell.row, cell.col);
       },
+      toggleSplit: () => this.toggle_split(),
       toggleBorder: () => this.style_actions.toggleBorder(),
       clearFormat: () => this.style_actions.applyStyle(null),
       merge: (options) => this.merge_cells(false, options),
@@ -5677,6 +5942,13 @@ export class GridImpl implements Grid {
       return {
         disabled: isDashboard(this.sheet()),
         activity: this.geometry.rightToLeft ? "active" : "inactive",
+      };
+    }
+    // Split is view state, so a read-only grid splits too, as Excel does.
+    if (command === "split") {
+      return {
+        disabled: isDashboard(this.sheet()),
+        activity: this.geometry.split() ? "active" : "inactive",
       };
     }
     if (command === "importXlsx") {

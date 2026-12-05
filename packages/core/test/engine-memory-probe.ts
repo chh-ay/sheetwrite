@@ -1,8 +1,8 @@
-// Each engine is selected once in a fresh process, as in an application.
+// The engine boots once per process, as in an application, so this probe runs
+// in a fresh one: it counts instantiations and wraps the engine factory.
+import { spyOn } from "bun:test";
 import assert from "node:assert/strict";
 
-import * as formulas from "@sheetwrite/formulas";
-import type { EngineInstance } from "@sheetwrite/wasm";
 import * as wasm from "@sheetwrite/wasm";
 
 import { DatasourceController } from "../src/datasource-controller.js";
@@ -13,11 +13,6 @@ import { SheetwriteStore } from "../src/store.js";
 import type { DataSourcePage, DocumentOp } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
-const engine_name = process.argv[2];
-if (engine_name !== "wasm" && engine_name !== "formulas")
-  throw new Error("Expected an engine name");
-
-const provider = engine_name === "formulas" ? formulas : wasm;
 let fail_import_at: number | undefined;
 let grow_candidate = false;
 let candidate_created: PromiseWithResolvers<void> | undefined;
@@ -27,37 +22,37 @@ let instances_created = 0;
 WebAssembly.Instance = class extends NativeInstance {
   constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) {
     super(module, imports);
-    instances_created += 1;
+    // Only the primary module exports the linear memory; family modules import it.
+    if (WebAssembly.Module.exports(module).some((entry) => entry.kind === "memory")) {
+      instances_created += 1;
+    }
   }
 };
 
-await initSheetwrite({
-  engine: {
-    ...provider,
-    async createEngine(source): Promise<EngineInstance> {
-      const instance = await provider.createEngine(source);
-      if (grow_candidate) instance.getMemory().grow(128);
+// Core creates every engine instance through the package's factory.
+const create_engine = wasm.createEngine;
+spyOn(wasm, "createEngine").mockImplementation(async (source) => {
+  const instance = await create_engine(source);
+  if (grow_candidate) instance.getMemory().grow(128);
 
-      const import_store = instance.CellStore.importMemoryState;
-      let imported_stores = 0;
-      instance.CellStore.importMemoryState = (bytes: Uint8Array) => {
-        imported_stores += 1;
-        if (imported_stores === fail_import_at)
-          return import_store(bytes.subarray(0, bytes.byteLength - 1));
-        return import_store(bytes);
-      };
+  const import_store = instance.CellStore.importMemoryState;
+  let imported_stores = 0;
+  instance.CellStore.importMemoryState = (bytes: Uint8Array) => {
+    imported_stores += 1;
+    if (imported_stores === fail_import_at)
+      return import_store(bytes.subarray(0, bytes.byteLength - 1));
+    return import_store(bytes);
+  };
 
-      candidate_created?.resolve();
-      return instance;
-    },
-  },
+  candidate_created?.resolve();
+  return instance;
 });
+
+await initSheetwrite();
 
 assert.equal(instances_created, 1, "Core boot must not eagerly instantiate the public singleton");
 
-if (engine_name === "formulas") assert.ok(formulas.functionNames().includes("GROUPBY"));
-
-const public_store = new provider.CellStore();
+const public_store = new wasm.CellStore();
 public_store.free();
 assert.equal(instances_created, 2, "Published exports must share one lazily initialized instance");
 WebAssembly.Instance = NativeInstance;
@@ -269,6 +264,4 @@ for (const keep_history of [false, true]) {
   }
 }
 
-process.stdout.write(
-  `${JSON.stringify({ engine: engine_name, atomic: true, waitedForPage: true })}\n`,
-);
+process.stdout.write(`${JSON.stringify({ atomic: true, waitedForPage: true })}\n`);

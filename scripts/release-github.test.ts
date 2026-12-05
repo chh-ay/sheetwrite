@@ -54,7 +54,7 @@ const changelogs: Readonly<Record<string, string>> = {
     ],
   }),
   // The same text from another changeset is another entry.
-  "@sheetwrite/formulas": changelog("@sheetwrite/formulas", {
+  "@sheetwrite/queries": changelog("@sheetwrite/queries", {
     "Patch Changes": [
       entry(175, "carol", "Fix a rounding error in `ROUND`."),
       engine_start,
@@ -84,9 +84,9 @@ async function changelog_for(name: string): Promise<string> {
 }
 
 const all_names =
-  "`@sheetwrite/core`, `@sheetwrite/wasm`, `@sheetwrite/formulas`, `@sheetwrite/xlsx`, `@sheetwrite/queries`, `@sheetwrite/charts`, `@sheetwrite/formula-assist`, `@sheetwrite/react`, `@sheetwrite/vue` and `@sheetwrite/svelte`";
+  "`@sheetwrite/core`, `@sheetwrite/wasm`, `@sheetwrite/xlsx`, `@sheetwrite/queries`, `@sheetwrite/charts`, `@sheetwrite/formula-assist`, `@sheetwrite/react`, `@sheetwrite/vue` and `@sheetwrite/svelte`";
 
-const expected_notes = `All ten packages are released together at 0.5.4: ${all_names}. Update them together.
+const expected_notes = `All nine packages are released together at 0.5.4: ${all_names}. Update them together.
 
 ## All packages
 
@@ -111,9 +111,9 @@ const expected_notes = `All ten packages are released together at 0.5.4: ${all_n
 - Fix a rounding error in \`ROUND\`. (#171 by @alice)
 - Make the engine start faster. (#176 by @alice)
 
-  _Also in \`@sheetwrite/formulas\`._
+  _Also in \`@sheetwrite/queries\`._
 
-## @sheetwrite/formulas
+## @sheetwrite/queries
 
 ### Patch Changes
 
@@ -304,7 +304,7 @@ describe("version GitHub release", () => {
     const [command] = state.releaseCommands("create");
     const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
     expect(notes).toStartWith(
-      `All ten packages are released together at 0.5.4: ${all_names}. Only \`@sheetwrite/core\` has user-facing changes; the others move with it so their versions stay in step. Update them together.\n\n## @sheetwrite/core\n\n`,
+      `All nine packages are released together at 0.5.4: ${all_names}. Only \`@sheetwrite/core\` has user-facing changes; the others move with it so their versions stay in step. Update them together.\n\n## @sheetwrite/core\n\n`,
     );
   });
 
@@ -322,7 +322,7 @@ describe("version GitHub release", () => {
     const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
     expect(notes.length).toBeLessThanOrEqual(GITHUB_RELEASE_BODY_LIMIT);
     expect(notes).toStartWith(
-      `All ten packages are released together at 0.5.4: ${all_names}. Update them together.\n\n## Package changelogs\n\n`,
+      `All nine packages are released together at 0.5.4: ${all_names}. Update them together.\n\n## Package changelogs\n\n`,
     );
     expect(notes).not.toContain("A long change.");
     for (const name of PUBLISHABLE_PACKAGE_ORDER) {

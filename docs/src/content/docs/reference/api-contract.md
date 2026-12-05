@@ -16,7 +16,7 @@ Every exported subpath has one explicit classification:
 | `test-only` | Deterministic harnesses for consumers' tests; never production code. |
 | `asset` | CSS, Worker, or WASM bytes rather than a TypeScript symbol surface. |
 
-The `internal` entry points are the engine packages (`@sheetwrite/wasm`, `@sheetwrite/formulas` and `@sheetwrite/wasm/history`) and `@sheetwrite/core/codec`, which is for Sheetwrite's own codecs; no compatibility promise.
+The `internal` entry points are the engine package (`@sheetwrite/wasm` and `@sheetwrite/wasm/history`) and `@sheetwrite/core/codec`, which is for Sheetwrite's own codecs; no compatibility promise.
 
 The [generated API index](/docs/api/) lists every package entry point, its classification, and every compiler-visible export. Beside it, the repository keeps a reviewed list of export names and signature digests, which the release check compares with the build.
 
@@ -59,3 +59,4 @@ Deprecation periods start at 1.0. From 1.0, a `supported` API is marked `@deprec
 | `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | `setColumnBlockCells`, `setBlockCells` or `setSparseCells` from 0.7.2; the raw `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` | 0.7.0 |
 | `@sheetwrite/wasm` (history kernel) | Removed `DiffKernel.clearPage` and `pageLength` | Consume the returned page arrays; read the length of a page array | 0.7.0 |
 | `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `formulaToXlsx` and `formulaFromXlsx`; changed `convertXlsxFormulas` to take joined sources | `formulasToXlsx` and `formulasFromXlsx` from 0.7.2, with a list of one formula; see [Direct engine calls](/docs/start/upgrade-to-0-7-0/#direct-engine-calls) | 0.7.0 |
+| `@sheetwrite/formulas` | Removed the package | `@sheetwrite/wasm`, which computes every function and loads its families on demand; see [Upgrade to 0.8.0](/docs/start/upgrade-to-0-8-0/#remove-the-formulas-package) | 0.8.0 |

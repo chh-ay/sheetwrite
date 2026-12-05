@@ -4,6 +4,7 @@ import {
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
+import { errorMessage } from "./error-text.js";
 import {
   normalizeSheetwriteError,
   SheetwriteError,
@@ -604,7 +605,10 @@ export class SyncCoordinator {
       } else {
         throw new SyncProtocolError(
           "invalid-batch",
-          `Mutation ${clientMutationId} spans several server versions, and the persistence adapter cannot commit an atomic batch`,
+          errorMessage(
+            "sync-batch-adapter-unsupported",
+            `Mutation ${clientMutationId} spans several server versions, and the persistence adapter cannot commit an atomic batch`,
+          ),
         );
       }
 
@@ -694,7 +698,10 @@ export class SyncCoordinator {
     ) {
       throw new SyncProtocolError(
         "response-id-mismatch",
-        `Persistence response for ${response.clientMutationId} does not match requested mutation ${requested_mutation_id}`,
+        errorMessage(
+          "sync-response-mutation-mismatch",
+          `Persistence response for ${response.clientMutationId} does not match requested mutation ${requested_mutation_id}`,
+        ),
       );
     }
 
@@ -731,7 +738,10 @@ export class SyncCoordinator {
       ) {
         const error = new SyncProtocolError(
           "remote-operations-rejected",
-          `Sheetwrite sync canonical operations for ${id} were not applied`,
+          errorMessage(
+            "sync-canonical-operations-not-applied",
+            `Sheetwrite sync canonical operations for ${id} were not applied`,
+          ),
         );
         this.reject_inbound(error, response.version);
         throw error;
@@ -816,7 +826,10 @@ export class SyncCoordinator {
       this.reject_inbound(
         new SyncProtocolError(
           "future-distance-limit",
-          `Remote version ${inspected.version} exceeds the future-version distance limit`,
+          errorMessage(
+            "sync-remote-version-too-far",
+            `Remote version ${inspected.version} exceeds the future-version distance limit`,
+          ),
         ),
         inspected.version,
       );
@@ -1404,12 +1417,18 @@ export class SyncCoordinator {
     });
     if (this.destroyed) return;
     if (!Array.isArray(loaded)) {
-      throw new SyncProtocolError("invalid-operations", "Durable queue did not return an array");
+      throw new SyncProtocolError(
+        "invalid-operations",
+        errorMessage("sync-durable-queue-not-array", "Durable queue did not return an array"),
+      );
     }
     if (loaded.length > this.limits.maxPendingCommits) {
       throw new SyncProtocolError(
         "pending-count-limit",
-        "Durable queue record count exceeds the pending commit limit",
+        errorMessage(
+          "sync-durable-queue-count-limit",
+          "Durable queue record count exceeds the pending commit limit",
+        ),
       );
     }
 
@@ -1425,19 +1444,28 @@ export class SyncCoordinator {
       if (restored_operations > this.limits.maxPendingOperations) {
         throw new SyncProtocolError(
           "pending-operation-limit",
-          "Durable queue operations exceed the aggregate pending limit",
+          errorMessage(
+            "sync-durable-queue-operation-limit",
+            "Durable queue operations exceed the aggregate pending limit",
+          ),
         );
       }
       if (restored_bytes > this.limits.maxPendingEncodedBytes) {
         throw new SyncProtocolError(
           "pending-byte-limit",
-          "Durable queue bytes exceed the aggregate pending limit",
+          errorMessage(
+            "sync-durable-queue-byte-limit",
+            "Durable queue bytes exceed the aggregate pending limit",
+          ),
         );
       }
       if (mutation_ids.has(pending.clientMutationId)) {
         throw new SyncProtocolError(
           "invalid-id",
-          `Durable queue contains duplicate mutation ID ${pending.clientMutationId}`,
+          errorMessage(
+            "sync-durable-queue-duplicate-mutation",
+            `Durable queue contains duplicate mutation ID ${pending.clientMutationId}`,
+          ),
         );
       }
       mutation_ids.add(pending.clientMutationId);
@@ -1642,7 +1670,10 @@ export class SyncCoordinator {
         this.reject_inbound(
           new SyncProtocolError(
             "late-echo",
-            `Remote mutation ${mutation_id} is older than the retained acknowledgement window`,
+            errorMessage(
+              "sync-remote-mutation-late",
+              `Remote mutation ${mutation_id} is older than the retained acknowledgement window`,
+            ),
           ),
           operation.version,
           false,
@@ -1658,7 +1689,10 @@ export class SyncCoordinator {
       this.reject_inbound(
         new SyncProtocolError(
           "late-echo",
-          `Acknowledged mutation ${mutation_id} arrived at an unexpected future version`,
+          errorMessage(
+            "sync-acknowledged-mutation-future",
+            `Acknowledged mutation ${mutation_id} arrived at an unexpected future version`,
+          ),
         ),
         operation.version,
         false,
@@ -1674,7 +1708,10 @@ export class SyncCoordinator {
         this.reject_inbound(
           new SyncProtocolError(
             "future-distance-limit",
-            `Remote version ${operation.version} exceeds the future-version distance limit`,
+            errorMessage(
+              "sync-remote-version-too-far",
+              `Remote version ${operation.version} exceeds the future-version distance limit`,
+            ),
           ),
           operation.version,
         );
@@ -1719,7 +1756,10 @@ export class SyncCoordinator {
         this.reject_inbound(
           new SyncProtocolError(
             "remote-operations-rejected",
-            `Remote operation ${operation.version} was not applied by the grid`,
+            errorMessage(
+              "sync-remote-operation-not-applied",
+              `Remote operation ${operation.version} was not applied by the grid`,
+            ),
           ),
           operation.version,
         );
@@ -1756,7 +1796,10 @@ export class SyncCoordinator {
       this.reject_inbound(
         new SyncProtocolError(
           "invalid-batch",
-          `Remote version ${operation.version} does not continue an atomic batch`,
+          errorMessage(
+            "sync-remote-batch-not-continued",
+            `Remote version ${operation.version} does not continue an atomic batch`,
+          ),
         ),
         start_version,
       );
@@ -1778,7 +1821,10 @@ export class SyncCoordinator {
       this.reject_inbound(
         new SyncProtocolError(
           "batch-limit",
-          `Remote atomic batch exceeds the ${this.limits.maxBatchBytes} byte limit`,
+          errorMessage(
+            "sync-remote-batch-byte-limit",
+            `Remote atomic batch exceeds the ${this.limits.maxBatchBytes} byte limit`,
+          ),
         ),
         next.members[0]?.version ?? operation.version,
       );
@@ -1823,7 +1869,10 @@ export class SyncCoordinator {
         this.reject_inbound(
           new SyncProtocolError(
             "remote-operations-rejected",
-            `Remote atomic batch ${first.version}-${last.version} was not applied by the grid`,
+            errorMessage(
+              "sync-remote-batch-not-applied",
+              `Remote atomic batch ${first.version}-${last.version} was not applied by the grid`,
+            ),
           ),
           first.version,
         );
@@ -1855,16 +1904,22 @@ export class SyncCoordinator {
     bytes: number,
   ): SyncProtocolError | undefined {
     if (this.buffered_versions >= this.limits.maxBufferedVersions) {
-      return new SyncProtocolError("buffer-count-limit", "Inbound version count limit exceeded");
+      return new SyncProtocolError(
+        "buffer-count-limit",
+        errorMessage("sync-inbound-version-limit", "Inbound version count limit exceeded"),
+      );
     }
     if (this.buffered_operations + operation_count > this.limits.maxBufferedOperations) {
       return new SyncProtocolError(
         "buffer-operation-limit",
-        "Inbound operation count limit exceeded",
+        errorMessage("sync-inbound-operation-limit", "Inbound operation count limit exceeded"),
       );
     }
     if (this.buffered_bytes + bytes > this.limits.maxBufferedBytes) {
-      return new SyncProtocolError("buffer-byte-limit", "Inbound byte limit exceeded");
+      return new SyncProtocolError(
+        "buffer-byte-limit",
+        errorMessage("sync-inbound-byte-limit", "Inbound byte limit exceeded"),
+      );
     }
     return undefined;
   }
@@ -1938,7 +1993,10 @@ export class SyncCoordinator {
           if (recovery.length > this.limits.maxFutureVersionDistance) {
             throw new SyncProtocolError(
               "future-distance-limit",
-              "Version-gap recovery returned too many operations",
+              errorMessage(
+                "sync-gap-recovery-too-many",
+                "Version-gap recovery returned too many operations",
+              ),
             );
           }
 

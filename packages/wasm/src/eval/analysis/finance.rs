@@ -1,8 +1,9 @@
 //! Financial functions that are not part of the default engine.
 
-use super::super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator, FuncValue};
+use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
+use super::args::{integer_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {

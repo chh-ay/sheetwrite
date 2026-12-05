@@ -58,20 +58,19 @@ async function mount_figure(host: HTMLElement, params: URLSearchParams): Promise
   host.style.height = `${Number(params.get("height") ?? 720)}px`;
 
   const [
-    formulas,
     { chartsAddon: charts_addon },
     { queriesAddon: queries_addon },
     { externalLinksAddon: external_links_addon },
     history,
   ] = await Promise.all([
-    import("@sheetwrite/formulas"),
     import("@sheetwrite/charts"),
     import("@sheetwrite/queries"),
     import("@sheetwrite/core/external-links"),
     import("@sheetwrite/core/history"),
   ]);
   await initSheetwrite({
-    engine: formulas,
+    // A screenshot must never catch a formula while its family loads.
+    engine: { preload: "all" },
     addons: [charts_addon(), queries_addon(), external_links_addon(), history.historyAddon()],
   });
   const archive = await history.HistoryArchive.open({

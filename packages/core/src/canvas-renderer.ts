@@ -1,4 +1,12 @@
-import { blitScroll, paintFrame, paintFreezeDivider, sidewaysBlitSafe } from "./canvas-paint.js";
+import {
+  blitScroll,
+  paintFrame,
+  paintFreezeDivider,
+  paneDamage,
+  type PaneFrame,
+  sidewaysBlitSafe,
+} from "./canvas-paint.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type {
   CellRenderer,
@@ -27,6 +35,8 @@ export class CanvasRenderer implements Renderer {
   private last_viewport: Viewport | null = null;
   private last_dpr = 1;
   private last_sideways_safe = false;
+  /** What each pane painted last, by slot; see `paintPanes`. */
+  private readonly last_panes: PaneFrame[] = [];
 
   mount(host: HTMLElement, theme: Theme): void {
     this.theme = theme;
@@ -42,7 +52,7 @@ export class CanvasRenderer implements Renderer {
       throw new SheetwriteError(
         "unavailable",
         "create-grid",
-        "Sheetwrite: 2D canvas context is unavailable",
+        errorMessage("canvas-context-unavailable", "Sheetwrite: 2D canvas context is unavailable"),
       );
     }
     this.canvas = canvas;
@@ -52,16 +62,19 @@ export class CanvasRenderer implements Renderer {
   setLayout(layout: RenderLayout): void {
     this.layout = layout;
     this.last_viewport = null;
+    this.last_panes.length = 0;
   }
 
   setTheme(theme: Theme): void {
     this.theme = theme;
     this.last_viewport = null;
+    this.last_panes.length = 0;
   }
 
   setRenderers(renderers: ReadonlyMap<string, CellRenderer>): void {
     this.renderers = renderers;
     this.last_viewport = null;
+    this.last_panes.length = 0;
   }
 
   setViewport(viewport: Viewport): void {
@@ -110,44 +123,62 @@ export class CanvasRenderer implements Renderer {
       damage,
     );
     this.last_viewport = { ...this.viewport };
+    this.last_panes.length = 0;
     this.last_dpr = this.dpr;
     this.last_sideways_safe = sideways_safe;
   }
 
+  /**
+   * Paint one frame as clipped panes. A pane keeps its pixels when it shows
+   * what it painted last, and a split's pane that scrolled moves them and
+   * paints the strip it exposed, as a frame without panes does; frozen
+   * panes' lines overlap the panes' edges, so their panes repaint whole.
+   */
   paintPanes(panes: readonly PanePaint[], divider: { x: number | null; y: number | null }): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.layout || !this.theme) return;
+    const { ctx, canvas, layout, theme } = this;
+    if (!ctx || !canvas || !layout || !theme) return;
 
-    // Frozen frames never blit: pane boundaries make the single-body-shift
-    // assumption of `blitScroll` unsound. Invalidate its cache too.
+    // The whole-frame blit cache does not hold once panes paint.
     this.last_viewport = null;
-
-    for (const pane of panes) {
+    const can_move = divider.x === null && divider.y === null;
+    for (let slot = 0; slot < panes.length; slot++) {
+      const pane = panes[slot]!;
       const viewport: Viewport = {
-        scrollTop: pane.scrollTop,
-        scrollLeft: pane.scrollLeft,
+        scrollTop: Math.round(pane.scrollTop * this.dpr) / this.dpr,
+        scrollLeft: Math.round(pane.scrollLeft * this.dpr) / this.dpr,
         width: this.viewport.width,
         height: this.viewport.height,
+        contentRevision: this.viewport.contentRevision,
         rowTops: pane.rowTops,
         rowHeights: pane.rowHeights,
         rowNumbers: pane.rowNumbers,
         filteredRows: pane.filteredRows,
         filterHeaders: pane.filterHeaders,
       };
+      const frame: PaneFrame = {
+        viewport,
+        clip: pane.clip,
+        dpr: this.dpr,
+        sidewaysSafe: sidewaysBlitSafe(pane.view, layout),
+      };
+      const damage = paneDamage(ctx, canvas, theme, this.last_panes[slot], frame, can_move);
+      this.last_panes[slot] = frame;
+      if (damage === null) continue;
       paintFrame(
         ctx,
         pane.view,
-        this.layout,
-        this.theme,
+        layout,
+        theme,
         viewport,
         this.dpr,
         this.renderers,
-        undefined,
+        damage,
         pane.clip,
       );
     }
+    this.last_panes.length = panes.length;
 
-    paintFreezeDivider(ctx, this.theme, this.viewport, this.dpr, divider);
+    paintFreezeDivider(ctx, theme, this.viewport, this.dpr, divider);
   }
 
   destroy(): void {

@@ -34,6 +34,14 @@ pub(crate) struct ParseFeatures {
     /// stored.
     #[cfg(feature = "analysis")]
     pub(crate) lambdas: bool,
+    /// A GETPIVOTDATA call, whose formula pivot updates recalculate. Without
+    /// one, and without names, no walk of the tree looks for it.
+    #[cfg(feature = "analysis")]
+    pub(crate) pivot_data: bool,
+    /// A REGEX function call, whose literal pattern the store's formulas
+    /// share. Without one, no walk of the tree looks for patterns.
+    #[cfg(feature = "analysis")]
+    pub(crate) regex: bool,
 }
 
 /// Binary operator levels, loosest first. A comparison does not chain.
@@ -193,6 +201,24 @@ impl<'a> Parser<'a, '_> {
     fn postfix_at(&mut self, depth: usize) -> Result<Ast, String> {
         let mut value = self.unary_at(depth)?;
         #[cfg(feature = "analysis")]
+        if matches!(self.peek(), Some(Tok::LParen)) {
+            value = self.called_value_family(value, depth)?;
+        }
+        while matches!(self.peek(), Some(Tok::Op('%'))) {
+            let _ = self.next();
+            value = Ast::percent(Box::new(value));
+        }
+        Ok(value)
+    }
+
+    /// `value` called with the argument lists after it, as in
+    /// `LAMBDA(x,x+1)(2)`. Out of line: almost no formula calls a value, and
+    /// every operand of every formula passes here. The suffix keeps wasm-opt
+    /// from inlining it back (`--no-inline=*_family` in Cargo.toml).
+    #[cfg(feature = "analysis")]
+    #[cold]
+    #[inline(never)]
+    fn called_value_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
         while matches!(self.peek(), Some(Tok::LParen)) {
             let _ = self.next();
             let mut args = vec![value];
@@ -215,10 +241,6 @@ impl<'a> Parser<'a, '_> {
                 name: "$LAMBDA_CALL".into(),
                 args: args.into(),
             }));
-        }
-        while matches!(self.peek(), Some(Tok::Op('%'))) {
-            let _ = self.next();
-            value = Ast::percent(Box::new(value));
         }
         Ok(value)
     }
@@ -484,8 +506,8 @@ impl<'a> Parser<'a, '_> {
     fn call_at(&mut self, name: Cow<'a, str>, depth: usize) -> Result<Ast, String> {
         let func = lookup_func(name.as_ref());
         #[cfg(feature = "analysis")]
-        if func == Some(Func::Analysis(crate::eval::analysis::LAMBDA_ID)) {
-            self.features.lambdas = true;
+        if let Some(Func::Analysis(id)) = func {
+            self.note_analysis_call(id);
         }
         let first = self.args.len();
         if !matches!(self.peek(), Some(Tok::RParen)) {
@@ -520,6 +542,19 @@ impl<'a> Parser<'a, '_> {
                 args,
             }))
         })
+    }
+
+    /// Records the resolution steps an analysis function call needs.
+    #[cfg(feature = "analysis")]
+    const fn note_analysis_call(&mut self, id: u16) {
+        use crate::eval::analysis::{GETPIVOTDATA_ID, LAMBDA_ID};
+
+        match id {
+            LAMBDA_ID => self.features.lambdas = true,
+            GETPIVOTDATA_ID => self.features.pivot_data = true,
+            _ if crate::eval::regex_patterns::is_regex_function(id) => self.features.regex = true,
+            _ => {}
+        }
     }
 
     fn sheet_ref_at(&mut self, sheet_name: Cow<'a, str>, quoted: bool) -> Result<Ast, String> {

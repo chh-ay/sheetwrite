@@ -1,5 +1,6 @@
 import type { ClipboardController } from "./clipboard-controller.js";
 import type { DocumentController } from "./document-controller.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { ReadWindowController } from "./read-window-controller.js";
 import type { Scope } from "./scope.js";
@@ -95,7 +96,10 @@ function assert_replacement_allowed(host: DocumentReplacementHost): void {
     throw new SheetwriteError(
       "unavailable",
       "xlsx-import",
-      "Disconnect collaboration before import; import needs an editable grid-owned document without a datasource.",
+      errorMessage(
+        "replace-needs-editable-grid",
+        "Disconnect collaboration before import; import needs an editable grid-owned document without a datasource.",
+      ),
     );
   }
 }

@@ -588,8 +588,8 @@ fn call(function: Function, arguments: &[Node], operand: &dyn Fn(usize) -> Value
             Ok(value) => Value::Bool(!value),
             Err(error) => Value::Error(error),
         },
-        Function::And => all_truths(arguments.len(), &argument, true),
-        Function::Or => all_truths(arguments.len(), &argument, false),
+        Function::And => all_truths(arguments.len(), argument, true),
+        Function::Or => all_truths(arguments.len(), argument, false),
         Function::Abs => map_number(argument(0), f64::abs),
         Function::Int => map_number(argument(0), f64::floor),
         Function::Sqrt => match number_of(&argument(0)) {
@@ -601,21 +601,23 @@ fn call(function: Function, arguments: &[Node], operand: &dyn Fn(usize) -> Value
         Function::Round => round_with(&argument(0), &argument(1), Rounding::Nearest),
         Function::RoundDown => round_with(&argument(0), &argument(1), Rounding::Toward),
         Function::RoundUp => round_with(&argument(0), &argument(1), Rounding::Away),
-        Function::Sum => over_numbers(arguments.len(), &argument, |numbers| numbers.iter().sum()),
-        Function::Average => over_numbers(arguments.len(), &argument, |numbers| {
+        Function::Sum => over_numbers(arguments.len(), argument, |numbers| numbers.iter().sum()),
+        Function::Average => over_numbers(arguments.len(), argument, |numbers| {
             numbers.iter().sum::<f64>() / numbers.len() as f64
         }),
-        Function::Max => over_numbers(arguments.len(), &argument, |numbers| {
+        Function::Max => over_numbers(arguments.len(), argument, |numbers| {
             numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max)
         }),
-        Function::Min => over_numbers(arguments.len(), &argument, |numbers| {
+        Function::Min => over_numbers(arguments.len(), argument, |numbers| {
             numbers.iter().copied().fold(f64::INFINITY, f64::min)
         }),
     }
 }
 
-/// AND (`all` true) or OR of the arguments' truth values.
-fn all_truths(count: usize, argument: &dyn Fn(usize) -> Value, all: bool) -> Value {
+/// AND (`all` true) or OR of the arguments' truth values. `argument` is generic, not
+/// `dyn`: a closure called through the function table would be an engine-split root
+/// and keep the calculated-field evaluator in the primary module.
+fn all_truths(count: usize, argument: impl Fn(usize) -> Value, all: bool) -> Value {
     for index in 0..count {
         match truth(&argument(index)) {
             Ok(value) if value != all => return Value::Bool(value),
@@ -628,7 +630,7 @@ fn all_truths(count: usize, argument: &dyn Fn(usize) -> Value, all: bool) -> Val
 
 fn over_numbers(
     count: usize,
-    argument: &dyn Fn(usize) -> Value,
+    argument: impl Fn(usize) -> Value,
     fold: impl FnOnce(&[f64]) -> f64,
 ) -> Value {
     let numbers: Result<Vec<f64>, FormulaError> = (0..count)

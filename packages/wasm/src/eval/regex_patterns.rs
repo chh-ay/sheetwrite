@@ -156,20 +156,13 @@ impl PatternIndex {
     }
 }
 
-const fn is_regex_function(id: u16) -> bool {
+/// Whether the analysis function `id` is a REGEX function, whose literal
+/// pattern the store's formulas share. The parser records such a call, so
+/// installing other formulas skips the pattern walk.
+pub(crate) const fn is_regex_function(id: u16) -> bool {
     use super::analysis::{REGEXEXTRACT_ID, REGEXREPLACE_ID, REGEXTEST_ID};
 
     matches!(id, REGEXTEST_ID | REGEXREPLACE_ID | REGEXEXTRACT_ID)
-}
-
-/// Whether formula source text may call a REGEX function, so installing other
-/// formulas skips the pattern walk.
-pub(crate) fn may_call_regex(source: &str) -> bool {
-    const NAME_PREFIX: &[u8] = b"REGEX";
-    source
-        .as_bytes()
-        .windows(NAME_PREFIX.len())
-        .any(|window| window.eq_ignore_ascii_case(NAME_PREFIX))
 }
 
 /// `regex-lite` folds case for ASCII only, so a case-insensitive pattern with

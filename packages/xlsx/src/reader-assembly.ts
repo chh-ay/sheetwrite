@@ -18,7 +18,6 @@ import {
   claimSidecarSheets,
   uniqueSheetId,
   restoredDashboard,
-  reconcileConditionalFormats,
   reconcileHyperlinks,
 } from "./reader-sidecar.js";
 import type { ParsedSheet } from "./reader-types.js";
@@ -348,13 +347,13 @@ export function buildWorkbookSheets(
     }));
     const notes = source.hasComments ? native_notes : (structuredClone(meta?.notes) ?? []);
     const hyperlinks = snapshot_hyperlinks(source, meta, id, order, sheet_ids, context);
-    const native_conditional_formats = reconcileConditionalFormats(
-      source.conditionalFormats.map((rule) => ({
-        ...structuredClone(rule),
-        range: { ...structuredClone(rule.range), sheet: id },
-      })),
-      meta?.conditionalFormats,
-    );
+    const native_conditional_formats = source.conditionalFormats.map((rule) => ({
+      ...structuredClone(rule),
+      range: { ...structuredClone(rule.range), sheet: id },
+      ...(rule.ranges
+        ? { ranges: rule.ranges.map((range) => ({ ...structuredClone(range), sheet: id })) }
+        : {}),
+    }));
     const conditional_formats = source.hasConditionalFormatting
       ? native_conditional_formats
       : (structuredClone(meta?.conditionalFormats) ?? []);

@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use crate::cells::{payload_num, payload_str_id};
 use crate::sheet::SheetData;
 use crate::types::{
-    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_FORMULA,
+    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR,
     KIND_NUMBER, KIND_STRING,
 };
 
@@ -34,7 +34,8 @@ pub(super) fn cached_formula_value(
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_EMPTY => Value::Blank,
         KIND_NUMBER => Value::number(payload_num(payload)),
-        KIND_FORMULA => unreachable!("calculated error was not accompanied by error metadata"),
+        // A calculated error is stored as `KIND_ERROR` with its slot (#1460).
+        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => unreachable!("unsupported calculated scalar kind: {kind}"),
     }
 }

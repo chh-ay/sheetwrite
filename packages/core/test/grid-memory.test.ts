@@ -90,8 +90,8 @@ function scroll_to(host: HTMLElement, top: number): void {
   scroller.dispatchEvent(new Event("scroll"));
 }
 
-function string_cache_entries(grid: GridImpl): number {
-  const snapshot = grid.getRuntimeResourceSnapshot("scroll", "settled");
+async function string_cache_entries(grid: GridImpl): Promise<number> {
+  const snapshot = await grid.getRuntimeResourceSnapshot("scroll", "settled");
   const owner = snapshot.jsOwners.find((entry) => entry.owner === "js.window.string-cache");
   if (!owner) throw new Error("the window string cache reports no owner entry");
 
@@ -106,7 +106,7 @@ function overlay_divs(host: HTMLElement): HTMLElement[] {
 }
 
 describe("Grid.trimMemory", () => {
-  it("drops rebuildable caches and keeps document data and the drawn text", () => {
+  it("drops rebuildable caches and keeps document data and the drawn text", async () => {
     const workbook = formatted_workbook();
     const store = new SheetwriteStore(workbook, makeColumnarData(ROWS));
     const host = mount_host();
@@ -118,7 +118,7 @@ describe("Grid.trimMemory", () => {
     scroll_to(host, 1_000 * 28);
     const drawn_before = [...drawn_text];
     const snapshot_before = JSON.stringify(store.exportSnapshot());
-    const cached_strings_before = string_cache_entries(grid);
+    const cached_strings_before = await string_cache_entries(grid);
     const number_text_before = getNumberFormatResourceStatsForTest().numberTextEntries;
 
     drawn_text = [];
@@ -130,7 +130,7 @@ describe("Grid.trimMemory", () => {
     expect(JSON.stringify(store.exportSnapshot())).toBe(snapshot_before);
     // Only the strings of the window painted after the trim are cached again.
     expect(cached_strings_before).toBeGreaterThan(1_000);
-    expect(string_cache_entries(grid)).toBeLessThan(cached_strings_before / 10);
+    expect(await string_cache_entries(grid)).toBeLessThan(cached_strings_before / 10);
     expect(number_text_before).toBeGreaterThan(100);
     expect(getNumberFormatResourceStatsForTest().numberTextEntries).toBeLessThan(
       number_text_before / 2,

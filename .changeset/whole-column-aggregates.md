@@ -1,6 +1,5 @@
 ---
 "@sheetwrite/wasm": patch
-"@sheetwrite/formulas": patch
 "@sheetwrite/core": patch
 ---
 
