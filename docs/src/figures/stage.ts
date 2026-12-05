@@ -2,13 +2,13 @@ import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
 import "../styles/tokens.css";
 import {
-  dashboardsAddon,
   type Grid,
   type GridPresentation,
   initSheetwrite,
   type Workbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import type { HistoryArchive } from "@sheetwrite/core/history";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 

@@ -1,14 +1,15 @@
-// The dashboards add-on: a dashboard sheet shows its items, and Insert ›
-// Dashboard adds dashboards and KPI cards. Dashboard sheets themselves are
-// document data, so snapshots, sync, undo, XLSX and `actions.newDashboard()`
-// work without it; only the view and these commands need it.
+// `@sheetwrite/core/dashboards`: the dashboards add-on. A dashboard sheet
+// shows its items, and Insert › Dashboard adds dashboards and KPI cards.
+// Dashboard sheets themselves are document data, so snapshots, sync, undo,
+// XLSX and `actions.newDashboard()` work without it; only the view and these
+// commands need it. A page that does not import this entry carries none of it.
 
-import { GridImpl } from "../grid.js";
-import { loadPanels } from "../panels/panel-loader.js";
-import { registerCommandSet } from "../ribbon/command-sets.js";
-import type { CommandSet } from "../ribbon/command-spec.js";
-import type { SheetwriteAddon } from "../types/addon.js";
-import { activeSheetIsDashboard, attachDashboardView } from "./dashboard-loader.js";
+import { activeSheetIsDashboard, attachDashboardView } from "./dashboard/dashboard-loader.js";
+import { GridImpl } from "./grid.js";
+import { loadPanels } from "./panels/panel-loader.js";
+import { registerCommandSet } from "./ribbon/command-sets.js";
+import type { CommandSet } from "./ribbon/command-spec.js";
+import type { SheetwriteAddon } from "./types/addon.js";
 
 /** Insert › Dashboard, after Charts. */
 const DASHBOARD_COMMANDS: CommandSet = {

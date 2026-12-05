@@ -26,8 +26,6 @@ export {
 
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 
-export { dashboardsAddon } from "./dashboard/dashboards-addon.js";
-
 export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
 
 export { shortDateFormat } from "./general-entry.js";

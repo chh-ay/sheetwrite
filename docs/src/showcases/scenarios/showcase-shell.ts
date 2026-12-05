@@ -1,10 +1,10 @@
 import {
-  dashboardsAddon,
   initSheetwrite,
   type Grid,
   type GridOptions,
   type InitSheetwriteOptions,
 } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";

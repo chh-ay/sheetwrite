@@ -341,11 +341,13 @@ export function showChart(host: HTMLElement, view: ChartView) {
 ## Dashboards come with an add-on
 
 The dashboard view and the **Insert › Dashboard** commands (New Dashboard and
-KPI Card) are the dashboards add-on, so a page that shows no dashboards no
-longer carries them. Install it to keep dashboards as they were:
+KPI Card) are the dashboards add-on, exported from `@sheetwrite/core/dashboards`,
+so a page that shows no dashboards no longer carries them. Install it to keep
+dashboards as they were:
 
 ```ts compile title="Install the dashboards add-on"
-import { dashboardsAddon, initSheetwrite } from "@sheetwrite/core";
+import { initSheetwrite } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 
 await initSheetwrite({ addons: [dashboardsAddon()] });
 ```

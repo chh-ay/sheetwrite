@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { dashboardsAddon } from "../src/dashboard/dashboards-addon.js";
+import { dashboardsAddon } from "../src/dashboards.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { renderControl } from "../src/ribbon/ribbon-controls.js";
 import { chromePlaceholder } from "../src/ribbon/ribbon-metrics.js";

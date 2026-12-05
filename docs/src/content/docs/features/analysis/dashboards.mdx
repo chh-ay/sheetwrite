@@ -36,10 +36,11 @@ A dashboard is a sheet of the workbook with `kind: "dashboard"`. It has a tab, a
 
 ## Install the add-on
 
-The dashboard view and the **Insert › Dashboard** commands come with the dashboards add-on. Install it with the engine; grids created afterwards show their dashboards:
+The dashboard view and the **Insert › Dashboard** commands come with the dashboards add-on, from `@sheetwrite/core/dashboards`. Install it with the engine; grids created afterwards show their dashboards:
 
 ```ts compile title="Install the dashboards add-on"
-import { dashboardsAddon, initSheetwrite } from "@sheetwrite/core";
+import { initSheetwrite } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 
 await initSheetwrite({ addons: [dashboardsAddon()] });
 ```

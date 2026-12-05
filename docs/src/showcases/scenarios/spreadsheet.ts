@@ -1,5 +1,4 @@
 import {
-  dashboardsAddon,
   initSheetwrite,
   type CellStyle,
   type DocumentOp,
@@ -8,6 +7,7 @@ import {
   type Theme,
   type Workbook,
 } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 import type { QuerySession } from "@sheetwrite/queries";
 

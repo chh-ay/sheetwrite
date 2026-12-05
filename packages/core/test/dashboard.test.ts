@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { dashboardsAddon } from "../src/dashboards.js";
 import {
   createGridFromSnapshot,
-  dashboardsAddon,
   type DashboardItem,
   type DocumentOp,
   type Grid,

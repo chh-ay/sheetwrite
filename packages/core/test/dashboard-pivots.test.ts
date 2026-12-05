@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { dashboardPivotResult } from "../src/dashboard/dashboard-view.js";
+import { dashboardsAddon } from "../src/dashboards.js";
 import {
   createGridFromSnapshot,
-  dashboardsAddon,
   type DashboardExport,
   type Grid,
   initSheetwrite,
