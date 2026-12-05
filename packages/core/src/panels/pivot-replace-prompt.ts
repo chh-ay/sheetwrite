@@ -70,8 +70,8 @@ export async function confirmPivotPlacement(
     return false;
   }
   // The grid's load of the dialog code keeps it in one chunk in every bundler.
-  const { confirmDialog } = await code.dialogs();
-  const replace = await confirmDialog(host, {
+  const { confirmDialog: confirm_dialog } = await code.dialogs();
+  const replace = await confirm_dialog(host, {
     title: PROMPT_TITLE,
     message: `There's already data in ${absolute_reference(sheet.name, range)}. Do you want to replace it?`,
   }).result;
