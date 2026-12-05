@@ -9,8 +9,8 @@
 // checked here. Add a command together with the feature it runs.
 
 import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
-import { chartsInstalled } from "../chart-renderer.js";
 import { isDashboard } from "../dashboard.js";
 import {
   ACCOUNTING_FORMAT,

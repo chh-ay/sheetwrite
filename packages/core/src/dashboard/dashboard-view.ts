@@ -6,7 +6,7 @@
 
 import { LOADING_VALUE } from "../canvas-paint.js";
 import { cellScalarToText } from "../cell-input.js";
-import { createChartRenderer } from "../chart-renderer.js";
+import { createChartRenderer } from "../chart-backend.js";
 import { setPivotChartViews } from "../charts-live.js";
 import { formatNumber } from "../number-format.js";
 import { pivotsAvailable } from "../panels/panel-loader.js";

@@ -1,8 +1,7 @@
 // The add-on registry. `initSheetwrite` loads this module only when a host
 // installs add-ons, so a page without add-ons carries none of it.
 
-import { setChartViewProviderFactory } from "./chart-backend.js";
-import { setChartRendererFactory } from "./chart-renderer.js";
+import { setChartRendererFactory, setChartViewProviderFactory } from "./chart-backend.js";
 import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
