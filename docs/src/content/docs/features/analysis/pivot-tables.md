@@ -167,10 +167,9 @@ the source fields, each with a checkbox, above the **Filters**, **Columns**,
 
 ## Summarize Values By
 
-Each value field summarizes its source field with one of Excel's functions
-([Change the summary function](https://support.microsoft.com/en-us/excel/change-the-summary-function-or-custom-calculation-for-a-field-in-a-pivottable)).
-Choose it in **Summarize Values By** in the PivotTable menu of a value, or in
-**Value Field Settings…**:
+Each value field summarizes its source field with one of Excel's functions,
+its `aggregation`
+([Change the summary function](https://support.microsoft.com/en-us/excel/change-the-summary-function-or-custom-calculation-for-a-field-in-a-pivottable)):
 
 | Excel | `aggregation` | Caption |
 | --- | --- | --- |
@@ -192,6 +191,11 @@ StdDev and Var are the sample forms and StdDevp and Varp the population forms,
 as the worksheet functions of the same names. Distinct Count needs a data
 model in Excel; Sheetwrite offers it on every pivot. A pivot with a model
 source can also show a measure.
+
+**Summarize Values By** in the PivotTable menu of a value, and **Value Field
+Settings…**, offer Sum, Count, Average, Max, Min, Count Numbers and Distinct
+Count. Product, StdDev, StdDevp, Var and Varp are set in the definition, and
+come in from Excel files.
 
 **Value Field Settings…** sets the field's **Custom Name**, its
 **Summarize value field by** function, and its **Number Format**, which opens

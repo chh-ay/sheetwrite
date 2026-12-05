@@ -117,7 +117,7 @@ export function AnalysisStage(props: AnalysisStageProps) {
             label="Rearrange the pivot"
           />
           <ShowcaseAction
-            hint={`Under the chart, pick ${props.dipRegion} in the quarterly mix's Region filter: each quarter shows as a share of the channel's revenue.`}
+            hint={`On the Quarterly mix sheet, pick ${props.dipRegion} in the Region filter: each quarter shows as a share of the channel's revenue.`}
             label="Filter the quarterly mix"
           />
           <ShowcaseAction

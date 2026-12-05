@@ -28,16 +28,18 @@ import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/
 
 // The analysis showcase: one orders sheet, a pivot of revenue by month and
 // region on a summary sheet, and a PivotChart of that pivot. An edit to an
-// order moves the pivot, and the pivot moves the chart. Under the chart, a
-// second pivot shows each channel's revenue by quarter as Excel users build
-// one: dates grouped into years and quarters, % of Column Total, a Region
-// report filter and the tabular layout.
+// order moves the pivot, and the pivot moves the chart. A Quarterly mix sheet
+// holds a second pivot as Excel users build one, with its own PivotChart:
+// dates grouped into years and quarters, % of Column Total, a Region report
+// filter and the tabular layout.
 
 export const ORDERS_SHEET = "orders";
 export const SUMMARY_SHEET = "summary";
+export const MIX_SHEET = "mix";
 export const PIVOT_ID = "revenue-by-month";
 export const CHART_ID = "revenue-trend";
 export const MIX_PIVOT_ID = "quarterly-mix";
+export const MIX_CHART_ID = "quarterly-mix-chart";
 
 /** Orders columns in sheet order; the index of each is its pivot field index. */
 const ORDER_COLUMNS = [
@@ -89,11 +91,11 @@ const SUMMARY_COLUMN_LABELS_WIDTH = 112;
 const CHART_GAP_PX = 12;
 const CHART_WIDTH = 400;
 const CHART_HEIGHT = 340;
-/**
- * The quarterly mix starts two rows under the chart, at the chart's left
- * column: its report filter row, a blank row, then the report.
- */
-const MIX_ANCHOR = { row: 17, col: 6 } as const;
+/** The quarterly mix sheet: its pivot from A1, as Excel places report filters, and its chart beside it. */
+const MIX_ROWS = 24;
+const MIX_COLUMNS = 14;
+const MIX_COLUMN_WIDTH = 96;
+const MIX_CHART_WIDTH = 440;
 
 /** The date serial of an ISO `YYYY-MM-DD` date, or of the first day of a `YYYY-MM` month. */
 function iso_serial(iso: string): number {
@@ -157,6 +159,17 @@ export function analysisWorkbook(orders: StoryOrders): Workbook {
           ...(index === 0 ? {} : { numberFormat: REVENUE_FORMAT }),
         })),
       },
+      {
+        id: MIX_SHEET,
+        name: "Quarterly mix",
+        rowCount: MIX_ROWS,
+        columns: Array.from({ length: MIX_COLUMNS }, (_, index) => ({
+          key: `c${index}`,
+          header: "",
+          width: MIX_COLUMN_WIDTH,
+          type: index < 2 ? ("text" as const) : ("general" as const),
+        })),
+      },
     ],
   };
 }
@@ -202,7 +215,7 @@ export function quarterlyMixPivot(orders: StoryOrders): PivotDefinition {
         end: { row: last_row, col: ORDER_COLUMNS.length - 1 },
       },
     },
-    anchor: MIX_ANCHOR,
+    anchor: { row: 0, col: 0 },
     groups: [
       { field: DATE_FIELD, name: "Year", dates: { by: "years" } },
       { field: DATE_FIELD, name: "Quarter", dates: { by: "quarters" } },
@@ -246,6 +259,26 @@ export function revenueChart(result: PivotResultView): ChartDefinition {
     },
     series: [],
     pivot: PIVOT_ID,
+  };
+}
+
+/** A column PivotChart of the quarterly mix: one series per channel, on a percentage axis. */
+export function mixChart(result: PivotResultView): ChartDefinition {
+  return {
+    id: MIX_CHART_ID,
+    kind: "column",
+    title: "Each channel's revenue by quarter",
+    legend: "bottom",
+    anchor: {
+      row: result.anchor.row,
+      col: result.anchor.col + result.cols,
+      offsetX: CHART_GAP_PX,
+      offsetY: 0,
+      width: MIX_CHART_WIDTH,
+      height: CHART_HEIGHT,
+    },
+    series: [],
+    pivot: MIX_PIVOT_ID,
   };
 }
 
@@ -344,7 +377,14 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     }
 
     require_applied(grid.setChart(revenueChart(result), SUMMARY_SHEET), "The revenue chart");
-    require_applied(grid.setPivot(quarterlyMixPivot(orders), SUMMARY_SHEET), "The quarterly mix");
+    require_applied(grid.setPivot(quarterlyMixPivot(orders), MIX_SHEET), "The quarterly mix");
+    const mix = grid.getPivotResult(MIX_SHEET, MIX_PIVOT_ID);
+    if (mix?.status !== "ok") {
+      throw new Error(
+        `The quarterly mix did not compute: ${mix?.error ?? mix?.status ?? "missing"}`,
+      );
+    }
+    require_applied(grid.setChart(mixChart(mix), MIX_SHEET), "The quarterly mix chart");
     dip_order = firstDipOrder(orders);
     grid.setActiveSheet(SUMMARY_SHEET);
     // Start in the empty column between the pivot and the chart: a cell inside
