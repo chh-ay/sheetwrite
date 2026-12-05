@@ -1800,6 +1800,8 @@ mod tests {
             ("=LAMBDA(x,IF(ISOMITTED(x),1,2))(A10)", 2.0),
             ("=LAMBDA(x,SUM(x))(A1:C2)", 21.0),
             ("=LAMBDA(self,n,IF(n=0,1,n*self(self,n-1)))(LAMBDA(self,n,IF(n=0,1,n*self(self,n-1))),6)", 720.0),
+            // `%` after the call applies to its result.
+            ("=LAMBDA(x,x*200)(3)%", 6.0),
         ];
         for (formula, expected) in cases {
             assert_eq!(number(formula), expected, "{formula}");
