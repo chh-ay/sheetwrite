@@ -192,6 +192,16 @@ function copy_sheet(
   for (const chart of sheet.charts ?? []) {
     if (chart.pivot !== undefined) chart.pivot = pivots.get(chart.pivot) ?? chart.pivot;
   }
+  // Slicers take new IDs and names and follow the copied pivots, as Excel's
+  // copy of a sheet filters its own PivotTables.
+  const placed = workbook.sheets.flatMap((candidate) => candidate.slicers ?? []);
+  const slicer_ids = new Set(placed.map((slicer) => slicer.id));
+  const slicer_names = new Set(placed.map((slicer) => slicer.name));
+  for (const slicer of sheet.slicers ?? []) {
+    slicer.id = next_free(`${slicer.id}-`, slicer_ids, (id) => id);
+    slicer.name = next_free(`${slicer.name} `, slicer_names, (name) => name);
+    slicer.pivots = slicer.pivots.map((pivot) => pivots.get(pivot) ?? pivot);
+  }
 
   const names: NamedRangeSnapshot[] = [];
   for (const name of workbook.namedRanges ?? []) {

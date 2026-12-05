@@ -201,6 +201,7 @@ export interface RowBridgeMetadataDelta<
     | "query"
     | "chart"
     | "pivot"
+    | "slicer"
     | "dashboard";
 }
 
@@ -986,6 +987,10 @@ export class RowBridge<
       case "setPivot":
       case "removePivot":
         return this.metadata(transaction, operation, "pivot");
+
+      case "setSlicer":
+      case "removeSlicer":
+        return this.metadata(transaction, operation, "slicer");
 
       default:
         return assert_never(operation);

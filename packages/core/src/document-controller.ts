@@ -1015,6 +1015,17 @@ export class DocumentController {
         );
       }
 
+      case "setSlicer":
+      case "removeSlicer": {
+        const id = patch.op === "setSlicer" ? patch.slicer.id : patch.id;
+        const previous = this.sheet_by_id(patch.sheet)?.slicers?.find((entry) => entry.id === id);
+        return entry_inverse(
+          previous,
+          (slicer) => ({ op: "setSlicer", sheet: patch.sheet, slicer: structuredClone(slicer) }),
+          patch.op === "setSlicer" ? { op: "removeSlicer", sheet: patch.sheet, id } : null,
+        );
+      }
+
       case "setValidationRule":
       case "removeValidationRule": {
         const id = patch.op === "setValidationRule" ? patch.rule.id : patch.id;
@@ -1498,9 +1509,10 @@ export class DocumentController {
   }
 
   /**
-   * Pre-edit definitions of every chart a structural edit of `sheet` may rewrite,
-   * set back after the structure is restored so undo returns them exactly.
-   * `includeOwned` false skips charts anchored on `sheet`, which its snapshot carries.
+   * Pre-edit definitions of every chart a structural edit of `sheet` may
+   * rewrite, and of the slicers and timelines anchored on it, set back after
+   * the structure is restored so undo returns them exactly. `includeOwned`
+   * false skips the objects anchored on `sheet`, which its snapshot carries.
    */
   private chart_restores(
     sheet: SheetId,
@@ -1508,13 +1520,15 @@ export class DocumentController {
   ): readonly DocumentOp[] {
     const restores: DocumentOp[] = [];
     for (const owner of this.options.store.getWorkbook().sheets) {
-      const charts = owner.charts;
-      if (!charts || (!include_owned && owner.id === sheet)) continue;
-
-      for (const chart of charts) {
+      if (!include_owned && owner.id === sheet) continue;
+      for (const chart of owner.charts ?? []) {
         if (chartTouchesSheet(chart, owner.id, sheet)) {
           restores.push({ op: "setChart", sheet: owner.id, chart: cloneChartDefinition(chart) });
         }
+      }
+      if (owner.id !== sheet) continue;
+      for (const slicer of owner.slicers ?? []) {
+        restores.push({ op: "setSlicer", sheet, slicer: structuredClone(slicer) });
       }
     }
     return restores;
@@ -1583,6 +1597,7 @@ export class DocumentController {
       tables: structuredClone(sheet.tables),
       charts: sheet.charts?.map(cloneChartDefinition),
       pivots: sheet.pivots?.map(clonePivot),
+      slicers: structuredClone(sheet.slicers),
       cells:
         cells.length === 0
           ? []

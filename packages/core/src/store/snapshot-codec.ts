@@ -99,6 +99,7 @@ export function decodeWorkbookSnapshot(
         tables: cloneJsonValue(source.tables),
         charts: cloneJsonValue(source.charts),
         pivots: cloneJsonValue(source.pivots),
+        slicers: cloneJsonValue(source.slicers),
       };
     }),
   };
@@ -205,6 +206,7 @@ export class StoreSnapshotCodec {
         ...(sheet.tables?.length ? { tables: cloneJsonValue(sheet.tables) } : {}),
         ...(sheet.charts?.length ? { charts: cloneJsonValue(sheet.charts) } : {}),
         ...(sheet.pivots?.length ? { pivots: cloneJsonValue(sheet.pivots) } : {}),
+        ...(sheet.slicers?.length ? { slicers: cloneJsonValue(sheet.slicers) } : {}),
         cells:
           cells.length > 0
             ? [

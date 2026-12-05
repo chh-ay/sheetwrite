@@ -133,6 +133,13 @@ interface Grid {
   removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
   selectChart(id: string | null, sheet?: SheetId): void;
   getSelectedChart(): ChartRef | null;
+  getSlicers(sheet?: SheetId): readonly SheetSlicer[];
+  setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
+  removeSlicer(id: string): ApplyTransactionResult;
+  setSlicerSelection(
+    id: string,
+    selection: readonly CellScalar[] | { start: number; end: number } | null,
+  ): ApplyTransactionResult;
   exportCsv(filename: string): void;
   exportXlsx(filename: string): Promise<void>;
   importWorkbook(
