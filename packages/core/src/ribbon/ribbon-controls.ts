@@ -11,6 +11,7 @@ import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import { isKeyboardAction } from "../keymap.js";
 import { drillsDown, showInSurface } from "../menu-surface.js";
+import { menuRow, SUBMENU_HOVER_MS } from "../menu.js";
 import { selectionCell } from "../selection.js";
 import type { Grid, GridCommandName, GridCommandState, IconOverrides } from "../types/grid.js";
 import {
@@ -218,9 +219,6 @@ function render_button(spec: RibbonButtonSpec, context: RibbonContext): RibbonCo
   };
 }
 
-/** Delay before a hovered row opens its submenu, as the context menu waits (context-menu.ts). */
-const SUBMENU_HOVER_MS = 120;
-
 /**
  * A `role="menu"` surface. A command row runs once and closes the menu; a
  * submenu row opens its list on a click, ArrowRight or a hover, and
@@ -253,26 +251,25 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
     });
   };
   for (const entry of items) {
-    const item = h("button", {
-      type: "button",
-      className: "sheetwrite-row",
-      role: "menuitem",
-      tabIndex: -1,
-      title: entry.description,
-      "data-key-tip": entry.keyTip,
+    const item = menuRow("button", {
+      label: entry.label,
+      icon:
+        entry.icon === undefined || entry.thumbnail !== undefined
+          ? undefined
+          : iconNode(entry.icon, context.icons),
+      submenu: entry.items !== undefined,
     });
+    if (entry.description !== undefined) item.title = entry.description;
+    if (entry.keyTip !== undefined) item.dataset.keyTip = entry.keyTip;
     if (entry.thumbnail !== undefined) {
-      item.append(
+      item.prepend(
         h(
           "span",
           { className: "sheetwrite-ribbon-thumbnail", "aria-hidden": "true" },
           entry.thumbnail(),
         ),
       );
-    } else if (entry.icon !== undefined) {
-      item.append(iconSlot(entry.icon, context.icons));
     }
-    item.append(buttonLabel(entry.label));
     item.addEventListener("mousedown", keep_focus);
     if (entry.items === undefined) {
       const run = entry.run;
@@ -283,11 +280,6 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
         if (!keyboard) context.focusGrid();
       });
     } else {
-      item.setAttribute("aria-haspopup", "menu");
-      item.setAttribute("aria-expanded", "false");
-      const arrow = chevron();
-      arrow.dataset.direction = "end";
-      item.appendChild(arrow);
       item.addEventListener("click", (event) => open_submenu(item, entry, from_keyboard(event)));
       item.addEventListener("keydown", (event) => {
         if (event.key !== "ArrowRight") return;
@@ -455,16 +447,8 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
     const list = h("div", { id: list_id });
     const current = input.value;
     for (const value of spec.options) {
-      const option = h(
-        "div",
-        {
-          className: "sheetwrite-row",
-          role: "option",
-          "aria-selected": String(value === current),
-          tabIndex: -1,
-        },
-        buttonLabel(value),
-      );
+      const option = menuRow("div", { label: value, role: "option" });
+      option.setAttribute("aria-selected", String(value === current));
       // `inherit` is not valid inside a family list, so fall back to a generic.
       if (spec.previewFont) option.style.fontFamily = `"${value}", system-ui, sans-serif`;
       list.append(option);

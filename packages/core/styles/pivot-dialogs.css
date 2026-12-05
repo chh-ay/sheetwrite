@@ -38,8 +38,9 @@
   font-weight: 600;
 }
 
-/* Field Settings: compact form and subtotals at the top, under the outline
-   form choice they belong to, as Excel indents them. */
+/* An option under the choice it belongs to, as Excel indents them: Field
+   Settings' compact form and subtotals at the top under outline form, and
+   the Sort dialog's "by" lists under Ascending and Descending. */
 .sheetwrite-pivot-suboption {
-  padding-inline-start: calc(var(--sheetwrite-control-height) * 0.75);
+  margin-inline-start: calc(var(--sheetwrite-control-height) * 0.75);
 }

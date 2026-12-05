@@ -1377,6 +1377,18 @@ export class GridImpl implements Grid {
         const { chooseShowDetailField: choose } = await import("./panels/pivot-show-detail.js");
         return this.lifetime.closed ? null : choose(this, fields);
       },
+      grouping: (sheet, id, field) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openGrouping: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, field);
+        }),
+      calculatedField: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openCalculatedField: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      fieldSort: (sheet, id, axis, field, column) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSort: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, axis, field, column);
+        }),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));

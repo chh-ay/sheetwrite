@@ -38,11 +38,13 @@ import { namePanel } from "./name-panel.js";
 import { rejectionMessage } from "./panel-dom.js";
 import {
   editPivotCell,
+  groupPivotSelectionAt,
   type PivotFieldListHooks,
   pivotDataFormula,
   pivotDoubleClick,
   pivotMenuItems,
   togglePivotItemAt,
+  ungroupPivotAt,
 } from "./pivot-actions.js";
 import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
@@ -148,7 +150,13 @@ export function pivotCellDoubleClick(grid: Grid, cell: CellAddress): void {
   pivotDoubleClick(grid, cell, FIELD_LIST);
 }
 
-export { editPivotCell, pivotDataFormula, togglePivotItemAt };
+export {
+  editPivotCell,
+  groupPivotSelectionAt,
+  pivotDataFormula,
+  togglePivotItemAt,
+  ungroupPivotAt,
+};
 
 /** Where Excel puts a pivot on a new sheet: A3, which leaves room for filters above it. */
 const NEW_SHEET_ANCHOR = { row: 2, col: 0 };

@@ -6,6 +6,8 @@
 
 import { h } from "../dom.js";
 import { dialogHostOf } from "../grid-dialogs.js";
+import { listStep } from "../list-step.js";
+import { menuRow } from "../menu.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -574,11 +576,7 @@ export class Ribbon {
     const menu = h("div");
     this.tabs.forEach((tab, index) => {
       if (tab.hidden || tab.dataset.overflow === undefined) return;
-      const item = h(
-        "button",
-        { type: "button", className: "sheetwrite-row", role: "menuitem", tabIndex: -1 },
-        buttonLabel(tab.textContent ?? ""),
-      );
+      const item = menuRow("button", { label: tab.textContent ?? "" });
       item.addEventListener("mousedown", (event) => event.preventDefault());
       item.addEventListener("click", (event) => {
         this.popup.closeAll(false);
@@ -704,15 +702,11 @@ export class Ribbon {
     if (index === -1) return;
     // Arrows and Home/End move among the tabs shown now, wrapping at the ends.
     const shown = this.tabs.flatMap((tab, tab_index) => (tab.hidden ? [] : [tab_index]));
-    const position = shown.indexOf(index);
-    const count = shown.length;
-    const targets: Record<string, number | undefined> = {
-      ArrowRight: shown[(position + 1) % count],
-      ArrowLeft: shown[(position + count - 1) % count],
-      Home: shown[0],
-      End: shown[count - 1],
-    };
-    const next = targets[event.key];
+    const step = listStep(event.key, shown.indexOf(index), shown.length, {
+      wrap: true,
+      orientation: "horizontal",
+    });
+    const next = step === null ? undefined : shown[step];
     if (next === undefined) return;
     event.preventDefault();
     this.select_tab(next, true);

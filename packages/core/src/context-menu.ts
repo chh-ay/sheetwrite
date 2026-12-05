@@ -4,6 +4,7 @@ import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
 import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
+import { menuRow, SUBMENU_HOVER_MS } from "./menu.js";
 import { pivotHoldsCell, pivotMenuAt, pivotMenuLoad } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellAddress } from "./types/coordinates.js";
@@ -218,8 +219,6 @@ function visible_items(
   return normalized;
 }
 
-/** Delay before a hovered row opens its submenu, so a diagonal move toward an open submenu does not swap it. */
-const SUBMENU_HOVER_MS = 120;
 /** How far a submenu overlaps its parent, so the pointer crosses without a gap. */
 const SUBMENU_OVERLAP_PX = 2;
 /** The class that lays the root menu out as the touch action bar (context-menu.css). */
@@ -546,47 +545,38 @@ export class ContextMenu {
     context: ContextMenuContext,
   ): HTMLDivElement {
     const action = item.action;
-    const row = h("div", {
-      className: "sheetwrite-row sheetwrite-context-menu-item",
-      role: "menuitem",
-      tabIndex: -1,
-      "data-context-menu-item": (item.id ?? action) || null,
-    });
     const key = action ?? item.id ?? item.label ?? "item";
     const feedback = actionFeedbackFor(this.grid);
     const pending = feedback?.isRunning(key) ?? false;
-
     const is_disabled =
       pending ||
       (typeof item.disabled === "function" ? item.disabled(context) : item.disabled === true);
+    // Separators never reach here (fill draws them); the guard narrows the type.
+    const built_in = action === "separator" ? undefined : action;
+    const checked = typeof item.checked === "function" ? item.checked(context) : item.checked;
+    const icon_name =
+      item.icon ?? (built_in === undefined ? undefined : BUILT_IN_COMMANDS[built_in].icon);
+    const text = item.label ?? (built_in ? BUILT_IN_COMMANDS[built_in].label : "");
+    const children = item.items;
+    // Every row keeps the icon column, so labels line up with or without a
+    // glyph. An option row shows a check mark there when it is on, as Excel's.
+    const row = menuRow("div", {
+      label: pending ? `Running ${text}…` : text,
+      role: checked === undefined ? "menuitem" : "menuitemcheckbox",
+      icon: checked === undefined && icon_name ? iconNode(icon_name, this.config.icons) : null,
+      submenu: children !== undefined,
+      className: "sheetwrite-context-menu-item",
+    });
+    const row_id = item.id ?? action;
+    if (row_id) row.dataset.contextMenuItem = row_id;
+    if (checked !== undefined) row.setAttribute("aria-checked", String(checked));
+    if (pending) row.setAttribute("aria-busy", "true");
     if (is_disabled) {
       row.classList.add("sheetwrite-context-menu-item-disabled");
       row.setAttribute("aria-disabled", "true");
     }
 
-    // Separators never reach here (fill draws them); the guard narrows the type.
-    const built_in = action === "separator" ? undefined : action;
-
-    // Every row keeps the icon column, so labels line up with or without a
-    // glyph. An option row shows a check mark there when it is on, as Excel's.
-    const icon_slot = h("span", { className: "sheetwrite-icon-slot", "aria-hidden": "true" });
-    const checked = typeof item.checked === "function" ? item.checked(context) : item.checked;
-    const icon_name =
-      item.icon ?? (built_in === undefined ? undefined : BUILT_IN_COMMANDS[built_in].icon);
-    if (checked !== undefined) {
-      row.setAttribute("role", "menuitemcheckbox");
-      row.setAttribute("aria-checked", String(checked));
-    } else if (icon_name) {
-      icon_slot.append(iconNode(icon_name, this.config.icons));
-    }
-    row.append(icon_slot);
-
-    const text = item.label ?? (built_in ? BUILT_IN_COMMANDS[built_in].label : "");
-    if (pending) row.setAttribute("aria-busy", "true");
-    row.append(h("span", "sheetwrite-label", pending ? `Running ${text}…` : text));
-
     const binding: RowBinding = { menu, row, context, isDisabled: is_disabled };
-    const children = item.items;
     if (children !== undefined) this.bind_submenu_row(binding, children);
     else this.bind_action_row(binding, item, key, feedback);
 
@@ -611,38 +601,19 @@ export class ContextMenu {
 
   /** The drill-down submenu's first row: "‹ Back", which shows its parent menu again. */
   private render_back_row(level: number): HTMLDivElement {
-    const row = h(
-      "div",
-      {
-        className: "sheetwrite-row sheetwrite-context-menu-item sheetwrite-context-menu-back",
-        role: "menuitem",
-        tabIndex: -1,
-      },
-      h(
-        "span",
-        { className: "sheetwrite-icon-slot", "aria-hidden": "true" },
-        h("span", { className: "sheetwrite-chevron", "data-direction": "start" }),
-      ),
-      h("span", "sheetwrite-label", "Back"),
-    );
+    const row = menuRow("div", {
+      label: "Back",
+      icon: h("span", { className: "sheetwrite-chevron", "data-direction": "start" }),
+      className: "sheetwrite-context-menu-item sheetwrite-context-menu-back",
+    });
 
     row.addEventListener("click", () => this.back_to_parent(level));
     return row;
   }
 
-  /** Adds the submenu arrow; a click opens `children` (`open_submenu`). */
+  /** A click on a submenu row opens `children` (`open_submenu`). */
   private bind_submenu_row(binding: RowBinding, children: readonly ContextMenuItem[]): void {
     const { menu, row, context, isDisabled: is_disabled } = binding;
-    row.setAttribute("aria-haspopup", "menu");
-    row.setAttribute("aria-expanded", "false");
-    row.append(
-      h("span", {
-        className: "sheetwrite-chevron",
-        "data-direction": "end",
-        "aria-hidden": "true",
-      }),
-    );
-
     row.addEventListener("click", () => {
       if (!is_disabled) this.open_submenu(menu, row, children, context);
     });

@@ -6,6 +6,7 @@
 
 import type { RecommendedInsert } from "./panels/pivot-dialogs.js";
 import type { ShowDetailField } from "./panels/pivot-show-detail.js";
+import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Grid } from "./types/grid.js";
 import type { PivotSource } from "./types/pivot.js";
@@ -27,6 +28,21 @@ export interface GridPivotDialogs {
   recommended(of: PivotSource | undefined, insert: RecommendedInsert): void;
   /** Show Detail: the field chosen among `fields`, or null for Cancel. */
   showDetail(fields: readonly ShowDetailField[]): Promise<number | null>;
+  /** The Grouping dialog for row or column field `field`: dates or numbers. */
+  grouping(sheet: SheetId, id: string, field: number): void;
+  /** Analyze › Fields, Items, & Sets › Calculated Field…: Insert Calculated Field. */
+  calculatedField(sheet: SheetId, id: string): void;
+  /**
+   * Sort › More Sort Options…: the Sort (field) dialog for field `field` on
+   * `axis`; `column` names the other axis's items a value sort reads.
+   */
+  fieldSort(
+    sheet: SheetId,
+    id: string,
+    axis: "rows" | "columns",
+    field: number,
+    column?: readonly CellScalar[],
+  ): void;
 }
 
 const dialogs = new WeakMap<Grid, GridPivotDialogs>();
