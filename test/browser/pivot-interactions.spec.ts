@@ -142,3 +142,31 @@ test("collapses and expands an outer item from its +/- button", async ({ page })
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect.poll(collapsed).toBe(0);
 });
+
+test("a double-click on an innermost item opens Show Detail, which adds the chosen field under it", async ({
+  page,
+}) => {
+  await page.goto("/showcases/analysis/");
+  await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
+    timeout: 30_000,
+  });
+  await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
+  const value = await first_value(page);
+  // The month label left of the first value: the innermost row field.
+  const label = await point_of(page, value.row, value.col - 1);
+  await page.mouse.dblclick(label.x, label.y);
+
+  const dialog = page.getByRole("dialog", { name: "Show Detail" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("option", { name: "Product" }).click();
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (sheet) => window.__sheetwriteAnalysisGrid?.getPivots(sheet)[0]?.rows.length ?? 0,
+        SUMMARY,
+      ),
+    )
+    .toBe(2);
+});

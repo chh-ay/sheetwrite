@@ -1374,6 +1374,10 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, of, insert);
           },
         ),
+      showDetail: async (fields) => {
+        const { chooseShowDetailField: choose } = await import("./panels/pivot-show-detail.js");
+        return this.lifetime.closed ? null : choose(this, fields);
+      },
       grouping: (sheet, id, field) =>
         this.load_command(import("./panels/pivot-dialogs.js"), ({ openGrouping: open }) => {
           if (!this.lifetime.closed) void open(this, sheet, id, field);

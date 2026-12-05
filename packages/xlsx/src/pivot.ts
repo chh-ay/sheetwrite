@@ -865,6 +865,7 @@ function pivot_from_xml(
   }
 
   const sort: PivotSort[] = [];
+  const manual_orders = new Map<number, CellScalar[]>();
   for (const [axis, axis_fields_of, other] of [
     ["rows", rows, columns],
     ["columns", columns, rows],
@@ -882,22 +883,21 @@ function pivot_from_xml(
       } else if (sort_type === "descending") {
         sort.push({ axis, field: model_field(field), descending: true });
       } else if (sort_type === undefined || sort_type === "manual") {
-        // A definition cannot keep a custom item order. Only accept Excel's
-        // manual order when it already agrees with the ascending default.
+        // Excel's manual order is the order of the field's items; one that
+        // agrees with the ascending default needs no item order.
         const items = xmlChildren(xmlChild(pivot_field, "items") ?? pivot_field, "item").filter(
           (item) => xmlAttribute(item, "t") === undefined,
         );
-        let previous: CellScalar | undefined;
+        const keys: CellScalar[] = [];
+        let ascending = true;
         for (const item of items) {
           const current = item_key(field, xmlAttribute(item, "x"));
-          if (
-            current === undefined ||
-            (previous !== undefined && compare_scalars(previous, current) > 0)
-          ) {
-            return "it uses a manual item order";
-          }
-          previous = current;
+          if (current === undefined) return "its item order names an item it does not have";
+          const previous = keys.at(-1);
+          if (previous !== undefined && compare_scalars(previous, current) > 0) ascending = false;
+          keys.push(current);
         }
+        if (!ascending) manual_orders.set(field, keys);
       }
     }
   }
@@ -960,6 +960,7 @@ function pivot_from_xml(
       setting(field).pageBreakAfter = true;
     }
   }
+  for (const [field, order] of manual_orders) setting(field).itemOrder = order;
   // Field Settings in axis order: rows, columns, then report filters.
   const field_settings = [...new Set([...axis_fields, ...pages])].flatMap(
     (field) => settings.get(field) ?? [],
@@ -2025,6 +2026,12 @@ function pivot_table_xml(
   const settings_of = new Map(
     (pivot.fields ?? []).map((settings) => [cache_of(settings.field), settings] as const),
   );
+  // A field's sort replaces its manual order, as the engine reads them.
+  const sorted_fields = new Set((pivot.sort ?? []).map((entry) => cache_of(entry.field)));
+  const manual_of = (field: number): readonly CellScalar[] | undefined => {
+    const order = settings_of.get(field)?.itemOrder;
+    return order && order.length > 0 && !sorted_fields.has(field) ? order : undefined;
+  };
   const compact = (pivot.layout ?? "compact") === "compact";
   const form_of = (field: number): PivotLayout =>
     settings_of.get(field)?.layout ?? pivot.layout ?? "compact";
@@ -2140,7 +2147,10 @@ function pivot_table_xml(
       form === "tabular" ? ' compact="0" outline="0"' : form === "outline" ? ' compact="0"' : "",
       page_set.has(field) && filter ? ' multipleItemSelectionAllowed="1"' : "",
       ' showAll="0"',
-      on_axis ? ` sortType="${sort?.descending ? "descending" : "ascending"}"` : "",
+      // A manual item order is Excel's default sort type, manual, so it writes none.
+      on_axis && !manual_of(field)
+        ? ` sortType="${sort?.descending ? "descending" : "ascending"}"`
+        : "",
       on_axis && !subtotal_of(field) ? ' defaultSubtotal="0"' : "",
       on_axis && !top_of(field) ? ' subtotalTop="0"' : "",
       (settings?.blankRowAfter ?? (pivot.blankRows === true && rows.has(field)))
@@ -2166,7 +2176,8 @@ function pivot_table_xml(
     const with_default = subtotal_of(field) || page_set.has(field);
     const collapsed = pivot.collapsed?.find((entry) => cache_of(entry.field) === field);
     xml.append(`<pivotField${attributes}><items count="${items.length + Number(with_default)}">`);
-    for (const [index, item] of items.entries()) {
+    for (const index of item_order(items, manual_of(field))) {
+      const item = items[index] ?? null;
       const hidden = keep !== undefined && !keep.has(item);
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
@@ -2278,6 +2289,25 @@ export interface PivotWriteInput {
    * fields of the slicers connected to it, whose items index the cache's.
    */
   readonly itemizedFields?: ReadonlyMap<string, ReadonlySet<number>>;
+}
+
+/**
+ * The indices of a field's cache `items` in its manual `order`: the listed
+ * items first, in that order, then the rest as the cache lists them.
+ */
+function item_order(
+  items: readonly CellScalar[],
+  order: readonly CellScalar[] | undefined,
+): number[] {
+  const all = items.map((_, index) => index);
+  if (order === undefined) return all;
+  const listed = new Set(
+    order.flatMap((entry) => {
+      const at = items.findIndex((item) => samePivotItem(item, entry));
+      return at < 0 ? [] : [at];
+    }),
+  );
+  return [...listed, ...all.filter((at) => !listed.has(at))];
 }
 
 /**

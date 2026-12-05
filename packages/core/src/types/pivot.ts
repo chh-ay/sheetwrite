@@ -266,6 +266,13 @@ export interface PivotFieldSettings {
   blankRowAfter?: boolean;
   /** "Insert page break after each item": kept and saved; no effect on screen. */
   pageBreakAfter?: boolean;
+  /**
+   * Excel's manual item order: the items in this order, ahead of those the
+   * list leaves out, which follow in label order. Typing an item's name over
+   * another item's label moves it there. A `sort` entry of the field
+   * replaces it, as sorting does in Excel.
+   */
+  itemOrder?: CellScalar[];
 }
 
 /** A custom caption for one item of a field, as typing over an item label sets it. */

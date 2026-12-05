@@ -125,6 +125,26 @@ impl Collapsed {
     }
 }
 
+/// Excel's manual item order of one axis field (an item moved by typing its
+/// name over another's label): the listed items in this order, ahead of
+/// the items the list leaves out, which keep their label order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ItemOrder {
+    pub(crate) field: usize,
+    pub(crate) items: Vec<Value>,
+}
+
+impl ItemOrder {
+    /// The place of the item labelled `label`: its position in the list,
+    /// or after every listed item.
+    pub(crate) fn rank(&self, label: &Value) -> usize {
+        self.items
+            .iter()
+            .position(|item| same_item(item, label))
+            .unwrap_or(self.items.len())
+    }
+}
+
 /// Whether `item`, a definition's value, names the group labelled `label`.
 fn same_item(item: &Value, label: &Value) -> bool {
     key_part(item).is_ok() && compare_group_values(item, label).is_eq()
@@ -159,6 +179,8 @@ pub(crate) struct OutputOptions {
     pub(crate) field_names: Vec<(usize, String)>,
     pub(crate) item_names: Vec<ItemName>,
     pub(crate) collapsed: Vec<Collapsed>,
+    /// Manual item orders of axis fields that have no sort.
+    pub(crate) item_orders: Vec<ItemOrder>,
 }
 
 impl OutputOptions {
@@ -192,6 +214,7 @@ impl OutputOptions {
             field_names: Vec::new(),
             item_names: Vec::new(),
             collapsed: Vec::new(),
+            item_orders: Vec::new(),
         }
     }
 
@@ -224,6 +247,12 @@ impl OutputOptions {
                 .collapsed
                 .iter()
                 .map(|collapsed| collapsed.items.capacity() * size_of::<Value>())
+                .sum::<usize>()
+            + self.item_orders.capacity() * size_of::<ItemOrder>()
+            + self
+                .item_orders
+                .iter()
+                .map(|order| order.items.capacity() * size_of::<Value>())
                 .sum::<usize>()
     }
 }
@@ -884,6 +913,12 @@ impl PivotCache {
             } else {
                 &definition.column_descending
             },
+            fields: if on_rows {
+                &definition.rows
+            } else {
+                &definition.columns
+            },
+            manual: &definition.options.item_orders,
             sort,
         }
     }

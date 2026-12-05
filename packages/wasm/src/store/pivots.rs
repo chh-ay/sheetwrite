@@ -25,9 +25,9 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, CellArea, CellPath, Collapsed, ItemName, LabelFilter, LevelOptions,
-    OutputOptions, PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue,
-    ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    source_fields, Aggregation, CellArea, CellPath, Collapsed, ItemName, ItemOrder, LabelFilter,
+    LevelOptions, OutputOptions, PivotCache, PivotDefinition, PivotFilter, PivotLayout,
+    PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::pivot_calc::CalculatedField;
 use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
@@ -109,6 +109,8 @@ const BASE_ITEM_NEXT: u32 = 3;
 const FIELD_NAME_NUMBERS: usize = 2;
 const ITEM_NAME_NUMBERS: usize = 4;
 const COLLAPSED_NUMBERS: usize = 3;
+/// Numbers of a manual item order before its items: field and item count.
+const ITEM_ORDER_NUMBERS: usize = 2;
 /// `pivotQuery`'s questions: what a cell is, Show Details' rows, +/- buttons.
 const QUERY_CELL_PATH: u32 = 0;
 const QUERY_DETAIL_ROWS: u32 = 1;
@@ -272,7 +274,8 @@ impl Payload<'_> {
     /// emptyText, errorText, rowCaption, columnCaption,
     /// ...rowLevels, ...columnLevels, nFieldNames, ...(field, name),
     /// nItemNames, ...(field, kind, payload, name), nCollapsed, ...(field,
-    /// all, nItems, ...(kind, payload))]`, one level per row and column
+    /// all, nItems, ...(kind, payload)), nOrders, ...(field, nItems,
+    /// ...(kind, payload))]`, one level per row and column
     /// field (see [`LevelOptions::from_bits`]).
     /// A payload that ends before them, as core sends a last pivot with
     /// Excel's defaults, takes compact form with subtotals at the top.
@@ -299,6 +302,7 @@ impl Payload<'_> {
         }
         let item_names = self.item_names()?;
         let collapsed = self.collapsed()?;
+        let item_orders = self.item_orders()?;
 
         Some(OutputOptions {
             row_levels,
@@ -315,6 +319,7 @@ impl Payload<'_> {
             field_names,
             item_names,
             collapsed,
+            item_orders,
         })
     }
 
@@ -344,6 +349,21 @@ impl Payload<'_> {
             collapsed.push(Collapsed { field, all, items });
         }
         Some(collapsed)
+    }
+
+    /// The output options' manual item orders: `nOrders, ...(field,
+    /// nItems, ...(kind, payload))`.
+    fn item_orders(&mut self) -> Option<Vec<ItemOrder>> {
+        let mut orders = Vec::new();
+        for _ in 0..self.count(ITEM_ORDER_NUMBERS)? {
+            let field = self.index()? as usize;
+            let mut items = Vec::new();
+            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
+                items.push(self.filter_value()?);
+            }
+            orders.push(ItemOrder { field, items });
+        }
+        Some(orders)
     }
 
     fn source(&mut self) -> Option<SourceRef> {
