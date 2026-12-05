@@ -1,4 +1,4 @@
-import { createChartRenderer } from "./chart-backend.js";
+import { chartsInstalled, createChartRenderer } from "./chart-backend.js";
 import { CHART_KIND_LABELS } from "./chart-definition.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
@@ -320,29 +320,6 @@ export class ObjectLayer {
     frame.setAttribute("aria-roledescription", "chart");
     frame.setAttribute("aria-current", "false");
 
-    // iOS opens no menu on a long press, so on a touch screen the selected
-    // chart shows its Edit chart command, as Excel mobile shows a toolbar on
-    // a selected chart; styles show it for a coarse pointer only.
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "sheetwrite-button sheetwrite-object-edit";
-    edit.tabIndex = -1;
-    edit.append(iconNode("chart", this.options.icons()), "Edit chart");
-    frame.appendChild(edit);
-
-    // Excel's Chart Elements button (+) beside a selected chart; styles show
-    // it on the selected frame of an editable grid only.
-    const elements = document.createElement("button");
-    elements.type = "button";
-    elements.className = "sheetwrite-button sheetwrite-object-elements";
-    elements.tabIndex = -1;
-    elements.title = "Chart Elements";
-    elements.setAttribute("aria-label", "Chart Elements");
-    elements.setAttribute("aria-haspopup", "dialog");
-    elements.setAttribute("aria-expanded", "false");
-    elements.append(iconNode("chartElements", this.options.icons()));
-    frame.appendChild(elements);
-
     // Charts paint in document order, so a later chart covers an earlier one.
     this.panes["bottom-right"].appendChild(frame);
     checkStylePart(frame, "charts", "The chart");
@@ -361,7 +338,39 @@ export class ObjectLayer {
       copies: null,
     };
     this.update(entry, chart);
-    // A press on the button is not a move of the chart or a tap on it.
+    // Without the charts add-on a chart is a frame with its title, and its
+    // editing tools come with the add-on.
+    if (chartsInstalled()) this.add_chart_tools(frame, entry);
+    this.listen(frame, entry);
+    frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
+    return entry;
+  }
+
+  /** The Edit chart and Chart Elements buttons of a chart's frame. */
+  private add_chart_tools(frame: HTMLDivElement, entry: ObjectEntry): void {
+    // iOS opens no menu on a long press, so on a touch screen the selected
+    // chart shows its Edit chart command, as Excel mobile shows a toolbar on
+    // a selected chart; styles show it for a coarse pointer only.
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "sheetwrite-button sheetwrite-object-edit";
+    edit.tabIndex = -1;
+    edit.append(iconNode("chart", this.options.icons()), "Edit chart");
+
+    // Excel's Chart Elements button (+) beside a selected chart; styles show
+    // it on the selected frame of an editable grid only.
+    const elements = document.createElement("button");
+    elements.type = "button";
+    elements.className = "sheetwrite-button sheetwrite-object-elements";
+    elements.tabIndex = -1;
+    elements.title = "Chart Elements";
+    elements.setAttribute("aria-label", "Chart Elements");
+    elements.setAttribute("aria-haspopup", "dialog");
+    elements.setAttribute("aria-expanded", "false");
+    elements.append(iconNode("chartElements", this.options.icons()));
+    frame.append(edit, elements);
+
+    // A press on a button is not a move of the chart or a tap on it.
     edit.addEventListener("pointerdown", (event) => event.stopPropagation());
     edit.addEventListener("click", () => this.activate(entry));
     elements.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -372,9 +381,6 @@ export class ObjectLayer {
         elements,
       );
     });
-    this.listen(frame, entry);
-    frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
-    return entry;
   }
 
   /** Draw `chart` into `host` with the registered renderer, else a frame with its title. */

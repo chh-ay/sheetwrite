@@ -5,6 +5,7 @@
 // dialogs are a chunk of their own (panels/pivot-dialogs.ts), loaded on the
 // first command that opens one.
 
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import {
   loadPanels,
@@ -203,7 +204,8 @@ const clear: RibbonMenuSpec = {
 
 /**
  * Insert › PivotChart and Analyze › PivotChart: on a dashboard with a pivot,
- * or with the active cell in a worksheet pivot, a chart over that pivot.
+ * or with the active cell in a worksheet pivot, a chart over that pivot. It
+ * comes with the charts add-on, as Insert › Chart does.
  */
 export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSpec => {
   const insert_of = (kind: (typeof CHART_KINDS)[number]["kind"]) => async (grid: Grid) =>
@@ -217,7 +219,7 @@ export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSp
     large: true,
     run: insert_of("column"),
     items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_of(kind) })),
-    available,
+    available: (grid) => chartsInstalled() && available(grid),
   };
 };
 

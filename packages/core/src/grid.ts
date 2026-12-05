@@ -32,6 +32,7 @@ import {
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
+import { chartsInstalled } from "./chart-backend.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
@@ -5287,7 +5288,8 @@ export class GridImpl implements Grid {
 
   /**
    * A chart's right-click menu. Edit chart does what Enter does; a read-only
-   * grid can open the chart's panel but not delete the chart.
+   * grid can open the chart's panel but not delete the chart. Edit chart and
+   * Format Chart Area come with the charts add-on.
    */
   private chart_menu_items(chart: ChartRef): ContextMenuItem[] {
     return [
@@ -5295,6 +5297,7 @@ export class GridImpl implements Grid {
         id: "editChart",
         label: "Edit chart",
         icon: "chart",
+        visible: chartsInstalled,
         onClick: () => {
           for (const fn of this.listeners["chart-activate"]) fn(chart);
         },
@@ -5303,7 +5306,7 @@ export class GridImpl implements Grid {
         id: "formatChartArea",
         label: "Format Chart Area…",
         icon: "formatChartArea",
-        visible: () => !this.read_only,
+        visible: () => chartsInstalled() && !this.read_only,
         onClick: () => showFormatChart(this, chart),
       },
       { action: "separator" },

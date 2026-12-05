@@ -9,6 +9,7 @@
 // checked here. Add a command together with the feature it runs.
 
 import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import {
@@ -434,7 +435,8 @@ function workbook_table_count(grid: Grid): number {
 
 /**
  * Excel's Insert › Charts: the face inserts a column chart, as Excel's
- * Recommended Charts usually does for a table, and the menu picks a kind.
+ * Recommended Charts usually does for a table, and the menu picks a kind. It
+ * shows with the charts add-on, which draws the chart.
  */
 const chart: RibbonMenuSpec = {
   kind: "menu",
@@ -445,6 +447,7 @@ const chart: RibbonMenuSpec = {
   large: true,
   run: insert_chart_of("column"),
   items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_chart_of(kind) })),
+  available: chartsInstalled,
 };
 
 /**

@@ -5,6 +5,7 @@
 // or a cell selected in a pivot's output. A grid that never does any of
 // these never fetches it.
 
+import { chartsInstalled } from "../chart-backend.js";
 import { Scope } from "../scope.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -326,10 +327,12 @@ export function attachPanelTriggers(grid: Grid, icons?: IconOverrides): () => vo
     return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
   };
 
+  // The chart panel comes with the charts add-on; without it, a chart is a frame with its title.
   state.lifetime.add(
-    grid.on("chart-activate", (ref: ChartRef) =>
-      requestPanel(grid, (controller) => controller.openChartPanel(grid, ref)),
-    ),
+    grid.on("chart-activate", (ref: ChartRef) => {
+      if (chartsInstalled())
+        requestPanel(grid, (controller) => controller.openChartPanel(grid, ref));
+    }),
   );
   state.lifetime.add(grid.on("chart-select", (ref) => state.controller?.followChart(grid, ref)));
   state.lifetime.add(grid.on("change", () => outputs.clear()));
