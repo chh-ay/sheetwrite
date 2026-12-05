@@ -10,8 +10,7 @@
 
 import { colToA1 } from "../a1.js";
 import { isDashboard } from "../dashboard.js";
-import { alertDialog, confirmDialog } from "../dialog.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { dialogCodeOf, dialogHostOf, gridAlert } from "../grid-dialogs.js";
 import { pivotFitHostOf } from "../pivot-fit.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { rangesIntersect } from "../store/ranges.js";
@@ -51,8 +50,9 @@ export async function confirmPivotPlacement(
 ): Promise<boolean> {
   const engine = storeEngine(grid.store);
   const host = dialogHostOf(grid);
+  const code = dialogCodeOf(grid);
   const history = pivotFitHostOf(grid);
-  if (engine === null || host === undefined || history === undefined) return false;
+  if (engine === null || !host || !code || history === undefined) return false;
   const sheet = grid.store
     .getWorkbook()
     .sheets.find((candidate) => candidate.pivots?.some((pivot) => pivot.id === pivotId));
@@ -65,10 +65,12 @@ export async function confirmPivotPlacement(
     .pivotOutputs(sheet.id)
     .some((output) => output.id !== pivotId && rangesIntersect(output.range, range));
   if (covered) {
-    await alertDialog(host, { title: PROMPT_TITLE, message: PIVOT_OVERLAP_MESSAGE });
     if (join !== null) history.revertLast(join);
+    gridAlert(grid, PROMPT_TITLE, PIVOT_OVERLAP_MESSAGE);
     return false;
   }
+  // The grid's load of the dialog code keeps it in one chunk in every bundler.
+  const { confirmDialog } = await code.dialogs();
   const replace = await confirmDialog(host, {
     title: PROMPT_TITLE,
     message: `There's already data in ${absolute_reference(sheet.name, range)}. Do you want to replace it?`,

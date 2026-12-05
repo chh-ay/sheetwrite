@@ -1,5 +1,5 @@
 import type { dialogCheckbox, dialogField, dialogListbox, dialogTextBox } from "./dialog-fields.js";
-import type { DialogHost, openDialog } from "./dialog.js";
+import type { confirmDialog, DialogHost, openDialog } from "./dialog.js";
 import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
@@ -56,6 +56,7 @@ export function gridAlert(grid: Grid, title: string, message: string): void {
 /** What a lazy chunk's own dialogs use of the dialog code (`dialog.ts`). */
 export interface DialogCode {
   readonly openDialog: typeof openDialog;
+  readonly confirmDialog: typeof confirmDialog;
 }
 
 /** What they use of the controls dialogs share (`dialog-fields.ts`). */
