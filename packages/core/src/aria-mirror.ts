@@ -238,11 +238,11 @@ export class AriaMirror {
   }
 
   /**
-   * Capture the painted window; `flush` writes it. With frozen panes the
-   * window is several reads (`views`): the frozen rows and columns and the
-   * scrolled cells. The mirror holds them all, as the screen shows them, so
-   * a frozen header row or column stays in the accessibility tree however
-   * far the cells scroll.
+   * Capture the painted window; `flush` writes it. With panes the window is
+   * several reads (`views`): the frozen rows and columns or a split's panes,
+   * and the scrolled cells. The mirror holds them all, as the screen shows
+   * them, so a frozen header row or column stays in the accessibility tree
+   * however far the cells scroll.
    */
   update(views: readonly VisibleWindowView[]): void {
     const focus = this.focus_cell();
@@ -312,7 +312,7 @@ export class AriaMirror {
             column_index,
           );
         } else {
-          // The first view that read this cell; panes do not overlap.
+          // The first view that read this cell; a split's panes can both hold it, with one value.
           for (let view_index = 0; view_index < n_views; view_index++) {
             const view = views[view_index];
             const view_col = this.view_cols[column_index * n_views + view_index] ?? -1;
@@ -345,11 +345,11 @@ export class AriaMirror {
   }
 
   /**
-   * The frozen panes' rows and columns with the scrolled ones, ascending: the
-   * union of the views' row ranges into `row_keys`, and of their sorted
-   * columns into `cols`, with `view_cols` holding each view's index of each
-   * column (-1: none), column-major. At most four views, so each step scans
-   * them all.
+   * The panes' rows and columns, ascending: the union of the views' row
+   * ranges into `row_keys`, and of their sorted columns into `cols`, with
+   * `view_cols` holding each view's index of each column (-1: none),
+   * column-major. A split's views can overlap. At most four views, so each
+   * step scans them all.
    */
   private merge_panes(views: readonly VisibleWindowView[]): void {
     this.row_keys.length = 0;

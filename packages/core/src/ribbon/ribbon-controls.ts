@@ -9,7 +9,7 @@ import { dropdown } from "../dropdown.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import { isKeyboardAction } from "../keymap.js";
-import { showInSurface } from "../menu-surface.js";
+import { drillsDown, showInSurface } from "../menu-surface.js";
 import { selectionCell } from "../selection.js";
 import type { Grid, GridCommandName, GridCommandState, IconOverrides } from "../types/grid.js";
 import {
@@ -27,6 +27,7 @@ import {
   type RibbonMenuItem,
   type RibbonMenuSpec,
   type RibbonPlacementSpec,
+  type RibbonSubmenuItem,
 } from "./command-spec.js";
 import { pivotInsertForm } from "./pivot-insert-form.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon-colors.js";
@@ -224,9 +225,40 @@ function render_button(spec: RibbonButtonSpec, context: RibbonContext): RibbonCo
   };
 }
 
-/** A `role="menu"` surface whose items run once and close the menu. */
+/** Delay before a hovered row opens its submenu, as the context menu waits (context-menu.ts). */
+const SUBMENU_HOVER_MS = 120;
+
+/**
+ * A `role="menu"` surface. A command row runs once and closes the menu; a
+ * submenu row opens its list on a click, ArrowRight or a hover, and
+ * ArrowLeft in the list goes back to the row.
+ */
 function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext): HTMLElement {
   const menu = document.createElement("div");
+  // The submenu row whose list is open, so hovering another row closes it.
+  let open_row: HTMLElement | null = null;
+  let hover_timer = 0;
+  const open_submenu = (row: HTMLElement, entry: RibbonSubmenuItem, focus: boolean): void => {
+    if (context.popup.isOpen(row)) {
+      if (focus) context.popup.focusFirst(row);
+      return;
+    }
+    open_row = row;
+    const list = menu_surface(entry.items, context);
+    list.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      context.popup.closeFrom(row, true);
+    });
+    context.popup.open(row, list, {
+      role: "menu",
+      label: entry.label,
+      focus,
+      drillIn: true,
+      beside: true,
+    });
+  };
   for (const entry of items) {
     const item = document.createElement("button");
     item.type = "button";
@@ -235,14 +267,49 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
     item.tabIndex = -1;
     if (entry.description !== undefined) item.title = entry.description;
     if (entry.keyTip !== undefined) item.dataset.keyTip = entry.keyTip;
-    if (entry.icon !== undefined) item.appendChild(iconSlot(entry.icon, context.icons));
+    if (entry.thumbnail !== undefined) {
+      const slot = document.createElement("span");
+      slot.className = "sheetwrite-ribbon-thumbnail";
+      slot.setAttribute("aria-hidden", "true");
+      slot.appendChild(entry.thumbnail());
+      item.appendChild(slot);
+    } else if (entry.icon !== undefined) {
+      item.appendChild(iconSlot(entry.icon, context.icons));
+    }
     item.appendChild(row_label(entry.label));
     item.addEventListener("mousedown", keep_focus);
-    item.addEventListener("click", (event) => {
-      const keyboard = from_keyboard(event);
-      context.popup.closeAll(keyboard);
-      context.run(entry.label, () => entry.run(context.grid));
-      if (!keyboard) context.focusGrid();
+    if (entry.items === undefined) {
+      const run = entry.run;
+      item.addEventListener("click", (event) => {
+        const keyboard = from_keyboard(event);
+        context.popup.closeAll(keyboard);
+        context.run(entry.label, () => run(context.grid));
+        if (!keyboard) context.focusGrid();
+      });
+    } else {
+      item.setAttribute("aria-haspopup", "menu");
+      item.setAttribute("aria-expanded", "false");
+      const arrow = chevron();
+      arrow.dataset.direction = "end";
+      item.appendChild(arrow);
+      item.addEventListener("click", (event) => open_submenu(item, entry, from_keyboard(event)));
+      item.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight") return;
+        event.preventDefault();
+        event.stopPropagation();
+        open_submenu(item, entry, true);
+      });
+    }
+    // A hover opens a submenu row's list and closes another row's, as in
+    // Excel; a phone or touch screen moves through the menu by taps only.
+    item.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "mouse" || drillsDown()) return;
+      window.clearTimeout(hover_timer);
+      hover_timer = window.setTimeout(() => {
+        if (!menu.isConnected) return;
+        if (entry.items !== undefined) open_submenu(item, entry, false);
+        else if (open_row !== null) context.popup.closeFrom(open_row, false);
+      }, SUBMENU_HOVER_MS);
     });
     menu.appendChild(item);
   }

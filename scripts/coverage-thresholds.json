@@ -121,6 +121,10 @@
       "reason": "Real keyboard input over the laid-out ribbon is covered by test/browser/key-tips.spec.ts"
     },
     {
+      "path": "packages/core/src/split-bars.ts",
+      "reason": "Real pointer drags, wheel input and pane presses over a laid-out split are covered by test/browser/split-panes.spec.ts"
+    },
+    {
       "path": "packages/queries/engine/src/lib.rs",
       "reason": "Module wiring only; query behavior is covered through crate contract tests"
     },

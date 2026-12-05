@@ -380,15 +380,16 @@ it("paints Excel's default PivotTable style: an accent header row, bold subtotal
       { ...plain, bold: true, fill, bottom: line },
       { ...plain, bold: true, fill, bottom: line },
     ],
-    // A date and its subtotal, then its regions one level in.
+    // A date and its subtotal after its +/- button, then its regions one
+    // level in, where the date's label starts.
     [
-      { ...plain, bold: true },
+      { ...plain, bold: true, indent: 1 },
       { ...plain, bold: true },
     ],
     [{ ...plain, indent: 1 }, plain],
     [{ ...plain, indent: 1 }, plain],
     [
-      { ...plain, bold: true },
+      { ...plain, bold: true, indent: 1 },
       { ...plain, bold: true },
     ],
     [{ ...plain, indent: 1 }, plain],

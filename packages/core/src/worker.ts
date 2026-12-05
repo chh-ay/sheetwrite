@@ -8,6 +8,8 @@ import {
   installExcelTextLayout,
   paintFrame,
   paintFreezeDivider,
+  paneDamage,
+  type PaneFrame,
   sidewaysBlitSafe,
 } from "./canvas-paint.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
@@ -134,6 +136,8 @@ interface WorkerRuntimeState {
   lastViewport: Viewport | null;
   lastDpr: number;
   lastSidewaysSafe: boolean;
+  /** What each pane painted last, by slot; see `paint_panes_frame`. */
+  lastPanes: PaneFrame[];
 }
 
 function unpack_packed_view(msg: PackedPaintData, state: WorkerRuntimeState): VisibleWindowView {
@@ -240,44 +244,50 @@ function paint_view(state: WorkerRuntimeState, view: VisibleWindowView): boolean
     damage,
   );
   state.lastViewport = { ...state.viewport };
+  state.lastPanes.length = 0;
   state.lastDpr = state.dpr;
   state.lastSidewaysSafe = sideways_safe;
   return true;
 }
 
-/** Paint one frame as clipped frozen panes; pane frames never blit. */
+/** Paint one frame as clipped panes; see `CanvasRenderer.paintPanes`. */
 function paint_panes_frame(state: WorkerRuntimeState, msg: PanesMessage): boolean {
-  if (!state.ctx || !state.canvas || !state.layout || !state.theme) return false;
+  const { ctx, canvas, layout, theme } = state;
+  if (!ctx || !canvas || !layout || !theme) return false;
   state.lastViewport = null;
 
-  for (const pane of msg.panes) {
+  const can_move = msg.divider.x === null && msg.divider.y === null;
+  for (let slot = 0; slot < msg.panes.length; slot++) {
+    const pane = msg.panes[slot]!;
+    // A packed pane carries string pool updates, so it unpacks even when it keeps its pixels.
     const view = pane.packed ? unpack_packed_view(pane.packed, state) : pane.view;
     if (!view) continue;
     const pane_viewport: Viewport = {
-      scrollTop: pane.scrollTop,
-      scrollLeft: pane.scrollLeft,
+      scrollTop: Math.round(pane.scrollTop * state.dpr) / state.dpr,
+      scrollLeft: Math.round(pane.scrollLeft * state.dpr) / state.dpr,
       width: state.viewport.width,
       height: state.viewport.height,
+      contentRevision: state.viewport.contentRevision,
       rowTops: pane.rowTops,
       rowHeights: pane.rowHeights,
       rowNumbers: pane.rowNumbers,
       filteredRows: pane.filteredRows,
       filterHeaders: pane.filterHeaders,
     };
-    paintFrame(
-      state.ctx,
-      view,
-      state.layout,
-      state.theme,
-      pane_viewport,
-      state.dpr,
-      NO_RENDERERS,
-      undefined,
-      pane.clip,
-    );
+    const frame: PaneFrame = {
+      viewport: pane_viewport,
+      clip: pane.clip,
+      dpr: state.dpr,
+      sidewaysSafe: sidewaysBlitSafe(view, layout),
+    };
+    const damage = paneDamage(ctx, canvas, theme, state.lastPanes[slot], frame, can_move);
+    state.lastPanes[slot] = frame;
+    if (damage === null) continue;
+    paintFrame(ctx, view, layout, theme, pane_viewport, state.dpr, NO_RENDERERS, damage, pane.clip);
   }
+  state.lastPanes.length = msg.panes.length;
 
-  paintFreezeDivider(state.ctx, state.theme, state.viewport, state.dpr, msg.divider);
+  paintFreezeDivider(ctx, theme, state.viewport, state.dpr, msg.divider);
   return true;
 }
 
@@ -314,6 +324,7 @@ export function createWorkerMessageHandler(
     lastViewport: null,
     lastDpr: 1,
     lastSidewaysSafe: false,
+    lastPanes: [],
   };
 
   const acknowledge_frame = (painted: boolean): void => {
@@ -340,6 +351,7 @@ export function createWorkerMessageHandler(
         state.ctx = state.canvas.getContext("2d", { alpha: false });
         state.theme = msg.theme;
         state.lastViewport = null;
+        state.lastPanes.length = 0;
         if (!state.ctx) {
           report_fatal("Sheetwrite: Paint worker could not acquire a 2D context");
           break;
@@ -359,11 +371,13 @@ export function createWorkerMessageHandler(
       case "layout":
         state.layout = msg.layout;
         state.lastViewport = null;
+        state.lastPanes.length = 0;
         break;
 
       case "theme":
         state.theme = msg.theme;
         state.lastViewport = null;
+        state.lastPanes.length = 0;
         break;
 
       case "viewport":
@@ -376,6 +390,7 @@ export function createWorkerMessageHandler(
             state.canvas.width = w;
             state.canvas.height = h;
             state.lastViewport = null;
+            state.lastPanes.length = 0;
           }
         }
 
@@ -416,6 +431,7 @@ export function createWorkerMessageHandler(
         state.ctx = null;
         state.canvas = null;
         state.lastViewport = null;
+        state.lastPanes.length = 0;
         break;
 
       default:
