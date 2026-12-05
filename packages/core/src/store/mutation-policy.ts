@@ -456,6 +456,9 @@ export class StoreMutationPolicy {
       // A chart only reads its sources, so protection and validation never apply.
       case "setChart":
       case "removeChart":
+      // A slicer writes no cell; its selection is the setPivot of its PivotTables.
+      case "setSlicer":
+      case "removeSlicer":
         return [];
 
       default: {

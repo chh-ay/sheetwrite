@@ -249,6 +249,7 @@ interface RowBridgeMetadataDelta
       | "query"
       | "chart"
       | "pivot"
+      | "slicer"
       | "dashboard";
     readonly next: unknown;
     readonly operation: DocumentOp;

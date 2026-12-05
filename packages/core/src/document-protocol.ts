@@ -57,6 +57,7 @@ import {
 import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
+import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers.js";
 import { DYNAMIC_DATE_FILTERS, validFilterCondition } from "./store/autofilter.js";
 import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/ranges.js";
 import { preparedRestore } from "./transaction-preparation.js";
@@ -604,6 +605,10 @@ const SNAPSHOT_RESOURCE_KEYS = [
   "maxLocalPagedCells",
 ] as const satisfies readonly (keyof SnapshotResourceLimits)[];
 
+/** Why a slicer or timeline is refused; see `Slicer` and `Timeline`. */
+const SLICER_SHAPE =
+  "Slicer must have a valid kind, ID, name, anchor, PivotTable IDs, field and bounded options";
+
 const SHEET_METADATA_ARRAY_KEYS = [
   "rowMeta",
   "merges",
@@ -618,6 +623,7 @@ const SHEET_METADATA_ARRAY_KEYS = [
   "tables",
   "charts",
   "pivots",
+  "slicers",
   "cells",
 ] as const;
 
@@ -1009,6 +1015,7 @@ export function assertWorkbookAllocationLimits(
       (sheet.tables?.reduce((count, table) => count + table.columns.length, 0) ?? 0) +
       (sheet.charts?.length ?? 0) +
       (sheet.pivots?.length ?? 0) +
+      (sheet.slicers?.length ?? 0) +
       (sheet.pivots?.reduce((count, pivot) => count + (pivot.savedOutput?.cells.length ?? 0), 0) ??
         0);
     if (metadata_entries > limits.maxMetadataEntries) {
@@ -2049,6 +2056,19 @@ function validate_sheet_shape(
     checkEntries(sheet, "charts", path, errors, validate_chart_shape);
   }
   checkEntries(sheet, "pivots", path, errors, validatePivotShape);
+  const slicers = optionalArray(sheet, "slicers", path, errors);
+  if (slicers && slicers.length > MAX_SLICERS_PER_SHEET) {
+    invalid(
+      errors,
+      `${path}.slicers`,
+      `Slicer limit ${MAX_SLICERS_PER_SHEET} exceeded`,
+      "resource-limit",
+    );
+  } else {
+    slicers?.forEach((slicer, index) => {
+      if (!sanitizeSlicer(slicer)) invalid(errors, `${path}.slicers[${index}]`, SLICER_SHAPE);
+    });
+  }
 
   const blocks = arrayAt(ownValue(sheet, "cells"), `${path}.cells`, errors);
   // Cells can share a style object; each one is checked once per sheet.
@@ -2445,6 +2465,10 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   removeChart: SHEET_ITEM_ID,
   setPivot: on_sheet("pivot", validatePivotShape),
   removePivot: SHEET_ITEM_ID,
+  setSlicer: on_sheet("slicer", (value, path, errors) => {
+    if (!sanitizeSlicer(value)) invalid(errors, path, SLICER_SHAPE);
+  }),
+  removeSlicer: SHEET_ITEM_ID,
   setDashboardItem: on_sheet("item", validateDashboardItemShape),
   removeDashboardItem: SHEET_ITEM_ID,
 };
@@ -2995,6 +3019,7 @@ const OPTIONAL_SHEET_FIELDS = [
   "tables",
   "charts",
   "pivots",
+  "slicers",
   "dashboard",
 ] as const satisfies readonly (keyof SheetSnapshot)[];
 
@@ -3706,6 +3731,7 @@ function validate_json_safe_snapshot(
       pivots: sheet.pivots
         ? [...sheet.pivots].sort((a, b) => compareCodeUnits(a.id, b.id)).map(clonePivot)
         : undefined,
+      slicers: sheet.slicers?.map((slicer) => structuredClone(slicer)),
       cells: sheet.cells.map((block) => ({
         ...block,
         cells: [...block.cells].sort(
@@ -3766,6 +3792,21 @@ function validate_json_safe_snapshot(
         "Charts must have unique IDs, an in-sheet anchor, and sources inside existing sheets",
         "out-of-bounds",
       );
+    }
+
+    // Slicers name pivots of any sheet, and their names are unique in the workbook.
+    const sheet_ids = new Set<string>();
+    for (const slicer of sheet.slicers ?? []) {
+      if (sheet_ids.has(slicer.id) || !slicerAdmitted(slicer, sheet, validated.sheets)) {
+        invalid(
+          errors,
+          `sheets[${sheet_index}].slicers`,
+          "Slicers must sit on a worksheet, with unique IDs and names and PivotTables of one source",
+          "out-of-bounds",
+        );
+        break;
+      }
+      sheet_ids.add(slicer.id);
     }
   }
 
