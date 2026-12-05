@@ -1634,7 +1634,7 @@ export class InteractionSessions {
 
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
-    if (this.press_expand_button(cell, e.clientX - viewport_rect.left, py)) {
+    if (this.press_expand_button(cell, e.clientX - viewport_rect.left, py, is_touch)) {
       e.preventDefault();
       return;
     }
@@ -2546,9 +2546,15 @@ export class InteractionSessions {
   /**
    * A press at viewport `x`, `y` on the +/- button of a pivot item's label
    * in view cell `cell`: the cell is selected and the item expands or
-   * collapses, as in Excel. False when the press misses the button.
+   * collapses, as in Excel. A finger (`touch`) hits it anywhere before the
+   * label. False when the press misses the button.
    */
-  private press_expand_button(cell: { row: number; col: number }, x: number, y: number): boolean {
+  private press_expand_button(
+    cell: { row: number; col: number },
+    x: number,
+    y: number,
+    touch: boolean,
+  ): boolean {
     const button = this.deps.pivotExpandButtonAt(cell.row, cell.col);
     if (button === null) return false;
     const hit = pivotExpandButtonHitRect(
@@ -2561,6 +2567,7 @@ export class InteractionSessions {
       button.indent,
       this.deps.zoom(),
       labelGlyphs(this.deps.theme().font),
+      touch,
     );
     if (x < hit.x || x > hit.x + hit.w || y < hit.y || y > hit.y + hit.h) return false;
     this.deps.selection().selectCell(cell.row, cell.col);
