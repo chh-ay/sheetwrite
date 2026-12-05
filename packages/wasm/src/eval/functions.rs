@@ -1,6 +1,7 @@
 //! Shared bounded argument accumulation and thin scalar-family dispatch.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
 use crate::calc::Func;
@@ -31,6 +32,38 @@ struct FuncArg {
     missing: bool,
 }
 
+/// Most emptied argument lists kept: one for each call nested in the call
+/// being evaluated, as deep as formulas usually nest.
+const KEPT_ARGUMENT_LISTS: usize = 8;
+/// Largest argument list kept, in values: a call that read a range frees its
+/// list instead of holding the range's memory.
+const KEPT_ARGUMENT_CAPACITY: usize = 64;
+
+thread_local! {
+    /// Emptied argument lists of finished calls, which the next calls fill
+    /// again, so a function call allocates no list of its own: a
+    /// conditional-format window evaluates its formulas cell by cell, and
+    /// its calls allocate none after the first cell. Kept between
+    /// evaluations, as the parser keeps its argument stack.
+    static ARGUMENT_LISTS: RefCell<Vec<Vec<FuncValue>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn take_argument_list() -> Vec<FuncValue> {
+    ARGUMENT_LISTS.with_borrow_mut(Vec::pop).unwrap_or_default()
+}
+
+fn keep_argument_list(mut values: Vec<FuncValue>) {
+    if values.capacity() > KEPT_ARGUMENT_CAPACITY {
+        return;
+    }
+    values.clear();
+    ARGUMENT_LISTS.with_borrow_mut(|lists| {
+        if lists.len() < KEPT_ARGUMENT_LISTS {
+            lists.push(values);
+        }
+    });
+}
+
 #[derive(Debug)]
 pub(super) struct FuncAccumulator {
     values: Vec<FuncValue>,
@@ -41,14 +74,14 @@ pub(super) struct FuncAccumulator {
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
-        Self::new(false)
+        Self::new(false, Vec::new())
     }
 }
 
 impl FuncAccumulator {
-    const fn new(counts_errors: bool) -> Self {
+    const fn new(counts_errors: bool, values: Vec<FuncValue>) -> Self {
         Self {
-            values: Vec::new(),
+            values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
             counts_errors,
@@ -72,15 +105,22 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    /// The accumulator for a call of `func`. COUNT, COUNTA and COUNTBLANK
-    /// keep error values as values to skip or count, as their Microsoft
-    /// Support pages say; every other function's call stops at the first
-    /// error.
-    pub(super) const fn for_func(func: Func) -> Self {
-        Self::new(matches!(
-            func,
-            Func::Count | Func::CountA | Func::CountBlank
-        ))
+    /// The accumulator for a call of `func`, filling a kept argument list
+    /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT, COUNTA
+    /// and COUNTBLANK keep error values as values to skip or count, as their
+    /// Microsoft Support pages say; every other function's call stops at the
+    /// first error.
+    pub(super) fn for_func(func: Func) -> Self {
+        Self::new(
+            matches!(func, Func::Count | Func::CountA | Func::CountBlank),
+            take_argument_list(),
+        )
+    }
+
+    /// Ends the call: its emptied list is kept for the next call. By
+    /// reference: the accumulator's argument slots make it 4 KB to move.
+    pub(super) fn finish_call(&mut self) {
+        keep_argument_list(std::mem::take(&mut self.values));
     }
 
     /// Whether an error argument or cell is a value to count, not the result.
@@ -97,6 +137,11 @@ impl FuncAccumulator {
             .map_err(|_| FormulaError::Num)
     }
 
+    /// Inlined, as are `push` and `finish_arg_with_missing`: every argument
+    /// of every call takes them. The analysis families call them too, so
+    /// wasm-opt's inlining of one-caller functions no longer puts them in
+    /// `eval_ast`, and each argument paid a call.
+    #[inline(always)]
     pub(super) fn push_scalar(&mut self, value: Value) -> Result<(), FormulaError> {
         self.push(value, false)
     }
@@ -105,6 +150,7 @@ impl FuncAccumulator {
         self.push(value, true)
     }
 
+    #[inline(always)]
     fn push(&mut self, value: Value, from_range: bool) -> Result<(), FormulaError> {
         if self.values.len() >= RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
@@ -114,6 +160,7 @@ impl FuncAccumulator {
         Ok(())
     }
 
+    #[inline(always)]
     pub(super) fn finish_arg_with_missing(
         &mut self,
         rows: usize,
@@ -444,6 +491,9 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
 /// OR and XOR pages on Microsoft Support say. A value written as an argument
 /// must read as a logical value: `AND(TRUE,"x")` is `#VALUE!`. Every
 /// argument is read, so a later bad argument is reported even after a FALSE.
+/// Inlined into [`apply_func_inline`], as it was before the analysis
+/// families' `apply_func` gave it a second caller.
+#[inline(always)]
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"

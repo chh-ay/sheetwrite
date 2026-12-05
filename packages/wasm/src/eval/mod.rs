@@ -2447,98 +2447,108 @@ impl CellStore {
 
         let mut values = FuncAccumulator::for_func(func);
         let counts_errors = values.counts_errors();
-        for arg in args {
-            // An array parameter's values go straight into the accumulator.
-            #[cfg(feature = "analysis")]
-            if let Some(read) = analysis::lambda::read_parameter_values(
-                self,
-                pass.results.call_frame(),
-                arg,
-                &mut |value| {
-                    if let (Value::Error(error), false) = (&value, counts_errors) {
-                        return Err(*error);
-                    }
-                    values.push_range(value)
-                },
-            ) {
-                let finished =
-                    read.and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
-                if let Err(error) = finished {
-                    return Value::Error(error);
-                }
-                continue;
-            }
-            let shape = if let Some(area) = argument_range(arg, self.name_scope(sheet)) {
-                match self.eval_range_values(area, pass, depth + 1, &mut values) {
-                    Ok(shape) => shape,
-                    Err(error) => return Value::Error(error),
-                }
-            } else if has_areas(arg, self.name_scope(sheet)) {
-                match self.eval_area_values(func, arg, sheet, pass, depth + 1, &mut values) {
-                    Ok(shape) => shape,
-                    Err(error) => return Value::Error(error),
-                }
-            } else if produces_array_with(arg, || pass.shapes(self.name_scope(sheet))) {
-                match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
-                    Some(Ok(matrix)) => {
-                        if let Err(error) = matrix.validate_copies(2) {
-                            return Value::Error(error);
-                        }
-                        let shape = (matrix.rows, matrix.cols);
-                        for value in &matrix.values {
-                            if let (Value::Error(error), false) = (value, counts_errors) {
-                                return Value::Error(*error);
-                            }
-                            if let Err(error) = values.push_range(value.clone()) {
-                                return Value::Error(error);
-                            }
-                        }
-                        shape
-                    }
-                    Some(Err(error)) => return Value::Error(error),
-                    None => {
-                        let value = self.eval_ast(arg, sheet, pass, depth + 1);
+        // An argument's error ends the collection; the list goes back for
+        // the next call either way.
+        let collected = 'collect: {
+            for arg in args {
+                // An array parameter's values go straight into the accumulator.
+                #[cfg(feature = "analysis")]
+                if let Some(read) = analysis::lambda::read_parameter_values(
+                    self,
+                    pass.results.call_frame(),
+                    arg,
+                    &mut |value| {
                         if let (Value::Error(error), false) = (&value, counts_errors) {
-                            return Value::Error(*error);
+                            return Err(*error);
                         }
-                        let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
-                            && treats_cell_as_reference(func)
-                        {
-                            values.push_range(value)
-                        } else {
-                            values.push_scalar(value)
-                        };
-                        if let Err(error) = pushed {
-                            return Value::Error(error);
-                        }
-                        (1, 1)
+                        values.push_range(value)
+                    },
+                ) {
+                    let finished = read
+                        .and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
+                    if let Err(error) = finished {
+                        break 'collect Err(error);
                     }
+                    continue;
                 }
-            } else {
-                let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                if let (Value::Error(error), false) = (&value, counts_errors) {
-                    return Value::Error(*error);
-                }
-                let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
-                    && treats_cell_as_reference(func)
-                {
-                    values.push_range(value)
+                let shape = if let Some(area) = argument_range(arg, self.name_scope(sheet)) {
+                    match self.eval_range_values(area, pass, depth + 1, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else if has_areas(arg, self.name_scope(sheet)) {
+                    match self.eval_area_values(func, arg, sheet, pass, depth + 1, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else if produces_array_with(arg, || pass.shapes(self.name_scope(sheet))) {
+                    match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
+                        Some(Ok(matrix)) => {
+                            if let Err(error) = matrix.validate_copies(2) {
+                                break 'collect Err(error);
+                            }
+                            let shape = (matrix.rows, matrix.cols);
+                            for value in &matrix.values {
+                                if let (Value::Error(error), false) = (value, counts_errors) {
+                                    break 'collect Err(*error);
+                                }
+                                if let Err(error) = values.push_range(value.clone()) {
+                                    break 'collect Err(error);
+                                }
+                            }
+                            shape
+                        }
+                        Some(Err(error)) => break 'collect Err(error),
+                        None => {
+                            let value = self.eval_ast(arg, sheet, pass, depth + 1);
+                            if let (Value::Error(error), false) = (&value, counts_errors) {
+                                break 'collect Err(*error);
+                            }
+                            let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                                && treats_cell_as_reference(func)
+                            {
+                                values.push_range(value)
+                            } else {
+                                values.push_scalar(value)
+                            };
+                            if let Err(error) = pushed {
+                                break 'collect Err(error);
+                            }
+                            (1, 1)
+                        }
+                    }
                 } else {
-                    values.push_scalar(value)
+                    let value = self.eval_ast(arg, sheet, pass, depth + 1);
+                    if let (Value::Error(error), false) = (&value, counts_errors) {
+                        break 'collect Err(*error);
+                    }
+                    let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                        && treats_cell_as_reference(func)
+                    {
+                        values.push_range(value)
+                    } else {
+                        values.push_scalar(value)
+                    };
+                    if let Err(error) = pushed {
+                        break 'collect Err(error);
+                    }
+                    (1, 1)
                 };
-                if let Err(error) = pushed {
-                    return Value::Error(error);
+                if let Err(error) =
+                    values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
+                {
+                    break 'collect Err(error);
                 }
-                (1, 1)
-            };
-            if let Err(error) =
-                values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
-            {
-                return Value::Error(error);
             }
-        }
+            Ok(())
+        };
 
-        apply_func_inline(func, &values)
+        let result = match collected {
+            Ok(()) => apply_func_inline(func, &values),
+            Err(error) => Value::Error(error),
+        };
+        values.finish_call();
+        result
     }
 
     /// An analysis function's call when its family evaluates it: `#LOADING!`
