@@ -9,11 +9,11 @@
 
 import { dropdown } from "../dropdown.js";
 import { isEngineFamilyLoaded } from "../engine.js";
+import { patchSheetId } from "../operation-facts.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
-import { patchSheetId } from "../store/ranges.js";
 import type { CellScalar } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { TableColumnRef } from "../types/data-model.js";

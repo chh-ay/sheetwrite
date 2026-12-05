@@ -39,7 +39,6 @@ import {
   withoutDashboardItem,
 } from "../dashboard.js";
 import {
-  type DataModelIssue,
   findMeasure,
   findRelationship,
   validateMeasureAdmission,
@@ -53,6 +52,7 @@ import {
 import { dateToSerial } from "../date-serial.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  type DocumentValidationError,
   isValidCalculationSettings,
   type SnapshotResourceLimits,
   storedCalculationSettings,
@@ -85,6 +85,7 @@ import {
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
+import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {
   type PivotExpandButton,
@@ -134,7 +135,6 @@ import {
   ROW_ORDER_ENCODING,
 } from "../row-order.js";
 import {
-  type SavedQueryIssue,
   validateQueryAdmission,
   validateQueryRemoval,
   withoutQuery,
@@ -242,13 +242,11 @@ import {
   MAX_VALIDATION_RULES,
   mergeCrossesFreeze,
   mergesOverlap,
-  movedCellBounds,
   moveRemap,
   normalizedRange,
   normalizeMerge,
-  patchSheetId,
-  pivotWrittenRange,
   positiveCount,
+  rangeInSheet,
   rangesIntersect,
   rebaseRangeAxis,
   rebaseMovedRange,
@@ -1724,14 +1722,7 @@ export class StoreDataEngine {
   captureRangeHistory(input: Range): CompactRangeHistory | null {
     const range = normalizedRange(input);
     const sheet = this.sheets.sheetMeta(range.sheet);
-    if (
-      range.start.row < 0 ||
-      range.start.col < 0 ||
-      range.end.row >= sheet.rowCount ||
-      range.end.col >= sheet.columns.length
-    ) {
-      return null;
-    }
+    if (!rangeInSheet(range, sheet)) return null;
 
     const rows = range.end.row - range.start.row + 1;
     const cols = range.end.col - range.start.col + 1;
@@ -1898,14 +1889,7 @@ export class StoreDataEngine {
   captureRangeTransfer(input: Range): Uint8Array | null {
     const range = normalizedRange(input);
     const sheet = this.sheets.sheetMeta(range.sheet);
-    if (
-      range.start.row < 0 ||
-      range.start.col < 0 ||
-      range.end.row >= sheet.rowCount ||
-      range.end.col >= sheet.columns.length
-    ) {
-      return null;
-    }
+    if (!rangeInSheet(range, sheet)) return null;
 
     const handle = this.sheets.handleOf(range.sheet);
     const resource = this.wasm.captureRange(
@@ -3036,10 +3020,7 @@ export class StoreDataEngine {
     if (
       keys.length === 0 ||
       !keys_inside ||
-      bounds.start.row < 0 ||
-      bounds.start.col < 0 ||
-      bounds.end.row >= sheet.rowCount ||
-      bounds.end.col >= sheet.columns.length ||
+      !rangeInSheet(bounds, sheet) ||
       data_start > bounds.end.row
     ) {
       return { kind: "unchanged" };
@@ -3672,14 +3653,7 @@ export class StoreDataEngine {
       case "setRange": {
         const bounds = normalizedRange(patch.range);
         const sheet = this.sheets.sheetMeta(bounds.sheet);
-        if (
-          bounds.start.row < 0 ||
-          bounds.start.col < 0 ||
-          bounds.end.row >= sheet.rowCount ||
-          bounds.end.col >= sheet.columns.length
-        ) {
-          return false;
-        }
+        if (!rangeInSheet(bounds, sheet)) return false;
 
         if (
           patch.cells.some(
@@ -3788,14 +3762,7 @@ export class StoreDataEngine {
       case "setRangeStyle": {
         const bounds = normalizedRange(patch.range);
         const sheet = this.sheets.sheetMeta(bounds.sheet);
-        if (
-          bounds.start.row < 0 ||
-          bounds.start.col < 0 ||
-          bounds.end.row >= sheet.rowCount ||
-          bounds.end.col >= sheet.columns.length
-        ) {
-          return false;
-        }
+        if (!rangeInSheet(bounds, sheet)) return false;
 
         this.note_range_mutation_ffi();
         const old_ids = this.wasm.rangeStyleIds(
@@ -3836,14 +3803,7 @@ export class StoreDataEngine {
       case "clearRange": {
         const bounds = normalizedRange(patch.range);
         const sheet = this.sheets.sheetMeta(bounds.sheet);
-        if (
-          bounds.start.row < 0 ||
-          bounds.start.col < 0 ||
-          bounds.end.row >= sheet.rowCount ||
-          bounds.end.col >= sheet.columns.length
-        ) {
-          return false;
-        }
+        if (!rangeInSheet(bounds, sheet)) return false;
 
         // As in Excel, Delete on part of a spill leaves the array as it is.
         if ((patch.contents ?? true) && !this.admits_source_range(bounds)) return false;
@@ -4593,7 +4553,7 @@ export class StoreDataEngine {
       case "removeMeasure": {
         const current = this.workbook.dataModel;
         if (patch.op === "setMeasure") {
-          const issues: DataModelIssue[] = [];
+          const issues: DocumentValidationError[] = [];
           validateMeasureAdmission(patch.measure, current, this.workbook.sheets, issues);
           if (issues.length > 0) return false;
         } else if (!findMeasure(current, patch.id)) {
@@ -4614,7 +4574,7 @@ export class StoreDataEngine {
 
       case "setDashboardItem": {
         const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
-        const issues: DataModelIssue[] = [];
+        const issues: DocumentValidationError[] = [];
         if (!sheet) return false;
         validateDashboardItemAdmission(patch.item, sheet, issues);
         if (issues.length > 0) return false;
@@ -4633,7 +4593,7 @@ export class StoreDataEngine {
       }
 
       case "setRelationship": {
-        const issues: DataModelIssue[] = [];
+        const issues: DocumentValidationError[] = [];
         validateRelationshipAdmission(
           patch.relationship,
           this.workbook.dataModel,
@@ -4656,7 +4616,7 @@ export class StoreDataEngine {
       }
 
       case "setQuery": {
-        const issues: SavedQueryIssue[] = [];
+        const issues: DocumentValidationError[] = [];
         validateQueryAdmission(patch.query, this.workbook.queries, issues);
         if (issues.length > 0) return false;
         this.workbook.queries = withQuery(this.workbook.queries, patch.query);
@@ -4664,7 +4624,7 @@ export class StoreDataEngine {
       }
 
       case "removeQuery": {
-        const issues: SavedQueryIssue[] = [];
+        const issues: DocumentValidationError[] = [];
         validateQueryRemoval(patch.id, this.workbook.queries, issues);
         if (issues.length > 0) return false;
         this.workbook.queries = withoutQuery(this.workbook.queries, patch.id);
@@ -4868,13 +4828,7 @@ export class StoreDataEngine {
     const sheet = this.sheets.sheetMeta(bounds.sheet);
     const rows = bounds.end.row - bounds.start.row + 1;
     const order = decodeRowOrder(patch);
-    if (
-      !order ||
-      bounds.start.row < 0 ||
-      bounds.start.col < 0 ||
-      bounds.end.row >= sheet.rowCount ||
-      bounds.end.col >= sheet.columns.length
-    ) {
+    if (!order || !rangeInSheet(bounds, sheet)) {
       return false;
     }
 

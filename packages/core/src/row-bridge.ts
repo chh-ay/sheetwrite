@@ -2,9 +2,9 @@ import { capturedClearCells } from "./clear-capture.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_SHEET_ID } from "./grid-constants.js";
+import { editedCells, movedBlock, movedCellBounds } from "./operation-facts.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import { restoreBlockFacts } from "./restore-block.js";
-import { cellRange, movedBlock, movedCellBounds } from "./store/ranges.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, SheetSnapshot } from "./types/document.js";
@@ -367,21 +367,8 @@ function write_delta_kind(reason: CommitReason): "paste" | "fill" | undefined {
 }
 
 function operation_range(operation: DocumentOp): Range | null {
-  switch (operation.op) {
-    case "set":
-      return cellRange(operation.addr);
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows":
-      return operation.range;
-    case "moveCells":
-      return movedBlock(operation);
-    default:
-      return null;
-  }
+  if (operation.op === "moveCells") return movedBlock(operation);
+  return operation.op === "setNote" ? null : editedCells(operation);
 }
 
 function operation_columns(operation: DocumentOp): string[] {
