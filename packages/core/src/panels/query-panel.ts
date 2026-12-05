@@ -3,6 +3,7 @@
 // goes through the session's `define`, which checks the plan in the query
 // engine first, and refresh goes through the session's host fetch callback.
 
+import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import {
   onQueryCommandsChange,
@@ -104,29 +105,31 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
       kept.hidden = true;
 
       const editor = panelSection("Query details");
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const name = panelField("Name", text_input(), "query-name");
       const kind = panelField("Source", dropdown(SOURCE_KINDS, "csv"), "query-source-kind");
       const source_id = panelField("Source name", text_input(), "query-source-id");
       const locator = panelField("Web address", text_input(), "query-locator");
       const locator_hint = note("Use a public address. Don't put a password or key in it.");
-      const columns_area = panelControl(document.createElement("textarea"));
-      columns_area.rows = 4;
-      columns_area.dataset.focusKey = "query-columns";
-      columns_area.placeholder = "Region: text\nTotal: number";
-      const columns_label = document.createElement("label");
-      columns_label.className = "sheetwrite-panel-field";
-      const columns_title = document.createElement("span");
-      columns_title.className = "sheetwrite-panel-label";
-      columns_title.textContent = "Columns";
+      const columns_area = panelControl(
+        h("textarea", {
+          rows: 4,
+          "data-focus-key": "query-columns",
+          placeholder: "Region: text\nTotal: number",
+        }),
+      );
       const columns_hint = note("One per line, as Name: type.");
       const columns_error = note();
-      columns_label.append(columns_title, columns_area, columns_hint, columns_error);
+      const columns_label = h(
+        "label",
+        "sheetwrite-panel-field",
+        h("span", "sheetwrite-panel-label", "Columns"),
+        columns_area,
+        columns_hint,
+        columns_error,
+      );
 
-      const steps_list = document.createElement("ol");
-      steps_list.className = "sheetwrite-panel-list";
-      steps_list.setAttribute("aria-label", "Steps");
+      const steps_list = h("ol", { className: "sheetwrite-panel-list", "aria-label": "Steps" });
       const steps_label = note("Steps run in order. Name columns as they are before each step.");
       const add_step = button("Add step", () => append_step("filter", ""), "query-add-step");
 
@@ -181,8 +184,7 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
       };
 
       const append_step = (step_kind: StepKind, text: string): void => {
-        const item = document.createElement("li");
-        item.className = "sheetwrite-panel-card";
+        const item = h("li", "sheetwrite-panel-card");
         const kind_select = dropdown(
           STEP_KINDS.map(([value, label]) => [value, label] as const),
           step_kind,

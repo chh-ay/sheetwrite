@@ -1,6 +1,9 @@
+import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
+import { listStep } from "./list-step.js";
 import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
+import { menuRow } from "./menu.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { IconOverrides, SheetLifecycleResult } from "./types/grid.js";
@@ -87,8 +90,7 @@ const SHEET_LIST_MARGIN = 8;
  * line; `stroke_width` 1.33 matches the command icon sheet's 1.6 on 24 units.
  */
 function tab_icon(path_data: string, stroke_width = "2"): HTMLSpanElement {
-  const slot = document.createElement("span");
-  slot.className = "sheetwrite-icon-slot";
+  const slot = h("span", "sheetwrite-icon-slot");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
   svg.setAttribute("aria-hidden", "true");
@@ -109,19 +111,16 @@ function bar_button(
   primitive: "sheetwrite-button" | "sheetwrite-icon-button",
   area_class: string,
 ): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = `${primitive} ${area_class}`;
-  button.dataset.variant = "ghost";
-  return button;
+  return h("button", {
+    type: "button",
+    className: `${primitive} ${area_class}`,
+    "data-variant": "ghost",
+  });
 }
 
 /** Text in a button or row: the label edge child. */
 function label_span(text: string): HTMLSpanElement {
-  const label = document.createElement("span");
-  label.className = "sheetwrite-label";
-  label.textContent = text;
-  return label;
+  return h("span", "sheetwrite-label", text);
 }
 
 function feedback_from(result: SheetLifecycleResult): Omit<LifecycleFeedback, "sheet"> | null {
@@ -341,12 +340,12 @@ export class SheetTabs {
     const visible = this.visible_sheets();
     const hidden = this.hidden_sheets();
     const fragment = document.createDocumentFragment();
-    const tabstrip = document.createElement("div");
-    tabstrip.className = "sheetwrite-tabstrip";
-    const tablist = document.createElement("div");
-    tablist.className = "sheetwrite-tablist";
-    tablist.setAttribute("role", "tablist");
-    tablist.setAttribute("aria-label", this.label);
+    const tabstrip = h("div", "sheetwrite-tabstrip");
+    const tablist = h("div", {
+      className: "sheetwrite-tablist",
+      role: "tablist",
+      "aria-label": this.label,
+    });
     let rename_input: HTMLInputElement | null = null;
     let active_options: HTMLElement | null = null;
     let active_menu: HTMLElement | null = null;
@@ -359,9 +358,7 @@ export class SheetTabs {
       const { sheet, workbookIndex: workbook_index } = visible[visible_index]!;
       const active = sheet.id === this.active_id;
       const editing = this.editing?.id === sheet.id;
-      const item = document.createElement("div");
-      item.className = "sheetwrite-tab-item";
-      item.setAttribute("role", "presentation");
+      const item = h("div", { className: "sheetwrite-tab-item", role: "presentation" });
       if (editing) {
         rename_input = this.create_rename_input(sheet, active);
         const placeholder = this.create_tab(sheet, active, workbook_index);
@@ -387,11 +384,9 @@ export class SheetTabs {
     // sheet, as Excel's tab scroll arrows do; a right-click on either lists
     // every sheet. The trailing arrow and + stay at the strip's right edge.
     fragment.append(this.create_scroll_arrow("previous"), tabstrip);
-    const end = document.createElement("div");
-    end.className = "sheetwrite-tab-end";
-    end.appendChild(this.create_scroll_arrow("next"));
-    if (!this.read_only && this.on_add) end.appendChild(this.create_add_button(this.on_add));
-    fragment.appendChild(end);
+    const end = h("div", "sheetwrite-tab-end", this.create_scroll_arrow("next"));
+    if (!this.read_only && this.on_add) end.append(this.create_add_button(this.on_add));
+    fragment.append(end);
     // The menu is the bar's child, not the ⋯ button's: it is fixed to the
     // viewport under the button (`position_menu`), far wider than the button.
     if (active_menu) fragment.appendChild(active_menu);
@@ -533,14 +528,15 @@ export class SheetTabs {
   }
 
   private create_rename_input(sheet: SheetTabRecord, active: boolean): HTMLInputElement {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = active
-      ? "sheetwrite-input sheetwrite-tab-input sheetwrite-tab-active"
-      : "sheetwrite-input sheetwrite-tab-input";
-    input.value = this.editing?.draft ?? sheet.name;
-    input.dataset.sheetId = sheet.id;
-    input.setAttribute("aria-label", `Rename ${sheet.name} sheet`);
+    const input = h("input", {
+      type: "text",
+      className: active
+        ? "sheetwrite-input sheetwrite-tab-input sheetwrite-tab-active"
+        : "sheetwrite-input sheetwrite-tab-input",
+      value: this.editing?.draft ?? sheet.name,
+      "data-sheet-id": sheet.id,
+      "aria-label": `Rename ${sheet.name} sheet`,
+    });
     if (this.feedback?.sheet === sheet.id) {
       input.setAttribute("aria-invalid", "true");
       input.setAttribute("aria-describedby", this.error_id);
@@ -593,9 +589,7 @@ export class SheetTabs {
   }
 
   private create_options(sheet: SheetTabRecord): HTMLElement {
-    const options = document.createElement("span");
-    options.className = "sheetwrite-tab-options";
-    options.dataset.sheetId = sheet.id;
+    const options = h("span", { className: "sheetwrite-tab-options", "data-sheet-id": sheet.id });
 
     const trigger = bar_button("sheetwrite-icon-button", "sheetwrite-tab-options-button");
     trigger.id = `${this.menu_id}-trigger`;
@@ -625,11 +619,12 @@ export class SheetTabs {
     if (this.menu_panel) return this.menu_panel;
     if (this.menu_sheet_id !== sheet.id) return null;
 
-    const menu = document.createElement("div");
-    menu.id = this.menu_id;
-    menu.className = "sheetwrite-menu sheetwrite-tab-menu";
-    menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", `${sheet.name} sheet options`);
+    const menu = h("div", {
+      id: this.menu_id,
+      className: "sheetwrite-menu sheetwrite-tab-menu",
+      role: "menu",
+      "aria-label": `${sheet.name} sheet options`,
+    });
     // WebKit does not focus a pressed button, so a press would move focus out
     // of the menu and close it before the click; keep focus where it is.
     menu.addEventListener("mousedown", (event) => event.preventDefault());
@@ -729,17 +724,13 @@ export class SheetTabs {
     action: () => void,
     { destructive = false, icon }: { destructive?: boolean; icon: IconName },
   ): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = destructive
-      ? "sheetwrite-row sheetwrite-tab-menu-item sheetwrite-tab-menu-item-destructive"
-      : "sheetwrite-row sheetwrite-tab-menu-item";
-    const icon_slot = document.createElement("span");
-    icon_slot.className = "sheetwrite-icon-slot";
-    icon_slot.append(iconNode(icon, this.icons?.()));
-    button.append(icon_slot, label_span(text));
-    button.tabIndex = -1;
-    button.setAttribute("role", "menuitem");
+    const button = menuRow("button", {
+      label: text,
+      icon: iconNode(icon, this.icons?.()),
+      className: destructive
+        ? "sheetwrite-tab-menu-item sheetwrite-tab-menu-item-destructive"
+        : "sheetwrite-tab-menu-item",
+    });
     button.setAttribute("aria-label", label);
     if (shortcut) button.setAttribute("aria-keyshortcuts", shortcut);
     button.addEventListener("click", action);
@@ -769,29 +760,31 @@ export class SheetTabs {
     hidden: readonly SheetTabRecord[],
     on_unhide: (id: SheetId) => SheetLifecycleResult,
   ): HTMLElement {
-    const disclosure = document.createElement("div");
-    disclosure.className = "sheetwrite-tab-unhide";
-    const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "sheetwrite-button";
-    const icon_slot = document.createElement("span");
-    icon_slot.className = "sheetwrite-icon-slot";
-    icon_slot.append(iconNode("unhideSheet", this.icons?.()));
-    trigger.append(icon_slot, label_span("Unhide…"));
-    trigger.setAttribute("aria-label", "Unhide sheet");
-    trigger.setAttribute("aria-keyshortcuts", "Control+Shift+U");
-    trigger.setAttribute("aria-expanded", "false");
+    const trigger = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-button",
+        "aria-label": "Unhide sheet",
+        "aria-keyshortcuts": "Control+Shift+U",
+        "aria-expanded": "false",
+      },
+      h("span", "sheetwrite-icon-slot", iconNode("unhideSheet", this.icons?.())),
+      label_span("Unhide…"),
+    );
     if (this.feedback && hidden.some((sheet) => sheet.id === this.feedback?.sheet)) {
       trigger.setAttribute("aria-invalid", "true");
       trigger.setAttribute("aria-describedby", this.error_id);
     }
 
-    const choices = document.createElement("div");
-    choices.className = "sheetwrite-menu sheetwrite-tab-unhide-menu";
-    choices.setAttribute("popover", "manual");
-    choices.setAttribute("role", "group");
-    choices.setAttribute("aria-label", "Hidden sheets");
-    choices.hidden = true;
+    const choices = h("div", {
+      className: "sheetwrite-menu sheetwrite-tab-unhide-menu",
+      popover: "manual",
+      role: "group",
+      "aria-label": "Hidden sheets",
+      hidden: true,
+    });
+    const disclosure = h("div", "sheetwrite-tab-unhide");
     // WebKit does not focus a pressed button, so a press would move focus out
     // of the menu and close it before the click; keep focus where it is.
     choices.addEventListener("mousedown", (event) => event.preventDefault());
@@ -855,16 +848,17 @@ export class SheetTabs {
     });
 
     for (const sheet of hidden) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sheetwrite-row";
-      button.append(label_span(sheet.name));
+      const button = h(
+        "button",
+        { type: "button", className: "sheetwrite-row" },
+        label_span(sheet.name),
+      );
       button.addEventListener("click", () => {
         this.focused_id = sheet.id;
         this.performLifecycle(sheet.id, () => on_unhide(sheet.id));
       });
 
-      choices.appendChild(button);
+      choices.append(button);
     }
 
     disclosure.append(trigger, choices);
@@ -872,13 +866,16 @@ export class SheetTabs {
   }
 
   private create_error(feedback: LifecycleFeedback): HTMLElement {
-    const error = document.createElement("span");
-    error.id = this.error_id;
-    error.className = "sheetwrite-tab-error";
-    error.dataset.code = feedback.code ?? "sheet-lifecycle";
-    error.setAttribute("role", "alert");
-    error.textContent = feedback.message;
-    return error;
+    return h(
+      "span",
+      {
+        id: this.error_id,
+        className: "sheetwrite-tab-error",
+        "data-code": feedback.code ?? "sheet-lifecycle",
+        role: "alert",
+      },
+      feedback.message,
+    );
   }
 
   private start_rename(id: SheetId): void {
@@ -1258,20 +1255,25 @@ export class SheetTabs {
    */
   private open_sheet_list(anchor: HTMLButtonElement): void {
     this.sheet_list_dismiss?.();
-    const list = document.createElement("div");
-    list.className = "sheetwrite-popover sheetwrite-tab-list";
-    list.setAttribute("popover", "manual");
-    list.setAttribute("role", "group");
-    list.setAttribute("aria-label", `All ${this.label.toLowerCase()}`);
+    const list = h("div", {
+      className: "sheetwrite-popover sheetwrite-tab-list",
+      popover: "manual",
+      role: "group",
+      "aria-label": `All ${this.label.toLowerCase()}`,
+    });
     // WebKit does not focus a pressed button; keep focus in the list.
     list.addEventListener("mousedown", (event) => event.preventDefault());
     const choices: HTMLButtonElement[] = [];
     for (const { sheet } of this.visible_sheets()) {
-      const choice = document.createElement("button");
-      choice.type = "button";
-      choice.className = "sheetwrite-row";
-      choice.append(label_span(sheet.name));
-      if (sheet.id === this.active_id) choice.setAttribute("aria-current", "true");
+      const choice = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-row",
+          "aria-current": sheet.id === this.active_id ? "true" : null,
+        },
+        label_span(sheet.name),
+      );
       choice.addEventListener("click", () => {
         close(false);
         this.focused_id = sheet.id;
@@ -1283,9 +1285,7 @@ export class SheetTabs {
     }
     // The choices scroll inside the list's frame, so the frame keeps its
     // border and shadow while a fade at a cut edge shows there is more.
-    const items = document.createElement("div");
-    items.className = "sheetwrite-tab-list-items";
-    items.append(...choices);
+    const items = h("div", "sheetwrite-tab-list-items", ...choices);
     list.append(items);
     const mark_cut_edges = (): void => {
       const {
@@ -1326,17 +1326,13 @@ export class SheetTabs {
 
     list.addEventListener("keydown", (event) => {
       const current = choices.indexOf(document.activeElement as HTMLButtonElement);
-      let target: number | null = null;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         close(true);
         return;
       }
-      if (event.key === "ArrowDown") target = Math.min(choices.length - 1, current + 1);
-      else if (event.key === "ArrowUp") target = Math.max(0, current - 1);
-      else if (event.key === "Home") target = 0;
-      else if (event.key === "End") target = choices.length - 1;
+      const target = listStep(event.key, current, choices.length, { wrap: false });
       if (target === null) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1397,12 +1393,7 @@ export class SheetTabs {
             `${TAB_MENU_SELECTOR} [role="menuitem"]`,
           ),
         ];
-        const current = items.indexOf(active);
-        let next: number | null = null;
-        if (event.key === "ArrowDown") next = current + 1;
-        else if (event.key === "ArrowUp") next = current - 1;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = items.length - 1;
+        const next = listStep(event.key, items.indexOf(active), items.length, { wrap: true });
         if (next !== null) {
           event.preventDefault();
           event.stopPropagation();
@@ -1487,12 +1478,11 @@ export class SheetTabs {
       }
     }
 
-    let next: number;
-    if (event.key === "ArrowLeft") next = Math.max(0, current - 1);
-    else if (event.key === "ArrowRight") next = Math.min(this.buttons.length - 1, current + 1);
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = this.buttons.length - 1;
-    else return;
+    const next = listStep(event.key, current, this.buttons.length, {
+      wrap: false,
+      orientation: "horizontal",
+    });
+    if (next === null) return;
 
     event.preventDefault();
     const target = this.buttons[next];

@@ -112,6 +112,8 @@ pub(super) struct PivotPayload<'a> {
     pub(super) captions: [f64; 2],
     /// The collapsed items in the wire layout, their count first; empty for none.
     pub(super) collapsed: &'a [f64],
+    /// The manual item orders in the wire layout, their count first; empty for none.
+    pub(super) item_orders: &'a [f64],
 }
 
 /// A date filter on the wire: `(field, first day, last day)`.
@@ -144,6 +146,7 @@ impl Default for PivotPayload<'_> {
             values_on_rows: None,
             captions: [NO_NAME; 2],
             collapsed: &[],
+            item_orders: &[],
         }
     }
 }
@@ -207,7 +210,7 @@ impl PivotPayload<'_> {
     }
 
     /// The output options: the levels `flags` or `row_levels` name, the
-    /// captions, no custom names, and the collapsed items.
+    /// captions, no custom names, the collapsed items and the item orders.
     fn push_output_options(&self, numbers: &mut Vec<f64>) {
         let level = level_bits(self.flags);
         let output_flags = OUTPUT_FIELD_HEADERS
@@ -232,10 +235,12 @@ impl PivotPayload<'_> {
         }
         numbers.extend(self.columns.iter().map(|_| f64::from(level)));
         numbers.extend([0.0, 0.0]);
-        if self.collapsed.is_empty() {
-            numbers.push(0.0);
-        } else {
-            numbers.extend(self.collapsed);
+        for list in [self.collapsed, self.item_orders] {
+            if list.is_empty() {
+                numbers.push(0.0);
+            } else {
+                numbers.extend(list);
+            }
         }
     }
 }
@@ -270,7 +275,8 @@ pub(super) fn output_options(rows: usize, columns: usize, flags: u32) -> Vec<f64
         NO_NAME,
     ];
     numbers.extend(std::iter::repeat_n(level, rows + columns));
-    numbers.extend([0.0, 0.0, 0.0]);
+    // No field names, item names, collapsed items or item orders.
+    numbers.extend([0.0; 4]);
     numbers
 }
 
@@ -517,18 +523,16 @@ fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
         }
         .numbers()
     };
-    let (every_sale, from_31) = (every_sale.as_slice(), from_31.as_slice());
-
     let (mut store, source, output) = fixture(ROWS);
-    assert!(store.set_pivots(output, &pivot(source, every_sale), vec!["pivot".into()]));
+    assert!(store.set_pivots(output, &pivot(source, &every_sale), vec!["pivot".into()]));
     store.recompute(output);
-    assert!(store.set_pivots(output, &pivot(source, from_31), vec!["pivot".into()]));
+    assert!(store.set_pivots(output, &pivot(source, &from_31), vec!["pivot".into()]));
     store.recompute(output);
 
     let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
     assert!(fresh.set_pivots(
         fresh_output,
-        &pivot(fresh_source, from_31),
+        &pivot(fresh_source, &from_31),
         vec!["pivot".into()]
     ));
     fresh.recompute(fresh_output);
@@ -2680,4 +2684,30 @@ fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
         "collapsed East"
     );
     assert_eq!(&store.pivot_expand_buttons(output, 0, 1, 2), &[1, 0, 1, 1]);
+}
+
+/// Excel's manual item order: typing an item's name over another item's
+/// label moves it there, and the field keeps that order; items the order
+/// does not list follow in label order
+/// (<https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart>).
+#[test]
+fn pivot_manual_item_order_puts_listed_items_first() {
+    let (mut store, source, output) = layout_store();
+    // West, then East; North is not listed and follows.
+    let order = [
+        1.0,
+        LAYOUT_REGION as f64,
+        2.0,
+        ITEM_TEXT,
+        1.0,
+        ITEM_TEXT,
+        2.0,
+    ];
+    let payload = PivotPayload {
+        item_orders: &order,
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "West", "East"]);
+    let labels: Vec<&str> = shown[1..].iter().map(|row| row[0].as_str()).collect();
+    assert_eq!(labels, ["West", "East", "North", "Grand Total"]);
 }

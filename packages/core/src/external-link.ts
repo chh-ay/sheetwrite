@@ -5,6 +5,7 @@ import type {
   ExternalLinkSheet,
   ExternalLinkValue,
 } from "./types/external-link.js";
+import { invalid, type ValidationIssueSink } from "./validation-schema.js";
 
 /** Most linked workbooks in one workbook; Excel files rarely hold more than a few. */
 const MAX_EXTERNAL_LINKS = 1_024;
@@ -36,11 +37,6 @@ function link_sheet(book: string, sheet: string): string {
   return `'${`[${book}]${sheet}`.replaceAll("'", "''")}'`;
 }
 
-/** Where checks append issues; a `DocumentValidationError[]` qualifies. */
-export interface ExternalLinkIssueSink {
-  push(...issues: { path: string; code: "invalid-value"; message: string }[]): number;
-}
-
 function is_name(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_NAME_LENGTH;
 }
@@ -59,7 +55,7 @@ function is_index(value: unknown, limit: number): value is number {
 export function validateExternalLinksShape(
   value: unknown,
   path: string,
-  issues: ExternalLinkIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   const books = new Set<string>();
   const valid =
@@ -84,7 +80,7 @@ export function validateExternalLinksShape(
         valid_names(ownValue(link, "names"))
       );
     });
-  if (!valid) issues.push({ path, code: "invalid-value", message: "invalid external links" });
+  if (!valid) invalid(issues, path, "invalid external links");
 }
 
 /** An absent list, or at most `MAX_EXTERNAL_NAMES` names that each have a name, a reference and an optional sheet. */

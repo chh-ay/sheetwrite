@@ -1086,16 +1086,21 @@ impl FormulaEntry {
     /// by that sheet (`Sheet2!Rate`) keeps reading it and is written with
     /// the new name.
     pub(crate) fn rename_sheet(&mut self, handle: u32, name: &str, names: NameScope<'_>) -> bool {
+        let uses_names = self.uses_names();
         self.rewrite_ast(names, |ast| {
-            rename_sheet_refs(ast, handle, name) | names.table().uses_qualifying_sheet(ast, handle)
+            rename_sheet_refs(ast, handle, name)
+                | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
         })
     }
 
     /// Make the references to the removed sheet `handle` `#REF!`, as Excel
     /// does; a name qualified by it reads and is written as `#REF!` too.
+    /// Only a formula that may use a name is walked for qualified names.
     pub(crate) fn invalidate_sheet(&mut self, handle: u32, names: NameScope<'_>) -> bool {
+        let uses_names = self.uses_names();
         self.rewrite_ast(names, |ast| {
-            invalidate_sheet_refs(ast, handle) | names.table().uses_qualifying_sheet(ast, handle)
+            invalidate_sheet_refs(ast, handle)
+                | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
         })
     }
 

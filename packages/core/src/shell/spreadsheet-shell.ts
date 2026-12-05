@@ -4,6 +4,7 @@
 // keyboard policy stay under the caller's `GridConfig` control, and the grid
 // host remains the single spreadsheet keyboard/focus authority.
 
+import { h } from "../dom.js";
 import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
@@ -179,31 +180,20 @@ export function createSpreadsheetShell(
 ): SpreadsheetShell {
   assertRibbonConfig(options.ribbon);
 
-  const root = document.createElement("div");
-  root.className = "sheetwrite-shell";
-
-  const toolbar_row = document.createElement("div");
-  toolbar_row.className = "sheetwrite-shell-row sheetwrite-shell-toolbar-row";
-
-  const formula_row = document.createElement("div");
-  formula_row.className = "sheetwrite-shell-row sheetwrite-shell-formula-row";
-
-  const fx = document.createElement("span");
-  fx.className = "sheetwrite-shell-fx";
-  fx.textContent = "fx";
-  fx.setAttribute("aria-hidden", "true");
-
-  const grid_host = document.createElement("div");
-  grid_host.className = "sheetwrite-shell-grid";
-  grid_host.setAttribute("aria-label", "Spreadsheet grid");
-
-  const bottom_row = document.createElement("div");
+  const toolbar_row = h("div", "sheetwrite-shell-row sheetwrite-shell-toolbar-row");
+  const formula_row = h("div", "sheetwrite-shell-row sheetwrite-shell-formula-row");
+  const fx = h("span", { className: "sheetwrite-shell-fx", "aria-hidden": "true" }, "fx");
+  const grid_host = h("div", {
+    className: "sheetwrite-shell-grid",
+    "aria-label": "Spreadsheet grid",
+  });
   // A dense token scope, as the grid's own tab bar is: the sheet tabs and the
   // status derive from the inputs tabs.css sets on it.
-  bottom_row.className = "sheetwrite-scope sheetwrite-shell-row sheetwrite-shell-bottom-row";
-  bottom_row.dataset.size = "sm";
-
-  root.append(toolbar_row, formula_row, grid_host, bottom_row);
+  const bottom_row = h("div", {
+    className: "sheetwrite-scope sheetwrite-shell-row sheetwrite-shell-bottom-row",
+    "data-size": "sm",
+  });
+  const root = h("div", "sheetwrite-shell", toolbar_row, formula_row, grid_host, bottom_row);
   host.appendChild(root);
   // Disposers run in reverse: grid listeners, then the pieces, the grid, and the root last.
   const lifetime = new Scope();
@@ -321,8 +311,7 @@ export function createSpreadsheetShell(
   const create_tabs = (): void => {
     if (!tabs_enabled || tabs) return;
     if (!tab_host) {
-      tab_host = document.createElement("div");
-      tab_host.className = "sheetwrite-shell-tabs";
+      tab_host = h("div", "sheetwrite-shell-tabs");
       bottom_row.prepend(tab_host);
       tabs_resized?.observe(tab_host);
     }

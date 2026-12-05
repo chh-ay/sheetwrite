@@ -5,6 +5,7 @@
 // dialogs are a chunk of their own (panels/pivot-dialogs.ts), loaded on the
 // first command that opens one.
 
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import {
   loadPanels,
@@ -19,7 +20,11 @@ import {
   type PivotPart,
   pivotNameProblem,
   pivotPartRanges,
+  withBlankRows,
   withGrandTotals,
+  withRepeatLabels,
+  withReportLayout,
+  withSubtotals,
 } from "../panels/pivot-dialog-model.js";
 import { refreshPivot, updatePivot } from "../panels/pivot-update.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
@@ -122,20 +127,76 @@ const pivot_name: RibbonFieldSpec = {
 
 /**
  * Analyze › Field Settings: Value Field Settings for a value or its caption
- * at the active cell; the field list, which holds a row or column field's
- * settings, for any other cell.
+ * at the active cell, Field Settings for a row or column field's label or
+ * caption, and the field list for any other cell, as Excel.
  */
 const field_settings = pivot_button("pivotFieldSettings", "Field Settings", (grid) => {
   const cell = selectionCell(grid.getSelection());
   const target = cell === null ? null : pivotCellAt(grid, cell);
   if (target === null) return;
-  const value = target.value;
-  if (value === null) {
+  const { value, field } = target;
+  if (value !== null) {
+    on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.valueFieldSettings(sheet, id, value));
+  } else if (field !== null) {
+    on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.fieldSettings(sheet, id, field.field));
+  } else {
     requestPanel(grid, (panels) => panels.openPivotPanel(grid, target.sheet, target.pivot.id));
-    return;
   }
-  on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.valueFieldSettings(sheet, id, value));
 });
+
+/** The pivot cell at the active cell, as the Group commands read it. */
+const active_pivot_cell = (grid: Grid) => {
+  const cell = selectionCell(grid.getSelection());
+  return cell === null ? null : { cell, target: pivotCellAt(grid, cell) };
+};
+
+/**
+ * Analyze › Group › Group Selection, Ungroup and Group Field, as Excel: the
+ * selected items of a text field become a group, a date or number field
+ * opens the Grouping dialog, and Ungroup undoes either.
+ */
+const group_selection: RibbonButtonSpec = {
+  ...pivot_button("groupRows", "Group Selection", (grid) => {
+    const active = active_pivot_cell(grid);
+    if (active?.target) {
+      requestPanel(grid, (panels) => panels.groupPivotSelectionAt(grid, active.cell));
+    }
+  }),
+  id: "pivotGroupSelection",
+};
+const ungroup: RibbonButtonSpec = {
+  ...pivot_button("ungroupRows", "Ungroup", (grid) => {
+    const active = active_pivot_cell(grid);
+    if (active?.target) requestPanel(grid, (panels) => panels.ungroupPivotAt(grid, active.cell));
+  }),
+  id: "pivotUngroup",
+};
+const group_field = pivot_button("pivotGroupField", "Group Field", (grid) => {
+  const field = active_pivot_cell(grid)?.target?.field;
+  if (field) on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.grouping(sheet, id, field.field));
+});
+
+/**
+ * Analyze › Calculations › Fields, Items, & Sets: Calculated Field…, which
+ * a Data Model pivot does not have, as in Excel.
+ */
+const fields_items_sets: RibbonMenuSpec = {
+  kind: "menu",
+  id: "pivotFieldsItemsSets",
+  label: "Fields, Items, & Sets",
+  icon: "pivotCalculatedField",
+  availability: "edit",
+  large: true,
+  items: [
+    menu_item("Calculated Field…", "pivotCalculatedField", (grid) =>
+      on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.calculatedField(sheet, id)),
+    ),
+  ],
+  available: (grid) => {
+    const source = focus_pivot(grid)?.pivot.source;
+    return source !== undefined && !("model" in source);
+  },
+};
 
 const refresh_focus_pivot = (grid: Grid): void => {
   const focus = focus_pivot(grid);
@@ -203,7 +264,8 @@ const clear: RibbonMenuSpec = {
 
 /**
  * Insert › PivotChart and Analyze › PivotChart: on a dashboard with a pivot,
- * or with the active cell in a worksheet pivot, a chart over that pivot.
+ * or with the active cell in a worksheet pivot, a chart over that pivot. It
+ * comes with the charts add-on, as Insert › Chart does.
  */
 export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSpec => {
   const insert_of = (kind: (typeof CHART_KINDS)[number]["kind"]) => async (grid: Grid) =>
@@ -217,7 +279,7 @@ export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSp
     large: true,
     run: insert_of("column"),
     items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_of(kind) })),
-    available,
+    available: (grid) => chartsInstalled() && available(grid),
   };
 };
 
@@ -254,10 +316,25 @@ const field_list: RibbonButtonSpec = {
   pressed: pivotFieldListShown,
 };
 
+/** Analyze › Show › Field Headers: the "Row Labels" and field captions over the labels. */
+const field_headers: RibbonButtonSpec = {
+  ...pivot_button(
+    "pivotFieldHeaders",
+    "Field Headers",
+    (grid) =>
+      change_focus_pivot(grid, (pivot) => ({
+        ...pivot,
+        showFieldHeaders: pivot.showFieldHeaders === false,
+      })),
+    { large: true },
+  ),
+  pressed: (grid) => focus_pivot(grid)?.pivot.showFieldHeaders !== false,
+};
+
 /**
  * Excel's contextual PivotTable Analyze tab, named "PivotTable" on a narrow
  * ribbon. Groups Excel shows that need features Sheetwrite does not have
- * yet (Group, Filter, Calculations) are left out rather than shown dead.
+ * yet (Filter: slicers and timelines) are left out rather than shown dead.
  */
 export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
@@ -267,8 +344,10 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   reduceOrder: [
     "pivotShow",
     "pivotTools",
+    "pivotCalculations",
     "pivotActions",
     "pivotData",
+    "pivotGroup",
     "activeField",
     "pivotTable",
   ],
@@ -291,6 +370,13 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       icon: "pivotFieldSettings",
       layout: "flow",
       controls: [field_settings],
+    },
+    {
+      id: "pivotGroup",
+      label: "Group",
+      icon: "groupRows",
+      layout: "flow",
+      controls: [group_selection, ungroup, group_field],
     },
     {
       id: "pivotData",
@@ -329,6 +415,13 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       ],
     },
     {
+      id: "pivotCalculations",
+      label: "Calculations",
+      icon: "pivotCalculatedField",
+      layout: "flow",
+      controls: [fields_items_sets],
+    },
+    {
       id: "pivotTools",
       label: "Tools",
       icon: "pivotChart",
@@ -343,12 +436,12 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       label: "Show",
       icon: "pivotFieldList",
       layout: "flow",
-      controls: [field_list],
+      controls: [field_list, field_headers],
     },
   ],
 };
 
-/** Design › Subtotals: none, or every subtotal where the layout puts them. */
+/** Design › Subtotals: none, or every subtotal at the bottom or at the top of its group. */
 const subtotals: RibbonMenuSpec = {
   kind: "menu",
   id: "pivotSubtotals",
@@ -356,20 +449,17 @@ const subtotals: RibbonMenuSpec = {
   icon: "pivotSubtotalsTop",
   availability: "edit",
   large: true,
-  items: (grid) => {
-    // Compact form shows subtotals at the top of each group, tabular form at the bottom.
-    const at_top = focus_pivot(grid)?.pivot.layout !== "tabular";
-    return [
-      menu_item("Do Not Show Subtotals", "pivotSubtotalsOff", (target) =>
-        change_focus_pivot(target, (pivot) => ({ ...pivot, subtotals: false })),
-      ),
-      menu_item(
-        at_top ? "Show all Subtotals at Top of Group" : "Show all Subtotals at Bottom of Group",
-        at_top ? "pivotSubtotalsTop" : "pivotSubtotalsBottom",
-        (target) => change_focus_pivot(target, (pivot) => ({ ...pivot, subtotals: true })),
-      ),
-    ];
-  },
+  items: [
+    menu_item("Do Not Show Subtotals", "pivotSubtotalsOff", (grid) =>
+      change_focus_pivot(grid, (pivot) => withSubtotals(pivot, false)),
+    ),
+    menu_item("Show all Subtotals at Bottom of Group", "pivotSubtotalsBottom", (grid) =>
+      change_focus_pivot(grid, (pivot) => withSubtotals(pivot, "bottom")),
+    ),
+    menu_item("Show all Subtotals at Top of Group", "pivotSubtotalsTop", (grid) =>
+      change_focus_pivot(grid, (pivot) => withSubtotals(pivot, "top")),
+    ),
+  ],
 };
 
 const GRAND_TOTAL_ITEMS: readonly (readonly [string, RibbonMenuItem["icon"], GrandTotals])[] = [
@@ -395,9 +485,11 @@ const grand_totals: RibbonMenuSpec = {
 
 const LAYOUT_ITEMS: readonly (readonly [string, RibbonMenuItem["icon"], PivotLayout])[] = [
   ["Show in Compact Form", "pivotCompactForm", "compact"],
+  ["Show in Outline Form", "pivotOutlineForm", "outline"],
   ["Show in Tabular Form", "pivotTabularForm", "tabular"],
 ];
 
+/** Design › Report Layout: the form, then whether item labels repeat, as Excel's menu. */
 const report_layout: RibbonMenuSpec = {
   kind: "menu",
   id: "pivotReportLayout",
@@ -405,9 +497,37 @@ const report_layout: RibbonMenuSpec = {
   icon: "pivotCompactForm",
   availability: "edit",
   large: true,
-  items: LAYOUT_ITEMS.map(([label, icon, layout]) =>
-    menu_item(label, icon, (grid) => change_focus_pivot(grid, (pivot) => ({ ...pivot, layout }))),
-  ),
+  items: [
+    ...LAYOUT_ITEMS.map(([label, icon, layout]) =>
+      menu_item(label, icon, (grid) =>
+        change_focus_pivot(grid, (pivot) => withReportLayout(pivot, layout)),
+      ),
+    ),
+    menu_item("Repeat All Item Labels", "pivotRepeatLabels", (grid) =>
+      change_focus_pivot(grid, (pivot) => withRepeatLabels(pivot, true)),
+    ),
+    menu_item("Do Not Repeat Item Labels", "pivotNoRepeatLabels", (grid) =>
+      change_focus_pivot(grid, (pivot) => withRepeatLabels(pivot, false)),
+    ),
+  ],
+};
+
+/** Design › Blank Rows: a blank line after each item of the outer row fields, or none. */
+const blank_rows: RibbonMenuSpec = {
+  kind: "menu",
+  id: "pivotBlankRows",
+  label: "Blank Rows",
+  icon: "pivotBlankRows",
+  availability: "edit",
+  large: true,
+  items: [
+    menu_item("Insert Blank Line after Each Item", "pivotBlankRows", (grid) =>
+      change_focus_pivot(grid, (pivot) => withBlankRows(pivot, true)),
+    ),
+    menu_item("Remove Blank Line after Each Item", "pivotNoBlankRows", (grid) =>
+      change_focus_pivot(grid, (pivot) => withBlankRows(pivot, false)),
+    ),
+  ],
 };
 
 /** A PivotTable Style Options checkbox over one of the pivot's style flags. */
@@ -545,7 +665,7 @@ export const PIVOT_DESIGN_TAB: RibbonTabSpec = {
       label: "Layout",
       icon: "pivotCompactForm",
       layout: "flow",
-      controls: [subtotals, grand_totals, report_layout],
+      controls: [subtotals, grand_totals, report_layout, blank_rows],
     },
     {
       id: "pivotStyleOptions",

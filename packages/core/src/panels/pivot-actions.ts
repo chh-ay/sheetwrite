@@ -9,6 +9,7 @@
 import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
@@ -16,8 +17,23 @@ import type { ContextMenuItem, Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import { rejectionMessage } from "./panel-dom.js";
 import { type PivotCell, pivotCellAt } from "./pivot-cell.js";
+import { pivotFieldName } from "./pivot-dialog-model.js";
 import { PIVOT_CANNOT_CHANGE, pivotAlert, showPivotDetails } from "./pivot-drill.js";
-import { expandCollapseRows, isSamePivotItem, togglePivotItem } from "./pivot-expand.js";
+import {
+  expandCollapseRows,
+  isSamePivotItem,
+  showDetailFields,
+  togglePivotItem,
+  withShowDetail,
+} from "./pivot-expand.js";
+import {
+  canUngroup,
+  groupOf,
+  withFieldSort,
+  withGroupSelection,
+  withoutGroup,
+} from "./pivot-group-model.js";
+import { movedPivotItem } from "./pivot-item-order.js";
 import {
   AGGREGATION_LABELS,
   type PivotPlacement,
@@ -211,7 +227,125 @@ function sort_rows(grid: Grid, cell: PivotCell): ContextMenuItem[] {
   return [
     { id: "pivotSortAscending", label: up, icon: "sortAsc", onClick: () => sort(false) },
     { id: "pivotSortDescending", label: down, icon: "sortDesc", onClick: () => sort(true) },
+    { action: "separator" },
+    more_sort_options(grid, cell, target.axis, target.field),
   ];
+}
+
+/** Sort ▸ More Sort Options…: the Sort (field) dialog, which the grid loads. */
+function more_sort_options(
+  grid: Grid,
+  cell: PivotCell,
+  axis: "rows" | "columns",
+  field: number,
+  column?: readonly CellScalar[],
+): ContextMenuItem {
+  return {
+    id: "pivotSortMore",
+    label: "More Sort Options…",
+    icon: "sortCustom",
+    onClick: () => pivotDialogsOf(grid)?.fieldSort(cell.sheet, cell.pivot.id, axis, field, column),
+  };
+}
+
+/**
+ * The field a value cell's Sort sorts, as Excel: the innermost row field of
+ * its row, by the values in its column; in the grand total row, the
+ * innermost column field, by that row. Null in the grand total cell.
+ */
+function value_sort_target(
+  cell: PivotCell,
+): { axis: "rows" | "columns"; field: number; column: CellScalar[] } | null {
+  const row = cell.rowItems.at(-1);
+  if (row !== undefined) {
+    return { axis: "rows", field: row.field, column: cell.columnItems.map((item) => item.value) };
+  }
+  const column = cell.columnItems.at(-1);
+  return column === undefined ? null : { axis: "columns", field: column.field, column: [] };
+}
+
+/** Sort ▸ of a value cell: its field by this value field, smallest or largest first. */
+function value_sort_rows(grid: Grid, cell: PivotCell): ContextMenuItem[] {
+  const target = value_sort_target(cell);
+  const value = cell.value;
+  if (target === null || value === null) return [];
+  const sort = (descending: boolean): void =>
+    commit(
+      grid,
+      cell,
+      withFieldSort(
+        cell.pivot,
+        target.axis,
+        target.field,
+        { order: descending ? "descending" : "ascending", by: value },
+        target.column,
+      ),
+    );
+  return [
+    {
+      id: "pivotSortValueAscending",
+      label: "Sort Smallest to Largest",
+      icon: "sortAsc",
+      onClick: () => sort(false),
+    },
+    {
+      id: "pivotSortValueDescending",
+      label: "Sort Largest to Smallest",
+      icon: "sortDesc",
+      onClick: () => sort(true),
+    },
+    { action: "separator" },
+    more_sort_options(grid, cell, target.axis, target.field, target.column),
+  ];
+}
+
+/** Excel's refusal of a Group or Ungroup where the selection has no item to group. */
+const CANNOT_GROUP = "Cannot group that selection.";
+
+/**
+ * Group… on an item label, as Excel: a date or number field opens the
+ * Grouping dialog; on text, the selected items become a group at once.
+ */
+function group_item(grid: Grid, cell: PivotCell, address: CellAddress, names: string[]): void {
+  const target = cell.field;
+  if (target === null) return;
+  const item = (target.axis === "rows" ? cell.rowItems : cell.columnItems).at(-1)?.value;
+  const group = groupOf(cell.pivot, target.field);
+  if (typeof item === "number" || (group !== undefined && !("items" in group))) {
+    pivotDialogsOf(grid)?.grouping(cell.sheet, cell.pivot.id, target.field);
+    return;
+  }
+  const items = selected_items(grid, cell, address);
+  commit(grid, cell, withGroupSelection(cell.pivot, target.field, items, names));
+}
+
+/** The item label at `address`, on a grid that may change its pivot; null elsewhere. */
+function item_label_at(grid: Grid, address: CellAddress): PivotCell | null {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null || grid.getCommandState("clearFormat").disabled) return null;
+  return cell.field !== null && (cell.area === "rowLabel" || cell.area === "columnLabel")
+    ? cell
+    : null;
+}
+
+/** Analyze › Group Selection on the item label at `address`, as the PivotTable menu's Group…. */
+export function groupPivotSelectionAt(grid: Grid, address: CellAddress): void {
+  const cell = item_label_at(grid, address);
+  if (cell === null) {
+    if (pivotCellAt(grid, address) !== null) pivotAlert(grid, CANNOT_GROUP);
+    return;
+  }
+  group_item(grid, cell, address, source_names(grid, cell));
+}
+
+/** Analyze › Ungroup on the item label or field caption at `address`, as the PivotTable menu's Ungroup…. */
+export function ungroupPivotAt(grid: Grid, address: CellAddress): void {
+  const cell = pivotCellAt(grid, address);
+  if (cell === null || cell.field === null || grid.getCommandState("clearFormat").disabled) return;
+  const { field, axis } = cell.field;
+  if (!canUngroup(cell.pivot, field)) return;
+  const item = (axis === "rows" ? cell.rowItems : cell.columnItems).at(-1)?.value;
+  commit(grid, cell, withoutGroup(cell.pivot, field, item));
 }
 
 /** Move ▸ of a row or column field: within its area, then to the other axis. */
@@ -292,8 +426,14 @@ export function pivotMenuItems(
       ? value_caption(grid, cell, value_index)
       : cell.field === null
         ? ""
-        : (names[cell.field.field] ?? "");
+        : pivotFieldName(pivot, names, cell.field.field);
   const is_item = cell.field !== null && (cell.area === "rowLabel" || cell.area === "columnLabel");
+  const item_field = is_item ? cell.field : null;
+  const item_group = item_field === null ? undefined : groupOf(pivot, item_field.field);
+  const own_item =
+    item_field === null
+      ? undefined
+      : (item_field.axis === "rows" ? cell.rowItems : cell.columnItems).at(-1)?.value;
   const settings = (): void => hooks.open(grid, cell.sheet, pivot.id, placement ?? undefined);
   const outer =
     cell.field !== null &&
@@ -336,8 +476,11 @@ export function pivotMenuItems(
         icon: "pivotExpand",
         items: expandCollapseRows(
           cell,
-          (field) => names[field] ?? "",
+          (field) => pivotFieldName(pivot, names, field),
           (next) => commit(grid, cell, next),
+          showDetailFields(cell, names).length > 0
+            ? () => void show_detail(grid, cell, address)
+            : undefined,
         ),
       },
       {
@@ -347,6 +490,32 @@ export function pivotMenuItems(
         visible: only_outer,
         onClick: () => commit(grid, cell, { ...pivot, subtotals: pivot.subtotals === false }),
       },
+      { action: "separator" },
+      {
+        id: "pivotGroup",
+        label: "Group…",
+        icon: "groupRows",
+        // A Group Selection's grouped field is grouped no further here.
+        visible: item_group === undefined || !("items" in item_group),
+        onClick: () => group_item(grid, cell, address, names),
+      },
+      {
+        id: "pivotUngroup",
+        label: "Ungroup…",
+        icon: "ungroupRows",
+        visible: item_field !== null && canUngroup(pivot, item_field.field),
+        onClick: () => {
+          if (item_field !== null) {
+            commit(grid, cell, withoutGroup(pivot, item_field.field, own_item));
+          }
+        },
+      },
+      { action: "separator" },
+    );
+  }
+  if (cell.area === "value") {
+    items.push(
+      { id: "pivotSort", label: "Sort", icon: "sortAsc", items: value_sort_rows(grid, cell) },
       { action: "separator" },
     );
   }
@@ -452,12 +621,31 @@ export function pivotDoubleClick(
   if (cell.area === "rowLabel" || cell.area === "columnLabel") {
     const next = togglePivotItem(cell);
     if (next !== null) commit(grid, cell, next);
+    // An item of the innermost field asks which field to show under it.
+    else void show_detail(grid, cell, address);
     return;
   }
   const placement = placement_of(cell);
   const header =
     cell.area === "valueHeader" || cell.area === "rowHeader" || cell.area === "columnHeader";
   if (header && placement !== null) hooks.open(grid, cell.sheet, cell.pivot.id, placement);
+}
+
+/**
+ * Excel's Show Detail on an item of the innermost field of `cell`'s axis:
+ * its dialog asks for a field among those on neither axis, which becomes
+ * the axis's innermost field, shown under this item only. Nothing for a
+ * pivot without values or without a field to add.
+ */
+async function show_detail(grid: Grid, cell: PivotCell, address: CellAddress): Promise<void> {
+  const fields = showDetailFields(cell, source_names(grid, cell));
+  if (fields.length === 0) return;
+  const chosen = await pivotDialogsOf(grid)?.showDetail(fields);
+  if (chosen === null || chosen === undefined) return;
+  // The pivot may have changed while the dialog was open.
+  const now = pivotCellAt(grid, address);
+  const next = now === null ? null : withShowDetail(now, chosen);
+  if (now !== null && next !== null) commit(grid, now, next);
 }
 
 /**
@@ -502,8 +690,9 @@ function set_field_name(pivot: PivotDefinition, field: number, name: string): Pi
 /**
  * Typing over a pivot cell, as Excel renames in place: a value field's
  * caption takes the text as its custom name, unless a source field has that
- * name; an item's label as the item's name, unique in its field, and empty
- * text gives the item its value back; an outline or tabular field caption as
+ * name; an item's label as the item's name, and empty text gives the item
+ * its value back, but the name of another item of the field moves that item
+ * there (a manual order, see pivot-item-order.ts); an outline or tabular field caption as
  * the field's name; a compact "Row Labels" or "Column Labels" as that
  * caption. Values and totals cannot change.
  * https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart
@@ -511,7 +700,7 @@ function set_field_name(pivot: PivotDefinition, field: number, name: string): Pi
 export function editPivotCell(grid: Grid, address: CellAddress, text: string): void {
   const cell = pivotCellAt(grid, address);
   const name = text.trim();
-  const next = cell === null ? null : renamed(grid, cell, name);
+  const next = cell === null ? null : renamed(grid, cell, address, name);
   if (cell === null || next === null) {
     pivotAlert(grid, PIVOT_CANNOT_CHANGE);
     return;
@@ -524,7 +713,12 @@ export function editPivotCell(grid: Grid, address: CellAddress, text: string): v
 }
 
 /** The pivot after renaming what `cell` shows to `name`, an alert to show, or null when it cannot. */
-function renamed(grid: Grid, cell: PivotCell, name: string): PivotDefinition | string | null {
+function renamed(
+  grid: Grid,
+  cell: PivotCell,
+  address: CellAddress,
+  name: string,
+): PivotDefinition | string | null {
   const { pivot, field } = cell;
   const taken = (names: readonly string[]) =>
     names.some((other) => other.toLowerCase() === name.toLowerCase());
@@ -535,11 +729,12 @@ function renamed(grid: Grid, cell: PivotCell, name: string): PivotDefinition | s
   if ((cell.area === "rowLabel" || cell.area === "columnLabel") && field !== null) {
     const item = (field.axis === "rows" ? cell.rowItems : cell.columnItems).at(-1);
     if (item === undefined) return null;
-    const others = (pivot.itemNames ?? []).filter(
-      (entry) => entry.field === field.field && !isSamePivotItem(entry.item, item.value),
-    );
-    if (name !== "" && taken(others.map((entry) => entry.name))) return null;
-    return set_item_name(pivot, field.field, item.value, name);
+    // Another item's name moves that item here; other text names this one.
+    const moved =
+      name === ""
+        ? null
+        : movedPivotItem(grid, cell, address, name, field_values(grid, pivot, field.field));
+    return moved ?? set_item_name(pivot, field.field, item.value, name);
   }
   if (cell.area === "rowHeader" || cell.area === "columnHeader") {
     if (field !== null) {

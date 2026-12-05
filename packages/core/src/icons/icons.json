@@ -537,6 +537,14 @@
       "column": 12,
       "row": 8
     },
+    "pivotCalculatedField": {
+      "column": 13,
+      "row": 8
+    },
+    "pivotGroupField": {
+      "column": 14,
+      "row": 8
+    },
     "getData": {
       "column": 0,
       "row": 9
@@ -575,6 +583,30 @@
     },
     "changeDataSource": {
       "column": 9,
+      "row": 9
+    },
+    "pivotOutlineForm": {
+      "column": 10,
+      "row": 9
+    },
+    "pivotRepeatLabels": {
+      "column": 11,
+      "row": 9
+    },
+    "pivotNoRepeatLabels": {
+      "column": 12,
+      "row": 9
+    },
+    "pivotBlankRows": {
+      "column": 13,
+      "row": 9
+    },
+    "pivotNoBlankRows": {
+      "column": 14,
+      "row": 9
+    },
+    "pivotFieldHeaders": {
+      "column": 15,
       "row": 9
     },
     "dashboard": {

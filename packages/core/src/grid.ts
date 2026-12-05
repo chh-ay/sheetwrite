@@ -35,7 +35,7 @@ import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
-import { attachDashboardView, type DashboardViewHook } from "./dashboard/dashboard-loader.js";
+import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog.js";
@@ -75,7 +75,12 @@ import {
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogCode, registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
+import {
+  registerConditionalPreview,
+  registerDialogCode,
+  registerDialogHost,
+  registerTableCommands,
+} from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -96,6 +101,7 @@ import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-re
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
+import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -103,6 +109,7 @@ import {
   pivotEntryAt,
   pivotReferenceAt,
   pivotToggleItemAt,
+  requestPanel,
   showChartElements,
   showFormatChart,
   showPivotFields,
@@ -154,7 +161,6 @@ import { storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
-  movedBlock,
   rangeContains,
   removeRowGroup,
   resolveActiveSheet,
@@ -212,7 +218,7 @@ import type {
   SortKey,
   WorkbookSnapshot,
 } from "./types/document.js";
-import type { ContextMenuItem, KeyboardAction, KeyboardOptions } from "./types/grid.js";
+import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
   CellInputSnapshot,
@@ -1306,6 +1312,11 @@ export class GridImpl implements Grid {
       fields: () => import("./dialog-fields.js"),
       formatCells: () => import("./format-cells.js"),
     });
+    registerConditionalPreview(this, (rule) => {
+      storeEngine(this.store)?.setConditionalPreview(rule);
+      this.read_windows.invalidateData();
+      this.schedule_render();
+    });
     registerTableCommands(this, {
       resize: (table) =>
         this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
@@ -1323,6 +1334,11 @@ export class GridImpl implements Grid {
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
+      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, [], join),
+      revertLast: (join) => {
+        if (!this.read_only) this.document.revert(join);
+        this.queue_command_state_change();
+      },
     });
     // The pivot dialogs load as the grid's own chunk, as Format Cells does.
     registerPivotDialogs(this, {
@@ -1333,6 +1349,10 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, sheet, id, index);
           },
         ),
+      fieldSettings: (sheet, id, field) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSettings: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, field);
+        }),
       options: (sheet, id) =>
         this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
           if (!this.lifetime.closed) void open(this, sheet, id);
@@ -1356,6 +1376,22 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, of, insert);
           },
         ),
+      showDetail: async (fields) => {
+        const { chooseShowDetailField: choose } = await import("./panels/pivot-show-detail.js");
+        return this.lifetime.closed ? null : choose(this, fields);
+      },
+      grouping: (sheet, id, field) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openGrouping: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, field);
+        }),
+      calculatedField: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openCalculatedField: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      fieldSort: (sheet, id, axis, field, column) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSort: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, axis, field, column);
+        }),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
@@ -1663,7 +1699,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
-      focusGrid: () => this.host.focus(),
+      focusGrid: () => this.host.focus({ preventScroll: true }),
       icons: () => this.config?.icons,
       onSelect: (chart) => {
         for (const fn of this.listeners["chart-select"]) fn(chart);
@@ -1671,9 +1707,11 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      openPanel: (chart) => requestPanel(this, (panels) => panels.openChartPanel(this, chart)),
       onElements: (chart, anchor) => showChartElements(this, chart, anchor),
-      onContextMenu: (chart, client_x, client_y) =>
-        this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
+      onFormat: (chart) => showFormatChart(this, chart),
+      openMenu: (items, client_x, client_y) =>
+        this.interactions.openMenu(items, client_x, client_y),
       isHistoryShortcut: (event) => {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
@@ -1848,9 +1886,6 @@ export class GridImpl implements Grid {
   private attach_panels(): void {
     if (this.presentation !== "spreadsheet") return;
     this.lifetime.add(attachPanelTriggers(this, this.config?.icons));
-    const dashboard = attachDashboardView(this, this.viewport_el, () => this.read_only);
-    this.dashboard_view = dashboard;
-    this.lifetime.add(() => dashboard.dispose());
   }
 
   private refresh_source_presence(): void {
@@ -2001,7 +2036,7 @@ export class GridImpl implements Grid {
         else this.displayed_hidden_rows.delete(patch.row);
       }
 
-      if (changes_sheet_structure(patch)) {
+      if (isAxisEdit(patch)) {
         effects |= RESET_DATASOURCE;
         // Structure edits can clear query state as well as shift columns/rows.
         // Keep the previous view state: the store has already removed that query.
@@ -5318,44 +5353,6 @@ export class GridImpl implements Grid {
       : { sheet: this.active_sheet, id: this.pending_chart };
   }
 
-  /**
-   * A chart's right-click menu. Edit chart does what Enter does; a read-only
-   * grid can open the chart's panel but not delete the chart.
-   */
-  private chart_menu_items(chart: ChartRef): ContextMenuItem[] {
-    return [
-      {
-        id: "editChart",
-        label: "Edit chart",
-        icon: "chart",
-        onClick: () => {
-          for (const fn of this.listeners["chart-activate"]) fn(chart);
-        },
-      },
-      {
-        id: "formatChartArea",
-        label: "Format Chart Area…",
-        icon: "formatChartArea",
-        visible: () => !this.read_only,
-        onClick: () => showFormatChart(this, chart),
-      },
-      { action: "separator" },
-      {
-        id: "deleteChart",
-        label: "Delete chart",
-        icon: "delete",
-        visible: () => !this.read_only,
-        onClick: () => {
-          this.removeChart(chart.id, chart.sheet);
-          // The menu would hand focus back to the chart it opened on, which no
-          // longer exists; whether its frame is gone yet depends on timing.
-          // Focus the grid so Ctrl+Z, arrows and typing keep working.
-          this.host.focus({ preventScroll: true });
-        },
-      },
-    ];
-  }
-
   openPanel(panel: GridPanel | null): void {
     if (this.lifetime.closed) return;
     const was_open = this.side_panels.active;
@@ -6581,6 +6578,20 @@ export class GridImpl implements Grid {
   }
 
   /**
+   * Shows each dashboard sheet's items over the cells while it is active. The
+   * dashboards add-on calls this; without it a dashboard sheet shows nothing.
+   */
+  showDashboards(
+    attach: (grid: Grid, viewport: HTMLElement, readOnly: () => boolean) => DashboardViewHook,
+  ): void {
+    if (this.presentation !== "spreadsheet" || this.dashboard_view !== null) return;
+
+    const dashboard = attach(this, this.viewport_el, () => this.read_only);
+    this.dashboard_view = dashboard;
+    this.lifetime.add(() => dashboard.dispose());
+  }
+
+  /**
    * Closing the root scope first aborts every running operation and frees the
    * chrome, panels and timers it owns. The grid's own parts follow in a fixed
    * order, because later ones (the store, the renderer) are read by earlier ones.
@@ -6648,25 +6659,7 @@ export class GridImpl implements Grid {
 
 /** The cells whose contents or style `patch` writes; null for row, column, sheet and object edits. */
 function changed_cells(patch: DocumentOp): Range | null {
-  switch (patch.op) {
-    case "set":
-    case "setNote":
-      return { sheet: patch.addr.sheet, start: patch.addr, end: patch.addr };
-
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows":
-      return patch.range;
-
-    case "moveCells":
-      return movedBlock(patch);
-
-    default:
-      return null;
-  }
+  return patch.op === "moveCells" ? movedBlock(patch) : editedCells(patch);
 }
 
 function append_pad_columns(columns: Column[], target: number): void {
@@ -6758,21 +6751,6 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeChart":
     case "setSlicer":
     case "removeSlicer":
-      return true;
-    default:
-      return false;
-  }
-}
-
-/** Row and column inserts, removals and moves shift every cell after them. */
-function changes_sheet_structure(patch: DocumentOp): boolean {
-  switch (patch.op) {
-    case "addRows":
-    case "removeRows":
-    case "moveRows":
-    case "addColumns":
-    case "removeColumns":
-    case "moveColumns":
       return true;
     default:
       return false;

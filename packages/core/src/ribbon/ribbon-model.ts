@@ -1,10 +1,15 @@
 // The command registry: tabs, groups and commands bound to the public Grid
-// API. Every renderer (full ribbon, compact ribbon, toolbar) reads this list,
-// so a new command is added here once. Add its glyph to scripts/icon-glyphs.ts
-// and run `bun scripts/icon-sheet.ts`; no renderer-specific entry is needed.
-// The DOM side (ribbon-controls.ts) never decides behavior, so Excel parity
-// is checked here. Add a command together with the feature it runs.
+// API. Every renderer (full ribbon, compact ribbon, toolbar, KeyTips) reads
+// `registryTabs`, the built-in tabs with each add-on's command set in place
+// (command-sets.ts), so a new command is added here once. A command the cell
+// context menu also shows takes its label, glyph and handler from
+// built-in-commands.ts. Add its glyph to scripts/icon-glyphs.ts and run
+// `bun scripts/icon-sheet.ts`; no renderer-specific entry is needed. The DOM
+// side (ribbon-controls.ts) never decides behavior, so Excel parity is
+// checked here. Add a command together with the feature it runs.
 
+import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import {
@@ -39,17 +44,19 @@ import type { CellTextRotation } from "../types/cell.js";
 import type { ChartKind } from "../types/chart.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import { xlsxImportCommand } from "../workbook-io.js";
-import type {
-  RibbonAvailability,
-  RibbonButtonSpec,
-  RibbonColorSpec,
-  RibbonComboSpec,
-  RibbonFormSpec,
-  RibbonCommandItem,
-  RibbonMenuItem,
-  RibbonMenuSpec,
-  RibbonPlacementSpec,
-  RibbonTabSpec,
+import { commandSets } from "./command-sets.js";
+import {
+  withCommandSets,
+  type RibbonAvailability,
+  type RibbonButtonSpec,
+  type RibbonColorSpec,
+  type RibbonComboSpec,
+  type RibbonFormSpec,
+  type RibbonCommandItem,
+  type RibbonMenuItem,
+  type RibbonMenuSpec,
+  type RibbonPlacementSpec,
+  type RibbonTabSpec,
 } from "./command-spec.js";
 import { conditionalFormattingMenu } from "./conditional-format-menu.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
@@ -150,6 +157,12 @@ const item = (
   ...(key_tip === undefined ? {} : { keyTip: key_tip }),
 });
 
+/** A menu row that runs the built-in command `name`, with its label and glyph. */
+const command_item = (name: BuiltInCommandName, key_tip?: string): RibbonCommandItem => {
+  const { label, icon, run } = BUILT_IN_COMMANDS[name];
+  return item(label, (grid) => run(grid.actions), icon, key_tip);
+};
+
 const BORDER_ITEMS: readonly [string, IconName, BorderPreset, string][] = [
   ["Bottom Border", "borderBottom", "bottom", "O"],
   ["Top Border", "borderTop", "top", "P"],
@@ -197,7 +210,7 @@ const orientation: RibbonMenuSpec = {
 };
 
 const INSERT_ITEMS: readonly RibbonMenuItem[] = [
-  item("Insert Cells…", (grid) => grid.actions.insertCells({ ask: true }), "insertCells", "I"),
+  command_item("insertCells", "I"),
   // Excel's Insert Sheet Rows and Insert Sheet Columns insert above and to the left.
   item("Insert Rows Above", (grid) => grid.actions.insertRowAbove(), "insert", "R"),
   item("Insert Rows Below", (grid) => grid.actions.insertRowBelow(), "insert"),
@@ -206,29 +219,29 @@ const INSERT_ITEMS: readonly RibbonMenuItem[] = [
 ];
 
 const DELETE_ITEMS: readonly RibbonMenuItem[] = [
-  item("Delete Cells…", (grid) => grid.actions.deleteCells({ ask: true }), "deleteCells", "D"),
-  item("Delete Sheet Rows", (grid) => grid.actions.deleteRow(), "delete", "R"),
-  item("Delete Sheet Columns", (grid) => grid.actions.deleteColumn(), "deleteColumns", "C"),
+  command_item("deleteCells", "D"),
+  command_item("deleteRow", "R"),
+  command_item("deleteColumn", "C"),
 ];
 
 // Excel lists these under Format › Hide & Unhide (U), so U and the item's
 // letter run them from the flat list as they do in Excel.
 const VISIBILITY_ITEMS: readonly RibbonCommandItem[] = [
-  item("Hide Rows", (grid) => grid.actions.hideRows(), "hideRows", "UR"),
-  item("Unhide Rows", (grid) => grid.actions.showRows(), "unhideRows", "UO"),
-  item("Hide Columns", (grid) => grid.actions.hideColumns(), "hideColumns", "UC"),
-  item("Unhide Columns", (grid) => grid.actions.showColumns(), "unhideColumns", "UL"),
+  command_item("hideRow", "UR"),
+  command_item("showAllRows", "UO"),
+  command_item("hideColumn", "UC"),
+  command_item("showAllColumns", "UL"),
 ];
 
 const SORT_ITEMS: readonly RibbonMenuItem[] = [
-  item("Sort A to Z", (grid) => grid.actions.sort(true), "sortAsc", "S"),
-  item("Sort Z to A", (grid) => grid.actions.sort(false), "sortDesc", "O"),
+  command_item("sortAscending", "S"),
+  command_item("sortDescending", "O"),
   item("Custom Sort…", (grid) => grid.actions.customSort(), "sortCustom", "U"),
-  item("Sort View A to Z", (grid) => grid.actions.sortView(true), "sortView"),
-  item("Sort View Z to A", (grid) => grid.actions.sortView(false), "sortView"),
+  command_item("sortViewAscending"),
+  command_item("sortViewDescending"),
   item("Filter", (grid) => grid.actions.toggleAutoFilter(), "filter", "F"),
   item("Clear", (grid) => grid.actions.clearFilters(), "clearFilter", "C"),
-  item("Reapply", (grid) => grid.actions.reapplyFilter(), "reapplyFilter", "Y"),
+  command_item("reapplyFilter", "Y"),
 ];
 
 /** Sort the view only; the two orders share the glyph, so each names its own ID. */
@@ -397,9 +410,6 @@ const insert_chart_of =
   async (grid: Grid): Promise<boolean> =>
     (await loadPanels(grid)).insertChart(grid, kind);
 
-/** Insert › Dashboard › KPI Card opens the measure picker. */
-const insert_kpi = async (grid: Grid): Promise<void> => (await loadPanels(grid)).openKpiPanel(grid);
-
 /** Insert › Filters › Slicer opens the Insert Slicers list. */
 const insert_slicer = async (grid: Grid): Promise<void> =>
   (await loadPanels(grid)).openSlicerPanel(grid);
@@ -425,7 +435,8 @@ function workbook_table_count(grid: Grid): number {
 
 /**
  * Excel's Insert › Charts: the face inserts a column chart, as Excel's
- * Recommended Charts usually does for a table, and the menu picks a kind.
+ * Recommended Charts usually does for a table, and the menu picks a kind. It
+ * shows with the charts add-on, which draws the chart.
  */
 const chart: RibbonMenuSpec = {
   kind: "menu",
@@ -436,6 +447,7 @@ const chart: RibbonMenuSpec = {
   large: true,
   run: insert_chart_of("column"),
   items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_chart_of(kind) })),
+  available: chartsInstalled,
 };
 
 /**
@@ -503,12 +515,8 @@ export function steppedZoom(zoom: number, direction: 1 | -1): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
 }
 
-/**
- * The command registry, grouped into tabs. IDs, labels, icons, run handlers
- * and availability/toggle bindings belong here, not in a layout renderer.
- * Full and compact layouts render these same live controls.
- */
-export const RIBBON_TABS: readonly RibbonTabSpec[] = [
+/** The built-in tabs; add-ons place their groups in them (`registryTabs`). */
+const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "File",
     keyTip: "F",
@@ -573,38 +581,13 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             keyTip: "V",
             run: (grid) => grid.actions.paste(),
             items: [
-              item("Paste", (grid) => grid.actions.paste(), "paste", "P"),
-              item("Values", (grid) => grid.actions.pasteValues(), "pasteValues", "V"),
-              item(
-                "Formulas",
-                (grid) => grid.actions.pasteSpecial({ paste: "formulas" }),
-                "pasteFormulas",
-                "F",
-              ),
-              item(
-                "Formatting",
-                (grid) => grid.actions.pasteSpecial({ paste: "formats" }),
-                "pasteFormatting",
-                "R",
-              ),
-              item(
-                "Transpose",
-                (grid) => grid.actions.pasteSpecial({ transpose: true }),
-                "pasteTranspose",
-                "T",
-              ),
-              item(
-                "Paste Link",
-                (grid) => grid.actions.pasteSpecial({ link: true }),
-                "pasteLink",
-                "N",
-              ),
-              item(
-                "Paste Special…",
-                (grid) => grid.actions.pasteSpecial({ ask: true }),
-                "pasteSpecial",
-                "S",
-              ),
+              command_item("paste", "P"),
+              command_item("pasteValues", "V"),
+              command_item("pasteFormulas", "F"),
+              command_item("pasteFormatting", "R"),
+              command_item("pasteTranspose", "T"),
+              command_item("pasteLink", "N"),
+              command_item("pasteSpecial", "S"),
             ],
           },
           button("Cut", "cut", (grid) => grid.actions.cut(), "edit", { keyTip: "X" }),
@@ -742,8 +725,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
                   "mergeAndCenter",
                   "C",
                 ),
-                item("Merge Cells", (grid) => grid.actions.merge({ ask: true }), "merge", "M"),
-                item("Unmerge Cells", (grid) => grid.actions.unmerge(), "unmerge", "U"),
+                command_item("merge", "M"),
+                command_item("unmerge", "U"),
               ],
             },
           ],
@@ -842,20 +825,10 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             large: true,
             keyTip: "O",
             items: [
-              item(
-                "AutoFit Row Height",
-                (grid) => grid.actions.autoFitRows(),
-                "autoFitRowHeight",
-                "A",
-              ),
-              item(
-                "AutoFit Column Width",
-                (grid) => grid.actions.autoFitColumns(),
-                "autoFitColumnWidth",
-                "I",
-              ),
+              command_item("autoFitRow", "A"),
+              command_item("autoFitColumn", "I"),
               ...VISIBILITY_ITEMS,
-              item("Format Cells…", (grid) => grid.actions.formatCells(), "formatCells", "E"),
+              command_item("formatCells", "E"),
             ],
           },
         ],
@@ -879,7 +852,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
             items: [
               item("Clear All", (grid) => grid.actions.clearAll(), "clear", "A"),
               item("Clear Formats", (grid) => grid.actions.clearFormat(), "clearFormat", "F"),
-              item("Clear Contents", (grid) => grid.actions.clearContents(), "clearContents", "C"),
+              command_item("clearContents", "C"),
             ],
           },
           {
@@ -901,7 +874,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "Insert",
     keyTip: "N",
-    reduceOrder: ["notes", "links", "filters", "dashboard", "charts", "tables", "rowsColumns"],
+    reduceOrder: ["notes", "links", "filters", "charts", "tables", "rowsColumns"],
     groups: [
       {
         id: "rowsColumns",
@@ -942,33 +915,6 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "chart",
         layout: "flow",
         controls: [chart, pivot_chart],
-      },
-      {
-        id: "dashboard",
-        label: "Dashboard",
-        icon: "dashboard",
-        layout: "flow",
-        controls: [
-          {
-            ...button(
-              "New Dashboard",
-              "dashboard",
-              (grid) => grid.actions.newDashboard(),
-              "newDashboard",
-              {
-                large: true,
-              },
-            ),
-            id: "newDashboard",
-          },
-          {
-            ...button("KPI Card", "kpiCard", insert_kpi, "newDashboard", { large: true }),
-            // A KPI card is a dashboard item over a data model measure.
-            available: (grid) =>
-              active_sheet_is_dashboard(grid) &&
-              (grid.store.getWorkbook().dataModel?.measures?.length ?? 0) > 0,
-          },
-        ],
       },
       {
         id: "filters",
@@ -1323,3 +1269,19 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   ...CONTEXTUAL_TABS,
 ];
+
+let merged: { readonly sets: number; readonly tabs: readonly RibbonTabSpec[] } | null = null;
+
+/**
+ * The command registry: the built-in tabs with every registered add-on group
+ * in place. The full and compact ribbon, the toolbar and the KeyTips all read
+ * it, so a command is wired once.
+ */
+export function registryTabs(): readonly RibbonTabSpec[] {
+  const sets = commandSets();
+  if (merged?.sets === sets.length) return merged.tabs;
+
+  const tabs = withCommandSets(RIBBON_TABS, sets);
+  merged = { sets: sets.length, tabs };
+  return tabs;
+}

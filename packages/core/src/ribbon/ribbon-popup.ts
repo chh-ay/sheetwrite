@@ -3,6 +3,8 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
+import { h } from "../dom.js";
+import { listStep } from "../list-step.js";
 import {
   drillsDown,
   fitPopup,
@@ -167,14 +169,15 @@ export class RibbonPopup {
 
   /** A drill-in popup's first row: Back, which shows the popup it covers again. */
   private back_row(trigger: HTMLElement, covers: HTMLElement): HTMLButtonElement {
-    const back = document.createElement("button");
-    back.type = "button";
-    back.className = "sheetwrite-row sheetwrite-ribbon-back";
-    back.setAttribute("aria-label", `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`);
-    const label = document.createElement("span");
-    label.className = "sheetwrite-label";
-    label.textContent = "‹ Back";
-    back.append(label);
+    const back = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-row sheetwrite-ribbon-back",
+        "aria-label": `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`,
+      },
+      h("span", "sheetwrite-label", "‹ Back"),
+    );
     back.addEventListener("click", () => this.closeFrom(trigger, true));
     return back;
   }
@@ -343,22 +346,15 @@ export class RibbonPopup {
       return;
     }
 
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    const edge = event.key === "Home" || event.key === "End";
-    if (step === undefined && !edge) return;
     // Text fields keep their own caret keys.
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
       return;
     }
 
     const items = [...surface.querySelectorAll<HTMLElement>(NAVIGABLE)];
-    if (items.length === 0) return;
     const current = items.findIndex((element) => element === document.activeElement);
-    let next: number;
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = items.length - 1;
-    else if (current === -1) next = step === 1 ? 0 : items.length - 1;
-    else next = (current + (step ?? 0) + items.length) % items.length;
+    const next = listStep(event.key, current, items.length, { wrap: true, orientation: "both" });
+    if (next === null) return;
     event.preventDefault();
     const target = items[next];
     if (target !== undefined) focusInSurface(surface, target);

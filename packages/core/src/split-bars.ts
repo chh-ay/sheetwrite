@@ -5,6 +5,7 @@
 // makes the pane a press lands in the active one, and scrolls a split's top
 // and left panes with the wheel.
 
+import { h } from "./dom.js";
 import {
   type GeometryLayoutController,
   type PaneAxis,
@@ -162,12 +163,13 @@ export class SplitBars {
   }
 
   private create_bar(axis: "rows" | "columns"): HTMLDivElement {
-    const bar = document.createElement("div");
-    bar.className = "sheetwrite-split-bar";
-    bar.dataset.axis = axis;
     // View › Split is the keyboard's way to split; the bars are for the pointer.
-    bar.setAttribute("aria-hidden", "true");
-    bar.hidden = true;
+    const bar = h("div", {
+      className: "sheetwrite-split-bar",
+      "data-axis": axis,
+      "aria-hidden": "true",
+      hidden: true,
+    });
     const signal = this.abort.signal;
     bar.addEventListener("pointerdown", (event) => this.start_drag(event, axis), { signal });
     bar.addEventListener("dblclick", (event) => this.remove(event, axis), { signal });

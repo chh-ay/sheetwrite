@@ -6,6 +6,7 @@
  * with the dialog.
  */
 
+import { h } from "./dom.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon/ribbon-colors.js";
 
 /** Excel's names of the theme colours, column by column. */
@@ -126,16 +127,14 @@ export function colorPalette(
   onChange: (value: string | null, done: boolean) => void,
 ): ColorPalette {
   let current = value === null ? null : hexColor(value);
-  const element = document.createElement("div");
-  element.className = "sheetwrite-color-palette";
-  element.setAttribute("role", "radiogroup");
-  element.setAttribute("aria-label", label);
+  const element = h("div", {
+    className: "sheetwrite-color-palette",
+    role: "radiogroup",
+    "aria-label": label,
+  });
 
   const entry = (color: string | null, name: string): HTMLButtonElement => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.setAttribute("role", "radio");
-    button.dataset.color = color ?? "";
+    const button = h("button", { type: "button", role: "radio", "data-color": color ?? "" });
     if (color === null) {
       button.className = "sheetwrite-button";
       button.textContent = name;
@@ -153,29 +152,25 @@ export function colorPalette(
     ["Theme Colors", THEME_SWATCHES],
     ["Standard Colors", STANDARD_SWATCHES],
   ] as const) {
-    const title = document.createElement("span");
-    title.className = "sheetwrite-dialog-label";
-    title.textContent = heading;
-    const grid = document.createElement("div");
-    grid.className = "sheetwrite-color-palette-grid";
     // A theme colour's shades sit under it; a phone turns them into its row.
-    if (swatches === THEME_SWATCHES) grid.dataset.shades = "";
+    const grid = h("div", {
+      className: "sheetwrite-color-palette-grid",
+      "data-shades": swatches === THEME_SWATCHES ? "" : null,
+    });
     for (const [color, name] of swatches) {
       const button = entry(color, name);
       entries.push(button);
       grid.append(button);
     }
-    element.append(title, grid);
+    element.append(h("span", "sheetwrite-dialog-label", heading), grid);
   }
 
-  const more = document.createElement("label");
-  more.className = "sheetwrite-button";
-  const more_input = document.createElement("input");
-  more_input.type = "color";
-  more_input.value = current ?? "#000000";
-  more_input.setAttribute("aria-label", "More colors");
-  more.append("More Colors…", more_input);
-  element.append(more);
+  const more_input = h("input", {
+    type: "color",
+    value: current ?? "#000000",
+    "aria-label": "More colors",
+  });
+  element.append(h("label", "sheetwrite-button", "More Colors…", more_input));
 
   /** Mark `color` chosen; the chosen entry, or the clear one, is the group's tab stop. */
   const show = (): void => {
@@ -243,34 +238,31 @@ export function colorButton(
   value: string | null,
   onChange: (value: string | null) => void,
 ): ColorButton {
-  const element = document.createElement("div");
-  element.className = "sheetwrite-dialog-field sheetwrite-color-field";
-  const title = document.createElement("span");
-  title.id = `${id}-label`;
-  title.className = "sheetwrite-dialog-label";
-  title.textContent = label;
+  const element = h("div", "sheetwrite-dialog-field sheetwrite-color-field");
+  const title = h("span", { id: `${id}-label`, className: "sheetwrite-dialog-label" }, label);
 
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = id;
-  button.className = "sheetwrite-button sheetwrite-color-button";
-  button.setAttribute("aria-labelledby", `${title.id} ${id}`);
-  button.setAttribute("aria-controls", `${id}-palette`);
-  button.setAttribute("aria-expanded", "false");
-  const chip = document.createElement("span");
-  chip.className = "sheetwrite-swatch";
-  chip.setAttribute("aria-hidden", "true");
-  const name = document.createElement("span");
-  name.className = "sheetwrite-label";
-  const chevron = document.createElement("span");
-  chevron.className = "sheetwrite-chevron";
-  chevron.setAttribute("aria-hidden", "true");
-  button.append(chip, name, chevron);
+  const chip = h("span", { className: "sheetwrite-swatch", "aria-hidden": "true" });
+  const name = h("span", "sheetwrite-label");
+  const button = h(
+    "button",
+    {
+      type: "button",
+      id,
+      className: "sheetwrite-button sheetwrite-color-button",
+      "aria-labelledby": `${title.id} ${id}`,
+      "aria-controls": `${id}-palette`,
+      "aria-expanded": "false",
+    },
+    chip,
+    name,
+    h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+  );
 
-  const popover = document.createElement("div");
-  popover.id = `${id}-palette`;
-  popover.className = "sheetwrite-popover sheetwrite-color-popover";
-  popover.hidden = true;
+  const popover = h("div", {
+    id: `${id}-palette`,
+    className: "sheetwrite-popover sheetwrite-color-popover",
+    hidden: true,
+  });
 
   const show = (color: string | null): void => {
     chip.style.setProperty("--sheetwrite-swatch", color ?? clearSwatch);

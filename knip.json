@@ -33,6 +33,7 @@
         "src/index.ts",
         "src/adapter.ts",
         "src/codec.ts",
+        "src/dashboards.ts",
         "src/external-links.ts",
         "src/functions.ts",
         "src/history-archive.ts",
