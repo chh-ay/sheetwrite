@@ -1,6 +1,6 @@
 //! IF, IFERROR, IFNA, IFS, SWITCH and CHOOSE when an argument is an array.
 //!
-//! `eval_func` runs the scalar forms of these functions and evaluates only
+//! `eval_func_family` runs the scalar forms of these functions and evaluates only
 //! the argument a call takes. This module serves a call that the shape
 //! checks mark as an array ([`ast_produces_array`]). When every selecting
 //! argument (the IF and IFS conditions, the value IFERROR and IFNA test, the

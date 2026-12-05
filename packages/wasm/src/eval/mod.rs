@@ -2108,13 +2108,13 @@ impl CellStore {
                     Err(error) => Value::Error(error),
                 }
             }
-            Ast::Func(func, args, _) => self.eval_func(*func, args, sheet, pass, depth + 1),
+            Ast::Func(func, args, _) => self.eval_func_family(*func, args, sheet, pass, depth + 1),
         }
     }
 
     /// The value of a LAMBDA parameter, a LAMBDA (not a value until it is
     /// called) or a REGEX pattern. Out of line, so the full engine's
-    /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func`].
+    /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func_family`].
     #[cfg(feature = "analysis")]
     #[inline(never)]
     #[allow(
@@ -2133,7 +2133,7 @@ impl CellStore {
 
     /// A call of a name that is no built-in: a LAMBDA called on its value
     /// (`LAMBDA(x,x)(1)`, or a name holding one) on the full engine, else a
-    /// host function. Out of line; see [`Self::eval_func`].
+    /// host function. Out of line; see [`Self::eval_func_family`].
     #[cfg(feature = "host-functions")]
     #[inline(never)]
     fn eval_unknown_call_family(
@@ -2164,9 +2164,9 @@ impl CellStore {
     /// The value of a defined name for a formula on `sheet`. A formula read
     /// in place is evaluated here; every other name takes
     /// [`Self::eval_defined_name_read_family`]. Out of line, so the name adds
-    /// one call to `eval_ast`; see [`Self::eval_func`] for why. The read path
-    /// has its own function, so this one keeps a small frame and its calls
-    /// stay tail calls.
+    /// one call to `eval_ast`; see [`Self::eval_func_family`] for why. The
+    /// read path has its own function, so this one keeps a small frame and
+    /// its calls stay tail calls.
     #[inline(never)]
     fn eval_defined_name_family(
         &self,
@@ -2237,17 +2237,28 @@ impl CellStore {
     /// `unicode-text-date-edit` benchmark 1.64× slower). Every other family
     /// runs in an out-of-line `*_family` handler.
     ///
-    /// `eval_func` and its one-caller callees are inlined into `eval_ast`.
-    /// JavaScriptCore never compiles a WebAssembly function of 100,000 bytes or
-    /// more with its optimizing tier, and `eval_ast` reached that size when
-    /// every family was inlined into it. `#[inline(never)]` keeps the handlers
-    /// out of line in LLVM. wasm-opt inlines one-caller functions again
-    /// afterwards, so `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`.
+    /// `eval_ast` calls this function without inlining it, though it is the
+    /// only caller. Every operand of every formula recurses through
+    /// `eval_ast`, so its frame and the registers it saves are paid per cell
+    /// reference, number and operator, by formulas without a function call
+    /// too. With the routing inlined, any change to it or to what LLVM inlines
+    /// into it moved those costs: building the engine with the analysis
+    /// functions made `=$A$1+1` recalculation 3–5% slower on JavaScriptCore
+    /// on Apple Silicon, though no line of that path changed. Out of line, a
+    /// function call pays one more call and every other node is faster. The
+    /// `_family` suffix keeps wasm-opt from inlining it back.
+    ///
+    /// The routing keeps every family in an out-of-line `*_family` handler, so
+    /// no function grows near 100,000 bytes, the size from which
+    /// JavaScriptCore never compiles a WebAssembly function with its
+    /// optimizing tier. wasm-opt inlines one-caller functions after LLVM, so
+    /// `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`.
     #[allow(
         clippy::wildcard_enum_match_arm,
         reason = "every function without its own arm takes the generic path; listing the 200 other Func variants adds nothing"
     )]
-    fn eval_func(
+    #[inline(never)]
+    fn eval_func_family(
         &self,
         func: Func,
         args: &[Ast],
@@ -2545,13 +2556,14 @@ impl CellStore {
     /// while the family is not resident, an array call through the family's
     /// array hooks, a call its family evaluates from the arguments' trees,
     /// and the sums of squares streamed from their ranges. `None` leaves the
-    /// call to the argument collection of [`Self::eval_func`]. Out of line,
-    /// so a built-in call pays one comparison for the analysis functions.
+    /// call to the argument collection of [`Self::eval_func_family`]. Out of
+    /// line, so a built-in call pays one comparison for the analysis
+    /// functions.
     #[cfg(feature = "analysis")]
     #[inline(never)]
     #[allow(
         clippy::too_many_arguments,
-        reason = "forwards the arguments of `eval_func` unchanged"
+        reason = "forwards the arguments of `eval_func_family` unchanged"
     )]
     fn eval_analysis_call_family(
         &self,
@@ -2599,7 +2611,8 @@ impl CellStore {
         }
     }
 
-    /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in `eval_func`.
+    /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in
+    /// `eval_func_family`.
     #[inline(never)]
     fn eval_conditional_family(
         &self,

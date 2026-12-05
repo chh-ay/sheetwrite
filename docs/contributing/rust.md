@@ -205,11 +205,14 @@ may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
   `FormulaBits::insert` in `formula_slots.rs` grows its storage in `grow_to`,
   and `eval_volatile_family` in `eval/mod.rs` keeps `TODAY` and `RAND` out of
   the main evaluator.
-- **Keep the `*_family` handlers out of line.** `eval_func` sends each group
-  of functions to a `*_family` function marked `#[inline(never)]`, and the
-  release build passes `--no-inline=*_family` to wasm-opt. This keeps
-  `eval_ast` small enough for JavaScriptCore's optimizing tier. Don't inline
-  them, and give a new group of functions its own family.
+- **Keep the `*_family` handlers out of line.** `eval_func_family` sends each
+  group of functions to a `*_family` function marked `#[inline(never)]`, and
+  the release build passes `--no-inline=*_family` to wasm-opt. This keeps
+  `eval_ast` small enough for JavaScriptCore's optimizing tier. `eval_ast`
+  itself does not inline `eval_func_family`: every operand of every formula
+  recurses through `eval_ast`, so its frame should not carry the call
+  routing. Don't inline them, and give a new group of functions its own
+  family.
 - **Nothing is formatted before the error branch.** No `format!`,
   `to_string` or message building on the success path. Build messages inside
   the cold function, or return a `FormulaError` and let the caller describe

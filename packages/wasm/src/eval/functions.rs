@@ -394,8 +394,8 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
     }
 }
 
-// Out-of-line family handlers; `eval_func` in mod.rs explains why they exist
-// and why their names end in `_family`.
+// Out-of-line family handlers; `eval_func_family` in mod.rs explains why they
+// exist and why their names end in `_family`.
 
 #[inline(never)]
 fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
