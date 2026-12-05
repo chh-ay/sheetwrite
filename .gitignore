@@ -71,3 +71,6 @@ bench/results/smoke/
 *.log
 .vercel
 .env*
+
+# PR screenshots go on the pr-assets branch, not here (scripts/check-local-paths.ts).
+/pr-assets/

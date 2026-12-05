@@ -28,6 +28,7 @@ import {
   type CommittingInput,
   type PanelField,
 } from "./panel-dom.js";
+import { pivotFieldCaption } from "./pivot-model.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
 
 /** `""` stands for no legend setting: the renderer's default position. */
@@ -190,10 +191,11 @@ function render_chart_panel(
     const pivot = grid.getPivots(ref.sheet).find((candidate) => candidate.id === chart.pivot);
     const values = pivot?.values ?? [];
     const fields = pivot === undefined ? [] : grid.getPivotFields(ref.sheet, pivot.id);
+    const source_header = (field: number): string =>
+      fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`;
     const captions = pivotValueCaptions(
       values,
-      (field) =>
-        fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`,
+      (field) => (pivot ? pivotFieldCaption(pivot, field, source_header) : source_header(field)),
       (id) => findMeasure(grid.store.getWorkbook().dataModel, id)?.name,
     );
     if (captions.join("\n") !== value_captions) {

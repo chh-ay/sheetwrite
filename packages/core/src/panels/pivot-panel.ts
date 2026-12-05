@@ -54,6 +54,7 @@ import {
   relatedTables,
   removeField,
   removeFieldEverywhere,
+  pivotFieldCaption,
   scalarLabel,
   setFilterValues,
   setSortOrder,
@@ -396,7 +397,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     const tables = workbook_tables();
     const model = "model" in pivot.source ? pivot.source.model : undefined;
     // A related field names its table, since two tables can share a column name.
-    const header = (field: number): string => {
+    const source_header = (field: number): string => {
       const name =
         fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`;
       const ref = model?.fields[field];
@@ -404,6 +405,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       const table = tables.find((candidate) => candidate.id === ref.table);
       return `${table?.name ?? ref.table} › ${name}`;
     };
+    const header = (field: number): string => pivotFieldCaption(pivot, field, source_header);
 
     // Source fields, as Excel's "Choose fields to add to report". Dropping an
     // area entry here removes it from its area.

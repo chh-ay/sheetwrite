@@ -2,6 +2,7 @@
 // glyphs, state and keyboard. Commands that do not fit move, in order, into a
 // "More commands" popup, so every command stays reachable at any width.
 
+import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
 import { h } from "../dom.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconContentNode, iconNode } from "../icons/resolve.js";
@@ -33,7 +34,7 @@ import {
   type RibbonContext,
   type RibbonControlView,
 } from "./ribbon-controls.js";
-import { RIBBON_TABS } from "./ribbon-model.js";
+import { registryTabs } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
 
 export interface CommandToolbarOptions {
@@ -62,6 +63,12 @@ interface OneClickAction {
   readonly run: (grid: Grid) => unknown;
 }
 
+/** A one-click button for the built-in command `name`, available as `command` is. */
+function one_click(command: string, name: BuiltInCommandName, icon: IconName): OneClickAction {
+  const { label, run } = BUILT_IN_COMMANDS[name];
+  return { command, label, icon, run: (grid) => run(grid.actions) };
+}
+
 const ONE_CLICK_ACTIONS: Partial<Record<ToolbarActionName, OneClickAction>> = {
   border: {
     command: "border",
@@ -75,18 +82,8 @@ const ONE_CLICK_ACTIONS: Partial<Record<ToolbarActionName, OneClickAction>> = {
     icon: "clearFormat",
     run: (grid) => grid.actions.clearFormat(),
   },
-  merge: {
-    command: "mergeAndCenter",
-    label: "Merge Cells",
-    icon: "merge",
-    run: (grid) => grid.actions.merge({ ask: true }),
-  },
-  unmerge: {
-    command: "mergeAndCenter",
-    label: "Unmerge Cells",
-    icon: "unmerge",
-    run: (grid) => grid.actions.unmerge(),
-  },
+  merge: one_click("mergeAndCenter", "merge", "merge"),
+  unmerge: one_click("mergeAndCenter", "unmerge", "unmerge"),
 };
 
 type ToolbarEntry =
@@ -100,14 +97,14 @@ type ToolbarEntry =
     };
 
 function registry_command(id: string): RibbonControlSpec | undefined {
-  return commandGroups(RIBBON_TABS)
+  return commandGroups(registryTabs())
     .flat()
     .find((spec) => spec.id === id);
 }
 
 function default_entries(flags: CommandFlags): ToolbarEntry[] {
   const entries: ToolbarEntry[] = [];
-  for (const group of commandGroups(shownTabs(RIBBON_TABS, flags))) {
+  for (const group of commandGroups(shownTabs(registryTabs(), flags))) {
     if (entries.length > 0) entries.push({ kind: "separator" });
     for (const spec of group) entries.push({ kind: "command", spec });
   }
