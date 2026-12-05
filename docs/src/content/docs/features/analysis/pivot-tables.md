@@ -158,6 +158,10 @@ the source fields, each with a checkbox, above the **Filters**, **Columns**,
   **Move to End**, **Move to …**, **Remove Field**).
 - **Defer Layout Update**, under the areas, holds your changes until you
   select **Update**, as in Excel.
+- **Field Settings…** of a row or column field in the panel sets its sort
+  order, and that of a filter picks the values it shows. **Value Field
+  Settings…** of a value field opens Excel's dialog; see
+  [Summarize Values By](#summarize-values-by).
 - Each change is one undo step. Select a cell in a pivot's output to open its
   panel again. On a phone, the panel opens from **Show Field List** in the
   PivotTable menu instead, as in Excel's mobile apps. Hosts can open it with
@@ -192,13 +196,13 @@ as the worksheet functions of the same names. Distinct Count needs a data
 model in Excel; Sheetwrite offers it on every pivot. A pivot with a model
 source can also show a measure.
 
-**Summarize Values By** in the PivotTable menu of a value, and **Value Field
-Settings…**, offer Sum, Count, Average, Max, Min, Count Numbers and Distinct
-Count. Product, StdDev, StdDevp, Var and Varp are set in the definition, and
-come in from Excel files.
-
-**Value Field Settings…** sets the field's **Custom Name**, its
-**Summarize value field by** function, and its **Number Format**, which opens
+Choose the function in **Summarize Values By** in the PivotTable menu of a
+value, or in **Value Field Settings**. **Value Field Settings** opens from
+**PivotTable Analyze › Field Settings**, the field list's **Value Field
+Settings…**, the PivotTable menu, or a double-click on the value's caption.
+It sets the field's **Custom Name**; **Summarize Values By**; **Show Values
+As**, with the **Base field** and **Base item** a calculation needs (see
+[Show Values As](#show-values-as)); and the **Number Format**, which opens
 Format Cells at its Number tab. A new value field shows General, as in Excel.
 A custom name equal to a source field's name, or to another value field's
 caption, is refused with Excel's "PivotTable field name already exists."
@@ -254,8 +258,9 @@ grid.setPivot({
   one.
 - The ranks give tied items one rank and go on densely: 1, 1, 2.
 
-Sheetwrite has no Show Values As tab in Value Field Settings yet. Set
-`showValuesAs` in the definition, or open a file that has one.
+Choose it on the **Show Values As** tab of **Value Field Settings**, which
+lists the **Base field** and **Base item** choices that the calculation
+needs.
 
 ## Group
 
@@ -423,16 +428,22 @@ The layout of the labels follows Excel's **Design › Report Layout**
   column field, innermost by default. `valuesOnRows` moves them to the rows
   and `valuesPosition` sets their place among the axis's fields.
 
-**Design** offers Subtotals (**Do Not Show Subtotals**, **Show all Subtotals
-at Top of Group** or **at Bottom of Group**), the four **Grand Totals**
-choices, and **Report Layout › Show in Compact Form** or **Show in Tabular
-Form**. Outline form, Repeat All Item Labels and Blank Rows are keys of the
-definition for now.
+**Design** sets these for the whole pivot, as in Excel: **Subtotals** (**Do
+Not Show Subtotals**, **Show all Subtotals at Bottom of Group** or **at Top of
+Group**), the four **Grand Totals** choices, **Report Layout** (**Show in
+Compact Form**, **Show in Outline Form**, **Show in Tabular Form**, **Repeat
+All Item Labels**, **Do Not Repeat Item Labels**) and **Blank Rows**
+(**Insert Blank Line after Each Item**, **Remove Blank Line after Each
+Item**). Each one replaces what Field Settings set for single fields.
 
-Each row, column or filter field can also have its own **Field Settings**,
-as `fields`: a custom name, Subtotals **Automatic** or **None**, its own form,
-subtotals at the top, repeated labels, a blank line after each item, and a
-page break after each item. A key that an entry sets wins over the pivot's.
+**Field Settings** of a row or column field, from **PivotTable Analyze ›
+Field Settings** or a double-click on the field's caption, sets that field
+alone, as `fields`: its **Custom Name** (another field's name is refused, as
+in Excel); **Subtotals** **Automatic** or **None**; and on **Layout & Print**,
+outline form (with or without compact form, and subtotals at the top or the
+bottom of each group) or tabular form, **Repeat item labels**, **Insert blank
+line after each item label** and **Insert page break after each item**. A key
+that an entry sets wins over the pivot's.
 
 ```ts prelude="core" partial="requires a source with Region (0), Product (1) and Revenue (2)" title="Tabular form with repeated labels and a blank line after each region"
 grid.setPivot({
@@ -449,12 +460,13 @@ grid.setPivot({
 });
 ```
 
-The PivotTable Options of the report's text are keys too:
-`emptyCellText` is "For empty cells show", `errorText` is "For error values
-show", `compactIndent` is "When in compact form indent row labels", and
-`showFieldHeaders: false` is **Analyze › Field Headers** turned off.
-`rowHeaderCaption` and `columnHeaderCaption` replace **Row Labels** and
-**Column Labels**, and `itemNames` gives items captions of their own.
+**PivotTable Options** sets the report's text: "When in compact form indent
+row labels" (`compactIndent`), "For error values show" (`errorText`) and "For
+empty cells show" (`emptyCellText`). **PivotTable Analyze › Field Headers**
+shows or hides the **Row Labels** and field captions over the labels
+(`showFieldHeaders`). `rowHeaderCaption` and `columnHeaderCaption` replace
+**Row Labels** and **Column Labels**, and `itemNames` gives items captions of
+their own; type over a caption or a label to set them.
 
 ## PivotTable styles
 
@@ -480,18 +492,20 @@ PivotTable tabs:
   and **Refresh All**, and **Change Data Source**; **Clear** (**Clear All**,
   **Clear Filters**), **Select** (**Labels and Values**, **Values**,
   **Labels**, **Entire PivotTable**) and **Move PivotTable**; **PivotChart**
-  and **Recommended PivotTables**; and **Field List**.
-- **Design**: **Subtotals**, **Grand Totals** and **Report Layout**; the
-  PivotTable Style Options **Row Headers**, **Column Headers**, **Banded
-  Rows** and **Banded Columns**; and the PivotTable Styles **None** and
-  **Light 16**.
+  and **Recommended PivotTables**; and **Field List** and **Field Headers**.
+- **Design**: **Subtotals**, **Grand Totals**, **Report Layout** and **Blank
+  Rows** (see [Report Layout](#report-layout)); the PivotTable Style Options
+  **Row Headers**, **Column Headers**, **Banded Rows** and **Banded Columns**;
+  and the PivotTable Styles **None** and **Light 16**.
 
-**PivotTable Options** sets the pivot's name, **Layout & Format › Autofit
-column widths on update** (`autofitColumns`) and **Preserve cell formatting
-on update** (`preserveFormatting`), and **Totals & Filters › Show grand
-totals for rows** and **for columns**. **Change PivotTable Data Source**
-keeps the fields by name, as Excel does. **Move PivotTable** moves the pivot
-to A3 of a new worksheet or to a cell, in one undo step.
+**PivotTable Options** sets the pivot's name; on **Layout & Format**, the
+compact form indent, **For error values show**, **For empty cells show**,
+**Autofit column widths on update** (`autofitColumns`) and **Preserve cell
+formatting on update** (`preserveFormatting`); the grand totals for rows and
+for columns; **Display field captions and filter drop downs**; and **Enable
+show details**. **Change PivotTable Data Source** keeps the fields by name, as
+Excel does. **Move PivotTable** moves the pivot to A3 of a new worksheet or to
+a cell, in one undo step.
 
 A computed pivot is always current: it updates as its source changes.
 **Refresh** applies the update options, and on a pivot that shows output a

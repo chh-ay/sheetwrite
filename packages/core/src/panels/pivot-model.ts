@@ -51,7 +51,12 @@ export const AGGREGATION_LABELS: readonly (readonly [PivotAggregation, string])[
   ["AVERAGE", "Average"],
   ["MAX", "Max"],
   ["MIN", "Min"],
+  ["PRODUCT", "Product"],
   ["COUNT", "Count Numbers"],
+  ["STDEV", "StdDev"],
+  ["STDEVP", "StdDevp"],
+  ["VAR", "Var"],
+  ["VARP", "Varp"],
   ["DISTINCTCOUNT", "Distinct Count"],
 ];
 

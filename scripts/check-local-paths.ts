@@ -26,7 +26,19 @@ const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 const REGULAR_FILE_MODE = /^100(?:644|755) /u;
 const SYMLINK_MODE = /^120000 /u;
 
-export type LocalPathKind = "home-directory path" | "host name" | "symlink outside the repository";
+export type LocalPathKind =
+  | "home-directory path"
+  | "host name"
+  | "symlink outside the repository"
+  | "PR screenshot";
+
+/**
+ * Whether `path` is a PR's screenshot. Those go on the `pr-assets` branch,
+ * which a PR body links to; on develop they would ship in every checkout.
+ */
+export function isPrScreenshot(path: string): boolean {
+  return path.startsWith("pr-assets/");
+}
 
 export interface LocalPathHit {
   path: string;
@@ -67,7 +79,7 @@ export function symlinkLeavesRepository(path: string, target: string): boolean {
   return resolved === ".." || resolved.startsWith("../");
 }
 
-/** Every local path, host name and outward symlink in the files git tracks under `root`. */
+/** Every local path, host name, outward symlink and PR screenshot in the files git tracks under `root`. */
 export function findRepositoryLeaks(root: string): LocalPathHit[] {
   // `--stage` exposes each entry's file mode and blob.
   const entries = execFileSync("git", ["ls-files", "--stage", "-z"], {
@@ -79,6 +91,9 @@ export function findRepositoryLeaks(root: string): LocalPathHit[] {
     .filter((entry) => entry.length > 0);
   return entries.flatMap((entry): LocalPathHit[] => {
     const path = entry.slice(entry.indexOf("\t") + 1);
+    if (isPrScreenshot(path)) {
+      return [{ path, line: 0, text: "push it to the pr-assets branch", kind: "PR screenshot" }];
+    }
     if (SYMLINK_MODE.test(entry)) {
       const blob = entry.split(" ")[1] ?? "";
       const target = execFileSync("git", ["cat-file", "blob", blob], {

@@ -1946,6 +1946,14 @@ export class StoreDataEngine {
     return pivotStatusAt(this.wasm.pivotStatus(this.sheets.handleOf(sheet)), index);
   }
 
+  /**
+   * Paint `rule` as its sheet's first conditional-format rule without
+   * committing it, while a rule dialog is open; null stops.
+   */
+  setConditionalPreview(rule: ConditionalFormatRule | null): void {
+    this.window_reader.setConditionalPreview(rule);
+  }
+
   /** Excel's field buttons in the headers of the computed pivots on `sheet`. */
   pivotFieldButtons(sheet: SheetId): PivotFieldButton[] {
     const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;

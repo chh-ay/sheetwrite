@@ -2,6 +2,7 @@ import type { dialogCheckbox, dialogField, dialogListbox, dialogTextBox } from "
 import type { DialogHost, openDialog } from "./dialog.js";
 import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
+import type { ConditionalFormatRule } from "./types/cell.js";
 import type { Grid } from "./types/grid.js";
 import type { WorkbookTable } from "./types/table.js";
 
@@ -93,6 +94,26 @@ export function registerDialogCode(grid: Grid, loads: DialogCodeLoads): void {
 /** `grid`'s dialog code loads; undefined for a grid that registered none. */
 export function dialogCodeOf(grid: Grid): DialogCodeLoads | undefined {
   return dialog_code.get(grid);
+}
+
+/**
+ * Paints a conditional-format rule over the sheet without committing it,
+ * as Excel previews a rule while its dialog is open; null stops.
+ */
+export type ConditionalPreview = (rule: ConditionalFormatRule | null) => void;
+
+const conditional_previews = new WeakMap<Grid, ConditionalPreview>();
+
+export function registerConditionalPreview(grid: Grid, preview: ConditionalPreview): void {
+  conditional_previews.set(grid, preview);
+}
+
+/**
+ * `grid`'s rule preview, for the lazy rule dialogs; undefined for a grid
+ * that registered none.
+ */
+export function conditionalPreviewOf(grid: Grid): ConditionalPreview | undefined {
+  return conditional_previews.get(grid);
 }
 
 export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {

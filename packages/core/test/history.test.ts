@@ -114,6 +114,21 @@ describe("UndoManager joined steps", () => {
     ]);
   });
 
+  it("joins every commit that passes the same token, until another step comes", () => {
+    const history = new UndoManager();
+    history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");
+    const token = history.joinToken;
+    history.push(patches(width(1, 64)), [width(1, 120)], "Column Width", token);
+    history.push(patches(width(2, 64)), [width(2, 90)], "Clear", token);
+
+    expect(history.getResourceStats().undoEntries).toBe(1);
+    expect(history.undo()?.action).toEqual([
+      ...patches(width(2, 64)),
+      ...patches(width(1, 64)),
+      ...patches(width(0, 64)),
+    ]);
+  });
+
   it.each([
     ["a remote operation", (history: UndoManager) => history.seal()],
     [
