@@ -197,7 +197,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, blank or logical filters, and label and value filters", async () => {
+  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, +/- Buttons, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -229,6 +229,7 @@ describe("XLSX pivot tables", () => {
       subtotals: false,
       layout: "tabular",
       enableShowDetails: false,
+      showExpandButtons: false,
       style: { name: "PivotStyleMedium9", rowHeaders: false, bandedRows: true },
     });
     const saved = await toXlsxWorkbook(authored([pivot]));
@@ -391,6 +392,12 @@ describe("XLSX pivot tables", () => {
       { layout: "outline" },
     ],
     [
+      "the Product summary",
+      'baseItem="0"/>',
+      'baseItem="0" subtotal="product"/>',
+      { values: [{ field: 1, aggregation: "PRODUCT", name: "Summe von Field2" }] },
+    ],
+    [
       "an empty-cell caption",
       "<pivotTableDefinition ",
       '<pivotTableDefinition missingCaption="-" ',
@@ -412,7 +419,6 @@ describe("XLSX pivot tables", () => {
   });
 
   it.each([
-    ["a product summary", 'baseItem="0"/>', 'baseItem="0" subtotal="product"/>'],
     [
       "Show All Items",
       '<pivotField axis="axisRow" showAll="0">',

@@ -1929,6 +1929,7 @@ interface GridActions
     autoSum(): void;
     find(): void;
     freezePanes(): void;
+    toggleSplit(): void;
     clearFormat(): void;
     merge(options?: {
       ask?: boolean
@@ -2288,6 +2289,10 @@ variable ICON_NAMES
     "filterArrow",
     "filterActive",
     "pivotHideItems",
+    "pivotExpand",
+    "pivotCollapse",
+    "pivotExpandField",
+    "pivotCollapseField",
     "chart",
     "chartColumn",
     "chartBar",
@@ -2308,6 +2313,15 @@ variable ICON_NAMES
     "defineName",
     "nameManager",
     "explainFormula",
+    "conditionalFormatting",
+    "highlightCellsRules",
+    "topBottomRules",
+    "dataBars",
+    "colorScales",
+    "iconSets",
+    "clearRules",
+    "newRule",
+    "manageRules",
     "getData",
     "refreshAll",
     "queries",
@@ -2373,7 +2387,8 @@ variable ICON_NAMES
     "selectPivotValues",
     "selectPivotLabels",
     "selectPivotEntire",
-    "sheetRightToLeft"]
+    "sheetRightToLeft",
+    "split"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -2752,7 +2767,12 @@ type PivotAggregation
     | "MIN"
     | "MAX"
     | "COUNTA"
-    | "DISTINCTCOUNT";
+    | "DISTINCTCOUNT"
+    | "PRODUCT"
+    | "STDEV"
+    | "STDEVP"
+    | "VAR"
+    | "VARP";
 
 interface PivotCalculatedField
   export interface PivotCalculatedField {
@@ -2826,6 +2846,7 @@ interface PivotDefinition
     autofitColumns?: boolean;
     preserveFormatting?: boolean;
     enableShowDetails?: boolean;
+    showExpandButtons?: boolean;
     savedOutput?: {
       rows: number;
       cols: number;
@@ -4543,6 +4564,7 @@ type ToolbarActionName
     | "showHideNote"
     | "showAllNotes"
     | "sheetRightToLeft"
+    | "split"
     | "undo"
     | "redo"
     | "separator";

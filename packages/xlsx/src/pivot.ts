@@ -115,6 +115,11 @@ const AGGREGATION_BY_SUBTOTAL: ReadonlyMap<string, PivotAggregation> = new Map([
   ["average", "AVERAGE"],
   ["min", "MIN"],
   ["max", "MAX"],
+  ["product", "PRODUCT"],
+  ["stdDev", "STDEV"],
+  ["stdDevp", "STDEVP"],
+  ["var", "VAR"],
+  ["varp", "VARP"],
 ]);
 const SUBTOTAL_BY_AGGREGATION: ReadonlyMap<PivotAggregation, string> = new Map(
   [...AGGREGATION_BY_SUBTOTAL].map(([subtotal, aggregation]) => [aggregation, subtotal]),
@@ -993,6 +998,7 @@ function pivot_from_xml(
   const autofits = xmlBoolean(xmlAttribute(table, "useAutoFormatting") ?? "0");
   const preserves = xmlBoolean(xmlAttribute(table, "preserveFormatting") ?? "1");
   const enable_drill = xmlAttribute(table, "enableDrill");
+  const show_drill = xmlAttribute(table, "showDrill");
   return {
     pivot: {
       id: "",
@@ -1043,6 +1049,7 @@ function pivot_from_xml(
       ...(enable_drill !== undefined && !xmlBoolean(enable_drill)
         ? { enableShowDetails: false }
         : {}),
+      ...(show_drill !== undefined && !xmlBoolean(show_drill) ? { showExpandButtons: false } : {}),
       ...style_of(xmlChild(table, "pivotTableStyleInfo")),
       ...(autofits ? {} : { autofitColumns: false }),
       ...(preserves ? {} : { preserveFormatting: false }),
@@ -2089,7 +2096,7 @@ function pivot_table_xml(
       : "",
   ].join("");
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${options}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${options}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}${pivot.showExpandButtons === false ? ' showDrill="0"' : ""}>`,
   );
   // Saved output is written as the rendered cells, so the location covers
   // them; otherwise a one-cell location, and the reading application lays the

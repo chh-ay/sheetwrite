@@ -19,15 +19,37 @@ export type RibbonAvailability = GridCommandName | "edit" | "view";
 /** The command whose state stands in for every selection-scoped edit. */
 export const EDIT_STATE_COMMAND: GridCommandName = "clearFormat";
 
-export interface RibbonMenuItem {
+interface RibbonMenuEntry {
   readonly label: string;
   readonly icon?: IconName;
+  /**
+   * A picture shown in place of the icon, such as a Data Bars or Color
+   * Scales preset, as Excel's galleries show them.
+   */
+  readonly thumbnail?: () => HTMLElement;
   /** Tooltip with more than the label says, such as a function's description. */
   readonly description?: string;
-  readonly run: (grid: Grid) => unknown;
   /** Excel's KeyTip for the item while its menu is open (key-tips.ts). */
   readonly keyTip?: string;
 }
+
+/** A menu row that runs a command and closes the menu. */
+export interface RibbonCommandItem extends RibbonMenuEntry {
+  readonly run: (grid: Grid) => unknown;
+  readonly items?: never;
+}
+
+/**
+ * A menu row that opens a submenu, as Excel's Conditional Formatting ›
+ * Highlight Cells Rules does: beside the row on a desktop, in the menu's
+ * place with Back on a phone or touch screen.
+ */
+export interface RibbonSubmenuItem extends RibbonMenuEntry {
+  readonly items: readonly RibbonMenuItem[];
+  readonly run?: never;
+}
+
+export type RibbonMenuItem = RibbonCommandItem | RibbonSubmenuItem;
 
 /**
  * What every command in the registry has, whatever renders it. `id` is stable

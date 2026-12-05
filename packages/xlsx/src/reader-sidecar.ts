@@ -130,12 +130,22 @@ export function restoredDashboard(
   };
 }
 
+/**
+ * Restore what only Sheetwrite's metadata holds, once the sheets' formulas
+ * are in editor spelling, as the metadata writes them.
+ */
 export function restoreSidecarFields(
   snapshot: WorkbookSnapshot,
   claims: readonly (SheetSnapshot | undefined)[],
 ): void {
   for (const sheet of snapshot.sheets) {
     const meta = claims[sheet.order];
+    if (sheet.conditionalFormats && meta?.conditionalFormats) {
+      sheet.conditionalFormats = reconcile_conditional_formats(
+        sheet.conditionalFormats,
+        meta.conditionalFormats,
+      );
+    }
     if (!meta || sheet.cells.length === 0) continue;
     // Index the sidecar, which holds only the cells it restores, so the sheet's
     // cells are scanned once instead of indexed.
@@ -243,14 +253,15 @@ function areas_fingerprint(rule: ConditionalFormatRule): string {
   );
 }
 
-export function reconcileConditionalFormats(
-  nativeRules: readonly ConditionalFormatRule[],
-  sidecarRules: readonly ConditionalFormatRule[] | undefined,
+/** Each rule, with the style of the sidecar rule it matches. */
+function reconcile_conditional_formats(
+  native_rules: readonly ConditionalFormatRule[],
+  sidecar_rules: readonly ConditionalFormatRule[],
 ): ConditionalFormatRule[] {
-  const remaining = new Set(sidecarRules?.map((_, index) => index) ?? []);
-  return nativeRules.map((native) => {
+  const remaining = new Set(sidecar_rules.map((_, index) => index));
+  return native_rules.map((native) => {
     const native_areas = areas_fingerprint(native);
-    const match = sidecarRules?.findIndex(
+    const match = sidecar_rules.findIndex(
       (sidecar, index) =>
         remaining.has(index) &&
         areas_fingerprint(sidecar) === native_areas &&
@@ -259,8 +270,8 @@ export function reconcileConditionalFormats(
         sidecar.stopIfTrue === native.stopIfTrue &&
         projected_conditional_style(sidecar.style) === projected_conditional_style(native.style),
     );
-    const sidecar = match === undefined ? undefined : sidecarRules?.[match];
-    if (match === undefined || !sidecar) return structuredClone(native);
+    const sidecar = sidecar_rules[match];
+    if (!sidecar) return structuredClone(native);
     remaining.delete(match);
     return {
       ...structuredClone(native),

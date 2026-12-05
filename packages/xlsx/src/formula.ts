@@ -1,7 +1,10 @@
 import type { WorkbookSnapshot, XlsxFormulaEngine } from "@sheetwrite/core";
-import { withXlsxFormulaEngine } from "@sheetwrite/core/codec";
+import { mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
-/** The distinct cell and defined-name formula sources of a workbook. */
+/**
+ * The distinct cell, defined-name and conditional-format formula sources
+ * of a workbook.
+ */
 export function workbookFormulaSources(snapshot: WorkbookSnapshot): string[] {
   const sources = new Set<string>();
   for (const sheet of snapshot.sheets) {
@@ -10,11 +13,30 @@ export function workbookFormulaSources(snapshot: WorkbookSnapshot): string[] {
         if (cell.value.kind === "formula") sources.add(cell.value.src);
       }
     }
+    for (const rule of sheet.conditionalFormats ?? []) {
+      mapPredicateFormulas(rule.when, (formula) => {
+        sources.add(formula);
+        return formula;
+      });
+    }
   }
   for (const named of snapshot.workbook.namedRanges ?? []) {
     if (named.formula !== undefined) sources.add(named.formula);
   }
   return [...sources];
+}
+
+/**
+ * The conversion of a conditional-format formula, with the `=` that rule
+ * formulas keep in both spellings.
+ */
+export function ruleFormulaSpelling(
+  converted: ReadonlyMap<string, string> | undefined,
+  formula: string,
+): string {
+  const result = converted?.get(formula);
+  if (result === undefined) throw new Error("Conditional-format formula was not converted");
+  return result.startsWith("=") ? result : `=${result}`;
 }
 
 /** Each distinct source and its conversion, from one engine call. */

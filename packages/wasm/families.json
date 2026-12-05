@@ -70,8 +70,8 @@
       "store::model_source::"
     ],
     "entries": [
-      "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|relationship_status|relationship_key_status)_family$",
-      "^cellstore_(setPivots|setRelationships)\\b"
+      "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
+      "^cellstore_(setPivots|setRelationships|pivotQuery)\\b"
     ],
     "requires": ["lambda"],
     "bit": 9
