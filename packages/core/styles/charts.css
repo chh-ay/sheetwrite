@@ -189,7 +189,7 @@
   font: var(--sheetwrite-font);
   --sheetwrite-slicer-on: color-mix(
     in srgb,
-    var(--sheetwrite-slicer-accent) 22%,
+    var(--sheetwrite-slicer-accent) 40%,
     var(--sheetwrite-color-surface)
   );
   --sheetwrite-slicer-on-ink: var(--sheetwrite-color-ink);
@@ -348,8 +348,9 @@
   content: "";
   order: -1;
   block-size: var(--sheetwrite-space-4);
+  box-sizing: border-box;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   border-radius: var(--sheetwrite-radius-sm);
-  background: var(--sheetwrite-color-line);
 }
 
 .sheetwrite-timeline-period[data-group]::before {
@@ -365,8 +366,10 @@
   color: var(--sheetwrite-color-ink);
 }
 
+/* A selected period fills its tile with the accent, as Excel's timeline styles do. */
 .sheetwrite-timeline-period[aria-selected="true"]::after {
-  background: var(--sheetwrite-slicer-on);
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-accent);
 }
 
 /* Excel's PivotChart field buttons: axis fields at the bottom left, legend

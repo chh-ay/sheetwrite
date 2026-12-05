@@ -877,7 +877,7 @@
   width: calc(2.4 * 1lh);
   --sheetwrite-slicer-on: color-mix(
     in srgb,
-    var(--sheetwrite-slicer-accent) 22%,
+    var(--sheetwrite-slicer-accent) 40%,
     var(--sheetwrite-color-surface)
   );
 }
