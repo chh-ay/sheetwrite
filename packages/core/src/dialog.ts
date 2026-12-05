@@ -7,6 +7,7 @@
 
 import { dialogRadios } from "./dialog-fields.js";
 import { dialogHeader } from "./dialog-header.js";
+import { h } from "./dom.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -92,12 +93,13 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
   const id = `sheetwrite-dialog-${++dialog_count}`;
 
   // The dialog stays in the grid root, so it inherits the widget variables.
-  const element = document.createElement("dialog");
-  element.className = "sheetwrite-dialog sheetwrite-modal";
-  element.dataset.size = options.size ?? "small";
-  element.setAttribute("role", options.role ?? "dialog");
-  element.setAttribute("aria-modal", "true");
-  element.setAttribute("aria-labelledby", `${id}-title`);
+  const element = h("dialog", {
+    className: "sheetwrite-dialog sheetwrite-modal",
+    "data-size": options.size ?? "small",
+    role: options.role ?? "dialog",
+    "aria-modal": "true",
+    "aria-labelledby": `${id}-title`,
+  });
   // A press on the backdrop keeps focus in the dialog.
   element.addEventListener("pointerdown", (event) => {
     if (event.target === element) event.preventDefault();
@@ -105,15 +107,12 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
 
   const { header, close: close_button } = dialogHeader(options.title, `${id}-title`, grid.icons());
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-body";
+  const body = h("div", "sheetwrite-dialog-body");
   if (typeof options.body === "string") {
-    const message = document.createElement("p");
-    message.id = `${id}-message`;
-    message.className = "sheetwrite-dialog-message";
-    message.textContent = options.body;
-    body.append(message);
-    element.setAttribute("aria-describedby", message.id);
+    body.append(
+      h("p", { id: `${id}-message`, className: "sheetwrite-dialog-message" }, options.body),
+    );
+    element.setAttribute("aria-describedby", `${id}-message`);
   } else {
     body.append(options.body);
   }
@@ -143,14 +142,14 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
     if (gutter > 0) element.style.setProperty("--sheetwrite-dialog-gutter", `${gutter}px`);
   };
 
-  const row = document.createElement("div");
-  row.className = "sheetwrite-dialog-buttons";
+  const row = h("div", "sheetwrite-dialog-buttons");
   let default_button: HTMLButtonElement | null = null;
   for (const spec of options.buttons) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "sheetwrite-dialog-button sheetwrite-button";
-    button.textContent = spec.label;
+    const button = h(
+      "button",
+      { type: "button", className: "sheetwrite-dialog-button sheetwrite-button" },
+      spec.label,
+    );
     if (spec.default) {
       button.classList.add("sheetwrite-dialog-default");
       button.dataset.variant = "primary";
@@ -245,21 +244,12 @@ export function confirmDialog(
 ): { readonly result: Promise<boolean>; close(): void } {
   let body: string | HTMLElement = options.message;
   if (options.details?.length) {
-    const content = document.createElement("div");
-    content.id = `sheetwrite-dialog-details-${++dialog_count}`;
-    content.className = "sheetwrite-dialog-section";
-    const message = document.createElement("p");
-    message.className = "sheetwrite-dialog-message";
-    message.textContent = options.message;
-    const list = document.createElement("ul");
-    list.className = "sheetwrite-dialog-list";
-    for (const line of options.details) {
-      const item = document.createElement("li");
-      item.textContent = line;
-      list.append(item);
-    }
-    content.append(message, list);
-    body = content;
+    body = h(
+      "div",
+      { id: `sheetwrite-dialog-details-${++dialog_count}`, className: "sheetwrite-dialog-section" },
+      h("p", "sheetwrite-dialog-message", options.message),
+      h("ul", "sheetwrite-dialog-list", ...options.details.map((line) => h("li", null, line))),
+    );
   }
   const dialog = openDialog(grid, {
     title: options.title,

@@ -21,6 +21,7 @@ import {
   dialogTabs,
 } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import { fillEffectsDialog, gradientCss } from "./fill-effects.js";
 import {
@@ -226,14 +227,14 @@ const RADIANS_PER_DEGREE = Math.PI / 180;
 
 /** A whole-number box from `min` to `max`. */
 function number_box(min: number, max: number, value: number): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "number";
-  input.min = String(min);
-  input.max = String(max);
-  input.step = "1";
-  input.className = "sheetwrite-dialog-control sheetwrite-input";
-  input.value = String(value);
-  return input;
+  return h("input", {
+    type: "number",
+    min: String(min),
+    max: String(max),
+    step: "1",
+    className: "sheetwrite-dialog-control sheetwrite-input",
+    value: String(value),
+  });
 }
 
 /** A point of the dial `length` units from its centre at `degrees`. */
@@ -255,12 +256,16 @@ function orientation_control(
   start: CellTextRotation,
   changed: () => void,
 ): { readonly element: HTMLElement; value(): CellTextRotation } {
-  const stacked = document.createElement("button");
-  stacked.type = "button";
-  stacked.className = "sheetwrite-button sheetwrite-format-cells-stacked";
-  stacked.textContent = "Text";
-  stacked.setAttribute("aria-label", "Vertical text");
-  stacked.setAttribute("aria-pressed", String(start === "vertical"));
+  const stacked = h(
+    "button",
+    {
+      type: "button",
+      className: "sheetwrite-button sheetwrite-format-cells-stacked",
+      "aria-label": "Vertical text",
+      "aria-pressed": String(start === "vertical"),
+    },
+    "Text",
+  );
   const degrees = number_box(
     -MAX_TEXT_ROTATION,
     MAX_TEXT_ROTATION,
@@ -338,9 +343,13 @@ function orientation_control(
   });
   show();
 
-  const element = document.createElement("div");
-  element.className = "sheetwrite-format-cells-orientation";
-  element.append(stacked, dial, field("Degrees", degrees));
+  const element = h(
+    "div",
+    "sheetwrite-format-cells-orientation",
+    stacked,
+    dial,
+    field("Degrees", degrees),
+  );
   return { element, value: () => (is_stacked() ? "vertical" : angle()) };
 }
 
@@ -356,13 +365,12 @@ function same_line(a: CellBorder | null | undefined, b: CellBorder): boolean {
 
 /** A titled group of settings, as Excel's Text alignment or Effects. */
 function group(title: string, ...children: Node[]): HTMLFieldSetElement {
-  const element = document.createElement("fieldset");
-  element.className = "sheetwrite-dialog-group";
-  const legend = document.createElement("legend");
-  legend.className = "sheetwrite-dialog-heading sheetwrite-heading";
-  legend.textContent = title;
-  element.append(legend, ...children);
-  return element;
+  return h(
+    "fieldset",
+    "sheetwrite-dialog-group",
+    h("legend", "sheetwrite-dialog-heading sheetwrite-heading", title),
+    ...children,
+  );
 }
 
 /** What OK applies to the selection: the style changes, then the Border tab's lines. */
@@ -455,8 +463,7 @@ export function formatCellsDialog(
 ): { readonly result: Promise<FormatCellsChange | null>; close(): void } {
   const id = `sheetwrite-format-cells-${++dialog_count}`;
   const { style } = input;
-  const body = document.createElement("div");
-  body.className = "sheetwrite-format-cells";
+  const body = h("div", "sheetwrite-format-cells");
   const tabs = dialogTabs(id, "Format Cells");
   // The tabs are added in this order below.
   const start_tab = Math.max(0, FORMAT_CELLS_TABS.indexOf(input.tab ?? "number"));
@@ -516,19 +523,21 @@ export function formatCellsDialog(
   );
   const fraction_type = type_list("Fraction", FRACTION_TYPES);
   const special_type = type_list("Special", SPECIAL_TYPES);
-  const custom = document.createElement("input");
-  custom.type = "text";
-  custom.className = "sheetwrite-dialog-control sheetwrite-input";
-  custom.maxLength = 255;
-  custom.value = start_code;
-  const custom_error = document.createElement("span");
-  custom_error.id = `${id}-custom-error`;
-  custom_error.className = "sheetwrite-dialog-error";
-  custom_error.textContent = "Enter a format code.";
-  custom_error.hidden = true;
-  const sample = document.createElement("output");
-  sample.className = "sheetwrite-dialog-preview sheetwrite-format-cells-sample";
-  sample.setAttribute("aria-live", "polite");
+  const custom = h("input", {
+    type: "text",
+    className: "sheetwrite-dialog-control sheetwrite-input",
+    maxLength: 255,
+    value: start_code,
+  });
+  const custom_error = h(
+    "span",
+    { id: `${id}-custom-error`, className: "sheetwrite-dialog-error", hidden: true },
+    "Enter a format code.",
+  );
+  const sample = h("output", {
+    className: "sheetwrite-dialog-preview sheetwrite-format-cells-sample",
+    "aria-live": "polite",
+  });
   const decimals_field = field("Decimal places", decimals);
   const negative_field = field("Negative numbers", negative);
   const custom_field = field("Type", custom);
@@ -599,9 +608,9 @@ export function formatCellsDialog(
   }
   // Excel's Number tab: the categories on the left; the sample and the
   // category's settings on the right.
-  const settings = document.createElement("div");
-  settings.className = "sheetwrite-dialog-section";
-  settings.append(
+  const settings = h(
+    "div",
+    "sheetwrite-dialog-section",
     field("Sample", sample),
     decimals_field,
     thousands.wrapper,
@@ -609,10 +618,7 @@ export function formatCellsDialog(
     ...type_lists.map(([, list]) => list.element),
     custom_field,
   );
-  const columns = document.createElement("div");
-  columns.className = "sheetwrite-dialog-columns";
-  columns.append(category.element, settings);
-  number_panel.append(columns);
+  number_panel.append(h("div", "sheetwrite-dialog-columns", category.element, settings));
   refresh_number();
 
   const alignment_panel = tabs.add("Alignment");
@@ -640,20 +646,24 @@ export function formatCellsDialog(
   refresh_alignment();
   // Excel's Alignment tab: Text alignment and Text control, and beside them
   // Orientation; on a phone, one over the other.
-  const text_settings = document.createElement("div");
-  text_settings.className = "sheetwrite-dialog-section";
-  const horizontal_row = document.createElement("div");
-  horizontal_row.className = "sheetwrite-dialog-row";
-  horizontal_row.append(field("Horizontal", horizontal), field("Indent", indent));
-  text_settings.append(
-    group("Text alignment", horizontal_row, field("Vertical", vertical)),
+  const text_settings = h(
+    "div",
+    "sheetwrite-dialog-section",
+    group(
+      "Text alignment",
+      h("div", "sheetwrite-dialog-row", field("Horizontal", horizontal), field("Indent", indent)),
+      field("Vertical", vertical),
+    ),
     group("Text control", wrap.wrapper, shrink.wrapper),
   );
-  const alignment = document.createElement("div");
-  alignment.className = "sheetwrite-dialog-columns";
-  alignment.dataset.columns = "even";
-  alignment.append(text_settings, group("Orientation", orientation.element));
-  alignment_panel.append(alignment);
+  alignment_panel.append(
+    h(
+      "div",
+      { className: "sheetwrite-dialog-columns", "data-columns": "even" },
+      text_settings,
+      group("Orientation", orientation.element),
+    ),
+  );
 
   const font_panel = tabs.add("Font");
   const theme_font = fontShorthandParts(input.font);
@@ -710,24 +720,24 @@ export function formatCellsDialog(
     start_color,
     () => changed_font(),
   );
-  const font_preview = document.createElement("div");
-  font_preview.className = "sheetwrite-dialog-preview sheetwrite-format-cells-font-preview";
-  font_preview.textContent = "AaBbCcYyZz";
-  const font_lists = document.createElement("div");
-  font_lists.className = "sheetwrite-format-cells-font";
-  font_lists.append(family.element, face.element, size.element);
+  const font_preview = h(
+    "div",
+    "sheetwrite-dialog-preview sheetwrite-format-cells-font-preview",
+    "AaBbCcYyZz",
+  );
   // Excel's Font tab: Font, Font style and Size lists; then Underline and
   // Color; then Effects and the Preview.
-  const font_details = document.createElement("div");
-  font_details.className = "sheetwrite-dialog-columns";
-  font_details.dataset.columns = "even";
-  font_details.append(
-    field("Underline", underline),
-    font_color.element,
-    group("Effects", strikethrough.wrapper),
-    field("Preview", font_preview),
+  font_panel.append(
+    h("div", "sheetwrite-format-cells-font", family.element, face.element, size.element),
+    h(
+      "div",
+      { className: "sheetwrite-dialog-columns", "data-columns": "even" },
+      field("Underline", underline),
+      font_color.element,
+      group("Effects", strikethrough.wrapper),
+      field("Preview", font_preview),
+    ),
   );
-  font_panel.append(font_lists, font_details);
 
   const border_panel = tabs.add("Border");
   const edits: { -readonly [Line in BorderLine]?: CellBorder | null } = {};
@@ -737,13 +747,10 @@ export function formatCellsDialog(
     `${id}-line-style`,
     "Style",
     LINE_STYLES.map(([value, label, line]) => {
-      const sample = document.createElement("span");
-      sample.className = "sheetwrite-format-cells-line";
+      const sample = h("span", "sheetwrite-format-cells-line");
       sample.style.borderTop = `${line.width}px ${line.style} currentColor`;
-      const name = document.createElement("span");
-      name.textContent = label;
       const option = document.createDocumentFragment();
-      option.append(sample, name);
+      option.append(sample, h("span", null, label));
       return [value, option] as const;
     }),
     "thin",
@@ -766,13 +773,11 @@ export function formatCellsDialog(
   const inside = input.inside ?? { rows: false, columns: false };
   const line_buttons = new Map<BorderLine, HTMLButtonElement>();
   const icon_button = (icon: IconName, label: string): HTMLButtonElement => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "sheetwrite-icon-button";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.append(iconNode(icon, grid.icons()));
-    return button;
+    return h(
+      "button",
+      { type: "button", className: "sheetwrite-icon-button", title: label, "aria-label": label },
+      iconNode(icon, grid.icons()),
+    );
   };
   /** Whether the selection has the line: inside lines need two rows or two columns. */
   const has_line = (line: BorderLine): boolean =>
@@ -815,19 +820,13 @@ export function formatCellsDialog(
     diagonal_buttons.set(corner, button);
     return button;
   };
-  const presets = document.createElement("div");
-  presets.className = "sheetwrite-format-cells-presets";
+  const presets = h("div", "sheetwrite-format-cells-presets");
   for (const [icon, label, lines] of [
     ["borderNone", "None", BORDER_LINE_NAMES],
     ["borderOutside", "Outline", OUTLINE],
     ["borderInside", "Inside", INSIDE],
   ] as const) {
-    const preset = document.createElement("div");
-    preset.className = "sheetwrite-format-cells-preset";
     const button = icon_button(icon, label);
-    const caption = document.createElement("span");
-    caption.textContent = label;
-    caption.setAttribute("aria-hidden", "true");
     const applies = lines.filter(has_line);
     button.disabled = applies.length === 0;
     button.addEventListener("click", () => {
@@ -836,47 +835,56 @@ export function formatCellsDialog(
       if (label === "None") diagonal_edit = null;
       changed_border();
     });
-    preset.append(button, caption);
-    presets.append(preset);
+    presets.append(
+      h(
+        "div",
+        "sheetwrite-format-cells-preset",
+        button,
+        h("span", { "aria-hidden": "true" }, label),
+      ),
+    );
   }
   // Excel's border diagram: Top, inside horizontal and Bottom beside the
   // preview; Left, inside vertical and Right under it.
-  const cells = document.createElement("div");
-  cells.className = "sheetwrite-format-cells-border-cells";
+  const cells = h("div", "sheetwrite-format-cells-border-cells");
   cells.style.gridTemplateColumns = inside.columns ? "1fr 1fr" : "1fr";
   const cell_count = (inside.rows ? 2 : 1) * (inside.columns ? 2 : 1);
-  for (let at = 0; at < cell_count; at++) {
-    const text = document.createElement("span");
-    text.textContent = "Text";
-    cells.append(text);
-  }
-  const preview_box = document.createElement("div");
-  preview_box.className = "sheetwrite-format-cells-border-preview";
-  preview_box.setAttribute("role", "img");
-  preview_box.append(cells);
-  const side = document.createElement("div");
-  side.className = "sheetwrite-format-cells-border-side";
-  side.append(line_button("top"), line_button("insideHorizontal"), line_button("bottom"));
-  const foot = document.createElement("div");
-  foot.className = "sheetwrite-format-cells-border-foot";
-  foot.append(
-    diagonal_button("up"),
-    line_button("left"),
-    line_button("insideVertical"),
-    line_button("right"),
-    diagonal_button("down"),
+  for (let at = 0; at < cell_count; at++) cells.append(h("span", null, "Text"));
+  const preview_box = h(
+    "div",
+    { className: "sheetwrite-format-cells-border-preview", role: "img" },
+    cells,
   );
-  const diagram = document.createElement("div");
-  diagram.className = "sheetwrite-format-cells-border";
-  diagram.append(side, preview_box, foot);
-  const border_note = document.createElement("p");
-  border_note.className = "sheetwrite-dialog-note";
-  border_note.textContent =
-    "Choose a line style and color, then click a preset or a border button.";
+  const diagram = h(
+    "div",
+    "sheetwrite-format-cells-border",
+    h(
+      "div",
+      "sheetwrite-format-cells-border-side",
+      line_button("top"),
+      line_button("insideHorizontal"),
+      line_button("bottom"),
+    ),
+    preview_box,
+    h(
+      "div",
+      "sheetwrite-format-cells-border-foot",
+      diagonal_button("up"),
+      line_button("left"),
+      line_button("insideVertical"),
+      line_button("right"),
+      diagonal_button("down"),
+    ),
+  );
+  const border_note = h(
+    "p",
+    "sheetwrite-dialog-note",
+    "Choose a line style and color, then click a preset or a border button.",
+  );
   // Excel's layout: Line beside the Presets over the diagram; one column on a phone.
-  const border_layout = document.createElement("div");
-  border_layout.className = "sheetwrite-format-cells-borders";
-  border_layout.append(
+  const border_layout = h(
+    "div",
+    "sheetwrite-format-cells-borders",
     group("Line", line_style.element, line_color.element),
     group("Presets", presets),
     group("Border", diagram),
@@ -963,10 +971,7 @@ export function formatCellsDialog(
   });
   /** The Fill Effects gradient chosen in this dialog; `undefined` until then. */
   let gradient: CellGradientFill | undefined;
-  const effects = document.createElement("button");
-  effects.type = "button";
-  effects.className = "sheetwrite-button";
-  effects.textContent = "Fill Effects…";
+  const effects = h("button", { type: "button", className: "sheetwrite-button" }, "Fill Effects…");
   effects.addEventListener("click", () => {
     void fillEffectsDialog(grid, gradient ?? style.gradientFill, dialog.result).then((chosen) => {
       if (chosen === null) return;
@@ -975,21 +980,23 @@ export function formatCellsDialog(
       notify();
     });
   });
-  const fill_sample = document.createElement("div");
-  fill_sample.className = "sheetwrite-format-cells-fill-sample";
-  fill_sample.setAttribute("role", "img");
+  const fill_sample = h("div", { className: "sheetwrite-format-cells-fill-sample", role: "img" });
   // Excel's Fill tab: Background Color, its palette and More Colors…, and
   // Fill Effects…; beside them Pattern Color, Pattern Style and the Sample.
-  const fill_side = document.createElement("div");
-  fill_side.append(
-    pattern_color.element,
-    field("Pattern Style", pattern),
-    field("Sample", fill_sample),
+  fill_panel.append(
+    h(
+      "div",
+      "sheetwrite-format-cells-fill",
+      group("Background Color", fill.element, effects),
+      h(
+        "div",
+        null,
+        pattern_color.element,
+        field("Pattern Style", pattern),
+        field("Sample", fill_sample),
+      ),
+    ),
   );
-  const fill_layout = document.createElement("div");
-  fill_layout.className = "sheetwrite-format-cells-fill";
-  fill_layout.append(group("Background Color", fill.element, effects), fill_side);
-  fill_panel.append(fill_layout);
   const refresh_fill = (): void => {
     const color = fill.value();
     const shown_gradient =

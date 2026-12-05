@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import type { CellScalar } from "./types/cell.js";
 import type { DataValidationRule } from "./types/document.js";
@@ -115,30 +116,31 @@ export class ValidationEditor {
   }
 
   private begin_list(options: BeginValidationEditOptions): void {
-    const root = document.createElement("div");
-    root.className = "sheetwrite-validation-combo";
+    const root = h("div", "sheetwrite-validation-combo");
     this.apply_theme(root, options.theme);
 
     const list_id = `sheetwrite-validation-list-${++list_count}`;
-    const input = document.createElement("input");
-    input.className = "sheetwrite-validation-input";
-    input.type = "text";
-    input.value = options.filter;
-    input.setAttribute("role", "combobox");
-    input.setAttribute("aria-autocomplete", "list");
-    input.setAttribute("aria-expanded", "true");
-    input.setAttribute("aria-controls", list_id);
-    input.setAttribute("aria-label", options.rule.inputTitle || "Choose a value");
+    const input = h("input", {
+      className: "sheetwrite-validation-input",
+      type: "text",
+      value: options.filter,
+      role: "combobox",
+      "aria-autocomplete": "list",
+      "aria-expanded": "true",
+      "aria-controls": list_id,
+      "aria-label": options.rule.inputTitle || "Choose a value",
+    });
     input.addEventListener("keydown", this.on_list_key_down);
     input.addEventListener("input", this.on_list_input);
     input.addEventListener("blur", this.on_blur);
 
-    const listbox = document.createElement("div");
-    listbox.className = "sheetwrite-menu sheetwrite-validation-list";
-    listbox.dataset.size = "sm";
-    listbox.id = list_id;
-    listbox.setAttribute("role", "listbox");
-    listbox.setAttribute("aria-label", options.rule.inputTitle || "Choices");
+    const listbox = h("div", {
+      className: "sheetwrite-menu sheetwrite-validation-list",
+      "data-size": "sm",
+      id: list_id,
+      role: "listbox",
+      "aria-label": options.rule.inputTitle || "Choices",
+    });
     // A press on an item keeps the focus in the box, so its click commits.
     listbox.addEventListener("pointerdown", (event) => event.preventDefault());
 
@@ -175,12 +177,16 @@ export class ValidationEditor {
       if (label.toLocaleLowerCase().includes(needle)) this.shown.push(index);
     }
     const options = this.shown.map((index, position) => {
-      const option = document.createElement("div");
-      option.className = "sheetwrite-row";
-      option.id = `${listbox.id}-${position}`;
-      option.setAttribute("role", "option");
-      option.setAttribute("aria-selected", "false");
-      option.textContent = validation_label(this.values[index] ?? null);
+      const option = h(
+        "div",
+        {
+          className: "sheetwrite-row",
+          id: `${listbox.id}-${position}`,
+          role: "option",
+          "aria-selected": "false",
+        },
+        validation_label(this.values[index] ?? null),
+      );
       option.addEventListener("click", () => this.commit_item(index, "none"));
       return option;
     });
@@ -197,11 +203,12 @@ export class ValidationEditor {
     const unchecked = condition.uncheckedValue ?? false;
     this.checkbox_value = Object.is(options.current, checked) ? checked : unchecked;
 
-    const root = document.createElement("button");
-    root.type = "button";
-    root.className = "sheetwrite-validation-checkbox";
-    root.setAttribute("role", "checkbox");
-    root.setAttribute("aria-label", options.rule.helpText || "Toggle checkbox");
+    const root = h("button", {
+      type: "button",
+      className: "sheetwrite-validation-checkbox",
+      role: "checkbox",
+      "aria-label": options.rule.helpText || "Toggle checkbox",
+    });
     this.apply_theme(root, options.theme);
     this.render_checkbox(root);
     root.addEventListener("click", () => {

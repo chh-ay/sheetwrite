@@ -4,6 +4,7 @@
 // "Add this data to the Data Model". The box starts filled the way Excel
 // fills it (`pivotSourceText`).
 
+import { h } from "../dom.js";
 import { pivotSourceText, type PivotSourceChoice } from "../panels/pivot-source.js";
 import type { Grid } from "../types/grid.js";
 import { focusInSurface } from "./ribbon-popup.js";
@@ -25,40 +26,30 @@ function choice_row(
   text: string,
   input: HTMLInputElement,
 ): HTMLInputElement {
-  const label = document.createElement("label");
-  label.className = "sheetwrite-choice";
-  label.append(input, text);
-  fieldset.appendChild(label);
+  fieldset.append(h("label", "sheetwrite-choice", input, text));
   return input;
 }
 
 function radio(group: string, checked: boolean): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "radio";
-  input.className = "sheetwrite-radio";
-  input.name = group;
-  input.checked = checked;
-  return input;
+  return h("input", { type: "radio", className: "sheetwrite-radio", name: group, checked });
 }
 
 /** Builds the source parts of the dialog for `grid`; `group` names its radio set. */
 export function pivotInsertForm(grid: Grid, group: string): PivotInsertForm {
-  const data = document.createElement("fieldset");
-  data.className = "sheetwrite-ribbon-choices";
-  const legend = document.createElement("legend");
-  legend.textContent = "Choose the data that you want to analyze";
-  data.appendChild(legend);
+  const data = h(
+    "fieldset",
+    "sheetwrite-ribbon-choices",
+    h("legend", null, "Choose the data that you want to analyze"),
+  );
 
   const range_choice = choice_row(data, "Select a table or range", radio(group, true));
-  const box = document.createElement("label");
-  box.textContent = "Table/Range";
-  const field = document.createElement("input");
-  field.className = "sheetwrite-input";
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.value = pivotSourceText(grid);
-  box.appendChild(field);
-  data.appendChild(box);
+  const field = h("input", {
+    className: "sheetwrite-input",
+    autocomplete: "off",
+    spellcheck: false,
+    value: pivotSourceText(grid),
+  });
+  data.append(h("label", null, "Table/Range", field));
 
   const has_tables = grid.store
     .getWorkbook()
@@ -66,15 +57,16 @@ export function pivotInsertForm(grid: Grid, group: string): PivotInsertForm {
   const model_choice = choice_row(data, "Use this workbook's Data Model", radio(group, false));
   model_choice.disabled = !has_tables;
 
-  const model = document.createElement("fieldset");
-  model.className = "sheetwrite-ribbon-choices";
-  const model_legend = document.createElement("legend");
-  model_legend.textContent = "Choose whether you want to analyze multiple tables";
-  model.appendChild(model_legend);
-  const add_to_model = document.createElement("input");
-  add_to_model.type = "checkbox";
-  add_to_model.className = "sheetwrite-check";
-  choice_row(model, "Add this data to the Data Model", add_to_model);
+  const model = h(
+    "fieldset",
+    "sheetwrite-ribbon-choices",
+    h("legend", null, "Choose whether you want to analyze multiple tables"),
+  );
+  const add_to_model = choice_row(
+    model,
+    "Add this data to the Data Model",
+    h("input", { type: "checkbox", className: "sheetwrite-check" }),
+  );
 
   // As in Excel, a model source is already in the Data Model.
   const pick = (): void => {

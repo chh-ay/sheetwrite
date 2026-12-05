@@ -1,4 +1,5 @@
 import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
+import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
@@ -678,10 +679,11 @@ export class ContextMenu {
   }
 
   private create_menu_element(class_name: string): HTMLDivElement {
-    const menu = document.createElement("div");
-    menu.className = `${class_name} sheetwrite-menu sheetwrite-scope`;
-    menu.dataset.size = "sm";
-    menu.setAttribute("role", "menu");
+    const menu = h("div", {
+      className: `${class_name} sheetwrite-menu sheetwrite-scope`,
+      "data-size": "sm",
+      role: "menu",
+    });
     // Fixed positioning + visibility toggle are behavior; cosmetics live in styles.css.
     menu.style.position = "fixed";
     menu.style.display = "none";
@@ -724,10 +726,7 @@ export class ContextMenu {
     menu.replaceChildren();
     for (const item of visible_items(items, context)) {
       if (item.action === "separator") {
-        const separator = document.createElement("div");
-        separator.className = "sheetwrite-separator sheetwrite-context-menu-sep";
-        separator.setAttribute("role", "separator");
-        menu.appendChild(separator);
+        menu.append(this.separator());
         continue;
       }
       menu.appendChild(
@@ -748,15 +747,14 @@ export class ContextMenu {
     children: readonly ContextMenuItem[],
     context: ContextMenuContext,
   ): HTMLDivElement {
-    const group = document.createElement("div");
-    group.className = "sheetwrite-context-menu-inline";
-    group.setAttribute("role", "group");
-    if (item.id) group.dataset.contextMenuItem = item.id;
-    const label = document.createElement("div");
-    label.className = "sheetwrite-heading";
-    label.textContent = `${item.label ?? ""}:`;
-    group.setAttribute("aria-label", item.label ?? "");
-    const buttons = document.createElement("div");
+    const group = h("div", {
+      className: "sheetwrite-context-menu-inline",
+      role: "group",
+      "aria-label": item.label ?? "",
+      "data-context-menu-item": item.id || null,
+    });
+    const label = h("div", "sheetwrite-heading", `${item.label ?? ""}:`);
+    const buttons = h("div");
     for (const child of visible_items(children, context)) {
       if (child.action === "separator") continue;
       const button = this.render_row(menu, child, context);
@@ -779,13 +777,13 @@ export class ContextMenu {
     item: ContextMenuItem,
     context: ContextMenuContext,
   ): HTMLDivElement {
-    const row = document.createElement("div");
-    row.className = "sheetwrite-row sheetwrite-context-menu-item";
-    row.setAttribute("role", "menuitem");
-    row.tabIndex = -1;
     const action = item.action;
-    const row_id = item.id ?? action;
-    if (row_id) row.dataset.contextMenuItem = row_id;
+    const row = h("div", {
+      className: "sheetwrite-row sheetwrite-context-menu-item",
+      role: "menuitem",
+      tabIndex: -1,
+      "data-context-menu-item": (item.id ?? action) || null,
+    });
     const key = action ?? item.id ?? item.label ?? "item";
     const feedback = actionFeedbackFor(this.grid);
     const pending = feedback?.isRunning(key) ?? false;
@@ -803,9 +801,7 @@ export class ContextMenu {
 
     // Every row keeps the icon column, so labels line up with or without a
     // glyph. An option row shows a check mark there when it is on, as Excel's.
-    const icon_slot = document.createElement("span");
-    icon_slot.className = "sheetwrite-icon-slot";
-    icon_slot.setAttribute("aria-hidden", "true");
+    const icon_slot = h("span", { className: "sheetwrite-icon-slot", "aria-hidden": "true" });
     const checked = typeof item.checked === "function" ? item.checked(context) : item.checked;
     const icon_name =
       item.icon ??
@@ -816,16 +812,11 @@ export class ContextMenu {
     } else if (icon_name) {
       icon_slot.append(iconNode(icon_name, this.config.icons));
     }
-    row.appendChild(icon_slot);
+    row.append(icon_slot);
 
-    const label = document.createElement("span");
-    label.className = "sheetwrite-label";
-    label.textContent = item.label ?? (built_in ? DEFAULT_LABEL[built_in] : "");
-    if (pending) {
-      row.setAttribute("aria-busy", "true");
-      label.textContent = `Running ${label.textContent}…`;
-    }
-    row.appendChild(label);
+    const text = item.label ?? (built_in ? DEFAULT_LABEL[built_in] : "");
+    if (pending) row.setAttribute("aria-busy", "true");
+    row.append(h("span", "sheetwrite-label", pending ? `Running ${text}…` : text));
 
     const binding: RowBinding = { menu, row, context, isDisabled: is_disabled };
     const children = item.items;
@@ -853,23 +844,20 @@ export class ContextMenu {
 
   /** The drill-down submenu's first row: "‹ Back", which shows its parent menu again. */
   private render_back_row(level: number): HTMLDivElement {
-    const row = document.createElement("div");
-    row.className = "sheetwrite-row sheetwrite-context-menu-item sheetwrite-context-menu-back";
-    row.setAttribute("role", "menuitem");
-    row.tabIndex = -1;
-
-    const icon_slot = document.createElement("span");
-    icon_slot.className = "sheetwrite-icon-slot";
-    icon_slot.setAttribute("aria-hidden", "true");
-    const chevron = document.createElement("span");
-    chevron.className = "sheetwrite-chevron";
-    chevron.dataset.direction = "start";
-    icon_slot.append(chevron);
-
-    const label = document.createElement("span");
-    label.className = "sheetwrite-label";
-    label.textContent = "Back";
-    row.append(icon_slot, label);
+    const row = h(
+      "div",
+      {
+        className: "sheetwrite-row sheetwrite-context-menu-item sheetwrite-context-menu-back",
+        role: "menuitem",
+        tabIndex: -1,
+      },
+      h(
+        "span",
+        { className: "sheetwrite-icon-slot", "aria-hidden": "true" },
+        h("span", { className: "sheetwrite-chevron", "data-direction": "start" }),
+      ),
+      h("span", "sheetwrite-label", "Back"),
+    );
 
     row.addEventListener("click", () => this.back_to_parent(level));
     return row;
@@ -880,11 +868,13 @@ export class ContextMenu {
     const { menu, row, context, isDisabled: is_disabled } = binding;
     row.setAttribute("aria-haspopup", "menu");
     row.setAttribute("aria-expanded", "false");
-    const arrow = document.createElement("span");
-    arrow.className = "sheetwrite-chevron";
-    arrow.dataset.direction = "end";
-    arrow.setAttribute("aria-hidden", "true");
-    row.appendChild(arrow);
+    row.append(
+      h("span", {
+        className: "sheetwrite-chevron",
+        "data-direction": "end",
+        "aria-hidden": "true",
+      }),
+    );
 
     row.addEventListener("click", () => {
       if (!is_disabled) this.open_submenu(menu, row, children, context);
@@ -932,10 +922,14 @@ export class ContextMenu {
               )
           : formatShortcut(parseShortcut(binding));
     if (!shortcut_label) return;
-    const shortcut = document.createElement("span");
-    shortcut.className = "sheetwrite-row-hint sheetwrite-context-menu-shortcut";
-    shortcut.textContent = shortcut_label;
-    row.appendChild(shortcut);
+    row.append(h("span", "sheetwrite-row-hint sheetwrite-context-menu-shortcut", shortcut_label));
+  }
+
+  private separator(): HTMLDivElement {
+    return h("div", {
+      className: "sheetwrite-separator sheetwrite-context-menu-sep",
+      role: "separator",
+    });
   }
 
   /**
@@ -960,10 +954,7 @@ export class ContextMenu {
       );
       this.fill(element, items, context);
       if (is_drill_down) {
-        const separator = document.createElement("div");
-        separator.className = "sheetwrite-separator sheetwrite-context-menu-sep";
-        separator.setAttribute("role", "separator");
-        element.prepend(this.render_back_row(level + 1), separator);
+        element.prepend(this.render_back_row(level + 1), this.separator());
       }
 
       element.style.display = "block";

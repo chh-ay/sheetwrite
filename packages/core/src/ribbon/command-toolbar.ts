@@ -2,6 +2,7 @@
 // glyphs, state and keyboard. Commands that do not fit move, in order, into a
 // "More commands" popup, so every command stays reachable at any width.
 
+import { h } from "../dom.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconContentNode, iconNode } from "../icons/resolve.js";
 import { onQueryCommandsChange } from "../query-commands.js";
@@ -179,8 +180,7 @@ function render_custom(
     button.setAttribute("aria-label", label);
   }
 
-  const glyph = document.createElement("span");
-  glyph.className = "sheetwrite-icon-slot";
+  const glyph = h("span", "sheetwrite-icon-slot");
   if (item.icon !== undefined) glyph.appendChild(iconContentNode(item.icon));
   else if (spec !== undefined && "icon" in spec)
     glyph.appendChild(iconNode(spec.icon, context.icons));
@@ -203,11 +203,11 @@ function render_custom(
 }
 
 function separator(): HTMLElement {
-  const divider = document.createElement("span");
-  divider.className = "sheetwrite-separator";
-  divider.setAttribute("role", "separator");
-  divider.setAttribute("aria-orientation", "vertical");
-  return divider;
+  return h("span", {
+    className: "sheetwrite-separator",
+    role: "separator",
+    "aria-orientation": "vertical",
+  });
 }
 
 export class CommandToolbar {
@@ -242,15 +242,15 @@ export class CommandToolbar {
       feedbackScope: "toolbar",
     });
 
-    this.element = document.createElement("div");
     // A dense token scope: every control inside derives from its inputs.
-    this.element.className = `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`;
-    this.element.dataset.size = "sm";
-    this.element.setAttribute("role", "toolbar");
-    this.element.setAttribute("aria-label", options.label);
+    this.element = h("div", {
+      className: `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`,
+      "data-size": "sm",
+      role: "toolbar",
+      "aria-label": options.label,
+    });
 
-    this.row = document.createElement("div");
-    this.row.className = "sheetwrite-command-toolbar-row";
+    this.row = h("div", "sheetwrite-command-toolbar-row");
     const entries =
       options.items === undefined ? default_entries(options.flags) : custom_entries(options.items);
     for (const entry of entries) this.row.appendChild(this.render_entry(entry));
@@ -418,8 +418,7 @@ export class CommandToolbar {
     const lent = this.items
       .slice(this.overflow_start)
       .filter((item) => item.getAttribute("role") !== "separator" && !this.unavailable.has(item));
-    const surface = document.createElement("div");
-    surface.className = "sheetwrite-command-toolbar-overflow";
+    const surface = h("div", "sheetwrite-command-toolbar-overflow");
     for (const item of lent) {
       item.hidden = false;
       surface.appendChild(item);
