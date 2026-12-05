@@ -104,10 +104,16 @@ output, and updates it when source cells change: an edit updates only the
 groups that the edited rows belong to. `PIVOTBY` is a formula and is separate:
 it does not create a pivot table.
 
-## Insert and edit in the grid
+Each section below is one of Excel's PivotTable concepts, under Excel's name.
+The grid sets most of them from Excel's menus, tabs and dialogs; the rest are
+keys of the [pivot definition](#define-a-pivot), which a host sets with
+`setPivot` and an XLSX file brings in.
+
+## Create a PivotTable
 
 Grids with the ribbon have **Insert › PivotTable**. Its dialog works like
-Excel's Create PivotTable dialog:
+Excel's Create PivotTable dialog
+([Create a PivotTable](https://support.microsoft.com/en-us/excel/get-started/create-a-pivottable-to-analyze-worksheet-data)):
 
 - **Table/Range** starts with the data to analyze: the table that holds the
   selection, the selected range, or, with one cell selected, the current
@@ -123,13 +129,21 @@ Excel's Create PivotTable dialog:
   location inside another pivot's output is refused with Excel's "A PivotTable
   report cannot overlap another PivotTable report."
 
-A pivot with no fields shows Excel's box with its name and "To build a
-report, choose fields from the PivotTable Field List". The PivotTable Fields
-panel opens in the side panel.
+**Insert › Recommended PivotTables** (also on **PivotTable Analyze › Tools**)
+suggests up to six layouts from the source's text, date and number columns,
+each with a preview. **OK** inserts the chosen one on a new sheet, and
+**Blank PivotTable** inserts an empty one.
 
-The panel is laid out like Excel's PivotTable Fields pane: the source fields,
-each with a checkbox, above the **Filters**, **Columns**, **Rows** and
-**Values** areas. On a phone the areas stack.
+A pivot with no fields shows Excel's box with its name and "To build a
+report, choose fields from the PivotTable Field List".
+
+## PivotTable Fields
+
+The PivotTable Fields panel opens in the side panel. It is laid out like
+Excel's PivotTable Fields pane
+([Use the field list](https://support.microsoft.com/en-US/Excel/get-started/use-the-field-list-to-arrange-fields-in-a-pivottable)):
+the source fields, each with a checkbox, above the **Filters**, **Columns**,
+**Rows** and **Values** areas.
 
 - Tick a field to add it where Excel does: a number field goes to **Values**
   as a Sum, and a text, date or logical field goes to **Rows**. Untick it to
@@ -142,44 +156,390 @@ each with a checkbox, above the **Filters**, **Columns**, **Rows** and
   Labels**, **Add to Column Labels**, **Add to Values**, **Field Settings…**)
   or of an area entry (**Move Up**, **Move Down**, **Move to Beginning**,
   **Move to End**, **Move to …**, **Remove Field**).
+- **Defer Layout Update**, under the areas, holds your changes until you
+  select **Update**, as in Excel.
 - **Field Settings…** of a row or column field in the panel sets its sort
   order, and that of a filter picks the values it shows. **Value Field
   Settings…** of a value field opens Excel's dialog; see
-  [The PivotTable Analyze and Design tabs](#the-pivottable-analyze-and-design-tabs).
+  [Summarize Values By](#summarize-values-by).
 - Each change is one undo step. Select a cell in a pivot's output to open its
-  PivotTable Fields panel again. Hosts can do the same with
+  panel again. On a phone, the panel opens from **Show Field List** in the
+  PivotTable menu instead, as in Excel's mobile apps. Hosts can open it with
   `grid.actions.showPivotFields()`.
 - A pivot over a table also lists the columns of related tables. See
   [Pivots across related tables](/docs/features/analysis/data-model/#pivots-across-related-tables).
-- The pivot's header shows Excel's field buttons. See [Filter and sort from the header](#filter-and-sort-from-the-header).
 
-## Filter and sort from the header
+## Summarize Values By
+
+Each value field summarizes its source field with one of Excel's functions,
+its `aggregation`
+([Change the summary function](https://support.microsoft.com/en-us/excel/change-the-summary-function-or-custom-calculation-for-a-field-in-a-pivottable)):
+
+| Excel | `aggregation` | Caption |
+| --- | --- | --- |
+| Sum | `SUM` | Sum of Revenue |
+| Count | `COUNTA` | Count of Revenue |
+| Average | `AVERAGE` | Average of Revenue |
+| Max | `MAX` | Max of Revenue |
+| Min | `MIN` | Min of Revenue |
+| Product | `PRODUCT` | Product of Revenue |
+| Count Numbers | `COUNT` | Count of Revenue |
+| StdDev | `STDEV` | StdDev of Revenue |
+| StdDevp | `STDEVP` | StdDevp of Revenue |
+| Var | `VAR` | Var of Revenue |
+| Varp | `VARP` | Varp of Revenue |
+| Distinct Count | `DISTINCTCOUNT` | Distinct Count of Revenue |
+
+Count counts the non-empty cells and Count Numbers the numbers, as in Excel.
+StdDev and Var are the sample forms and StdDevp and Varp the population forms,
+as the worksheet functions of the same names. Distinct Count needs a data
+model in Excel; Sheetwrite offers it on every pivot. A pivot with a model
+source can also show a measure.
+
+Choose the function in **Summarize Values By** in the PivotTable menu of a
+value, or in **Value Field Settings**. **Value Field Settings** opens from
+**PivotTable Analyze › Field Settings**, the field list's **Value Field
+Settings…**, the PivotTable menu, or a double-click on the value's caption.
+It sets the field's **Custom Name**; **Summarize Values By**; **Show Values
+As**, with the **Base field** and **Base item** a calculation needs (see
+[Show Values As](#show-values-as)); and the **Number Format**, which opens
+Format Cells at its Number tab. A new value field shows General, as in Excel.
+A custom name equal to a source field's name, or to another value field's
+caption, is refused with Excel's "PivotTable field name already exists."
+
+## Show Values As
+
+A value field can show each cell as a calculation over the other cells, as
+Excel's **Show Values As** does
+([Show different calculations](https://support.microsoft.com/en-us/office/show-different-calculations-in-pivottable-value-fields-014d2777-baaf-480b-a32b-98431f48bfec)).
+Set it as the value field's `showValuesAs`:
+
+| Excel | `calculation` | Reads |
+| --- | --- | --- |
+| % of Grand Total | `percentOfGrandTotal` | |
+| % of Column Total | `percentOfColumnTotal` | |
+| % of Row Total | `percentOfRowTotal` | |
+| % Of | `percentOf` | a base field and a base item |
+| % of Parent Row Total | `percentOfParentRowTotal` | |
+| % of Parent Column Total | `percentOfParentColumnTotal` | |
+| % of Parent Total | `percentOfParentTotal` | a base field |
+| Difference From | `differenceFrom` | a base field and a base item |
+| % Difference From | `percentDifferenceFrom` | a base field and a base item |
+| Running Total In | `runningTotalIn` | a base field |
+| % Running Total In | `percentRunningTotalIn` | a base field |
+| Rank Smallest to Largest | `rankSmallestToLargest` | a base field |
+| Rank Largest to Smallest | `rankLargestToSmallest` | a base field |
+| Index | `index` | |
+
+```ts prelude="core" partial="requires a pivot with Region on rows and Month on columns" title="Each month's revenue as a share of its region's"
+grid.setPivot({
+  id: "share",
+  name: "Revenue share",
+  source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 500, col: 2 } } },
+  anchor: { row: 0, col: 0 },
+  rows: [1],
+  columns: [0],
+  values: [
+    {
+      field: 2,
+      aggregation: "SUM",
+      showValuesAs: { calculation: "percentOfRowTotal" },
+    },
+  ],
+});
+```
+
+- `baseField` is a source or grouped field. A base field on neither axis
+  shows `#N/A` in every cell, as in Excel.
+- `baseItem` is `{ item }`, an item of the base field as the pivot shows it,
+  or Excel's `"previous"` and `"next"`.
+- A share, such as % of Column Total, shows as `0.00%` unless the field has
+  its own `numberFormat`, because Excel switches the format when you choose
+  one.
+- The ranks give tied items one rank and go on densely: 1, 1, 2.
+
+Choose it on the **Show Values As** tab of **Value Field Settings**, which
+lists the **Base field** and **Base item** choices that the calculation
+needs.
+
+## Group
+
+Grouping puts the items of a field into larger items, as Excel's **Group
+Field** and **Group Selection** do
+([Group or ungroup data](https://support.microsoft.com/en-us/office/group-or-ungroup-data-in-a-pivottable-c9d1ddd0-6580-47d1-82bc-c84a5a340725)).
+Each entry of `groups` adds a grouped field. Grouped field `g` is field
+`PIVOT_GROUP_FIELD_BASE + g` in `rows`, `columns`, the filters, the sorts and
+`baseField`, so a column added to the source renumbers no group.
+
+- **Dates**, `{ field, dates: { by } }`: `by` is `years`, `quarters`,
+  `months`, `days`, `hours`, `minutes` or `seconds`, one part for each grouped
+  field, as Excel lists the parts. The items are Excel's: `2026`, `Qtr1`,
+  `Jan`, `1-Jan`, `1 PM`, `:05`. `days` above 1 groups runs of that many days
+  from `start`, such as `1/1/2026 - 1/7/2026`.
+- **Numbers**, `{ field, numbers: { by } }`: ranges `by` wide, such as `0-9`
+  and `10-19`.
+- **Group Selection**, `{ field, items: [{ name, items }] }`: each named group
+  holds the listed items. Other items stay themselves. The grouped field is
+  named after its field, as Excel's "Region2".
+
+`start` and `end` set Excel's **Starting at** and **Ending at**. Without them
+the grouping starts at the field's first date or number and ends at its last,
+Excel's Auto. Dates and numbers outside them fall in items such as
+`<1/1/2026` and `>12/31/2026`. A group's `name` replaces its caption, such as
+"Months (Date)".
+
+```ts prelude="core" partial="requires a source with a Date column (0) and Revenue (2)" title="Revenue by year and quarter"
+import { PIVOT_GROUP_FIELD_BASE } from "@sheetwrite/core";
+
+grid.setPivot({
+  id: "by-quarter",
+  name: "Revenue by quarter",
+  source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 500, col: 2 } } },
+  anchor: { row: 0, col: 0 },
+  groups: [
+    { field: 0, name: "Year", dates: { by: "years" } },
+    { field: 0, name: "Quarter", dates: { by: "quarters" } },
+  ],
+  rows: [PIVOT_GROUP_FIELD_BASE, PIVOT_GROUP_FIELD_BASE + 1],
+  columns: [],
+  values: [{ field: 2, aggregation: "SUM" }],
+});
+```
+
+In the grid, **PivotTable Analyze › Group Selection**, or **Group…** in the
+PivotTable menu of an item, groups as Excel does:
+
+- On text items, the selected items become **Group1** of a new grouped field
+  named after the field (**Region2**), just outside it. Another Group
+  Selection on the field adds **Group2**.
+- On a date or number field, it opens the **Grouping** dialog, as **Group
+  Field** does: **Starting at** and **Ending at** (each **Auto** until you
+  clear the box), and **By**. For numbers, By is the width of each range.
+  For dates, it is one or more of **Seconds**, **Minutes**, **Hours**,
+  **Days**, **Months**, **Quarters** and **Years**, each a grouped field of
+  its own, largest first, with a **Number of days** when Days is the only
+  one. As in Excel, the smallest part keeps the field's name and the others
+  are named **Years**, **Quarters** and so on.
+- **Ungroup** gives a date or number field back in its place. On a group's
+  name it removes that group, and with the last one the grouped field.
+
+`getPivotFields` reports, for each number field, the parts that Excel's
+automatic date grouping would add when the field goes to Rows or Columns, as
+`automaticDateGroups`. The field list does not add them.
+
+## Calculated fields
+
+A calculated field is a formula over other fields, as Excel's **Calculated
+Field** makes it
+([Calculate values in a PivotTable](https://support.microsoft.com/en-us/excel/calculate-values-in-a-pivottable)).
+Each entry of `calculatedFields` is `{ name, formula }`, and a value field
+shows calculated field `c` as `PIVOT_CALCULATED_FIELD_BASE + c`:
+
+```ts prelude="core" partial="requires a source with Revenue (2) and Cost (3)" title="A margin calculated field"
+import { PIVOT_CALCULATED_FIELD_BASE } from "@sheetwrite/core";
+
+grid.setPivot({
+  id: "margin",
+  name: "Margin",
+  source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 500, col: 3 } } },
+  anchor: { row: 0, col: 0 },
+  rows: [1],
+  columns: [],
+  calculatedFields: [{ name: "Margin", formula: "=(Revenue - Cost) / Revenue" }],
+  values: [{ field: PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM", numberFormat: "0.0%" }],
+});
+```
+
+- The formula names source fields by their names, in quotes when they are
+  not one word: `='Unit Price' * Units`.
+- As in Excel, the formula reads the sum of each field in each cell, and
+  totals evaluate the formula on their own sums. They do not add the cells
+  above them.
+- A formula that does not parse shows `#NAME?`.
+
+In the grid, **PivotTable Analyze › Fields, Items, & Sets › Calculated
+Field…** opens Excel's **Insert Calculated Field**: a **Name**, a
+**Formula**, and the **Fields** list, whose **Insert Field** puts a field's
+name in the formula. **Add** adds the field to the values as "Sum of" it,
+**Modify** changes an existing field's formula, and **Delete** removes the
+field with its value fields. Each is one undo step. A source field's name is
+refused, as Excel does.
+
+## Sort
+
+Row and column items sort in ascending order by default: numbers, then text,
+then logical values, then blanks, as in Excel
+([Sort data in a PivotTable](https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a)).
+
+- **Sort** in the PivotTable menu of a label, the field's header dropdown and
+  **Field Settings…** in the field list set the field's order: **Sort A to
+  Z** and **Sort Z to A**, or **Smallest to Largest** and **Oldest to
+  Newest** for numbers and dates.
+- A sort by value orders a field's items by a value field, in the grand total
+  or in an item of the other axis, as Excel's **Sort Largest to Smallest** on
+  a value cell does. Set it as `sort[i].byValue`: `{ value }` sorts by value
+  field `value` in the grand total, and `{ value, column }` in the column
+  items that `column` names, outer item first. Items without a value sort
+  last. **Sort Smallest to Largest** and **Sort Largest to Smallest** in the
+  PivotTable menu of a value cell set it: the row field by that cell's
+  column, or in the grand total row, the column field.
+- **More Sort Options…** in the **Sort** menu of an item or a value opens
+  Excel's **Sort (Field)** dialog: **Manual**, or **Ascending** or
+  **Descending** by the field's labels or a value field.
+
+## Filter
+
+A pivot filters its data in four ways, as Excel's PivotTables do
+([Filter data in a PivotTable](https://support.microsoft.com/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ec1c6f1d4d2c)).
+Each one is a key of the definition, so each choice is one undo step and
+synchronizes like any other edit.
+
+- **Report filters**: a field in the **Filters** area filters the whole
+  report. A row above the report shows the field's caption and "(All)", its
+  one shown item, or "(Multiple Items)", with a button that opens the field's
+  dropdown. A blank row separates the filter rows from the report.
+- **Item filters**: the checked items of a row or column field's list.
+- **Label Filters** (**Date Filters** on a date field): the items whose
+  caption equals, begins with, ends with or contains a text, or each of those
+  negated, or is greater or less than a value, or between two. Text
+  conditions match `*` and `?` as wildcards and ignore case.
+- **Value Filters**: the items whose total of a value field passes a
+  comparison, or **Top 10**: the top or bottom items, percent or sum. An item
+  is ranked among the items under the same outer item, and totals count only
+  the items shown, as in Excel.
 
 As in Excel, the header cells of a pivot have filter buttons. A compact pivot
-shows **Row Labels** and **Column Labels**; a tabular pivot shows each row and
-column field's name, each with its own button. Click a button, or select its
-cell and press **Alt+Down**, to open the field's dropdown. It is the AutoFilter
-dropdown, with Excel's PivotTable entries
-([Filter data in a PivotTable](https://support.microsoft.com/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ec1c6f1d4d2c)):
+shows **Row Labels** and **Column Labels**; an outline or tabular pivot shows
+each row and column field's name, each with its own button. Click a button,
+or select its cell and press **Alt+Down**, to open the field's dropdown: the
+AutoFilter dropdown with Excel's PivotTable entries:
 
 - **Select field** chooses the field when several row or column fields share
   one compact **Row Labels** or **Column Labels** cell.
 - **Sort A to Z** and **Sort Z to A** set the field's label order.
 - **Clear Filter From "Field"** removes the field's filters.
-- **Label Filters** (**Date Filters** on a date field) shows the items whose
-  caption equals, begins with, ends with or contains a text, or each of those
-  negated, or is greater or less than a value, or between two. Text
-  conditions match `*` and `?` as wildcards and ignore case.
-- **Value Filters** shows the items whose total of a value field passes a
-  comparison, or **Top 10**: the top or bottom items, percent or sum. An item
-  is ranked among the items under the same outer item, and totals count only
-  the items shown, as in Excel.
+- **Label Filters** or **Date Filters**, and **Value Filters**, as above.
 - The item list, with **Search** and **(Select All)**, keeps the checked items.
 
 A field takes one filter at a time, as in Excel: a list of items replaces a
 label or value filter, and the other way round. A filtered field's button
-shows the filter glyph. Each choice changes the pivot's definition, as the
-field list does, so it is one undo step and synchronizes like any other edit.
+shows the filter glyph. **Keep Only Selected Items** and **Hide Selected
+Items** in the PivotTable menu filter the items you select, and **PivotTable
+Analyze › Clear › Clear Filters** removes every filter but keeps the fields
+in place.
+
+## Report Layout
+
+The layout of the labels follows Excel's **Design › Report Layout**
+([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)):
+
+- **Compact form** (`layout: "compact"`, the default) puts every row field in
+  one column, each inner field indented one level further, under **Row
+  Labels**.
+- **Outline form** (`"outline"`) gives each row field its own column and each
+  item its own row.
+- **Tabular form** (`"tabular"`) gives each row field its own column and
+  starts an item on the row of its first inner item.
+- **Repeat All Item Labels** (`repeatLabels`) shows an outer item's label on
+  every row it covers, in outline and tabular form.
+- **Blank Rows › Insert Blank Line after Each Item** (`blankRows`) adds a
+  blank row after each outer item.
+- **Subtotals** shows a subtotal for each outer item of a multi-field axis:
+  `subtotals: true` shows them where the layout puts them, `"top"` in the
+  item's own row, `"bottom"` after its items as "East Total", and `false`
+  hides them. Tabular form always shows them at the bottom.
+- **Grand Totals**: `rowTotals` is the total row at the bottom and
+  `columnTotals` the total column at the right, each on by default.
+- **Σ Values**: with two or more value fields, the value captions are one more
+  column field, innermost by default. `valuesOnRows` moves them to the rows
+  and `valuesPosition` sets their place among the axis's fields.
+
+**Design** sets these for the whole pivot, as in Excel: **Subtotals** (**Do
+Not Show Subtotals**, **Show all Subtotals at Bottom of Group** or **at Top of
+Group**), the four **Grand Totals** choices, **Report Layout** (**Show in
+Compact Form**, **Show in Outline Form**, **Show in Tabular Form**, **Repeat
+All Item Labels**, **Do Not Repeat Item Labels**) and **Blank Rows**
+(**Insert Blank Line after Each Item**, **Remove Blank Line after Each
+Item**). Each one replaces what Field Settings set for single fields.
+
+**Field Settings** of a row or column field, from **PivotTable Analyze ›
+Field Settings** or a double-click on the field's caption, sets that field
+alone, as `fields`: its **Custom Name** (another field's name is refused, as
+in Excel); **Subtotals** **Automatic** or **None**; and on **Layout & Print**,
+outline form (with or without compact form, and subtotals at the top or the
+bottom of each group) or tabular form, **Repeat item labels**, **Insert blank
+line after each item label** and **Insert page break after each item**. A key
+that an entry sets wins over the pivot's.
+
+```ts prelude="core" partial="requires a source with Region (0), Product (1) and Revenue (2)" title="Tabular form with repeated labels and a blank line after each region"
+grid.setPivot({
+  id: "tabular",
+  name: "Revenue by region and product",
+  source: { range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 500, col: 2 } } },
+  anchor: { row: 0, col: 0 },
+  rows: [0, 1],
+  columns: [],
+  values: [{ field: 2, aggregation: "SUM" }],
+  layout: "tabular",
+  repeatLabels: true,
+  fields: [{ field: 0, name: "Sales region", blankRowAfter: true }],
+});
+```
+
+**PivotTable Options** sets the report's text: "When in compact form indent
+row labels" (`compactIndent`), "For error values show" (`errorText`) and "For
+empty cells show" (`emptyCellText`). **PivotTable Analyze › Field Headers**
+shows or hides the **Row Labels** and field captions over the labels
+(`showFieldHeaders`). `rowHeaderCaption` and `columnHeaderCaption` replace
+**Row Labels** and **Column Labels**, and `itemNames` gives items captions of
+their own; type over a caption or a label to set them.
+
+## PivotTable styles
+
+Every pivot draws in Excel's default PivotTable style, `PivotStyleLight16`, so it stands out from the cells around it:
+
+- The header rows have a light Accent 1 fill, bold text and a line under them.
+- Subtotal rows are bold. The Grand Total row has the header fill, bold text and a line over it; the Grand Total column is bold.
+- In compact layout each row field's labels sit one indent level further in than the field before, Excel's default "Indent row labels when in compact form" of one character.
+
+The colours are Excel's tints of Office Accent 1, mixed toward the grid's background, so they read in a light and a dark theme. They draw under the cells' own formats: a fill, border or bold that a cell sets wins. A dashboard's pivot view draws the same style. The style needs the pivot family, which knows the header rows and totals; a file's saved output shows plain until it loads.
+
+`style` holds the style name and the PivotTable Style Options, which **Design** sets. `rowHeaders: false` turns off the bold subtotal rows, `columnHeaders: false` the header fill, and `bandedRows` or `bandedColumns` tint every other data row or value column. A style without a `name` is Excel's None: the pivot draws plain, with the compact indent only. The grid draws every other name, such as a style from an imported file, in the default style's look and keeps the name; the full style gallery is not available yet.
+
+The PivotTable Fields panel and the pivot dialogs need `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/pivot-dialogs.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+
+## PivotTable Analyze and Design tabs
+
+While the active cell is in a pivot, the ribbon shows Excel's two
+PivotTable tabs:
+
+- **PivotTable Analyze** ("PivotTable" on a narrow ribbon): **PivotTable
+  Name** and **Options**; **Field Settings** of the active field; **Group
+  Selection**, **Ungroup** and **Group Field** (see [Group](#group));
+  **Refresh** and **Refresh All**, and **Change Data Source**; **Clear**
+  (**Clear All**, **Clear Filters**), **Select** (**Labels and Values**,
+  **Values**, **Labels**, **Entire PivotTable**) and **Move PivotTable**;
+  **Fields, Items, & Sets › Calculated Field…** (see
+  [Calculated fields](#calculated-fields)); **PivotChart** and **Recommended
+  PivotTables**; and **Field List** and **Field Headers**.
+- **Design**: **Subtotals**, **Grand Totals**, **Report Layout** and **Blank
+  Rows** (see [Report Layout](#report-layout)); the PivotTable Style Options
+  **Row Headers**, **Column Headers**, **Banded Rows** and **Banded Columns**;
+  and the PivotTable Styles **None** and **Light 16**.
+
+**PivotTable Options** sets the pivot's name; on **Layout & Format**, the
+compact form indent, **For error values show**, **For empty cells show**,
+**Autofit column widths on update** (`autofitColumns`) and **Preserve cell
+formatting on update** (`preserveFormatting`); the grand totals for rows and
+for columns; **Display field captions and filter drop downs**; and **Enable
+show details**. **Change PivotTable Data Source** keeps the fields by name, as
+Excel does. **Move PivotTable** moves the pivot to A3 of a new worksheet or to
+a cell, in one undo step.
+
+A computed pivot is always current: it updates as its source changes.
+**Refresh** applies the update options, and on a pivot that shows output a
+file saved, it replaces that output with the computed one. **Data › Refresh
+All** also refreshes the pivots, after the workbook's queries.
 
 ## Right-click, double-click and type in a pivot
 
@@ -230,70 +590,21 @@ commands instead of the cell commands
   `generateGetPivotData: false` in the grid's config to insert the plain cell
   reference instead.
 
-**Refresh** keeps Excel's place in the menu, but a computed pivot is always
-current: it recomputes as its source changes. On a pivot that shows output a
-file saved, it replaces that output with the computed one.
+These commands read the layout the engine computed, so they work in every
+report layout: compact, outline or tabular form, subtotals at the top or the
+bottom, blank rows, Σ Values on rows and report filter rows.
 
-## The PivotTable Analyze and Design tabs
+## PivotCharts
 
-While the active cell is in a pivot, the ribbon shows Excel's contextual
-**PivotTable Analyze** and **Design** tabs. Each command is one undo step
-([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)).
-
-- **Analyze › Field Settings**, or a double-click on a caption, opens
-  **Value Field Settings** for a value field and **Field Settings** for a row
-  or column field.
-- **Value Field Settings** sets the **Custom Name**; **Summarize Values By**
-  (Sum, Count, Average, Max, Min, Product, Count Numbers, StdDev, StdDevp,
-  Var, Varp); **Show Values As**, with the **Base field** and **Base item**
-  that a calculation such as **% Of** or **Difference From** needs; and the
-  **Number Format**.
-- **Field Settings** sets the **Custom Name**, refusing another field's name
-  as Excel does; **Subtotals** (**Automatic** or **None**); and on **Layout &
-  Print**, outline form (with or without compact form, subtotals at the top
-  of each group or the bottom) or tabular form, **Repeat item labels**,
-  **Insert blank line after each item label** and **Insert page break after
-  each item**. These settings override the pivot-wide ones for that field.
-- **Analyze › Options** opens **PivotTable Options**: the name; on **Layout
-  & Format**, the compact form indent, **For error values show**, **For
-  empty cells show**, **Autofit column widths on update** and **Preserve
-  cell formatting on update**; the grand totals; **Display field captions
-  and filter drop downs**; and **Enable show details**.
-- **Analyze › Field Headers** shows or hides the **Row Labels** and field
-  captions over the labels.
-- **Design › Subtotals**, **Grand Totals**, **Report Layout** (compact,
-  outline or tabular form; **Repeat All Item Labels** or **Do Not Repeat
-  Item Labels**) and **Blank Rows** apply to every field, replacing what
-  Field Settings set for single fields, as in Excel.
-- **Analyze › Group Selection**, or **Group…** in the menu of an item,
-  groups as Excel does
-  ([Group or ungroup data in a PivotTable](https://support.microsoft.com/en-us/office/group-or-ungroup-data-in-a-pivottable-c9d1ddd0-6580-47d1-82bc-c84a5a340725)):
-  the selected items of a text field become **Group1** of a new grouped
-  field named after the field (**Region2**), just outside it; a date or
-  number field opens the **Grouping** dialog, as **Group Field** does.
-  **Grouping** takes **Starting at** and **Ending at** (each **Auto**, the
-  field's first and last value, until you clear the box), and **By**: for
-  numbers the width of each range, for dates one or more of **Seconds**,
-  **Minutes**, **Hours**, **Days**, **Months**, **Quarters** and **Years**,
-  each a field of its own, largest first, with a **Number of days** when
-  Days is the only one. **Ungroup** gives a date or number field back, and
-  removes a Group Selection's group, or the grouped field with its last one.
-- **Analyze › Fields, Items, & Sets › Calculated Field…** opens **Insert
-  Calculated Field**: a **Name**, a **Formula** over other fields' sums,
-  and the **Fields** list, whose **Insert Field** puts a field's name in
-  the formula. **Add** adds the field to the values as **Sum of** it;
-  **Modify** changes an existing one's formula; **Delete** removes it. Each
-  is one undo step
-  ([Calculate values in a PivotTable](https://support.microsoft.com/en-us/office/calculate-values-in-a-pivottable-11f41417-da80-435c-a5c6-b0185e59da77)).
-- **More Sort Options…** in an item's or a value's **Sort** menu opens the
-  **Sort (Field)** dialog: **Manual**, or **Ascending** or **Descending** by
-  the field's labels or a value field. **Sort Smallest to Largest** on a
-  value cell sorts the row field by that column's values
-  ([Sort data in a PivotTable](https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a)).
-
-## Styles
-
-The PivotTable Fields panel needs `@sheetwrite/core/styles/panels.css`, and the pivot dialogs `@sheetwrite/core/styles/pivot-dialogs.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+A chart with `pivot` plots a pivot, as an Excel PivotChart does
+([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-pivotchart-c1b1e057-6990-4c38-b52b-8255538e7b1c)).
+Select a pivot cell and choose **PivotTable Analyze › PivotChart**, or
+**Insert › Charts**: as in Excel, a chart inserted from a pivot is a
+PivotChart of it. The chart plots the leaf items, one series for each value
+field and column item, and never the subtotals or grand totals. It follows
+the pivot's fields, filters and sort. The value axis takes the value field's
+number format, `0.00%` for a share. See
+[Charts over pivots](/docs/features/analysis/charts/#charts-over-pivots).
 
 ## Define a pivot
 
@@ -322,13 +633,14 @@ A pivot of this range with Month as rows (`rows: [0]`), Region as columns
 | Grand Total | 260 | 140 | 400 |
 
 The header follows Excel's layout. With column fields, its first row holds
-the one value field's caption in the corner and **Column Labels** (a tabular
-pivot shows the column fields' names); the column items follow, one row per
-column field, then a caption row when several value fields share each item.
-The last header row holds **Row Labels** (a tabular pivot shows the row
-fields' names). Without column fields the header is one row: **Row Labels**
-and the value captions. `getPivotResult` reports the header's size as
-`headerRows` and `labelCols`.
+the one value field's caption in the corner and **Column Labels** (an outline
+or tabular pivot shows the column fields' names); the column items follow, one
+row per column field, then a caption row when several value fields share each
+item. The last header row holds **Row Labels** (an outline or tabular pivot
+shows the row fields' names). Without column fields the header is one row:
+**Row Labels** and the value captions. Report filter rows and the blank row
+under them come first. `getPivotResult` reports the header's size as
+`headerRows`, of which `pageRows` are report filter rows, and `labelCols`.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 grid.setPivot({
@@ -350,25 +662,30 @@ grid.removePivot("sales-by-region");
 | Field | Meaning |
 | --- | --- |
 | `id` | A stable ID, unique in the workbook. |
+| `name` | The PivotTable Name. |
 | `source` | A range with its header row, `{ table: tableId }` for a workbook table, or `{ model: { table, fields } }` for fields from related tables (see [Data model](/docs/features/analysis/data-model/)). A table source excludes the header and totals rows. |
-| `anchor` | The top-left output cell on the owning sheet. |
-| `rows`, `columns` | Source field indices that group the output rows and columns, outermost first. A field can be on one axis only. |
-| `values[i].numberFormat` | The Excel number-format code of the field's value cells, including subtotals and grand totals, as Excel's Value Field Settings › Number Format sets it. Absent shows General. Header rows and labels keep their own style. XLSX files keep it as the `dataField` `numFmtId`. |
-| `values` | Aggregated fields: `SUM`, `COUNT`, `AVERAGE`, `MIN`, `MAX`, `COUNTA` or `DISTINCTCOUNT`. These use the `PIVOTBY` semantics. `SUM` and `AVERAGE` round the exact sum one time. `PIVOTBY` rounds after each value, so the results can be different. A pivot with a model source can also show a measure: `{ measure: id }`. A value's `name` replaces its "Sum of Field" caption; as in Excel, a name equal to a source field's name is refused with "PivotTable field name already exists." |
-| `filters` | Keep-lists: a source row contributes only if its value is in the list. |
-| `labelFilters` | Excel's Label Filters on row and column fields: `{ field, op, value, to? }`, where `op` is `eq`, `neq`, `beginsWith`, `notBeginsWith`, `endsWith`, `notEndsWith`, `contains`, `notContains`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`. |
-| `valueFilters` | Excel's Value Filters on row and column fields: `{ field, valueField, op, value, to? }` with `op` `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`, or Top 10: `{ field, valueField, top: "top" \| "bottom", count, by: "items" \| "percent" \| "sum" }`. `valueField` is an index into `values`. |
-| `sort` | The label order of axis fields. Fields without a key sort ascending. |
-| `rowTotals` | The grand-total row at the bottom. Default `true`. |
-| `columnTotals` | The grand-total column at the right. Default `true`. |
-| `subtotals` | Subtotal rows and columns for multi-field axes. Default `true`. |
-| `layout` | `"compact"` (one label column) or `"tabular"` (one label column per row field). Default `"compact"`. |
-| `style` | The PivotTable style and its Style Options: `{ name, rowHeaders, columnHeaders, bandedRows, bandedColumns }`. Default: Excel's `PivotStyleLight16` with row and column headers on and bands off. See [PivotTable style](#pivottable-style). |
+| `anchor` | The top-left output cell on the owning sheet, where the report filter rows start. |
+| `rows`, `columns` | Source or grouped field indices that group the output rows and columns, outermost first. A field can be on one axis only. |
+| `values` | Value fields: `{ field, aggregation, name?, numberFormat?, showValuesAs? }` (see [Summarize Values By](#summarize-values-by) and [Show Values As](#show-values-as)), or `{ measure }` on a model source. `numberFormat` is the Excel number-format code of the field's value cells, including subtotals and grand totals. `SUM` and `AVERAGE` round the exact sum one time; `PIVOTBY` rounds after each value, so the results can be different. |
+| `filters` | Keep-lists: a source row contributes only if its value is in the list. A filter on a field off both axes is a report filter. |
+| `labelFilters` | Label Filters: `{ field, op, value, to? }`, where `op` is `eq`, `neq`, `beginsWith`, `notBeginsWith`, `endsWith`, `notEndsWith`, `contains`, `notContains`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`. |
+| `valueFilters` | Value Filters: `{ field, valueField, op, value, to? }` with `op` `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`, or Top 10: `{ field, valueField, top: "top" \| "bottom", count, by: "items" \| "percent" \| "sum" }`. `valueField` is an index into `values`. |
+| `sort` | The label order of axis fields, and `byValue` sorts (see [Sort](#sort)). Fields without a key sort ascending. |
+| `groups` | Grouped fields (see [Group](#group)). |
+| `calculatedFields` | Calculated fields (see [Calculated fields](#calculated-fields)). |
+| `layout`, `repeatLabels`, `blankRows`, `subtotals`, `fields`, `valuesOnRows`, `valuesPosition` | The report layout (see [Report Layout](#report-layout)). |
+| `rowTotals`, `columnTotals` | The grand-total row at the bottom and column at the right. Default `true`. |
+| `emptyCellText`, `errorText`, `compactIndent`, `showFieldHeaders`, `rowHeaderCaption`, `columnHeaderCaption`, `itemNames` | The report's text (see [Report Layout](#report-layout)). |
+| `collapsed` | Collapsed items of row and column fields. |
+| `style` | The PivotTable style and its Style Options. See [PivotTable styles](#pivottable-styles). |
+| `autofitColumns`, `preserveFormatting` | PivotTable Options' update options. Default `true`. |
+| `enableShowDetails`, `showExpandButtons` | Show Details and the +/- buttons. Default `true`. |
 
 A field index is an offset in the source: column `range.start.col + i`, or
 table column `i`. Invalid definitions are rejected before the document
-changes. Limits: 1,000 pivots in a workbook, 256 entries in each list, and
-10,000 filter values in one pivot.
+changes. Limits: 1,000 pivots in a workbook, 256 entries in each list, 256
+grouped and 256 calculated fields in one pivot, and 10,000 filter values in
+one pivot.
 
 ## Build your own field list
 
@@ -378,12 +695,12 @@ reads plain data and never reads engine structures.
 - `getPivots(sheet?)` returns copies of the definitions. It does not need the
   engine.
 - `getPivotFields(sheet, id)` returns the source fields as
-  `{ index, header, type }`. The type is `number`, `text`, `boolean`, `mixed`
-  or `blank`.
+  `{ index, header, type, automaticDateGroups }`. The type is `number`,
+  `text`, `boolean`, `mixed` or `blank`.
 - `getPivotResult(sheet, id)` returns the output: `status`, `anchor`, `rows`,
-  `cols`, `headerRows`, `labelCols` and the cell values in row-major order. The
-  status is `ok`, `error` (with `error`, for example `#SPILL!`), or
-  `unavailable`.
+  `cols`, `headerRows`, `pageRows`, `labelCols` and the cell values in
+  row-major order. The status is `ok`, `error` (with `error`, for example
+  `#SPILL!`), or `unavailable`.
 
 The store has the same methods. The engine's [pivot family](/docs/start/engine-families/)
 calculates pivots; it loads as soon as a workbook has a pivot or a data model.
@@ -405,27 +722,13 @@ Output cells are read-only. A local edit that writes a value into them is
 rejected with a `pivot-output` mutation issue. Undo and redo are not checked:
 a value that undo puts back blocks the pivot, and the anchor shows `#SPILL!`.
 
-### PivotTable style
-
-Every pivot draws in Excel's default PivotTable style, `PivotStyleLight16`, so it stands out from the cells around it ([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)):
-
-- The header rows have a light Accent 1 fill, bold text and a line under them.
-- Subtotal rows are bold. The Grand Total row has the header fill, bold text and a line over it; the Grand Total column is bold.
-- In compact layout each row field's labels sit one indent level further in than the field before, Excel's default "Indent row labels when in compact form" of one character.
-
-The colours are Excel's tints of Office Accent 1, mixed toward the grid's background, so they read in a light and a dark theme. They draw under the cells' own formats: a fill, border or bold that a cell sets wins. A dashboard's pivot view draws the same style. The style needs the full engine, which knows the header rows and totals; the default engine shows a file's saved output plain.
-
-`style` holds the style name and the PivotTable Style Options. `rowHeaders: false` turns off the bold subtotal rows, `columnHeaders: false` the header fill, and `bandedRows` or `bandedColumns` tint every other data row or value column. A style without a `name` is Excel's None: the pivot draws plain, with the compact indent only. The grid draws every other name, such as a style from an imported file, in the default style's look and keeps the name; the full style gallery is not available yet.
-
-XLSX files keep the style as the pivot's `pivotTableStyleInfo`: its `name` and the `showRowHeaders`, `showColHeaders`, `showRowStripes` and `showColStripes` options.
-
 ## Row and column edits
 
 Edits keep pivots up to date, with the same rules as formula references:
 
 - Rows or columns inserted or deleted around the source move or resize it.
-  Inside a range source, a deleted column removes its field from the pivot,
-  and the other field indices move with their columns.
+  Inside a range source, a deleted column removes its field and its groups
+  from the pivot, and the other field indices move with their columns.
 - When the whole source disappears (every source row or column is deleted, or
   the source sheet or table is removed), the pivot is kept. Its source gets
   `invalid: true` and keeps the old reference. The anchor shows `#REF!`.
@@ -438,7 +741,7 @@ Edits keep pivots up to date, with the same rules as formula references:
 
 Undo restores the exact definition from before the edit.
 
-### Differences from Excel
+## Differences from Excel
 
 Row and column deletes treat pivots differently from Excel:
 
@@ -449,12 +752,8 @@ Row and column deletes treat pivots differently from Excel:
 
 The header dropdowns differ too:
 
-- Sheetwrite has no outline layout, so field buttons are those of the compact
-  and tabular layouts.
 - **Date Filters** offers Equals, Before, After and Between, not Excel's
   periods such as This Month or Next Quarter.
-- A value filter is calculated again from the source on every edit of the
-  source, where other pivots update only the groups of the edited rows.
 
 In-grid editing differs in two places:
 
@@ -462,6 +761,9 @@ In-grid editing differs in two places:
   refused. Excel moves that item to the label's place instead.
 - **Expand** on an item of the innermost field is unavailable. Excel opens
   **Show Detail** there to add an inner field.
+
+A pivot keeps no items that its source no longer holds, so Excel's **Show
+items with no data** and a manual item order are not available.
 
 ## Snapshots and collaboration
 
@@ -480,9 +782,11 @@ engine.
 
 Represented pivots remain pivot definitions when an imported workbook is edited
 and saved. Supported definitions are written as native XLSX pivot tables and
-caches. Definitions that cannot be written natively are preserved in Sheetwrite
-metadata, with a warning. Export also writes their current output as cells with
-its number formats, so Excel shows the values but does not recalculate them.
+caches, so Excel opens them as PivotTables with every feature on this page.
+Definitions that cannot be written natively, such as a Distinct Count outside
+a data model, are preserved in Sheetwrite metadata, with a warning. Export
+also writes their current output as cells with its number formats, so Excel
+shows the values but does not recalculate them.
 
 Show Values As is written as Excel writes it: the data field's `showDataAs`
 with its base field and base item, Excel 2010's calculations (% of Parent Row,

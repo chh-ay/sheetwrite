@@ -34,6 +34,19 @@ A dashboard is a sheet of the workbook with `kind: "dashboard"`. It has a tab, a
   or a data model. They show their values when it arrives.
 </Info>
 
+## Install the add-on
+
+The dashboard view and the **Insert › Dashboard** commands come with the dashboards add-on, from `@sheetwrite/core/dashboards`. Install it with the engine; grids created afterwards show their dashboards:
+
+```ts compile title="Install the dashboards add-on"
+import { initSheetwrite } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
+
+await initSheetwrite({ addons: [dashboardsAddon()] });
+```
+
+Without it, a dashboard sheet is still document data: snapshots, undo, sync, XLSX and `grid.actions.newDashboard()` keep it, but the grid shows no items on it and the ribbon has no Dashboard group.
+
 ## Add a dashboard
 
 **Insert › Dashboard › New Dashboard** adds a dashboard sheet named `Dashboard1`, `Dashboard2`, and so on, and shows it. Hosts can do the same with `grid.actions.newDashboard()`, or choose the name:
@@ -142,7 +155,7 @@ Items do not overlap, and a dashboard holds at most 64 items. They are kept in r
 
 ## The dashboard view
 
-While a dashboard is the active sheet, the grid shows its items over the cells. The toolbar, the side panel and the sheet tabs stay as they are. The view loads as its own chunk the first time a dashboard is shown.
+While a dashboard is the active sheet, a grid with the dashboards add-on shows its items over the cells. The toolbar, the side panel and the sheet tabs stay as they are. The view loads as its own chunk the first time a dashboard is shown.
 
 - A pivot item shows the pivot's result as a table, with each value field's number format. Pivots on a dashboard compute without placing output in cells.
 - A slicer item lists the values of its column. A click keeps one value, and Ctrl or Cmd with a click adds or removes a value; a slicer always keeps at least one value. **Clear** keeps every value. Each change is saved with the item.
