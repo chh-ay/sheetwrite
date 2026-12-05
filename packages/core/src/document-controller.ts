@@ -30,6 +30,7 @@ import {
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { movedCellBounds } from "./operation-facts.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
@@ -43,7 +44,7 @@ import { cloneQuery, findQuery } from "./saved-query.js";
 import type { CompactRangeHistory } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
-import { movedCellBounds, rangesIntersect } from "./store/ranges.js";
+import { rangesIntersect } from "./store/ranges.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
@@ -395,6 +396,17 @@ export class DocumentController {
 
   destroy(): void {
     this.history.clear();
+  }
+
+  /**
+   * Undo the step `join` names (see {@link historyJoin}) and leave nothing
+   * to redo, as Excel's Cancel in "There's already data here" takes back the
+   * pivot change it asked about. Does nothing once another step came after it.
+   */
+  revert(join: object): void {
+    if (this.history.lastUndo !== join) return;
+    this.undo();
+    if (this.history.lastRedo === join) this.history.discardUndone();
   }
 
   /** The state `patches` change, so that {@link rollBack} can put it back. */

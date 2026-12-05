@@ -251,6 +251,12 @@ export class StoreWindowReader {
   private readonly cond_rules_synced = new Map<SheetId, string>();
   private conditional_rule_input_bytes = 0;
   private conditional_rule_largest_input_bytes = 0;
+  /**
+   * A rule a dialog previews before it commits it: first in its sheet's
+   * list, so the new rule's top priority, and in the signature with the
+   * rest, so a change re-sends the rules. Null when no dialog previews one.
+   */
+  private preview_rule: ConditionalFormatRule | null = null;
 
   constructor(
     private wasm: CellStore,
@@ -686,6 +692,24 @@ export class StoreWindowReader {
     this.sync_conditional_rules(sheet, this.sheets.handleOf(sheet));
   }
 
+  /** Paint `rule` over its sheet as though it came first, until null clears it. */
+  setConditionalPreview(rule: ConditionalFormatRule | null): void {
+    const previous = this.preview_rule;
+    this.preview_rule = rule;
+    preloadConditionalModules(rule === null ? undefined : [rule]);
+    if (previous !== null) this.conditionalRulesChanged(previous.range.sheet);
+    if (rule !== null && rule.range.sheet !== previous?.range.sheet) {
+      this.conditionalRulesChanged(rule.range.sheet);
+    }
+  }
+
+  /** `sheet`'s rules, the previewed one first. */
+  private rules_of(sheet: SheetId): readonly ConditionalFormatRule[] {
+    const rules = this.sheets.sheetMeta(sheet).conditionalFormats ?? [];
+    const preview = this.preview_rule;
+    return preview === null || preview.range.sheet !== sheet ? rules : [preview, ...rules];
+  }
+
   /**
    * Previous values and styles of one rectangle, row-major, in one packed read.
    *
@@ -888,7 +912,7 @@ export class StoreWindowReader {
   }
 
   private sync_conditional_rules(sheet: SheetId, handle: number): number {
-    const rules = this.sheets.sheetMeta(sheet).conditionalFormats ?? [];
+    const rules = this.rules_of(sheet);
     const packable = rules
       .filter((rule) => rule.range.sheet === sheet)
       .slice(0, MAX_CONDITIONAL_FORMAT_RULES);
@@ -1163,9 +1187,7 @@ export class StoreWindowReader {
     conditional_values: Float64Array,
     styles: ConditionalCellStyle[],
   ): void {
-    const rules = (this.sheets.sheetMeta(sheet).conditionalFormats ?? []).filter(
-      (rule) => rule.range.sheet === sheet,
-    );
+    const rules = this.rules_of(sheet).filter((rule) => rule.range.sheet === sheet);
     const { condActive: active, condMatches: matches, styleIds: style_ids, numbers } = window;
     const words = Math.ceil(active.length / 32);
     // Each active scale's resolved thresholds, by its place among the active rules.

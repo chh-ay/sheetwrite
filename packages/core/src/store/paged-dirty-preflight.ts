@@ -1,5 +1,6 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { movedCellBounds, patchSheetId } from "../operation-facts.js";
 import { consumeSourceSnapshot } from "../reference.js";
 import type {
   BoundaryResourceAccounting,
@@ -9,15 +10,7 @@ import { restoreBlockFacts } from "../restore-block.js";
 import { applySheetLifecycleOperation, createSheetLifecycleState } from "../sheet-lifecycle.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, MutationIssue } from "../types/document.js";
-import {
-  deleteRemap,
-  insertRemap,
-  integerAt,
-  movedCellBounds,
-  moveRemap,
-  normalizedRange,
-  patchSheetId,
-} from "./ranges.js";
+import { deleteRemap, insertRemap, integerAt, moveRemap, normalizedRange } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import { CELL_STATE_LOCAL_EDIT } from "./wire-tags.js";
 

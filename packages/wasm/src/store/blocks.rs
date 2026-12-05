@@ -16,11 +16,21 @@ fn packed_literal(kind: u8, number: f64, string_id: impl FnOnce() -> u32) -> (u8
     match kind {
         KIND_NUMBER | KIND_BOOL => (kind, encode_num(number)),
         KIND_STRING => (KIND_STRING, encode_str_id(string_id())),
-        KIND_ERROR => (0..FormulaError::COUNT as u64)
-            .find(|&slot| slot as f64 == number)
-            .map_or((KIND_EMPTY, 0), |slot| (KIND_ERROR, slot)),
+        KIND_ERROR => packed_error(number),
         _ => (KIND_EMPTY, 0),
     }
+}
+
+/// The source of a packed error entry: the error whose `FormulaError` slot is
+/// `number`, or an empty cell. Out of line, so the error search stays out of
+/// the column loops that write numbers and text: inlined, it made their
+/// per-cell closure too large to inline, and each cell paid for a call.
+#[cold]
+#[inline(never)]
+fn packed_error(number: f64) -> (u8, u64) {
+    (0..FormulaError::COUNT as u64)
+        .find(|&slot| slot as f64 == number)
+        .map_or((KIND_EMPTY, 0), |slot| (KIND_ERROR, slot))
 }
 
 /// Entry indexes of a sparse block grouped by block column: column `c` owns

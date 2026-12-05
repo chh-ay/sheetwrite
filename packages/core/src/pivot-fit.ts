@@ -1,15 +1,18 @@
-// Grid-internal: Excel's "Autofit column widths on update" for a pivot. The
-// widths are measured from the pivot's new output, which exists only once
-// its change has committed, so they commit next, into the same undo step
-// (`DocumentController.commit`'s `join`): one undo reverts the pivot and its
-// widths. Not public API; panels/pivot-update.ts is the only caller, and
-// passes the measurement (panels/pivot-fit-widths.ts), so the grid's own
-// chunk carries only this seam.
+// Grid-internal: what a pivot update does after its change commits, in the
+// same undo step (`DocumentController.commit`'s `join`): Excel's "Autofit
+// column widths on update", whose widths are measured from the new output,
+// which exists only once the change has committed, and the edits the "There's
+// already data here" prompt makes. One undo reverts the pivot and both. Not
+// public API; the pivot commands in panels/ call it, and pass the
+// measurement (panels/pivot-fit-widths.ts), so the grid's own chunk carries
+// only this seam.
 
 import type { CellStyle, Column } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
+import type { DocumentOp } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
 import type { VisibleWindowView } from "./types/store.js";
+import type { ApplyTransactionResult } from "./types/transaction.js";
 
 /** What a pivot's column widths are measured with. */
 export interface FitMeasure {
@@ -39,6 +42,13 @@ export interface PivotFitHost {
    * changes.
    */
   fitColumns(range: Range, join: object | null, widths: FitWidths): void;
+  /** Commit `patches` in the undo step `join` names, or in one of their own when it cannot join. */
+  commitJoined(patches: DocumentOp[], join: object | null): ApplyTransactionResult;
+  /**
+   * Undo the step `join` names and leave nothing to redo, as Excel's Cancel
+   * does; nothing when another step came after it.
+   */
+  revertLast(join: object): void;
 }
 
 const hosts = new WeakMap<Grid, PivotFitHost>();

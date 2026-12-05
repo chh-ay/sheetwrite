@@ -5,6 +5,8 @@
 
 import { dialogCheckbox, dialogListbox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
+import { listStep } from "./list-step.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
@@ -35,23 +37,20 @@ const TAB_COLORS: ReadonlyArray<readonly [name: string, color: string]> = [
 
 /** A button whose text is its label edge child. */
 function create_button(class_name: string, text: string): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = class_name;
-  const label = document.createElement("span");
-  label.className = "sheetwrite-label";
-  label.textContent = text;
-  button.append(label);
-  return button;
+  return h(
+    "button",
+    { type: "button", className: class_name },
+    h("span", "sheetwrite-label", text),
+  );
 }
 
 /** Excel's Tab Color palette: the standard colors, then No Color. Arrow keys, Home and End move. */
 function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
-  const palette = document.createElement("div");
-  palette.className =
-    "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-colors";
-  palette.setAttribute("role", "menu");
-  palette.setAttribute("aria-label", "Tab color");
+  const palette = h("div", {
+    className: "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-colors",
+    role: "menu",
+    "aria-label": "Tab color",
+  });
   // As in the sheet menu, a press must not move focus out and close it first.
   palette.addEventListener("mousedown", (event) => event.preventDefault());
 
@@ -65,12 +64,8 @@ function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HT
     const swatch =
       color === null
         ? create_button("sheetwrite-button sheetwrite-tab-swatch-none", name)
-        : document.createElement("button");
-    if (color !== null) {
-      swatch.type = "button";
-      swatch.className = "sheetwrite-swatch";
-      swatch.style.setProperty("--sheetwrite-swatch", color);
-    }
+        : h("button", { type: "button", className: "sheetwrite-swatch" });
+    if (color !== null) swatch.style.setProperty("--sheetwrite-swatch", color);
     swatch.tabIndex = -1;
     swatch.title = name;
     swatch.setAttribute("role", "menuitemradio");
@@ -84,19 +79,11 @@ function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HT
 
   palette.addEventListener("keydown", (event) => {
     const index = swatches.indexOf(document.activeElement as HTMLButtonElement);
-    const step =
-      event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? 1
-        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? -1
-          : 0;
-    let next: number | null = step === 0 ? null : index + step;
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = swatches.length - 1;
+    const next = listStep(event.key, index, swatches.length, { wrap: true, orientation: "both" });
     if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
-    swatches[(next + swatches.length) % swatches.length]!.focus();
+    swatches[next]?.focus();
   });
   palette.append(...swatches);
   return palette;
@@ -134,9 +121,7 @@ export async function moveCopyDialog(
     () => {},
   );
   const copy = dialogCheckbox("Create a copy", false);
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
-  body.append(before.element, copy.wrapper);
+  const body = h("div", "sheetwrite-dialog-section", before.element, copy.wrapper);
 
   const answer = await openDialog(dialogs, {
     title: "Move or Copy",

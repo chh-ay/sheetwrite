@@ -1,4 +1,5 @@
 import { cellPadding } from "./canvas-paint.js";
+import { h } from "./dom.js";
 import {
   EDIT_SURFACE_ATTRIBUTE,
   type EditorFieldMetrics,
@@ -264,15 +265,16 @@ export class EditController {
   begin(opts: BeginEditOptions): void {
     this.teardown();
 
-    const ta = document.createElement("textarea");
-    ta.className = "sheetwrite-editor";
-    ta.value = opts.initial;
-    ta.inputMode = opts.type === "number" || opts.type === "currency" ? "decimal" : "text";
-    ta.spellcheck = false;
-    ta.wrap = "off";
-    ta.setAttribute("aria-multiline", "true");
-    if (opts.type === "date") ta.placeholder = "yyyy-mm-dd";
-    ta.setAttribute("aria-label", opts.label);
+    const ta = h("textarea", {
+      className: "sheetwrite-editor",
+      value: opts.initial,
+      inputMode: opts.type === "number" || opts.type === "currency" ? "decimal" : "text",
+      spellcheck: false,
+      wrap: "off",
+      "aria-multiline": "true",
+      placeholder: opts.type === "date" ? "yyyy-mm-dd" : null,
+      "aria-label": opts.label,
+    });
     // Cosmetics live in styles.css (`.sheetwrite-editor`). The effective theme
     // (which may come from the `theme` option, not host CSS) is bridged as
     // inline CSS VARIABLES: the stylesheet rule resolves them, and host CSS can

@@ -1,7 +1,9 @@
 // Excel's contextual Chart Design tab: Add Chart Element, Quick Layout,
 // Change Colors and Chart Styles for the selected chart. Each pick is one
 // `grid.setChart`, so one undo step; `chart-design.ts` holds what it sets.
+// The tab comes with the charts add-on, as the chart panel does.
 
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_PALETTES } from "../chart-definition.js";
 import {
   applyChartColors,
@@ -14,6 +16,7 @@ import {
   setChartElement,
 } from "../chart-design.js";
 import { chartPaletteCss } from "../chart-palette.js";
+import { h } from "../dom.js";
 import type { ChartDefinition, ChartLabelPosition } from "../types/chart.js";
 import type { Grid } from "../types/grid.js";
 import type { RibbonGallerySpec, RibbonMenuItem, RibbonTabSpec } from "./command-spec.js";
@@ -116,17 +119,18 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
 
 /** A schematic of a layout or style: a title bar, a plot, labels and a legend. */
 function schematic(chart: ChartDefinition): HTMLElement {
-  const picture = document.createElement("span");
-  picture.className = "sheetwrite-chart-thumbnail";
-  picture.setAttribute("aria-hidden", "true");
-  picture.dataset.legend = chart.legend ?? "bottom";
+  const picture = h("span", {
+    className: "sheetwrite-chart-thumbnail",
+    "aria-hidden": "true",
+    "data-legend": chart.legend ?? "bottom",
+  });
   picture.toggleAttribute("data-title", chart.title !== undefined);
   picture.toggleAttribute("data-labels", chart.dataLabels !== undefined);
   picture.toggleAttribute("data-dark", chart.chartArea?.fill !== undefined);
   for (let index = 0; index < 3; index++) {
-    const bar = document.createElement("span");
+    const bar = h("span");
     bar.style.backgroundColor = chartPaletteCss(chart.colors, index);
-    picture.appendChild(bar);
+    picture.append(bar);
   }
   return picture;
 }
@@ -195,12 +199,10 @@ const change_colors: RibbonGallerySpec = {
     },
   ],
   thumbnail: (_grid, value) => {
-    const strip = document.createElement("span");
-    strip.className = "sheetwrite-chart-palette";
-    strip.setAttribute("aria-hidden", "true");
+    const strip = h("span", { className: "sheetwrite-chart-palette", "aria-hidden": "true" });
     const palette = value === DEFAULT_PALETTE ? undefined : (value as ChartDefinition["colors"]);
     for (let index = 0; index < 6; index++) {
-      const swatch = strip.appendChild(document.createElement("span"));
+      const swatch = strip.appendChild(h("span"));
       swatch.style.backgroundColor = chartPaletteCss(palette, index);
     }
     return strip;
@@ -238,7 +240,7 @@ export const CHART_DESIGN_TAB: RibbonTabSpec = {
   label: "Chart Design",
   shortLabel: "Chart",
   keyTip: "JC",
-  contextual: (grid) => selected_chart(grid) !== null,
+  contextual: (grid) => chartsInstalled() && selected_chart(grid) !== null,
   reduceOrder: ["chartStyles", "chartLayouts"],
   groups: [
     {

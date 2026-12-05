@@ -52,18 +52,24 @@ export function pivotFieldFiltered(pivot: PivotDefinition, field: number): boole
   );
 }
 
+/** The caption of a report filter that leaves every row in, as the engine writes it. */
+const ALL_ITEMS = "(All)";
+
 /**
  * The field buttons of each computed pivot: `status(index)` is the engine's
- * record of `pivots[index]`. Each report filter row has a button on its
- * selection, Excel's page field dropdown. Row buttons sit in the last header
- * row above the label columns; column buttons in the first header row below
- * the report filters, from the first value column. Hidden field headers
- * hide the row and column buttons, as Excel's Field Headers toggle does. A
- * pivot that shows an error, or no computed header, has none.
+ * record of `pivots[index]`, and `cell` reads an output cell's value. Each
+ * report filter row has a button on its selection, Excel's page field
+ * dropdown, which shows the filter glyph only when the selection is not
+ * "(All)". Row buttons sit in the last header row above the label columns;
+ * column buttons in the first header row below the report filters, from
+ * the first value column. Hidden field headers hide the row and column
+ * buttons, as Excel's Field Headers toggle does. A pivot that shows an
+ * error, or no computed header, has none.
  */
 export function pivotFieldButtons(
   pivots: readonly PivotDefinition[],
   status: (index: number) => PivotStatusRecord | null,
+  cell: (row: number, col: number) => unknown,
 ): PivotFieldButton[] {
   const buttons: PivotFieldButton[] = [];
   for (const [index, pivot] of pivots.entries()) {
@@ -76,7 +82,10 @@ export function pivotFieldButtons(
       fields: readonly number[],
     ): void => {
       if (col >= record.col + record.cols) return;
-      const filtered = fields.some((field) => pivotFieldFiltered(pivot, field));
+      const filtered =
+        axis === "filters"
+          ? cell(row, col) !== ALL_ITEMS
+          : fields.some((field) => pivotFieldFiltered(pivot, field));
       buttons.push({ pivot: pivot.id, row, col, axis, fields, filtered });
     };
 

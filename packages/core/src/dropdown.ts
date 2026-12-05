@@ -4,6 +4,8 @@
 // scrolling panel cannot clip it, and it closes when its trigger scrolls
 // away, as Excel's drop-down lists do.
 
+import { h } from "./dom.js";
+import { listStep } from "./list-step.js";
 import { fitPopup, type PopupPlacement, popupPosition, showInSurface } from "./menu-surface.js";
 
 /** The list opens under its field, as a native select's does. */
@@ -46,15 +48,12 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   dropdown_serial += 1;
   const list_id = `sheetwrite-dropdown-${dropdown_serial}`;
 
-  const label = document.createElement("span");
-  label.className = "sheetwrite-label";
-  const chevron = document.createElement("span");
-  chevron.className = "sheetwrite-chevron";
-  chevron.setAttribute("aria-hidden", "true");
-  const list = document.createElement("div");
-  list.id = list_id;
-  list.className = "sheetwrite-dropdown sheetwrite-menu sheetwrite-scope";
-  list.setAttribute("role", "listbox");
+  const label = h("span", "sheetwrite-label");
+  const list = h("div", {
+    id: list_id,
+    className: "sheetwrite-dropdown sheetwrite-menu sheetwrite-scope",
+    role: "listbox",
+  });
 
   let rows: HTMLElement[] = [];
   let chosen = "";
@@ -74,13 +73,17 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   };
 
   const option_row = ([option_value, text, disabled]: DropdownOption): HTMLElement => {
-    const row = document.createElement("div");
-    row.id = `${list_id}-${rows.length}`;
-    row.className = "sheetwrite-row";
-    row.setAttribute("role", "option");
-    row.dataset.value = option_value;
-    row.textContent = text;
-    if (disabled === true) row.setAttribute("aria-disabled", "true");
+    const row = h(
+      "div",
+      {
+        id: `${list_id}-${rows.length}`,
+        className: "sheetwrite-row",
+        role: "option",
+        "data-value": option_value,
+        "aria-disabled": disabled === true ? "true" : null,
+      },
+      text,
+    );
     rows.push(row);
     return row;
   };
@@ -90,15 +93,17 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
     list.replaceChildren(
       ...next.map((entry) => {
         if (!("group" in entry)) return option_row(entry);
-        const group = document.createElement("div");
-        group.setAttribute("role", "group");
-        const heading = document.createElement("div");
-        heading.id = `${list_id}-group-${rows.length}`;
-        heading.className = "sheetwrite-heading";
-        heading.textContent = entry.group;
-        group.setAttribute("aria-labelledby", heading.id);
-        group.append(heading, ...entry.options.map(option_row));
-        return group;
+        const heading = h(
+          "div",
+          { id: `${list_id}-group-${rows.length}`, className: "sheetwrite-heading" },
+          entry.group,
+        );
+        return h(
+          "div",
+          { role: "group", "aria-labelledby": heading.id },
+          heading,
+          ...entry.options.map(option_row),
+        );
       }),
     );
     const keeps = rows.some((row) => row.dataset.value === chosen);
@@ -233,12 +238,10 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   const on_keydown = (event: KeyboardEvent): void => {
     const key = event.key;
     const letter = key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-    const last = enabled_from(rows.length - 1, -1, -1);
-    const first = enabled_from(0, 1, -1);
+    const moves = { wrap: false, page: PAGE_STEP, enabled: is_enabled };
     if (!is_open()) {
       if (letter && key !== " ") open(typeahead(key.toLocaleLowerCase()));
-      else if (key === "Home") open(first);
-      else if (key === "End") open(last);
+      else if (key === "Home" || key === "End") open(listStep(key, -1, rows.length, moves) ?? -1);
       else if (["ArrowDown", "ArrowUp", "Enter", " ", "F4"].includes(key)) open(selected_index());
       else return;
     } else if (key === "Escape") close();
@@ -253,33 +256,31 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
       choose(active);
     } else if (letter) set_active(typeahead(key.toLocaleLowerCase()));
     else {
-      const moves: Record<string, () => number> = {
-        ArrowDown: () => enabled_from(active + 1, 1, active),
-        ArrowUp: () => enabled_from(active - 1, -1, active),
-        PageDown: () => enabled_from(Math.min(rows.length - 1, active + PAGE_STEP), -1, last),
-        PageUp: () => enabled_from(Math.max(0, active - PAGE_STEP), 1, first),
-        Home: () => first,
-        End: () => last,
-      };
-      const move = moves[key];
-      if (move === undefined) return;
-      set_active(move());
+      const next = listStep(key, active, rows.length, moves);
+      if (next === null) return;
+      set_active(next);
     }
     // Handled here, so a dialog, panel or menu around the field does not act on it too.
     event.preventDefault();
     event.stopPropagation();
   };
 
-  const trigger = Object.assign(document.createElement("button"), {
-    setOptions: set_options,
-  });
-  trigger.type = "button";
-  trigger.className = "sheetwrite-select";
-  trigger.setAttribute("role", "combobox");
-  trigger.setAttribute("aria-haspopup", "listbox");
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-controls", list_id);
-  trigger.append(label, chevron);
+  const trigger = Object.assign(
+    h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-select",
+        role: "combobox",
+        "aria-haspopup": "listbox",
+        "aria-expanded": "false",
+        "aria-controls": list_id,
+      },
+      label,
+      h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+    ),
+    { setOptions: set_options },
+  );
   Object.defineProperty(trigger, "value", {
     get: () => chosen,
     set: (next: string) => {

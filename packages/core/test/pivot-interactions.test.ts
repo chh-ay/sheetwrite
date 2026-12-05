@@ -243,6 +243,61 @@ describe("the PivotTable menu", () => {
   });
 });
 
+describe("Sort and Group from the PivotTable menu", () => {
+  /** Run the entry `path` of the menu at `row`, `col`: a submenu's label, then its row's. */
+  const run = (grid: Grid, row: number, col: number, ...path: string[]): void => {
+    let items: readonly ContextMenuItem[] = pivotMenu(grid, at(row, col)) ?? [];
+    for (const [step, label] of path.entries()) {
+      const item = items.find((candidate) => candidate.label === label);
+      if (!item) throw new Error(`no ${label} in the menu`);
+      if (step === path.length - 1) item.onClick?.(grid, at(row, col));
+      else items = item.items ?? [];
+    }
+  };
+  /** The row labels below the header, the grand total last. */
+  const row_labels = (grid: Grid): unknown[] => {
+    const result = grid.getPivotResult("report", "sales");
+    if (result?.status !== "ok") throw new Error("no pivot output");
+    return Array.from(
+      { length: result.rows - result.headerRows },
+      (_, index) => result.cells[(result.headerRows + index) * result.cols],
+    );
+  };
+
+  // Excel: https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a
+  it("sorts the row field by a value cell's column, largest first, in one undo step", () => {
+    const grid = mount();
+    expect(row_labels(grid)).toEqual(["East", "North", "West", "Grand Total"]);
+    // Q2 holds East 5 and West 8: sorting by it puts West first.
+    run(grid, 2, 2, "Sort", "Sort Largest to Smallest");
+    expect(grid.getPivots("report")[0]?.sort).toEqual([
+      { axis: "rows", field: REGION, descending: true, byValue: { value: 0, column: ["Q2"] } },
+    ]);
+    expect(row_labels(grid)[0]).toBe("West");
+    grid.undo();
+    expect(row_labels(grid)).toEqual(["East", "North", "West", "Grand Total"]);
+  });
+
+  // Excel: https://support.microsoft.com/en-us/office/group-or-ungroup-data-in-a-pivottable-c9d1ddd0-6580-47d1-82bc-c84a5a340725
+  it("groups the selected text items into Group1 of Region2, and Ungroup takes it back", () => {
+    const grid = mount(sales_pivot({ columns: [] }));
+    // East and North, rows 1 and 2 of the output under its one header row.
+    grid.setSelection({
+      kind: "range",
+      range: { sheet: "report", start: { row: 1, col: 0 }, end: { row: 2, col: 0 } },
+    });
+    run(grid, 1, 0, "Group…");
+    expect(grid.getPivots("report")[0]?.groups).toEqual([
+      { field: REGION, name: "Region2", items: [{ name: "Group1", items: ["East", "North"] }] },
+    ]);
+    expect(row_labels(grid)).toEqual(["Group1", "East", "North", "West", "West", "Grand Total"]);
+
+    run(grid, 1, 0, "Ungroup…");
+    expect(grid.getPivots("report")[0]?.groups).toBeUndefined();
+    expect(row_labels(grid)).toEqual(["East", "North", "West", "Grand Total"]);
+  });
+});
+
 describe("typing over a pivot", () => {
   it("names a value field from its caption, and refuses a source field's name", () => {
     const grid = mount();
@@ -252,16 +307,13 @@ describe("typing over a pivot", () => {
     expect(grid.getPivots("report")[0]?.values[0]?.name).toBe("Revenue");
   });
 
-  it("names an item from its label, unique in its field, and gives it its value back for empty text", () => {
+  it("names an item from its label, and gives it its value back for empty text", () => {
     const grid = mount();
     editPivotCell(grid, at(2, 0), "Eastern");
     expect(grid.getPivots("report")[0]?.itemNames).toEqual([
       { field: REGION, item: "East", name: "Eastern" },
     ]);
     expect(grid.getCellText(at(2, 0))).toBe("Eastern");
-    // West cannot take East's name.
-    editPivotCell(grid, at(4, 0), "eastern");
-    expect(grid.getCellText(at(4, 0))).toBe("West");
 
     editPivotCell(grid, at(2, 0), "");
     expect(grid.getPivots("report")[0]?.itemNames).toBeUndefined();
@@ -270,6 +322,69 @@ describe("typing over a pivot", () => {
     editPivotCell(grid, at(1, 0), "Regions");
     expect(grid.getPivots("report")[0]?.rowHeaderCaption).toBe("Regions");
     expect(grid.getCellText(at(1, 0))).toBe("Regions");
+  });
+});
+
+describe("moving an item by typing", () => {
+  it("moves the item whose name is typed over a label there, in one undo step, and keeps that order", () => {
+    const grid = mount();
+    const regions = () => [2, 3, 4].map((row) => grid.getCellText(at(row, 0)));
+    expect(regions()).toEqual(["East", "North", "West"]);
+
+    editPivotCell(grid, at(2, 0), "west");
+    expect(regions()).toEqual(["West", "East", "North"]);
+    expect(grid.getPivots("report")[0]?.fields).toEqual([
+      { field: REGION, itemOrder: ["West", "East", "North"] },
+    ]);
+    // Moving down: East takes North's place, and North moves up.
+    editPivotCell(grid, at(4, 0), "East");
+    expect(regions()).toEqual(["West", "North", "East"]);
+    grid.undo();
+    expect(regions()).toEqual(["West", "East", "North"]);
+  });
+});
+
+/** Waits for the grid's dialog titled `title` to open. */
+async function dialog_titled(title: string): Promise<HTMLDialogElement> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const dialog = [...document.querySelectorAll("dialog")].find((candidate) =>
+      candidate.textContent?.includes(title),
+    );
+    if (dialog?.open) return dialog;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`no ${title} dialog`);
+}
+
+describe("Show Detail", () => {
+  it("asks which field to show under an item of the innermost field, and shows it under that item only", async () => {
+    const grid = mount();
+    pivotCellDoubleClick(grid, at(2, 0));
+    const dialog = await dialog_titled("Show Detail");
+    expect(dialog.textContent).toContain(
+      "Choose the field containing the detail you want to show:",
+    );
+    const options = [...dialog.querySelectorAll<HTMLElement>("[role=option]")];
+    expect(options.map((option) => option.textContent)).toEqual(["Segment", "Amount"]);
+    options[0]?.click();
+    [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK")?.click();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const pivot = grid.getPivots("report")[0];
+    expect(pivot?.rows).toEqual([REGION, SEGMENT]);
+    expect(pivot?.collapsed).toEqual([{ field: REGION, items: ["East"], all: true }]);
+    expect([2, 3, 4, 5].map((row) => grid.getCellText(at(row, 0)))).toEqual([
+      "East",
+      "Online",
+      "Retail",
+      "North",
+    ]);
+  });
+
+  it("is Expand on an innermost item's menu", () => {
+    const grid = mount();
+    const expand = submenu(grid, 2, 0).find((item) => item.label === "Expand");
+    expect(expand?.disabled).toBe(false);
   });
 });
 

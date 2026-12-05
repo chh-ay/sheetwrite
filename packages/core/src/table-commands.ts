@@ -14,6 +14,7 @@ import {
 } from "./cell-commands.js";
 import { dialogCheckbox, dialogField, dialogTextBox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import { formulaNameKey } from "./name-key.js";
 import { parseRangeText } from "./panels/range-text.js";
 import { looksLikeHeader } from "./sort-target.js";
@@ -235,16 +236,12 @@ function range_dialog(
   range: Range,
   options: RangeDialog,
 ): Promise<{ range: Range; headers: boolean } | null> {
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
   const reference = dialogTextBox(reference_text(range), MAX_REFERENCE) as HTMLInputElement;
   reference.spellcheck = false;
   const has_headers =
     options.headers === null ? null : dialogCheckbox("My table has headers", options.headers);
-  const status = document.createElement("p");
-  status.className = "sheetwrite-dialog-error";
-  status.setAttribute("role", "alert");
-  body.append(dialogField(options.prompt, reference));
+  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const body = h("div", "sheetwrite-dialog-section", dialogField(options.prompt, reference));
   if (has_headers !== null) body.append(has_headers.wrapper);
   body.append(status);
 

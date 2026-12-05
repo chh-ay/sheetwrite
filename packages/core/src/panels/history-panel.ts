@@ -1,5 +1,6 @@
 import { colToA1 } from "../a1.js";
 import { cellDisplayText } from "../cell-input.js";
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isGeneralCode } from "../general-format.js";
 import { createGridFromSnapshot } from "../persistence.js";
@@ -93,10 +94,10 @@ class HistoryPanel {
   private list_cursor: string | undefined;
   private selected: HistoryVersion | undefined;
   private readonly status = panelStatus();
-  private readonly list = document.createElement("div");
-  private readonly detail = document.createElement("div");
+  private readonly list = h("div");
+  private readonly detail = h("div");
   private readonly name = panelTextInput();
-  private readonly name_form = document.createElement("form");
+  private readonly name_form = h("form");
   private readonly pending = panelNote();
   private readonly more: HTMLButtonElement;
   private readonly sync: SyncCoordinator | undefined;
@@ -244,11 +245,8 @@ class HistoryPanel {
       button.className = "sheetwrite-panel-card sheetwrite-card";
       button.dataset.version = version.id;
       button.setAttribute("aria-pressed", String(version.id === this.selected?.id));
-      const title = document.createElement("strong");
-      title.className = "sheetwrite-panel-card-title";
-      title.textContent = version.name ?? UNNAMED;
       button.append(
-        title,
+        h("strong", "sheetwrite-panel-card-title", version.name ?? UNNAMED),
         panelMeta(`${this.author(version.authorId)} · ${WHEN.format(version.time)}`),
       );
       this.list.append(button);
@@ -293,8 +291,7 @@ class HistoryPanel {
     ];
     const target = dropdown(choices, "head");
     const field = panelField("Compare with", target, "compare-version");
-    const changes = document.createElement("div");
-    changes.className = "sheetwrite-panel-form";
+    const changes = h("div", "sheetwrite-panel-form");
     target.addEventListener(
       "change",
       () => void this.run(() => this.show_diff(version, target.value, changes)),
@@ -330,9 +327,10 @@ class HistoryPanel {
     signal.throwIfAborted();
     this.preview?.destroy();
     section.querySelector(".sheetwrite-panel-preview")?.remove();
-    const host = document.createElement("div");
-    host.className = "sheetwrite-panel-preview";
-    host.setAttribute("aria-label", "Read-only version preview");
+    const host = h("div", {
+      className: "sheetwrite-panel-preview",
+      "aria-label": "Read-only version preview",
+    });
     section.append(host);
     this.preview = createGridFromSnapshot(host, snapshot, {
       readOnly: true,
@@ -425,9 +423,13 @@ class HistoryPanel {
       );
       item.dataset.change = kind;
       if (detail) {
-        const values = document.createElement("div");
-        values.textContent = `${cell_text(detail.before, column)} → ${cell_text(detail.after, column)}`;
-        item.append(values);
+        item.append(
+          h(
+            "div",
+            null,
+            `${cell_text(detail.before, column)} → ${cell_text(detail.after, column)}`,
+          ),
+        );
       }
       if ((flags & HistoryDiffFlag.style) !== 0) {
         item.append(panelMeta(style_change_text(detail?.before?.style, detail?.after.style)));
@@ -446,8 +448,7 @@ class HistoryPanel {
   }
 
   private restore_form(version: HistoryVersion, sheets: readonly RangeTextSheet[]): HTMLElement {
-    const form = document.createElement("div");
-    form.className = "sheetwrite-panel-form";
+    const form = h("div", "sheetwrite-panel-form");
     const scope = dropdown(
       [
         ["workbook", "Whole workbook"],
@@ -485,7 +486,7 @@ class HistoryPanel {
     };
     scope.addEventListener("change", update, { signal: this.lifetime.signal });
     update();
-    const confirm = document.createElement("div");
+    const confirm = h("div");
     const restore = this.button(
       "Restore…",
       async () => {
@@ -520,18 +521,22 @@ class HistoryPanel {
     host: HTMLElement,
   ): void {
     host.replaceChildren();
-    const dialog = document.createElement("div");
-    dialog.className = "sheetwrite-panel-confirm";
-    dialog.setAttribute("role", "alertdialog");
-    dialog.setAttribute("aria-label", "Confirm version restore");
+    const dialog = h("div", {
+      className: "sheetwrite-panel-confirm",
+      role: "alertdialog",
+      "aria-label": "Confirm version restore",
+    });
     const what =
       scope.kind === "workbook"
         ? "the whole workbook"
         : scope.kind === "sheet"
           ? `sheet “${sheets.find((item) => item.id === scope.sheet)?.name ?? scope.sheet}”`
           : `range ${formatRangeText(scope.range, sheets, "")}`;
-    const message = document.createElement("p");
-    message.textContent = `Restore ${what} from “${version.name ?? UNNAMED}”? You can undo it in one step. In a shared workbook, everyone sees the restore.`;
+    const message = h(
+      "p",
+      null,
+      `Restore ${what} from “${version.name ?? UNNAMED}”? You can undo it in one step. In a shared workbook, everyone sees the restore.`,
+    );
     const cancel = this.button("Cancel", async () => {
       host.replaceChildren();
     });

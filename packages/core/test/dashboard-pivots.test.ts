@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { dashboardPivotResult } from "../src/dashboard/dashboard-view.js";
+import { dashboardsAddon } from "../src/dashboards.js";
 import {
   createGridFromSnapshot,
   type DashboardExport,
@@ -15,7 +16,7 @@ import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [dashboardsAddon()] });
 });
 
 let restore: () => void;

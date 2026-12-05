@@ -8,6 +8,7 @@ import type {
   ChartAnchor,
   ChartDefinition,
   ChartRef,
+  ChartRenderer,
   GridOptions,
   Workbook,
 } from "../src/types.js";
@@ -16,6 +17,12 @@ import { makeWorkbook } from "./fixtures.js";
 const ROW_HEIGHT = DEFAULT_THEME.rowHeight;
 /** Width of the name column of `makeWorkbook`. */
 const NAME_WIDTH = 160;
+
+/** A renderer that draws nothing: it stands for the charts add-on. */
+const STUB_RENDERER: ChartRenderer = {
+  mount: () => ({ resize: () => {}, dispose: () => {} }),
+  dispose: () => {},
+};
 
 const original_raf = globalThis.requestAnimationFrame;
 let restore_stubs: () => void;
@@ -258,23 +265,30 @@ describe("object layer editing", () => {
     expect(grid.getCharts()).toEqual([chart("c1")]);
   });
 
-  it("opens the chart menu from the keyboard and gives focus back to the chart on Escape", () => {
-    const grid = mount_grid();
-    grid.setChart(chart("c1"), "s1");
-    grid.selectChart("c1", "s1");
-    const frame = frame_of(grid, "c1");
-    frame.focus();
+  it.each([
+    ["with the charts add-on", true, ["editChart", "formatChartArea", "deleteChart"]],
+    ["without it", false, ["deleteChart"]],
+  ] as const)(
+    "opens the chart menu from the keyboard %s and gives focus back to the chart on Escape",
+    (_, installed, rows) => {
+      if (installed) setChartRendererFactory(() => STUB_RENDERER);
+      const grid = mount_grid();
+      grid.setChart(chart("c1"), "s1");
+      grid.selectChart("c1", "s1");
+      const frame = frame_of(grid, "c1");
+      frame.focus();
 
-    press(frame, "F10", true);
-    expect(menu_rows(grid)).toEqual(["editChart", "formatChartArea", "deleteChart"]);
-    const focused = document.activeElement;
-    if (!(focused instanceof HTMLElement)) throw new Error("expected a focused menu row");
-    focused.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expectSame(document.activeElement, frame);
+      press(frame, "F10", true);
+      expect(menu_rows(grid)).toEqual([...rows]);
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement)) throw new Error("expected a focused menu row");
+      focused.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expectSame(document.activeElement, frame);
 
-    press(frame, "ContextMenu");
-    expect(menu_rows(grid)).toEqual(["editChart", "formatChartArea", "deleteChart"]);
-  });
+      press(frame, "ContextMenu");
+      expect(menu_rows(grid)).toEqual([...rows]);
+    },
+  );
 
   it("emits chart-activate on Enter and returns focus to the grid on Escape", () => {
     const grid = mount_grid();

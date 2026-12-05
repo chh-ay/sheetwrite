@@ -2,8 +2,11 @@
 // glyphs, state and keyboard. Commands that do not fit move, in order, into a
 // "More commands" popup, so every command stays reachable at any width.
 
+import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
+import { h } from "../dom.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconContentNode, iconNode } from "../icons/resolve.js";
+import { listStep } from "../list-step.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -32,7 +35,7 @@ import {
   type RibbonContext,
   type RibbonControlView,
 } from "./ribbon-controls.js";
-import { RIBBON_TABS } from "./ribbon-model.js";
+import { registryTabs } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
 
 export interface CommandToolbarOptions {
@@ -61,6 +64,12 @@ interface OneClickAction {
   readonly run: (grid: Grid) => unknown;
 }
 
+/** A one-click button for the built-in command `name`, available as `command` is. */
+function one_click(command: string, name: BuiltInCommandName, icon: IconName): OneClickAction {
+  const { label, run } = BUILT_IN_COMMANDS[name];
+  return { command, label, icon, run: (grid) => run(grid.actions) };
+}
+
 const ONE_CLICK_ACTIONS: Partial<Record<ToolbarActionName, OneClickAction>> = {
   border: {
     command: "border",
@@ -74,18 +83,8 @@ const ONE_CLICK_ACTIONS: Partial<Record<ToolbarActionName, OneClickAction>> = {
     icon: "clearFormat",
     run: (grid) => grid.actions.clearFormat(),
   },
-  merge: {
-    command: "mergeAndCenter",
-    label: "Merge Cells",
-    icon: "merge",
-    run: (grid) => grid.actions.merge({ ask: true }),
-  },
-  unmerge: {
-    command: "mergeAndCenter",
-    label: "Unmerge Cells",
-    icon: "unmerge",
-    run: (grid) => grid.actions.unmerge(),
-  },
+  merge: one_click("mergeAndCenter", "merge", "merge"),
+  unmerge: one_click("mergeAndCenter", "unmerge", "unmerge"),
 };
 
 type ToolbarEntry =
@@ -99,14 +98,14 @@ type ToolbarEntry =
     };
 
 function registry_command(id: string): RibbonControlSpec | undefined {
-  return commandGroups(RIBBON_TABS)
+  return commandGroups(registryTabs())
     .flat()
     .find((spec) => spec.id === id);
 }
 
 function default_entries(flags: CommandFlags): ToolbarEntry[] {
   const entries: ToolbarEntry[] = [];
-  for (const group of commandGroups(shownTabs(RIBBON_TABS, flags))) {
+  for (const group of commandGroups(shownTabs(registryTabs(), flags))) {
     if (entries.length > 0) entries.push({ kind: "separator" });
     for (const spec of group) entries.push({ kind: "command", spec });
   }
@@ -179,8 +178,7 @@ function render_custom(
     button.setAttribute("aria-label", label);
   }
 
-  const glyph = document.createElement("span");
-  glyph.className = "sheetwrite-icon-slot";
+  const glyph = h("span", "sheetwrite-icon-slot");
   if (item.icon !== undefined) glyph.appendChild(iconContentNode(item.icon));
   else if (spec !== undefined && "icon" in spec)
     glyph.appendChild(iconNode(spec.icon, context.icons));
@@ -203,11 +201,11 @@ function render_custom(
 }
 
 function separator(): HTMLElement {
-  const divider = document.createElement("span");
-  divider.className = "sheetwrite-separator";
-  divider.setAttribute("role", "separator");
-  divider.setAttribute("aria-orientation", "vertical");
-  return divider;
+  return h("span", {
+    className: "sheetwrite-separator",
+    role: "separator",
+    "aria-orientation": "vertical",
+  });
 }
 
 export class CommandToolbar {
@@ -242,15 +240,15 @@ export class CommandToolbar {
       feedbackScope: "toolbar",
     });
 
-    this.element = document.createElement("div");
     // A dense token scope: every control inside derives from its inputs.
-    this.element.className = `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`;
-    this.element.dataset.size = "sm";
-    this.element.setAttribute("role", "toolbar");
-    this.element.setAttribute("aria-label", options.label);
+    this.element = h("div", {
+      className: `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`,
+      "data-size": "sm",
+      role: "toolbar",
+      "aria-label": options.label,
+    });
 
-    this.row = document.createElement("div");
-    this.row.className = "sheetwrite-command-toolbar-row";
+    this.row = h("div", "sheetwrite-command-toolbar-row");
     const entries =
       options.items === undefined ? default_entries(options.flags) : custom_entries(options.items);
     for (const entry of entries) this.row.appendChild(this.render_entry(entry));
@@ -418,8 +416,7 @@ export class CommandToolbar {
     const lent = this.items
       .slice(this.overflow_start)
       .filter((item) => item.getAttribute("role") !== "separator" && !this.unavailable.has(item));
-    const surface = document.createElement("div");
-    surface.className = "sheetwrite-command-toolbar-overflow";
+    const surface = h("div", "sheetwrite-command-toolbar-overflow");
     for (const item of lent) {
       item.hidden = false;
       surface.appendChild(item);
@@ -460,15 +457,11 @@ export class CommandToolbar {
     const current = stops.indexOf(focused);
     if (current === -1) return;
 
-    const last = stops.length - 1;
-    const targets: Record<string, number> = {
-      ArrowRight: Math.min(last, current + 1),
-      ArrowLeft: Math.max(0, current - 1),
-      Home: 0,
-      End: last,
-    };
-    const next = targets[event.key];
-    if (next === undefined) return;
+    const next = listStep(event.key, current, stops.length, {
+      wrap: false,
+      orientation: "horizontal",
+    });
+    if (next === null) return;
 
     event.preventDefault();
     stops[next]?.focus();

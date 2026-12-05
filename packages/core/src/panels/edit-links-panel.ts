@@ -1,3 +1,4 @@
+import { h } from "../dom.js";
 import { externalLinkResolverOf } from "../external-link-session.js";
 import {
   breakExternalLinks,
@@ -67,8 +68,7 @@ export function editLinksPanel(grid: Grid): GridPanel {
         );
 
         if (editing?.book === link.book && editing.mode === "source") {
-          const form = document.createElement("form");
-          form.className = "sheetwrite-panel-form";
+          const form = h("form", "sheetwrite-panel-form");
           const book = panelField("File name", panelTextInput(link.book), `source-book-${key}`);
           const target = panelField(
             "Location",
@@ -110,10 +110,11 @@ export function editLinksPanel(grid: Grid): GridPanel {
         }
 
         if (editing?.book === link.book && editing.mode === "break") {
-          const confirm = document.createElement("div");
-          confirm.className = "sheetwrite-panel-confirm";
-          confirm.setAttribute("role", "alertdialog");
-          confirm.setAttribute("aria-label", `Break the link to ${link.book}`);
+          const confirm = h("div", {
+            className: "sheetwrite-panel-confirm",
+            role: "alertdialog",
+            "aria-label": `Break the link to ${link.book}`,
+          });
           confirm.append(
             panelNote(
               "Breaking the link replaces every formula that reads this workbook with its current value.",

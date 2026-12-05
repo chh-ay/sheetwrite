@@ -3,12 +3,16 @@
 // here reads cells or computes item values. The store and the protocol load
 // this module at first paint, so each check reports one short message.
 
-import type { DataModelIssue, DataModelIssueSink } from "./data-model.js";
 import { isPivotScalar, MAX_PIVOT_FILTER_VALUES } from "./pivot.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { Dashboard, DashboardBox, DashboardItem } from "./types/dashboard.js";
 import type { DocumentOp } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
+import {
+  type DocumentValidationError,
+  invalid,
+  type ValidationIssueSink,
+} from "./validation-schema.js";
 
 /** Columns of the dashboard grid. */
 const DASHBOARD_COLUMNS = 12;
@@ -39,10 +43,6 @@ const DASHBOARD_OPERATIONS: readonly DocumentOp["op"][] = [
 interface DashboardSheet {
   kind?: string;
   dashboard?: Dashboard;
-}
-
-function invalid(issues: DataModelIssueSink, path: string, message: string): void {
-  issues.push({ path, code: "invalid-value", message });
 }
 
 function is_text(value: unknown): value is string {
@@ -118,7 +118,7 @@ function is_item_body(item: PlainRecord): boolean {
 export function validateDashboardItemShape(
   value: unknown,
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   const valid =
     isPlainRecord(value) &&
@@ -146,7 +146,7 @@ export function boxesOverlap(left: DashboardBox, right: DashboardBox): boolean {
 function validate_items(
   items: readonly DashboardItem[],
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   // At most 64 items, so a check of every pair costs less than an index.
   const clash = items.some((item, index) =>
@@ -173,7 +173,7 @@ function reads_range(pivot: unknown): boolean {
 export function validateSheetKindShape(
   sheet: PlainRecord,
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   const kind = ownValue(sheet, "kind");
   const dashboard = ownValue(sheet, "dashboard");
@@ -201,7 +201,7 @@ export function validateSheetKindShape(
   }
   if (!Array.isArray(items)) return;
 
-  const shape_issues: DataModelIssue[] = [];
+  const shape_issues: DocumentValidationError[] = [];
   items.slice(0, MAX_DASHBOARD_ITEMS + 1).forEach((item, index) => {
     validateDashboardItemShape(item, `${path}.dashboard.items[${index}]`, shape_issues);
   });
@@ -218,7 +218,7 @@ export function validateSheetKindShape(
 export function validateDashboardItemAdmission(
   item: DashboardItem,
   sheet: DashboardSheet,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (!isDashboard(sheet)) invalid(issues, "sheet", "Items go on a dashboard");
   else validate_items(withDashboardItem(sheet.dashboard, item).items, "dashboard", issues);
