@@ -5,7 +5,7 @@
 import { h } from "../dom.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconContentNode, iconNode } from "../icons/resolve.js";
-import { listStep } from "../menu.js";
+import { listStep } from "../list-step.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";

@@ -1,8 +1,9 @@
 import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
+import { listStep } from "./list-step.js";
 import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
-import { listStep, menuRow } from "./menu.js";
+import { menuRow } from "./menu.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { IconOverrides, SheetLifecycleResult } from "./types/grid.js";
