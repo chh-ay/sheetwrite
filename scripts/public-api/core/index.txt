@@ -2763,7 +2763,12 @@ type PivotAggregation
     | "MIN"
     | "MAX"
     | "COUNTA"
-    | "DISTINCTCOUNT";
+    | "DISTINCTCOUNT"
+    | "PRODUCT"
+    | "STDEV"
+    | "STDEVP"
+    | "VAR"
+    | "VARP";
 
 interface PivotCalculatedField
   export interface PivotCalculatedField {

@@ -41,6 +41,11 @@ const MIN: u32 = 3;
 const MAX: u32 = 4;
 const COUNTA: u32 = 5;
 const DISTINCT_COUNT: u32 = 6;
+const PRODUCT: u32 = 8;
+const STDEV: u32 = 9;
+const STDEVP: u32 = 10;
+const VAR: u32 = 11;
+const VARP: u32 = 12;
 
 // Slots of one `pivotStatus` record.
 const STATUS_ERROR: usize = 0;
@@ -347,10 +352,18 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
         store.set_number(source, 1, REGION, 0.0, 0);
         store.set_number(source, 1, QUARTER, 0.0, 0);
     });
+    // Top 2 of the two regions keeps both: the edit re-ranks them, and only
+    // its own row updates.
+    let top_two = [(REGION, VALUE_TOP_ITEMS, 2.0)];
+    let value_filtered_edit = edit_work(&top_two, sales);
 
     // A rebuild restarts the counter at its build count, so equal deltas alone
     // could hide one; an update touches fewer rows than the small fixture has.
-    for (edit, [small, large]) in [("sales edit", sales_edit), ("key edit", key_edit)] {
+    for (edit, [small, large]) in [
+        ("sales edit", sales_edit),
+        ("key edit", key_edit),
+        ("value-filtered sales edit", value_filtered_edit),
+    ] {
         assert!(small.0 > 0 && small.1 > 0, "{edit}: the pivot updated");
         assert!(small.0 < WORK_FIXTURE_ROWS[0], "{edit}: no rebuild");
         assert_eq!(small, large, "{edit}: work per fixture size");
@@ -2343,6 +2356,58 @@ fn pivot_shows_the_captions_for_empty_cells_and_errors() {
     // Two header rows; East has 2023 and 2024, North only 2024.
     assert_eq!(shown[2][..3], ["East", "n/a", "n/a"]);
     assert_eq!(shown[3][..3], ["North", "-", "n/a"]);
+}
+
+/// Excel's `Product`, `StdDev`, `StdDevp`, `Var` and `Varp` summaries
+/// (<https://support.microsoft.com/en-us/excel/change-the-summary-function-or-custom-calculation-for-a-field-in-a-pivottable>)
+/// equal the worksheet functions over each item's numbers, through edits.
+#[test]
+fn pivot_product_and_deviation_summaries_match_the_worksheet_functions() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[PRODUCT, STDEV, STDEVP, VAR, VARP],
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+    assert_eq!(
+        shown[0],
+        [
+            "Row Labels",
+            "Product of Sales",
+            "StdDev of Sales",
+            "StdDevp of Sales",
+            "Var of Sales",
+            "Varp of Sales"
+        ]
+    );
+
+    let close = |store: &CellStore, row: usize, col: usize, expected: f64| {
+        let actual = store.get_cell(output, row, col).num();
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "({row}, {col}): {actual} vs {expected}"
+        );
+    };
+    // East sells 10 and 20.
+    close(&store, 1, 1, 200.0);
+    close(&store, 1, 2, 50f64.sqrt());
+    close(&store, 1, 3, 5.0);
+    close(&store, 1, 4, 50.0);
+    close(&store, 1, 5, 25.0);
+    // North sells 5 once: the sample forms divide by zero.
+    assert_eq!(shown[2][2], "#DIV/0!");
+    assert_eq!(shown[2][4], "#DIV/0!");
+    close(&store, 2, 3, 0.0);
+    // The grand total over 10, 20, 5 and 30.
+    close(&store, 4, 1, 30_000.0);
+    close(&store, 4, 4, 368.75 / 3.0);
+    close(&store, 4, 5, 368.75 / 4.0);
+
+    // An edit updates them as a fresh build computes them.
+    store.set_number(source, 1, LAYOUT_SALES, 12.0, 0);
+    store.recompute(source);
+    close(&store, 1, 1, 240.0);
+    close(&store, 1, 4, 32.0);
 }
 
 /// An empty pivot table reserves Excel's placeholder box, 18 rows by 3
