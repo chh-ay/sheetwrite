@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import {
   findLocalPaths,
   findRepositoryLeaks,
+  isPrScreenshot,
   symlinkLeavesRepository,
 } from "./check-local-paths.js";
 
@@ -110,6 +111,12 @@ it("reports symlinks whose target is outside the repository", () => {
   expect(symlinkLeavesRepository(link, `${WINDOWS_HOME}\\node_modules`)).toBe(true);
 });
 
-it("finds no local path, host name or outward symlink in the tracked files", () => {
+it("reports a PR screenshot under pr-assets/, which belongs on the pr-assets branch", () => {
+  expect(isPrScreenshot("pr-assets/pr/1534/contact-sheet.png")).toBe(true);
+  expect(isPrScreenshot("docs/public/pr-assets/logo.png")).toBe(false);
+  expect(isPrScreenshot("pr-assets.md")).toBe(false);
+});
+
+it("finds no local path, host name, outward symlink or PR screenshot in the tracked files", () => {
   expect(findRepositoryLeaks(resolve(import.meta.dir, ".."))).toEqual([]);
 });
