@@ -481,7 +481,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "analysis",
     interaction:
-      "Edit an order and the pivot's month and region totals update in place; move fields between Rows, Columns, Values and Filters in the field list.",
+      "Edit an order and the pivot's month and region totals update in place; move fields between Rows, Columns, Values and Filters in the field list. The Quarterly mix sheet groups the order dates by year and quarter, shows % of Column Total in tabular form and filters by a Region report filter.",
     scope: "browser",
     accessibility:
       "Every field can be moved with its actions menu from the keyboard; areas and fields have names that say where each field is.",
