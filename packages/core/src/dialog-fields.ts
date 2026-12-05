@@ -6,7 +6,7 @@
  * with the dialogs and panels that use them; the dropdown is `dropdown.ts`.
  */
 
-import { listStep } from "./menu-surface.js";
+import { listStep } from "./menu.js";
 
 /** A label over its control. */
 export function dialogField(label: string, control: HTMLElement): HTMLLabelElement {

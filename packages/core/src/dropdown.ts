@@ -5,13 +5,8 @@
 // away, as Excel's drop-down lists do.
 
 import { h } from "./dom.js";
-import {
-  fitPopup,
-  listStep,
-  type PopupPlacement,
-  popupPosition,
-  showInSurface,
-} from "./menu-surface.js";
+import { fitPopup, type PopupPlacement, popupPosition, showInSurface } from "./menu-surface.js";
+import { listStep } from "./menu.js";
 
 /** The list opens under its field, as a native select's does. */
 const PLACEMENT: PopupPlacement = { side: "below", gap: 2 };

@@ -10,7 +10,8 @@ import { dropdown } from "../dropdown.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import { isKeyboardAction } from "../keymap.js";
-import { drillsDown, menuRow, showInSurface, SUBMENU_HOVER_MS } from "../menu-surface.js";
+import { drillsDown, showInSurface } from "../menu-surface.js";
+import { menuRow, SUBMENU_HOVER_MS } from "../menu.js";
 import { selectionCell } from "../selection.js";
 import type { Grid, GridCommandName, GridCommandState, IconOverrides } from "../types/grid.js";
 import {

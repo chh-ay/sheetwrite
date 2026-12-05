@@ -4,7 +4,7 @@
 
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
-import { listStep } from "./menu-surface.js";
+import { listStep } from "./menu.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 

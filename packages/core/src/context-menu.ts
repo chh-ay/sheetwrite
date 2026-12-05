@@ -3,14 +3,8 @@ import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
-import {
-  drillsDown,
-  fitPopup,
-  menuRow,
-  POPUP_VIEWPORT_MARGIN,
-  popupPosition,
-  SUBMENU_HOVER_MS,
-} from "./menu-surface.js";
+import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
+import { menuRow, SUBMENU_HOVER_MS } from "./menu.js";
 import { pivotHoldsCell, pivotMenuAt, pivotMenuLoad } from "./panels/panel-loader.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellAddress } from "./types/coordinates.js";

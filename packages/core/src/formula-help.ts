@@ -23,7 +23,7 @@ import { formulaEntry, formulaTokens } from "./formula-syntax.js";
 import { storeFunctions } from "./functions/registry.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import { listStep } from "./menu-surface.js";
+import { listStep } from "./menu.js";
 import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { FormulaPreview, FormulaPreviewValue } from "./store/formula-preview-result.js";

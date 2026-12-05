@@ -11,14 +11,8 @@ import { dialogHeader } from "./dialog-header.js";
 import { h } from "./dom.js";
 import { dropdown, type Dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
-import {
-  fillsScreen,
-  fitPopup,
-  listStep,
-  menuRow,
-  type PopupPlacement,
-  popupPosition,
-} from "./menu-surface.js";
+import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
+import { listStep, menuRow } from "./menu.js";
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";

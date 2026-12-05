@@ -7,11 +7,11 @@ import { h } from "../dom.js";
 import {
   drillsDown,
   fitPopup,
-  listStep,
   type PopupPlacement,
   popupPosition,
   showInSurface,
 } from "../menu-surface.js";
+import { listStep } from "../menu.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };

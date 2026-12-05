@@ -1,6 +1,6 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
-import { listStep } from "./menu-surface.js";
+import { listStep } from "./menu.js";
 import type { CellScalar } from "./types/cell.js";
 import type { DataValidationRule } from "./types/document.js";
 import type { Theme } from "./types/render.js";

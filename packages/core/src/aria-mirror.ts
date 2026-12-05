@@ -375,7 +375,7 @@ export class AriaMirror {
     this.col_cursors.fill(0);
     this.cols.length = 0;
     this.view_cols.length = 0;
-    for (; ;) {
+    for (;;) {
       let col = Number.POSITIVE_INFINITY;
       for (let view_index = 0; view_index < n_views; view_index++) {
         const next = views[view_index]?.cols[this.col_cursors[view_index] ?? 0];

@@ -6,7 +6,7 @@
 
 import { h } from "../dom.js";
 import { dialogHostOf } from "../grid-dialogs.js";
-import { listStep, menuRow } from "../menu-surface.js";
+import { listStep, menuRow } from "../menu.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";

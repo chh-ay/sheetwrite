@@ -3,7 +3,7 @@
 // scrolling and clipping apply to it.
 
 import { h } from "../dom.js";
-import { listStep } from "../menu-surface.js";
+import { listStep } from "../menu.js";
 
 /** One menu entry; a disabled entry stays visible so the menu keeps its shape. */
 export interface PanelMenuItem {

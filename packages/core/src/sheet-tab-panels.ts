@@ -6,7 +6,7 @@
 import { dialogCheckbox, dialogListbox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { h } from "./dom.js";
-import { listStep } from "./menu-surface.js";
+import { listStep } from "./menu.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
