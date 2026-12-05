@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import {
   fitPopup,
   POPUP_VIEWPORT_MARGIN,
@@ -146,22 +147,23 @@ export class NotePopover {
 
     // Position, visibility and hit-testing are behavior, so they stay inline;
     // everything cosmetic lives in styles.css.
-    this.card = document.createElement("div");
-    this.card.className = "sheetwrite-card sheetwrite-note";
-    this.card.dataset.tone = "warning";
-    this.card.setAttribute("role", "tooltip");
+    this.card = h("div", {
+      className: "sheetwrite-card sheetwrite-note",
+      "data-tone": "warning",
+      role: "tooltip",
+    });
     this.card.style.position = "fixed";
     this.card.style.pointerEvents = "none";
 
-    this.editor = document.createElement("textarea");
-    this.editor.className = "sheetwrite-card sheetwrite-note-editor";
-    this.editor.dataset.tone = "warning";
+    this.editor = h("textarea", {
+      className: "sheetwrite-card sheetwrite-note-editor",
+      "data-tone": "warning",
+    });
     this.editor.style.position = "fixed";
     this.editor.addEventListener("keydown", this.on_editor_key_down);
     this.editor.addEventListener("blur", this.on_editor_blur);
 
-    this.shown_layer = document.createElement("div");
-    this.shown_layer.className = "sheetwrite-notes-shown";
+    this.shown_layer = h("div", "sheetwrite-notes-shown");
     this.shown_layer.style.position = "absolute";
     this.shown_layer.style.inset = "0";
     this.shown_layer.style.pointerEvents = "none";
@@ -381,10 +383,11 @@ export class NotePopover {
   }
 
   private add_shown_card(): HTMLDivElement {
-    const card = document.createElement("div");
-    card.className = "sheetwrite-card sheetwrite-note";
-    card.dataset.tone = "warning";
-    card.dataset.shown = "";
+    const card = h("div", {
+      className: "sheetwrite-card sheetwrite-note",
+      "data-tone": "warning",
+      "data-shown": "",
+    });
     card.style.position = "absolute";
     this.shown_layer.appendChild(card);
     this.shown_cards.push(card);

@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import { isAbortError, type Scope } from "./scope.js";
 import type { ClipboardOutcome, Grid } from "./types/grid.js";
 
@@ -48,10 +49,11 @@ class ActionFeedback {
 
   constructor(host: HTMLElement, lifetime: Scope) {
     this.host = host;
-    this.el = document.createElement("div");
-    this.el.className = "sheetwrite-toast sheetwrite-action-status";
-    this.el.setAttribute("role", "alert");
-    this.el.hidden = true;
+    this.el = h("div", {
+      className: "sheetwrite-toast sheetwrite-action-status",
+      role: "alert",
+      hidden: true,
+    });
     host.appendChild(this.el);
     this.lifetime = lifetime;
     lifetime.add(() => this.destroy());
@@ -108,10 +110,11 @@ class ActionFeedback {
     if (this.lifetime.closed) return;
     this.el.textContent = message;
     if (action) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sheetwrite-action-status-button";
-      button.textContent = action.label;
+      const button = h(
+        "button",
+        { type: "button", className: "sheetwrite-action-status-button" },
+        action.label,
+      );
       button.addEventListener("click", () => {
         this.clear();
         action.run();

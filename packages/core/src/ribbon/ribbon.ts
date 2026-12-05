@@ -4,6 +4,7 @@
 // built-in chrome and the composable shell mount the same class. Owners place
 // the element; the ribbon never positions itself.
 
+import { h } from "../dom.js";
 import { dialogHostOf } from "../grid-dialogs.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
@@ -140,22 +141,23 @@ export class Ribbon {
       feedbackScope: "ribbon",
     });
 
-    this.element = document.createElement("div");
     // A dense token scope: every control inside derives from its inputs.
-    this.element.className = "sheetwrite-scope sheetwrite-ribbon";
-    this.element.dataset.size = "sm";
-    this.element.setAttribute("role", "region");
-    this.element.setAttribute("aria-label", "Ribbon");
+    this.element = h("div", {
+      className: "sheetwrite-scope sheetwrite-ribbon",
+      "data-size": "sm",
+      role: "region",
+      "aria-label": "Ribbon",
+    });
 
     // The tab row holds the tablist and, beside it, the layout buttons: a
-    // tablist may own only tabs, or screen readers miscount the tabs.
-    const tab_row = document.createElement("div");
-    // A token scope of its own: it sets the header colours as inputs.
-    tab_row.className = "sheetwrite-scope sheetwrite-ribbon-tabs";
-    this.tab_list = document.createElement("div");
-    this.tab_list.className = "sheetwrite-ribbon-tablist";
-    this.tab_list.setAttribute("role", "tablist");
-    this.tab_list.setAttribute("aria-label", "Ribbon tabs");
+    // tablist may own only tabs, or screen readers miscount the tabs. It is a
+    // token scope of its own: it sets the header colours as inputs.
+    const tab_row = h("div", "sheetwrite-scope sheetwrite-ribbon-tabs");
+    this.tab_list = h("div", {
+      className: "sheetwrite-ribbon-tablist",
+      role: "tablist",
+      "aria-label": "Ribbon tabs",
+    });
     this.tab_specs.forEach((tab, index) => this.tab_list.appendChild(this.create_tab(tab, index)));
 
     this.more_tabs_button = ribbonButton("sheetwrite-ribbon-more-tabs");
@@ -316,11 +318,12 @@ export class Ribbon {
 
     const spec = this.tab_specs[index];
     if (spec === undefined) throw new RangeError(`No ribbon tab ${index}`);
-    const element = document.createElement("div");
-    element.className = "sheetwrite-ribbon-panel";
-    element.id = `sheetwrite-ribbon-${this.id}-panel-${index}`;
-    element.setAttribute("role", "tabpanel");
-    element.setAttribute("aria-labelledby", `sheetwrite-ribbon-${this.id}-tab-${index}`);
+    const element = h("div", {
+      className: "sheetwrite-ribbon-panel",
+      id: `sheetwrite-ribbon-${this.id}-panel-${index}`,
+      role: "tabpanel",
+      "aria-labelledby": `sheetwrite-ribbon-${this.id}-tab-${index}`,
+    });
     this.tabs[index]?.setAttribute("aria-controls", element.id);
 
     const groups = new Map<string, GroupView>();
@@ -365,22 +368,21 @@ export class Ribbon {
     key_tip: string | undefined,
   ): GroupView {
     const group_controls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
-    const element = document.createElement("div");
-    element.className = "sheetwrite-ribbon-group";
-    element.dataset.size = "large";
-    element.setAttribute("role", "group");
-    element.setAttribute("aria-label", spec.label);
+    const element = h("div", {
+      className: "sheetwrite-ribbon-group",
+      "data-size": "large",
+      role: "group",
+      "aria-label": spec.label,
+    });
 
-    const body = document.createElement("div");
-    body.className = "sheetwrite-ribbon-group-body";
-    body.dataset.layout = spec.layout;
+    const body = h("div", {
+      className: "sheetwrite-ribbon-group-body",
+      "data-layout": spec.layout,
+    });
     const rows = spec.layout === "rows" ? spec.rows : [spec.controls];
     for (const row of rows) {
-      const line = spec.layout === "rows" ? document.createElement("div") : body;
-      if (line !== body) {
-        line.className = "sheetwrite-ribbon-row";
-        body.appendChild(line);
-      }
+      const line = spec.layout === "rows" ? h("div", "sheetwrite-ribbon-row") : body;
+      if (line !== body) body.append(line);
       for (const control of row) {
         const view = renderControl(control, this.context);
         controls.push(view);
@@ -408,11 +410,11 @@ export class Ribbon {
       this.open_collapsed(collapsed, body, spec, event.detail === 0),
     );
 
-    const label = document.createElement("div");
-    label.className = "sheetwrite-ribbon-group-label";
-    label.textContent = spec.label;
-    label.setAttribute("aria-hidden", "true");
-
+    const label = h(
+      "div",
+      { className: "sheetwrite-ribbon-group-label", "aria-hidden": "true" },
+      spec.label,
+    );
     element.append(body, collapsed, label);
     return { spec, element, body, controls: group_controls };
   }
@@ -428,9 +430,7 @@ export class Ribbon {
       this.popup.closeFrom(trigger, keyboard);
       return;
     }
-    const surface = document.createElement("div");
-    surface.className = "sheetwrite-ribbon-group-popup";
-    surface.appendChild(body);
+    const surface = h("div", "sheetwrite-ribbon-group-popup", body);
     this.popup.open(trigger, surface, {
       role: "group",
       label: spec.label,
@@ -571,18 +571,14 @@ export class Ribbon {
       this.popup.closeFrom(trigger, keyboard);
       return;
     }
-    const menu = document.createElement("div");
+    const menu = h("div");
     this.tabs.forEach((tab, index) => {
       if (tab.hidden || tab.dataset.overflow === undefined) return;
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "sheetwrite-row";
-      item.setAttribute("role", "menuitem");
-      item.tabIndex = -1;
-      const label = document.createElement("span");
-      label.className = "sheetwrite-label";
-      label.textContent = tab.textContent;
-      item.appendChild(label);
+      const item = h(
+        "button",
+        { type: "button", className: "sheetwrite-row", role: "menuitem", tabIndex: -1 },
+        buttonLabel(tab.textContent ?? ""),
+      );
       item.addEventListener("mousedown", (event) => event.preventDefault());
       item.addEventListener("click", (event) => {
         this.popup.closeAll(false);
@@ -669,19 +665,20 @@ export class Ribbon {
     const folded = [...panel.groups.values()].filter(
       (group) => group.element.dataset.overflow !== undefined,
     );
-    const surface = document.createElement("div");
-    surface.className = "sheetwrite-ribbon-group-popup sheetwrite-ribbon-more-popup";
+    const surface = h("div", "sheetwrite-ribbon-group-popup sheetwrite-ribbon-more-popup");
     for (const group of folded) {
-      const section = document.createElement("div");
-      section.className = "sheetwrite-ribbon-more-section";
-      section.setAttribute("role", "group");
-      section.setAttribute("aria-label", group.spec.label);
-      const heading = document.createElement("div");
-      heading.className = "sheetwrite-heading";
-      heading.setAttribute("aria-hidden", "true");
-      heading.textContent = group.spec.label;
-      section.append(heading, group.body);
-      surface.appendChild(section);
+      surface.append(
+        h(
+          "div",
+          {
+            className: "sheetwrite-ribbon-more-section",
+            role: "group",
+            "aria-label": group.spec.label,
+          },
+          h("div", { className: "sheetwrite-heading", "aria-hidden": "true" }, group.spec.label),
+          group.body,
+        ),
+      );
     }
     this.popup.open(trigger, surface, {
       role: "group",

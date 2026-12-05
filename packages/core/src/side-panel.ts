@@ -4,6 +4,7 @@
 // module only builds what goes inside it. The panel is not modal: the sheet
 // stays usable while it is open.
 
+import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { GridPanel, IconOverrides } from "./types/grid.js";
@@ -114,14 +115,15 @@ function resize_handle(
   panel_id: string,
   title: string,
 ): [HTMLElement, () => void] {
-  const handle = document.createElement("div");
-  handle.className = "sheetwrite-panel-resize";
-  handle.tabIndex = 0;
-  handle.setAttribute("role", "separator");
-  handle.setAttribute("aria-orientation", "vertical");
-  handle.setAttribute("aria-controls", panel_id);
-  handle.setAttribute("aria-label", `Resize ${title}`);
-  handle.setAttribute("aria-valuemin", String(width.min));
+  const handle = h("div", {
+    className: "sheetwrite-panel-resize",
+    tabIndex: 0,
+    role: "separator",
+    "aria-orientation": "vertical",
+    "aria-controls": panel_id,
+    "aria-label": `Resize ${title}`,
+    "aria-valuemin": String(width.min),
+  });
 
   const show = (): void => {
     handle.hidden = width.covers;
@@ -183,34 +185,37 @@ export function mountSidePanel(
   const panel_id = `sheetwrite-panel-${panel_serial}`;
   const title_id = `${panel_id}-title`;
 
-  const panel = document.createElement("section");
-  panel.className = "sheetwrite-panel sheetwrite-surface";
-  panel.id = panel_id;
-  panel.setAttribute("role", "complementary");
-  panel.setAttribute("aria-labelledby", title_id);
+  const panel = h("section", {
+    className: "sheetwrite-panel sheetwrite-surface",
+    id: panel_id,
+    role: "complementary",
+    "aria-labelledby": title_id,
+  });
 
-  const header = document.createElement("div");
-  header.className = "sheetwrite-panel-header";
-  const title = document.createElement("h2");
-  title.className = "sheetwrite-panel-title";
-  title.id = title_id;
-  title.textContent = content.title;
-  const close_button = document.createElement("button");
-  close_button.type = "button";
-  close_button.className = "sheetwrite-panel-close sheetwrite-icon-button";
-  close_button.dataset.variant = "ghost";
-  close_button.title = "Close";
-  close_button.setAttribute("aria-label", `Close ${content.title}`);
+  const close_button = h(
+    "button",
+    {
+      type: "button",
+      className: "sheetwrite-panel-close sheetwrite-icon-button",
+      "data-variant": "ghost",
+      title: "Close",
+      "aria-label": `Close ${content.title}`,
+    },
+    h(
+      "span",
+      { className: "sheetwrite-icon-slot", "aria-hidden": "true" },
+      iconNode("close", icons),
+    ),
+  );
   close_button.addEventListener("click", () => close());
-  const glyph = document.createElement("span");
-  glyph.className = "sheetwrite-icon-slot";
-  glyph.setAttribute("aria-hidden", "true");
-  glyph.append(iconNode("close", icons));
-  close_button.append(glyph);
-  header.append(title, close_button);
+  const header = h(
+    "div",
+    "sheetwrite-panel-header",
+    h("h2", { className: "sheetwrite-panel-title", id: title_id }, content.title),
+    close_button,
+  );
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-panel-body";
+  const body = h("div", "sheetwrite-panel-body");
   const [handle, stop_handle] = resize_handle(width, panel_id, content.title);
   panel.append(handle, header, body);
 
