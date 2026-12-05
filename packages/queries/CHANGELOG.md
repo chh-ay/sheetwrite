@@ -1,5 +1,16 @@
 # @sheetwrite/queries
 
+## 0.8.0
+
+### Patch Changes
+
+- [#1572](https://github.com/chh-ay/sheetwrite/pull/1572) [`e80c7d7`](https://github.com/chh-ay/sheetwrite/commit/e80c7d7d5cb495dd973745f12b9cab7c93fabe06) Thanks [@chh-ay](https://github.com/chh-ay)! - Errors that Sheetwrite writes now carry a stable `messageId`, such as `"addon-listed-twice"`, that names the exact failure; `SheetwriteError.toJSON()` includes it. The new errors reference in the docs lists every id with its English text. `code` and the English `message` are unchanged.
+
+- [#1516](https://github.com/chh-ay/sheetwrite/pull/1516) [`80a56f1`](https://github.com/chh-ay/sheetwrite/commit/80a56f1d541e14750551f5e15086760cea82aed2) Thanks [@chh-ay](https://github.com/chh-ay)! - A saved query loads a date column in the short date of the target column's `numberLocale`, `m/d/yyyy` in US English and by default, as Excel loads a date in the locale's short date, instead of `yyyy-mm-dd`. `shortDateFormat(locale)` in `@sheetwrite/core` returns that format.
+
+- [#1517](https://github.com/chh-ay/sheetwrite/pull/1517) [`861fb23`](https://github.com/chh-ay/sheetwrite/commit/861fb2340ce34711a9e2d06e980b230d1280e80e) Thanks [@chh-ay](https://github.com/chh-ay)! - The engines' Rust dependencies are updated. That includes `pin-project-lite` 0.2.19, which replaces the yanked 0.2.17 and fixes its soundness bugs. The engines' code is unchanged.
+- Updated dependencies: @sheetwrite/core@0.8.0
+
 ## 0.7.4
 
 ### Patch Changes

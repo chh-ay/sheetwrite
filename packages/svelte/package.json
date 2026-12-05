@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/svelte",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
   "description": "Svelte adapter for Sheetwrite.",
   "license": "MIT",

@@ -1,5 +1,22 @@
 # @sheetwrite/charts
 
+## 0.8.0
+
+### Minor Changes
+
+- [#1558](https://github.com/chh-ay/sheetwrite/pull/1558) [`47a0769`](https://github.com/chh-ay/sheetwrite/commit/47a0769104823e68356edca0808660bb7faea378) Thanks [@chh-ay](https://github.com/chh-ay)! - `renderChartSvg` draws a chart's format ([#1381](https://github.com/chh-ay/sheetwrite/issues/1381)): the Change Colors palette, each series's fill, line and markers, data labels at their Label Position, axis bounds, major unit, number format and major and minor gridlines, and the chart and plot area fills and borders. Theme colors `accent1` to `accent6` read `--sheetwrite-chart-1` to `--sheetwrite-chart-6`, so formatted charts follow the light and dark themes. A chart without a format draws as before.
+
+- [#1514](https://github.com/chh-ay/sheetwrite/pull/1514) [`821a79c`](https://github.com/chh-ay/sheetwrite/commit/821a79c27b9c8aa4849ac0159e1caf1abc7199ee) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking:** the chart drawing code moves to its own entry point, `@sheetwrite/charts/svg`. `renderChartSvg`, `createChartRenderer`, `ChartSize` and `ChartSvgOptions` are no longer exported from `@sheetwrite/charts`. `chartsAddon()` and `createChartViewCache` stay, and an app that installs the add-on needs no change.
+  
+  With every bundler, the drawing code now stays out of a page's first chunks until a grid draws a chart. Before, a build that imported `@sheetwrite/charts` from two places, such as `chartsAddon()` at startup and the package on a lazy route, could load the drawing code at startup with Vite 8 (Rolldown). The lazily loaded renderer also no longer shares the add-on's view cache module.
+  
+  Migration: import these names from `@sheetwrite/charts/svg`, for example `import { renderChartSvg } from "@sheetwrite/charts/svg";`. See [Upgrade to 0.8.0](https://www.sheetwrite.dev/docs/start/upgrade-to-0-8-0/).
+
+### Patch Changes
+
+- [#1556](https://github.com/chh-ay/sheetwrite/pull/1556) [`fb94e24`](https://github.com/chh-ay/sheetwrite/commit/fb94e2499298e6ac253f6c4539d60251e24a3c1b) Thanks [@chh-ay](https://github.com/chh-ay)! - Charts can be formatted by hand in the grid, as in Excel ([#1381](https://github.com/chh-ay/sheetwrite/issues/1381)). A selected chart shows the **Chart Elements** button (+), with check boxes for Axis Titles, Chart Title, Data Labels, Gridlines and Legend. The contextual **Chart Design** tab shows while a chart is selected, with **Add Chart Element**, **Quick Layout** (Layout 1 to 11), **Change Colors** and **Chart Styles**. **Format Chart Area…** on the chart's menu, and **More Options…**, open the **Format** pane, whose Element list picks the chart area, the plot area, an axis, the data labels or a series and shows its Fill, Border or Line, Marker, Axis Options, Label Options and Number sections. Each change is one undo step. `grid.getSelectedChart()` returns the selected chart. The pane and the flyout load with the side panels, on first use.
+- Updated dependencies: @sheetwrite/core@0.8.0
+
 ## 0.7.4
 
 ### Patch Changes
