@@ -1,4 +1,6 @@
+import type { dialogCheckbox, dialogField, dialogListbox, dialogTextBox } from "./dialog-fields.js";
 import type { DialogHost, openDialog } from "./dialog.js";
+import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { Grid } from "./types/grid.js";
 import type { SheetSlicer } from "./types/slicer.js";
@@ -57,20 +59,40 @@ export interface DialogCode {
   readonly openDialog: typeof openDialog;
 }
 
-/** Each grid's load of the dialog code; see {@link dialogCodeOf}. */
-const dialog_code = new WeakMap<Grid, () => Promise<DialogCode>>();
+/** What they use of the controls dialogs share (`dialog-fields.ts`). */
+export interface DialogFieldsCode {
+  readonly dialogCheckbox: typeof dialogCheckbox;
+  readonly dialogField: typeof dialogField;
+  readonly dialogListbox: typeof dialogListbox;
+  readonly dialogTextBox: typeof dialogTextBox;
+}
 
-export function registerDialogCode(grid: Grid, load: () => Promise<DialogCode>): void {
-  dialog_code.set(grid, load);
+/** What they use of Format Cells (`format-cells.ts`), for a rule's format. */
+interface FormatCellsCode {
+  readonly formatCellsDialog: typeof formatCellsDialog;
 }
 
 /**
- * How `grid` loads the dialog code, for a lazy chunk that builds a dialog of
- * its own (the conditional-format rule dialogs). The grid's load keeps the
- * code in one chunk of its own in every bundler; a load from the lazy chunk
- * would make bundlers copy it into every dialog's chunk.
+ * How a grid loads the dialog code, for a lazy chunk that builds dialogs of
+ * its own (the conditional-format rule dialogs). The grid's loads keep the
+ * code in the chunks the grid's own dialogs use, in every bundler; a load
+ * from the lazy chunk would make bundlers copy it into every dialog's chunk.
  */
-export function dialogCodeOf(grid: Grid): (() => Promise<DialogCode>) | undefined {
+export interface DialogCodeLoads {
+  readonly dialogs: () => Promise<DialogCode>;
+  readonly fields: () => Promise<DialogFieldsCode>;
+  readonly formatCells: () => Promise<FormatCellsCode>;
+}
+
+/** Each grid's dialog code loads; see {@link DialogCodeLoads}. */
+const dialog_code = new WeakMap<Grid, DialogCodeLoads>();
+
+export function registerDialogCode(grid: Grid, loads: DialogCodeLoads): void {
+  dialog_code.set(grid, loads);
+}
+
+/** `grid`'s dialog code loads; undefined for a grid that registered none. */
+export function dialogCodeOf(grid: Grid): DialogCodeLoads | undefined {
   return dialog_code.get(grid);
 }
 

@@ -866,8 +866,9 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
   menu.open();
   press(menu.row("Highlight Cells Rules"));
   press(menu.row("Greater Than…"));
-  await import("../src/conditional-format-dialog.js");
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  // The rule dialog loads, then the grid's dialog shell, before it opens.
+  await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
+  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
   const dialog = host.querySelector("dialog");
   if (dialog === null) throw new Error("the Greater Than dialog did not open");
   expect(dialog.querySelector(".sheetwrite-dialog-title")?.textContent).toBe("Greater Than");
@@ -914,4 +915,220 @@ it("drills a submenu in place of its menu, with Back, on a touch screen", async 
   } finally {
     touch.mockRestore();
   }
+});
+
+/**
+ * The rule dialogs load on first use, with the grid's dialog code: wait for
+ * those chunks and the dialog they open.
+ */
+async function rule_dialogs_loaded(): Promise<void> {
+  await Promise.all([
+    import("../src/conditional-rules-dialog.js"),
+    import("../src/dialog.js"),
+    import("../src/dialog-fields.js"),
+  ]);
+  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+}
+
+function top_dialog(host: HTMLElement, title: string): HTMLDialogElement {
+  const dialog = [...host.querySelectorAll("dialog")].at(-1);
+  const heading = dialog?.querySelector(".sheetwrite-dialog-title")?.textContent;
+  if (dialog === undefined || heading !== title) throw new Error(`"${title}" is not open`);
+  return dialog;
+}
+
+function dialog_button(dialog: HTMLElement, label: string): HTMLButtonElement {
+  const button = [...dialog.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === label,
+  );
+  if (button === undefined) throw new Error(`no "${label}" button`);
+  return button;
+}
+
+it("adds a rule from New Rule…, nesting Format Cells, its formula written for the rule's top-left cell", async () => {
+  const harness = await setup();
+  const { host, grid, press } = harness;
+  const menu = conditional_formatting(harness);
+  grid.setSelection({
+    kind: "range",
+    range: area(0, 0, 2, 0),
+    active: { sheet: "s1", row: 2, col: 0 },
+  });
+  menu.open();
+  press(menu.row("New Rule…"));
+  await rule_dialogs_loaded();
+  const dialog = top_dialog(host, "New Formatting Rule");
+  const formula_type = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.textContent === "Use a formula to determine which cells to format",
+  );
+  formula_type?.click();
+  const formula = dialog.querySelector<HTMLInputElement>('input[aria-label="Formula"]');
+  if (formula === null) throw new Error("no formula box");
+
+  // Format… opens Format Cells over the rule dialog, which stays open.
+  dialog_button(dialog, "Format…").click();
+  await import("../src/format-cells.js");
+  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+  const format = top_dialog(host, "Format Cells");
+  dialog_button(format, "Cancel").click();
+  expect(format.isConnected).toBe(false);
+  expect(dialog.isConnected).toBe(true);
+
+  dialog_button(dialog, "OK").click();
+  expect(dialog.querySelector(".sheetwrite-dialog-error")?.textContent).toBe(
+    "Enter a formula that starts with =.",
+  );
+  formula.value = "=A3>1";
+  dialog_button(dialog, "OK").click();
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  expect(dialog.isConnected).toBe(false);
+  expect(menu.rules()).toEqual([
+    { range: area(0, 0, 2, 0), when: { kind: "formula", source: "=A1>1" }, style: {} },
+  ]);
+
+  // Data Bars › More Rules… opens on the Data Bar format style.
+  menu.open();
+  press(menu.row("Data Bars"));
+  press(menu.row("More Rules…"));
+  await rule_dialogs_loaded();
+  const more = top_dialog(host, "New Formatting Rule");
+  expect(more.querySelector('[aria-label="Format Style"]')?.textContent).toContain("Data Bar");
+  dialog_button(more, "Cancel").click();
+});
+
+it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, delete, then OK", async () => {
+  const harness = await setup();
+  const { host, grid, press, select } = harness;
+  const menu = conditional_formatting(harness);
+  grid.setConditionalFormats([
+    { range: area(0, 0, 2, 0), when: { kind: "greaterThan", value: 2 }, style: { bold: true } },
+    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { italic: true } },
+    { range: area(2, 1), when: { kind: "duplicates" }, style: {} },
+  ]);
+  select(0, 0);
+  menu.open();
+  press(menu.row("Manage Rules…"));
+  await rule_dialogs_loaded();
+  const dialog = top_dialog(host, "Conditional Formatting Rules Manager");
+  const rows = () => [...dialog.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
+  const rule_names = () =>
+    rows().map((line) => line.querySelector('[role="gridcell"]')?.textContent);
+  // Current Selection shows only the rules on A1.
+  expect(rule_names()).toEqual(["Cell Value > 2"]);
+  const scope = dialog.querySelector<HTMLButtonElement & { value: string }>(
+    '[aria-label="Show formatting rules for"]',
+  );
+  if (scope === null) throw new Error("no scope list");
+  scope.value = "sheet";
+  scope.dispatchEvent(new Event("change", { bubbles: true }));
+  // As in Excel, a formula shows written for the active cell: B1's =B1>4 reads =A1>4 from A1.
+  expect(rule_names()).toEqual(["Cell Value > 2", "Formula: =A1>4", "Duplicate Values"]);
+
+  rows()[1]?.click();
+  dialog_button(dialog, "Move Up").click();
+  expect(rule_names()).toEqual(["Formula: =A1>4", "Cell Value > 2", "Duplicate Values"]);
+  rows()[2]?.click();
+  dialog_button(dialog, "Delete Rule").click();
+  const applies = rows()[1]?.querySelector<HTMLInputElement>('input[aria-label="Applies to"]');
+  expect(applies?.value).toBe("=$A$1:$A$3");
+  if (applies) {
+    applies.value = "=$A$1,$A$3";
+    applies.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const stop = rows()[1]?.querySelector<HTMLInputElement>('input[aria-label="Stop If True"]');
+  stop?.click();
+
+  dialog_button(dialog, "OK").click();
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  expect(dialog.isConnected).toBe(false);
+  expect(menu.rules()).toEqual([
+    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { italic: true } },
+    {
+      range: area(0, 0),
+      ranges: [area(2, 0)],
+      when: { kind: "greaterThan", value: 2 },
+      style: { bold: true },
+      stopIfTrue: true,
+    },
+  ]);
+});
+
+it("keeps every rule type as it is through Edit Formatting Rule and OK, and duplicates a rule after itself", async () => {
+  const harness = await setup();
+  const { host, grid, press, select } = harness;
+  const menu = conditional_formatting(harness);
+  const predicates: ConditionalFormatRule["when"][] = [
+    {
+      kind: "colorScale",
+      points: [
+        { type: "min", color: "#F8696B" },
+        { type: "percentile", value: 50, color: "#FFEB84" },
+        { type: "max", color: "#63BE7B" },
+      ],
+    },
+    {
+      kind: "dataBar",
+      min: { type: "autoMin" },
+      max: { type: "number", value: 9 },
+      color: "#638EC6",
+      gradient: false,
+      direction: "rightToLeft",
+      showValue: false,
+    },
+    {
+      kind: "iconSet",
+      icons: "3Arrows",
+      thresholds: [
+        { type: "percent", value: 0 },
+        { type: "percent", value: 33 },
+        { type: "number", value: 5, operator: ">" },
+      ],
+      reverse: true,
+    },
+    { kind: "compare", operator: "between", min: 1, max: "=$B$1" },
+    { kind: "compare", operator: "notEqual", value: '="x"' },
+    { kind: "text", operator: "beginsWith", text: "N" },
+    { kind: "contains", text: "late" },
+    { kind: "date", period: "lastWeek" },
+    { kind: "equal", value: null },
+    { kind: "noBlanks" },
+    { kind: "errors" },
+    { kind: "top", rank: 3, percent: true, bottom: true },
+    { kind: "average", below: true, stdDev: 2 },
+    { kind: "unique" },
+    { kind: "formula", source: "=$A1>2" },
+  ];
+  const rules: ConditionalFormatRule[] = predicates.map((when) => ({
+    range: area(0, 0, 2, 0),
+    when,
+    style:
+      when.kind === "colorScale" || when.kind === "dataBar" || when.kind === "iconSet"
+        ? {}
+        : { bold: true },
+  }));
+  grid.setConditionalFormats(rules);
+  select(0, 0);
+  menu.open();
+  press(menu.row("Manage Rules…"));
+  await rule_dialogs_loaded();
+  const manager = top_dialog(host, "Conditional Formatting Rules Manager");
+  const rows = () => [...manager.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
+  for (let index = 0; index < rules.length; index += 1) {
+    rows()[index]?.click();
+    dialog_button(manager, "Edit Rule…").click();
+    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+    const editor = top_dialog(host, "Edit Formatting Rule");
+    dialog_button(editor, "OK").click();
+    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+    expect(editor.isConnected).toBe(false);
+  }
+  rows()[0]?.click();
+  dialog_button(manager, "Duplicate Rule").click();
+  expect(rows()).toHaveLength(rules.length + 1);
+  dialog_button(manager, "Move Down").click();
+  dialog_button(manager, "Apply").click();
+  expect(manager.isConnected).toBe(true);
+  // The copy follows the first rule and is selected; Move Down takes it past the data bar.
+  expect(menu.rules()).toEqual([...rules.slice(0, 2), ...rules.slice(0, 1), ...rules.slice(2)]);
+  dialog_button(manager, "Cancel").click();
 });

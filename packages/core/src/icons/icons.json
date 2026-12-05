@@ -405,6 +405,22 @@
       "column": 10,
       "row": 6
     },
+    "pivotExpand": {
+      "column": 11,
+      "row": 6
+    },
+    "pivotCollapse": {
+      "column": 12,
+      "row": 6
+    },
+    "pivotExpandField": {
+      "column": 13,
+      "row": 6
+    },
+    "pivotCollapseField": {
+      "column": 14,
+      "row": 6
+    },
     "chart": {
       "column": 0,
       "row": 7
@@ -511,6 +527,14 @@
     },
     "clearRules": {
       "column": 10,
+      "row": 8
+    },
+    "newRule": {
+      "column": 11,
+      "row": 8
+    },
+    "manageRules": {
+      "column": 12,
       "row": 8
     },
     "getData": {

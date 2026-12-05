@@ -691,6 +691,112 @@
   box-shadow: none;
 }
 
+/* A conditional format's picture (conditional-format-pictures.ts): bars,
+   the bands of a scale, a set's icons, or sample text in the rule's style.
+   Their colours are the rule's own, so they are set inline. */
+.sheetwrite-rule-picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-hairline);
+  width: var(--sheetwrite-icon-size);
+  height: var(--sheetwrite-icon-size);
+}
+
+.sheetwrite-rule-picture > span {
+  flex: 1;
+  box-sizing: border-box;
+}
+
+.sheetwrite-rule-picture[data-kind="iconSet"] {
+  width: auto;
+}
+
+.sheetwrite-rule-picture[data-kind="style"] {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 0 var(--sheetwrite-space-1);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  white-space: nowrap;
+}
+
+/* The Rules Manager's buttons, each as wide as its name; they wrap together. */
+.sheetwrite-rules-toolbar > * {
+  flex: none;
+}
+
+/* Excel's colour boxes in the rule editor. */
+.sheetwrite-rule-color {
+  width: calc(2 * var(--sheetwrite-control-height));
+  padding: 0;
+}
+
+/* The rule dialogs' sections (Select a Rule Type, Edit the Rule
+   Description, Preview; the Manager's list and buttons) are spaced as the
+   dialog body spaces its own. */
+.sheetwrite-rule-editor,
+.sheetwrite-rules-manager {
+  display: grid;
+  gap: var(--sheetwrite-space-3);
+}
+
+/* The rule editor's Edit the Rule Description: rows that wrap. */
+.sheetwrite-rule-editor .sheetwrite-dialog-row {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+/* The Rules Manager's list: one row per rule, Excel's four columns, which
+   every row shares. */
+.sheetwrite-rules-table {
+  display: grid;
+  grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
+  align-content: start;
+  max-height: calc(8 * var(--sheetwrite-control-height));
+  overflow: auto;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+}
+
+.sheetwrite-rules-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: var(--sheetwrite-space-2);
+  align-items: center;
+  padding: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-rules-row .sheetwrite-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.sheetwrite-rules-row[aria-selected="true"] {
+  background: var(--sheetwrite-color-selected);
+}
+
+.sheetwrite-rules-row [role="columnheader"] {
+  color: var(--sheetwrite-color-muted);
+}
+
+/* On a phone, each rule takes two lines: its name, format and Stop If True,
+   then Applies to across the row, so the whole reference shows. */
+@media (max-width: 37.5em) {
+  .sheetwrite-rules-table {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .sheetwrite-rules-row > :nth-child(3) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .sheetwrite-rules-row > :nth-child(4) {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+
 /* Two columns side by side, the first narrower; one column on a phone (a
    window under 600 CSS px). */
 .sheetwrite-dialog-columns {

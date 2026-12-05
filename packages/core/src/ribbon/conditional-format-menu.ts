@@ -1,13 +1,23 @@
 // Excel's Home › Styles › Conditional Formatting menu: Highlight Cells Rules
 // and Top/Bottom Rules, which open Excel's small rule dialogs, the Data Bars,
-// Color Scales and Icon Sets presets, which apply at once, and Clear Rules.
-// A new rule covers the selection's areas and comes first, as Excel puts a
-// new rule at the top of Manage Rules.
+// Color Scales and Icon Sets presets, which apply at once, Clear Rules, and
+// New Rule and Manage Rules, which open Excel's rule dialogs. A new rule
+// covers the selection's areas and comes first, as Excel puts a new rule at
+// the top of Manage Rules.
 
 import { shiftA1Refs } from "../a1.js";
 import type { RuleDialogSpec } from "../conditional-format-dialog.js";
+import { ICON_SET_NAMES, iconCount, rulePicture } from "../conditional-format-pictures.js";
 import { ruleOverAreas } from "../conditional-format.js";
+import type {
+  manageRulesCommand,
+  newRuleCommand,
+  RuleType,
+  RulesDialogContext,
+  ValuesStyle,
+} from "../conditional-rules-dialog.js";
 import { dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
+import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
 import { selectionCell } from "../selection.js";
 import { rangesIntersect } from "../store/ranges.js";
@@ -102,10 +112,10 @@ function dialog_item(
     keyTip: key_tip,
     run: async (grid) => {
       const host = dialogHostOf(grid);
-      const load = dialogCodeOf(grid);
+      const code = dialogCodeOf(grid);
       const target = selection_target(grid);
-      if (host === undefined || load === undefined || target === null) return;
-      const [code, rules] = await Promise.all([load(), import("../conditional-format-dialog.js")]);
+      if (host === undefined || code === undefined || target === null) return;
+      const rules = await import("../conditional-format-dialog.js");
       const answer = await rules.ruleDialog(code, host, spec);
       if (answer === null) return;
       add_rule(grid, target, build(answer.values, answer.choice, target), answer.style);
@@ -264,34 +274,21 @@ const BAR_COLORS: readonly (readonly [string, string])[] = [
   ["Purple", "#D6007B"],
 ];
 
-function bar_thumbnail(color: string, gradient: boolean): () => HTMLElement {
-  return () => {
-    const box = document.createElement("span");
-    box.className = "sheetwrite-ribbon-preset";
-    box.dataset.kind = "dataBar";
-    for (const length of [100, 70, 40]) {
-      const bar = document.createElement("span");
-      bar.style.width = `${length}%`;
-      bar.style.background = gradient ? `linear-gradient(to right, ${color}, #FFFFFF)` : color;
-      // A gradient bar has a border in its colour, as Excel's presets do.
-      if (gradient) bar.style.border = `1px solid ${color}`;
-      box.append(bar);
-    }
-    return box;
-  };
-}
+/** A preset row: its picture is the rule's own, and a pick adds the rule. */
+const preset_item = (label: string, when: ConditionalFormatPredicate): RibbonMenuItem => ({
+  label,
+  thumbnail: () => rulePicture(when, {}),
+  run: preset(when),
+});
 
-const bar_item = ([name, color]: readonly [string, string], gradient: boolean): RibbonMenuItem => ({
-  label: `${name} Data Bar (${gradient ? "Gradient" : "Solid"} Fill)`,
-  thumbnail: bar_thumbnail(color, gradient),
-  run: preset({
+const bar_item = ([name, color]: readonly [string, string], gradient: boolean): RibbonMenuItem =>
+  preset_item(`${name} Data Bar (${gradient ? "Gradient" : "Solid"} Fill)`, {
     kind: "dataBar",
     min: { type: "autoMin" },
     max: { type: "autoMax" },
     color,
     ...(gradient ? { borderColor: color } : { gradient: false }),
-  }),
-});
+  });
 
 const DATA_BAR_ITEMS: readonly RibbonMenuItem[] = [
   ...BAR_COLORS.map((color) => bar_item(color, true)),
@@ -321,99 +318,28 @@ const COLOR_SCALES: readonly (readonly [string, readonly string[]])[] = [
   ["Yellow - Green", [PALE_YELLOW, GREEN]],
 ];
 
-const scale_item = ([name, colors]: readonly [string, readonly string[]]): RibbonMenuItem => {
-  const high = colors[0] ?? WHITE;
-  const low = colors.at(-1) ?? WHITE;
-  const points = [
-    { type: "min" as const, color: low },
-    ...(colors.length === 3
-      ? [{ type: "percentile" as const, value: 50, color: colors[1] ?? WHITE }]
-      : []),
-    { type: "max" as const, color: high },
-  ];
-  return {
-    label: `${name} Color Scale`,
-    thumbnail: () => {
-      const box = document.createElement("span");
-      box.className = "sheetwrite-ribbon-preset";
-      box.dataset.kind = "colorScale";
-      for (const color of colors) {
-        const band = document.createElement("span");
-        band.style.background = color;
-        box.append(band);
-      }
-      return box;
-    },
-    run: preset({ kind: "colorScale", points }),
-  };
-};
-
-/** Excel's icon sets, in its gallery order: Directional, Shapes, Indicators, Ratings. */
-const ICON_SETS: readonly (readonly [ConditionalIconSetName, string])[] = [
-  ["3Arrows", "3 Arrows (Colored)"],
-  ["3ArrowsGray", "3 Arrows (Gray)"],
-  ["3Triangles", "3 Triangles"],
-  ["4ArrowsGray", "4 Arrows (Gray)"],
-  ["4Arrows", "4 Arrows (Colored)"],
-  ["5ArrowsGray", "5 Arrows (Gray)"],
-  ["5Arrows", "5 Arrows (Colored)"],
-  ["3TrafficLights1", "3 Traffic Lights (Unrimmed)"],
-  ["3TrafficLights2", "3 Traffic Lights (Rimmed)"],
-  ["3Signs", "3 Signs"],
-  ["4TrafficLights", "4 Traffic Lights"],
-  ["4RedToBlack", "Red To Black"],
-  ["3Symbols", "3 Symbols (Circled)"],
-  ["3Symbols2", "3 Symbols (Uncircled)"],
-  ["3Flags", "3 Flags"],
-  ["3Stars", "3 Stars"],
-  ["4Rating", "4 Ratings"],
-  ["5Quarters", "5 Quarters"],
-  ["5Rating", "5 Ratings"],
-  ["5Boxes", "5 Boxes"],
-];
-
-/** The size of one icon in a thumbnail, in CSS pixels, as a cell of the default height draws it. */
-const THUMBNAIL_ICON_PX = 16;
-
-/** The set's icons, highest first, drawn once the cell drawing code has loaded. */
-function icon_thumbnail(set: ConditionalIconSetName, count: number): HTMLElement {
-  const canvas = document.createElement("canvas");
-  canvas.className = "sheetwrite-ribbon-preset";
-  canvas.dataset.kind = "iconSet";
-  const scale = window.devicePixelRatio || 1;
-  canvas.width = Math.round(count * THUMBNAIL_ICON_PX * scale);
-  canvas.height = Math.round((THUMBNAIL_ICON_PX + 2) * scale);
-  void import("../conditional-draw.js").then((draw) => {
-    const ctx = canvas.getContext("2d");
-    if (ctx === null) return;
-    ctx.scale(scale, scale);
-    for (let slot = 0; slot < count; slot += 1) {
-      draw.conditionalDrawing.paintConditionalIcon(
-        ctx,
-        { set, index: count - 1 - slot },
-        [slot * THUMBNAIL_ICON_PX - 2, 0, THUMBNAIL_ICON_PX + 2],
-        1,
-      );
-    }
+const scale_item = ([name, colors]: readonly [string, readonly string[]]): RibbonMenuItem =>
+  preset_item(`${name} Color Scale`, {
+    kind: "colorScale",
+    points: [
+      { type: "min", color: colors.at(-1) ?? WHITE },
+      ...(colors.length === 3
+        ? [{ type: "percentile" as const, value: 50, color: colors[1] ?? WHITE }]
+        : []),
+      { type: "max", color: colors[0] ?? WHITE },
+    ],
   });
-  return canvas;
-}
 
 const icon_item = ([set, label]: readonly [ConditionalIconSetName, string]): RibbonMenuItem => {
-  const count = Number(set[0]);
-  const step = 100 / count;
-  return {
-    label,
-    thumbnail: () => icon_thumbnail(set, count),
-    run: preset({
-      kind: "iconSet",
-      icons: set,
-      thresholds: Array.from({ length: count }, (_, index) => ({
-        type: "percent" as const,
-        value: Math.round(index * step),
-      })),
-    }),
-  };
+  const count = iconCount(set);
+  return preset_item(label, {
+    kind: "iconSet",
+    icons: set,
+    thresholds: Array.from({ length: count }, (_, index) => ({
+      type: "percent" as const,
+      value: Math.round((index * 100) / count),
+    })),
+  });
 };
 
 /** Every rule without the selected cells, as Excel's Clear Rules from Selected Cells. */
@@ -445,6 +371,53 @@ const CLEAR_ITEMS: readonly RibbonMenuItem[] = [
   },
 ];
 
+/** What New Rule and Manage Rules work on: the active sheet's rules and the selection. */
+function rules_context(grid: Grid): RulesDialogContext | null {
+  const host = dialogHostOf(grid);
+  const code = dialogCodeOf(grid);
+  const target = selection_target(grid);
+  if (host === undefined || code === undefined || target === null) return null;
+  return {
+    host,
+    code,
+    sheet: grid.getActiveSheet(),
+    sheets: grid.store.getWorkbook().sheets,
+    selection: target.areas,
+    active: target.active,
+    rules: () => sheet_rules(grid),
+    commit: (rules) => grid.setConditionalFormats(rules),
+  };
+}
+
+/** The rule dialogs' commands, from their lazy chunk. */
+interface RulesDialogs {
+  readonly newRuleCommand: typeof newRuleCommand;
+  readonly manageRulesCommand: typeof manageRulesCommand;
+}
+
+/** A row that opens one of the rule dialogs, which load on first use. */
+const rules_item = (
+  label: string,
+  key_tip: string,
+  open: (dialogs: RulesDialogs, context: RulesDialogContext) => Promise<void>,
+  icon?: IconName,
+): RibbonCommandItem => ({
+  label,
+  keyTip: key_tip,
+  ...(icon === undefined ? {} : { icon }),
+  run: async (grid) => {
+    const context = rules_context(grid);
+    if (context === null) return;
+    await open(await import("../conditional-rules-dialog.js"), context);
+  },
+});
+
+/** More Rules…: New Formatting Rule on the rule type, and format style, of its submenu. */
+const more_rules = (type: RuleType, values?: ValuesStyle): RibbonCommandItem =>
+  rules_item("More Rules…", "M", (dialogs, context) =>
+    dialogs.newRuleCommand(context, type, values),
+  );
+
 /** Excel's Home › Styles › Conditional Formatting. */
 export const conditionalFormattingMenu: RibbonMenuSpec = {
   kind: "menu",
@@ -459,17 +432,39 @@ export const conditionalFormattingMenu: RibbonMenuSpec = {
       label: "Highlight Cells Rules",
       icon: "highlightCellsRules",
       keyTip: "H",
-      items: HIGHLIGHT_ITEMS,
+      items: [...HIGHLIGHT_ITEMS, more_rules("contain")],
     },
-    { label: "Top/Bottom Rules", icon: "topBottomRules", keyTip: "T", items: TOP_BOTTOM_ITEMS },
-    { label: "Data Bars", icon: "dataBars", keyTip: "D", items: DATA_BAR_ITEMS },
+    {
+      label: "Top/Bottom Rules",
+      icon: "topBottomRules",
+      keyTip: "T",
+      items: [...TOP_BOTTOM_ITEMS, more_rules("top")],
+    },
+    {
+      label: "Data Bars",
+      icon: "dataBars",
+      keyTip: "D",
+      items: [...DATA_BAR_ITEMS, more_rules("values", "dataBar")],
+    },
     {
       label: "Color Scales",
       icon: "colorScales",
       keyTip: "S",
-      items: COLOR_SCALES.map(scale_item),
+      items: [...COLOR_SCALES.map(scale_item), more_rules("values", "scale2")],
     },
-    { label: "Icon Sets", icon: "iconSets", keyTip: "I", items: ICON_SETS.map(icon_item) },
+    {
+      label: "Icon Sets",
+      icon: "iconSets",
+      keyTip: "I",
+      items: [...ICON_SET_NAMES.map(icon_item), more_rules("values", "iconSet")],
+    },
+    rules_item("New Rule…", "N", (dialogs, context) => dialogs.newRuleCommand(context), "newRule"),
     { label: "Clear Rules", icon: "clearRules", keyTip: "C", items: CLEAR_ITEMS },
+    rules_item(
+      "Manage Rules…",
+      "R",
+      (dialogs, context) => dialogs.manageRulesCommand(context),
+      "manageRules",
+    ),
   ],
 };

@@ -95,7 +95,7 @@ impl LevelOptions {
     }
 
     /// Whether the item's label also shows on the other lines of its block.
-    fn repeats(self) -> bool {
+    pub(super) fn repeats(self) -> bool {
         self.repeat_labels && self.form != Form::Compact
     }
 }
@@ -119,7 +119,8 @@ pub(crate) struct Collapsed {
 }
 
 impl Collapsed {
-    fn collapses(&self, label: &Value) -> bool {
+    /// Whether the item labelled `label` is collapsed.
+    pub(super) fn collapses(&self, label: &Value) -> bool {
         self.all != self.items.iter().any(|item| same_item(item, label))
     }
 }
@@ -230,7 +231,7 @@ impl OutputOptions {
 /// One level of an axis: a field, by its depth on the axis (from 1), or
 /// Σ Values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Level {
+pub(super) enum Level {
     Field(u32),
     Values,
 }
@@ -252,7 +253,7 @@ pub(crate) enum LineKind {
 /// No value slot: Σ Values is on the other axis, or the pivot has none.
 const NO_SLOT: u16 = u16::MAX;
 /// The level of the root's lines, the grand totals.
-const ROOT_LEVEL: u16 = u16::MAX;
+pub(super) const ROOT_LEVEL: u16 = u16::MAX;
 /// No item label carried onto a line.
 const NO_CARRY: u16 = u16::MAX;
 /// Excel's empty report reserves this box of cells, which core's overlay
@@ -275,20 +276,22 @@ pub(crate) struct Line {
     /// The value field of the line when Σ Values is on its axis.
     slot: u16,
     /// The axis level of the line's item, or [`ROOT_LEVEL`].
-    level: u16,
+    pub(super) level: u16,
     /// The shallowest level whose item starts on this line without a line
     /// of its own (tabular form): that item's label and its descendants'
     /// show here.
-    carry: u16,
+    pub(super) carry: u16,
     pub(crate) kind: LineKind,
 }
 
 impl Line {
-    fn slot(self) -> Option<usize> {
+    /// The line's value field when Σ Values is on its axis.
+    pub(super) fn slot(self) -> Option<usize> {
         (self.slot != NO_SLOT).then_some(self.slot as usize)
     }
 
-    const fn shows_values(self) -> bool {
+    /// Whether the line shows values: an item's own line or a total.
+    pub(super) const fn shows_values(self) -> bool {
         matches!(self.kind, LineKind::Item | LineKind::Total)
     }
 }
@@ -501,20 +504,23 @@ pub(crate) struct PivotLayout {
     /// The empty report: Excel's box of blank cells below any report
     /// filter rows.
     pub(crate) placeholder: bool,
-    row_lines: Vec<Line>,
-    col_lines: Vec<Line>,
-    row_levels: Vec<Level>,
-    col_levels: Vec<Level>,
+    /// One line per data row, top to bottom.
+    pub(super) row_lines: Vec<Line>,
+    /// One line per value column, left to right.
+    pub(super) col_lines: Vec<Line>,
+    /// The levels of each axis, outermost first.
+    pub(super) row_levels: Vec<Level>,
+    pub(super) col_levels: Vec<Level>,
     /// The label column of each row level.
-    level_columns: Vec<u16>,
+    pub(super) level_columns: Vec<u16>,
     /// The deepest row level of each label column.
-    column_levels: Vec<u16>,
+    pub(super) column_levels: Vec<u16>,
     /// The column levels that have a header row, in order.
-    col_header_levels: Vec<u16>,
+    pub(super) col_header_levels: Vec<u16>,
     /// Whether Σ Values' captions show as a level on the column axis.
-    values_shown_on_columns: bool,
+    pub(super) values_shown_on_columns: bool,
     /// Σ Values is on the row axis.
-    values_on_rows: bool,
+    pub(super) values_on_rows: bool,
     /// Value slots that index the positions of each axis.
     row_slots: usize,
     col_slots: usize,
@@ -524,7 +530,7 @@ pub(crate) struct PivotLayout {
     row_positions: Vec<u32>,
     col_positions: Vec<u32>,
     /// The report filters, as indices into the definition's filters.
-    pages: Vec<usize>,
+    pub(super) pages: Vec<usize>,
     /// Each output slot's cells as its Show Values As calculation shows
     /// them, `shown_rows[row group] * shown_width + shown_cols[col group]`;
     /// empty for a slot that shows its aggregates as they are.

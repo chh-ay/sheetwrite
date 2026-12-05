@@ -41,6 +41,11 @@ const MIN: u32 = 3;
 const MAX: u32 = 4;
 const COUNTA: u32 = 5;
 const DISTINCT_COUNT: u32 = 6;
+const PRODUCT: u32 = 8;
+const STDEV: u32 = 9;
+const STDEVP: u32 = 10;
+const VAR: u32 = 11;
+const VARP: u32 = 12;
 
 // Slots of one `pivotStatus` record.
 const STATUS_ERROR: usize = 0;
@@ -105,6 +110,8 @@ pub(super) struct PivotPayload<'a> {
     pub(super) values_on_rows: Option<usize>,
     /// String slots of the empty-cell and error captions, or `NO_NAME`.
     pub(super) captions: [f64; 2],
+    /// The collapsed items in the wire layout, their count first; empty for none.
+    pub(super) collapsed: &'a [f64],
 }
 
 /// A date filter on the wire: `(field, first day, last day)`.
@@ -136,6 +143,7 @@ impl Default for PivotPayload<'_> {
             row_levels: &[],
             values_on_rows: None,
             captions: [NO_NAME; 2],
+            collapsed: &[],
         }
     }
 }
@@ -199,7 +207,7 @@ impl PivotPayload<'_> {
     }
 
     /// The output options: the levels `flags` or `row_levels` name, the
-    /// captions, and no custom names or collapsed items.
+    /// captions, no custom names, and the collapsed items.
     fn push_output_options(&self, numbers: &mut Vec<f64>) {
         let level = level_bits(self.flags);
         let output_flags = OUTPUT_FIELD_HEADERS
@@ -223,7 +231,12 @@ impl PivotPayload<'_> {
             numbers.extend(self.row_levels.iter().map(|&bits| f64::from(bits)));
         }
         numbers.extend(self.columns.iter().map(|_| f64::from(level)));
-        numbers.extend([0.0, 0.0, 0.0]);
+        numbers.extend([0.0, 0.0]);
+        if self.collapsed.is_empty() {
+            numbers.push(0.0);
+        } else {
+            numbers.extend(self.collapsed);
+        }
     }
 }
 
@@ -359,10 +372,18 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
         store.set_number(source, 1, REGION, 0.0, 0);
         store.set_number(source, 1, QUARTER, 0.0, 0);
     });
+    // Top 2 of the two regions keeps both: the edit re-ranks them, and only
+    // its own row updates.
+    let top_two = [(REGION, VALUE_TOP_ITEMS, 2.0)];
+    let value_filtered_edit = edit_work(&top_two, sales);
 
     // A rebuild restarts the counter at its build count, so equal deltas alone
     // could hide one; an update touches fewer rows than the small fixture has.
-    for (edit, [small, large]) in [("sales edit", sales_edit), ("key edit", key_edit)] {
+    for (edit, [small, large]) in [
+        ("sales edit", sales_edit),
+        ("key edit", key_edit),
+        ("value-filtered sales edit", value_filtered_edit),
+    ] {
         assert!(small.0 > 0 && small.1 > 0, "{edit}: the pivot updated");
         assert!(small.0 < WORK_FIXTURE_ROWS[0], "{edit}: no rebuild");
         assert_eq!(small, large, "{edit}: work per fixture size");
@@ -468,6 +489,48 @@ fn pivot_report_filter_removal_matches_a_fresh_pivot() {
     let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
     let built = fixture_pivot(fresh_source, ROWS, &[SUM]);
     assert!(fresh.set_pivots(fresh_output, &built.numbers(), vec!["pivot".into()]));
+    fresh.recompute(fresh_output);
+    for row in 0..8 {
+        for col in 0..5 {
+            assert_eq!(
+                shown(&store, output, row, col),
+                shown(&fresh, fresh_output, row, col),
+                "cell ({row}, {col})"
+            );
+        }
+    }
+}
+
+/// A slicer click on a pivot with a Top 10 value filter: the value filter
+/// ranks the items the new keep-list leaves, as a pivot built with both.
+#[test]
+fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
+    const ROWS: usize = 60;
+    let every_sale = (1..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let from_31 = (31..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let top = [(REGION, VALUE_TOP_ITEMS, 1.0)];
+    let pivot = |source: usize, keep: &[f64]| -> Vec<f64> {
+        PivotPayload {
+            filters: &[(SALES, keep)],
+            value_filters: &top,
+            ..fixture_pivot(source, ROWS, &[SUM])
+        }
+        .numbers()
+    };
+    let (every_sale, from_31) = (every_sale.as_slice(), from_31.as_slice());
+
+    let (mut store, source, output) = fixture(ROWS);
+    assert!(store.set_pivots(output, &pivot(source, every_sale), vec!["pivot".into()]));
+    store.recompute(output);
+    assert!(store.set_pivots(output, &pivot(source, from_31), vec!["pivot".into()]));
+    store.recompute(output);
+
+    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+    assert!(fresh.set_pivots(
+        fresh_output,
+        &pivot(fresh_source, from_31),
+        vec!["pivot".into()]
+    ));
     fresh.recompute(fresh_output);
     for row in 0..8 {
         for col in 0..5 {
@@ -2468,6 +2531,58 @@ fn pivot_shows_the_captions_for_empty_cells_and_errors() {
     assert_eq!(shown[3][..3], ["North", "-", "n/a"]);
 }
 
+/// Excel's `Product`, `StdDev`, `StdDevp`, `Var` and `Varp` summaries
+/// (<https://support.microsoft.com/en-us/excel/change-the-summary-function-or-custom-calculation-for-a-field-in-a-pivottable>)
+/// equal the worksheet functions over each item's numbers, through edits.
+#[test]
+fn pivot_product_and_deviation_summaries_match_the_worksheet_functions() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[PRODUCT, STDEV, STDEVP, VAR, VARP],
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+    assert_eq!(
+        shown[0],
+        [
+            "Row Labels",
+            "Product of Sales",
+            "StdDev of Sales",
+            "StdDevp of Sales",
+            "Var of Sales",
+            "Varp of Sales"
+        ]
+    );
+
+    let close = |store: &CellStore, row: usize, col: usize, expected: f64| {
+        let actual = store.get_cell(output, row, col).num();
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "({row}, {col}): {actual} vs {expected}"
+        );
+    };
+    // East sells 10 and 20.
+    close(&store, 1, 1, 200.0);
+    close(&store, 1, 2, 50f64.sqrt());
+    close(&store, 1, 3, 5.0);
+    close(&store, 1, 4, 50.0);
+    close(&store, 1, 5, 25.0);
+    // North sells 5 once: the sample forms divide by zero.
+    assert_eq!(shown[2][2], "#DIV/0!");
+    assert_eq!(shown[2][4], "#DIV/0!");
+    close(&store, 2, 3, 0.0);
+    // The grand total over 10, 20, 5 and 30.
+    close(&store, 4, 1, 30_000.0);
+    close(&store, 4, 4, 368.75 / 3.0);
+    close(&store, 4, 5, 368.75 / 4.0);
+
+    // An edit updates them as a fresh build computes them.
+    store.set_number(source, 1, LAYOUT_SALES, 12.0, 0);
+    store.recompute(source);
+    close(&store, 1, 1, 240.0);
+    close(&store, 1, 4, 32.0);
+}
+
 /// An empty pivot table reserves Excel's placeholder box, 18 rows by 3
 /// columns, so the overlap rules cover it
 /// (<https://support.microsoft.com/en-us/excel/get-started/create-a-pivottable-to-analyze-worksheet-data>).
@@ -2480,4 +2595,89 @@ fn empty_pivot_reserves_the_placeholder_box() {
     };
     let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
     assert_eq!((shown.len(), shown[0].len()), (18, 3));
+}
+
+/// Wire kind of a text item, whose value is a string slot.
+const ITEM_TEXT: f64 = 2.0;
+/// Area codes of `pivotCellPath`'s info (see `CellArea`).
+const AREA_ROW_LABEL: u32 = 5;
+const AREA_VALUE: u32 = 7;
+const AREA_BLANK: u32 = 8;
+
+/// What a pivot cell is and the source rows behind a value follow the
+/// report layout: a compact label names its own item, a tabular one its
+/// field's, a bottom subtotal its outer item, and Show Details lists the
+/// rows a collapsed item's total counts
+/// (<https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart>).
+#[test]
+fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
+    let (mut store, source, output) = layout_store();
+    let compact = [COMPACT_TOP; 2];
+    let payload = PivotPayload {
+        row_levels: &compact,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    let mut path = store.pivot_cell_path(output, 0, 3, 0);
+    // NYC: a row label of the City field, depth 2, with its two row items.
+    assert_eq!(
+        path.take_numbers()[..7],
+        [AREA_ROW_LABEL, 0, 1, 2, 0, 2, 0].map(f64::from)
+    );
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 1, 1).take_numbers()[0],
+        f64::from(AREA_VALUE)
+    );
+    assert_eq!(store.pivot_detail_rows(output, 0, 1, 1), [0, 1], "East");
+    assert_eq!(store.pivot_detail_rows(output, 0, 3, 1), [1], "NYC");
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 8, 1),
+        [0, 1, 2, 3],
+        "Grand Total"
+    );
+    assert!(
+        store.pivot_detail_rows(output, 0, 2, 0).is_empty(),
+        "a label lists none"
+    );
+    // Region items have buttons; City is innermost.
+    assert_eq!(
+        store.pivot_expand_buttons(output, 0, 0, 9),
+        [1, 0, 0, 1, 4, 0, 0, 1, 6, 0, 0, 1]
+    );
+    assert_eq!(store.pivot_expand_buttons(output, 0, 5, 9), [6, 0, 0, 1]);
+
+    let tabular = [LEVEL_TABULAR | LEVEL_SUBTOTAL; 2];
+    let payload = PivotPayload {
+        row_levels: &tabular,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    // Row 3 is "East Total": its value lists East's rows; its blank City cell is blank.
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 3, 2),
+        [0, 1],
+        "East Total"
+    );
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 3, 1).take_numbers()[0],
+        f64::from(AREA_BLANK)
+    );
+    // East's label starts on Boston's row, in the Region column.
+    assert_eq!(store.pivot_expand_buttons(output, 0, 0, 3), [1, 0, 0, 1]);
+
+    // A collapsed East shows one row with its total and keeps its rows.
+    let collapsed = [1.0, LAYOUT_REGION as f64, 0.0, 1.0, ITEM_TEXT, 1.0];
+    let payload = PivotPayload {
+        row_levels: &compact,
+        collapsed: &collapsed,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "East"]);
+    assert_eq!(shown[2], ["North", "5"]);
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 1, 1),
+        [0, 1],
+        "collapsed East"
+    );
+    assert_eq!(&store.pivot_expand_buttons(output, 0, 1, 2), &[1, 0, 1, 1]);
 }
