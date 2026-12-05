@@ -1959,7 +1959,11 @@ export class StoreDataEngine {
     const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
     if (!pivots?.length) return [];
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
-    return pivotFieldButtons(pivots, (index) => pivotStatusAt(status, index));
+    return pivotFieldButtons(
+      pivots,
+      (index) => pivotStatusAt(status, index),
+      (row, col) => this.getCell({ sheet, row, col }).resolved,
+    );
   }
 
   /** Rendered output rectangles of the pivots on `sheet`; a dashboard's pivots place no cells. */
