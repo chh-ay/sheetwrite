@@ -1,5 +1,14 @@
 # @sheetwrite/svelte
 
+## 0.8.0
+
+### Patch Changes
+
+- [#1520](https://github.com/chh-ay/sheetwrite/pull/1520) [`3fe6537`](https://github.com/chh-ay/sheetwrite/commit/3fe6537c743831d71889163338e00d797b98080c) Thanks [@chh-ay](https://github.com/chh-ay)! - Built and type-checked with svelte-check 4.7.9 (was 4.7.3) as part of the Bun 1.4.5, Node 26.14.0 and npm 12 toolchain update. The component and its types are unchanged.
+
+- [#1518](https://github.com/chh-ay/sheetwrite/pull/1518) [`6f4918c`](https://github.com/chh-ay/sheetwrite/commit/6f4918c2ec185a6016cc35ad020ac28f9100bbb9) Thanks [@chh-ay](https://github.com/chh-ay)! - Add Excel's PivotTable Analyze and Design tabs, which show while the active cell is in a pivot. Analyze has PivotTable Name and Options, Field Settings, Refresh and Refresh All, Change Data Source, Clear All and Clear Filters, Select (Labels and Values, Values, Labels, Entire PivotTable), Move PivotTable, PivotChart, Recommended PivotTables and Field List. Design has Subtotals, Grand Totals, Report Layout (compact and tabular form), the PivotTable Style Options and the PivotTable Styles gallery. Add Excel's Value Field Settings (Custom Name, which refuses a source field's name as Excel does, Summarize Values By and Number Format through Format Cells), PivotTable Options, Change PivotTable Data Source, Move PivotTable and Recommended PivotTables (also on Insert › Tables). Data › Refresh All also refreshes pivots. New `PivotDefinition` options `autofitColumns` (Excel's "Autofit column widths on update", on by default) and `preserveFormatting` ("Preserve cell formatting on update"), kept in XLSX as `useAutoFormatting` and `preserveFormatting`. The Recommended PivotTables preview is styled by the new stylesheet part `styles/pivot-dialogs.css`.
+- Updated dependencies: @sheetwrite/core@0.8.0
+
 ## 0.7.4
 
 ### Patch Changes

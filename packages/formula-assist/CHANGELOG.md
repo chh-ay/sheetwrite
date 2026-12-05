@@ -1,5 +1,12 @@
 # @sheetwrite/formula-assist
 
+## 0.8.0
+
+### Patch Changes
+
+- [#1492](https://github.com/chh-ay/sheetwrite/pull/1492) [`2dacda5`](https://github.com/chh-ay/sheetwrite/commit/2dacda5b6ff07607b5d95fb65b688c9a3175506b) Thanks [@chh-ay](https://github.com/chh-ay)! - Internal cleanup with no behaviour change: `SheetwriteErrorCode` and `SheetwriteErrorOperation` are now derived from `SHEETWRITE_ERROR_CODES` and `SHEETWRITE_ERROR_OPERATIONS`, and formula-assist reads column letters with core's `labelToCol`.
+- Updated dependencies: @sheetwrite/core@0.8.0
+
 ## 0.7.4
 
 ### Patch Changes

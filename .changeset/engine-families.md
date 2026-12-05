@@ -1,8 +1,0 @@
----
-"@sheetwrite/core": minor
-"@sheetwrite/wasm": minor
----
-
-Every function, LAMBDA, GROUPBY and PIVOTBY, pivot table and data model computes with `@sheetwrite/wasm`, and `@sheetwrite/formulas` is no longer published. The engine downloads a primary module about the size of the 0.7 default engine, and loads 13 engine families on demand: `stats`, `finance`, `engineering`, `math`, `array`, `lambda`, `text`, `dates`, `database`, `pivot`, `xlsx`, `memory` and `functions`. A formula that calls a function of a family that has not loaded shows `#LOADING!`, and recalculates when the family arrives. Node loads every family with the engine. `initSheetwrite({ engine: { preload } })` loads families up front (`"all"` or a list), `loadEngineFamilies(names)` loads them later, and an add-on lists the families it needs in `engineFamilies`. Core exports the `EngineFamily` and `EngineOptions` types; `@sheetwrite/wasm` exports `FAMILY_NAMES`, `FAMILY_BITS`, `families` and `EngineFamily`, and ships each family as `pkg/families/<name>.wasm`, which bundlers copy through `new URL(..., import.meta.url)`.
-
-Migration: remove `@sheetwrite/formulas` from your dependencies and `engine: formulas` from `initSheetwrite()`; the `SheetwriteEngine` type is removed. To keep every function resident from the start, as the full engine was, call `initSheetwrite({ engine: { preload: "all" } })`. `grid.getRuntimeResourceSnapshot()` and `SheetwriteStore#getRuntimeResourceSnapshot()` now return a promise; await them. Pivot tables no longer show saved values without computing them: they compute once the `pivot` family loads. See [Upgrade to 0.8.0](https://www.sheetwrite.dev/docs/start/upgrade-to-0-8-0/).
