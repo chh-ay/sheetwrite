@@ -285,8 +285,25 @@
   color: var(--sheetwrite-color-ink);
 }
 
-/* A pivot item's +/- button before its label: the box with a plus or a
-   minus that pivotExpand and pivotCollapse draw. */
+/* A pivot item's +/- button before its label, as Excel draws it: a box
+   with a minus, and a plus on a collapsed item. The overlay sizes it on
+   device pixels and sets the line width, so the lines stay crisp. */
 .sheetwrite-pivot-expand-button {
+  --sheetwrite-expand-stroke: var(--sheetwrite-expand-line, var(--sheetwrite-hairline));
+  --sheetwrite-expand-arm: calc(100% - 4 * var(--sheetwrite-expand-stroke));
+  border: var(--sheetwrite-expand-stroke) solid var(--sheetwrite-color-muted);
   color: var(--sheetwrite-color-ink);
+  background:
+    linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-arm)
+      var(--sheetwrite-expand-stroke) no-repeat,
+    var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-pivot-expand-button[data-icon="pivotExpand"] {
+  background:
+    linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-arm)
+      var(--sheetwrite-expand-stroke) no-repeat,
+    linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-stroke)
+      var(--sheetwrite-expand-arm) no-repeat,
+    var(--sheetwrite-color-surface);
 }

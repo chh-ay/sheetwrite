@@ -15,6 +15,7 @@ import {
   resetExcelTextLayoutForTest,
   resetMergeIndexResourceStatsForTest,
   onExcelTextLayoutInstalled,
+  pivotExpandButtonRect,
   sidewaysBlitSafe,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
@@ -389,6 +390,37 @@ it("lays out header text before the filter button for every alignment, as Excel 
   // Left-aligned text clips at its text box, not under the button or in the empty cell beside.
   const clip = { x: 200, y: HEADER_HEIGHT, w: 72, h: ROW_HEIGHT };
   expect(text("Region of sale")?.clips).toContainEqual(clip);
+});
+
+// Excel's +/- button: a small square a clear gap before the item's label,
+// centred on the label's digits, at every zoom and on every screen.
+it("sets a pivot item's +/- button apart from its label and centres it on the label's cap height", () => {
+  for (const zoom of [1, 2]) {
+    for (const dpr of [1, 2]) {
+      for (const indent of [0, 1]) {
+        // A 13 px font whose digits stand 9.2 px tall, their middle 0.8 px
+        // above the text's middle origin, which sits on the row's middle.
+        const glyphs = { fontPx: 13 * zoom, capHeight: 9.2 * zoom, capMiddle: -0.8 * zoom };
+        const cell = { x: 0, y: 0, w: 100 * zoom, h: 28 * zoom };
+        const button = pivotExpandButtonRect(cell, indent, zoom, glyphs, dpr);
+        const label = (6 + (indent + 1) * 9) * zoom;
+        const device = 1 / dpr;
+        // About 0.3 em between the box and the label.
+        expect(Math.abs(label - (button.x + button.w) - 0.3 * 13 * zoom)).toBeLessThanOrEqual(
+          device,
+        );
+        // Centred on the digits' middle, not the row's.
+        expect(Math.abs(button.y + button.h / 2 - (14 * zoom - 0.8 * zoom))).toBeLessThanOrEqual(
+          device / 2,
+        );
+        // About the digits' height, an odd number of device pixels on the pixel grid.
+        expect(Math.abs(button.w - 9.2 * zoom)).toBeLessThanOrEqual(device);
+        expect(button.h).toBe(button.w);
+        expect((button.w * dpr) % 2).toBe(1);
+        for (const edge of [button.x, button.y]) expect(Number.isInteger(edge * dpr)).toBe(true);
+      }
+    }
+  }
 });
 
 it("scales the filter button, its room and the text padding with the zoom, as Excel does", () => {

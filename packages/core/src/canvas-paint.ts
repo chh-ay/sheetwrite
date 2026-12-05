@@ -119,19 +119,82 @@ export function filterButtonHitRect(cell: CellBox, zoom: number): CellBox {
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-/** Edge of a pivot item's +/- button, in CSS pixels at zoom 1: one indent step less a gap. */
-const EXPAND_BUTTON_SIZE = INDENT_STEP - 1;
+/** Room between a pivot item's +/- button and its label, in ems of the label's font. */
+const EXPAND_BUTTON_GAP_EM = 0.3;
+/** A font's digit height, in ems, where it cannot be measured. */
+const FALLBACK_CAP_EM = 0.7;
 
 /**
- * A pivot item's +/- button in its label cell at `zoom`: at the text's left
- * padding after `indent` levels, where the label would start, which the
- * button moves one level in, as in Excel.
+ * How a label's digits sit in its font: the font's size, the digits' height
+ * and the offset of their middle from the text's middle origin (the
+ * `"middle"` baseline the grid draws with), down positive. All in the
+ * font's own pixels.
  */
-export function pivotExpandButtonRect(cell: CellBox, indent: number, zoom: number): CellBox {
-  const size = Math.max(0, Math.min(EXPAND_BUTTON_SIZE * zoom, cell.h - 2 * zoom));
+export interface LabelGlyphs {
+  readonly fontPx: number;
+  readonly capHeight: number;
+  readonly capMiddle: number;
+}
+
+const label_glyphs = new Map<string, LabelGlyphs>();
+let glyph_context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+
+/**
+ * The digits of `font` as `LabelGlyphs`, measured once per font. Where no
+ * canvas measures them, the digits take 0.7 em centred on the origin.
+ */
+export function labelGlyphs(font: string): LabelGlyphs {
+  const known = label_glyphs.get(font);
+  if (known !== undefined) return known;
+  const font_px = Number.parseFloat(FONT_PX_RE.exec(font)?.[1] ?? "13");
+  glyph_context ??=
+    typeof OffscreenCanvas === "function"
+      ? new OffscreenCanvas(1, 1).getContext("2d")
+      : typeof document === "undefined"
+        ? null
+        : document.createElement("canvas").getContext("2d");
+  let glyphs: LabelGlyphs = { fontPx: font_px, capHeight: FALLBACK_CAP_EM * font_px, capMiddle: 0 };
+  if (glyph_context) {
+    glyph_context.font = font;
+    glyph_context.textBaseline = "middle";
+    const digits = glyph_context.measureText("0123456789");
+    const ascent = digits.actualBoundingBoxAscent;
+    const descent = digits.actualBoundingBoxDescent;
+    if (Number.isFinite(ascent) && Number.isFinite(descent) && ascent + descent > 0) {
+      glyphs = { fontPx: font_px, capHeight: ascent + descent, capMiddle: (descent - ascent) / 2 };
+    }
+  }
+  label_glyphs.set(font, glyphs);
+  return glyphs;
+}
+
+/**
+ * A pivot item's +/- button in its label cell, as Excel draws it: a square
+ * about the height of the label's digits, centred on them, ending
+ * `EXPAND_BUTTON_GAP_EM` before the label, which the button moves one indent
+ * level in from where `indent` levels put it. The label's text sits on the
+ * row's middle, as the grid draws it. Its edges and size land on device
+ * pixels (`dpr` per CSS pixel), its size an odd count so the sign's line
+ * runs through a pixel's middle. `glyphs` is the label font at the zoom.
+ */
+export function pivotExpandButtonRect(
+  cell: CellBox,
+  indent: number,
+  zoom: number,
+  glyphs: LabelGlyphs,
+  dpr = 1,
+): CellBox {
+  const snap = (value: number) => Math.round(value * dpr) / dpr;
+  const fit = Math.floor((cell.h - 2 * zoom) * dpr);
+  let device_size = Math.min(Math.round(glyphs.capHeight * dpr), fit);
+  if (device_size % 2 === 0) device_size -= 1;
+  const size = Math.max(0, device_size) / dpr;
+  const label = cell.x + (CELL_PAD + (indent + 1) * INDENT_STEP) * zoom;
+  const right = label - snap(EXPAND_BUTTON_GAP_EM * glyphs.fontPx);
+  const middle = cell.y + cell.h / 2 + glyphs.capMiddle;
   return {
-    x: cell.x + CELL_PAD * zoom + indent * INDENT_STEP * zoom,
-    y: cell.y + (cell.h - size) / 2,
+    x: snap(Math.max(cell.x + zoom, right - size)),
+    y: snap(middle - size / 2),
     w: size,
     h: size,
   };
@@ -141,8 +204,13 @@ export function pivotExpandButtonRect(cell: CellBox, indent: number, zoom: numbe
  * Where a pointer presses a pivot item's +/- button: the button grown to at
  * least `FILTER_BUTTON_HIT_WIDTH` square for touch, within the cell.
  */
-export function pivotExpandButtonHitRect(cell: CellBox, indent: number, zoom: number): CellBox {
-  const button = pivotExpandButtonRect(cell, indent, zoom);
+export function pivotExpandButtonHitRect(
+  cell: CellBox,
+  indent: number,
+  zoom: number,
+  glyphs: LabelGlyphs,
+): CellBox {
+  const button = pivotExpandButtonRect(cell, indent, zoom, glyphs);
   const half = Math.max(FILTER_BUTTON_HIT_WIDTH, button.w) / 2;
   const middle_x = button.x + button.w / 2;
   const middle_y = button.y + button.h / 2;

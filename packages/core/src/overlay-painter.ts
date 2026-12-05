@@ -1,5 +1,6 @@
 import {
   filterButtonRect,
+  labelGlyphs,
   pivotExpandButtonRect,
   fontFor,
   intersectingMerges,
@@ -1956,32 +1957,31 @@ export class OverlayPainter {
    */
   private paint_expand_buttons(frame: ButtonFrame): void {
     if (this.deps.sheet().kind === "dashboard") return;
-    const header = this.deps.theme().headerHeight;
+    const theme = this.deps.theme();
+    const header = theme.headerHeight;
+    const zoom = this.deps.zoom();
+    const dpr = window.devicePixelRatio || 1;
+    const glyphs = labelGlyphs(theme.font);
+    // An odd count of device pixels, as the box's size is, centres the sign.
+    const line_px = Math.max(1, Math.round(zoom * dpr));
+    const line = (line_px % 2 === 0 ? line_px - 1 : line_px) / dpr;
     for (const button of this.deps.pivotExpandButtons(frame.contentTop, frame.clientH)) {
       const row = this.deps.toViewRow(button.row);
       if (row === null) continue;
       const cell = this.deps.screenRect(row, button.col, frame.contentTop, frame.scrollLeft);
       if (cell.w <= 0 || cell.x >= frame.clientW || cell.y >= frame.clientH) continue;
       if (cell.x + cell.w <= 0 || cell.y < header) continue;
-      const rect = pivotExpandButtonRect(cell, button.indent, this.deps.zoom());
-      if (rect.x + rect.w > cell.x + cell.w) continue;
-      // The glyph's box spans 16 of its 24 units, so it draws half as large
-      // again around the button for the box to fill it.
-      const size = rect.w * 1.5;
-      const inset = (size - rect.w) / 2;
-      const glyph = this.acquire_rect(
-        rect.x - inset,
-        rect.y - inset,
-        size,
-        size,
-        "",
-        "transparent",
-      );
-      glyph.className = "sheetwrite-icon sheetwrite-pivot-expand-button";
-      glyph.style.outlineStyle = "none";
-      glyph.style.setProperty("--sheetwrite-icon-size", `${size}px`);
-      glyph.dataset.icon = button.collapsed ? "pivotExpand" : "pivotCollapse";
-      checkStylePart(glyph, "icons", "The +/- buttons");
+      const rect = pivotExpandButtonRect(cell, button.indent, zoom, glyphs, dpr);
+      if (rect.w <= 0 || rect.x + rect.w > cell.x + cell.w) continue;
+      // Drawn as a box with a one-device-pixel line (more as the zoom grows),
+      // so its edges and sign stay crisp, as Excel's do.
+      const box = this.acquire_rect(rect.x, rect.y, rect.w, rect.h, "", "transparent");
+      box.className = "sheetwrite-pivot-expand-button";
+      box.style.outlineStyle = "none";
+      box.style.setProperty("--sheetwrite-expand-line", `${line}px`);
+      // The glyph it shows: Excel's + on a collapsed item, - on an expanded one.
+      box.dataset.icon = button.collapsed ? "pivotExpand" : "pivotCollapse";
+      checkStylePart(box, "context-menu", "The +/- buttons");
     }
   }
 
@@ -2140,6 +2140,7 @@ export class OverlayPainter {
     el.removeAttribute("data-pivot");
     el.removeAttribute("data-icon");
     el.style.removeProperty("--sheetwrite-icon-size");
+    el.style.removeProperty("--sheetwrite-expand-line");
     el.textContent = "";
     el.removeAttribute("data-sheetwrite-presence");
     el.removeAttribute("data-sheetwrite-flash");

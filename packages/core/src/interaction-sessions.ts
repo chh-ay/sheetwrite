@@ -3,6 +3,7 @@ import {
   cellAlign,
   cellPadding,
   filterButtonHitRect,
+  labelGlyphs,
   pivotExpandButtonHitRect,
   filterTextRight,
   fontFor,
@@ -2559,6 +2560,7 @@ export class InteractionSessions {
       ),
       button.indent,
       this.deps.zoom(),
+      labelGlyphs(this.deps.theme().font),
     );
     if (x < hit.x || x > hit.x + hit.w || y < hit.y || y > hit.y + hit.h) return false;
     this.deps.selection().selectCell(cell.row, cell.col);
