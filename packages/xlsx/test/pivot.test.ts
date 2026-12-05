@@ -197,7 +197,7 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
-  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, blank or logical filters, and label and value filters", async () => {
+  it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, +/- Buttons, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
       anchor: { row: 2, col: 1 },
@@ -229,6 +229,7 @@ describe("XLSX pivot tables", () => {
       subtotals: false,
       layout: "tabular",
       enableShowDetails: false,
+      showExpandButtons: false,
       style: { name: "PivotStyleMedium9", rowHeaders: false, bandedRows: true },
     });
     const saved = await toXlsxWorkbook(authored([pivot]));

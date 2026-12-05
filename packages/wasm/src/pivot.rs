@@ -19,6 +19,7 @@
 //! [`crate::eval::analysis::grouping`], which `GROUPBY` and `PIVOTBY` share.
 //! The output's report layout is in [`layout`].
 
+mod cell_path;
 mod layout;
 
 use std::borrow::Cow;
@@ -49,6 +50,7 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 /// `CALC_FIELD_BASE + c` shows calculated field `c`.
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
+pub(crate) use cell_path::{CellArea, CellPath};
 use layout::{page_words, report_filters};
 pub(crate) use layout::{Collapsed, ItemName, LevelOptions, OutputOptions, PivotLayout};
 

@@ -119,6 +119,40 @@ export function filterButtonHitRect(cell: CellBox, zoom: number): CellBox {
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
+/** Edge of a pivot item's +/- button, in CSS pixels at zoom 1: one indent step less a gap. */
+const EXPAND_BUTTON_SIZE = INDENT_STEP - 1;
+
+/**
+ * A pivot item's +/- button in its label cell at `zoom`: at the text's left
+ * padding after `indent` levels, where the label would start, which the
+ * button moves one level in, as in Excel.
+ */
+export function pivotExpandButtonRect(cell: CellBox, indent: number, zoom: number): CellBox {
+  const size = Math.max(0, Math.min(EXPAND_BUTTON_SIZE * zoom, cell.h - 2 * zoom));
+  return {
+    x: cell.x + CELL_PAD * zoom + indent * INDENT_STEP * zoom,
+    y: cell.y + (cell.h - size) / 2,
+    w: size,
+    h: size,
+  };
+}
+
+/**
+ * Where a pointer presses a pivot item's +/- button: the button grown to at
+ * least `FILTER_BUTTON_HIT_WIDTH` square for touch, within the cell.
+ */
+export function pivotExpandButtonHitRect(cell: CellBox, indent: number, zoom: number): CellBox {
+  const button = pivotExpandButtonRect(cell, indent, zoom);
+  const half = Math.max(FILTER_BUTTON_HIT_WIDTH, button.w) / 2;
+  const middle_x = button.x + button.w / 2;
+  const middle_y = button.y + button.h / 2;
+  const left = Math.max(cell.x, middle_x - half);
+  const top = Math.max(cell.y, middle_y - half);
+  const right = Math.min(cell.x + cell.w, middle_x + half);
+  const bottom = Math.min(cell.y + cell.h, middle_y + half);
+  return { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
+}
+
 /**
  * Where an AutoFilter header cell's text box ends at `zoom`:
  * `FILTER_TEXT_GAP` before the filter button, as Excel keeps header text clear

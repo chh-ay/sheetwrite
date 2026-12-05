@@ -433,6 +433,22 @@
   --sheetwrite-icon-x: -15;
   --sheetwrite-icon-y: -9;
 }
+.sheetwrite-icon[data-icon="pivotExpand"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotCollapse"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotExpandField"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotCollapseField"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -9;
+}
 .sheetwrite-icon[data-icon="chart"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -10.5;

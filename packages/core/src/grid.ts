@@ -102,11 +102,12 @@ import {
   pivotDoubleClickAt,
   pivotEntryAt,
   pivotReferenceAt,
+  pivotToggleItemAt,
   showChartElements,
   showFormatChart,
   showPivotFields,
 } from "./panels/panel-loader.js";
-import type { PivotFieldButton } from "./pivot-buttons.js";
+import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { registerPivotDialogs } from "./pivot-dialog-host.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
@@ -1462,6 +1463,15 @@ export class GridImpl implements Grid {
           ) ?? null
         );
       },
+      pivotExpandButtonAt: (row, col) => {
+        const data_row = this.to_data_row(row);
+        return (
+          storeEngine(this.store)
+            ?.pivotExpandButtons(this.active_sheet, { start: data_row, end: data_row + 1 })
+            .find((button) => button.col === col) ?? null
+        );
+      },
+      togglePivotItem: (cell) => pivotToggleItemAt(this, cell),
       openPivotDropdown: (button) =>
         this.with_filter_menu(
           () => import("./pivot-dropdown.js"),
@@ -1623,6 +1633,7 @@ export class GridImpl implements Grid {
       geometryVersion: () => this.read_windows.geometryVersion,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
       pivotButtons: () => this.pivot_field_buttons(),
+      pivotExpandButtons: (content_top, height) => this.pivot_expand_buttons(content_top, height),
       scheduleRender: () => this.schedule_render(),
     });
 
@@ -4290,6 +4301,30 @@ export class GridImpl implements Grid {
       alert: (title, message) => this.alert(title, message),
     };
     return this.auto_filter_host;
+  }
+
+  /**
+   * The +/- buttons of the active sheet's pivots in the rows a viewport
+   * `height` tall from content offset `content_top` shows, frozen rows
+   * included. A sorted or filtered view reads the span of data rows it shows.
+   */
+  private pivot_expand_buttons(content_top: number, height: number): PivotExpandButton[] {
+    const engine = storeEngine(this.store);
+    if (engine === null || !this.sheet().pivots?.length) return [];
+    const count = this.geometry.rowCount;
+    const frozen = this.geometry.frozenRowCount();
+    const first = this.geometry.rowAtOffset(Math.max(0, content_top));
+    const last = Math.min(count - 1, this.geometry.rowAtOffset(content_top + height));
+    let start = Number.POSITIVE_INFINITY;
+    let end = 0;
+    const take = (view_row: number): void => {
+      const data_row = this.to_data_row(view_row);
+      start = Math.min(start, data_row);
+      end = Math.max(end, data_row + 1);
+    };
+    for (let row = 0; row < Math.min(frozen, count); row++) take(row);
+    for (let row = Math.max(first, frozen); row <= last; row++) take(row);
+    return end > start ? engine.pivotExpandButtons(this.active_sheet, { start, end }) : [];
   }
 
   /** Excel's field buttons in the headers of the active sheet's pivots. */
