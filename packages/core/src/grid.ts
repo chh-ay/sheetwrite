@@ -76,7 +76,12 @@ import {
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogCode, registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
+import {
+  registerConditionalPreview,
+  registerDialogCode,
+  registerDialogHost,
+  registerTableCommands,
+} from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -1305,6 +1310,11 @@ export class GridImpl implements Grid {
       fields: () => import("./dialog-fields.js"),
       formatCells: () => import("./format-cells.js"),
     });
+    registerConditionalPreview(this, (rule) => {
+      storeEngine(this.store)?.setConditionalPreview(rule);
+      this.read_windows.invalidateData();
+      this.schedule_render();
+    });
     registerTableCommands(this, {
       resize: (table) =>
         this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
@@ -1322,6 +1332,11 @@ export class GridImpl implements Grid {
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
+      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, [], join),
+      revertLast: (join) => {
+        if (!this.read_only) this.document.revert(join);
+        this.queue_command_state_change();
+      },
     });
     // The pivot dialogs load as the grid's own chunk, as Format Cells does.
     registerPivotDialogs(this, {
@@ -1332,6 +1347,10 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, sheet, id, index);
           },
         ),
+      fieldSettings: (sheet, id, field) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSettings: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, field);
+        }),
       options: (sheet, id) =>
         this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
           if (!this.lifetime.closed) void open(this, sheet, id);

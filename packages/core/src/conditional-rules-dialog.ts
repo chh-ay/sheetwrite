@@ -56,6 +56,8 @@ export interface RulesDialogContext {
   rules(): readonly ConditionalFormatRule[];
   /** Replace the sheet's rules, as one undo step. */
   commit(rules: readonly ConditionalFormatRule[]): void;
+  /** Show `rule` on the sheet, first in priority, without committing it; null stops. */
+  preview(rule: ConditionalFormatRule | null): void;
 }
 
 /** Excel's rule types, in the order of Select a Rule Type. */
@@ -841,6 +843,8 @@ interface EditedRule {
 /**
  * Open New Formatting Rule (or Edit Formatting Rule with `title`) on `type`,
  * starting from `start`. Formulas show written for `frame`'s active cell.
+ * While it is open, `show_on_sheet` gets the rule as it stands on every
+ * edit, or null while it is not valid, and null when it closes.
  */
 async function rule_editor(
   host: DialogHost,
@@ -848,6 +852,7 @@ async function rule_editor(
   type: RuleType,
   start: EditedRule,
   frame: FormulaFrame,
+  show_on_sheet: (edited: EditedRule | null) => void,
 ): Promise<EditedRule | null> {
   const body = document.createElement("div");
   body.className = "sheetwrite-rule-editor";
@@ -875,11 +880,14 @@ async function rule_editor(
       show();
     },
   );
+  let open = true;
   const refresh_preview = (): void => {
     const when = panel.read();
     preview_slot.replaceChildren(
       rulePicture(typeof when === "string" ? { kind: "noBlanks" } : when, style),
     );
+    if (!open) return;
+    show_on_sheet(typeof when === "string" ? null : { when, style: panel.styled() ? style : {} });
   };
   function show(): void {
     description.replaceChildren(panel.element);
@@ -892,6 +900,8 @@ async function rule_editor(
   heading.textContent = "Edit the Rule Description:";
   body.append(types.element, heading, description, preview, error);
   show();
+  // Text boxes send `input` on each key; a checkbox may send only `change`.
+  description.addEventListener("input", refresh_preview);
   description.addEventListener("change", refresh_preview);
 
   const closers = new Set<() => void>();
@@ -929,9 +939,24 @@ async function rule_editor(
       return true;
     },
   });
-  const answer = await dialog.result;
-  for (const close of closers) close();
-  return answer === "ok" ? result : null;
+  try {
+    return (await dialog.result) === "ok" ? result : null;
+  } finally {
+    open = false;
+    for (const close of closers) close();
+    show_on_sheet(null);
+  }
+}
+
+/** `edited` over the selection's areas: a new rule's Applies to. */
+function over_selection(context: RulesDialogContext, edited: EditedRule): ConditionalFormatRule {
+  const [first, ...rest] = context.selection;
+  return {
+    range: first,
+    ...(rest.length > 0 ? { ranges: rest } : {}),
+    when: edited.when,
+    style: edited.style,
+  };
 }
 
 let editor_count = 0;
@@ -955,23 +980,17 @@ export async function newRuleCommand(
   values: ValuesStyle = "scale2",
 ): Promise<void> {
   await load_ui(context.code);
-  const [first, ...rest] = context.selection;
-  const frame = formula_frame(anchor_of(first), context.active);
+  const frame = formula_frame(anchor_of(context.selection[0]), context.active);
   const edited = await rule_editor(
     context.host,
     "New Formatting Rule",
     type,
     { when: default_values_rule(values), style: {} },
     frame,
+    (shown) => context.preview(shown && over_selection(context, shown)),
   );
   if (edited === null) return;
-  const rule: ConditionalFormatRule = {
-    range: first,
-    ...(rest.length > 0 ? { ranges: rest } : {}),
-    when: edited.when,
-    style: edited.style,
-  };
-  context.commit([rule, ...context.rules()]);
+  context.commit([over_selection(context, edited), ...context.rules()]);
 }
 
 // --- Conditional Formatting Rules Manager -------------------------------------------------
@@ -1155,23 +1174,16 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
     nestedDialogHost(context.host, closers, () => focus.focus());
 
   new_rule.addEventListener("click", () => {
-    const [first, ...rest] = context.selection;
     void rule_editor(
       inner(new_rule),
       "New Formatting Rule",
       "values",
       { when: default_values_rule("scale2"), style: {} },
-      formula_frame(anchor_of(first), context.active),
+      formula_frame(anchor_of(context.selection[0]), context.active),
+      (shown) => context.preview(shown && over_selection(context, shown)),
     ).then((edited) => {
       if (edited === null) return;
-      const entry = {
-        rule: {
-          range: first,
-          ...(rest.length > 0 ? { ranges: rest } : {}),
-          when: edited.when,
-          style: edited.style,
-        },
-      };
+      const entry = { rule: over_selection(context, edited) };
       entries.unshift(entry);
       selected = entry;
       dirty = true;
@@ -1188,6 +1200,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
       rule_type(entry.rule.when),
       { when: entry.rule.when, style: entry.rule.style },
       frame_of(entry.rule),
+      (shown) => context.preview(shown && { ...entry.rule, ...shown }),
     );
     if (edited === null) return;
     entry.rule = { ...entry.rule, when: edited.when, style: edited.style };
