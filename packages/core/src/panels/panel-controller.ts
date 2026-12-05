@@ -18,6 +18,7 @@ import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
 import type { ContextMenuItem, Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
+import type { SheetSlicer } from "../types/slicer.js";
 import { visibleCellsOf } from "../visible-cells.js";
 import { openChartElements } from "./chart-elements.js";
 import {
@@ -54,6 +55,11 @@ import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
 import { slicerPanel } from "./slicer-panel.js";
+import {
+  insertSlicerPanel,
+  reportConnectionsPanel,
+  slicerSettingsPanel,
+} from "./worksheet-slicer-panel.js";
 
 /** What the open panel shows, so selection changes can switch or close it. */
 type OpenPanel =
@@ -230,11 +236,33 @@ export function openDataModelPanel(grid: Grid): void {
   });
 }
 
-/** Insert › Filters › Slicer: the Insert Slicers list for the active dashboard. */
-export function openSlicerPanel(grid: Grid): void {
+/**
+ * Insert › Filters › Slicer: the Insert Slicers list for the active
+ * dashboard, or the fields of the PivotTable at the active cell on a
+ * worksheet; Insert › Filters › Timeline: its date fields.
+ */
+export function openSlicerPanel(grid: Grid, kind: SheetSlicer["kind"] = "slicer"): void {
+  const panel = isDashboard(
+    grid.store.getWorkbook().sheets.find((sheet) => sheet.id === grid.getActiveSheet()),
+  )
+    ? slicerPanel(grid, grid.getActiveSheet())
+    : insertSlicerPanel(grid, kind);
+  open_slicer_panel(grid, panel);
+}
+
+/** The Slicer and Timeline tabs' Report Connections. */
+export function openReportConnections(grid: Grid, slicer: SheetSlicer): void {
+  open_slicer_panel(grid, reportConnectionsPanel(grid, slicer));
+}
+
+/** The Slicer tab's Slicer Settings. */
+export function openSlicerSettings(grid: Grid, slicer: SheetSlicer): void {
+  open_slicer_panel(grid, slicerSettingsPanel(grid, slicer));
+}
+
+function open_slicer_panel(grid: Grid, panel: GridPanel): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "slicer" };
-  const panel = slicerPanel(grid, grid.getActiveSheet());
   grid.openPanel({ ...panel, render: (body) => track_open(state, open, panel.render(body)) });
 }
 

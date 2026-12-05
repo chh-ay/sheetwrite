@@ -18,6 +18,7 @@ import type { DataModel, Measure, TableRelationship } from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
+import type { SheetSlicer } from "./slicer.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableXmlElement } from "./table.js";
 
 /** Stable reason codes returned by worksheet-name validation. */
@@ -156,6 +157,8 @@ export interface Sheet {
 
   /** Pivot tables anchored on this sheet; IDs are unique in the workbook. */
   pivots?: PivotDefinition[];
+  /** Slicers and timelines anchored on this sheet; IDs are unique in the workbook. */
+  slicers?: SheetSlicer[];
 }
 
 /** One key of a multi-column sort, applied in array order (first = primary). */
@@ -679,6 +682,8 @@ export interface SheetSnapshot {
   charts?: ChartDefinition[];
   /** Pivot tables anchored on this sheet. */
   pivots?: PivotDefinition[];
+  /** Slicers and timelines anchored on this sheet. */
+  slicers?: SheetSlicer[];
   /** The sheet's non-empty cells, in rectangular blocks. */
   cells: CellBlock[];
 }
@@ -927,6 +932,10 @@ export type DocumentOp =
   /** Insert or replace the pivot with `pivot.id` on `sheet`. */
   | { op: "setPivot"; sheet: SheetId; pivot: PivotDefinition }
   | { op: "removePivot"; sheet: SheetId; id: string }
+
+  /** Insert or replace the slicer or timeline with `slicer.id` on `sheet`. */
+  | { op: "setSlicer"; sheet: SheetId; slicer: SheetSlicer }
+  | { op: "removeSlicer"; sheet: SheetId; id: string }
 
   /** Insert or replace the item with `item.id` on the dashboard `sheet`. */
   | { op: "setDashboardItem"; sheet: SheetId; item: DashboardItem }
