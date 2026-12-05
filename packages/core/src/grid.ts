@@ -32,7 +32,7 @@ import {
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
-import { chartsInstalled } from "./chart-backend.js";
+import { chartsInstalled } from "./chart-renderer.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";

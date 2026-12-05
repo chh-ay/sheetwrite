@@ -1,5 +1,5 @@
-import { chartsInstalled, createChartRenderer } from "./chart-backend.js";
 import { CHART_KIND_LABELS } from "./chart-definition.js";
+import { chartsInstalled, createChartRenderer } from "./chart-renderer.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
 import { checkStylePart } from "./style-parts.js";

@@ -5,8 +5,8 @@
 // dialogs are a chunk of their own (panels/pivot-dialogs.ts), loaded on the
 // first command that opens one.
 
-import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
+import { chartsInstalled } from "../chart-renderer.js";
 import {
   loadPanels,
   pivotFieldListShown,

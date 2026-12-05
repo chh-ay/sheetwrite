@@ -5,7 +5,7 @@
 // or a cell selected in a pivot's output. A grid that never does any of
 // these never fetches it.
 
-import { chartsInstalled } from "../chart-backend.js";
+import { chartsInstalled } from "../chart-renderer.js";
 import { Scope } from "../scope.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";

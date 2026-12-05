@@ -3,7 +3,6 @@
 // `grid.setChart`, so one undo step; `chart-design.ts` holds what it sets.
 // The tab comes with the charts add-on, as the chart panel does.
 
-import { chartsInstalled } from "../chart-backend.js";
 import { CHART_PALETTES } from "../chart-definition.js";
 import {
   applyChartColors,
@@ -16,6 +15,7 @@ import {
   setChartElement,
 } from "../chart-design.js";
 import { chartPaletteCss } from "../chart-palette.js";
+import { chartsInstalled } from "../chart-renderer.js";
 import type { ChartDefinition, ChartLabelPosition } from "../types/chart.js";
 import type { Grid } from "../types/grid.js";
 import type { RibbonGallerySpec, RibbonMenuItem, RibbonTabSpec } from "./command-spec.js";

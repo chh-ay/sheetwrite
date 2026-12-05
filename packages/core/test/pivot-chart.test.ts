@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { setChartRendererFactory } from "../src/chart-backend.js";
+import { setChartRendererFactory } from "../src/chart-renderer.js";
 import {
   type ChartDefinition,
   type ChartSeriesView,
