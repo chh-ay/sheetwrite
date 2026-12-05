@@ -140,8 +140,8 @@ describe("Analyze › Select", () => {
     rows: 5,
     cols: 4,
     headerRows: 2,
-    pageRows: 0,
     labelCols: 1,
+    pageRows: 0,
     cells: [],
   };
   const box = (r0: number, c0: number, r1: number, c1: number) => ({
