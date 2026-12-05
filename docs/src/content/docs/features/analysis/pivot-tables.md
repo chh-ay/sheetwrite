@@ -142,11 +142,10 @@ each with a checkbox, above the **Filters**, **Columns**, **Rows** and
   Labels**, **Add to Column Labels**, **Add to Values**, **Field Settings…**)
   or of an area entry (**Move Up**, **Move Down**, **Move to Beginning**,
   **Move to End**, **Move to …**, **Remove Field**).
-- **Field Settings…** of a row or column field sets its sort order, and that
-  of a filter picks the values it shows. **Value Field Settings…** of a value
-  field sets its custom name, its aggregation and the number format of its
-  value cells: a category (Number, Currency, Percentage, Scientific) or a
-  custom format code. A new value field shows General, as in Excel.
+- **Field Settings…** of a row or column field in the panel sets its sort
+  order, and that of a filter picks the values it shows. **Value Field
+  Settings…** of a value field opens Excel's dialog; see
+  [The PivotTable Analyze and Design tabs](#the-pivottable-analyze-and-design-tabs).
 - Each change is one undo step. Select a cell in a pivot's output to open its
   PivotTable Fields panel again. Hosts can do the same with
   `grid.actions.showPivotFields()`.
@@ -232,9 +231,41 @@ commands instead of the cell commands
 current: it recomputes as its source changes. On a pivot that shows output a
 file saved, it replaces that output with the computed one.
 
+## The PivotTable Analyze and Design tabs
+
+While the active cell is in a pivot, the ribbon shows Excel's contextual
+**PivotTable Analyze** and **Design** tabs. Each command is one undo step
+([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)).
+
+- **Analyze › Field Settings**, or a double-click on a caption, opens
+  **Value Field Settings** for a value field and **Field Settings** for a row
+  or column field.
+- **Value Field Settings** sets the **Custom Name**; **Summarize Values By**
+  (Sum, Count, Average, Max, Min, Product, Count Numbers, StdDev, StdDevp,
+  Var, Varp); **Show Values As**, with the **Base field** and **Base item**
+  that a calculation such as **% Of** or **Difference From** needs; and the
+  **Number Format**.
+- **Field Settings** sets the **Custom Name**, refusing another field's name
+  as Excel does; **Subtotals** (**Automatic** or **None**); and on **Layout &
+  Print**, outline form (with or without compact form, subtotals at the top
+  of each group or the bottom) or tabular form, **Repeat item labels**,
+  **Insert blank line after each item label** and **Insert page break after
+  each item**. These settings override the pivot-wide ones for that field.
+- **Analyze › Options** opens **PivotTable Options**: the name; on **Layout
+  & Format**, the compact form indent, **For error values show**, **For
+  empty cells show**, **Autofit column widths on update** and **Preserve
+  cell formatting on update**; the grand totals; **Display field captions
+  and filter drop downs**; and **Enable show details**.
+- **Analyze › Field Headers** shows or hides the **Row Labels** and field
+  captions over the labels.
+- **Design › Subtotals**, **Grand Totals**, **Report Layout** (compact,
+  outline or tabular form; **Repeat All Item Labels** or **Do Not Repeat
+  Item Labels**) and **Blank Rows** apply to every field, replacing what
+  Field Settings set for single fields, as in Excel.
+
 ## Styles
 
-The PivotTable Fields panel needs `@sheetwrite/core/styles/panels.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+The PivotTable Fields panel needs `@sheetwrite/core/styles/panels.css`, and the pivot dialogs `@sheetwrite/core/styles/pivot-dialogs.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Define a pivot
 

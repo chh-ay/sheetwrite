@@ -1321,6 +1321,11 @@ export class GridImpl implements Grid {
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
+      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, [], join),
+      revertLast: (join) => {
+        if (!this.read_only) this.document.revert(join);
+        this.queue_command_state_change();
+      },
     });
     // The pivot dialogs load as the grid's own chunk, as Format Cells does.
     registerPivotDialogs(this, {
@@ -1331,6 +1336,10 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, sheet, id, index);
           },
         ),
+      fieldSettings: (sheet, id, field) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSettings: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, field);
+        }),
       options: (sheet, id) =>
         this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
           if (!this.lifetime.closed) void open(this, sheet, id);
