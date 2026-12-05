@@ -2,4 +2,4 @@
 "@sheetwrite/wasm": patch
 ---
 
-Recalculation is faster again on Safari and other JavaScriptCore hosts: the evaluator routes function calls outside the function that every cell reference, number and operator passes through, which the analysis functions in the engine had made 3–7% slower.
+Recalculation is faster again on Safari and other JavaScriptCore hosts. Since every function computes by default, recalculation there was 3–8% slower, though no formula's path had changed. The evaluator now routes function calls outside the function that every cell reference, number and operator passes through.
