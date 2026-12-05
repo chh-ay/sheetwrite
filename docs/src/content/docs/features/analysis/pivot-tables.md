@@ -475,7 +475,8 @@ in Excel); **Subtotals** **Automatic** or **None**; and on **Layout & Print**,
 outline form (with or without compact form, and subtotals at the top or the
 bottom of each group) or tabular form, **Repeat item labels**, **Insert blank
 line after each item label** and **Insert page break after each item**. A key
-that an entry sets wins over the pivot's.
+that an entry sets wins over the pivot's. An entry's `itemOrder` is the
+field's manual item order (see [Move an item](#right-click-double-click-and-type-in-a-pivot)).
 
 ```ts prelude="core" partial="requires a source with Region (0), Product (1) and Revenue (2)" title="Tabular form with repeated labels and a blank line after each region"
 grid.setPivot({
@@ -583,14 +584,24 @@ commands instead of the cell commands
   collapsed item shows one row (or column) with its totals. The choices are
   saved as the definition's `collapsed` entries. Set `showExpandButtons:
   false` (Excel's **+/- Buttons**, OOXML `showDrill`) to hide the buttons.
+- **Show Detail**: **Expand**, or a double-click, on an item of the innermost
+  field opens Excel's **Show Detail** dialog, which lists the fields on
+  neither axis. The chosen field becomes the axis's innermost field, shown
+  under that item only; the field's other items stay collapsed. A pivot
+  without values has no detail to show.
 - **Type** over a caption or a label to rename it in place, as Excel does
   ([Rename a field or item](https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart)):
   a value field's caption, such as **Sum of Revenue**, takes a custom name,
-  but not a source field's name; an item's label takes a name unique in its
-  field (`itemNames`), and empty text gives the item its value back; an
-  outline or tabular field caption renames the field; **Row Labels** and
+  but not a source field's name; an item's label takes a name (`itemNames`),
+  and empty text gives the item its value back; an outline or tabular field
+  caption renames the field; **Row Labels** and
   **Column Labels** take `rowHeaderCaption` and `columnHeaderCaption`.
   Values and totals cannot be changed.
+- **Move an item** by typing the name of another item of the same field over
+  a label, as Excel does: that item takes the label's place and the items
+  between shift by one. The field's order becomes manual, saved as its
+  `itemOrder` in `fields` (OOXML: the field's item order without a
+  `sortType`), until a sort replaces it.
 - While entering a formula, **point** at a pivot value to insert
   `GETPIVOTDATA(...)` for it, as Excel's **Generate GetPivotData** does. Set
   `generateGetPivotData: false` in the grid's config to insert the plain cell
@@ -762,15 +773,8 @@ The header dropdowns differ too:
 - **Date Filters** offers Equals, Before, After and Between, not Excel's
   periods such as This Month or Next Quarter.
 
-In-grid editing differs in two places:
-
-- Typing the name of another item of the same field over a label is
-  refused. Excel moves that item to the label's place instead.
-- **Expand** on an item of the innermost field is unavailable. Excel opens
-  **Show Detail** there to add an inner field.
-
 A pivot keeps no items that its source no longer holds, so Excel's **Show
-items with no data** and a manual item order are not available.
+items with no data** is not available.
 
 ## Snapshots and collaboration
 

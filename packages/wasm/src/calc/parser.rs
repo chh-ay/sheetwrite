@@ -198,23 +198,34 @@ impl<'a> Parser<'a, '_> {
         Ok(left)
     }
 
+    /// An operand and its suffixes: argument lists that call it, then `%`.
+    /// Each suffix branch takes the operand whole, so an operand with no
+    /// suffix, almost every one, is returned as `unary_at` built it.
     fn postfix_at(&mut self, depth: usize) -> Result<Ast, String> {
-        let mut value = self.unary_at(depth)?;
-        #[cfg(feature = "analysis")]
-        if matches!(self.peek(), Some(Tok::LParen)) {
-            value = self.called_value_family(value, depth)?;
+        let value = self.unary_at(depth)?;
+        match self.peek() {
+            Some(Tok::Op('%')) => Ok(self.percent_suffix(value)),
+            #[cfg(feature = "analysis")]
+            Some(Tok::LParen) => self.called_value_family(value, depth),
+            _ => Ok(value),
         }
+    }
+
+    /// `value` and the `%` signs after it.
+    #[cold]
+    fn percent_suffix(&mut self, mut value: Ast) -> Ast {
         while matches!(self.peek(), Some(Tok::Op('%'))) {
             let _ = self.next();
             value = Ast::percent(Box::new(value));
         }
-        Ok(value)
+        value
     }
 
     /// `value` called with the argument lists after it, as in
-    /// `LAMBDA(x,x+1)(2)`. Out of line: almost no formula calls a value, and
-    /// every operand of every formula passes here. The suffix keeps wasm-opt
-    /// from inlining it back (`--no-inline=*_family` in Cargo.toml).
+    /// `LAMBDA(x,x+1)(2)`, then the `%` signs after the calls. Out of line:
+    /// almost no formula calls a value, and every operand of every formula
+    /// passes `postfix_at`. The suffix keeps wasm-opt from inlining it back
+    /// (`--no-inline=*_family` in Cargo.toml).
     #[cfg(feature = "analysis")]
     #[cold]
     #[inline(never)]
@@ -242,7 +253,7 @@ impl<'a> Parser<'a, '_> {
                 args: args.into(),
             }));
         }
-        Ok(value)
+        Ok(self.percent_suffix(value))
     }
 
     fn unary_at(&mut self, depth: usize) -> Result<Ast, String> {

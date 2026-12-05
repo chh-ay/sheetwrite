@@ -23,6 +23,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts"],
   "mutation-policy.ts": [
     "../error-text.ts",
+    // What each operation edits, shared with rebasing, history and the grid.
+    "../operation-facts.ts",
     "../restore-block.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",

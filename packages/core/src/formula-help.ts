@@ -23,6 +23,7 @@ import { formulaEntry, formulaTokens } from "./formula-syntax.js";
 import { storeFunctions } from "./functions/registry.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
+import { listStep } from "./list-step.js";
 import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { FormulaPreview, FormulaPreviewValue } from "./store/formula-preview-result.js";
@@ -540,7 +541,7 @@ export class FormulaHelp {
       case "ArrowDown":
       case "ArrowUp":
         event.preventDefault();
-        this.move(event.key === "ArrowDown" ? 1 : -1);
+        this.move(event.key);
         return true;
       case "Tab":
         // A ghost takes Tab until the user moves in the list: the list's entry is theirs then.
@@ -810,11 +811,13 @@ export class FormulaHelp {
     this.render_active();
   }
 
-  private move(delta: number): void {
-    const count = this.completion?.matches.length ?? 0;
-    if (count === 0) return;
+  private move(key: string): void {
+    const next = listStep(key, this.active_index, this.completion?.matches.length ?? 0, {
+      wrap: true,
+    });
+    if (next === null) return;
 
-    this.active_index = (this.active_index + delta + count) % count;
+    this.active_index = next;
     this.render_active();
     this.show_guide();
   }

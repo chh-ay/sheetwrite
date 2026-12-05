@@ -358,6 +358,16 @@ as before, but a dashboard sheet shows no items and the ribbon and toolbar
 have no Dashboard group. A custom toolbar item `{ action: "newDashboard" }`
 shows only with the add-on.
 
+## Chart commands come with the charts add-on
+
+**Insert › Chart**, **PivotChart**, the **Chart Design** tab, the chart panel,
+and a chart's **Edit chart**, **Format Chart Area…** and **Chart Elements** now
+show only once `chartsAddon()` from `@sheetwrite/charts` is installed. In 0.7
+they showed in every grid, and without the add-on a new chart was a frame with
+its title. Charts in a document are unchanged without the add-on: they are
+kept, saved, synchronized and exported, show as frames with their titles, and
+can be deleted. An app that installs the add-on needs no change.
+
 ## Errors carry stable message ids
 
 A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as

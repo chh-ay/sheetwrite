@@ -5,6 +5,13 @@
 import { isPlainRecord, ownValue } from "./plain-data.js";
 import type { DataModel, Measure, TableColumnRef, TableRelationship } from "./types/data-model.js";
 import type { Sheet } from "./types/document.js";
+import {
+  boundedText,
+  type DocumentValidationError,
+  invalid,
+  recordAt,
+  type ValidationIssueSink,
+} from "./validation-schema.js";
 
 /** Most relationships one workbook may hold. */
 const MAX_RELATIONSHIPS = 1_024;
@@ -17,35 +24,20 @@ const MAX_MEASURES = 1_024;
 /** Longest measure formula; matches the cell formula bound. */
 const MAX_MEASURE_FORMULA_LENGTH = 8_192;
 
-/** Path-qualified data-model problem; structurally a `DocumentValidationError`. */
-export interface DataModelIssue {
-  path: string;
-  code: "invalid-value" | "duplicate-id" | "missing-reference" | "resource-limit";
-  message: string;
-}
-
-/** Where checks append issues; a `DocumentValidationError[]` qualifies. */
-export interface DataModelIssueSink {
-  push(...issues: DataModelIssue[]): number;
-}
-
-function is_bounded_id(value: unknown, max: number): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= max;
-}
-
-function validate_column_ref_shape(value: unknown, path: string, issues: DataModelIssueSink): void {
-  if (!isPlainRecord(value)) {
-    issues.push({ path, code: "invalid-value", message: `${path} must be an object` });
-    return;
-  }
-
+function validate_column_ref_shape(
+  value: unknown,
+  path: string,
+  issues: ValidationIssueSink,
+): void {
+  const ref = recordAt(value, path, issues);
+  if (!ref) return;
   for (const key of ["table", "column"]) {
-    if (!is_bounded_id(ownValue(value, key), MAX_REFERENCE_ID_LENGTH)) {
-      issues.push({
-        path: `${path}.${key}`,
-        code: "invalid-value",
-        message: `${key} must be a non-empty string of at most ${MAX_REFERENCE_ID_LENGTH}`,
-      });
+    if (!boundedText(ownValue(ref, key), MAX_REFERENCE_ID_LENGTH)) {
+      invalid(
+        issues,
+        `${path}.${key}`,
+        `${key} must be a non-empty string of at most ${MAX_REFERENCE_ID_LENGTH}`,
+      );
     }
   }
 }
@@ -54,19 +46,19 @@ function validate_column_ref_shape(value: unknown, path: string, issues: DataMod
 export function validateRelationshipShape(
   value: unknown,
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
-    issues.push({ path, code: "invalid-value", message: "Relationship must be an object" });
+    invalid(issues, path, "Relationship must be an object");
     return;
   }
 
-  if (!is_bounded_id(ownValue(value, "id"), MAX_RELATIONSHIP_ID_LENGTH)) {
-    issues.push({
-      path: `${path}.id`,
-      code: "invalid-value",
-      message: `id must be a non-empty string of at most ${MAX_RELATIONSHIP_ID_LENGTH}`,
-    });
+  if (!boundedText(ownValue(value, "id"), MAX_RELATIONSHIP_ID_LENGTH)) {
+    invalid(
+      issues,
+      `${path}.id`,
+      `id must be a non-empty string of at most ${MAX_RELATIONSHIP_ID_LENGTH}`,
+    );
   }
 
   validate_column_ref_shape(ownValue(value, "from"), `${path}.from`, issues);
@@ -103,14 +95,15 @@ function find_root(parents: Map<string, string>, table: string): string {
 function validate_relationship_structure(
   relationships: readonly TableRelationship[],
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (relationships.length > MAX_RELATIONSHIPS) {
-    issues.push({
+    invalid(
+      issues,
       path,
-      code: "resource-limit",
-      message: `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
-    });
+      `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
+      "resource-limit",
+    );
     return;
   }
 
@@ -120,30 +113,23 @@ function validate_relationship_structure(
   relationships.forEach((relationship, index) => {
     const item_path = `${path}[${index}]`;
     if (ids.has(relationship.id)) {
-      issues.push({
-        path: `${item_path}.id`,
-        code: "duplicate-id",
-        message: "Relationship IDs must be unique in the workbook",
-      });
+      invalid(
+        issues,
+        `${item_path}.id`,
+        "Relationship IDs must be unique in the workbook",
+        "duplicate-id",
+      );
     }
     ids.add(relationship.id);
 
     if (relationship.from.table === relationship.to.table) {
-      issues.push({
-        path: item_path,
-        code: "invalid-value",
-        message: "A relationship must join two different tables",
-      });
+      invalid(issues, item_path, "A relationship must join two different tables");
       return;
     }
 
     const pair = table_pair_key(relationship);
     if (pairs.has(pair)) {
-      issues.push({
-        path: item_path,
-        code: "invalid-value",
-        message: "At most one relationship may join two tables",
-      });
+      invalid(issues, item_path, "At most one relationship may join two tables");
       return;
     }
     pairs.add(pair);
@@ -151,11 +137,7 @@ function validate_relationship_structure(
     const from_root = find_root(parents, relationship.from.table);
     const to_root = find_root(parents, relationship.to.table);
     if (from_root === to_root) {
-      issues.push({
-        path: item_path,
-        code: "invalid-value",
-        message: "Relationships must not form a cycle between tables",
-      });
+      invalid(issues, item_path, "Relationships must not form a cycle between tables");
       return;
     }
     parents.set(from_root, to_root);
@@ -166,10 +148,10 @@ function validate_relationship_structure(
 export function validateDataModelShape(
   value: unknown,
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   if (!isPlainRecord(value)) {
-    issues.push({ path, code: "invalid-value", message: `${path} must be an object` });
+    invalid(issues, path, `${path} must be an object`);
     return;
   }
 
@@ -181,24 +163,21 @@ export function validateDataModelShape(
   const relationships_path = `${path}.relationships`;
   const relationships = ownValue(value, "relationships");
   if (!Array.isArray(relationships)) {
-    issues.push({
-      path: relationships_path,
-      code: "invalid-value",
-      message: "relationships must be an array",
-    });
+    invalid(issues, relationships_path, "relationships must be an array");
     return;
   }
 
   if (relationships.length > MAX_RELATIONSHIPS) {
-    issues.push({
-      path: relationships_path,
-      code: "resource-limit",
-      message: `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
-    });
+    invalid(
+      issues,
+      relationships_path,
+      `Workbook relationship limit ${MAX_RELATIONSHIPS} exceeded`,
+      "resource-limit",
+    );
     return;
   }
 
-  const shape_issues: DataModelIssue[] = [];
+  const shape_issues: DocumentValidationError[] = [];
   relationships.forEach((entry, index) => {
     validateRelationshipShape(entry, `${relationships_path}[${index}]`, shape_issues);
   });
@@ -230,15 +209,16 @@ export function validateRelationshipAdmission(
   relationship: TableRelationship,
   model: DataModel | undefined,
   sheets: readonly Sheet[],
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   for (const side of ["from", "to"] as const) {
     if (!column_exists(sheets, relationship[side])) {
-      issues.push({
-        path: `relationship.${side}`,
-        code: "missing-reference",
-        message: `relationship.${side} must name an existing table column`,
-      });
+      invalid(
+        issues,
+        `relationship.${side}`,
+        `relationship.${side} must name an existing table column`,
+        "missing-reference",
+      );
     }
   }
 
@@ -299,36 +279,32 @@ export function findRelationship(
 
 /** Whether `name` can name a measure: not blank, and no `[` or `]`. */
 function is_measure_name(name: unknown): name is string {
-  return is_bounded_id(name, MAX_REFERENCE_ID_LENGTH) && name.trim() !== "" && !/[[\]]/u.test(name);
+  return boundedText(name, MAX_REFERENCE_ID_LENGTH) && name.trim() !== "" && !/[[\]]/u.test(name);
 }
 
 /** Shape checks for a saved measure; formula parsing belongs to Rust. */
 export function validateMeasureShape(
   value: unknown,
   path: string,
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   const formula = isPlainRecord(value) ? ownValue(value, "formula") : undefined;
   const valid =
     isPlainRecord(value) &&
-    is_bounded_id(ownValue(value, "id"), MAX_REFERENCE_ID_LENGTH) &&
-    is_bounded_id(ownValue(value, "table"), MAX_REFERENCE_ID_LENGTH) &&
+    boundedText(ownValue(value, "id"), MAX_REFERENCE_ID_LENGTH) &&
+    boundedText(ownValue(value, "table"), MAX_REFERENCE_ID_LENGTH) &&
     is_measure_name(ownValue(value, "name")) &&
     typeof formula === "string" &&
     formula.startsWith("=") &&
     formula.length <= MAX_MEASURE_FORMULA_LENGTH;
   if (!valid) {
-    issues.push({
-      path,
-      code: "invalid-value",
-      message: "Invalid measure",
-    });
+    invalid(issues, path, "Invalid measure");
   }
 }
 
-function validate_measures(value: unknown, path: string, issues: DataModelIssueSink): void {
+function validate_measures(value: unknown, path: string, issues: ValidationIssueSink): void {
   if (!Array.isArray(value) || value.length > MAX_MEASURES) {
-    issues.push({ path, code: "resource-limit", message: "Invalid measure list" });
+    invalid(issues, path, "Invalid measure list", "resource-limit");
     return;
   }
 
@@ -343,7 +319,7 @@ function validate_measures(value: unknown, path: string, issues: DataModelIssueS
     keys.add(`id:${String(ownValue(measure, "id"))}`);
     keys.add(`name:${String(ownValue(measure, "name")).toLowerCase()}`);
     if (keys.size !== before + 2) {
-      issues.push({ path: item_path, code: "duplicate-id", message: "Duplicate measure" });
+      invalid(issues, item_path, "Duplicate measure", "duplicate-id");
     }
   });
 }
@@ -388,16 +364,12 @@ export function validateMeasureAdmission(
   measure: Measure,
   model: DataModel | undefined,
   sheets: readonly Sheet[],
-  issues: DataModelIssueSink,
+  issues: ValidationIssueSink,
 ): void {
   validate_measures(withMeasure(model, measure).measures, "dataModel.measures", issues);
   const name = measure.name.toLowerCase();
   const table = findTable(sheets, measure.table);
   if (!table || table.columns.some((column) => column.name.toLowerCase() === name)) {
-    issues.push({
-      path: "measure.table",
-      code: "missing-reference",
-      message: "Invalid measure table",
-    });
+    invalid(issues, "measure.table", "Invalid measure table", "missing-reference");
   }
 }

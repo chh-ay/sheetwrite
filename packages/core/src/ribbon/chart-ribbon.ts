@@ -1,7 +1,9 @@
 // Excel's contextual Chart Design tab: Add Chart Element, Quick Layout,
 // Change Colors and Chart Styles for the selected chart. Each pick is one
 // `grid.setChart`, so one undo step; `chart-design.ts` holds what it sets.
+// The tab comes with the charts add-on, as the chart panel does.
 
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_PALETTES } from "../chart-definition.js";
 import {
   applyChartColors,
@@ -238,7 +240,7 @@ export const CHART_DESIGN_TAB: RibbonTabSpec = {
   label: "Chart Design",
   shortLabel: "Chart",
   keyTip: "JC",
-  contextual: (grid) => selected_chart(grid) !== null,
+  contextual: (grid) => chartsInstalled() && selected_chart(grid) !== null,
   reduceOrder: ["chartStyles", "chartLayouts"],
   groups: [
     {
