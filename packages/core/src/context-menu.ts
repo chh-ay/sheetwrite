@@ -1,6 +1,6 @@
 import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
+import { BUILT_IN_COMMANDS } from "./built-in-commands.js";
 import { h } from "./dom.js";
-import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
 import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
@@ -200,57 +200,6 @@ function touch_bar_items(
   };
 }
 
-/**
- * The glyph a built-in action shows when its row names no icon. Pick From
- * Drop-down List has none, as in Excel.
- */
-const ACTION_ICON: Record<
-  Exclude<ContextMenuActionName, "separator" | "pickFromList">,
-  IconName
-> = {
-  cut: "cut",
-  copy: "copy",
-  paste: "paste",
-  pasteValues: "pasteValues",
-  pasteFormulas: "pasteFormulas",
-  pasteFormatting: "pasteFormatting",
-  pasteTranspose: "pasteTranspose",
-  pasteLink: "pasteLink",
-  pasteVisibleRows: "pasteVisibleRows",
-  pasteSpecial: "pasteSpecial",
-  clearContents: "clearContents",
-  merge: "merge",
-  unmerge: "unmerge",
-  insertRowAbove: "insert",
-  insertRowBelow: "insert",
-  insertColumnLeft: "insertColumns",
-  insertColumnRight: "insertColumns",
-  deleteRow: "delete",
-  deleteColumn: "deleteColumns",
-  insertCells: "insertCells",
-  deleteCells: "deleteCells",
-  hideRow: "hideRows",
-  showAllRows: "unhideRows",
-  autoFitRow: "autoFitRowHeight",
-  hideColumn: "hideColumns",
-  showAllColumns: "unhideColumns",
-  autoFitColumn: "autoFitColumnWidth",
-  clearFilter: "clearFilter",
-  filterBySelection: "filter",
-  reapplyFilter: "reapplyFilter",
-  sortAscending: "sortAsc",
-  sortDescending: "sortDesc",
-  sortViewAscending: "sortView",
-  sortViewDescending: "sortView",
-  exportCsv: "exportCsv",
-  exportXlsx: "exportXlsx",
-  editNote: "note",
-  deleteNote: "deleteNote",
-  showHideNote: "showHideNote",
-  pivotFields: "pivotTable",
-  formatCells: "formatCells",
-};
-
 /** Drops hidden rows, then leading, trailing and doubled separators. */
 function visible_items(
   items: readonly ContextMenuItem[],
@@ -268,187 +217,6 @@ function visible_items(
   }
   if (normalized.at(-1)?.action === "separator") normalized.pop();
   return normalized;
-}
-
-const DEFAULT_LABEL: Record<Exclude<ContextMenuActionName, "separator">, string> = {
-  cut: "Cut",
-  copy: "Copy",
-  paste: "Paste",
-  pasteValues: "Values",
-  pasteFormulas: "Formulas",
-  pasteFormatting: "Formatting",
-  pasteTranspose: "Transpose",
-  pasteLink: "Paste Link",
-  pasteVisibleRows: "Paste into visible rows only",
-  pasteSpecial: "Paste Special…",
-  clearContents: "Clear Contents",
-  merge: "Merge Cells",
-  unmerge: "Unmerge Cells",
-  insertRowAbove: "Insert Row Above",
-  insertRowBelow: "Insert Row Below",
-  deleteRow: "Delete Sheet Rows",
-  hideRow: "Hide Rows",
-  showAllRows: "Unhide Rows",
-  autoFitRow: "AutoFit Row Height",
-  insertColumnLeft: "Insert Column Left",
-  insertColumnRight: "Insert Column Right",
-  deleteColumn: "Delete Sheet Columns",
-  hideColumn: "Hide Columns",
-  showAllColumns: "Unhide Columns",
-  autoFitColumn: "AutoFit Column Width",
-  clearFilter: "Clear Filter",
-  filterBySelection: "Filter by Selected Cell's Value",
-  reapplyFilter: "Reapply",
-  sortAscending: "Sort A to Z",
-  sortDescending: "Sort Z to A",
-  sortViewAscending: "Sort View A to Z",
-  sortViewDescending: "Sort View Z to A",
-  exportCsv: "Export CSV",
-  exportXlsx: "Export XLSX",
-  editNote: "Edit Note",
-  deleteNote: "Delete Note",
-  showHideNote: "Show/Hide Note",
-  pivotFields: "Show Field List",
-  insertCells: "Insert Cells…",
-  deleteCells: "Delete Cells…",
-  formatCells: "Format Cells…",
-  pickFromList: "Pick From Drop-down List…",
-};
-
-function action_handler(
-  action: ContextMenuActionName | undefined,
-  actions: GridActions,
-): () => unknown {
-  switch (action) {
-    case "cut":
-      return () => actions.cut();
-
-    case "copy":
-      return () => actions.copy();
-
-    case "paste":
-      return () => actions.paste();
-
-    case "pasteValues":
-      return () => actions.pasteValues();
-
-    case "pasteFormulas":
-      return () => actions.pasteSpecial({ paste: "formulas" });
-
-    case "pasteFormatting":
-      return () => actions.pasteSpecial({ paste: "formats" });
-
-    case "pasteTranspose":
-      return () => actions.pasteSpecial({ transpose: true });
-
-    case "pasteLink":
-      return () => actions.pasteSpecial({ link: true });
-
-    case "pasteVisibleRows":
-      return () => actions.pasteVisibleRows();
-
-    case "pasteSpecial":
-      return () => actions.pasteSpecial({ ask: true });
-
-    case "clearContents":
-      return () => actions.clearContents();
-
-    case "merge":
-      return () => actions.merge({ ask: true });
-
-    case "unmerge":
-      return () => actions.unmerge();
-
-    case "insertRowAbove":
-      return () => actions.insertRowAbove();
-
-    case "insertRowBelow":
-      return () => actions.insertRowBelow();
-
-    case "deleteRow":
-      return () => actions.deleteRow();
-
-    case "hideRow":
-      return () => actions.hideRows();
-
-    case "showAllRows":
-      return () => actions.showRows();
-
-    case "autoFitRow":
-      return () => actions.autoFitRows();
-
-    case "insertColumnLeft":
-      return () => actions.insertColumnLeft();
-
-    case "insertColumnRight":
-      return () => actions.insertColumnRight();
-
-    case "deleteColumn":
-      return () => actions.deleteColumn();
-
-    case "insertCells":
-      return () => actions.insertCells({ ask: true });
-
-    case "deleteCells":
-      return () => actions.deleteCells({ ask: true });
-
-    case "hideColumn":
-      return () => actions.hideColumns();
-
-    case "showAllColumns":
-      return () => actions.showColumns();
-
-    case "autoFitColumn":
-      return () => actions.autoFitColumns();
-
-    case "clearFilter":
-      return () => actions.clearFilter();
-
-    case "filterBySelection":
-      return () => actions.filterBySelection();
-
-    case "reapplyFilter":
-      return () => actions.reapplyFilter();
-
-    case "sortAscending":
-      return () => actions.sort(true);
-
-    case "sortDescending":
-      return () => actions.sort(false);
-
-    case "sortViewAscending":
-      return () => actions.sortView(true);
-
-    case "sortViewDescending":
-      return () => actions.sortView(false);
-
-    case "exportCsv":
-      return () => actions.exportCsv();
-
-    case "exportXlsx":
-      return () => actions.exportXlsx();
-
-    case "editNote":
-      return () => actions.editNote();
-
-    case "deleteNote":
-      return () => actions.deleteNote();
-
-    case "showHideNote":
-      return () => actions.showHideNote();
-
-    case "pivotFields":
-      return () => actions.showPivotFields();
-
-    case "formatCells":
-      return () => actions.formatCells();
-
-    case "pickFromList":
-      return () => actions.pickFromList();
-
-    default:
-      return () => {};
-  }
 }
 
 /** How far a submenu overlaps its parent, so the pointer crosses without a gap. */
@@ -787,9 +555,8 @@ export class ContextMenu {
     const built_in = action === "separator" ? undefined : action;
     const checked = typeof item.checked === "function" ? item.checked(context) : item.checked;
     const icon_name =
-      item.icon ??
-      (built_in !== undefined && built_in !== "pickFromList" ? ACTION_ICON[built_in] : undefined);
-    const text = item.label ?? (built_in ? DEFAULT_LABEL[built_in] : "");
+      item.icon ?? (built_in === undefined ? undefined : BUILT_IN_COMMANDS[built_in].icon);
+    const text = item.label ?? (built_in ? BUILT_IN_COMMANDS[built_in].label : "");
     const children = item.items;
     // Every row keeps the icon column, so labels line up with or without a
     // glyph. An option row shows a check mark there when it is on, as Excel's.
@@ -861,9 +628,10 @@ export class ContextMenu {
   ): void {
     const { row, context, isDisabled: is_disabled } = binding;
     this.append_shortcut(row, item, item.action);
+    const built_in = item.action === "separator" ? undefined : item.action;
     const run = item.onClick
       ? () => item.onClick?.(this.grid, context.cell)
-      : action_handler(item.action, this.actions);
+      : () => (built_in === undefined ? undefined : BUILT_IN_COMMANDS[built_in].run(this.actions));
 
     row.addEventListener("click", () => {
       if (is_disabled) return;

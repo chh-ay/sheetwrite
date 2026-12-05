@@ -82,6 +82,32 @@ test("editing an order moves its pivot total and redraws the chart", async ({ pa
   await expect.poll(() => chart_image(page).innerHTML()).not.toBe(drawn_before);
 });
 
+test("the Quarterly mix groups dates by year and quarter, shares each channel's revenue, and has a PivotChart", async ({
+  page,
+}) => {
+  await open(page);
+  const mix = await page.evaluate(() => {
+    const grid = window.__sheetwriteAnalysisGrid;
+    const result = grid?.getPivotResult("mix", "quarterly-mix");
+    if (!grid || result?.status !== "ok") return null;
+    const row = (index: number) =>
+      result.cells.slice(index * result.cols, (index + 1) * result.cols);
+    return {
+      // The Region report filter's row, then the tabular header with the grouped fields' names.
+      filter: row(0).slice(0, 2),
+      header: row(result.headerRows - 1).slice(0, 2),
+      grandTotal: row(result.rows - 1).slice(result.labelCols),
+      charts: grid.getCharts("mix").map((chart) => chart.pivot),
+    };
+  });
+  expect(mix?.filter).toEqual(["Region", "(All)"]);
+  expect(mix?.header).toEqual(["Year", "Quarter"]);
+  // % of Column Total: each channel's quarters add up to all of its revenue.
+  expect(mix?.grandTotal).toHaveLength(4);
+  for (const share of mix?.grandTotal ?? []) expect(share).toBeCloseTo(1, 10);
+  expect(mix?.charts).toEqual(["quarterly-mix"]);
+});
+
 test("filtering the pivot's first month leaves the chart every kept month and no total", async ({
   page,
 }) => {
@@ -213,7 +239,7 @@ test("Insert › PivotTable reads the current region of one cell, as Excel's dia
   const names = await page.evaluate(() =>
     window.__sheetwriteAnalysisGrid?.store.getWorkbook().sheets.map((sheet) => sheet.name),
   );
-  expect(names?.slice(0, 2)).toEqual(["Sheet3", "Orders"]);
+  expect(names?.slice(0, 2)).toEqual(["Sheet4", "Orders"]);
 });
 
 test("a pivot by day grows the Summary sheet instead of showing #SPILL!", async ({ page }) => {

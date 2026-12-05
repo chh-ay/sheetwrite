@@ -605,6 +605,30 @@
   --sheetwrite-icon-x: -13.5;
   --sheetwrite-icon-y: -13.5;
 }
+.sheetwrite-icon[data-icon="pivotOutlineForm"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotRepeatLabels"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotNoRepeatLabels"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotBlankRows"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotNoBlankRows"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotFieldHeaders"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -13.5;
+}
 .sheetwrite-icon[data-icon="dashboard"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -15;

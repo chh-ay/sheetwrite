@@ -96,10 +96,18 @@ function state_of(grid: Grid): PanelState {
 /** The field list as the PivotTable menu and the PivotTable Analyze tab drive it. */
 const FIELD_LIST: PivotFieldListHooks = {
   open: (grid, sheet, id, placement) => {
+    // Excel's Value Field Settings and Field Settings dialogs, which the grid loads.
     if (placement?.area === "values") {
-      // Excel's Value Field Settings dialog, which the grid loads.
       pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
       return;
+    }
+    if (placement?.area === "rows" || placement?.area === "columns") {
+      const pivot = grid.getPivots(sheet).find((candidate) => candidate.id === id);
+      const field = pivot?.[placement.area][placement.index];
+      if (field !== undefined && field >= 0) {
+        pivotDialogsOf(grid)?.fieldSettings(sheet, id, field);
+        return;
+      }
     }
     state_of(grid).fieldListHidden = false;
     openPivotPanel(grid, sheet, id);
