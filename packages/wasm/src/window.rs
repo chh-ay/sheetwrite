@@ -174,19 +174,6 @@ struct CoveredCell {
     shift: (i64, i64),
 }
 
-impl CoveredCell {
-    /// `target`, covered by a rule whose formulas are written for `anchor`.
-    fn at(target: (u32, u32), anchor: (u32, u32)) -> Self {
-        Self {
-            target,
-            shift: (
-                i64::from(target.0) - i64::from(anchor.0),
-                i64::from(target.1) - i64::from(anchor.1),
-            ),
-        }
-    }
-}
-
 impl FormulaRule {
     /// Whether the formula holds at `cell`. The expression is read in place
     /// with the cell's shift. Where the shift would move a reference out of
@@ -194,7 +181,6 @@ impl FormulaRule {
     /// a relative reference, a translated copy keeps the result of placing
     /// the formula at the cell: `#REF!` for the moved reference, the name
     /// where it was.
-    #[inline(always)]
     fn holds(
         &self,
         store: &CellStore,
@@ -216,7 +202,8 @@ impl FormulaRule {
         let result = if let Some(offset) = in_place {
             store.eval_conditional_ast(&self.ast, sheet, target, offset, results)
         } else {
-            eval_translated(store, &self.ast, sheet, cell, results)
+            let translated = translated_formula(&self.ast, shift);
+            store.eval_conditional_ast(&translated, sheet, target, (0, 0), results)
         };
         match result {
             Value::Bool(holds) => holds,
@@ -226,22 +213,14 @@ impl FormulaRule {
     }
 }
 
-/// The value of a copy of `ast` placed at `cell`, for the rare cell
-/// [`FormulaRule::holds`] cannot read in place. Out of line, so the window's
-/// loop holds one inlined evaluation.
+/// A copy of `ast` placed `shift` rows and columns further, for the rare
+/// cell [`FormulaRule::holds`] cannot read in place.
 #[cold]
 #[inline(never)]
-fn eval_translated(
-    store: &CellStore,
-    ast: &Ast,
-    sheet: usize,
-    cell: CoveredCell,
-    results: &mut FormulaResults,
-) -> Value {
-    let CoveredCell { target, shift } = cell;
+fn translated_formula(ast: &Ast, shift: (i64, i64)) -> Ast {
     let mut translated = ast.clone();
     translate_relative_refs(&mut translated, shift.0, shift.1);
-    store.eval_conditional_ast(&translated, sheet, target, (0, 0), results)
+    translated
 }
 
 /// One conditional-format rule: a normalized cell rectangle plus a predicate.
@@ -659,7 +638,7 @@ impl CellStore {
 
         let row_start_u = clamped_row_start as u32;
         let rows = WindowRows {
-            at: &|ri: usize| row_start_u + ri as u32,
+            at: |ri: usize| row_start_u + ri as u32,
             first: row_start_u,
             last: (clamped_row_end as u32).saturating_sub(1),
         };
@@ -712,7 +691,7 @@ impl CellStore {
         }
 
         let window_rows = WindowRows {
-            at: &|ri: usize| rows.get(ri).copied().unwrap_or(u32::MAX),
+            at: |ri: usize| rows.get(ri).copied().unwrap_or(u32::MAX),
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
@@ -1018,11 +997,9 @@ impl CondWindow {
 }
 
 /// The rows a window shows: the data row of each window row, and the
-/// lowest and highest of them. The data row is a dynamic call, once per
-/// row, so both window reads share one copy of the loop that inlines each
-/// cell's rule evaluation.
-struct WindowRows<'a> {
-    at: &'a dyn Fn(usize) -> u32,
+/// lowest and highest of them.
+struct WindowRows<F> {
+    at: F,
     first: u32,
     last: u32,
 }
@@ -1033,10 +1010,10 @@ struct WindowRows<'a> {
 /// error sentinels included. Formula rules evaluate at each covered cell;
 /// top, average, duplicate and scale rules read their range once for the
 /// window. A matched stop-if-true rule ends the cell.
-fn cond_matches_for_window(
+fn cond_matches_for_window<F: Fn(usize) -> u32>(
     store: &CellStore,
     sheet_index: usize,
-    rows: &WindowRows<'_>,
+    rows: &WindowRows<F>,
     cols: &[u32],
     cells: &WindowCells,
 ) -> CondWindow {
@@ -1113,10 +1090,6 @@ impl<'a> WindowRules<'a> {
     /// Sets in `masks` the bit of each rule that holds at window cell `dst`,
     /// which shows data cell `target`. One loop over the rules, with the
     /// fields borrowed once: it runs for every cell and rule of the window.
-    /// It and [`FormulaRule::holds`] are inlined into the window's loop, as
-    /// the loop was before rules read their ranges (#1485): a call each per
-    /// formula rule and cell is a measurable share of a window read.
-    #[inline(always)]
     fn mark_cell(&mut self, dst: usize, target: (u32, u32), masks: &mut [u32]) {
         let Self {
             store,
@@ -1126,6 +1099,7 @@ impl<'a> WindowRules<'a> {
             results,
             row_holds,
         } = self;
+        let (row, col) = target;
         let kind = cells.kind(dst);
         for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
             if !rule.covers(target) {
@@ -1133,18 +1107,20 @@ impl<'a> WindowRules<'a> {
             }
             let (pred, anchor) = rule.pred_and_anchor();
             let hit = match pred {
-                CondPred::Formula(formula) => match *known {
-                    // One call of `holds`, so the loop inlines it once.
-                    Some(row_result) if rule.same_across_row => row_result,
-                    _ => {
-                        let cell = CoveredCell::at(target, anchor);
-                        let holds = formula.holds(store, *sheet, cell, results);
-                        if rule.same_across_row {
-                            *known = Some(holds);
-                        }
-                        holds
+                CondPred::Formula(formula) => {
+                    let cell = CoveredCell {
+                        target,
+                        shift: (
+                            i64::from(row) - i64::from(anchor.0),
+                            i64::from(col) - i64::from(anchor.1),
+                        ),
+                    };
+                    if rule.same_across_row {
+                        *known.get_or_insert_with(|| formula.holds(store, *sheet, cell, results))
+                    } else {
+                        formula.holds(store, *sheet, cell, results)
                     }
-                },
+                }
                 CondPred::Top { .. } | CondPred::Average { .. } => {
                     kind == KIND_NUMBER
                         && stats
