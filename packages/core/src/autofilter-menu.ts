@@ -11,7 +11,14 @@ import { dialogHeader } from "./dialog-header.js";
 import { h } from "./dom.js";
 import { dropdown, type Dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
-import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
+import {
+  fillsScreen,
+  fitPopup,
+  listStep,
+  menuRow,
+  type PopupPlacement,
+  popupPosition,
+} from "./menu-surface.js";
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
@@ -691,9 +698,8 @@ export class AutoFilterMenu {
   }
 
   private menu_item(label: string, run: () => void): HTMLButtonElement {
-    const item = this.command(label, run);
-    item.setAttribute("role", "menuitem");
-    item.tabIndex = -1;
+    const item = menuRow("button", { label });
+    item.addEventListener("click", run);
     return item;
   }
 
@@ -1437,26 +1443,18 @@ export class AutoFilterMenu {
     if (!session) return;
     const page = Math.max(1, this.rows_in_view(session) - 1);
     const item = session.items[session.active];
+    if (event.key === "ArrowUp" && session.active === 0) {
+      session.search.focus();
+      event.preventDefault();
+      return;
+    }
+    const next = listStep(event.key, session.active, session.items.length, { wrap: false, page });
+    if (next !== null) {
+      this.move_active(next);
+      event.preventDefault();
+      return;
+    }
     switch (event.key) {
-      case "ArrowDown":
-        this.move_active(session.active + 1);
-        break;
-      case "ArrowUp":
-        if (session.active === 0) session.search.focus();
-        else this.move_active(session.active - 1);
-        break;
-      case "PageDown":
-        this.move_active(session.active + page);
-        break;
-      case "PageUp":
-        this.move_active(session.active - page);
-        break;
-      case "Home":
-        this.move_active(0);
-        break;
-      case "End":
-        this.move_active(session.items.length - 1);
-        break;
       // A date list opens a year or month with Right and closes it, or moves
       // to the group it is in, with Left.
       case "ArrowRight":
@@ -1508,8 +1506,8 @@ export class AutoFilterMenu {
         (menu_item) => !menu_item.closest("[hidden]"),
       );
       const at = items.indexOf(document.activeElement as HTMLElement);
-      const next = (at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-      items[next]?.focus();
+      const next = listStep(event.key, at, items.length, { wrap: true });
+      if (next !== null) items[next]?.focus();
       event.preventDefault();
       return;
     }

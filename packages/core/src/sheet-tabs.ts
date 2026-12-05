@@ -1,7 +1,7 @@
 import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
-import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
+import { fitPopup, listStep, menuRow, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { IconOverrides, SheetLifecycleResult } from "./types/grid.js";
@@ -722,21 +722,15 @@ export class SheetTabs {
     action: () => void,
     { destructive = false, icon }: { destructive?: boolean; icon: IconName },
   ): HTMLButtonElement {
-    const button = h(
-      "button",
-      {
-        type: "button",
-        className: destructive
-          ? "sheetwrite-row sheetwrite-tab-menu-item sheetwrite-tab-menu-item-destructive"
-          : "sheetwrite-row sheetwrite-tab-menu-item",
-        tabIndex: -1,
-        role: "menuitem",
-        "aria-label": label,
-        "aria-keyshortcuts": shortcut || null,
-      },
-      h("span", "sheetwrite-icon-slot", iconNode(icon, this.icons?.())),
-      label_span(text),
-    );
+    const button = menuRow("button", {
+      label: text,
+      icon: iconNode(icon, this.icons?.()),
+      className: destructive
+        ? "sheetwrite-tab-menu-item sheetwrite-tab-menu-item-destructive"
+        : "sheetwrite-tab-menu-item",
+    });
+    button.setAttribute("aria-label", label);
+    if (shortcut) button.setAttribute("aria-keyshortcuts", shortcut);
     button.addEventListener("click", action);
     return button;
   }
@@ -1330,17 +1324,13 @@ export class SheetTabs {
 
     list.addEventListener("keydown", (event) => {
       const current = choices.indexOf(document.activeElement as HTMLButtonElement);
-      let target: number | null = null;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         close(true);
         return;
       }
-      if (event.key === "ArrowDown") target = Math.min(choices.length - 1, current + 1);
-      else if (event.key === "ArrowUp") target = Math.max(0, current - 1);
-      else if (event.key === "Home") target = 0;
-      else if (event.key === "End") target = choices.length - 1;
+      const target = listStep(event.key, current, choices.length, { wrap: false });
       if (target === null) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1401,12 +1391,7 @@ export class SheetTabs {
             `${TAB_MENU_SELECTOR} [role="menuitem"]`,
           ),
         ];
-        const current = items.indexOf(active);
-        let next: number | null = null;
-        if (event.key === "ArrowDown") next = current + 1;
-        else if (event.key === "ArrowUp") next = current - 1;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = items.length - 1;
+        const next = listStep(event.key, items.indexOf(active), items.length, { wrap: true });
         if (next !== null) {
           event.preventDefault();
           event.stopPropagation();
@@ -1491,12 +1476,11 @@ export class SheetTabs {
       }
     }
 
-    let next: number;
-    if (event.key === "ArrowLeft") next = Math.max(0, current - 1);
-    else if (event.key === "ArrowRight") next = Math.min(this.buttons.length - 1, current + 1);
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = this.buttons.length - 1;
-    else return;
+    const next = listStep(event.key, current, this.buttons.length, {
+      wrap: false,
+      orientation: "horizontal",
+    });
+    if (next === null) return;
 
     event.preventDefault();
     const target = this.buttons[next];

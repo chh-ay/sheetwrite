@@ -5,6 +5,7 @@
 import { h } from "../dom.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconContentNode, iconNode } from "../icons/resolve.js";
+import { listStep } from "../menu-surface.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -459,15 +460,11 @@ export class CommandToolbar {
     const current = stops.indexOf(focused);
     if (current === -1) return;
 
-    const last = stops.length - 1;
-    const targets: Record<string, number> = {
-      ArrowRight: Math.min(last, current + 1),
-      ArrowLeft: Math.max(0, current - 1),
-      Home: 0,
-      End: last,
-    };
-    const next = targets[event.key];
-    if (next === undefined) return;
+    const next = listStep(event.key, current, stops.length, {
+      wrap: false,
+      orientation: "horizontal",
+    });
+    if (next === null) return;
 
     event.preventDefault();
     stops[next]?.focus();

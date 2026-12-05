@@ -6,6 +6,7 @@
 import { dialogCheckbox, dialogListbox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
 import { h } from "./dom.js";
+import { listStep } from "./menu-surface.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
@@ -78,19 +79,11 @@ function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HT
 
   palette.addEventListener("keydown", (event) => {
     const index = swatches.indexOf(document.activeElement as HTMLButtonElement);
-    const step =
-      event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? 1
-        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? -1
-          : 0;
-    let next: number | null = step === 0 ? null : index + step;
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = swatches.length - 1;
+    const next = listStep(event.key, index, swatches.length, { wrap: true, orientation: "both" });
     if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
-    swatches[(next + swatches.length) % swatches.length]!.focus();
+    swatches[next]?.focus();
   });
   palette.append(...swatches);
   return palette;
