@@ -4,7 +4,6 @@
  * dropdown when it fills a phone's screen.
  */
 
-import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
 import type { IconOverrides } from "./types/grid.js";
 
@@ -14,26 +13,23 @@ export function dialogHeader(
   titleId: string,
   icons: IconOverrides | undefined,
 ): { readonly header: HTMLElement; readonly close: HTMLButtonElement } {
-  const close = h(
-    "button",
-    {
-      type: "button",
-      className: "sheetwrite-dialog-close sheetwrite-icon-button",
-      "data-variant": "ghost",
-      title: "Close",
-      "aria-label": `Close ${title}`,
-    },
-    h(
-      "span",
-      { className: "sheetwrite-icon-slot", "aria-hidden": "true" },
-      iconNode("close", icons),
-    ),
-  );
-  const header = h(
-    "div",
-    "sheetwrite-dialog-header",
-    h("h2", { id: titleId, className: "sheetwrite-dialog-title" }, title),
-    close,
-  );
+  const header = document.createElement("div");
+  header.className = "sheetwrite-dialog-header";
+  const heading = document.createElement("h2");
+  heading.id = titleId;
+  heading.className = "sheetwrite-dialog-title";
+  heading.textContent = title;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "sheetwrite-dialog-close sheetwrite-icon-button";
+  close.dataset.variant = "ghost";
+  close.title = "Close";
+  close.setAttribute("aria-label", `Close ${title}`);
+  const glyph = document.createElement("span");
+  glyph.className = "sheetwrite-icon-slot";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.append(iconNode("close", icons));
+  close.append(glyph);
+  header.append(heading, close);
   return { header, close };
 }

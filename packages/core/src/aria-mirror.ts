@@ -1,4 +1,5 @@
 import { cellDisplayText, LOADING_VALUE } from "./canvas-paint.js";
+import { h } from "./dom.js";
 import type { CellRef } from "./selection.js";
 import type { Column } from "./types/cell.js";
 import type { Selection } from "./types/coordinates.js";
@@ -181,10 +182,11 @@ export class AriaMirror {
     this.column = deps.column;
     this.selection = deps.selection;
 
-    const aria = document.createElement("div");
-    aria.className = "sheetwrite-aria";
-    aria.id = `sheetwrite-grid-${++aria_seq}`;
-    aria.setAttribute("role", "grid");
+    const aria = h("div", {
+      className: "sheetwrite-aria",
+      id: `sheetwrite-grid-${++aria_seq}`,
+      role: "grid",
+    });
     // `contain: strict` keeps the mirror's changes in every frame of a scroll
     // from laying out and restyling the page around it. In Firefox this takes
     // about a third off the layout and style time of a sideways scroll. Screen
@@ -373,7 +375,7 @@ export class AriaMirror {
     this.col_cursors.fill(0);
     this.cols.length = 0;
     this.view_cols.length = 0;
-    for (;;) {
+    for (; ;) {
       let col = Number.POSITIVE_INFINITY;
       for (let view_index = 0; view_index < n_views; view_index++) {
         const next = views[view_index]?.cols[this.col_cursors[view_index] ?? 0];
