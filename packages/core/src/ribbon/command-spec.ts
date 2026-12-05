@@ -281,6 +281,49 @@ export interface RibbonTabSpec {
   readonly reduceOrder: readonly string[];
 }
 
+/**
+ * Commands an add-on adds to the registry (command-sets.ts): each group goes
+ * into the built-in tab named `tab`, right after the group `after`.
+ */
+export interface CommandSet {
+  readonly groups: readonly {
+    readonly tab: string;
+    readonly after: string;
+    readonly group: RibbonGroupSpec;
+  }[];
+}
+
+/**
+ * `tabs` with the groups of `sets` in place. An added group gives up space
+ * just before the group it follows, as Excel shrinks right-hand groups first.
+ */
+export function withCommandSets(
+  tabs: readonly RibbonTabSpec[],
+  sets: readonly CommandSet[],
+): readonly RibbonTabSpec[] {
+  if (sets.length === 0) return tabs;
+
+  return tabs.map((tab) => {
+    let { groups, reduceOrder: reduce_order } = tab;
+    for (const set of sets) {
+      for (const { tab: label, after, group } of set.groups) {
+        if (label !== tab.label) continue;
+        const at = groups.findIndex((candidate) => candidate.id === after);
+        const reduce_at = reduce_order.indexOf(after);
+        if (at < 0 || reduce_at < 0)
+          throw new Error(`Sheetwrite: the ${label} tab has no group "${after}" for "${group.id}"`);
+        groups = [...groups.slice(0, at + 1), group, ...groups.slice(at + 1)];
+        reduce_order = [
+          ...reduce_order.slice(0, reduce_at),
+          group.id,
+          ...reduce_order.slice(reduce_at),
+        ];
+      }
+    }
+    return groups === tab.groups ? tab : { ...tab, groups, reduceOrder: reduce_order };
+  });
+}
+
 /** Whether `flags` show a command. `export` and `keyboardSettings` are opt-in; every other switch is opt-out. */
 function command_shown(spec: RibbonControlSpec, flags: CommandFlags): boolean {
   if (spec.flags === undefined) return true;

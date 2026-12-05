@@ -6,7 +6,7 @@
 // the top of Manage Rules.
 
 import { shiftA1Refs } from "../a1.js";
-import type { RuleDialogSpec } from "../conditional-format-dialog.js";
+import type { RuleDialogResult, RuleDialogSpec } from "../conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "../conditional-format-pictures.js";
 import { ruleOverAreas } from "../conditional-format.js";
 import type {
@@ -16,7 +16,7 @@ import type {
   RulesDialogContext,
   ValuesStyle,
 } from "../conditional-rules-dialog.js";
-import { dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
+import { conditionalPreviewOf, dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
 import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
 import { selectionCell } from "../selection.js";
@@ -57,6 +57,16 @@ function sheet_rules(grid: Grid): readonly ConditionalFormatRule[] {
   );
 }
 
+/** `when` over the target's areas, with `style`. */
+function rule_over(
+  target: Target,
+  when: ConditionalFormatPredicate,
+  style: CellStyle = {},
+): ConditionalFormatRule {
+  const [range, ...rest] = target.areas;
+  return { range, ...(rest.length > 0 ? { ranges: rest } : {}), when, style };
+}
+
 /** Put `when` over the selection, first in priority, as one undo step. */
 function add_rule(
   grid: Grid,
@@ -64,14 +74,7 @@ function add_rule(
   when: ConditionalFormatPredicate,
   style: CellStyle = {},
 ): void {
-  const [range, ...rest] = target.areas;
-  const rule: ConditionalFormatRule = {
-    range,
-    ...(rest.length > 0 ? { ranges: rest } : {}),
-    when,
-    style,
-  };
-  grid.setConditionalFormats([rule, ...sheet_rules(grid)]);
+  grid.setConditionalFormats([rule_over(target, when, style), ...sheet_rules(grid)]);
 }
 
 const preset =
@@ -96,7 +99,10 @@ function typed_operand(text: string, target: Target): ConditionalOperand {
   return `="${text.replaceAll('"', '""')}"`;
 }
 
-/** A dialog row: it opens `spec` and, on OK, adds the rule `build` makes of the answers. */
+/**
+ * A dialog row: it opens `spec`, shows the rule `build` makes of the answers
+ * on the sheet while it is open, and on OK adds that rule.
+ */
 function dialog_item(
   label: string,
   key_tip: string,
@@ -115,8 +121,18 @@ function dialog_item(
       const code = dialogCodeOf(grid);
       const target = selection_target(grid);
       if (host === undefined || code === undefined || target === null) return;
+      const preview = conditionalPreviewOf(grid);
       const rules = await import("../conditional-format-dialog.js");
-      const answer = await rules.ruleDialog(code, host, spec);
+      let answer: RuleDialogResult | null;
+      try {
+        answer = await rules.ruleDialog(code, host, spec, (shown) =>
+          preview?.(
+            shown && rule_over(target, build(shown.values, shown.choice, target), shown.style),
+          ),
+        );
+      } finally {
+        preview?.(null);
+      }
       if (answer === null) return;
       add_rule(grid, target, build(answer.values, answer.choice, target), answer.style);
     },
@@ -386,6 +402,7 @@ function rules_context(grid: Grid): RulesDialogContext | null {
     active: target.active,
     rules: () => sheet_rules(grid),
     commit: (rules) => grid.setConditionalFormats(rules),
+    preview: (rule) => conditionalPreviewOf(grid)?.(rule),
   };
 }
 

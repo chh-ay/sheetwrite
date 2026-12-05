@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import { downloadBytesIn } from "./export.js";
 import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
 import { Scope } from "./scope.js";
@@ -49,11 +50,12 @@ export async function pickXlsxWorkbook(
   lifetime.signal.throwIfAborted();
   const run = lifetime.child();
   const selected = Promise.withResolvers<File | null>();
-  const picker = document.createElement("input");
-  picker.type = "file";
-  picker.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  picker.setAttribute("aria-label", "Import XLSX");
-  picker.hidden = true;
+  const picker = h("input", {
+    type: "file",
+    accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "aria-label": "Import XLSX",
+    hidden: true,
+  });
   host.append(picker);
   run.add(() => {
     picker.remove();

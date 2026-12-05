@@ -3,6 +3,7 @@
 // relationships through document operations, so undo, sync and the
 // admission rules (no cycle, one relationship per pair of tables) apply.
 
+import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { RelationshipStatus, TableRelationship } from "../types/data-model.js";
@@ -82,8 +83,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
       list_section.append(empty, entries);
 
       const editor_section = panelSection("Relationship");
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const from_table = panelField("Data table", dropdown([], ""), "from-table");
       const from_column = panelField("Key column", dropdown([], ""), "from-column");
       const to_table = panelField("Lookup table", dropdown([], ""), "to-table");

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { dashboardsAddon } from "../src/dashboards.js";
 import {
   createGridFromSnapshot,
   type DashboardItem,
@@ -15,7 +16,7 @@ import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [dashboardsAddon()] });
 });
 
 let restore_stubs: () => void;

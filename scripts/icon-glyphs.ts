@@ -797,6 +797,19 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M10 6h11M10 12h11M10 18h11",
       ],
     ],
+    // PivotTable Analyze, continued (every pivot row is full). Calculated
+    // Field: the pivot with an equals sign, a field made by a formula.
+    // Group Field: Group's bracket around rows under a tinted field caption.
+    ["pivotCalculatedField", [PIVOT_SMALL_GRID, "M15 16h6M15 19.5h6", "M8 17h4M10 15v4"]],
+    [
+      "pivotGroupField",
+      [
+        tint("M3 3h18v4H3Z"),
+        "M3 3h18v4H3Z",
+        "M11 10.5h10M11 14.5h10M11 18.5h10",
+        "M8.5 10.5H6v8h2.5M6 14.5H3.5",
+      ],
+    ],
   ],
   // Data sources, links and the data model.
   [
@@ -887,6 +900,33 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M16 9h5.5m-2-2 2 2-2 2M21.5 16H16m2-2-2 2 2 2",
       ],
     ],
+    // Design › Report Layout, continued: outline form gives each field its
+    // own column and each item its own row; Repeat All Item Labels fills the
+    // outer column, Do Not Repeat leaves its repeats dotted.
+    ["pivotOutlineForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M15.5 14.5h3"]],
+    [
+      "pivotRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3M5.5 11h3M5.5 14.5h3",
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    [
+      "pivotNoRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3",
+        guide("M5.5 11h3M5.5 14.5h3"),
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    // Design › Blank Rows: Subtotals' two groups with a tinted blank line
+    // between them, or closed up with the removed line dotted below.
+    ["pivotBlankRows", [tint("M4 11h16v3H4Z"), "M4 4.5h16M8 8h12M4 17h16M8 20.5h12"]],
+    ["pivotNoBlankRows", ["M4 4.5h16M8 8h12M4 11.5h16M8 15h12", guide("M4 19h16")]],
+    // Analyze › Field Headers: the pivot with its header row tinted.
+    ["pivotFieldHeaders", [tint("M4 4h16v5H4Z"), PIVOT_GRID, "M6 6.5h6"]],
   ],
   // Dashboards and version history.
   [

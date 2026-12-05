@@ -1946,12 +1946,24 @@ export class StoreDataEngine {
     return pivotStatusAt(this.wasm.pivotStatus(this.sheets.handleOf(sheet)), index);
   }
 
+  /**
+   * Paint `rule` as its sheet's first conditional-format rule without
+   * committing it, while a rule dialog is open; null stops.
+   */
+  setConditionalPreview(rule: ConditionalFormatRule | null): void {
+    this.window_reader.setConditionalPreview(rule);
+  }
+
   /** Excel's field buttons in the headers of the computed pivots on `sheet`. */
   pivotFieldButtons(sheet: SheetId): PivotFieldButton[] {
     const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
     if (!pivots?.length) return [];
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
-    return pivotFieldButtons(pivots, (index) => pivotStatusAt(status, index));
+    return pivotFieldButtons(
+      pivots,
+      (index) => pivotStatusAt(status, index),
+      (row, col) => this.getCell({ sheet, row, col }).resolved,
+    );
   }
 
   /** Rendered output rectangles of the pivots on `sheet`; a dashboard's pivots place no cells. */

@@ -12,6 +12,7 @@ import {
   dialogTextBox as text_box,
 } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import { dropdown } from "./dropdown.js";
 import { formatNumber } from "./number-format.js";
 import type {
@@ -191,8 +192,7 @@ export function dataValidationDialog(
 ): { readonly result: Promise<DataValidationChange | null>; close(): void } {
   const id = `sheetwrite-data-validation-${++dialog_count}`;
   const start = input.settings;
-  const body = document.createElement("div");
-  body.className = "sheetwrite-data-validation";
+  const body = h("div", "sheetwrite-data-validation");
 
   const tabs = dialogTabs(id, "Data Validation");
 
@@ -253,9 +253,7 @@ export function dataValidationDialog(
   };
   allow.addEventListener("change", sync_settings);
   operator.addEventListener("change", sync_settings);
-  const bounds_row = document.createElement("div");
-  bounds_row.className = "sheetwrite-dialog-row";
-  bounds_row.append(min_field, max_field);
+  const bounds_row = h("div", "sheetwrite-dialog-row", min_field, max_field);
   settings_panel.append(
     field("Allow", allow),
     blank.wrapper,
@@ -296,9 +294,7 @@ export function dataValidationDialog(
     field("Error message", error_message),
   );
 
-  const status = document.createElement("p");
-  status.className = "sheetwrite-dialog-error";
-  status.setAttribute("role", "alert");
+  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
   body.append(tabs.list, ...tabs.panels, status);
   tabs.show(0);
   sync_settings();

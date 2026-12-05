@@ -4,6 +4,7 @@
 // ribbon.css, as sums of the chrome's control height; the stand-in carries the
 // chrome's classes and takes them from there.
 
+import { h } from "../dom.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
 import type { GridConfig, RibbonConfig, RibbonMode } from "../types/grid.js";
@@ -33,16 +34,18 @@ export function ribbonIsCompact(
  * chrome's CSS or names reach the grid's first chunk.
  */
 export function chromePlaceholder(config: RibbonConfig | null, width: number): HTMLDivElement {
-  const placeholder = document.createElement("div");
-  placeholder.className = "sheetwrite-scope sheetwrite-chrome-placeholder";
-  placeholder.dataset.size = "sm";
-  placeholder.dataset.chrome = config === null ? "toolbar" : "ribbon";
-  if (config !== null) {
-    const compact = ribbonIsCompact(width, config.mode, config.compactWidth);
-    placeholder.dataset.mode = compact ? "compact" : "full";
-  }
-  placeholder.setAttribute("aria-hidden", "true");
-  return placeholder;
+  return h("div", {
+    className: "sheetwrite-scope sheetwrite-chrome-placeholder",
+    "data-size": "sm",
+    "data-chrome": config === null ? "toolbar" : "ribbon",
+    "data-mode":
+      config === null
+        ? null
+        : ribbonIsCompact(width, config.mode, config.compactWidth)
+          ? "compact"
+          : "full",
+    "aria-hidden": "true",
+  });
 }
 
 /**

@@ -8,7 +8,7 @@ import { AutoFilterMenu } from "../src/autofilter-menu.js";
 import { ContextMenu } from "../src/context-menu.js";
 import { DEFAULT_THEME } from "../src/grid.js";
 import { commandGroups } from "../src/ribbon/command-spec.js";
-import { RIBBON_TABS } from "../src/ribbon/ribbon-model.js";
+import { registryTabs } from "../src/ribbon/ribbon-model.js";
 import { SheetTabs } from "../src/sheet-tabs.js";
 import type { Grid, GridActions, SheetLifecycleResult } from "../src/types.js";
 
@@ -50,7 +50,7 @@ describe("command glyphs", () => {
     // Buttons, menu faces, colour, form and placement commands type their glyph
     // as required; a menu's items are where one can be left out.
     const missing: string[] = [];
-    for (const spec of commandGroups(RIBBON_TABS).flat()) {
+    for (const spec of commandGroups(registryTabs()).flat()) {
       if (spec.kind !== "menu" || RIBBON_MENUS_WITHOUT_GLYPHS.has(spec.id)) continue;
       if (typeof spec.items === "function") {
         missing.push(`${spec.label} (items built at run time)`);

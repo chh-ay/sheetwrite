@@ -243,6 +243,61 @@ describe("the PivotTable menu", () => {
   });
 });
 
+describe("Sort and Group from the PivotTable menu", () => {
+  /** Run the entry `path` of the menu at `row`, `col`: a submenu's label, then its row's. */
+  const run = (grid: Grid, row: number, col: number, ...path: string[]): void => {
+    let items: readonly ContextMenuItem[] = pivotMenu(grid, at(row, col)) ?? [];
+    for (const [step, label] of path.entries()) {
+      const item = items.find((candidate) => candidate.label === label);
+      if (!item) throw new Error(`no ${label} in the menu`);
+      if (step === path.length - 1) item.onClick?.(grid, at(row, col));
+      else items = item.items ?? [];
+    }
+  };
+  /** The row labels below the header, the grand total last. */
+  const row_labels = (grid: Grid): unknown[] => {
+    const result = grid.getPivotResult("report", "sales");
+    if (result?.status !== "ok") throw new Error("no pivot output");
+    return Array.from(
+      { length: result.rows - result.headerRows },
+      (_, index) => result.cells[(result.headerRows + index) * result.cols],
+    );
+  };
+
+  // Excel: https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a
+  it("sorts the row field by a value cell's column, largest first, in one undo step", () => {
+    const grid = mount();
+    expect(row_labels(grid)).toEqual(["East", "North", "West", "Grand Total"]);
+    // Q2 holds East 5 and West 8: sorting by it puts West first.
+    run(grid, 2, 2, "Sort", "Sort Largest to Smallest");
+    expect(grid.getPivots("report")[0]?.sort).toEqual([
+      { axis: "rows", field: REGION, descending: true, byValue: { value: 0, column: ["Q2"] } },
+    ]);
+    expect(row_labels(grid)[0]).toBe("West");
+    grid.undo();
+    expect(row_labels(grid)).toEqual(["East", "North", "West", "Grand Total"]);
+  });
+
+  // Excel: https://support.microsoft.com/en-us/office/group-or-ungroup-data-in-a-pivottable-c9d1ddd0-6580-47d1-82bc-c84a5a340725
+  it("groups the selected text items into Group1 of Region2, and Ungroup takes it back", () => {
+    const grid = mount(sales_pivot({ columns: [] }));
+    // East and North, rows 1 and 2 of the output under its one header row.
+    grid.setSelection({
+      kind: "range",
+      range: { sheet: "report", start: { row: 1, col: 0 }, end: { row: 2, col: 0 } },
+    });
+    run(grid, 1, 0, "Group…");
+    expect(grid.getPivots("report")[0]?.groups).toEqual([
+      { field: REGION, name: "Region2", items: [{ name: "Group1", items: ["East", "North"] }] },
+    ]);
+    expect(row_labels(grid)).toEqual(["Group1", "East", "North", "West", "West", "Grand Total"]);
+
+    run(grid, 1, 0, "Ungroup…");
+    expect(grid.getPivots("report")[0]?.groups).toBeUndefined();
+    expect(row_labels(grid)).toEqual(["East", "North", "West", "Grand Total"]);
+  });
+});
+
 describe("typing over a pivot", () => {
   it("names a value field from its caption, and refuses a source field's name", () => {
     const grid = mount();

@@ -5,6 +5,7 @@
  */
 
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import { isGeneralCode } from "./general-format.js";
 import { formatNumber } from "./number-format.js";
 import type {
@@ -157,33 +158,24 @@ export function validationAlert(
   format: ValidationCellFormat = {},
 ): { readonly result: Promise<ValidationAlertAnswer>; close(): void } {
   const style = validationErrorStyle(rule);
-  const body = document.createElement("div");
-  body.className = "sheetwrite-validation-alert";
-  const icon = document.createElement("span");
-  icon.className = "sheetwrite-validation-alert-icon";
-  icon.dataset.style = style;
-  icon.setAttribute("aria-hidden", "true");
-  icon.textContent = STYLE_GLYPHS[style];
-  const message = document.createElement("p");
-  message.className = "sheetwrite-dialog-message";
-  message.textContent = rule.helpText || DEFAULT_VALIDATION_ERROR;
-  const text = document.createElement("div");
-  text.id = `sheetwrite-validation-alert-${++alert_count}`;
-  text.append(message);
+  const text = h(
+    "div",
+    { id: `sheetwrite-validation-alert-${++alert_count}` },
+    h("p", "sheetwrite-dialog-message", rule.helpText || DEFAULT_VALIDATION_ERROR),
+  );
   const allowed = rule.helpText ? null : rule_text(rule.condition, format);
-  if (allowed !== null) {
-    const note = document.createElement("p");
-    note.className = "sheetwrite-dialog-note";
-    note.textContent = allowed;
-    text.append(note);
-  }
-  if (style === "warning") {
-    const question = document.createElement("p");
-    question.className = "sheetwrite-dialog-message";
-    question.textContent = "Continue?";
-    text.append(question);
-  }
-  body.append(icon, text);
+  if (allowed !== null) text.append(h("p", "sheetwrite-dialog-note", allowed));
+  if (style === "warning") text.append(h("p", "sheetwrite-dialog-message", "Continue?"));
+  const body = h(
+    "div",
+    "sheetwrite-validation-alert",
+    h(
+      "span",
+      { className: "sheetwrite-validation-alert-icon", "data-style": style, "aria-hidden": "true" },
+      STYLE_GLYPHS[style],
+    ),
+    text,
+  );
   const dialog = openDialog(grid, {
     title: rule.errorTitle || DEFAULT_VALIDATION_TITLE,
     role: "alertdialog",

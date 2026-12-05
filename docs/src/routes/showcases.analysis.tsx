@@ -76,7 +76,7 @@ function AnalysisShowcase() {
         facts={[
           { label: "Orders", value: STORY_ORDER_ROWS.toLocaleString("en") },
           { label: "Months", value: String(STORY_MONTHS) },
-          { label: "Pivot", value: "Revenue by month and region" },
+          { label: "Pivots", value: "Revenue by month and region; Quarterly channel mix" },
         ]}
         guide={{
           href: "/docs/features/analysis/pivot-tables/",

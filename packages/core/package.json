@@ -71,6 +71,12 @@
       "node": "./dist/bundled/codec.js",
       "default": "./dist/codec.js"
     },
+    "./dashboards": {
+      "types": "./dist/dashboards.d.ts",
+      "bun": "./dist/bundled/dashboards.js",
+      "node": "./dist/bundled/dashboards.js",
+      "default": "./dist/dashboards.js"
+    },
     "./external-links": {
       "types": "./dist/external-links.d.ts",
       "bun": "./dist/bundled/external-links.js",

@@ -414,7 +414,7 @@ export function createQueriesScenario(host: HTMLElement): QueriesScenario {
   const open_queries_panel = async (): Promise<void> => {
     if (query_row(REGION_TOTALS_NAME) !== null) return;
     if (!shell_element) throw new Error("The report is still loading");
-    pressRibbonCommand(shell_element, "Data", "queries");
+    await pressRibbonCommand(shell_element, "Data", "queries");
     await element_appearing(() => query_row(REGION_TOTALS_NAME), "Queries & Connections");
   };
 

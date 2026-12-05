@@ -517,18 +517,16 @@ fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
         }
         .numbers()
     };
-    let (every_sale, from_31) = (every_sale.as_slice(), from_31.as_slice());
-
     let (mut store, source, output) = fixture(ROWS);
-    assert!(store.set_pivots(output, &pivot(source, every_sale), vec!["pivot".into()]));
+    assert!(store.set_pivots(output, &pivot(source, &every_sale), vec!["pivot".into()]));
     store.recompute(output);
-    assert!(store.set_pivots(output, &pivot(source, from_31), vec!["pivot".into()]));
+    assert!(store.set_pivots(output, &pivot(source, &from_31), vec!["pivot".into()]));
     store.recompute(output);
 
     let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
     assert!(fresh.set_pivots(
         fresh_output,
-        &pivot(fresh_source, from_31),
+        &pivot(fresh_source, &from_31),
         vec!["pivot".into()]
     ));
     fresh.recompute(fresh_output);

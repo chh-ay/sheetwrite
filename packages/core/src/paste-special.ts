@@ -6,6 +6,7 @@
 import { cellA1, colToA1, shiftA1Refs } from "./a1.js";
 import type { ClipboardCell } from "./clipboard.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import type { CellRef } from "./selection.js";
 import type { CellScalar, CellStyle, CellValue } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
@@ -272,12 +273,14 @@ const OWN_COPY_ONLY: ReadonlySet<PasteSpecialKind> = new Set([
 
 /** A label with its access key underlined, as Excel's dialog shows it. */
 function access_label(text: string, key: string): HTMLElement {
-  const label = document.createElement("span");
   const at = text.toLowerCase().indexOf(key);
-  const underline = document.createElement("u");
-  underline.textContent = text.slice(at, at + 1);
-  label.append(text.slice(0, at), underline, text.slice(at + 1));
-  return label;
+  return h(
+    "span",
+    null,
+    text.slice(0, at),
+    h("u", null, text.slice(at, at + 1)),
+    text.slice(at + 1),
+  );
 }
 
 function choice_group(
@@ -286,23 +289,23 @@ function choice_group(
   choices: readonly (readonly [string, string, string])[],
   keys: Map<string, HTMLInputElement>,
 ): { group: HTMLFieldSetElement; radios: HTMLInputElement[] } {
-  const group = document.createElement("fieldset");
-  group.className = "sheetwrite-dialog-choices sheetwrite-paste-special-group";
-  const legend = document.createElement("legend");
-  legend.textContent = legend_text;
-  group.append(legend);
+  const group = h(
+    "fieldset",
+    "sheetwrite-dialog-choices sheetwrite-paste-special-group",
+    h("legend", null, legend_text),
+  );
   const radios: HTMLInputElement[] = [];
   for (const [value, text, key] of choices) {
-    const label = document.createElement("label");
-    label.className = "sheetwrite-dialog-choice sheetwrite-choice";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.className = "sheetwrite-radio";
-    radio.name = name;
-    radio.value = value;
-    radio.accessKey = key;
-    label.append(radio, access_label(text, key));
-    group.append(label);
+    const radio = h("input", {
+      type: "radio",
+      className: "sheetwrite-radio",
+      name,
+      value,
+      accessKey: key,
+    });
+    group.append(
+      h("label", "sheetwrite-dialog-choice sheetwrite-choice", radio, access_label(text, key)),
+    );
     radios.push(radio);
     keys.set(key, radio);
   }
@@ -324,8 +327,7 @@ export async function pasteSpecialDialog(
 ): Promise<PasteSpecialOptions | null> {
   const id = ++dialogs;
   const keys = new Map<string, HTMLInputElement>();
-  const form = document.createElement("div");
-  form.className = "sheetwrite-paste-special";
+  const form = h("div", "sheetwrite-paste-special");
   const paste = choice_group("Paste", `sheetwrite-paste-${id}`, PASTE_CHOICES, keys);
   const operation = choice_group(
     "Operation",
@@ -333,17 +335,12 @@ export async function pasteSpecialDialog(
     OPERATION_CHOICES,
     keys,
   );
-  const checks = document.createElement("div");
-  checks.className = "sheetwrite-dialog-row sheetwrite-paste-special-checks";
+  const checks = h("div", "sheetwrite-dialog-row sheetwrite-paste-special-checks");
   const checkbox = (text: string, key: string): HTMLInputElement => {
-    const label = document.createElement("label");
-    label.className = "sheetwrite-dialog-choice sheetwrite-choice";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.className = "sheetwrite-check";
-    box.accessKey = key;
-    label.append(box, access_label(text, key));
-    checks.append(label);
+    const box = h("input", { type: "checkbox", className: "sheetwrite-check", accessKey: key });
+    checks.append(
+      h("label", "sheetwrite-dialog-choice sheetwrite-choice", box, access_label(text, key)),
+    );
     keys.set(key, box);
     return box;
   };

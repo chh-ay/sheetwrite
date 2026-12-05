@@ -127,12 +127,15 @@ const MAX_VALUE_LENGTH = 8_192;
  * Open the dialog `spec` describes with the grid's dialog code `dialogs`. It
  * resolves to the boxes' values, the choice and the format, or to null on
  * Cancel. OK keeps the dialog open while a box is empty or a rank is out of
- * range, with Excel's message.
+ * range, with Excel's message. While it is open, `preview` gets the answers
+ * as they stand on every edit, or null while a box is not valid, so the
+ * sheet can show the rule as Excel does.
  */
 export async function ruleDialog(
   code: DialogCodeLoads,
   host: DialogHost,
   spec: RuleDialogSpec,
+  preview: (answer: RuleDialogResult | null) => void,
 ): Promise<RuleDialogResult | null> {
   const dialogs = await code.dialogs();
   const body = document.createElement("div");
@@ -182,6 +185,22 @@ export async function ruleDialog(
   const closers = new Set<() => void>();
   let custom: CellStyle | null = null;
   let last = "0";
+  // Every edit previews the answers as they stand, until the dialog closes;
+  // refused ones preview nothing. The lists send `input` too.
+  let open = true;
+  const answers = (): RuleDialogResult => ({
+    values: boxes.map(({ box }) => box.value.trim()),
+    choice: choice?.value,
+    style:
+      preset.value === CUSTOM
+        ? (custom ?? {})
+        : structuredClone(PRESETS[Number(preset.value)]?.[1] ?? {}),
+  });
+  const refresh = (): void => {
+    if (!open) return;
+    const valid = boxes.every(({ field, box }) => refused(field, box.value.trim()) === null);
+    preview(valid ? answers() : null);
+  };
   preset.addEventListener("change", () => {
     if (preset.value !== CUSTOM) {
       last = preset.value;
@@ -194,8 +213,10 @@ export async function ruleDialog(
         custom = style;
         last = CUSTOM;
       }
+      refresh();
     });
   });
+  row.addEventListener("input", refresh);
   const error = document.createElement("p");
   error.className = "sheetwrite-dialog-error";
   error.setAttribute("role", "alert");
@@ -204,14 +225,12 @@ export async function ruleDialog(
   /** Excel's message for the first box it refuses, or null. */
   const invalid = (): string | null => {
     for (const { field, box } of boxes) {
-      const text = box.value.trim();
+      const message = refused(field, box.value.trim());
       box.removeAttribute("aria-invalid");
-      if (field.max === undefined ? text !== "" : whole_in(text, field.max)) continue;
+      if (message === null) continue;
       box.setAttribute("aria-invalid", "true");
       box.focus();
-      return field.max === undefined
-        ? "Enter a value."
-        : `Enter a whole number between 1 and ${field.max}.`;
+      return message;
     }
     return null;
   };
@@ -233,17 +252,17 @@ export async function ruleDialog(
     },
   });
   boxes[0]?.box.select();
+  refresh();
   const answer = await dialog.result;
+  open = false;
   for (const close of closers) close();
-  if (answer !== "ok") return null;
-  return {
-    values: boxes.map(({ box }) => box.value.trim()),
-    choice: choice?.value,
-    style:
-      preset.value === CUSTOM
-        ? (custom ?? {})
-        : structuredClone(PRESETS[Number(preset.value)]?.[1] ?? {}),
-  };
+  return answer === "ok" ? answers() : null;
+}
+
+/** Excel's message when it refuses `text` in the box `field`, or null. */
+function refused(field: RuleDialogValue, text: string): string | null {
+  if (field.max === undefined) return text === "" ? "Enter a value." : null;
+  return whole_in(text, field.max) ? null : `Enter a whole number between 1 and ${field.max}.`;
 }
 
 function whole_in(text: string, max: number): boolean {

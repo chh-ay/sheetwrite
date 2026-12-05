@@ -1,5 +1,6 @@
 import { colToA1 } from "../a1.js";
 import { isExcelName } from "../defined-name.js";
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { formulaNameKey } from "../name-key.js";
 import type { Range } from "../types/coordinates.js";
@@ -41,8 +42,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
       const entries = panelList("Defined names");
       list.append(empty, entries);
       const editor = panelSection("Define name");
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const name = panelField("Name", text_input(), "defined-name");
       const scope = panelField("Scope", dropdown([], ""), "name-scope");
       const formula = panelField("Refers to", text_input(), "name-formula");
@@ -90,9 +90,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
               ? definition.formula
               : absolute_formula(grid, definition.range);
           const row = panelCard(label);
-          const source = document.createElement("code");
-          source.className = "sheetwrite-explain-formula";
-          source.textContent = definition_source;
+          const source = h("code", "sheetwrite-explain-formula", definition_source);
           const edit = button("Edit", () => {
             editing = definition;
             name.control.value = definition.name;
