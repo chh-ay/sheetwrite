@@ -2,6 +2,7 @@
 // glyphs, state and keyboard. Commands that do not fit move, in order, into a
 // "More commands" popup, so every command stays reachable at any width.
 
+import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconContentNode, iconNode } from "../icons/resolve.js";
 import { onQueryCommandsChange } from "../query-commands.js";
@@ -61,6 +62,12 @@ interface OneClickAction {
   readonly run: (grid: Grid) => unknown;
 }
 
+/** A one-click button for the built-in command `name`, available as `command` is. */
+function one_click(command: string, name: BuiltInCommandName, icon: IconName): OneClickAction {
+  const { label, run } = BUILT_IN_COMMANDS[name];
+  return { command, label, icon, run: (grid) => run(grid.actions) };
+}
+
 const ONE_CLICK_ACTIONS: Partial<Record<ToolbarActionName, OneClickAction>> = {
   border: {
     command: "border",
@@ -74,18 +81,8 @@ const ONE_CLICK_ACTIONS: Partial<Record<ToolbarActionName, OneClickAction>> = {
     icon: "clearFormat",
     run: (grid) => grid.actions.clearFormat(),
   },
-  merge: {
-    command: "mergeAndCenter",
-    label: "Merge Cells",
-    icon: "merge",
-    run: (grid) => grid.actions.merge({ ask: true }),
-  },
-  unmerge: {
-    command: "mergeAndCenter",
-    label: "Unmerge Cells",
-    icon: "unmerge",
-    run: (grid) => grid.actions.unmerge(),
-  },
+  merge: one_click("mergeAndCenter", "merge", "merge"),
+  unmerge: one_click("mergeAndCenter", "unmerge", "unmerge"),
 };
 
 type ToolbarEntry =
