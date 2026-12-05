@@ -2006,6 +2006,39 @@ export class StoreDataEngine {
   }
 
   /**
+   * Whether pivot `id` on `sheet` computed an output that cells block, so
+   * its anchor shows #SPILL!. One status read, no output copy.
+   */
+  pivotBlocked(sheet: SheetId, id: string): boolean {
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const index = pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    if (index < 0) return false;
+    const record = this.pivot_status_record(sheet, index);
+    return record !== null && ERROR_SENTINELS[record.error - 1] === "#SPILL!";
+  }
+
+  /**
+   * The cells pivot `id` on `sheet` last tried to place its output in,
+   * installed or blocked: from its anchor to the end `pivotExtents` reports.
+   * Null without such a pivot, or before it tried.
+   */
+  pivotAttempt(sheet: SheetId, id: string): Range | null {
+    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const index = pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    const pivot = pivots?.[index];
+    if (pivot === undefined) return null;
+    const ends = this.wasm.pivotExtents(this.sheets.handleOf(sheet));
+    const row_end = ends[index * 2] ?? 0;
+    const col_end = ends[index * 2 + 1] ?? 0;
+    if (row_end <= pivot.anchor.row || col_end <= pivot.anchor.col) return null;
+    return {
+      sheet,
+      start: { row: pivot.anchor.row, col: pivot.anchor.col },
+      end: { row: row_end - 1, col: col_end - 1 },
+    };
+  }
+
+  /**
    * Key status of the relationship with `id`, checked now from the cell
    * values; `unavailable` for an unknown ID and until the engine's pivot
    * family loads.
