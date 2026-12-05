@@ -1027,18 +1027,9 @@ function scalar(value: unknown): boolean {
   );
 }
 
-const STYLE_FLAG_FIELDS = fieldRules({
-  bold: "boolean?",
-  italic: "boolean?",
-  strikethrough: "boolean?",
-  wrap: "boolean?",
-  shrinkToFit: "boolean?",
-});
-const STYLE_COLOR_FIELDS = fieldRules({
-  color: "string?",
-  backgroundColor: "string?",
-  patternColor: "string?",
-});
+// Every cell operation checks a style, so these fields are read inline, not through `checkFields`.
+const STYLE_FLAGS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit"];
+const STYLE_COLORS = ["color", "backgroundColor", "patternColor"];
 const DIAGONAL_BORDER_FIELDS = fieldRules({
   up: "boolean?",
   down: "boolean?",
@@ -1085,7 +1076,12 @@ function validate_cell_style(
 ): void {
   const style = recordAt(value, path, errors);
   if (!style) return;
-  checkFields(style, path, errors, STYLE_FLAG_FIELDS, read);
+  for (const key of STYLE_FLAGS) {
+    const flag = read(style, key);
+    if (flag !== undefined && typeof flag !== "boolean") {
+      checkValue(flag, path, errors, key, "boolean?");
+    }
+  }
 
   const underline = read(style, "underline");
   if (underline !== undefined && !isCellUnderline(underline)) {
@@ -1096,7 +1092,12 @@ function validate_cell_style(
     );
   }
 
-  checkFields(style, path, errors, STYLE_COLOR_FIELDS, read);
+  for (const key of STYLE_COLORS) {
+    const color = read(style, key);
+    if (color !== undefined && typeof color !== "string") {
+      checkValue(color, path, errors, key, "string?");
+    }
+  }
 
   const pattern_style = read(style, "patternStyle");
   if (pattern_style !== undefined && !isCellPatternStyle(pattern_style)) {
@@ -1221,8 +1222,28 @@ function validate_cell_shift(
 function validate_address(value: unknown, path: string, errors: DocumentValidationError[]): void {
   const address = recordAt(value, path, errors);
   if (!address) return;
-  checkField(address, path, errors, "sheet", "id");
+  check_sheet(address, path, errors);
   validate_coordinate(address, path, errors);
+}
+
+// The checks below are `checkField` written out with the valid case inline:
+// `set` and `setRange`, the hottest operations, read these fields.
+
+function check_sheet(record: PlainRecord, path: string, errors: DocumentValidationError[]): void {
+  const sheet = ownValue(record, "sheet");
+  if (typeof sheet !== "string" || sheet.length === 0)
+    checkValue(sheet, path, errors, "sheet", "id");
+}
+
+function check_index(
+  record: PlainRecord,
+  path: string,
+  errors: DocumentValidationError[],
+  key: string,
+  rule: "index" | "coordinate",
+): void {
+  const value = ownValue(record, key);
+  if (!nonNegativeInteger(value)) checkValue(value, path, errors, key, rule);
 }
 
 /** A cell's row and column, whose negative values lie outside every sheet. */
@@ -1231,8 +1252,8 @@ function validate_coordinate(
   path: string,
   errors: DocumentValidationError[],
 ): void {
-  checkField(record, path, errors, "row", "coordinate");
-  checkField(record, path, errors, "col", "coordinate");
+  check_index(record, path, errors, "row", "coordinate");
+  check_index(record, path, errors, "col", "coordinate");
 }
 
 function validate_range_shape(
@@ -1242,7 +1263,7 @@ function validate_range_shape(
 ): void {
   const range = recordAt(value, path, errors);
   if (!range) return;
-  checkField(range, path, errors, "sheet", "id");
+  check_sheet(range, path, errors);
   for (const end of ["start", "end"]) {
     const coordinate_path = `${path}.${end}`;
     const coordinate = recordAt(ownValue(range, end), coordinate_path, errors);
@@ -2053,11 +2074,6 @@ function validate_sheet_shape(
   validateSheetKindShape(sheet, path, errors);
 }
 
-const CELL_POSITION_FIELDS = fieldRules({
-  rowOffset: "index",
-  colOffset: "index",
-});
-
 /** `valid_styles`, when given, holds style objects already accepted; each is checked once. */
 function validate_cell_shape(
   entry: unknown,
@@ -2067,7 +2083,8 @@ function validate_cell_shape(
 ): void {
   const cell = recordAt(entry, path, errors);
   if (!cell) return;
-  checkFields(cell, path, errors, CELL_POSITION_FIELDS);
+  check_index(cell, path, errors, "rowOffset", "index");
+  check_index(cell, path, errors, "colOffset", "index");
   validate_cell_value_shape(ownValue(cell, "value"), `${path}.value`, errors);
   const style = ownValue(cell, "style");
   if (style === undefined || valid_styles?.has(style)) return;
