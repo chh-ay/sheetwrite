@@ -385,6 +385,9 @@ interface PaneRect {
   clipRight: number;
 }
 
+/** The clear share of a pivot +/- button's inside at each end of its sign. */
+const EXPAND_SIGN_INSET = 0.2;
+
 /** Where the four dash strips of a cut mark start, and where one step of their run ends. */
 const CUT_DASHES_FROM = "0 0, 0 100%, 0 0, 100% 0";
 const CUT_DASHES_TO = "8px 0, -8px 100%, 0 -8px, 100% 8px";
@@ -1978,6 +1981,11 @@ export class OverlayPainter {
       box.className = "sheetwrite-pivot-expand-button";
       box.style.outlineStyle = "none";
       box.style.setProperty("--sheetwrite-expand-line", `${line}px`);
+      // The sign keeps a fifth of the box clear at each end, as Excel's does,
+      // and as many device pixels each side, so it stays centred.
+      const inner = Math.round((rect.w - 2 * line) * dpr);
+      const arm = inner - 2 * Math.max(1, Math.round(inner * EXPAND_SIGN_INSET));
+      box.style.setProperty("--sheetwrite-expand-arm", `${Math.max(1, arm) / dpr}px`);
       // The glyph it shows: Excel's + on a collapsed item, - on an expanded one.
       box.dataset.icon = button.collapsed ? "pivotExpand" : "pivotCollapse";
       checkStylePart(box, "context-menu", "The +/- buttons");
@@ -2140,6 +2148,7 @@ export class OverlayPainter {
     el.removeAttribute("data-icon");
     el.style.removeProperty("--sheetwrite-icon-size");
     el.style.removeProperty("--sheetwrite-expand-line");
+    el.style.removeProperty("--sheetwrite-expand-arm");
     el.textContent = "";
     el.removeAttribute("data-sheetwrite-presence");
     el.removeAttribute("data-sheetwrite-flash");
